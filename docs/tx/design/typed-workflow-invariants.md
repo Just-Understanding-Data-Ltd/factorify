@@ -141,6 +141,7 @@ queues.
 | INV-WF-085 | When a step starts whose entry an earlier attempt started and left unfinished, the control plane shall say so, a handler shall be able to see it, and an agent that does the step shall be told that an earlier try may have left work behind. (journal) | integration_test | packages/application/src/control-plane/run-workflow/conformance.test.ts |
 | INV-WF-086 | When several timers of one run are due and not finished yet, the control plane shall finish them in the order of their time, whether the clock sweep, a wait that is asked for or a worker that leaves the run is the first to look at one. (waits) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
 | INV-WF-087 | The events and the span of a step shall hold ids, states, times, costs, scores and error signatures, and never a prompt, an answer or an input. If one of them cannot be written, then the control plane shall log that, and the step shall start or keep its outcome as if it had been. (journal) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-088 | When a worker sends the same start, finish, stop, ask, leave or finish-run of an attempt again, the control plane shall change and announce nothing more than the first call did. A finished step shall answer with its first outcome, a wait with how it stands now, and a call whose attempt has ended with conflict. (journal) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
 
 ## Failure Modes
 

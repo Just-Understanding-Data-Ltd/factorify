@@ -406,6 +406,11 @@ invariants:
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+  - id: INV-WF-088
+    rule: "When a worker sends the same start, finish, stop, ask, leave or finish-run of an attempt again, the control plane shall change and announce nothing more than the first call did. A finished step shall answer with its first outcome, a wait with how it stands now, and a call whose attempt has ended with conflict."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key and is told that it was started before (INV-WF-085)."

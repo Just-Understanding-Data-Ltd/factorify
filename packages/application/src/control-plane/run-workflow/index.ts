@@ -28,6 +28,7 @@ import {
   lastVerdict,
   liveEntries,
   markAwaited,
+  noteRetry,
   openReviewGate,
   pendingCancelRequest,
   pinnedWorkflow,
@@ -181,8 +182,8 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           if (row && row.kind !== kind) return refuse("bad_request", `"${name}" is already a ${row.kind} in run "${runId}"`);
           const outcome = row && entryOutcome(row);
           if (outcome) return { reply: { next: "finished", outcome } };
-          if (row) restartEntry(orm, row, { attempt, workerId, at });
-          else startEntry(orm, { runId, name, kind, attempt, workerId, at });
+          if (!row) startEntry(orm, { runId, name, kind, attempt, workerId, at });
+          else if (row.attempt !== attempt) restartEntry(orm, row, { attempt, workerId, at });
           enterStage(orm, { runId, stageId: stepOfEntry(name), at });
           const feedback = feedbackFor(runId, name);
           const reply: StartStepReply = {
@@ -237,7 +238,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           if (oversize) return oversize;
           if (!outcome.ok && input.retryable === true) {
             const used = attemptsUsed(orm, runId);
-            if (used < deps.getConfig().retry.maxAttempts) return { reply: { next: "retry" }, reported: run };
+            if (used < deps.getConfig().retry.maxAttempts) return { reply: { next: "retry" }, ...(noteRetry(orm, row, at) ? { reported: run } : {}) };
           }
           finishEntry(orm, row, { outcome, at, attempt, workerId, durationMs: input.durationMs, score, blockers, artifact, agents });
           if (artifact) recordStepOutput(orm, { runId, ...artifact }, at);

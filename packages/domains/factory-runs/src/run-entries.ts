@@ -149,10 +149,20 @@ export const restartEntry = (
   { attempt, workerId, at }: { readonly attempt: number; readonly workerId: string; readonly at: string },
 ): void => {
   db.update(workflowJournal)
-    .set({ attempt, worker_id: workerId, started_at: at, updated_at: at })
+    .set({ status: "running", attempt, worker_id: workerId, started_at: at, updated_at: at })
     .where(eq(workflowJournal.id, row.id))
     .run();
 };
+
+/** Note that a step's try failed for now. False when that was noted already: a worker reports again when it got no answer. */
+export const noteRetry = (db: ControlPlaneSqlite, row: RunEntryRow, at: string): boolean =>
+  Number(
+    db
+      .update(workflowJournal)
+      .set({ status: "retrying", updated_at: at })
+      .where(and(eq(workflowJournal.id, row.id), ne(workflowJournal.status, "retrying")))
+      .run().changes,
+  ) > 0;
 
 export interface EntryFinish {
   readonly outcome: EntryOutcome;
@@ -334,6 +344,7 @@ export const failedByChild = (db: ControlPlaneSqlite, runId: string, signature: 
 
 const ENTRY_STATUS: Readonly<Record<string, RunEntry["status"]>> = {
   running: "running",
+  retrying: "running",
   waiting: "waiting",
   sleeping: "waiting",
   completed: "completed",

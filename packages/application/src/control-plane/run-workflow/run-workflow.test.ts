@@ -4,6 +4,7 @@ import { defaultFactorifyConfig } from "@factorify/config";
 import { MAX_ENTRY_VALUE_CHARS } from "@factorify/sdk/protocol";
 import { sweepControlPlane } from "../maintenance";
 import { failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
+import type { ControlPlaneError } from "../schemas";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
 import { listRunEntries, resumeRun } from "../use-cases/runs";
 import { claimRun, listWorkers } from "../use-cases/workers";
@@ -186,6 +187,63 @@ describe("steps", () => {
     expect(yield* t.code(run.finishStep("write", ok("x".repeat(MAX_ENTRY_VALUE_CHARS)), { costMillicents: 7 }))).toBe("payload_too_large");
     expect(t.spendOf("r1")).toBe(7);
     expect(yield* run.finishStep("write", ok("x".repeat(MAX_ENTRY_VALUE_CHARS - 2)))).toMatchObject({ next: "continue" });
+  })));
+});
+
+// @spec INV-WF-088
+describe("a call that a worker sends again", () => {
+  /** What the control plane keeps of r1. */
+  const kept = () => [
+    t.runRow("r1"),
+    ...["workflow_journal", "factory_events", "run_spans", "spend_entries", "workflow_signals", "approval_gates", "run_activities", "artifacts"].map((table) =>
+      t.db.raw.prepare(`SELECT * FROM ${table} WHERE run_id = 'r1' ORDER BY rowid`).all(),
+    ),
+    t.db.raw.prepare(`SELECT id FROM factory_runs WHERE parent_run_id = 'r1'`).all(),
+  ];
+  /** Make a call twice, and answer with both replies once the second has changed nothing. */
+  const twice = <A>(call: Effect.Effect<A, ControlPlaneError>) =>
+    Effect.gen(function* () {
+      const reply = Effect.catch(call, ({ code }) => Effect.succeed(code));
+      const first = yield* reply;
+      const before = kept();
+      later(1000);
+      const again = yield* reply;
+      expect(kept()).toEqual(before);
+      return [first, again];
+    });
+  const busy = { signature: "http_503", message: "busy" };
+
+  it("changes and announces nothing more, and answers with how a step or wait stands, or that the attempt has ended", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    const started = { next: "run", runSpentMillicents: 0 };
+    expect(yield* twice(run.startStep("write"))).toEqual([started, started]);
+    const finished = { next: "continue", outcome: ok("one") };
+    expect(yield* twice(run.finishStep("write", ok("one"), { costMillicents: 40 }))).toEqual([finished, finished]);
+    yield* run.startStep("cut");
+    expect(yield* twice(run.stopStep("cut", 5))).toEqual([{ recorded: true }, { recorded: false }]);
+    yield* t.send("r1", "go", "now");
+    const waits = [{ kind: "child", name: "part", factoryId: "fac", title: "Part", input: {} }, { kind: "timer", name: "nap", durationMs: 60_000 }, { kind: "review", name: "ok" }] as const;
+    for (const wait of waits) expect(yield* twice(run.ask(wait)), wait.kind).toEqual([{ state: "waiting" }, { state: "waiting" }]);
+    const gone = { state: "ready", outcome: ok("now") };
+    expect(yield* twice(run.ask({ kind: "signal", name: "go" }))).toEqual([gone, gone]);
+    expect(yield* twice(run.waitFor("ok"))).toEqual(["waiting-human-review", "conflict"]);
+    yield* t.decide("r1", "ok", "approved");
+    expect(yield* twice((yield* t.take("r1")).finish())).toEqual(["passed", "conflict"]);
+  })));
+
+  it("announces a try that failed for now once, and the next one again", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.startStep("write");
+    expect(yield* twice(run.finishStep("write", { ok: false, error: busy }, { retryable: true, costMillicents: 5 }))).toEqual([{ next: "retry" }, { next: "retry" }]);
+    expect(yield* t.journal("r1")).toEqual(["write:running"]);
+    expect(yield* twice(run.retry("write", busy))).toEqual(["queued", "conflict"]);
+    later(3_600_000);
+    const second = yield* t.take("r1");
+    yield* twice(second.startStep("write"));
+    yield* twice(second.finishStep("write", { ok: false, error: busy }, { retryable: true, costMillicents: 5 }));
+    expect([t.eventsOf("r1", "run_stage_started").length, t.eventsOf("r1", "run_stage_completed").length, t.spendOf("r1")]).toEqual([2, 2, 10]);
   })));
 });
 

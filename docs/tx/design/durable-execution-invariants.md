@@ -65,6 +65,7 @@ The limits are in the [runs] section of config.toml.
 | workflow_signals.request_id | the sender's own id, or NULL | Unique for each run, so a signal sent twice is kept once (INV-DUR-013) |
 | workflow_signals.signal_name | `__cancel` | A cancel request on a running run: delivered while it is open, consumed once the run is cancelled (INV-DUR-007) |
 | workflow_journal.status | invalidated | A forgotten result kept for history (INV-DUR-020) |
+| workflow_journal.status | retrying | A step whose try failed for now and was announced (INV-WF-088). It is running to everybody else |
 | factory_runs.manifest_json | factoryVersion, workflow { name, version } | Written when the run is created (INV-DUR-006) |
 | factory_runs.parent_close_policy | terminate, request_cancel, abandon | What a child does when its parent ends (INV-DUR-026) |
 
