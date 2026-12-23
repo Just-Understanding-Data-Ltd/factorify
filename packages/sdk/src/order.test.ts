@@ -401,6 +401,24 @@ describe.concurrent("a step under way beside a wait", { timeout: 30_000 }, () =>
       }),
     ));
 
+  // @spec INV-WF-098, INV-WF-038
+  it("wins the race when the answer came just after it was saved, although the asking finds that at the same moment", () =>
+    run(
+      Effect.gen(function* () {
+        const saved = yield* Deferred.make<void>();
+        let asked = 0;
+        let send = () => {};
+        const { memory } = yield* race(signalled, (started) => (send = () => sendIt(started)), (journal) => ({
+          ...journal,
+          finishStep: (step) => Effect.tap(journal.finishStep(step), () => Effect.andThen(Effect.sync(send), Deferred.succeed(saved, undefined))),
+          askWait: (...wait) => Effect.andThen((asked += 1) === 1 ? Effect.void : Deferred.await(saved), journal.askWait(...wait)),
+        }));
+        expect(asked).toBeGreaterThan(1);
+        expect(memory.outcome()).toEqual({ ok: true, value: "film" });
+        expect(memory.entries().map(({ name, outcome }) => [name, outcome?.ok])).toEqual([["limit", true], ["film", true]]);
+      }),
+    ));
+
   // @spec INV-WF-098
   it("goes on to its end while the wait has no answer, and nothing more is kept of the asking", () =>
     run(
