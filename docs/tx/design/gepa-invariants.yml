@@ -90,22 +90,22 @@ invariants:
     rule: "In reward mode, only passed runs with a strict reward shall enter the cohort and be ranked: every metric in the formula must have a valid measurement respecting `afterHours`, `lagHours` and replaced work, and a finite score must exist when `scoreWeight > 0`."
     enforcement: integration_test
     subsystem: evidence
-    test_ref: packages/application/src/workflows/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa-reward.test.ts
   - id: INV-GEPA-012
     rule: "In reward mode, a proposal cohort shall contain only runs of the single parent arm and shall never mix runs across arms."
     enforcement: integration_test
     subsystem: evidence
-    test_ref: packages/application/src/workflows/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa-reward.test.ts
   - id: INV-GEPA-013
     rule: "In reward mode, no run shall appear in both the worst (traces) and best (good examples) groups, ranking ties shall break deterministically, and if the two groups do not differ in reward the proposal shall be refused as having nothing to learn from."
     enforcement: integration_test
     subsystem: evidence
-    test_ref: packages/application/src/workflows/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa-reward.test.ts
   - id: INV-GEPA-014
     rule: "In reward mode, a person's verdict shall overrule the metrics: a run marked bad shall never be a good example, and a run marked good shall never be a lesson."
     enforcement: integration_test
     subsystem: evidence
-    test_ref: packages/application/src/workflows/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa-reward.test.ts
   - id: INV-GEPA-015
     rule: "A proposal's status shall be derived purely and exhaustively from its run status, candidate arm status, and candidate refusal event, yielding exactly one of queued, running, collecting, awaiting_decision, activated, retired, refused, failed, or cancelled."
     enforcement: integration_test
