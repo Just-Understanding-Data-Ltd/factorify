@@ -432,6 +432,26 @@ describe("the lease of a run", () => {
     expect(cp.sent("renew-lease").length).toBeGreaterThan(1);
   }, 30_000);
 
+  // @spec INV-WF-039
+  it("counts the lease of a claim from when it asked, however late the answer comes", async () => {
+    let askedAt = 0;
+    const { cp } = await shift({
+      jobs: [],
+      engine: () => Effect.never,
+      answers: (operation) => {
+        if (operation === "renew-lease") return { status: 503 };
+        if (operation !== "claim" || askedAt > 0) return undefined;
+        askedAt = Date.now();
+        return new Promise((resolve) => setTimeout(resolve, 2_000, { body: { job: claimedRun("run_a"), leaseTtlSec: 3 } }));
+      },
+    });
+    // The worker has room for one run, so it asks for another once it has stopped this one.
+    await vi.waitFor(() => expect(cp.sent("claim").length).toBeGreaterThan(1), { timeout: 10_000 });
+    const heldMs = Date.now() - askedAt;
+    expect(heldMs).toBeGreaterThanOrEqual(2_900);
+    expect(heldMs).toBeLessThan(4_500);
+  }, 30_000);
+
   // The renew reply gains cancelRequested once a run's cancellation is requested. The worker
   // stops the step (its agent CLI included) and reports the cancellation for its attempt.
   // @spec INV-DISPATCH-005

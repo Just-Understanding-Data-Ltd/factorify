@@ -217,6 +217,26 @@ describe("a control plane that goes away", () => {
   }, 60_000);
 });
 
+describe("a second worker under the name of one that runs", () => {
+  // @spec INV-DISPATCH-050
+  it("ends and says what to do, while the first one goes on with its run", async () => {
+    const did = join(tempDir(), "did");
+    const go = join(tempDir(), "go");
+    const film = workflow("film", { version: 1, input: Nothing }, () =>
+      step("shoot", command(node(`fs.appendFileSync(process.argv[1],"up\\n");const t=setInterval(()=>{if(fs.existsSync(process.argv[2]))clearInterval(t)},20)`, did, go))),
+    );
+    const lab = await openLab(pluginOf({ id: "films", workflow: film }));
+    await lab.push("films", "run_film");
+    await lab.work("one", { workflows: [film], queues });
+    await vi.waitFor(() => expect(linesOf(did)).toEqual(["up"]), { timeout: 20_000 });
+    await expect(lab.work("one", { workflows: [film], queues })).rejects.toThrow("give this one a name of its own");
+    writeFileSync(go, "");
+    await lab.until("run_film", "passed");
+    expect(linesOf(did)).toEqual(["up"]);
+    expect(await lab.view("run_film")).toMatchObject({ attempts: 1 });
+  }, 60_000);
+});
+
 describe("a workflow that changes", () => {
   // @spec INV-WF-023, INV-WF-024
   it("carries runs under way to their end with the version they began with", async () => {

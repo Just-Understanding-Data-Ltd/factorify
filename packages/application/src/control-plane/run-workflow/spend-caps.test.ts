@@ -71,7 +71,7 @@ it("does not let a run that spent too much, another queue or another day make ro
 
 // @spec INV-DISPATCH-031, INV-DISPATCH-056
 it("claims as before when nothing limits what a run may spend", () => Effect.runPromise(Effect.gen(function* () {
-  for (const config of [spend({ perRunMaxMillicents: null, dailyUtcMaxMillicents: 50 }), spend({ enforced: false, dailyUtcMaxMillicents: 50 })]) {
+  for (const config of [spend({ perRunMaxMillicents: null, dailyUtcMaxMillicents: 50 }), spend({ enforced: false, dailyUtcMaxMillicents: 0 })]) {
     const t = yield* openWorkflowTest(config);
     for (const id of ["r1", "r2"]) yield* t.push(id);
     expect((yield* t.claim())?.id).toBe("r1");
