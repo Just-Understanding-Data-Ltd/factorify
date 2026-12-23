@@ -339,6 +339,16 @@ pnpm factorify cp runs.recordMetric --runId run_abc123 --json '{"metricKey":"sig
 pnpm factorify cp runs.recordMetric --json '{"ref":{"system":"cms","kind":"article","externalId":"art-42"},"metricKey":"signups","value":12,"unit":"count","source":"api"}'
 ```
 
+## What a good one costs
+
+Say in the factory what one good run makes, as in `unit: { name: "article" }`, and Factorify tells what one of those costs:
+
+```sh
+pnpm factorify cp economics.get --factoryId article --from 2026-12-01
+```
+
+The answer splits what was spent into making, rework, scrap, stopped runs and what is still open, for the factory and for each arm. A run counts on the day it started. What a subscription covers is at its list price, beside what was paid. What nobody knows the price of is said as such, and never counts as free. Without `unit` you get all of this but the cost of one.
+
 ## External refs
 
 When a step makes something in another system, such as a post, say so with `publishRef`. The ref is saved together with the step's outcome, and a number that arrives for the post later finds its run. The `key` is one that lets the system [tell a repeat](#not-doing-things-twice):
