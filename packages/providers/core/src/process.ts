@@ -8,6 +8,7 @@ import { AGENT_KILL_GRACE_MS } from "./stop";
 const MAX_STDERR_CHARS = 4000;
 /** For the last output of a program that has exited to arrive, before what it left behind is stopped. */
 const LAST_OUTPUT_MS = 1_000;
+const LOOK_EVERY_MS = 20;
 
 export interface ProcessEnd {
   /** As `exitCodeOf` gives it, or null when the program could not be started. */
@@ -36,6 +37,15 @@ export const signalGroup = (child: ChildProcess, signal: NodeJS.Signals): void =
   }
 };
 
+/** Whether anything that this process may signal is left of a program and of what it started. */
+const isGroupAlive = ({ pid }: ChildProcess): boolean => {
+  try {
+    return pid !== undefined && process.kill(-pid, 0);
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Run a program to its end in its own process group, handing on each piece of its output. A timeout
  * or an abort stops the whole group: SIGTERM first, then SIGKILL if anything still holds on, so a
@@ -55,12 +65,19 @@ export const runProcess = (run: {
 }): Effect.Effect<ProcessEnd | null> =>
   Effect.callback<ProcessEnd | null>((resume) => {
     let killTimer: ReturnType<typeof setTimeout> | undefined;
+    let isKilled = false;
     // Once only: an abort is also an interruption, and a second SIGTERM would kill what the first one made the
     // program start, such as a script's own clean-up.
     const stopChild = (child: ChildProcess) => {
       if (killTimer !== undefined) return;
       signalGroup(child, "SIGTERM");
-      killTimer = setTimeout(() => killGroup(child), AGENT_KILL_GRACE_MS);
+      killTimer = setTimeout(() => {
+        isKilled = true;
+        killGroup(child);
+        // What has left the group is out of reach, and may hold the output for as long as it runs.
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      }, AGENT_KILL_GRACE_MS);
     };
     const killGroup = (child: ChildProcess) => {
       signalGroup(child, "SIGKILL");
@@ -85,6 +102,11 @@ export const runProcess = (run: {
     const child = start();
     if (typeof child === "string") {
       resume(Effect.succeed({ exitCode: null, timedOut: false, stderr: child }));
+      return;
+    }
+    if (child.pid === undefined) {
+      // It says why a moment later. When no more files may be opened, it has no streams either.
+      child.once("error", ({ message }) => resume(Effect.succeed({ exitCode: null, timedOut: false, stderr: message })));
       return;
     }
     const guard = startGuard(child, AGENT_KILL_GRACE_MS);
@@ -131,32 +153,42 @@ export const runProcess = (run: {
             stopChild(child);
           }, run.timeoutMs);
     let leftBehind: ReturnType<typeof setTimeout> | undefined;
-    const end = (exitCode: number | null, message: string) => {
-      clearTimeout(timer);
+    let onEnd: (() => void) | undefined;
+    const end = (exitCode: number) => {
       clearTimeout(leftBehind);
       clearTimeout(leaving);
       // Something it started may have outlived it, by ignoring SIGTERM or because the program just left it there.
       killGroup(child);
       clearTimeout(killTimer);
       run.signal?.removeEventListener("abort", onAbort);
-      resume(Effect.succeed({ exitCode, timedOut, stderr: message }));
+      resume(Effect.succeed({ exitCode, timedOut, stderr }));
+      onEnd?.();
     };
-    child.on("error", (err) => end(null, err.message));
-    // "close" waits for everyone who holds the program's output open.
+    // A signal was refused, since the program is not ours to stop, such as one of sudo. It is waited for.
+    child.on("error", () => undefined);
     child.on("exit", () => {
+      clearTimeout(timer);
       leftBehind = setTimeout(() => stopChild(child), LAST_OUTPUT_MS);
     });
-    child.on("close", (code, signal) => end(exitCodeOf(code, signal), stderr));
+    // "close" waits for everyone who holds the program's output open.
+    child.on("close", (code, signal) => {
+      const settle = () => {
+        // What it started was told to end with it, and has as long for that, also when it holds no output.
+        if (killTimer !== undefined && !isKilled && isGroupAlive(child)) setTimeout(settle, LOOK_EVERY_MS);
+        else end(exitCodeOf(code, signal));
+      };
+      settle();
+    });
 
     // Whoever interrupted this may let go of the job next, so wait until the program has gone.
     return Effect.callback<void>((stopped) => {
       clearTimeout(timer);
       stopChild(child);
       const giveUp = setTimeout(() => stopped(Effect.void), AGENT_KILL_GRACE_MS + 1_000);
-      child.on("close", () => {
+      onEnd = () => {
         clearTimeout(giveUp);
         stopped(Effect.void);
-      });
+      };
     });
   });
 

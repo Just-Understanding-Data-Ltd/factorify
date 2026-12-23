@@ -406,6 +406,11 @@ invariants:
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: apps/cli/src/worker-process.e2e.test.ts
+  - id: INV-DISPATCH-087
+    rule: "When a program that a worker runs has ended, the worker shall have its exit code within seconds, whatever still holds the program's output and whatever is left of its time limit, which then no longer counts. What it left in its process group shall be asked to end, and killed after five seconds: the time that the program itself has when it is stopped. One that the system does not let the worker stop, such as one of sudo, shall be waited for, and shall never end the worker."
+    enforcement: integration_test
+    subsystem: worker-runtime
+    test_ref: packages/providers/core/src/process.test.ts
   - id: INV-DISPATCH-085
     rule: "When a queued run may be claimed again only more than a day from now, which is longer than any retry waits, the control plane shall take it as due: its retry was dated by a clock that was ahead. It shall tell by the numbers of a run's attempts, and never by times, which of them a step has used, so that each counts after a clock was put back as well."
     enforcement: integration_test

@@ -1,9 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
+import { ChildProcess, spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Effect, Fiber } from "effect";
 import { guardsOf, isAlive, tempDir } from "@factorify/testing/testing";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { quickCommand, runProcess } from "./process";
 
 // The real grace is five seconds, which one of these tests waits for in full.
@@ -57,7 +59,66 @@ describe("runProcess", () => {
     await Effect.runPromise(Fiber.interrupt(running));
     expect(readFileSync(join(dir, "asked"), "utf8")).toBe("1");
   });
+
+  // The script is gone at the first signal and holds nothing any more, so its program was killed in the same moment.
+  // @spec INV-DISPATCH-087
+  it("gives what a script started the time it takes to end, also when its output goes to a file", async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "work.cjs"), `const fs=require("fs");process.on("SIGTERM",()=>setTimeout(()=>{fs.writeFileSync("saved","");process.exit(0)},400));fs.writeFileSync("up","");setInterval(()=>{},1000)`);
+    const running = Effect.runFork(
+      runProcess({ process: { bin: "/bin/sh", args: ["-c", `"${process.execPath}" work.cjs > log 2>&1; true`], env: {} }, cwd: dir, onStdout: () => undefined }),
+    );
+    await vi.waitFor(() => expect(existsSync(join(dir, "up"))).toBe(true), { timeout: 4_000 });
+    await Effect.runPromise(Fiber.interrupt(running));
+    expect(existsSync(join(dir, "saved"))).toBe(true);
+  });
 });
+
+describe("a program that cannot be signalled", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  // Each refusal was taken for a program that had not started, and led to another signal until the stack was full. That ended the worker.
+  // @spec INV-DISPATCH-087
+  it("is waited for, past its time limit too, as when sudo runs it", async () => {
+    const refused = () => new Error("kill EPERM");
+    const kill = process.kill.bind(process);
+    vi.spyOn(process, "kill").mockImplementation(() => {
+      throw refused();
+    });
+    vi.spyOn(ChildProcess.prototype, "kill").mockImplementation(function (this: ChildProcess, signal) {
+      // The guard beside it is ours to end.
+      if (this.pid !== undefined && this.spawnfile !== process.execPath) return kill(this.pid, signal);
+      this.emit("error", refused());
+      return false;
+    });
+    const end = await Effect.runPromise(
+      runProcess({ process: { bin: process.execPath, args: ["-e", "setTimeout(()=>process.exit(4),900)"], env: {} }, cwd: tmpdir(), timeoutMs: 200, onStdout: () => undefined }),
+    );
+    expect(end).toMatchObject({ exitCode: 4, timedOut: true });
+  });
+});
+
+// Node answers with a child that has neither a number nor streams then, and says why a moment later.
+it("says why a program did not start when this process may open no more files", () => {
+  const file = join(tempDir(), "full.mts");
+  const own = (path: string) => JSON.stringify(fileURLToPath(new URL(path, import.meta.url)));
+  writeFileSync(
+    file,
+    `import { openSync, closeSync } from "node:fs";
+     import { Effect } from ${JSON.stringify(import.meta.resolve("effect"))};
+     import { runProcess } from ${own("./process.ts")};
+     const run = () => Effect.runPromise(runProcess({ process: { bin: "/bin/echo", args: ["hi"], env: {} }, cwd: "/", onStdout: () => undefined }));
+     await run();
+     const held: Array<number> = [];
+     try { for (;;) held.push(openSync("/dev/null", "r")); } catch {}
+     const end = await run();
+     await new Promise((resolve) => setTimeout(resolve, 100));
+     held.forEach((fd) => closeSync(fd));
+     console.log(JSON.stringify(end));`,
+  );
+  const { stdout } = spawnSync("/bin/sh", ["-c", `ulimit -n 128 && exec "${process.execPath}" --import tsx ${file}`], { encoding: "utf8" });
+  expect(stdout).toBe('{"exitCode":null,"timedOut":false,"stderr":"spawn /bin/echo EMFILE"}\n');
+}, 20_000);
 
 it("passes on all that a program says on stderr, and answers with the end of it", async () => {
   const program = `process.stderr.write("first ");process.stderr.write("é".repeat(20_000));process.stderr.write(" last")`;
@@ -113,6 +174,20 @@ describe("a program that leaves a helper behind", () => {
     expect(Date.now() - began).toBeLessThan(12_000);
     await vi.waitFor(() => expect(isAlive(Number(stdout))).toBe(false));
   }, 20_000);
+});
+
+describe("a program that leaves a helper behind in a session of its own", () => {
+  // Out of reach of every signal, a server that a script had started kept the step under way for as long as it ran, past any time limit.
+  // @spec INV-DISPATCH-087
+  it("has ended when it ends itself, whoever holds its output and whatever is left of its time", async () => {
+    const program = `const helper=require("child_process").spawn("/bin/sleep",["30"],{stdio:"inherit",detached:true});helper.unref();console.log(helper.pid);setTimeout(()=>process.exit(3),200)`;
+    let stdout = "";
+    const end = await Effect.runPromise(
+      runProcess({ process: { bin: process.execPath, args: ["-e", program], env: {} }, cwd: tmpdir(), timeoutMs: 1_000, onStdout: (text) => (stdout += text) }),
+    );
+    process.kill(Number(stdout), "SIGKILL");
+    expect(end).toMatchObject({ exitCode: 3, timedOut: false });
+  });
 });
 
 describe("a program that leaves a helper behind that holds nothing of it", () => {
