@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { Agent, agent, type AgentAnswer, type AgentOptions, type AgentThread, askAgent, judge, step, type StepContext, type StepError, workflow } from "./index";
+import { Agent, agent, type AgentAnswer, type AgentOptions, type AgentThread, askAgent, judge, step, StepContext, StepError, workflow } from "./index";
 import { testWorkflow } from "./testing";
 import type { Whom } from "./settings";
 
@@ -46,6 +46,26 @@ describe("agent", () => {
           [{ agent: "researcher", instanceId: "claude-work", model: "opus", reasoning: "high", options: { fastMode: true } }],
           [{ agent: "writer", instanceId: "codex-main" }],
           [{ agent: "writer", instanceId: "codex-main" }],
+        ]);
+      }),
+    ));
+
+  // @spec INV-WF-085
+  it("is told, and so is a handler, when an earlier attempt started the step and did not finish it", () =>
+    run(
+      Effect.gen(function* () {
+        const busy = new StepError({ signature: "busy", message: "It is busy", retryable: true });
+        const seen: Array<boolean> = [];
+        const send = step("send", StepContext.use(({ startedBefore }) => (seen.push(startedBefore) === 1 ? busy : Effect.succeed("sent"))));
+        const answers = [busy, "A draft"];
+        const test = yield* testWorkflow(workflow("w", options, () => Effect.andThen(send, agent("draft", { prompt: "Write." }))), {
+          input: null,
+          agent: () => answers.shift() ?? "",
+        });
+        expect(seen).toEqual([false, true]);
+        expect(test.asked().map(({ prompt }) => prompt)).toEqual([
+          "Write.",
+          "Write.\n\nAn earlier try at this did not finish. Files it made and things it did may remain: check before you do them again.",
         ]);
       }),
     ));

@@ -16,6 +16,7 @@ export const FactoryEventTypeSchema = Schema.Literals([
   "run_transitioned",
   "run_reset",
   "run_cancel_requested",
+  "signals_unused",
   "run_cancelled",
   "run_terminated",
   "run_timed_out",

@@ -49,7 +49,7 @@ const lines = yield* step("count", { needs: ["gpu:light"], success: Schema.Numbe
 - **The name** is unique in a run. In a loop, number it: `draft-1`, `draft-2`.
 - **`success`** is the schema of the value. Leave it out for text. Put anything over 262,144 characters in a [file](#files).
 - **`needs`** names the [worker queues](SETTINGS.md#worker-queues) the step takes room in. A run goes to a worker that has them.
-- **The handler** is any Effect. `command(["ffmpeg", "-i", "in.mp4", "out.mp4"])` runs a program and answers with what it printed, and `publishFile("out.mp4")` publishes a file. In your own, `StepContext` gives `tools`, `addCost`, `feedback` and `idempotencyKey`.
+- **The handler** is any Effect. `command(["ffmpeg", "-i", "in.mp4", "out.mp4"])` runs a program and answers with what it printed, and `publishFile("out.mp4")` publishes a file. In your own, `StepContext` gives `tools`, `addCost`, `feedback`, `idempotencyKey` and `startedBefore`.
 - **`timeout`** is how long the handler may take, once it has room: 24 hours unless you say. After that it is stopped and [tried again](#when-a-step-fails). Give a step that calls a service a short one, such as `"2 minutes"`, or a service that never answers holds the run all day.
 
 [`agent`](#agents), [`judge`](#judging) and [`generate`](#images-video-and-sound) are steps that come ready made. Steps never go inside a handler.
@@ -85,6 +85,14 @@ The worker calls your function from the top after every wait, retry or crash. Fi
 ### Not doing things twice
 
 A finished step never runs again, but one that was under way in a crash does. Give each paid or visible call a step of its own, and pass on `idempotencyKey` so that the service can tell a repeat. `generate` does this for you.
+
+The key stays the same when a reviewer sends the run back, or a payment that comes after the step it was sent back to would be made twice. Where the step should then do new work, add a hash of what you send, and of the `feedback`, which only the step that was sent back gets:
+
+```ts
+const key = `${idempotencyKey}/${createHash("sha256").update(JSON.stringify([order, feedback ?? null])).digest("hex")}`;
+```
+
+A step that sends the same thing again is still recognised as a repeat.
 
 ## Agents
 
@@ -130,7 +138,7 @@ const lookUpPrice = Tool("look_up_price", {
 yield* agent("offer", { prompt: "Write an offer for A1.", tools: [lookUpPrice] }); // or on the Agent itself
 ```
 
-`run` may do what a handler may. When it fails, the agent is told why and goes on. A step that is tried again may call a tool twice, so one that changes something must be safe to repeat.
+`run` may do what a handler may. When it fails, the agent is told why and goes on. A step that is tried again may call a tool twice, so one that changes something must be safe to repeat. Every call within a step sees the same `idempotencyKey`, so add what was asked for: `${idempotencyKey}/${sku}`.
 
 Claude Code, Codex, pi, OpenCode and services with OpenAI's chat API take tools. With Cursor, Kiro, Antigravity and T3 Code the step fails before the agent starts.
 
@@ -288,7 +296,7 @@ yield* sleep("cooldown", "3 hours");
 const reply = yield* waitForSignal("reply", Schema.Struct({ ok: Schema.Boolean }));
 ```
 
-A waiting run holds no worker, and a restart does not lose the time that has passed. To give up after a while, race the two with `Effect.raceFirst`. A signal that comes early is kept:
+A waiting run holds no worker, and a restart does not lose the time that has passed. To give up after a while, race the two with `Effect.raceFirst`. A signal that comes early is kept, but only a workflow that still waits for it sees it: when a run ends, a `signals_unused` event names those it never used. To stop a run, cancel it instead. Send a signal with:
 
 ```sh
 pnpm factorify cp signals.send --runId <runId> --signalName reply --payloadJson '{"ok":true}'

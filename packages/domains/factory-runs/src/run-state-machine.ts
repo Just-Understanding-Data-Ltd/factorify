@@ -25,6 +25,7 @@ import {
   closeRunScope,
   MAX_WORKFLOW_DEPTH,
   recordCancelRequest,
+  recordUnusedSignals,
   settleChildActivity,
   timeOutWaitingSignals,
   type ChildRunResult,
@@ -147,6 +148,8 @@ export interface RunTransition {
     | undefined;
   /** What the run produced, for its parent's activity when this transition ends a child run. */
   readonly childResult?: ChildRunResult | undefined;
+  /** The signals that the run's workflow had stopped waiting for when it ended by itself. */
+  readonly signalsGivenUp?: ReadonlyArray<string> | undefined;
 }
 
 export type RunTransitionResult =
@@ -155,8 +158,8 @@ export type RunTransitionResult =
       readonly fromStatus: RunStatus;
       readonly event: FactoryEventEnvelope;
       /**
-       * The events a terminal transition recorded for other runs, in append order, all before
-       * `event`: its parent's child settlement and its children's parent-close.
+       * The other events a terminal transition recorded, in append order, all before `event`: the
+       * signals the run never used, its parent's child settlement and its children's parent-close.
        */
       readonly relatedEvents: ReadonlyArray<FactoryEventEnvelope>;
     }
@@ -403,6 +406,12 @@ const applyTransition = (
       // A finished run awaits nothing more (INV-DUR-011): the side writes have delivered what they answer.
       timeOutWaitingSignals(db, runId);
       forgetUnfinishedEntries(db, runId, at);
+      const unused = recordUnusedSignals(
+        db,
+        { runId, factoryId: run.factory_id, queueId: run.queue_id, actor: transition.actor, at },
+        transition.signalsGivenUp,
+      );
+      if (unused) relatedEvents.push(unused);
       if (run.parent_run_id !== null) {
         const settled = settleChildActivity(db, {
           runId,

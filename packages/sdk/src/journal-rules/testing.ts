@@ -32,6 +32,8 @@ export interface JournalTrial {
   readonly fill: (run: RunJournal, count: number) => Effect.Effect<void, JournalError>;
   /** What was recorded of entries that came instead of finished ones. */
   readonly diverged: Effect.Effect<ReturnType<MemoryRun["diverged"]>>;
+  /** The signals that the run ended without having used. */
+  readonly unusedSignals: Effect.Effect<ReadonlyArray<string>>;
 }
 
 /** What the run of every trial is made with. */
@@ -58,6 +60,7 @@ export const openMemoryTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial
       requestCancel: Effect.sync(memory.requestCancel),
       diverged: Effect.sync(memory.diverged),
       fill: (run, count) => Effect.forEach(Array.from({ length: count }, (_, n) => `fill-${n + 1}`), (name) => done(run, name), { discard: true }),
+      unusedSignals: Effect.sync(memory.unusedSignals),
     };
   });
 
@@ -175,9 +178,9 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       same(yield* start(old, "draw"), { next: "run", runSpentMillicents: 28 });
       const run = yield* trial.claim;
       for (const _ of [1, 2]) same(yield* refusal(finish(old, "draw", ok(), 10)), "lease_lost");
-      same(yield* start(run, "write"), { next: "run", runSpentMillicents: 38 });
+      same(yield* start(run, "write"), { next: "run", runSpentMillicents: 38, startedBefore: true });
       yield* finish(run, "write", ok(), 25);
-      same(yield* start(run, "draw"), { next: "run", runSpentMillicents: 63 });
+      same(yield* start(run, "draw"), { next: "run", runSpentMillicents: 63, startedBefore: true });
     }),
   },
   {
@@ -198,6 +201,36 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       same(yield* refusal(start(run, "go")), "refused");
       same(yield* refusal(run.finish({ outcome: large })), "refused");
       same(yield* trial.status, "running");
+    }),
+  },
+  {
+    rule: "a step is told that an earlier attempt started it and did not finish it",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const fresh = { next: "run", runSpentMillicents: 0 } as const;
+      const again = { ...fresh, startedBefore: true };
+      const first = yield* trial.claim;
+      for (const _ of [1, 2]) same(yield* start(first, "write"), fresh);
+      const second = yield* trial.claim;
+      // Also when the first answer was lost and the worker asks once more.
+      for (const _ of [1, 2]) same(yield* start(second, "write"), again);
+      yield* finish(second, "write", ok());
+      same(yield* start(second, "draw"), fresh);
+      yield* failForNow(second, "draw");
+      const third = yield* trial.claim;
+      same(yield* start(third, "draw"), again);
+
+      // The end of a run forgets a step that was under way, and what it did is there all the same.
+      yield* trial.requestCancel;
+      yield* third.finish({ outcome: ok() });
+      yield* trial.rerun;
+      const fourth = yield* trial.claim;
+      for (const _ of [1, 2]) same(yield* start(fourth, "draw"), again, "after a run that was cancelled");
+      yield* finish(fourth, "draw", ok());
+      yield* putDown(fourth, "ok");
+      yield* trial.sendBack("ok", "draw", "bolder");
+      const feedback = { step: "draw", note: "bolder", previous: null };
+      same(yield* start(yield* trial.claim, "draw"), { ...fresh, feedback }, "after it finished");
     }),
   },
   {
@@ -279,7 +312,7 @@ export const journalRules: ReadonlyArray<JournalRule> = [
         same(yield* refusal(start(yield* trial.claim, "write")), "lease_lost", status);
         same(yield* trial.status, status);
         yield* trial.rerun;
-        same(yield* start(yield* trial.claim, "write"), { next: "run", runSpentMillicents: 0 }, status);
+        same(yield* start(yield* trial.claim, "write"), { next: "run", runSpentMillicents: 0, startedBefore: true }, status);
       }
     }),
   },
@@ -362,6 +395,26 @@ export const journalRules: ReadonlyArray<JournalRule> = [
     }),
   },
   {
+    rule: "a run that ends names the signals it never used",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const run = yield* trial.claim;
+      for (const name of ["stop", "never-sent"]) yield* run.askWait(signal(name));
+      for (const name of ["note", "used", "note", "stop"]) yield* trial.signal(name, "x");
+      same(yield* run.askWait(signal("used")), { state: "ready", outcome: ok("x") });
+      same(yield* trial.unusedSignals, [], "while it goes on");
+      yield* run.finish({ outcome: ok(), signalsGivenUp: ["stop", "never-sent"] });
+      same(yield* trial.unusedSignals, ["note", "stop"]);
+
+      const fine = yield* open();
+      yield* fine.signal("go", "x");
+      const other = yield* fine.claim;
+      yield* other.askWait(signal("go"));
+      yield* other.finish({ outcome: ok() });
+      same(yield* fine.unusedSignals, [], "when it used them all");
+    }),
+  },
+  {
     rule: "a timer rings when its time has passed, and a time that is none is refused",
     check: Effect.fnUntraced(function* (open, same) {
       const trial = yield* open();
@@ -377,6 +430,19 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* trial.passTime(10_000);
       same(yield* trial.status, "queued");
       same(yield* (yield* trial.claim).askWait(timer("nap", 60_000)), { state: "ready", outcome: ok() });
+    }),
+  },
+  {
+    rule: "timers that are due at the same time finish in the order of their time",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const run = yield* trial.claim;
+      yield* run.askWait(timer("two-hours", 7_200_000));
+      yield* run.askWait(timer("one-hour", 3_600_000));
+      yield* run.askWait(timer("a-day", 86_400_000));
+      yield* waitFor(run, "two-hours", "one-hour", "a-day");
+      yield* trial.passTime(10_800_000);
+      same(namesIn(yield* (yield* trial.claim).open), ["one-hour", "two-hours"]);
     }),
   },
   {
@@ -432,6 +498,71 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* trial.sendBack("ok", "text", "try again");
       // It made nothing the last time, so it is shown what it made before that.
       same((yield* (yield* trial.claim).open).feedback, { step: "text", note: "try again", previous: "one" });
+    }),
+  },
+  {
+    rule: "a step is told what it was sent back with until it finishes well, also when the run is sent back to another one meanwhile",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const told = (journal: RunJournal, name: string) => Effect.map(start(journal, name), (reply) => (reply.next === "run" ? (reply.feedback ?? "nothing") : reply.next));
+      const sentBack = Effect.fnUntraced(function* (journal: RunJournal, to: string, note: string) {
+        yield* putDown(journal, "ok");
+        yield* trial.sendBack("ok", to, note);
+        return yield* trial.claim;
+      });
+      const shorter = { step: "text", note: "shorter", previous: "long" };
+      let run = yield* trial.claim;
+      yield* done(run, "write");
+      yield* start(run, "text");
+      yield* start(run, "image");
+      yield* finish(run, "image", ok("cold"));
+      yield* finish(run, "text", ok("long"));
+      run = yield* sentBack(run, "text", "shorter");
+      run = yield* sentBack(run, "image", "warmer");
+      same(yield* told(run, "text"), shorter);
+      same(yield* told(run, "image"), { step: "image", note: "warmer", previous: "cold" });
+      yield* finish(run, "image", ok("warm"));
+      yield* run.leave({ reason: "elsewhere", step: "text", needs: [] });
+      run = yield* trial.claim;
+      same(yield* told(run, "text"), shorter);
+      yield* finish(run, "text", failed("no_idea"));
+      yield* run.finish({ outcome: failed("no_idea") });
+      yield* trial.rerun;
+      run = yield* trial.claim;
+      same(yield* told(run, "text"), shorter, "after it failed for good");
+      yield* finish(run, "text", ok("short"));
+      run = yield* sentBack(run, "write", "new topic");
+      same(yield* told(run, "write"), { step: "write", note: "new topic", previous: "write" });
+      yield* finish(run, "write", ok("other"));
+      for (const name of ["text", "image"]) same(yield* told(run, name), "nothing", name);
+    }),
+  },
+  {
+    rule: "what a step noted is there for its later attempts: after a crash, a retry, a rerun and a send-back to it",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const note = noteName("film", "job");
+      const first = yield* trial.claim;
+      yield* start(first, "film");
+      yield* done(first, note);
+      // Never saved, so it is no note.
+      yield* start(first, noteName("film", "lost"));
+
+      const second = yield* trial.claim;
+      same(namesIn(yield* second.open), [note], "after a crash");
+      same(yield* failForNow(second, "film"), "retry");
+      const third = yield* trial.claim;
+      same(namesIn(yield* third.open), [note], "after a retry");
+      yield* start(third, "film");
+      yield* finish(third, "film", failed("refused"));
+      yield* third.finish({ outcome: failed("refused") });
+      yield* trial.rerun;
+      const fourth = yield* trial.claim;
+      same(namesIn(yield* fourth.open), [note], "after a rerun");
+      yield* done(fourth, "film");
+      yield* putDown(fourth, "ok");
+      yield* trial.sendBack("ok", "film", "Slower");
+      same(namesIn(yield* (yield* trial.claim).open), [note], "after a send-back");
     }),
   },
   {
@@ -502,11 +633,11 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* waitFor(run, "ok");
       yield* trial.sendBack("ok", "write", "again");
       const again = yield* trial.claim;
-      for (const name of ["write", "more"]) same(yield* start(again, name), { next: "run", runSpentMillicents: 0 }, name);
+      for (const name of ["write", "more"]) same((yield* start(again, name)).next, "run", name);
     }),
   },
   {
-    rule: "a run that is to be cancelled starts no step, and ends cancelled however it is let go of",
+    rule: "a run that is to be cancelled starts no step or wait, and ends cancelled however it is let go of",
     check: Effect.fnUntraced(function* (open, same) {
       const ends: ReadonlyArray<(run: RunJournal) => Effect.Effect<object, JournalError>> = [
         (run) => run.finish({ outcome: ok() }),
@@ -522,6 +653,8 @@ export const journalRules: ReadonlyArray<JournalRule> = [
         yield* trial.requestCancel;
         same(yield* finish(run, "write", ok("kept")), { next: "continue", outcome: ok("kept") });
         same(yield* start(run, "next"), { next: "cancel" });
+        const child = { kind: "child", name: "part", factoryId: "trial", title: "Part", input: null } as const;
+        for (const wait of [signal("go"), signal("other"), timer("nap", 1000), review("ok"), child]) same(yield* run.askWait(wait), { state: "cancelled" }, wait.name);
         yield* end(run);
         same(yield* trial.status, "cancelled");
       }

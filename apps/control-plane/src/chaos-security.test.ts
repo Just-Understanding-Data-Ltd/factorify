@@ -88,11 +88,9 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     const worker2 = articleWorker(base2, "w-crash", "tok");
     await worker2.register();
     expect(await worker2.claim()).toMatchObject({ id: "crash-run-1", attempts: 2 });
-    expect(await worker2.call("open-run", "crash-run-1", 2)).toMatchObject({
-      finished: [],
-      feedback: { step: "draft", note: "Tighten hook", previous: { audio: "take-1" } },
-    });
-    expect(await worker2.call("start-step", "crash-run-1", 2, { name: "draft", kind: "step" })).toEqual({ next: "run", runSpentMillicents: 1500 });
+    const feedback = { step: "draft", note: "Tighten hook", previous: { audio: "take-1" } };
+    expect(await worker2.call("open-run", "crash-run-1", 2)).toMatchObject({ finished: [], feedback });
+    expect(await worker2.call("start-step", "crash-run-1", 2, { name: "draft", kind: "step" })).toEqual({ next: "run", runSpentMillicents: 1500, feedback });
 
     // The SessionStore entry and the review settings survived the restart
     const sess = await readJson(

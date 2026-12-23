@@ -243,6 +243,30 @@ describe("branches that cannot go on", () => {
     ));
 });
 
+describe("the room a step takes", () => {
+  // @spec INV-WF-030
+  it.each(["saved", "lost"])("is held until its result is %s", (end) =>
+    run(
+      Effect.gen(function* () {
+        const seen: Array<string> = [];
+        const host = testHost({ takeRoom: () => Effect.as(Effect.addFinalizer(() => Effect.sync(() => seen.push("room is free"))), "taken") });
+        const flow = workflow("w", options, () => step("render", { needs: ["gpu"] }, Effect.sync(() => (seen.push("rendered"), "clip"))));
+        const journal = makeRun(flow).claim();
+        const slow: RunJournal = {
+          ...journal,
+          finishStep: (done) =>
+            Effect.gen(function* () {
+              yield* Effect.sleep(20);
+              seen.push(end);
+              return yield* end === "saved" ? journal.finishStep(done) : new JournalError({ reason: "unavailable", message: "It does not answer" });
+            }),
+        };
+        yield* Effect.exit(runWorkflow(flow, { journal: slow, host }));
+        expect(seen).toEqual(["rendered", end, "room is free"]);
+      }),
+    ));
+});
+
 describe("a race between waits", () => {
   const { work } = makeLog();
   const flow = workflow("w", options, () =>
@@ -617,6 +641,19 @@ describe("losing the run", () => {
       }),
     ));
 
+  // @spec INV-WF-029
+  it("stops at a wait too when the run is cancelled, and does not leave the run to wait", () =>
+    run(
+      Effect.gen(function* () {
+        const calls: Array<string> = [];
+        const flow = workflow("w", options, () => Effect.andThen(step("quick", Effect.sync(() => (memory.requestCancel(), "done"))), waitForSignal("go", Schema.Null)));
+        const memory = makeRun(flow);
+        expect(yield* runWorkflow(flow, { journal: counting(memory.claim(), calls), host: testHost() })).toEqual({ end: "cancelled" });
+        expect(calls).toEqual(["start quick", "finish quick"]);
+        expect(memory.entries().map(({ name }) => name)).toEqual(["quick"]);
+      }),
+    ));
+
   it("lets steps under way finish when the control plane cannot be reached, then gives up without starting more", () =>
     run(
       Effect.gen(function* () {
@@ -658,6 +695,37 @@ describe("a step that is repeated", () => {
         expect(keys).toEqual(["1 run-1/pay", "2 run-1/pay"]);
       }),
     ));
+
+  // @spec INV-WF-003, INV-WF-021
+  it("has that key after the run was sent back past it too, and only the step it was sent back to hears why, also after a crash", () =>
+    run(
+      Effect.gen(function* () {
+        const calls: Array<string> = [];
+        let crash = false;
+        const calling = (name: string) =>
+          step(
+            name,
+            StepContext.use(({ idempotencyKey, feedback }) => {
+              calls.push(`${idempotencyKey}: ${JSON.stringify(feedback)}`);
+              return crash ? Effect.never : Effect.succeed(name);
+            }),
+          );
+        const flow = workflow("w", options, () => Effect.andThen(calling("order"), Effect.andThen(calling("pay"), Effect.as(humanReview("approve"), 1))));
+        const memory = makeRun(flow);
+        yield* attemptOf(flow, memory);
+        expect(calls.splice(0)).toEqual(["run-1/order: undefined", "run-1/pay: undefined"]);
+
+        memory.rewind("order", "Make it blue");
+        crash = true;
+        const crashed = yield* Effect.forkChild(attemptOf(flow, memory));
+        while (calls.length === 0) yield* Effect.sleep(1);
+        yield* Fiber.interrupt(crashed);
+        crash = false;
+        yield* attemptOf(flow, memory);
+        const again = 'run-1/order: {"step":"order","note":"Make it blue","previous":"order"}';
+        expect(calls).toEqual([again, again, "run-1/pay: undefined"]);
+      }),
+    ));
 });
 
 describe("starting a step", () => {
@@ -674,7 +742,8 @@ describe("starting a step", () => {
       }),
     ));
 
-  it("tells the reviewer's note to the step the run was sent back to, and to no other", () =>
+  // @spec INV-WF-021
+  it.each(["as each step starts", "only when the run is opened, as an older control plane does"])("tells the reviewer's note to the step the run was sent back to, and to no other: %s", (when) =>
     run(
       Effect.gen(function* () {
         const heard: Array<string> = [];
@@ -683,7 +752,13 @@ describe("starting a step", () => {
         const memory = makeRun(flow);
         yield* attemptOf(flow, memory);
         memory.rewind("draft", "Shorter");
-        yield* attemptOf(flow, memory);
+        const journal = memory.claim();
+        const older: RunJournal = {
+          ...journal,
+          startStep: (entry) => Effect.map(journal.startStep(entry), (reply) => (reply.next === "run" ? { ...reply, feedback: undefined } : reply)),
+        };
+        const newer = { ...journal, open: Effect.map(journal.open, (open) => ({ ...open, feedback: undefined })) };
+        yield* runWorkflow(flow, { journal: when === "as each step starts" ? newer : older, host: testHost() });
         expect(heard).toEqual(["draft: undefined", "title: undefined", "draft: Shorter", "title: undefined"]);
       }),
     ));

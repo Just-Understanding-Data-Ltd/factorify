@@ -1,12 +1,13 @@
-import { Effect } from "effect";
+import { Effect, Logger } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { MAX_ENTRY_VALUE_CHARS } from "@factorify/sdk/protocol";
 import { sweepControlPlane } from "../maintenance";
 import { failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
+import type { ControlPlaneError } from "../schemas";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
 import { listRunEntries, resumeRun } from "../use-cases/runs";
-import { claimRun, listWorkers } from "../use-cases/workers";
+import { claimRun, completeStage, listWorkers } from "../use-cases/workers";
 
 useWorkflowTest();
 
@@ -127,6 +128,66 @@ describe("steps", () => {
     expect(t.runRow("r1")).toMatchObject({ rubric_score: 71, blocker_count: 2, cost_millicents: 120 });
   })));
 
+  // @spec INV-WF-005
+  it("saves all of a finished step or nothing of it", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    const refuse = (what: string) => t.db.raw.exec(`CREATE TRIGGER refuse BEFORE ${what} BEGIN SELECT RAISE(ABORT, 'full'); END`);
+    const artifact = { uri: "/v1/artifacts/r1/a.md", sha256: "ab", mimeType: "text/markdown", bytes: 9 };
+    const write = run.finishStep("write", ok("a"), { costMillicents: 40, artifact });
+    const judge = run.finishStep("judge", ok({ score: 90 }), { kind: "eval", costMillicents: 2, score: 90 });
+    const files = () => t.deps.runArtifacts.listForRun("r1").pipe(Effect.map((all) => all.map(({ uri }) => uri)));
+
+    yield* run.startStep("write");
+    refuse("INSERT ON artifacts");
+    expect(yield* Effect.isFailure(write)).toBe(true);
+    expect([yield* t.journal("r1"), t.spendOf("r1"), t.runRow("r1").cost_millicents]).toEqual([["write:running"], 0, 0]);
+    t.db.raw.exec("DROP TRIGGER refuse");
+    yield* write;
+    expect([yield* t.journal("r1"), t.spendOf("r1"), t.runRow("r1").cost_millicents, yield* files()]).toEqual([["write:completed"], 40, 40, [artifact.uri]]);
+
+    yield* run.startStep("judge", "eval");
+    refuse("UPDATE OF rubric_score ON factory_runs");
+    expect(yield* Effect.isFailure(judge)).toBe(true);
+    expect([yield* t.journal("r1"), t.spendOf("r1"), t.runRow("r1").rubric_score]).toEqual([["write:completed", "judge:running"], 40, null]);
+    t.db.raw.exec("DROP TRIGGER refuse");
+    yield* judge;
+    expect([yield* t.journal("r1"), t.spendOf("r1"), t.runRow("r1").rubric_score]).toEqual([["write:completed", "judge:completed"], 42, 90]);
+  })));
+
+  // @spec INV-WF-087
+  it("keeps no input, prompt or answer in a step's events and spans", () => Effect.runPromise(Effect.gen(function* () {
+    const secret = "the moon is cheese";
+    yield* t.push("r1", "fac", { topic: secret });
+    const run = yield* t.take("r1");
+    yield* run.step("write", secret);
+    yield* run.startStep("send");
+    yield* run.finishStep("send", failed("refused", secret), { sessionId: "s1", costMillicents: 3 });
+    const told = t.db.raw.prepare(`SELECT * FROM factory_events WHERE event_type LIKE 'run_stage_%'`).all();
+    const spans = t.db.raw.prepare(`SELECT * FROM run_spans`).all();
+    expect([told.length, spans.length]).toEqual([4, 2]);
+    expect(JSON.stringify([told, spans])).toContain("refused");
+    expect(JSON.stringify([told, spans])).not.toContain(secret);
+  })));
+
+  // @spec INV-WF-087
+  it("starts a step and keeps its outcome when its events and span cannot be written, and logs that", () => {
+    const logged: Array<string> = [];
+    return Effect.runPromise(Effect.gen(function* () {
+      yield* t.push("r1");
+      const run = yield* t.take("r1");
+      for (const table of ["factory_events", "run_spans"]) t.db.raw.exec(`CREATE TRIGGER no_${table} BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'full'); END`);
+      expect(yield* run.startStep("write")).toMatchObject({ next: "run" });
+      expect(yield* run.finishStep("write", ok("a"))).toEqual({ next: "continue", outcome: ok("a") });
+      expect(logged).toEqual(Array(3).fill(expect.stringMatching(/Could not record a step's event or span[^]*full/)));
+      // The span is still tried when the event cannot be written.
+      t.db.raw.exec("DROP TRIGGER no_run_spans");
+      yield* run.step("title");
+      expect(yield* t.journal("r1")).toEqual(["write:completed", "title:completed"]);
+      expect(t.db.raw.prepare(`SELECT stage_id FROM run_spans`).all().map((span) => span["stage_id"])).toEqual(["title"]);
+    }).pipe(Effect.provide(Logger.layer([Logger.make(({ message }) => logged.push(String(message)))]))));
+  });
+
   // @spec INV-WF-007
   it("records what a stopped step had cost, once, and keeps no outcome for it", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
@@ -157,6 +218,63 @@ describe("steps", () => {
   })));
 });
 
+// @spec INV-WF-088
+describe("a call that a worker sends again", () => {
+  /** What the control plane keeps of r1. */
+  const kept = () => [
+    t.runRow("r1"),
+    ...["workflow_journal", "factory_events", "run_spans", "spend_entries", "workflow_signals", "approval_gates", "run_activities", "artifacts"].map((table) =>
+      t.db.raw.prepare(`SELECT * FROM ${table} WHERE run_id = 'r1' ORDER BY rowid`).all(),
+    ),
+    t.db.raw.prepare(`SELECT id FROM factory_runs WHERE parent_run_id = 'r1'`).all(),
+  ];
+  /** Make a call twice, and answer with both replies once the second has changed nothing. */
+  const twice = <A>(call: Effect.Effect<A, ControlPlaneError>) =>
+    Effect.gen(function* () {
+      const reply = Effect.catch(call, ({ code }) => Effect.succeed(code));
+      const first = yield* reply;
+      const before = kept();
+      later(1000);
+      const again = yield* reply;
+      expect(kept()).toEqual(before);
+      return [first, again];
+    });
+  const busy = { signature: "http_503", message: "busy" };
+
+  it("changes and announces nothing more, and answers with how a step or wait stands, or that the attempt has ended", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    const started = { next: "run", runSpentMillicents: 0 };
+    expect(yield* twice(run.startStep("write"))).toEqual([started, started]);
+    const finished = { next: "continue", outcome: ok("one") };
+    expect(yield* twice(run.finishStep("write", ok("one"), { costMillicents: 40 }))).toEqual([finished, finished]);
+    yield* run.startStep("cut");
+    expect(yield* twice(run.stopStep("cut", 5))).toEqual([{ recorded: true }, { recorded: false }]);
+    yield* t.send("r1", "go", "now");
+    const waits = [{ kind: "child", name: "part", factoryId: "fac", title: "Part", input: {} }, { kind: "timer", name: "nap", durationMs: 60_000 }, { kind: "review", name: "ok" }] as const;
+    for (const wait of waits) expect(yield* twice(run.ask(wait)), wait.kind).toEqual([{ state: "waiting" }, { state: "waiting" }]);
+    const gone = { state: "ready", outcome: ok("now") };
+    expect(yield* twice(run.ask({ kind: "signal", name: "go" }))).toEqual([gone, gone]);
+    expect(yield* twice(run.waitFor("ok"))).toEqual(["waiting-human-review", "conflict"]);
+    yield* t.decide("r1", "ok", "approved");
+    expect(yield* twice((yield* t.take("r1")).finish())).toEqual(["passed", "conflict"]);
+  })));
+
+  it("announces a try that failed for now once, and the next one again", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.startStep("write");
+    expect(yield* twice(run.finishStep("write", { ok: false, error: busy }, { retryable: true, costMillicents: 5 }))).toEqual([{ next: "retry" }, { next: "retry" }]);
+    expect(yield* t.journal("r1")).toEqual(["write:running"]);
+    expect(yield* twice(run.retry("write", busy))).toEqual(["queued", "conflict"]);
+    later(3_600_000);
+    const second = yield* t.take("r1");
+    yield* twice(second.startStep("write"));
+    yield* twice(second.finishStep("write", { ok: false, error: busy }, { retryable: true, costMillicents: 5 }));
+    expect([t.eventsOf("r1", "run_stage_started").length, t.eventsOf("r1", "run_stage_completed").length, t.spendOf("r1")]).toEqual([2, 2, 10]);
+  })));
+});
+
 describe("a lease that moved on", () => {
   // @spec INV-WF-007
   it("counts what a completion reports once on the run and its arm, also after the step did, and after the lease was lost", () => Effect.runPromise(Effect.gen(function* () {
@@ -176,6 +294,31 @@ describe("a lease that moved on", () => {
     expect(yield* t.code(complete("r2", "write"))).toBe("conflict");
     expect(yield* t.code(complete("r2", "write"))).toBe("conflict");
     expect([t.spendOf("r2"), t.runRow("r2").cost_millicents, armCost()]).toEqual([40, 40, 80]);
+  })));
+
+  // @spec INV-WF-006, INV-WF-007
+  it("refuses every call once the lease has run out, also before anything has noticed that, and counts only the money", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.startStep("write");
+    const kept = () => t.db.raw.prepare(`SELECT * FROM workflow_journal WHERE run_id = 'r1'`).all();
+    const before = [t.runRow("r1"), kept()];
+    later(3_600_000);
+    const answers = yield* Effect.all([
+      t.code(run.open()),
+      t.code(run.startStep("write")),
+      t.code(run.startStep("next")),
+      t.code(run.finishStep("write", ok())),
+      t.code(run.stopStep("write", 0)),
+      t.code(run.ask({ kind: "timer", name: "nap", durationMs: 0 })),
+      t.code(run.elsewhere("write", [])),
+      t.code(run.finish()),
+    ]);
+    expect(new Set(answers)).toEqual(new Set(["conflict"]));
+    expect([t.runRow("r1"), kept()]).toEqual(before);
+    for (const _ of [1, 2]) expect(yield* t.code(run.finishStep("write", ok(), { costMillicents: 30 }))).toBe("conflict");
+    expect(t.spendOf("r1")).toBe(30);
+    expect(kept()).toEqual(before[1]);
   })));
 
   // @spec INV-WF-006, INV-WF-007
@@ -233,7 +376,7 @@ describe("retries", () => {
     later(defaultFactorifyConfig.retry.initialIntervalSec * 1000);
     const second = yield* t.take("r1");
     expect((yield* second.open()).finished.map((f) => f.name)).toEqual(["plan"]);
-    expect(yield* second.startStep("write")).toEqual({ next: "run", runSpentMillicents: 5 });
+    expect(yield* second.startStep("write")).toEqual({ next: "run", runSpentMillicents: 5, startedBefore: true });
     yield* second.finishStep("write", ok("text"), { costMillicents: 5 });
     const write = (yield* t.entries("r1")).at(-1);
     expect(write).toMatchObject({ name: "write", attempt: 2, costMillicents: 10, status: "completed" });
@@ -452,19 +595,30 @@ describe("finishing", () => {
 
 describe("control of a run", () => {
   // @spec INV-WF-029
-  it("answers cancel at the next step once a cancellation is requested, and ends cancelled however it is left", () => Effect.runPromise(Effect.gen(function* () {
+  it("answers cancel at the next step or wait once a cancellation is requested, and ends cancelled however it is left", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("write");
     yield* cancelRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
     yield* run.finishStep("write", ok());
     expect(yield* run.startStep("next")).toEqual({ next: "cancel" });
+    for (const wait of [
+      { kind: "child", name: "part", factoryId: "fac", title: "Part", input: {} },
+      { kind: "timer", name: "nap", durationMs: 1 },
+      { kind: "review", name: "ok" },
+    ] as const) {
+      expect(yield* run.ask(wait), wait.kind).toEqual({ state: "cancelled" });
+    }
+    expect(yield* t.journal("r1")).toEqual(["write:completed"]);
+    expect(t.db.raw.prepare(`SELECT id FROM factory_runs WHERE parent_run_id = 'r1'`).all()).toEqual([]);
     expect(yield* run.finish(ok("late"))).toBe("cancelled");
 
     for (const [runId, leave] of [
       ["w", (r: typeof run) => r.waitFor("t")],
       ["e", (r: typeof run) => r.elsewhere("x", [])],
       ["f", (r: typeof run) => r.retry("x", { signature: "s", message: "m" })],
+      // How an older worker gives up an attempt whose wait was answered with "cancelled".
+      ["o", (r: typeof run) => completeStage.run(t.deps, { workerId: "w1", runId: r.runId, attempt: r.attempt, stageId: "x", ok: false, durationMs: 1, errorSignature: "journal_refused" }).pipe(Effect.map(({ status }) => status))],
     ] as const) {
       later(1000);
       yield* t.push(runId);

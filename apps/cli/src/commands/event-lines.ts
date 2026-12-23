@@ -1,5 +1,6 @@
 /** What an event is to a person who follows runs, in a line. */
 import { counted, dollars, duration, endedBy, errorText, loweredBy, oneLine } from "@factorify/application/control-plane/schemas";
+import { Option, Schema } from "effect";
 import type { PlaneEvent } from "./event-feed";
 
 const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
@@ -18,6 +19,8 @@ const numberIn = ({ payload }: PlaneEvent, field: string): number => {
   const value = payload[field];
   return typeof value === "number" ? value : 0;
 };
+
+const decodeNames = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 const because = (why: string | undefined): string => (why === undefined ? "" : `: ${oneLine(why)}`);
 
@@ -113,6 +116,7 @@ const OF_A_RUN: Readonly<Record<string, Line>> = {
     // It woke the run, and that event says so.
     event.payload["matchedWaiter"] === true && textIn(event, "nextRunStatus") === "queued" ? undefined : `${event.actor} sent it the signal "${textIn(event, "signalName")}"`,
   run_transitioned: moved,
+  signals_unused: (event) => `never used the signals ${Option.getOrElse(decodeNames(event.payload["signals"]), () => []).join(", ")}`,
   run_cancel_requested: (event) => `${event.actor} asked to cancel it${because(textIn(event, "reason"))}`,
   run_passed: () => "passed",
   run_failed: (event) => `failed: ${failure(event)}`,

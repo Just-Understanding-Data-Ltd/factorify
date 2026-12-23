@@ -68,6 +68,42 @@ const raceOf = (one: Racer, other: Racer, journalOf: (journal: RunJournal, memor
     return taken;
   });
 
+// @spec INV-DUR-051
+describe.each<[string, Racer]>([
+  ["waitForSignal", waitForSignal("stop", Schema.String)],
+  ["DurableDeferred.await", DurableDeferred.await(DurableDeferred.make("stop", { success: Schema.String }))],
+])("the signals a workflow gave up waiting for: %s", (_, stop) => {
+  it.each(["at once", "in a later attempt"])("are named when it ends %s, and those it got are not", (ends) =>
+    run(
+      Effect.gen(function* () {
+        const told: Array<ReadonlyArray<string> | undefined> = [];
+        const flow = workflow("w", options, () =>
+          Effect.gen(function* () {
+            yield* waitForSignal("go", Schema.String);
+            yield* Effect.raceFirst(stop, step("publish", Effect.succeed("published")));
+            yield* step("send", Effect.sync(() => (memory.signal("stop", "too late"), "sent")));
+            if (ends === "in a later attempt") yield* humanReview("approve");
+            return "done";
+          }),
+        );
+        const memory = makeRun(flow);
+        memory.signal("go", "now");
+        const attempt = Effect.suspend(() => {
+          const journal = memory.claim();
+          return attemptOf(flow, memory, { ...journal, finish: (result) => (told.push(result.signalsGivenUp), journal.finish(result)) });
+        });
+        yield* attempt;
+        if (ends === "in a later attempt") {
+          memory.answer("approve", approved);
+          yield* attempt;
+        }
+        expect(told).toEqual([["stop"]]);
+        expect(memory.unusedSignals()).toEqual(["stop"]);
+      }),
+    ),
+  );
+});
+
 // @spec INV-WF-038
 it("a step beats an answer that came after it, though both are there when the journal is read", () =>
   run(

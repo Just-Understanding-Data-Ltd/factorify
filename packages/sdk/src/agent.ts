@@ -87,7 +87,7 @@ const sentBackWith = ({ note, tags = [], data = {} }: Feedback): ReadonlyArray<s
 ];
 
 const ask = <S extends AnswerSchema>(options: AgentOptions<S>) =>
-  StepContext.use(({ arm, feedback, tools }) =>
+  StepContext.use(({ arm, feedback, startedBefore, tools }) =>
     Effect.gen(function* () {
       const { returns, prompt, thread, timeoutSec } = options;
       const { choice, instructions } = yield* Effect.fromResult(Result.mapError(choose(arm, options), (message) => new StepError({ signature: "arm_malformed", message })));
@@ -100,6 +100,7 @@ const ask = <S extends AnswerSchema>(options: AgentOptions<S>) =>
           prompt,
           ...(previous ? [`Your previous version:\n${asText(previous)}`] : []),
           ...(feedback ? sentBackWith(feedback) : []),
+          ...(startedBefore ? ["An earlier try at this did not finish. Files it made and things it did may remain: check before you do them again."] : []),
           ...(returns ? [`Answer only with JSON that fits this JSON Schema:\n${JSON.stringify(Schema.toJsonSchemaDocument(returns))}`] : []),
         ].join("\n\n"),
         ...(thread ? { thread } : {}),

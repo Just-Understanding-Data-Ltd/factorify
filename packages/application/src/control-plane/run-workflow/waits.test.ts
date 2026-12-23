@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { sweepControlPlane } from "../maintenance";
-import { failed, later, ok, reopen, t, useWorkflowTest } from "./testing";
+import { failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
 import { resolveApproval } from "../use-cases/approvals";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
 import { sendRunSignal } from "../use-cases/workflow-signals";
@@ -173,6 +173,32 @@ describe("timers", () => {
     expect(yield* (yield* t.take("r1")).ask(timer("cool", 1000))).toMatchObject({ state: "ready" });
   })));
 
+  // @spec INV-WF-086
+  it.each(["asked for", "waited for"])("finishes timers in the order of their time when no sweep has seen them: the later one is %s first", (seen) => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(timer("long", 2000));
+    yield* run.ask(timer("short", 1000));
+    later(3000);
+    if (seen === "asked for") expect(yield* run.ask(timer("long", 2000))).toMatchObject({ state: "ready" });
+    else expect(yield* run.waitFor("long", "short")).toBe("queued");
+    const again = seen === "asked for" ? run : yield* t.take("r1");
+    expect((yield* again.open()).finished.map(({ name }) => name)).toEqual(["write", "short", "long"]);
+  })));
+
+  // @spec INV-WF-086
+  it("leaves the due timer of another run to wake that run", () => Effect.runPromise(Effect.gen(function* () {
+    const other = yield* t.begin("r2");
+    yield* other.ask(timer("nap", 1000));
+    yield* other.waitFor("nap");
+    const run = yield* t.begin("r1");
+    yield* run.ask(timer("nap", 1000));
+    later(2000);
+    expect(yield* run.ask(timer("nap", 1000))).toMatchObject({ state: "ready" });
+    expect(t.runRow("r2").status).toBe("sleeping");
+    yield* sweepControlPlane(t.deps, new Date());
+    expect(t.runRow("r2").status).toBe("queued");
+  })));
+
   it("finishes at once with no time to wait, and refuses a time that is not one", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     expect(yield* run.ask(timer("now", 0))).toMatchObject({ state: "ready" });
@@ -261,6 +287,40 @@ describe("child runs", () => {
       state: "ready",
       outcome: { ok: false, error: { signature: "child_refused" } },
     });
+    expect((yield* t.entries("r1")).find(({ name }) => name === "third")).toMatchObject({ status: "failed", childRunId: null });
+    expect(t.db.raw.prepare(`SELECT COUNT(*) AS n FROM factory_runs WHERE parent_run_id = 'r1'`).get()?.["n"]).toBe(2);
+  })));
+
+  // @spec INV-WF-018
+  it.each(["child_rejected", "child_terminated", "child_timed_out", "child_failed"])("wakes the parent with a failure when the child ends another way: %s", (signature) => Effect.runPromise(Effect.gen(function* () {
+    yield* reopen(NEVER_SLOWS);
+    const run = yield* t.begin("r1");
+    yield* run.ask(child("part"));
+    yield* run.waitFor("part");
+    const childId = yield* childOf("r1", "part");
+    if (signature === "child_terminated") yield* terminateRun.run(t.deps, { runId: childId, actor: "alice", reason: "stop" });
+    if (signature === "child_rejected") {
+      const part = yield* t.take(childId);
+      yield* part.ask(review("ok"));
+      yield* part.waitFor("ok");
+      yield* t.decide(childId, "ok", "rejected");
+    }
+    if (signature === "child_timed_out") {
+      t.db.raw.prepare(`UPDATE factory_runs SET execution_timeout_sec = 60 WHERE id = ?`).run(childId);
+      later(61_000);
+      yield* sweepControlPlane(t.deps, new Date());
+    }
+    // Every worker that takes it dies.
+    while (signature === "child_failed" && t.runRow(childId).status !== "failed") {
+      yield* t.register("w1");
+      yield* t.take(childId);
+      later(3_600_000);
+      yield* sweepControlPlane(t.deps, new Date());
+      later(3_600_000);
+    }
+    expect(t.runRow("r1").status).toBe("queued");
+    yield* t.register("w1");
+    expect(yield* (yield* t.take("r1")).ask(child("part"))).toMatchObject({ state: "ready", outcome: { ok: false, error: { signature } } });
   })));
 
   // @spec INV-WF-013
@@ -273,6 +333,7 @@ describe("child runs", () => {
     expect(yield* run.waitFor("part")).toBe("queued");
   })));
 
+  // @spec INV-DUR-020
   it("closes the child with its parent, which forgets the wait", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(child("part"));
@@ -332,17 +393,25 @@ describe("several waits", () => {
     expect(yield* (yield* t.take("r1")).ask(review("ok"))).toMatchObject({ state: "ready" });
   })));
 
+  // @spec INV-WF-014
   it("decides one of two parallel reviews at a time", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(review("text-ok"));
     yield* run.ask(review("image-ok"));
     yield* run.waitFor("text-ok", "image-ok");
     expect(yield* t.deps.workflow.listPendingApprovals()).toHaveLength(2);
+    const asked = yield* t.gate("r1", "image-ok");
     yield* t.decide("r1", "text-ok", "approved");
     const again = yield* t.take("r1");
+    // Nothing is asked of a person while the run goes on.
+    expect(yield* t.deps.workflow.listPendingApprovals()).toEqual([]);
     expect(yield* again.ask(review("text-ok"))).toMatchObject({ state: "ready" });
     expect(yield* again.ask(review("image-ok"))).toEqual({ state: "waiting" });
     expect(yield* again.waitFor("image-ok")).toBe("waiting-human-review");
+    const pending = yield* t.deps.workflow.listPendingApprovals();
+    expect(pending.map(({ gate_id }) => gate_id)).toEqual(["image-ok"]);
+    expect(pending[0]?.id).not.toBe(asked);
+    expect(t.db.raw.prepare(`SELECT status FROM approval_gates WHERE id = ?`).get(asked)?.["status"]).toBe("superseded");
   })));
 
   it("is not woken by a wait the workflow stopped asking for", () => Effect.runPromise(Effect.gen(function* () {

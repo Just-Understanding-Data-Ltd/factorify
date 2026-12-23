@@ -26,7 +26,7 @@ import {
 import { choiceOf } from "./settings";
 import { describeFailure, WorkflowMistake, WorkflowStuck } from "./failure";
 import { type JournalError, type RunJournal, StepError, type StepHost, type StepNotes, type StepReport } from "./journal";
-import { type Artifact, type AskedAgent, type EntryKind, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";
+import { type Artifact, type AskedAgent, type EntryKind, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type StartStepReply, type Wait } from "./protocol";
 import { type NamedStep, StepContext } from "./runtime";
 import { outcomeOf } from "./values";
 
@@ -67,6 +67,8 @@ export interface Attempt {
   readonly claim: (name: string) => Effect.Effect<void>;
   readonly step: (step: NamedStep) => Effect.Effect<EntryOutcome>;
   readonly wait: (wait: Wait) => Effect.Effect<EntryOutcome>;
+  /** The signals the workflow has waited for and was not given. */
+  readonly signalsGivenUp: () => ReadonlyArray<string>;
   /** Keep an outcome the workflow's code came to by itself, unless one is kept already. */
   readonly record: (name: string, outcome: EntryOutcome) => Effect.Effect<void>;
   /** The outcome kept first of any of these, by this attempt or an earlier one. */
@@ -131,6 +133,14 @@ export const makeAttempt = Effect.fnUntraced(function* (
     const entry = earliest === undefined || mayLeaveOut ? undefined : open.finished[earliest];
     return entry ? { insteadOf: entry.name } : {};
   };
+  /** The signals the workflow waited for, in this attempt or an earlier one. */
+  const signals = new Set(open.finished.flatMap(({ name, kind }) => (kind === "signal" ? [name] : [])));
+  /** The positions of what the workflow was given. */
+  const given = new Set<number>();
+  const give = ({ position, outcome }: { readonly position: number; readonly outcome: EntryOutcome }): Option.Option<EntryOutcome> => {
+    given.add(position);
+    return Option.some(outcome);
+  };
   /**
    * Opened when the workflow's code is back where it was. Nothing new starts before that, or a step that
    * lost a race, or was stopped by a sibling's failure, would start again only to be stopped again.
@@ -175,8 +185,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
       if (entry === undefined) return Option.none();
       // One name can have been answered from inside and outside, and a race that is decided does not run its branches again.
       if (others.length > 0 || asked.some(({ name }) => name.startsWith("raceAll/"))) mayLeaveOut = true;
-      const { position, outcome } = entry;
-      if (!unasked.has(position)) return Option.some(outcome);
+      const { position } = entry;
+      if (!unasked.has(position)) return give(entry);
       const turn = held.get(position) ?? (yield* Deferred.make<void>());
       held.set(position, turn);
       stirred.openUnsafe();
@@ -189,7 +199,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
           return Deferred.succeed(turn, undefined);
         }),
       );
-      return Option.some(outcome);
+      return give(entry);
     });
 
   // Doing things.
@@ -287,13 +297,14 @@ export const makeAttempt = Effect.fnUntraced(function* (
     );
 
   type Entry = Pick<NamedStep, "name" | "kind">;
-  const begin = (asked: Parameters<RunJournal["startStep"]>[0]): Effect.Effect<{ readonly outcome: EntryOutcome } | { readonly runSpentMillicents: number }, JournalError> =>
+  type Begun = Extract<StartStepReply, { readonly next: "run" }>;
+  const begin = (asked: Parameters<RunJournal["startStep"]>[0]): Effect.Effect<{ readonly outcome: EntryOutcome } | Begun, JournalError> =>
     Effect.flatMap(journal.startStep(asked), (reply) => {
       if (reply.next === "cancel") return Effect.andThen(Deferred.succeed(over, { stop: "cancelled" }), Effect.interruptible(Effect.never));
-      return Effect.succeed(reply.next === "finished" ? { outcome: reply.outcome } : { runSpentMillicents: reply.runSpentMillicents });
+      return Effect.succeed(reply.next === "finished" ? { outcome: reply.outcome } : reply);
     });
-  const start = ({ name, kind }: Entry, work: (runSpentMillicents: number) => Effect.Effect<Next, JournalError>): Effect.Effect<Next, JournalError> =>
-    Effect.flatMap(Effect.suspend(() => begin({ name, kind, ...leftOut() })), (begun) => ("outcome" in begun ? Effect.succeed(begun) : work(begun.runSpentMillicents)));
+  const start = ({ name, kind }: Entry, work: (begun: Begun) => Effect.Effect<Next, JournalError>): Effect.Effect<Next, JournalError> =>
+    Effect.flatMap(Effect.suspend(() => begin({ name, kind, ...leftOut() })), (begun) => ("outcome" in begun ? Effect.succeed(begun) : work(begun)));
 
   /** A tool must not go on without the journal: what it starts and pays for would be forgotten. */
   const journalled = <A>(call: Effect.Effect<A, JournalError>): Effect.Effect<A, StepError> =>
@@ -373,7 +384,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
     });
 
   /** Run the handler and save what came of it. Uninterruptible, but for the handler itself. */
-  const perform = (step: NamedStep, runSpentMillicents: number): Effect.Effect<Next, JournalError> =>
+  const perform = (step: NamedStep, { runSpentMillicents, startedBefore = false, feedback: told }: Begun): Effect.Effect<Next, JournalError> =>
     Effect.gen(function* () {
       const { name, kind } = step;
       const startedAt = yield* Clock.currentTimeMillis;
@@ -393,7 +404,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
             sessionId = id;
           }),
       };
-      const feedback = open.feedback?.step === name ? open.feedback : undefined;
+      // An older control plane only says it when the run is opened.
+      const feedback = told ?? (open.feedback?.step === name ? open.feedback : undefined);
       const exit = yield* host.tools({ name, needs: step.needs, run: open, runSpentMillicents, feedback, report, notes: notesOf(name) }).pipe(
         Effect.flatMap((tools) =>
           Effect.provideService(inTime(step), StepContext, {
@@ -402,6 +414,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
             attempt,
             arm: open.arm,
             idempotencyKey: `${runId}/${name}`,
+            startedBefore,
             feedback,
             addCost: tools.addCost,
             tools: {
@@ -471,7 +484,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
           (room): Effect.Effect<Next, JournalError> =>
             room === "elsewhere"
               ? Effect.succeed({ blocked: { reason: "elsewhere", step: named.name, needs: named.needs } })
-              : start(named, (runSpentMillicents) => perform(named, runSpentMillicents)),
+              : start(named, (begun) => perform(named, begun)),
         ),
       ),
     );
@@ -486,12 +499,14 @@ export const makeAttempt = Effect.fnUntraced(function* (
           yield* tellEarlier(name);
           return { outcome: reply.outcome } satisfies Next;
         }
+        if (reply.state === "cancelled") yield* Deferred.succeed(over, { stop: "cancelled" });
         unanswered.add(mine);
         return { blocked: { reason: "waiting", name } } satisfies Next;
       });
-      return Effect.ensuring(
-        answer(asked, saving.withPermit(ask), Deferred.await(mine.told)),
-        Effect.sync(() => unanswered.delete(mine)),
+      if (asked.kind === "signal") signals.add(name);
+      return answer(asked, saving.withPermit(ask), Deferred.await(mine.told)).pipe(
+        Effect.tap(() => Effect.sync(() => Option.map(Option.fromUndefinedOr(kept.get(name)), give))),
+        Effect.ensuring(Effect.sync(() => unanswered.delete(mine))),
       );
     });
 
@@ -552,5 +567,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
     }
   });
 
-  return { mistake, mistaken: Deferred.await(wrong), claim, step, wait, record, recall, fibers, stopped: Effect.raceFirst(Deferred.await(over), nothingLeftToDo) };
+  const signalsGivenUp = () => [...signals].filter((name) => !given.has(kept.get(name)?.position ?? -1));
+
+  return { mistake, mistaken: Deferred.await(wrong), claim, step, wait, signalsGivenUp, record, recall, fibers, stopped: Effect.raceFirst(Deferred.await(over), nothingLeftToDo) };
 });

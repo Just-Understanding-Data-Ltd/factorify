@@ -1,5 +1,6 @@
 /** The control plane's journal as a trial of the SDK's journal rules and histories: one run that worker w1 carries out. */
 import { Effect, Schema } from "effect";
+import { expect } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { JournalError, type RunJournal } from "@factorify/sdk";
 import { type ApprovalRule, type JournalTrial, TRIAL } from "@factorify/sdk/journal-rules/testing";
@@ -11,6 +12,9 @@ import type { ControlPlaneError } from "../../schemas";
 import { resolveApproval } from "../../use-cases/approvals";
 import { cancelRun } from "../../use-cases/run-control";
 import { factory, later, NEVER_SLOWS, ok, reopen, t } from "../testing";
+
+const UnusedSignals = Schema.Struct({ signals: Schema.fromJsonString(Schema.Array(Schema.String)) });
+const decodeUnused = Schema.decodeUnknownSync(Schema.Array(UnusedSignals));
 
 export const trialConfig = mergeFactorifyConfig({
   ...NEVER_SLOWS,
@@ -109,5 +113,10 @@ export const openTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial> =>
         decodeDiverged(t.eventsOf("r1", "replay_diverged")).map(({ attempt, stageId: name, insteadOf }) => ({ attempt, name, insteadOf })),
       ),
       requestCancel: happens(cancelRun.run(t.deps, { runId: "r1", actor: "ann", reason: "stop" })),
+      unusedSignals: Effect.sync(() => {
+        const events = decodeUnused(t.eventsOf("r1", "signals_unused"));
+        expect(events.length).toBeLessThan(2);
+        return events.flatMap(({ signals }) => signals);
+      }),
     } satisfies JournalTrial;
   }).pipe(Effect.orDie);

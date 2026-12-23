@@ -168,6 +168,7 @@ export const OpenRunSchema = Schema.Struct({
   passMark: Schema.Number,
   /** Every finished entry, in the order they finished. */
   finished: Schema.Array(Schema.Struct({ name: Schema.String, kind: EntryKindSchema, outcome: EntryOutcomeSchema })),
+  /** What the run was last sent back with. For workers that do not read it from the answer to a step's start. */
   feedback: Schema.optional(FeedbackSchema),
 });
 export type OpenRun = typeof OpenRunSchema.Type;
@@ -189,8 +190,16 @@ export const StartStepInputSchema = Schema.Struct({
 export type StartStepInput = typeof StartStepInputSchema.Type;
 
 export const StartStepReplySchema = Schema.Union([
-  /** Do the work. `runSpentMillicents` is what the run has cost so far. */
-  Schema.Struct({ next: Schema.Literal("run"), runSpentMillicents: Schema.Number }),
+  /** Do the work. */
+  Schema.Struct({
+    next: Schema.Literal("run"),
+    /** What the run has cost so far. */
+    runSpentMillicents: Schema.Number,
+    /** An earlier attempt started this step and did not finish it. */
+    startedBefore: Schema.optional(Schema.Boolean),
+    /** What the step was sent back with, until it finishes well. */
+    feedback: Schema.optional(FeedbackSchema),
+  }),
   /** The step had already finished. */
   Schema.Struct({ next: Schema.Literal("finished"), outcome: EntryOutcomeSchema }),
   /** The run's cancellation was requested. */
@@ -319,6 +328,8 @@ export type AskWaitInput = typeof AskWaitInputSchema.Type;
 export const AskWaitReplySchema = Schema.Union([
   Schema.Struct({ state: Schema.Literal("ready"), outcome: EntryOutcomeSchema }),
   Schema.Struct({ state: Schema.Literal("waiting") }),
+  /** The run is to be cancelled, so nothing was started. */
+  Schema.Struct({ state: Schema.Literal("cancelled") }),
 ]);
 export type AskWaitReply = typeof AskWaitReplySchema.Type;
 
@@ -347,6 +358,8 @@ export const FinishRunInputSchema = Schema.Struct({
   outcome: EntryOutcomeSchema,
   /** The run's result when it is a file; otherwise the control plane keeps the value as text or JSON. */
   artifact: Schema.optional(ArtifactSchema),
+  /** Signals the workflow asked for and stopped waiting for, such as one that lost a race. The run then says which of them came all the same. */
+  signalsGivenUp: Schema.optional(Schema.Array(EntryNameSchema)),
 });
 export type FinishRunInput = typeof FinishRunInputSchema.Type;
 

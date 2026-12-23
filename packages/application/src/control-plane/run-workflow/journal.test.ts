@@ -18,7 +18,6 @@ const signalsOf = (runId: string, name: string) =>
     .map((row) => row["status"]);
 
 describe("steps", () => {
-  // @spec INV-WF-006
   it("announces a step once for each attempt that starts it, and names the attempt that has it now", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     const first = yield* t.take("r1");
@@ -66,6 +65,16 @@ describe("verdicts", () => {
     yield* run.finishStep("judge", failed("no_answer"), { kind: "eval", score: 20, blockers: 1 });
     expect(t.runRow("r1")).toMatchObject({ rubric_score: null, blocker_count: 0 });
     expect(yield* run.finish()).toBe("passed");
+  })));
+
+  // @spec INV-WF-027
+  it.each([[90, "passed"], [20, "failed"]] as const)("goes by the verdict before a judge that failed: %i ends %s", (score, status) => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.judge("one", score);
+    yield* run.startStep("two", "eval");
+    yield* run.finishStep("two", failed("no_answer"), { kind: "eval" });
+    expect(yield* run.finish()).toBe(status);
+    if (status === "failed") expect(t.runRow("r1").last_error).toMatch(/"?one"?.*20.*80/);
   })));
 
   // @spec INV-WF-027
@@ -212,7 +221,6 @@ describe("going back", () => {
     expect((yield* (yield* t.take("r1")).open()).feedback).toMatchObject({ previous: "draft three" });
   })));
 
-  // @spec INV-WF-018
   it("tells listeners about the child it cancels", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask({ kind: "child", name: "part", factoryId: "fac", title: "Part", input: {} });

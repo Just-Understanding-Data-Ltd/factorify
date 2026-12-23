@@ -77,7 +77,7 @@ invariants:
     subsystem: journal
     test_ref: packages/sdk/src/engine.test.ts
   - id: INV-WF-003
-    rule: "When an attempt ends without reporting (a crash or a lost lease), the next attempt shall repeat only the steps that had started and not finished, and shall give each the idempotency key it had before, `<runId>/<step>`."
+    rule: "When an attempt ends without reporting (a crash or a lost lease), the next attempt shall repeat only the steps that had started and not finished, and shall give each the idempotency key it had before, `<runId>/<step>`. A step shall have that key also when it is done again because the run was sent back, and only the step the run was sent back to shall be given the reviewer's feedback, so that its handler can tell new work from a repeat."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/sdk/src/engine.test.ts
@@ -92,7 +92,7 @@ invariants:
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
   - id: INV-WF-006
-    rule: "The control plane shall accept open, start, finish, ask, leave and finish-run only from the worker holding the run's unexpired lease for the attempt it names, and shall answer any other caller with conflict, changing nothing but the cost ledger; on a conflict the engine shall start nothing more in that attempt."
+    rule: "The control plane shall accept open, start, finish, stop, ask, leave and finish-run only from the worker holding the run's unexpired lease for the attempt it names, also before the lease has been swept, and shall answer any other caller with conflict, changing nothing but the cost ledger; on a conflict the engine shall start nothing more in that attempt."
     enforcement: integration_test
     subsystem: leases
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
@@ -132,7 +132,7 @@ invariants:
     subsystem: leaving
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
   - id: INV-WF-014
-    rule: "When a wait is asked for the first time, the control plane shall start it: set the timer, open the review, listen for the signal or create the child run. Asking again, in any attempt, shall start nothing and shall not move a timer's end."
+    rule: "When a wait is asked for the first time, the control plane shall start it: set the timer, record the review, which the factory's rule may approve at once, listen for the signal or create the child run. Asking again, in any attempt, shall start nothing and shall not move a timer's end. A review shall be put to people when the run is put down to wait for it, not before, and a run shall have at most one pending gate for each review."
     enforcement: integration_test
     subsystem: waits
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
@@ -152,7 +152,7 @@ invariants:
     subsystem: waits
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
   - id: INV-WF-018
-    rule: "A child entry shall have exactly one child run, which carries on without its parent's worker. When the child ends, the entry shall finish with the child's value if it passed and with a failure if it did not, whichever way it ended."
+    rule: "A child entry shall have exactly one child run, which carries on without its parent's worker, or none when it may not be started, and then the entry shall finish at once as failed (child_refused). When the child ends, however it ends, the entry shall finish with the child's value if it passed and with a failure if it did not."
     enforcement: integration_test
     subsystem: waits
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
@@ -162,12 +162,12 @@ invariants:
     subsystem: rewind
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
   - id: INV-WF-020
-    rule: "When a failed run is run again, the control plane shall also forget its failed entries. Forgotten rows shall be kept for history under another key, and shall not be answers to a replay."
+    rule: "When a failed run is run again, the control plane shall also forget its failed entries (INV-DUR-020 says how entries are forgotten)."
     enforcement: integration_test
     subsystem: rewind
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
   - id: INV-WF-021
-    rule: "When a run is sent back to a step, the control plane shall give that step alone the note and the value it had before, on every attempt until it finishes."
+    rule: "When a run is sent back to a step, the control plane shall give that step alone the note and the value it had before, on every attempt until it finishes well, also when the run is sent back to another step meanwhile."
     enforcement: integration_test
     subsystem: rewind
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
@@ -197,7 +197,7 @@ invariants:
     subsystem: capabilities
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
   - id: INV-WF-027
-    rule: "When the workflow returns a value, the control plane shall end the run as passed, unless the last eval that finished turned the work down (a score below the pass mark, or a blocker) and no review was approved after it: then it shall end the run as failed, naming that eval, its score and the pass mark."
+    rule: "When the workflow returns a value, the control plane shall end the run as passed, unless the last eval that finished with a score turned the work down (a score below the rubric's pass mark, or a blocker) and no review was approved after it: then it shall end the run as failed, naming that eval, its score and the pass mark. An eval that failed gives no verdict, so the one before it still counts."
     enforcement: integration_test
     subsystem: ending
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
@@ -207,12 +207,12 @@ invariants:
     subsystem: ending
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
   - id: INV-WF-029
-    rule: "When a run's cancellation was requested, the engine shall start no other step and shall stop the ones under way, and the control plane shall end the run as cancelled whatever the attempt reports."
+    rule: "When a run's cancellation was requested, the control plane shall start no other step or wait of it and create no child run, the engine shall stop the steps under way, and the control plane shall end the run as cancelled whatever the attempt reports."
     enforcement: integration_test
     subsystem: ending
     test_ref: packages/worker/src/create-worker.test.ts
   - id: INV-WF-030
-    rule: "A worker shall never run more steps of one capability at once than its worker queue has slots. A step shall hold room in its queues only while its handler runs, and its run for a second after that at most (INV-WF-070), so a run that waits holds none."
+    rule: "A worker shall never run more steps of one capability at once than its worker queue has slots. A step shall hold room in its queues from just before it is started until its result is saved or the attempt is given up, and its run for a second after that at most (INV-WF-070), so a run that waits holds none."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
@@ -431,13 +431,38 @@ invariants:
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/effect-workflow.test.ts
+  - id: INV-WF-085
+    rule: "When a step starts that an earlier attempt started and did not finish, also when the run ended or was sent back meanwhile, the control plane shall say so, a handler shall be able to see it, and an agent that does the step shall be told that an earlier try may have left work behind."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
+  - id: INV-WF-086
+    rule: "When several timers of one run are due and not finished yet, the control plane shall finish them in the order of their time, whether the clock sweep, a wait that is asked for or a worker that leaves the run is the first to look at one."
+    enforcement: integration_test
+    subsystem: waits
+    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+  - id: INV-WF-087
+    rule: "The events and the span of a step shall hold ids, states, times, costs, scores, error signatures and the address and hash of a file it made, and never a prompt, an answer or an input. If one of them cannot be written, then the control plane shall log that, and the step shall start or keep its outcome as if it had been."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+  - id: INV-WF-088
+    rule: "When a worker sends the same start, finish, stop, ask, leave or finish-run of an attempt again, the control plane shall change and announce nothing more than the first call did. A finished step shall answer with its first outcome, a wait with how it stands now, and a call whose attempt has ended with conflict."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+  - id: INV-WF-089
+    rule: "When a step has noted something under a key, the control plane shall keep the note through a crash, a retry, a rerun and a send-back to that step, and the engine shall give it to every later attempt at the step and shall not do the noted work again under that key. What was not saved is no note."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
 
 failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."
   - "A workflow waits between its steps for something that never comes: it would hold its worker for ever, so its run is ended (INV-WF-083). While another branch waits for a review, a signal, a timer or a child run, a call of its own that never answers still holds the worker."
   - "A run that is cancelled still ends the step under way. When that step fails, the workflow has failed, so the code of its compensations begins, but no step of them is carried out (INV-WF-093). What undoes something therefore belongs in a step."
   - "A run has 5,000 entries and asks for another: it fails, and a compensation can start no step either (INV-WF-084)."
-  - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."
+  - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key and is told that it was started before (INV-WF-085)."
   - "A review is answered while the worker is putting the run down: the run is queued again at once (INV-WF-013)."
   - "A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-WF-023, INV-WF-024)."
   - "A step that must not be retried failed: the run fails, and a person can run it again from that step (INV-WF-020)."

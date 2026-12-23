@@ -61,6 +61,7 @@ data_model: |
   | workflow_signals.request_id | the sender's own id, or NULL | Unique for each run, so a signal sent twice is kept once (INV-DUR-013) |
   | workflow_signals.signal_name | `__cancel` | A cancel request on a running run: delivered while it is open, consumed once the run is cancelled (INV-DUR-007) |
   | workflow_journal.status | invalidated | A forgotten result kept for history (INV-DUR-020) |
+  | workflow_journal.status | retrying | A step whose try failed for now and was announced (INV-WF-088). It is running to everybody else |
   | factory_runs.manifest_json | factoryVersion, workflow { name, version } | Written when the run is created (INV-DUR-006) |
   | factory_runs.parent_close_policy | terminate, request_cancel, abandon | What a child does when its parent ends (INV-DUR-026) |
 
@@ -133,6 +134,11 @@ invariants:
     enforcement: integration_test
     subsystem: signals
     test_ref: packages/domains/factory-runs/src/durable-signals.test.ts
+  - id: INV-DUR-051
+    rule: "When a run ends, the control plane shall record with its end one signals_unused event that names the signals its workflow never used: those that nobody waited for and, when the workflow ended by itself, those that answered a wait it had given up. When the run used them all, it shall record none. The signals themselves shall stay as they are."
+    enforcement: integration_test
+    subsystem: signals
+    test_ref: packages/domains/factory-runs/src/durable-signals.test.ts
   - id: INV-DUR-015
     rule: "If a signal's payload exceeds the configured maximum size, or the run already holds the configured maximum of open (waiting or delivered) signals, then the control plane shall refuse the signal with payload_too_large and store nothing."
     enforcement: integration_test
@@ -159,12 +165,12 @@ invariants:
     subsystem: journal
     test_ref: packages/domains/factory-runs/src/durable-journal.test.ts
   - id: INV-DUR-020
-    rule: "When entries are forgotten (resume or rewind), the control plane shall mark their journal rows invalidated and keep them, re-keyed so the original idempotency key is free, and a replay shall ignore invalidated rows; no code path other than retention shall DELETE from workflow_journal."
+    rule: "When entries are forgotten (by a resume, a rewind, or as the unfinished entries of a run that ends), the control plane shall mark their journal rows invalidated and keep them, re-keyed so the original idempotency key is free, and a replay shall ignore invalidated rows; no code path other than retention shall DELETE from workflow_journal."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/domains/factory-runs/src/durable-journal.test.ts
   - id: INV-DUR-021
-    rule: "When the clock sweep runs at an injected time now, it shall finish only the timers whose wake_at is at or before now, and shall wake a run only when it was put down for that timer; a due timer whose run was not put down for it shall finish all the same, so that it is not scanned again."
+    rule: "When the clock sweep runs at an injected time now, it shall finish every live timer whose wake_at is at or before now, whatever its run is doing, and no other, and shall queue a run again only when the run was put down for that timer."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/domains/factory-runs/src/durable-journal.test.ts

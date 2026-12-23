@@ -4,7 +4,7 @@
  * asks for whatever it waits on, and lets go of the run or finishes it. Every call is one
  * transaction that first checks the lease, so an attempt that lost it can change nothing.
  */
-import { Effect, Option, Schema } from "effect";
+import { Cause, Effect, Option, Schema } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
 import { evaluateApprovalGate } from "@domains/factories";
 import {
@@ -19,7 +19,7 @@ import {
   type FactoryEventEnvelope,
   findEntry,
   findWorkflowRun,
-  finishDueTimer,
+  finishDueTimers,
   finishedEntries,
   finishEntry,
   forgottenValue,
@@ -29,6 +29,7 @@ import {
   lastVerdict,
   liveEntries,
   markAwaited,
+  noteRetry,
   openReviewGate,
   pendingCancelRequest,
   pinnedWorkflow,
@@ -49,6 +50,7 @@ import {
   takeBufferedSignal,
   transitionEvents,
   transitionRun,
+  wasCutOff,
   type WorkflowRun,
 } from "@domains/factory-runs";
 import {
@@ -96,6 +98,10 @@ const tooLarge = (outcome: EntryOutcome, what: string): ControlPlaneError | unde
     ? refuse("payload_too_large", `The value of ${what} is ${size} characters; the most is ${MAX_ENTRY_VALUE_CHARS}. Publish a file instead`)
     : undefined;
 };
+
+/** The journal has the step by now, so failing to tell of it must not fail the worker's call. */
+const orLog = <A, E>(telling: Effect.Effect<A, E>): Effect.Effect<void> =>
+  Effect.asVoid(telling).pipe(Effect.catchCause((cause) => Effect.logWarning("Could not record a step's event or span", Cause.pretty(cause))));
 
 type LeasedRun = WorkflowRun & { readonly runId: string; readonly attempt: number; readonly workflow: WorkflowRef };
 
@@ -158,9 +164,9 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       };
     });
 
-  /** What was asked for when the run was last sent back, until the step it went back to has finished again. */
-  const feedbackFor = (runId: string): Feedback | undefined => {
-    const sentBack = lastSentBack(orm, runId);
+  /** What was asked for when the run was last sent back, or sent back to `step`, until that step has finished again. */
+  const feedbackFor = (runId: string, step?: string): Feedback | undefined => {
+    const sentBack = lastSentBack(orm, runId, step);
     if (!sentBack) return undefined;
     const again = findEntry(orm, runId, sentBack.step);
     if (again && again.finished_seq !== null) return undefined;
@@ -188,10 +194,18 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           if (outcome) return { reply: { next: "finished", outcome } };
           const full = row ? undefined : journalFull(runId);
           if (full) return full;
-          if (row) restartEntry(orm, row, { attempt, workerId, at });
-          else startEntry(orm, { runId, name, kind, attempt, workerId, at });
+          if (!row) startEntry(orm, { runId, name, kind, attempt, workerId, at });
+          else if (row.attempt !== attempt) restartEntry(orm, row, { attempt, workerId, at });
           enterStage(orm, { runId, stageId: stepOfEntry(name), at });
-          const reply = { next: "run", runSpentMillicents: run.cost_millicents } as const;
+          const feedback = feedbackFor(runId, name);
+          // By its times too, for a worker that asks again because it never got the answer.
+          const wasLeft = row !== undefined && (row.attempt !== attempt || row.started_at !== row.created_at);
+          const reply: StartStepReply = {
+            next: "run",
+            runSpentMillicents: run.cost_millicents,
+            ...(wasLeft || wasCutOff(orm, runId, name) ? { startedBefore: true } : {}),
+            ...(feedback ? { feedback } : {}),
+          };
           // A call the worker sent again starts nothing new.
           if (row?.attempt === attempt) return { reply };
           return { reply, started: run, diverged: row ? undefined : recordDivergence(orm, run, { name, insteadOf, workerId, at }) };
@@ -208,7 +222,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           stageId: name,
           workerId,
           payload: { kind, attempt },
-        });
+        }).pipe(orLog);
       }
       return reply;
     });
@@ -239,7 +253,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           if (oversize) return oversize;
           if (!outcome.ok && input.retryable === true) {
             const used = attemptsUsed(orm, runId);
-            if (used < deps.getConfig().retry.maxAttempts) return { reply: { next: "retry" }, reported: run };
+            if (used < deps.getConfig().retry.maxAttempts) return { reply: { next: "retry" }, ...(noteRetry(orm, row, at) ? { reported: run } : {}) };
           }
           finishEntry(orm, row, { outcome, at, attempt, workerId, durationMs: input.durationMs, score, blockers, artifact, agents });
           if (artifact) recordStepOutput(orm, { runId, ...artifact }, at);
@@ -268,7 +282,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     );
 
   /** Announce a step that was carried out, and keep its span. */
-  const reportStep = (workerId: string, input: FinishStepInput, run: LeasedRun): Effect.Effect<void, ControlPlaneError> =>
+  const reportStep = (workerId: string, input: FinishStepInput, run: LeasedRun): Effect.Effect<void> =>
     Effect.gen(function* () {
       const { runId, name, kind, outcome, sessionId, durationMs, costMillicents, providerId, artifact, score, blockers } = input;
       yield* deps.instrumentation.emit({
@@ -289,7 +303,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           ...(artifact ? { artifactUri: artifact.uri, artifactSha256: artifact.sha256 } : {}),
           ...(outcome.ok ? {} : { errorSignature: outcome.error.signature }),
         },
-      });
+      }).pipe(orLog);
       yield* deps.runSpans.record({
         runId,
         stageId: name,
@@ -304,7 +318,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           ...(score === undefined ? {} : { rubricScore0to100: score }),
           ...(outcome.ok ? {} : { errorSignature: outcome.error.signature }),
         },
-      });
+      }).pipe(orLog);
     });
 
   /** Let the factory's rule judge a review. The reason it gives is what a reviewer reads when it does not pass. */
@@ -354,11 +368,6 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       case "child": {
         // A child of its own for each start, so a step that is done again does not get the old child back.
         const childRunId = newHexId("run");
-        const row = startEntry(orm, { ...entry, childRunId });
-        const refused = (message: string) => {
-          finishEntry(orm, row, { outcome: { ok: false, error: { signature: "child_refused", message } }, at });
-          return {};
-        };
         const spawned = spawnChildRun(
           orm,
           {
@@ -373,7 +382,12 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           },
           childSpawnContext(orm, deps.getConfig().runs, at),
         );
-        return spawned.ok ? { child: spawned.child } : refused(spawned.message);
+        if (spawned.ok) {
+          startEntry(orm, { ...entry, childRunId });
+          return { child: spawned.child };
+        }
+        finishEntry(orm, startEntry(orm, entry), { outcome: { ok: false, error: { signature: "child_refused", message: spawned.message } }, at });
+        return {};
       }
     }
   };
@@ -382,8 +396,9 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
   const readWait = (row: RunEntryRow, at: string): EntryOutcome | undefined => {
     const outcome = entryOutcome(row);
     if (outcome) return outcome;
-    const answered = (row.kind === "timer" && finishDueTimer(orm, row, at)) || (row.kind === "signal" && takeBufferedSignal(orm, row, at));
-    const now = answered ? findEntry(orm, row.run_id, row.activity_name) : undefined;
+    if (row.kind === "timer") finishDueTimers(orm, row.run_id, at);
+    if (row.kind === "signal") takeBufferedSignal(orm, row, at);
+    const now = findEntry(orm, row.run_id, row.activity_name);
     return now && entryOutcome(now);
   };
 
@@ -394,6 +409,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         workerId,
         input,
         (run, at): { readonly reply: AskWaitReply; readonly child?: SpawnedChildRun | undefined; readonly diverged?: FactoryEventEnvelope | undefined } | ControlPlaneError => {
+          if (pendingCancelRequest(orm, runId) !== undefined) return { reply: { state: "cancelled" } };
           const asked = findEntry(orm, runId, wait.name);
           if (asked && asked.kind !== wait.kind) return refuse("bad_request", `"${wait.name}" is already a ${asked.kind} in run "${runId}"`);
           const started = asked ? {} : startWait(run, workerId, wait, at);
@@ -549,7 +565,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             : {}),
           ...(failure ? { errorSignature: failure.signature, errorMessage: failure.message } : {}),
         },
-        outcome.ok ? { value: outcome.value } : {},
+        { signalsGivenUp: input.signalsGivenUp, ...(outcome.ok ? { value: outcome.value } : {}) },
       );
       return { status };
     });
