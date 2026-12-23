@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fieldLabel, fieldText, missingIn, othersIn, type StartField, startFieldsOf, type StartValues, startOf, valuesIn, withField, withText, withWay, wrongIn } from "./start-values";
+import { fieldLabel, fieldText, inputFieldsOf, missingIn, othersIn, type StartField, startFieldsOf, type StartValues, startOf, valuesIn, withField, withText, withWay, wrongIn } from "./start-values";
 
 const length: StartField = { key: "lengthSec", label: "Length Sec", type: "number", defaultValue: 30, isRequired: false };
 const topic: StartField = { key: "topic", label: "Topic", type: "string", isRequired: true };
@@ -83,6 +83,18 @@ describe("what a schedule gives its runs to start with", () => {
     // An older control plane knows only what an arm can set.
     expect(startFieldsOf({ payloadFields })).toEqual([{ ...audience, defaultValue: "sailors", isRequired: false }, { ...words, isRequired: false }]);
     expect(startFieldsOf(undefined)).toEqual([]);
+  });
+
+  it("asks for what the workflow reads of a run by hand, and for whatever else a run was given, by the kind of its value", () => {
+    const given = { maxWords: 120, topic: "Tides", voiceURL: "x", "reader-level": 'a'.repeat(61), script: "One.\nTwo.", loud: false, sources: ["a"], style: null };
+    const asked = inputFieldsOf({ inputFields: [topic] }, given);
+    expect(asked.map(({ key, label, type, isLong }) => [key, fieldLabel({ ...topic, label }), type, isLong])).toEqual([
+      ["topic", "Topic", "string", false], ["maxWords", "Max words", "number", false], ["voiceURL", "Voice URL", "string", false], ["reader-level", "Reader level", "string", true],
+      ["script", "Script", "string", true], ["loud", "Loud", "boolean", false], ["sources", "Sources", "json", false], ["style", "Style", "json", false],
+    ]);
+    expect(asked.map(({ isRequired }) => isRequired)).toEqual([true, ...Array.from({ length: 7 }, () => false)]);
+    expect(othersIn(startOf(JSON.stringify(given)), asked)).toEqual([]);
+    expect([inputFieldsOf(undefined, {}), inputFieldsOf({ inputFields: [topic] }, {})]).toEqual([[], [{ ...topic, isLong: false }]]);
   });
 
   it("says what a run cannot do without that nobody gave yet", () => {

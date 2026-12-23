@@ -1,10 +1,11 @@
 /**
- * What a schedule gives its runs to start with: a JSON object, that can be filled in as fields for what the
- * factory declares. A field that is left empty is not sent, so that the factory or the arm decides.
+ * What a run is given to start with, by a schedule or by hand: a JSON object, that can be filled in as fields for
+ * what the factory declares. A field that is left empty is not sent, so that the factory or the arm decides.
  */
 import type { FactoryInputField } from "@factorify/application/control-plane/schemas";
 import { Option, Record, Schema } from "effect";
 import type { FactoryRow } from "./types";
+import { sentence } from "./utils";
 
 export const StartValuesSchema = Schema.Struct({
   way: Schema.Literals(["fields", "json"]),
@@ -14,7 +15,10 @@ export const StartValuesSchema = Schema.Struct({
   typed: Schema.Record(Schema.String, Schema.String),
 });
 export type StartValues = typeof StartValuesSchema.Type;
-export type StartField = FactoryInputField;
+export interface StartField extends FactoryInputField {
+  /** Whether what was in it at first takes more than a line. */
+  readonly isLong?: boolean;
+}
 
 const decodeObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
@@ -23,6 +27,38 @@ const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json)
 export const startFieldsOf = (factory: Pick<FactoryRow, "inputFields" | "payloadFields"> | undefined): ReadonlyArray<StartField> => {
   const { inputFields = [], payloadFields = [] } = factory ?? {};
   return [...inputFields, ...payloadFields.filter(({ key }) => !inputFields.some((field) => field.key === key)).map((field) => ({ ...field, isRequired: false }))];
+};
+
+/** Longer words than this take more than a line. */
+const LINE_LENGTH = 60;
+const takesLines = (value: Schema.Json | undefined): boolean => typeof value === "string" && (value.length > LINE_LENGTH || value.includes("\n"));
+
+const typeOf = (value: Schema.Json): StartField["type"] => {
+  switch (typeof value) {
+    case "string":
+      return "string";
+    case "number":
+      return "number";
+    case "boolean":
+      return "boolean";
+    default:
+      return "json";
+  }
+};
+
+/** A field for a value that nothing is declared of: `maxWords` is "Max words", and takes a number when that is what it was. */
+const fieldLike = (key: string, value: Schema.Json): StartField => ({
+  key,
+  label: sentence(key.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim()) || key,
+  type: typeOf(value),
+  isRequired: false,
+});
+
+/** What the workflow of a factory reads of a run, and then what else one was `given`. */
+export const inputFieldsOf = (factory: Pick<FactoryRow, "inputFields"> | undefined, given: Schema.JsonObject): ReadonlyArray<StartField> => {
+  const declared: ReadonlyArray<StartField> = factory?.inputFields ?? [];
+  const others = Object.entries(given).flatMap(([key, value]) => (declared.some((field) => field.key === key) ? [] : [fieldLike(key, value)]));
+  return [...declared, ...others].map((field) => ({ ...field, isLong: takesLines(given[field.key]) }));
 };
 
 /** The values that a text says, or undefined while it is no JSON object. An empty one says none. */

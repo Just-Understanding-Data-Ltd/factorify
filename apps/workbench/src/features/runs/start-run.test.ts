@@ -45,7 +45,7 @@ const push = (title: string, input: object, more: { readonly armId?: string; rea
 const start = button("Start the run");
 const JSON_BOX = label("What it is given, as JSON");
 /** The switch between fields and JSON when somebody presses it, which a scene does not run. */
-const turnedTo = (way: "fields" | "json") => [ToggleGroup, "How to write what it is given", ToggleGroupEvents.Toggled({ value: [way] })] as const;
+const turnedTo = (way: "fields" | "json") => [ToggleGroup, "Fields or JSON", ToggleGroupEvents.Toggled({ value: [way] })] as const;
 
 describe("starting a run by hand", () => {
   it("gives it what the last run of its factory was given, but for what is changed or emptied", () => {
@@ -98,24 +98,72 @@ describe("starting a run by hand", () => {
   it("can't be done without a title, or with a value that can't be read", () => {
     open().expect(start).toBeDisabled().type(label("Title"), " ").expect(start).toBeDisabled().submit(label("Title")).expectNone();
     open().type(label("Title"), "Moons").expect(start).toBeDisabled(false)
-      .type(label("Words"), "many").expect(text("Not a number")).toExist().expect(start).toBeDisabled().submit(label("Title")).expectNone();
+      .type(label("Words"), "many").expect(text("Give a number")).toExist().expect(start).toBeDisabled().submit(label("Title")).expectNone();
   });
 
   it("takes the input as JSON too, and nothing that was typed is lost on the way", () => {
     const written = () => open().type(label("Title"), "Moons").type(label("Topic"), "The moon").childEmit(...turnedTo("json"));
     written().type(JSON_BOX, '{ "topic": "Craters", "deep": [1] }').childEmit(...turnedTo("fields"))
-      .expect(label("Topic")).toExist().expect(label("Words")).toBeAbsent()
-      .submit(label("Title")).expectExact(push("Moons", { topic: "Craters", deep: [1] }));
+      .expect(label("Topic")).toHaveValue("Craters").expect(label("Words")).toHaveValue("").type(label("Deep"), "[2]")
+      .submit(label("Title")).expectExact(push("Moons", { topic: "Craters", deep: [2] }));
     written().submit(label("Title")).expectExact(push("Moons", { topic: "The moon", words: 120, urgent: true }));
     written().type(JSON_BOX, "[1]").expect(text('This is not a JSON object, such as {"topic": "Tides"}')).toExist().expect(start).toBeDisabled()
       .childEmit(...turnedTo("fields")).expect(JSON_BOX).toHaveValue("[1]").expect(label("Topic")).toBeAbsent();
+  });
+
+  it("sends in JSON only what that says, and still has what was half typed into a field", () => {
+    const half = () => open().type(label("Title"), "Moons").type(label("Words"), "many").expect(start).toBeDisabled().childEmit(...turnedTo("json"));
+    half().expect(JSON_BOX).toHaveValue('{\n  "topic": "The sea",\n  "urgent": true\n}').submit(label("Title")).expectExact(push("Moons", { topic: "The sea", urgent: true }));
+    half().childEmit(...turnedTo("fields")).expect(label("Words")).toHaveValue("many").expect(text("Give a number")).toExist().expect(start).toBeDisabled();
+  });
+
+  describe("of a factory whose workflow says what it reads", () => {
+    const reading = factoryRow("articles", {
+      name: "Articles", workflow_name: "article", workflow_version: 1,
+      inputFields: [
+        { key: "tone", label: "Tone", type: "enum", options: ["dry", "warm"], isRequired: false, description: "How it speaks" },
+        { key: "topic", label: "Topic", type: "string", isRequired: true },
+        { key: "sources", label: "Sources", type: "json", isRequired: true, example: ["A map"] },
+      ],
+      payloadFields: [{ key: "drafts", label: "Drafts", type: "number" }],
+    });
+    const ofReading = () => HtmlScene.start(StartRun, { factoryId: "articles" }).loaded("factories", [reading]).loaded("arms", arms).loaded("queues", [queue("default")]);
+
+    it("asks for that before there is any run, and says what is still empty", () => {
+      ofReading().loaded("last", listing())
+        .expect(text("What you leave empty is up to the factory.")).toExist()
+        .expect(text("Fill in Title, Topic and Sources")).toExist().expect(start).toBeDisabled()
+        // What an arm sets is not asked for: the arm says it.
+        .expect(label("Drafts")).toBeAbsent()
+        .type(label("Title"), "Moons").type(label("Topic"), "The moon").expect(text("Fill in Sources")).toExist()
+        .type(label("Sources"), '["A map"]').change(choice("warm"), "warm")
+        .submit(label("Title")).expectExact(push("Moons", { topic: "The moon", sources: ["A map"], tone: "warm" }, { queueId: "default" }));
+    });
+
+    it("doesn't say that the last run was given what it cannot find out", () => {
+      ofReading().loaded("last", listing(runRow())).loadFailed("given", busy).expect(label("Topic")).toHaveValue("").expect(text("What you leave empty is up to the factory.")).toExist();
+    });
+
+    it("fills it in with what the last run was given, and shows what else that was", () => {
+      ofReading().loaded("last", listing(runRow({ title: "Tides", queue_id: "films" })))
+        .loaded("given", reviewProps({ run: { input: { topic: "The sea", sources: ["A chart"], tone: "dry", readers: "sailors" } } }))
+        .expect(choice("warm")).toHaveValue("dry").expect(label("Sources")).toHaveValue('[\n  "A chart"\n]').expect(label("Readers")).toHaveValue("sailors")
+        .type(label("Title"), "Moons").type(label("Readers"), "")
+        .submit(label("Title")).expectExact(push("Moons", { topic: "The sea", sources: ["A chart"], tone: "dry" }));
+    });
   });
 
   it("asks for JSON where there is no run to go by, or none that can be read", () => {
     opened().loaded("last", listing()).expect(text("This factory has no run yet to copy from. Write the values that its workflow reads, or leave this empty.")).toExist()
       .type(label("Title"), "Moons").submit(label("Title")).expectExact(push("Moons", {}, { queueId: "default" }));
     opened().loadFailed("last", busy).expect(JSON_BOX).toExist();
-    opened().loaded("last", listing(runRow())).loadFailed("given", busy).expect(JSON_BOX).toExist();
+    opened().loaded("last", listing(runRow())).loadFailed("given", busy).expect(JSON_BOX).toExist().expect(text("Write the values that its workflow reads, or leave this empty.")).toExist();
+  });
+
+  it("has nothing to ask for when the last run was given nothing but its title", () => {
+    opened().loaded("last", listing(runRow({ queue_id: "films" }))).loaded("given", reviewProps({ run: { input: {} } }))
+      .expect(text("The last run was given nothing but its title.")).toExist().expect(JSON_BOX).toBeAbsent()
+      .type(label("Title"), "Moons").submit(label("Title")).expectExact(push("Moons", {}));
   });
 
   it("waits for what the last run was given, and asks again for another factory", () => {

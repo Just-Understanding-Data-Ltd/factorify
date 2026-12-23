@@ -106,8 +106,10 @@ const startRefusal = ({ start }: ScheduleDraft, factory: FactoryRow | undefined)
   const missing = missingIn(start, fields);
   if (missing.length > 0) return refuse("nowhere", `Fill in ${listed.format(missing.map(fieldLabel))}`);
   if (valuesIn(start.text) === undefined) return refuse("fold", "Start values: the JSON has a mistake");
-  const wrong = wrongIn(start, fields);
-  const [field] = fields.filter(({ key }) => key in wrong);
+  // Shown as JSON, that has the last word, and what was half typed into a field is out of sight.
+  const shown = fields.filter(({ isRequired }) => isRequired || start.way === "fields");
+  const wrong = wrongIn(start, shown);
+  const [field] = shown.filter(({ key }) => key in wrong);
   return field && refuse(field.isRequired ? "field" : "fold", `Start values: ${field.type === "json" ? "the JSON has a mistake in" : "give a number for"} ${fieldLabel(field)}`);
 };
 

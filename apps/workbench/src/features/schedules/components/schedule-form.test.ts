@@ -122,8 +122,8 @@ describe("the form of a schedule", () => {
   });
 
   it("asks for them again as soon as the JSON lacks them, and leaves a JSON with a mistake alone", () => {
-    const json = box(/^The start values as JSON/);
-    const form = open(null, [], [needy]).type(box("Topic"), "Tides").childEmit(...unfolded).childEmit(...pressed("How to fill in the start values", "json"));
+    const json = box(/^Start values, as JSON/);
+    const form = open(null, [], [needy]).type(box("Topic"), "Tides").childEmit(...unfolded).childEmit(...pressed("Fields or JSON", "json"));
     form.type(json, '{"topic": "Moons", "sources": []}').expect(box("Topic")).toHaveValue("Moons").expect(create).toBeDisabled(false);
     form.type(json, "{").expect(box("Topic")).toBeDisabled().expect(box("Sources")).toBeDisabled().expect(create).toBeDisabled();
     form.type(json, "{}").expect(box("Topic")).toBeDisabled(false).expect(text("Fill in Topic and Sources")).toExist();
@@ -144,14 +144,14 @@ describe("the form of a schedule", () => {
   });
 
   it("shows the start values as fields or as JSON, and loses nothing on the way", () => {
-    const form = open().childEmit(...unfolded).type(box("Topic"), "Tides").childEmit(...pressed("How to fill in the start values", "json"));
-    form.expect(box("The start values as JSON")).toHaveValue('{\n  "topic": "Tides"\n}');
+    const form = open().childEmit(...unfolded).type(box("Topic"), "Tides").childEmit(...pressed("Fields or JSON", "json"));
+    form.expect(box("Start values, as JSON")).toHaveValue('{\n  "topic": "Tides"\n}');
     form
-      .type(box("The start values as JSON"), '{"topic": "Moons", "audience": "sailors"}')
-      .childEmit(...pressed("How to fill in the start values", "fields"))
+      .type(box("Start values, as JSON"), '{"topic": "Moons", "audience": "sailors"}')
+      .childEmit(...pressed("Fields or JSON", "fields"))
       .expect(box("Topic")).toHaveValue("Moons")
       .expect(text("Also sent: audience. To change that, look at the JSON.")).toExist();
-    form.childEmit(...pressed("How to fill in the start values", "json")).type(box("The start values as JSON"), "{").expect(create).toBeDisabled().childEmit(...pressed("How to fill in the start values", "fields")).expect(box(/^The start values as JSON/)).toHaveValue("{");
+    form.childEmit(...pressed("Fields or JSON", "json")).type(box("Start values, as JSON"), "{").expect(create).toBeDisabled().childEmit(...pressed("Fields or JSON", "fields")).expect(box(/^Start values, as JSON/)).toHaveValue("{");
   });
 
   it("names a schedule as none is named yet, and says when two have one name", () => {

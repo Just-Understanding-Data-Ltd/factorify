@@ -70,6 +70,8 @@ describe("the form of a schedule", () => {
     for (const batchSize of ["", "0", "51", "1.5", "two"]) expect(lacks({ ...draft, batchSize })).toBe("Runs each time: give a whole number from 1 to 50");
     expect(lacks({ ...draft, start: withField(draft.start, count, "a few") })).toBe("Start values: give a number for Count");
     expect(lacks({ ...draft, start: withText(withWay(draft.start, "json"), "{") })).toBe("Start values: the JSON has a mistake");
+    // As JSON it is what that says, and the field with the mistake is out of sight.
+    expect(lacks({ ...draft, start: withWay(withField(draft.start, count, "a few"), "json") })).toBeUndefined();
   });
 
   it("asks for what the runs of its factory cannot do without, before anything else about them", () => {
