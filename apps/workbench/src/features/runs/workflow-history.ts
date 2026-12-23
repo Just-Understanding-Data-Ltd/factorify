@@ -1,5 +1,7 @@
+import type { RunEntry } from "@factorify/sdk/protocol";
 import { rowsMatching } from "../../lib/data-table-utils";
 import { runDurationMs, spanStatus } from "../../lib/run-status";
+import { currentEntries, entryDurationMs, entryKey } from "../../lib/run-entries";
 import type { ChildWorkflowNode, FactoryEventRow, RunActivityRow, WorkflowHierarchyData } from "../../lib/types";
 
 export interface CompactActivityGroup {
@@ -142,6 +144,20 @@ export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<C
 
   return groups.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
 };
+
+export const entryTimelineItems = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<TimelineItem> =>
+  currentEntries(entries).map((entry) => ({
+    id: entryKey(entry),
+    stageId: entry.name,
+    name: entry.name,
+    category: entry.kind,
+    status: entry.status,
+    startedAt: entry.startedAt,
+    completedAt: entry.finishedAt,
+    durationMs: entryDurationMs(entry) ?? 0,
+    sessionId: null,
+    childRunId: entry.childRunId,
+  }));
 
 const barOf = (item: TimelineItem, leftPct: number, widthPct: number): TimelineBar => ({
   item,

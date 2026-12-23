@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { currentEntries, doneAgainWith, entryDurationMs, entryInFocus, entrySignals, entryTimelineItems, forgottenEntries, outcomeText, pinnedWorkflow } from "./run-entries";
+import { currentEntries, doneAgainWith, entryDurationMs, entryInFocus, entrySignals, forgottenEntries, outcomeText, pinnedWorkflow } from "./run-entries";
 import { describeWaits } from "../features/runs/run-waiting";
-import { buildTimelineBars } from "../features/runs/workflow-history";
+import { buildTimelineBars, entryTimelineItems } from "../features/runs/workflow-history";
 import { entry } from "../testing/fixtures";
 import type { Finding } from "@factorify/application/control-plane/schemas";
 import type { RunEntry } from "@factorify/sdk/protocol";

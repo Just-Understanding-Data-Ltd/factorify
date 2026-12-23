@@ -38,11 +38,11 @@ import { WorkflowDetailTabBar } from "@wb/features/runs/components/workflow-deta
 import { WorkflowInputResultsPanel } from "@wb/features/runs/components/workflow-input-results";
 import { WorkflowRelationshipsPanel } from "@wb/features/runs/components/workflow-relationships";
 import { WorkflowSummaryHeader } from "@wb/features/runs/components/workflow-summary-header";
-import { entrySignals, entryTimelineItems } from "@wb/lib/run-entries";
+import { entrySignals } from "@wb/lib/run-entries";
 import { describeWaits } from "@wb/features/runs/run-waiting";
 import type { WorkflowHierarchyData } from "@wb/lib/types";
 import { turnProtocolField } from "@wb/features/runs/agent-turn";
-import { buildCompactGroups } from "@wb/features/runs/workflow-history";
+import { buildCompactGroups, entryTimelineItems } from "@wb/features/runs/workflow-history";
 import { toggled } from "@wb/lib/utils";
 import { AddRunToBenchmarkCommand } from "@wb/features/benchmarks/queries";
 import { SubmitReviewCommand } from "@wb/features/review/queries";

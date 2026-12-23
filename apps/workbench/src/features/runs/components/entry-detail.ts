@@ -11,8 +11,6 @@ import { fmtBytes, fmtDateTime, fmtDuration, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { BotIcon, CheckIcon, FileIcon, GitBranchIcon, RotateCcwIcon, XIcon } from "@wb/lib/icons";
 
-export const entryKindLabel = (kind: RunEntry["kind"]): string => (kind === "child" ? "child run" : kind);
-
 /** What an entry's page offers to do, shared by the entry list and the graph. */
 export interface EntryActions<Msg> {
   readonly resuming: boolean;

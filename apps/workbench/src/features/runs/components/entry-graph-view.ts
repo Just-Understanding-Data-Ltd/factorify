@@ -1,35 +1,13 @@
 import type { RunEntry } from "@factorify/sdk/protocol";
 import type { Html } from "effect/ui/html";
+import { entryDrawing } from "@wb/components/shared/entry-drawing";
+import { GraphCanvas, GraphToolbar } from "@wb/components/shared/graph-canvas";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Card, CardContent } from "@wb/components/ui/card";
 import { EmptyNote } from "@wb/components/ui/empty";
-import { type EntryActions, EntryDetail, entryKindLabel } from "@wb/features/runs/components/entry-detail";
-import { GraphCanvas, type GraphDrawing, GraphToolbar } from "@wb/components/shared/graph-canvas";
-import { buildEntryGraph } from "@wb/lib/entry-graph";
-import { currentEntries, entryDurationMs, entryInFocus } from "@wb/lib/run-entries";
-import { fmtDuration, fmtShortTime } from "@wb/lib/format";
-
-const nodeNote = (entry: RunEntry): string => {
-  if (entry.score !== null) return `${entry.score}`;
-  if (entry.status === "waiting" && entry.wakeAt !== null) return fmtShortTime(entry.wakeAt);
-  const durationMs = entryDurationMs(entry);
-  return durationMs === null ? entry.status : fmtDuration(durationMs);
-};
-
-export const entryDrawing = (entries: ReadonlyArray<RunEntry>): GraphDrawing => {
-  const graph = buildEntryGraph(entries);
-  return {
-    ...graph,
-    nodes: graph.nodes.map(({ entry, ...box }) => ({
-      ...box,
-      id: entry.name,
-      status: entry.status,
-      kind: entryKindLabel(entry.kind),
-      note: nodeNote(entry),
-    })),
-  };
-};
+import { type EntryActions, EntryDetail } from "@wb/features/runs/components/entry-detail";
+import { currentEntries, entryInFocus, entryKindLabel } from "@wb/lib/run-entries";
 
 /** The entries a run has made so far as a graph, and the one picked in it. */
 export const EntryGraphView = <Msg>(

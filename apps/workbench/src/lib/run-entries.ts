@@ -2,7 +2,6 @@
 import { Schema } from "effect";
 import { criteriaIn, type CriterionResult, isNote, type RunEntry, WorkflowRefSchema, type WorkflowRef } from "@factorify/sdk/protocol";
 import { parseJsonSafe } from "./format";
-import type { TimelineItem } from "../features/runs/workflow-history";
 
 const PinnedWorkflowSchema = Schema.Struct({ workflow: Schema.optionalKey(WorkflowRefSchema) });
 
@@ -15,6 +14,8 @@ export const entryKey = (entry: RunEntry): string => `${entry.name}@${entry.star
 
 const inStartOrder = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<RunEntry> =>
   [...entries].sort((a, b) => a.startedSeq - b.startedSeq);
+
+export const entryKindLabel = (kind: RunEntry["kind"]): string => (kind === "child" ? "child run" : kind);
 
 /** The entries that still count, without those a rewind or a rerun sent back. */
 export const currentEntries = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<RunEntry> =>
@@ -58,20 +59,6 @@ export const outcomeText = ({ outcome }: RunEntry): string | null => {
   if (!outcome.ok) return outcome.error.message;
   return valueText(outcome.value);
 };
-
-export const entryTimelineItems = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<TimelineItem> =>
-  currentEntries(entries).map((entry) => ({
-    id: entryKey(entry),
-    stageId: entry.name,
-    name: entry.name,
-    category: entry.kind,
-    status: entry.status,
-    startedAt: entry.startedAt,
-    completedAt: entry.finishedAt,
-    durationMs: entryDurationMs(entry) ?? 0,
-    sessionId: null,
-    childRunId: entry.childRunId,
-  }));
 
 export interface EntrySignals {
   /** The signals the run waits for, by name. */

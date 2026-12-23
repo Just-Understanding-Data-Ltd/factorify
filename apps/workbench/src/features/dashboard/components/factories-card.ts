@@ -6,7 +6,7 @@ import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { EmptyNote } from "@wb/components/ui/empty";
-import { entryDrawing } from "@wb/features/runs/components/entry-graph-view";
+import { entryDrawing } from "@wb/components/shared/entry-drawing";
 import { GraphCanvas } from "@wb/components/shared/graph-canvas";
 import type { FactoryRow } from "@wb/lib/types";
 import { fmtDateTime } from "@wb/lib/format";
