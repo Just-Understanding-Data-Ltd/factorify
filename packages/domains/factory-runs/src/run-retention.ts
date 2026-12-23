@@ -5,8 +5,8 @@
  * append-only logs (factory_events, audit_log) are never touched.
  */
 import { and, asc, eq, exists, inArray, lt, or } from "drizzle-orm";
-import { type Effect, Record } from "effect";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
+import { Effect, Record } from "effect";
+import { type ControlPlaneError, type ControlPlaneSqlite, inTransaction } from "@factorify/runtime";
 import { TERMINAL_RUN_STATUSES } from "./run-status";
 import { factoryRuns, runActivities, runSpans, workflowJournal, workflowSignals } from "./schema";
 
@@ -54,27 +54,24 @@ const closedRunsWithHistory = (tx: ControlPlaneSqlite, cutoff: string, limit: nu
 const pruneBatch = (
   db: ControlPlaneSqlite,
   { cutoff, batchSize, at }: { readonly cutoff: string; readonly batchSize: number; readonly at: string },
-): { readonly runs: number; readonly deleted: PrunedHistoryCounts } =>
-  db.transaction(
-    (tx) => {
-      const runIds = closedRunsWithHistory(tx, cutoff, batchSize);
-      if (runIds.length === 0) return { runs: 0, deleted: NONE_PRUNED };
-      const finishedSteps = tx
-        .select({ id: workflowJournal.id })
-        .from(workflowJournal)
-        .where(and(eq(workflowJournal.run_id, factoryRuns.id), eq(workflowJournal.status, "completed")));
-      // Resumed, a run without its journal would do all of it again.
-      tx.update(factoryRuns)
-        .set({ history_pruned_at: at })
-        .where(and(inArray(factoryRuns.id, runIds), exists(finishedSteps)))
-        .run();
-      return {
-        runs: runIds.length,
-        deleted: Record.map(HISTORY, (table) => Number(tx.delete(table).where(inArray(table.run_id, runIds)).run().changes)),
-      };
-    },
-    { behavior: "immediate" },
-  );
+): Effect.Effect<{ readonly runs: number; readonly deleted: PrunedHistoryCounts }, ControlPlaneError> =>
+  inTransaction(db, (tx) => {
+    const runIds = closedRunsWithHistory(tx, cutoff, batchSize);
+    if (runIds.length === 0) return { runs: 0, deleted: NONE_PRUNED };
+    const finishedSteps = tx
+      .select({ id: workflowJournal.id })
+      .from(workflowJournal)
+      .where(and(eq(workflowJournal.run_id, factoryRuns.id), eq(workflowJournal.status, "completed")));
+    // Resumed, a run without its journal would do all of it again.
+    tx.update(factoryRuns)
+      .set({ history_pruned_at: at })
+      .where(and(inArray(factoryRuns.id, runIds), exists(finishedSteps)))
+      .run();
+    return {
+      runs: runIds.length,
+      deleted: Record.map(HISTORY, (table) => Number(tx.delete(table).where(inArray(table.run_id, runIds)).run().changes)),
+    };
+  });
 
 /**
  * Delete the journal, signals, activities and spans of every run that reached a terminal status
@@ -84,15 +81,17 @@ export const pruneClosedRunHistory = (
   db: ControlPlaneSqlite,
   { now, retainDays, batchSize }: PruneClosedRunHistoryOptions,
 ): Effect.Effect<PruneClosedRunHistoryResult, ControlPlaneError> =>
-  attempt("tx", () => {
+  Effect.gen(function* () {
     const cutoff = new Date(now.getTime() - retainDays * 86_400_000).toISOString();
     const limit = Math.max(1, Math.floor(batchSize));
     let prunedRuns = 0;
     let deleted = NONE_PRUNED;
     for (;;) {
-      const batch = pruneBatch(db, { cutoff, batchSize: limit, at: now.toISOString() });
+      const batch = yield* pruneBatch(db, { cutoff, batchSize: limit, at: now.toISOString() });
       prunedRuns += batch.runs;
       deleted = addCounts(deleted, batch.deleted);
       if (batch.runs < limit) return { prunedRuns, deleted };
+      // Requests are answered between two batches.
+      yield* Effect.yieldNow;
     }
   });

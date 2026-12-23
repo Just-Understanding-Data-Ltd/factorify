@@ -49,35 +49,26 @@ export const makeServiceAccounts = (db: ControlPlaneSqlite) => ({
         return yield* refuse("bad_request", "A service account's name is 1 to 64 letters, digits, spaces or . _ - @");
       }
       const tokenOnce = `${TOKEN_PREFIX}${Buffer.from(randomBytes(32)).toString("base64url")}`;
-      const account = yield* attempt("get", () =>
-        db.transaction(
-          (tx) => {
-            const taken = tx
-              .select({ id: serviceAccounts.id })
-              .from(serviceAccounts)
-              .where(and(eq(serviceAccounts.name, name), isNull(serviceAccounts.revoked_at)))
-              .get();
-            if (taken) return undefined;
-            return tx
-              .insert(serviceAccounts)
-              .values({
-                id: newHexId("sa"),
-                name,
-                role: input.role,
-                token_sha256: hashToken(tokenOnce),
-                created_at: new Date().toISOString(),
-              })
-              .returning()
-              .get();
-          },
-          { behavior: "immediate" },
-        ),
-      );
-      if (!account) {
-        return yield* refuse("conflict", `A service account named "${name}" is active; revoke it first or pick another name`);
-      }
-      const { id, role, created_at, last_used_at, revoked_at } = account;
-      return { account: { id, name: account.name, role, created_at, last_used_at, revoked_at }, tokenOnce };
+      const account = yield* inTransaction(db, (tx) => {
+        const taken = tx
+          .select({ id: serviceAccounts.id })
+          .from(serviceAccounts)
+          .where(and(eq(serviceAccounts.name, name), isNull(serviceAccounts.revoked_at)))
+          .get();
+        if (taken) return refuse("conflict", `A service account named "${name}" is active; revoke it first or pick another name`);
+        return tx
+          .insert(serviceAccounts)
+          .values({
+            id: newHexId("sa"),
+            name,
+            role: input.role,
+            token_sha256: hashToken(tokenOnce),
+            created_at: new Date().toISOString(),
+          })
+          .returning(PUBLIC_COLUMNS)
+          .get();
+      });
+      return { account, tokenOnce };
     }),
 
   /** Stop an account's token working at once. Undefined for an unknown account; one already revoked keeps its time. */
