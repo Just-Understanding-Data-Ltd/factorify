@@ -277,7 +277,7 @@ invariants:
     subsystem: schedules
     test_ref: packages/application/src/control-plane/maintenance.test.ts
   - id: INV-DISPATCH-050
-    rule: "While a worker is online or draining and was heard of within workers.leaseReclaimTtlSec, the control plane shall refuse to register another process under its name, with a message that says to stop that one or to give this one a name of its own, and nothing that the other process asks shall change the worker's registration or its runs. A process that is refused shall wait: it registers once the name is free, and ends when the worker is heard of again. A caller that does not say which process it is shall not be refused."
+    rule: "While a worker is online or draining and was heard of within workers.leaseReclaimTtlSec, the control plane shall refuse to register another process under its name, with a message that says to stop that one or to give this one a name of its own, and nothing that the other process asks shall change the worker's registration or its runs. A process that is refused shall wait: it registers once the name is free, and ends when the worker is heard of again. No caller shall be refused when it, or the worker that is registered, does not say which process it is, as workers from before this rule do not."
     enforcement: integration_test
     subsystem: workers
     test_ref: packages/application/src/control-plane/use-cases/workers.test.ts

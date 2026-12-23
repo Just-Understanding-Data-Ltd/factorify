@@ -26,8 +26,9 @@ const Answer = Schema.fromJsonString(
 const encodeAnswer = Schema.encodeSync(Answer);
 const decodeAnswer = Schema.decodeOption(Answer);
 
-/** What `factorify verticals --json` printed: its last line, as a vertical may print something of its own. Undefined for anything else. */
+/** The last line of what `factorify verticals --json` printed, as a vertical may print something of its own. */
 const readAnswer = (stdout: string) => Option.getOrUndefined(decodeAnswer(stdout.trimEnd().split("\n").at(-1) ?? ""));
+/** The verticals it found, and the workflows. Undefined for any other output. */
 export const readVerticals = (stdout: string): ReadonlyArray<Vertical> | undefined => readAnswer(stdout)?.verticals;
 export const readWorkflows = (stdout: string): ReadonlyArray<string> | undefined => readAnswer(stdout)?.workflows;
 

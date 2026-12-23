@@ -76,9 +76,9 @@ const planAgain = (
 };
 
 /**
- * Check a reset without writing anything: the run exists, still has its history (INV-DUR-050), may be reset from its status (any but
- * running), carries out a workflow, and has `toStage` in its journal. A reset that names no step
- * tries again what failed.
+ * Check a reset without writing anything: the run exists, still has its history (INV-DUR-050), may be reset from its
+ * status (any but running), carries out a workflow, and has `toStage` in its journal. A reset that names no step tries
+ * again what failed.
  */
 export const planRunReset = (
   db: ControlPlaneSqlite,
