@@ -22,7 +22,7 @@ import { attempt } from "@factorify/runtime";
 import { MAX_LIVE_ENTRIES, WORKER_LOST, workflowKey } from "@factorify/sdk/protocol";
 import type { Finding, RunDiagnosis } from "../schemas-diagnosis";
 import { type ControlPlaneDeps, fromDomainError } from "../use-case";
-import { ago, counted, duration, endedBy, errorText, listed, sentence } from "../words";
+import { ago, duration, endedBy, errorText, listed, scoredText, sentence } from "../words";
 import { lastHeardFrom, nameOf, START_WORKER, workflowsOf } from "./parts";
 import { queuedRun } from "./queued-run";
 import { waysBack } from "./waiting-reviews";
@@ -41,11 +41,8 @@ const LONG_JOURNAL = 1000;
 const resumeCommand = (runId: string, fromStep?: string): string =>
   `pnpm factorify cp runs.resume --runId ${runId}${fromStep === undefined ? "" : ` --fromStage ${fromStep}`}`;
 
-const scored = ({ rubric_score, pass_threshold, blocker_count }: Run): string => {
-  if (rubric_score === null) return "";
-  const blocked = blocker_count ? ` It fails ${counted(blocker_count, "hard blocker")}.` : "";
-  return ` It scored ${rubric_score}, and the pass mark is ${pass_threshold}.${blocked}`;
-};
+const scored = ({ rubric_score, pass_threshold, blocker_count }: Run): string =>
+  rubric_score === null ? "" : ` ${scoredText(rubric_score, pass_threshold, blocker_count)}`;
 
 const runningRun = (deps: Deps, run: Run, registered: ReadonlyArray<Worker>, now: number) =>
   attempt("read what a run is doing", (): ReadonlyArray<Finding> => {

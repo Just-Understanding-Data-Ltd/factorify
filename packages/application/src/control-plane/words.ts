@@ -12,6 +12,10 @@ export const BUILD_PAGE = "pnpm --filter @factorify/workbench build";
 
 export const counted = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
 
+/** What the judge made of a run. */
+export const scoredText = (score: number, passMark: number, blockers: number | null | undefined): string =>
+  `It scored ${score}, and the pass mark is ${passMark}.${blockers ? ` It fails ${counted(blockers, "hard blocker")}.` : ""}`;
+
 /** One unit that says enough: "40 seconds", "1 minute", "85 minutes", "2 days". */
 export const duration = (ms: number): string => {
   const [unit, size] = UNITS.find(([, each]) => ms >= 1.5 * each || Math.abs(ms - each) < each / 100) ?? (["second", 1_000] as const);
