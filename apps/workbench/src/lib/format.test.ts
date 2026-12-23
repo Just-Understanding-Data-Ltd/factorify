@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fmtDayAndTime, fmtDuration, fmtFromNow, fmtNumber, fmtUsd } from "./format";
+import { fmtAgo, fmtDayAndTime, fmtDuration, fmtFromNow, fmtNumber, fmtUsd } from "./format";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -36,6 +36,13 @@ describe("an instant told from now", () => {
     // A Wednesday afternoon, and the Friday after it, in its first hour and as late as now.
     expect([until("2026-12-25T01:00:00Z"), until("2026-12-25T16:00:00Z"), until("2027-01-01T03:00:00Z")]).toEqual(["in 2 days", "in 2 days", "in 9 days"]);
     expect(fmtFromNow("2026-12-23T23:58:00Z", Date.parse("2026-12-23T00:02:00Z"))).toBe("in 1 day");
+  });
+
+  // The clock of a page goes on every so many seconds, and the server that says when it was has its own.
+  it("never tells what has happened as if it were to come", () => {
+    const ago = (ms: number) => fmtAgo(new Date(now + ms).toISOString(), now);
+    expect([20_000, 3 * MINUTE, 0, -5 * MINUTE].map(ago)).toEqual(["just now", "just now", "just now", "5 minutes ago"]);
+    expect([fmtAgo(null, now), fmtAgo("soon", now)]).toEqual(["-", "soon"]);
   });
 
   it("is a dash without one, and the text itself when it names none", () => {

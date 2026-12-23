@@ -83,6 +83,9 @@ export const fmtFromNow = (iso: string | null | undefined, now: number): string 
     return fromNow.format(ahead ? Math.max(1, dayIn(instant.getTime()) - dayIn(now)) : count(DAY), "day");
   })(iso);
 
+/** How long ago something happened: "just now" also when the clock that a page goes by has not come that far. */
+export const fmtAgo = (iso: string | null | undefined, now: number): string => fmtFromNow(iso, Math.max(now, Date.parse(iso ?? "")));
+
 /**
  * An instant as a person names it, by the reader's own clock or that of a zone: "today at 19:00",
  * "Friday at 07:00", "Mon 4 January at 07:00". Where it is another day than where the reader is,

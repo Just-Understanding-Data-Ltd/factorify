@@ -1,7 +1,7 @@
 /** What is left of the limits of an agent's subscription, as a worker last heard from the agent. */
 import type { Html } from "effect/ui/html";
 import { Meter } from "@wb/components/ui/meter";
-import { fmtDateTime, fmtDayAndTime, fmtFromNow } from "@wb/lib/format";
+import { fmtAgo, fmtDateTime, fmtDayAndTime } from "@wb/lib/format";
 import type { ProviderCredentialView } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
 
@@ -64,6 +64,6 @@ export const ProviderLimits = <Msg>(h: Html.H<Msg>, { displayName, remaining }: 
       ? null
       : h.p
           .class("text-muted-foreground")
-          .children("Last heard of ", h.time.attrs({ datetime: reportedAt, title: fmtDateTime(reportedAt) }).children(now === null ? fmtDateTime(reportedAt) : fmtFromNow(reportedAt, now))),
+          .children("Last heard of ", h.time.attrs({ datetime: reportedAt, title: fmtDateTime(reportedAt) }).children(now === null ? fmtDateTime(reportedAt) : fmtAgo(reportedAt, now))),
   );
 };
