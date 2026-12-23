@@ -743,6 +743,12 @@ describe("another rubric is deployed while a run is under way", () => {
     yield* run.judge("check", 85);
     expect(yield* run.finish()).toBe("failed");
   })));
+
+  it("says that a run whose manifest cannot be read carries out no workflow", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    t.db.raw.exec(`UPDATE factory_runs SET manifest_json = 'cut off' WHERE id = 'r1'`);
+    expect(yield* t.code(run.open())).toBe("bad_request");
+  })));
 });
 
 describe("control of a run", () => {

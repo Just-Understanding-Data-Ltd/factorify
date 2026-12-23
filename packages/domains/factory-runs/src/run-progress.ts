@@ -152,7 +152,7 @@ export const findWorkflowRun = (db: ControlPlaneSqlite, runId: string): Workflow
   Schema.decodeUnknownSync(WorkflowRunRows)(
     db.all(sql`SELECT factory_id, queue_id, arm_id, title, current_stage, attempts, cost_millicents, manifest_json,
         f.output_type, f.approval_mode, f.auto_approve_min_score, ${sql.raw(RUN_PASS_THRESHOLD_SQL)} AS pass_threshold,
-        CASE WHEN json_type(manifest_json, '$.rubric') IS NULL THEN rb.criteria_json ELSE json_extract(manifest_json, '$.rubric.criteriaJson') END AS criteria_json
+        CASE WHEN NOT json_valid(manifest_json) OR json_type(manifest_json, '$.rubric') IS NULL THEN rb.criteria_json ELSE json_extract(manifest_json, '$.rubric.criteriaJson') END AS criteria_json
       FROM factory_runs
       LEFT JOIN factories f ON f.id = factory_id
       LEFT JOIN rubrics rb ON rb.id = f.default_rubric_id
