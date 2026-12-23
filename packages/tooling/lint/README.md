@@ -4,7 +4,7 @@
 
 ```sh
 pnpm lint:oxlint    # the rules, on one file at a time
-pnpm lint:project   # tables, package cycles, secrets, written rules, suppressed checks and loosened settings
+pnpm lint:project   # tables, package cycles, secrets, written rules, links, suppressed checks and loosened settings
 pnpm lint:effect    # Effect's diagnostics, on the Go compiler
 pnpm exec vitest run --project lint
 ```
@@ -46,6 +46,6 @@ Each rule has a test beside it, and `plugin.test.ts` runs the real Oxlint with t
 
 ## Project checks
 
-`check-project.ts` checks that each table is declared once and has a row builder for tests, that packages don't depend on each other in a circle, and that no account ids or live secrets are written in the source. Every rule in `docs/tx/design/*.yml` names a test, which names the rule with `// @spec INV-...`. No such comment may name a rule that does not exist.
+`check-project.ts` checks that each table is declared once and has a row builder for tests, that packages don't depend on each other in a circle, and that no account ids or live secrets are written in the source. Every rule in `docs/tx/design/*.yml` names a test, which names the rule with `// @spec INV-...`. No such comment may name a rule that does not exist. A link in a document leads to a file and a heading that are there.
 
 It also checks what Oxlint can't check about itself (`loopholes.ts`). Oxlint obeys a disable comment even in a file where a rule forbids it, so comments that hide an error are looked for in the raw text of every file git knows. There are no `.d.ts` files, no lint or TypeScript configuration beside the root's and the workbench's, and no code that either checker passes over: Oxlint is asked which files it reads. `.oxlintrc.json`, `tsconfig.json` and the scripts that run the checks are at least as strict as `pinned.ts` says, and CI runs each part of `pnpm check`. Test fixtures that need such a comment join it from parts.

@@ -126,7 +126,7 @@ The dashboard shows each queue's limit and what last lowered it, and every chang
 
 ## Making the limits of your agents last
 
-A subscription to Claude Code, Codex or Antigravity has limits, such as a weekly one, that start again after a while. When the [arms](WORKFLOWS.md#trying-other-agents) of a factory use different agents, Factorify can spread the runs over them so that no agent has used up its week by Wednesday, and none has much left at the end of it. Turn this on with the switch on the workbench's Bandits page, which counts from the next run on. Or do it in `config.toml`, followed by a restart:
+A subscription to Claude Code, Codex or Antigravity has limits, such as a weekly one, that start again after a while. When the [arms](WORKFLOWS.md#a-whole-factory) of a factory use different agents, Factorify can spread the runs over them so that no agent has used up its week by Wednesday, and none has much left at the end of it. Turn this on with the switch on the workbench's Bandits page, which counts from the next run on. Or do it in `config.toml`, followed by a restart:
 
 ```toml
 [provider_pacing]

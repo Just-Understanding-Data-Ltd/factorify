@@ -1,6 +1,6 @@
 import { API } from "typescript/sync";
 import { afterAll, expect, it } from "vitest";
-import { checkDependencyCycles, checkDomainNames, checkInvariants, checkOwnership, checkRowBuilders, schemaTables } from "./project";
+import { checkDependencyCycles, checkDomainNames, checkInvariants, checkLinks, checkOwnership, checkRowBuilders, schemaTables } from "./project";
 
 const typescript = new API();
 afterAll(() => typescript.close());
@@ -87,4 +87,16 @@ it("asks for a row builder for every table, in the testing.ts of its domain", ()
   const missing = `${testing}: table note_tags has no row builder. Add \`export const createNoteTagsFactory = rowBuilder(noteTags)\`, and export the file as "./testing"`;
   expect(check("export const createNotesFactory = rowBuilder(notes);")).toEqual([missing]);
   expect(checkRowBuilders([noteTags], [])).toEqual([missing]);
+});
+
+it("rejects a link that leads to no file, and one that leads to no heading", () => {
+  const runs = "# Runs\n\n## What `stop` does\n\n## Notes\n\n## Notes\n\n```sh\n# Not a heading\n```\n\n[Up](../README.md) and [the second](#notes-1)\n";
+  const check = (text: string) =>
+    checkLinks([{ path: "README.md", text }, { path: "docs/RUNS.md", text: runs }], ["README.md", "docs/RUNS.md", "packages/sdk/src/index.ts"]);
+  expect(check("[a](docs/RUNS.md) [b](docs/RUNS.md#what-stop-does) [c](packages/sdk) [d](https://example.com/a.md#b)\n\n```md\n[e](gone.md)\n```\n")).toEqual([]);
+  expect(check("[a](docs/RUN.md) [b](docs/RUNS.md#not-a-heading) [c](#runs)")).toEqual([
+    "README.md: it links to docs/RUN.md, which is not there",
+    "README.md: it links to docs/RUNS.md#not-a-heading, and docs/RUNS.md has no such heading",
+    "README.md: it links to #runs, and README.md has no such heading",
+  ]);
 });

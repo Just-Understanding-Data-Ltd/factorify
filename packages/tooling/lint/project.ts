@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import {
   isCallExpression,
   isElementAccessExpression,
@@ -143,4 +144,26 @@ export const checkInvariants = (designs: ReadonlyArray<SourceFile>, code: Readon
     ]),
     ...[...named].flatMap(([path, specs]) => [...specs].filter((id) => !ids.has(id)).map((id) => `${path}: there is no rule ${id} in docs/tx/design`)),
   ];
+};
+
+const withoutExamples = (text: string) => text.replaceAll(/^ *```[\s\S]*?^ *```/gm, "");
+/** What GitHub calls the headings of a document, for a link to lead to them. A second one of the same words gets a number. */
+const headingsOf = (text: string): ReadonlySet<string> => {
+  const slugs = [...withoutExamples(text).matchAll(/^#+ (.+)$/gm)].map(([, heading = ""]) =>
+    heading.replaceAll(/\]\([^)]*\)/g, "").replaceAll(/[^\p{L}\p{N} _-]/gu, "").trim().toLowerCase().replaceAll(" ", "-"),
+  );
+  return new Set(slugs.map((slug, index) => ((before) => (before === 0 ? slug : `${slug}-${before}`))(slugs.slice(0, index).filter((other) => other === slug).length)));
+};
+
+/** A link in a document leads to a file that is there, and to a heading that it has. */
+export const checkLinks = (documents: ReadonlyArray<SourceFile>, files: ReadonlyArray<string>) => {
+  const headings = new Map(documents.map(({ path, text }) => [path, headingsOf(text)]));
+  return documents.flatMap(({ path, text }) =>
+    [...withoutExamples(text).matchAll(/\]\((?![a-z]+:)([^)#\s]*)(?:#([^)\s]*))?\)/g)].flatMap(([, to = "", heading]) => {
+      const target = to === "" ? path : posix.join(posix.dirname(path), to).replace(/\/$/, "");
+      const link = `${path}: it links to ${to}${heading === undefined ? "" : `#${heading}`}`;
+      if (!files.some((file) => file === target || file.startsWith(`${target}/`))) return [`${link}, which is not there`];
+      return heading === undefined || headings.get(target)?.has(heading) !== false ? [] : [`${link}, and ${target} has no such heading`];
+    }),
+  );
 };

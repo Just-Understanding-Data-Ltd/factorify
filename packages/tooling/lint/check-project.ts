@@ -8,7 +8,7 @@ import { repositoryRoot } from "./context.mjs";
 import { checkCi, checkCovered, checkFileNames, checkOxlintConfig, checkScripts, checkSuppressions, checkTsconfig, isCode } from "./loopholes";
 import { SCRIPTS } from "./pinned";
 import plugin from "./plugin.mjs";
-import { checkDependencyCycles, checkDomainNames, checkInvariants, checkOwnership, checkRowBuilders, schemaTables } from "./project";
+import { checkDependencyCycles, checkDomainNames, checkInvariants, checkLinks, checkOwnership, checkRowBuilders, schemaTables } from "./project";
 import { checkFileForHardcodedSecrets, isScanned } from "./secrets";
 
 const root = repositoryRoot(process.cwd());
@@ -75,6 +75,7 @@ const failures = [
   ...checkDomainNames(manifests.filter(({ directory }) => domains.includes(directory))),
   ...checkDependencyCycles(Object.fromEntries(manifests.map(({ name, dependencies }) => [name, Object.keys(dependencies ?? {})]))),
   ...secrets.flat(),
+  ...checkLinks(await readAll(files.filter((path) => path.endsWith(".md"))), files),
   ...checkInvariants(await readAll(files.filter((path) => /^docs\/tx\/design\/.+\.yml$/.test(path))), code),
 ];
 
