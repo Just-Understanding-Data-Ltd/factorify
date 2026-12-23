@@ -37,8 +37,8 @@ const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readon
   const { media } = options;
   const host = makeStepHost({
     run: { id: runId, factory_id: "f", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 1 },
-    // Without a control plane a file has no labels, and nothing else is missing.
-    client: makeControlPlaneClient({ baseUrl: options.url ?? "http://127.0.0.1:1", bearerToken: "", workerId: "w1" }),
+    // This control plane only takes note of files: they have no labels, and nothing else is missing.
+    client: { ...makeControlPlaneClient({ baseUrl: options.url ?? "http://127.0.0.1:1", bearerToken: "", workerId: "w1" }), recordFile: () => Effect.void },
     runtime: { artifactsRoot: join(dir, "artifacts"), media, ...options.runtime },
     queues: makeQueueKeeper([], { unlimited: mediaCapabilities(media) }),
     signal: new AbortController().signal,

@@ -287,6 +287,9 @@ export const makeControlPlaneClient = (cfg: {
         (response) => response.text(),
       ).pipe(Effect.flatMap(decoded(Schema.fromJsonString(ArtifactSchema), "upload-file"))),
 
+    /** Tell of a file that this worker put into the artifacts folder or R2 itself. */
+    recordFile: (file: InputOf<typeof workers.recordFile>) => send(workers.recordFile, { workerId, ...file }),
+
     /** The bytes of a published file, by the `file://` address a step was given, wherever the file is now. */
     readPublishedFile: ({ runId, attempt, uri }: { readonly runId: string; readonly attempt: number; readonly uri: string }): Effect.Effect<Uint8Array, WorkerClientError> =>
       transfer(

@@ -227,7 +227,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-033
-    rule: "A published file shall be stored under its run, attempt and step, so neither an attempt that has lost its lease nor another step can overwrite it, and the hash and size recorded shall be those of the bytes that were stored."
+    rule: "A published file shall be stored under its run, attempt and step, so that neither an attempt that has lost its lease nor another step can overwrite it, and the hash and size recorded shall be those of the copy that is kept, whatever becomes of the step's own file."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/worker/src/step-host.test.ts
@@ -277,10 +277,10 @@ invariants:
     subsystem: checks
     test_ref: packages/application/src/control-plane/run-workflow/arm-reward.test.ts
   - id: INV-WF-043
-    rule: "Every picture, video or sound that a step published shall be served while the run's history is kept: also one the step did not return, a file published before the last, and one of an earlier attempt."
+    rule: "When a step publishes a file, the control plane shall have it on record before the step goes on, with its hash and size, whether or not the step returns it. Every picture, video or sound that a step published shall be served while the run's history is kept, also one that only an older worker's labels name."
     enforcement: integration_test
     subsystem: files
-    test_ref: packages/application/src/control-plane/artifacts.test.ts
+    test_ref: packages/worker/src/step-host.test.ts
   - id: INV-WF-044
     rule: "When a judge goes by criterion, the engine, not the judge, shall calculate the score, as the mean of the criteria's scores by weight, rounded exactly to one decimal, and count the failed hard blockers. A space around an id shall make no difference. An answer that leaves a criterion out, makes one up or gives one twice shall be tried again and never counted as 0, and a rubric whose criteria cannot be read shall fail the step for good before anything is asked. A judge that gives one score shall be as it is without this."
     enforcement: integration_test
@@ -405,6 +405,7 @@ failure_modes:
   - "A worker hangs while it has the GPU, and goes on after the others stopped counting it (INV-WF-068): its task then runs beside theirs until it ends. They count it again from its next renewal."
   - "Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. Nothing detects this, so docs/WORKFLOWS.md forbids it."
   - "A worker is killed while an agent works that names its price only at the end of a turn, as Claude Code does: nothing is known of what that turn cost, so nothing is reported (INV-WF-090)."
+  - "A step publishes three files and returns the last: the others were found by labels that a worker adds only when it can, and only under names of a certain kind. Prevented by INV-WF-043."
 
 edge_cases:
   - "A passed run that nothing scored gives its arm the whole reward, as passing is all that is known of it."

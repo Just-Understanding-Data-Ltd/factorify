@@ -21,13 +21,11 @@ interface LocatedArtifact {
   readonly source: ArtifactSource;
 }
 
-const SIBLING_FILENAME = /^[a-zA-Z0-9._-]{1,80}\.(png|jpg|jpeg|webp|gif|mp4|webm|mp3|wav|json|md)$/;
-
 const decodeProbeItems = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Struct({ filename: Schema.optional(Schema.String) }))));
 
 /**
- * A step may publish many files but records only the one it returns. The others are served too, once
- * core-media-probe has named them, from the folder of the attempt that was running when it did.
+ * An older worker records only the file a step returned of those it published. The others are served too,
+ * once core-media-probe has named them, from the folder of the attempt that was running when it did.
  */
 const findSibling = (
   deps: Pick<ControlPlaneDeps, "runArtifacts" | "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config">,
@@ -35,7 +33,8 @@ const findSibling = (
   filename: string,
 ): Effect.Effect<LocatedArtifact | undefined, ControlPlaneError> =>
   Effect.gen(function* () {
-    if (!SIBLING_FILENAME.test(filename)) return undefined;
+    const mimeType = mimeTypeOf(filename);
+    if (!/^(image|video|audio)\//.test(mimeType)) return undefined;
     const enrichments = yield* deps.enrichmentRepo.listForRun(runId).pipe(Effect.mapError(fromDomainError));
     const probe = enrichments.find(
       ({ enricher_id, items_json }) =>
@@ -47,8 +46,8 @@ const findSibling = (
     const during = activities
       .filter((each) => each.activity_kind === ATTEMPT_ACTIVITY_KIND && each.started_at !== null && each.started_at <= probe.created_at)
       .at(-1);
-    if (!during) return undefined;
-    return { mimeType: mimeTypeOf(filename), source: yield* locatePublishedPath(deps, join(deps.artifactsRoot, runId, `attempt-${during.attempt}`, filename)) };
+    const file = during && publishedFileAt(`${runId}/attempt-${during.attempt}/${filename}`);
+    return file && { mimeType, source: yield* locatePublishedPath(deps, join(deps.artifactsRoot, publishedPath(file))) };
   });
 
 /**

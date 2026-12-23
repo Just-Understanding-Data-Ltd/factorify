@@ -1,4 +1,5 @@
 /** The tools of a workflow's steps against a real control plane, with small programs for commands and agents. */
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type ClaimSpendLimits, readWorkerQueues, type WorkerQueueSettings } from "@factorify/application/control-plane/worker";
@@ -38,19 +39,21 @@ const Enrichments = Schema.Struct({
   enrichments: Schema.Array(Schema.Struct({ enricher_id: Schema.String, artifact_sha256: Schema.String, tags_json: Schema.String, items_json: Schema.String })),
 });
 
+const sha256Hex = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
+
 let runs = 0;
 
 /** A run that worker w1 holds, and its steps' tools. */
 const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string>; readonly queues?: WorkerQueueSettings; readonly retryBaseMs?: number; readonly onOwed?: Parameters<typeof makeSpendLedger>[0] } = {}) => {
+  const { attempts = 2 } = options;
   const { srv, base, dir } = await boot();
   const runId = `run_host_${process.pid}_${(runs += 1)}`;
   await Effect.runPromise(srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId, title: "Tea", payloadJson: "{}" }] }));
   srv.db.raw
-    .prepare(`UPDATE factory_runs SET status = 'running', attempts = 2, leased_by_worker = 'w1', lease_expires_at = '2099-01-01T00:00:00.000Z' WHERE id = ?`)
-    .run(runId);
+    .prepare(`UPDATE factory_runs SET status = 'running', attempts = ?, leased_by_worker = 'w1', lease_expires_at = '2099-01-01T00:00:00.000Z' WHERE id = ?`)
+    .run(attempts, runId);
   const artifactsRoot = join(dir, "artifacts");
   const client = makeControlPlaneClient({ baseUrl: base, bearerToken: "", workerId: "w1" });
-  const { attempts = 2 } = options;
   const read = readWorkerQueues(options.queues ?? { agent: 2 });
   if (!read.ok) throw new Error(read.message);
   const clock = { atMs: 0 };
@@ -752,9 +755,74 @@ describe("publishing a file", () => {
     const { step } = await claimed({ artifactsRoot: true });
     const { publishFile, folder } = await step("page");
     writeFileSync(join(folder, "page.md"), "# Tea");
-    const { uri } = await run(publishFile("page.md"));
+    const { uri, ...facts } = await run(publishFile("page.md"));
     expect(uri).toMatch(/\/attempt-2\/page-page-[0-9a-f]{12}\.md$/);
     expect(readFileSync(uri.replace("file://", ""), "utf8")).toBe("# Tea");
+    expect(facts).toEqual({ sha256: sha256Hex("# Tea"), mimeType: "text/markdown", bytes: 5 });
+  });
+
+  // A film's tool may still have been writing when the step published it.
+  // @spec INV-WF-033
+  it("says the hash and the size of the copy, whatever becomes of the step's own file", async () => {
+    const { step } = await claimed({ artifactsRoot: true });
+    const { publishFile, folder } = await step("film");
+    const own = join(folder, "film.bin");
+    writeFileSync(own, "a".repeat(4 * 1024 * 1024));
+    const publishing = Effect.runFork(publishFile("film.bin"));
+    writeFileSync(own, "rewritten");
+    const { uri, sha256, bytes } = await run(Fiber.join(publishing));
+    const kept = readFileSync(uri.replace("file://", ""));
+    expect({ sha256, bytes }).toEqual({ sha256: sha256Hex(kept), bytes: kept.byteLength });
+    expect(uri).toContain(sha256.slice(0, 12));
+    expect(readdirSync(dirname(uri.replace("file://", "")))).toEqual([uri.split("/").at(-1)]);
+  });
+
+  /** Refuses these paths with this status, and hands everything else on. */
+  const refusing = (path: RegExp, status: number) => {
+    const elsewhere = globalThis.fetch;
+    const asked = { times: 0 };
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      if (init?.method !== "POST" || !path.test(new URL(input instanceof Request ? input.url : input).pathname)) return elsewhere(input, init);
+      asked.times += 1;
+      return Promise.resolve(Response.json({ error: { code: "x", message: "Not taken" } }, { status }));
+    });
+    return asked;
+  };
+
+  // Only the file a step returned was recorded. The others were found by their labels, which are extra.
+  // @spec INV-WF-043
+  it.each(["the shared folder", "R2"])("records every file it stores in %s, also when a file has no labels", async (where) => {
+    if (where === "R2") vi.stubGlobal("fetch", (await openFakeR2()).fetch);
+    refusing(/\/enrichments$/, 503);
+    const { step, srv, runId, base } = await claimed(where === "R2" ? { r2: true } : { artifactsRoot: true });
+    const { publishFile, folder } = await step("page");
+    const files = [["one.png", "same"], ["two.png", "same"], ["voice.flac", "sound"]] as const;
+    for (const [name, content] of files) writeFileSync(join(folder, name), content);
+    const published = await Promise.all(files.map(([name]) => run(publishFile(name))));
+    const recorded = await run(srv.runArtifacts.listForRun(runId));
+    expect(recorded.map(({ uri }) => uri).sort()).toEqual(published.map(({ uri }) => uri).sort());
+    if (where === "R2") return;
+    for (const [index, { uri }] of published.entries()) {
+      expect(await (await fetch(`${base}/v1/artifacts/${runId}/${uri.split("/").at(-1)}`)).text()).toBe(files[index]?.[1]);
+    }
+  });
+
+  // @spec INV-WF-043
+  it("may be tried again when the control plane cannot be told of the file", async () => {
+    const { step } = await claimed({ artifactsRoot: true, retryBaseMs: 1 });
+    const { publishFile, folder } = await step("page");
+    writeFileSync(join(folder, "page.md"), "# Tea");
+    const asked = refusing(/\/record-file$/, 503);
+    expect(await failureOf(publishFile("page.md"))).toMatchObject({ signature: "artifact_not_recorded", retryable: true });
+    expect(asked.times).toBe(7);
+  });
+
+  it("goes on with a control plane that has no records of files to add to", async () => {
+    const { step } = await claimed({ artifactsRoot: true });
+    const { publishFile, folder } = await step("page");
+    writeFileSync(join(folder, "page.md"), "# Tea");
+    refusing(/\/record-file$/, 404);
+    expect((await run(publishFile("page.md"))).bytes).toBe(5);
   });
 
   // @spec INV-WF-034

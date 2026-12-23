@@ -3369,6 +3369,61 @@
           "costMillicents"
         ]
       },
+      "WorkersRecordFileInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              }
+            ]
+          },
+          "uri": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "uri",
+          "sha256",
+          "mimeType",
+          "bytes"
+        ]
+      },
       "WorkersAskWaitInput": {
         "type": "object",
         "properties": {
@@ -8794,6 +8849,54 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/WorkersStopStepInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "401": {
+            "description": "Missing or invalid worker Bearer token"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/record-file": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Record a file that a step published where the control plane can read it: in the artifacts folder or in R2. Telling it again changes nothing.",
+        "description": "Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkersRecordFileInput"
               }
             }
           }

@@ -1,6 +1,7 @@
 /** The work a worker can do for a step of a run. Failures are values, which step-host.ts reports. */
-import { copyFileSync, mkdirSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { randomUUID } from "node:crypto";
+import { accessSync, constants, copyFileSync, mkdirSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { basename, extname, join, resolve, sep } from "node:path";
 import {
   type ClaimSpendLimits,
   pendingOperatorTurn,
@@ -15,7 +16,7 @@ import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
 import { answerOf, FACTORY_QUESTION, isAtHand, waitingFor, withoutFailedTurns } from "./agent-threads";
-import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
+import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, isTransient, outcomeRetries, patiently, type WorkerClientError } from "./client";
 import { programEnvironment } from "./machine-share";
 import type { Spend, WorkerRuntimeConfig } from "./runtime-config";
 
@@ -276,6 +277,25 @@ const publishedName = (stageId: string, file: string, mark: string): string => {
   return `${stem}-${mark}${extension}`;
 };
 
+/** Copy a file into a folder under the name its content gives it. The hash and size are the copy's, as the file itself may still change. */
+const keepCopy = (file: string, folder: string, nameOf: (sha256: string) => string): Effect.Effect<Omit<Artifact, "mimeType">, string> => {
+  const partial = join(folder, `.${randomUUID()}.part`);
+  const attempt = <A>(work: () => A) => Effect.try({ try: work, catch: String });
+  return Effect.gen(function* () {
+    yield* attempt(() => {
+      mkdirSync(folder, { recursive: true });
+      copyFileSync(file, partial);
+    });
+    const sha256 = yield* sha256OfFile(partial);
+    const target = join(folder, nameOf(sha256));
+    return yield* attempt(() => {
+      const { size: bytes } = statSync(partial);
+      renameSync(partial, target);
+      return { uri: `file://${target}`, sha256, bytes };
+    });
+  }).pipe(Effect.ensuring(Effect.ignore(attempt(() => rmSync(partial, { force: true })))));
+};
+
 /**
  * Publish a file from the run's folder: to R2, into the artifacts folder this worker shares with the
  * control plane, or else through the control plane itself.
@@ -283,46 +303,53 @@ const publishedName = (stageId: string, file: string, mark: string): string => {
 export const publishFile = (site: WorkSite, file: string): Effect.Effect<Work<Artifact>> =>
   Effect.gen(function* () {
     const { run, stageId, folder, runtime, client } = site;
-    const found = yield* Effect.try({
+    const real = yield* Effect.try({
       try: () => {
-        const real = realpathSync(resolve(folder, file));
-        const inside = real.startsWith(`${realpathSync(folder)}${sep}`);
-        const stat = statSync(real);
-        return inside && stat.isFile() ? { real, bytes: stat.size } : undefined;
+        const path = realpathSync(resolve(folder, file));
+        return path.startsWith(`${realpathSync(folder)}${sep}`) && statSync(path).isFile() ? path : undefined;
       },
       catch: () => undefined,
     }).pipe(Effect.orElseSucceed(() => undefined));
-    if (found === undefined) {
+    if (real === undefined) {
       return failed({ errorSignature: "artifact_missing", errorMessage: `"${stageId}" did not leave the file "${file}" in its folder` });
     }
-    const { real, bytes } = found;
-    const hashed = yield* sha256OfFile(real).pipe(Effect.result);
-    if (hashed._tag === "Failure") return failed({ errorSignature: "artifact_unreadable", errorMessage: `Could not read "${file}": ${hashed.failure}` });
-    const sha256 = hashed.success;
+    const unreadable = (why: string) => failed({ errorSignature: "artifact_unreadable", errorMessage: `Could not read "${file}": ${why}` });
+    const readable = yield* Effect.try({ try: () => accessSync(real, constants.R_OK), catch: String }).pipe(Effect.result);
+    if (readable._tag === "Failure") return unreadable(readable.failure);
     const mimeType = mimeTypeOf(real);
-    const facts = { sha256, mimeType, bytes };
     // The control plane refuses to change a file it has.
-    const name = publishedName(stageId, file, sha256.slice(0, 12));
+    const nameOf = (sha256: string) => publishedName(stageId, file, sha256.slice(0, 12));
     const published = (artifact: Artifact) => ({ ok: true as const, value: artifact, spend: {} });
+    /** Tell the control plane of a file it did not receive itself, for as long as the step's outcome is tried. */
+    const recorded = (artifact: Artifact): Effect.Effect<Work<Artifact>> =>
+      patiently(client.recordFile({ runId: run.id, attempt: run.attempts, ...artifact }), outcomeRetries(site.retryBaseMs)).pipe(
+        // An older control plane has no such operation, and records the file that the step returns.
+        Effect.catchIf(({ status }) => status === 404, () => Effect.void),
+        Effect.match({
+          onSuccess: () => published(artifact),
+          onFailure: (err) =>
+            failed({ retryable: isTransient(err), errorSignature: "artifact_not_recorded", errorMessage: `Could not tell the control plane of "${file}": ${err.message}` }),
+        }),
+      );
 
+    if (runtime.r2 === undefined && runtime.artifactsRoot !== undefined) {
+      const kept = yield* keepCopy(real, join(resolve(runtime.artifactsRoot), run.id, `attempt-${run.attempts}`), nameOf).pipe(Effect.result);
+      return kept._tag === "Success"
+        ? yield* recorded({ ...kept.success, mimeType })
+        : failed({ retryable: true, errorSignature: "artifact_not_copied", errorMessage: `Could not copy "${file}" to the artifacts folder: ${kept.failure}` });
+    }
+
+    const { size: bytes } = statSync(real);
+    const hashed = yield* sha256OfFile(real).pipe(Effect.result);
+    if (hashed._tag === "Failure") return unreadable(hashed.failure);
+    const sha256 = hashed.success;
+    const facts = { sha256, mimeType, bytes };
+    const name = nameOf(sha256);
     if (runtime.r2 !== undefined) {
       const sent = yield* putR2File({ cfg: runtime.r2, key: `runs/${run.id}/attempt-${run.attempts}/${name}`, path: real, sha256, bytes, contentType: mimeType }).pipe(Effect.result);
       return sent._tag === "Success"
-        ? published({ uri: sent.success.uri, ...facts })
+        ? yield* recorded({ uri: sent.success.uri, ...facts })
         : failed({ retryable: true, errorSignature: "r2_backup_failed", errorMessage: `Could not upload "${file}": ${sent.failure.message}` });
-    }
-    if (runtime.artifactsRoot !== undefined) {
-      const target = join(resolve(runtime.artifactsRoot), run.id, `attempt-${run.attempts}`, name);
-      const copied = yield* Effect.try({
-        try: () => {
-          mkdirSync(dirname(target), { recursive: true });
-          copyFileSync(real, target);
-        },
-        catch: (err) => String(err),
-      }).pipe(Effect.result);
-      return copied._tag === "Success"
-        ? published({ uri: `file://${target}`, ...facts })
-        : failed({ retryable: true, errorSignature: "artifact_not_copied", errorMessage: `Could not copy "${file}" to the artifacts folder: ${copied.failure}` });
     }
     const uploaded = yield* patiently(client.uploadFile({ runId: run.id, attempt: run.attempts, name, path: real, ...facts })).pipe(Effect.result);
     return uploaded._tag === "Success"

@@ -127,6 +127,52 @@ describe("the lease renewal answer", () => {
   });
 });
 
+describe("a file that a worker stored itself", () => {
+  const sha = "a".repeat(64);
+  const at = (place: string) => `file:///shared/${place}`;
+  const file = { workerId: "w1", runId: "run_a", attempt: 1, uri: at("run_a/attempt-1/cover-1.png"), sha256: sha, mimeType: "image/png", bytes: 3 };
+
+  // @spec INV-WF-043
+  it("is recorded once, however often it is told", async () => {
+    const { db, deps } = await setup();
+    for (let n = 0; n < 2; n += 1) expect((await run(execute(deps, "workers.recordFile", file))).output).toEqual({ ok: true });
+    await run(execute(deps, "workers.recordFile", { ...file, uri: "r2://media/runs/run_a/attempt-1/film.mp4", mimeType: "video/mp4" }));
+    const recorded = await run(deps.runArtifacts.listForRun("run_a"));
+    expect(recorded.map(({ filename, mime_type, sha256, bytes }) => [filename, mime_type, sha256, bytes]).sort()).toEqual([
+      ["cover-1.png", "image/png", sha, 3],
+      ["film.mp4", "video/mp4", sha, 3],
+    ]);
+    db.raw.close();
+  });
+
+  // @spec INV-WF-043, INV-WF-033
+  it.each([
+    ["another worker", { workerId: "w2" }, "conflict"],
+    ["an attempt it does not hold", { attempt: 2, uri: at("run_a/attempt-2/cover-1.png") }, "conflict"],
+    ["a run that does not exist", { runId: "run_b", uri: at("run_b/attempt-1/cover-1.png") }, "conflict"],
+    ["the file of another run", { uri: at("run_b/attempt-1/cover-1.png") }, "bad_request"],
+    ["the file of another attempt", { uri: at("run_a/attempt-2/cover-1.png") }, "bad_request"],
+    ["a file of this machine", { uri: "file:///etc/passwd" }, "bad_request"],
+    ["an address on the web", { uri: "https://example.com/run_a/attempt-1/cover-1.png" }, "bad_request"],
+    ["no hash", { sha256: "" }, "bad_request"],
+    ["a size below nothing", { bytes: -1 }, "bad_request"],
+  ])("is refused for %s, and nothing is recorded", async (_, change, code) => {
+    const { db, deps } = await setup();
+    expect(await run(failureCode(execute(deps, "workers.recordFile", { ...file, ...change })))).toBe(code);
+    expect(await run(deps.runArtifacts.listForRun("run_a"))).toEqual([]);
+    db.raw.close();
+  });
+
+  // @spec INV-WF-033
+  it("keeps the facts of the first when another has its address", async () => {
+    const { db, deps } = await setup();
+    await run(execute(deps, "workers.recordFile", file));
+    expect(await run(failureCode(execute(deps, "workers.recordFile", { ...file, sha256: "b".repeat(64) })))).toBe("bad_request");
+    expect((await run(deps.runArtifacts.listForRun("run_a"))).map(({ sha256 }) => sha256)).toEqual([sha]);
+    db.raw.close();
+  });
+});
+
 describe("spend limits on a claim", () => {
   it("carries the per-run cap, the allowed providers and the run's spend so far, only while spend is enforced", async () => {
     const claimWith = async (enforced: boolean) => {
