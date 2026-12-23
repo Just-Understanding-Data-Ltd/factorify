@@ -402,7 +402,7 @@ invariants:
     subsystem: journal
     test_ref: packages/sdk/src/mistakes.test.ts
   - id: INV-WF-082
-    rule: "When a replay starts an entry that the run's journal has never held while a finished entry of the run has not been asked for, the control plane shall record one replay_diverged event for that attempt that names the new entry and the earliest finished one left out, the run's page and its diagnosis shall say so, and the run shall go on. Nothing shall be recorded of a run that has forgotten an entry, as one that was sent back or tries a failed step again has, nor where a replay of unchanged code can leave something out: the branches of a race that is decided, a step that a sibling's failure stopped, and a deferred that was answered twice."
+    rule: "When a replay starts an entry that the run's journal has never held while a finished entry of the run has not been asked for, the control plane shall record one replay_diverged event for that attempt that names the new entry and the earliest finished one left out, the run's page and its diagnosis shall say so, and the run shall go on. Nothing shall be recorded when an entry that was forgotten, as by a rewind or to try a failed step again, had started before the one left out had finished, nor where a replay of unchanged code can leave something out: the branches of a race that is decided, a step that a sibling's failure stopped, and a deferred that was answered twice."
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/diverged.test.ts

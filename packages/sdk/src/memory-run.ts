@@ -224,8 +224,10 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     };
     const started = (name: string, kind: EntryKind, insteadOf?: string, wait?: Wait): MemoryEntry | JournalError => {
       if (entries.size >= MAX_LIVE_ENTRIES) return refuse(`The run has ${MAX_LIVE_ENTRIES} entries, the most there may be`);
-      // A run that was sent back or resumed may go another way.
-      if (insteadOf !== undefined && forgotten.length === 0 && diverged.at(-1)?.attempt !== mine) diverged.push({ attempt: mine, name, insteadOf });
+      const leftOut = insteadOf === undefined ? undefined : entries.get(insteadOf)?.finishedSeq;
+      // What is tried again may end differently, and what came after its start may then not be needed.
+      const mayGoAnotherWay = leftOut !== undefined && forgotten.some(({ startedSeq }) => startedSeq < leftOut);
+      if (insteadOf !== undefined && leftOut !== undefined && !mayGoAnotherWay && diverged.at(-1)?.attempt !== mine) diverged.push({ attempt: mine, name, insteadOf });
       const entry: MemoryEntry = {
         name,
         kind,
