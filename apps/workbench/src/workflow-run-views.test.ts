@@ -9,6 +9,7 @@ import { Answered, anyAnswer, button } from "./testing";
 import { entry, factoryRow, olderRunData, runRow, worker, workflowRunData } from "./testing/fixtures";
 import { ControlPlaneClient, ControlPlaneClientLive } from "./lib/api-client";
 import { FactoriesCard, FactoryShape } from "./components/shared/factories-card";
+import { toast, ToastProvider } from "./components/ui/sonner";
 import { WorkbenchApiError } from "./domain/errors";
 import { currentStep } from "./domain/run-status";
 import { AddRunToBenchmarkCommand, ResumeRunCommand, SendWorkflowSignalCommand } from "./queries";
@@ -182,6 +183,26 @@ describe("a run's page", () => {
       .keepPending(ResumeRunCommand)
       .fail(AddRunToBenchmarkCommand, new WorkbenchApiError({ status: 500, message: "No such suite", path: "/" }))
       .expect(button("Sending...")).toBeDisabled();
+  });
+
+  // Every action that went well once cleared what was typed for the agent.
+  it("keeps what is typed for the agent until the turn is sent, whatever else ends", () => {
+    const prompt = HtmlLocator.placeholder("Write to the agent, or drop images and videos here...");
+    const added = 'Added run to "Golden" benchmark suite';
+    const sent = "Sent to the agent. The run carries on from there.";
+    HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1", stage: "draft-1" })
+      .loaded("hierarchy", waiting)
+      .type(prompt, "Shorter")
+      .click(button("Benchmark"))
+      .resolve(AddRunToBenchmarkCommand, { ok: true, createdNew: true, suite: { id: "suite-1", name: "Golden" } })
+      .sent(ToastProvider, toast.success({ id: `wf-${added}`, title: added }))
+      .expect(prompt).toHaveValue("Shorter")
+      .click(button("Resume"))
+      // Without a protocol, because nobody picked one: the thread goes on with its own.
+      .expectHas(ResumeRunCommand.make({ runId: "run_1", fromStage: "draft-1", invalidateDownstream: true, mode: "resume", prompt: "Shorter", sessionId: "s1" }).pipe(anyAnswer))
+      .resolve(ResumeRunCommand, { sessionId: "s1" })
+      .sent(ToastProvider, toast.success({ id: "wf-turn-s1", title: sent }))
+      .expect(prompt).toHaveValue("");
   });
 
   it("speaks of steps and child runs, never of stages or of what workflows are built on", () => {
@@ -393,6 +414,18 @@ describe("the control plane client", () => {
       expect(await read((api) => api.getWorkflowHierarchy({ runId: "run_1" }))).toEqual(olderRunData());
       expect(await read((api) => api.listFactories())).toEqual([factory]);
     }
+  });
+
+  // A header takes only Latin-1, so a file with another name could not be uploaded.
+  it("uploads a file whatever its name is", async () => {
+    const asked: Array<URL> = [];
+    const attachment = { artifactId: "a1", mimeType: "image/png", filename: "f.png", mediaUrl: "/f.png", bytes: 1, sha256: "ab" };
+    vi.stubGlobal("fetch", (url: string) => {
+      asked.push(new URL(url, "http://workbench"));
+      return Promise.resolve(Response.json({ attachment }));
+    });
+    await read((api) => api.uploadAttachment("run_1", new File(["x"], "\u622a\u56fe.png", { type: "image/png" })));
+    expect(asked.map(({ pathname, searchParams }) => [pathname, searchParams.get("filename")])).toEqual([["/v1/runs/run_1/attachments", "\u622a\u56fe.png"]]);
   });
 
   it("asks for no entries of a run from before workflows were code", async () => {

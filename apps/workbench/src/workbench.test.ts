@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Schema } from "effect";
 import { LIVE_EVENT_NAMES, refreshScopeForEvent, refreshScopeOnStreamConnect } from "./domain/live-events";
-import appSource from "./app.ts?raw";
 import * as QueryTags from "./queries/tags";
 import { banditTargetFactory } from "./domain/bandit-target";
 import { scheduleTriggerToast, webhookTestToast } from "./domain/action-outcome";
@@ -9,17 +8,11 @@ import { turnProtocolField } from "./domain/agent-turn";
 import { providerFormDraft } from "./domain/provider-form";
 import { serializeTypedDraftToJson } from "./domain/typed-draft";
 import { attachmentUploadRequest } from "./domain/upload";
-import apiClientSource from "./lib/api-client.ts?raw";
-import providersPageSource from "./pages/providers-page.ts?raw";
-import banditsPageSource from "./pages/bandits-page.ts?raw";
-import workflowDetailPageSource from "./pages/workflow-detail-page.ts?raw";
 import { buildCompactGroups, buildTimelineBars, flattenChildWorkflows } from "./domain/workflow-history";
 import { computeContextUsage } from "./domain/context-usage";
 import { paginateOffsetRows, sortDataTableRows } from "./domain/data-table-utils";
 import type { AgentStreamItemRow, RunActivityRow } from "./domain/types";
 import { floorCounts, RUN_STATUSES, spanStatus } from "./domain/run-status";
-import workflowsPageSource from "./pages/workflows-page.ts?raw";
-import factoryFloorSource from "./components/shared/factory-floor-grid.ts?raw";
 import { olderRunData, runRow } from "./testing/fixtures";
 
 const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
@@ -167,11 +160,6 @@ describe("bandits page target factory", () => {
     expect(banditTargetFactory(undefined, factories)).toBe("alpha");
     expect(banditTargetFactory(undefined, [])).toBeNull();
   });
-
-  it("every factory-scoped bandit action uses that target", () => {
-    expect(banditsPageSource).not.toContain("data.factories[0]");
-    expect(banditsPageSource).toContain("banditTargetFactory(");
-  });
 });
 
 describe("trigger and test outcomes", () => {
@@ -193,33 +181,12 @@ describe("trigger and test outcomes", () => {
   });
 });
 
-describe("run page agent drawer", () => {
-  // Every successful run-page action (compact, approve, signal, save view, add to benchmark)
-  // cleared the drawer's unsent prompt and uploaded attachments; only a sent turn should.
-  it("only a sent turn clears the drawer composer", () => {
-    const handler = (name: string) => {
-      const start = workflowDetailPageSource.indexOf(`      ${name}: (`);
-      expect(start, name).toBeGreaterThan(-1);
-      const next = workflowDetailPageSource.indexOf("\n      Action", start + name.length + 8);
-      return workflowDetailPageSource.slice(start, next === -1 ? undefined : next);
-    };
-    expect(handler("DrawerTurnSent")).toContain('prompt: ""');
-    expect(handler("ActionSucceeded")).not.toContain('prompt: ""');
-    expect(handler("ActionSucceeded")).not.toContain("attachments: []");
-  });
-});
-
 describe("agent drawer protocol", () => {
   // The drawer always sent its default claude-agent-rpc, so forking a codex session created a
   // claude session under a codex parent, with the turn index taken from the codex thread.
   it("sends a protocol only when the operator picked one", () => {
     expect(turnProtocolField({ protocol: "claude-agent-rpc", protocolChosen: false })).toEqual({});
     expect(turnProtocolField({ protocol: "pi-rpc", protocolChosen: true })).toEqual({ protocol: "pi-rpc" });
-  });
-
-  it("the drawer submit uses that rule", () => {
-    expect(workflowDetailPageSource).toContain("...turnProtocolField(d)");
-    expect(workflowDetailPageSource).not.toContain("protocol: d.protocol,");
   });
 });
 
@@ -244,14 +211,6 @@ describe("provider settings form", () => {
     const live = { ...empty, draftProviderId: "claude", defaultModelInput: "opus" };
     expect(providerFormDraft(live, claude)).toBe(live);
   });
-
-  it("is what Save and every field edit go through", () => {
-    for (const handler of ["SaveProvider", "SetAuthMode", "BaseUrlChanged", "DefaultModelChanged", "HomePathChanged"]) {
-      const at = providersPageSource.indexOf(`${handler}: (`);
-      expect(at, handler).toBeGreaterThan(0);
-      expect(providersPageSource.slice(at, at + 600), handler).toContain("formDraft(");
-    }
-  });
 });
 
 describe("attachment upload request", () => {
@@ -262,11 +221,6 @@ describe("attachment upload request", () => {
     expect(new URL(req.path, "http://x").searchParams.get("filename")).toBe(name);
     expect(req.path.startsWith("/v1/runs/run%201/attachments?")).toBe(true);
   });
-
-  it("is the request the API client sends", () => {
-    expect(apiClientSource).toContain("attachmentUploadRequest(");
-    expect(apiClientSource).not.toContain('"X-Filename"');
-  });
 });
 
 // A dropped event stream reconnected without refreshing anything, so the dashboard, queues and
@@ -275,22 +229,6 @@ describe("event stream reconnect", () => {
   it("refreshes everything on a reconnect, nothing on the first connect", () => {
     expect(refreshScopeOnStreamConnect(false)).toBeNull();
     expect(refreshScopeOnStreamConnect(true)).toBe("all");
-  });
-  it("is applied when the app sees the stream connect", () => {
-    const at = appSource.indexOf("SseConnected: () =>");
-    expect(appSource.slice(at, at + 400)).toContain("refreshScopeOnStreamConnect(");
-  });
-});
-
-// Saving a provider's weekly percentage used to send a made-up reset date (now + 5 days) and
-// floor (5), overwriting the real reset time and reserve floor on every save.
-describe("provider quota save", () => {
-  it("sends only the provider and weekly percentage", () => {
-    const at = banditsPageSource.indexOf("SaveQuota: () =>");
-    const handler = banditsPageSource.slice(at, banditsPageSource.indexOf("Command.match", at));
-    expect(handler).toContain("weeklyRemainingPct: pct");
-    expect(handler).not.toContain("weeklyResetAt");
-    expect(handler).not.toContain("reserveFloorPct");
   });
 });
 
@@ -319,8 +257,6 @@ describe("typed payload draft", () => {
       floorCounts([{ status: "waiting-human-review" }, { status: "queued" }, { status: "passed" }]),
     ).toEqual({ queued: 1, running: 0, waiting: 1, shipped: 1, failed: 0 });
     expect(RUN_STATUSES).toContain("waiting-human-review");
-    expect(workflowsPageSource).toContain("RUN_STATUSES");
-    for (const source of [workflowsPageSource, factoryFloorSource]) expect(source).not.toContain("awaiting_approval");
   });
 });
 

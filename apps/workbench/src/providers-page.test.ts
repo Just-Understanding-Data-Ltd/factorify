@@ -4,8 +4,8 @@ import { Locator, Story } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import { WorkbenchApiError } from "./domain/errors";
 import { ProvidersPage } from "./pages/providers-page";
-import { DeleteProviderCommand } from "./queries";
-import { button } from "./testing";
+import { DeleteProviderCommand, UpdateProviderCommand } from "./queries";
+import { anyAnswer, button } from "./testing";
 import { providerView } from "./testing/fixtures";
 
 const apiKey = HtmlLocator.placeholder("Paste provider API key (never returned in plaintext after save)");
@@ -22,6 +22,17 @@ describe("the provider settings", () => {
       .fail(DeleteProviderCommand, new WorkbenchApiError({ status: 500, message: "Busy", path: "/" }));
     scene.expect(apiKey).toHaveValue("");
     expect(scene.pending).toEqual([]);
+  });
+
+  // Saved right after the page loaded, a new key once cleared the model, base URL and home, and switched to a sign-in.
+  it("keep what a provider already has when only a key is typed", () => {
+    HtmlScene.start(ProvidersPage, {})
+      .loaded("providers", [providerView("claude", { baseUrl: "https://api.example.com", defaultModel: "sonnet", homePath: "/h" })])
+      .type(apiKey, "a-new-key")
+      .click(button("Save Provider Settings"))
+      .expectHas(
+        UpdateProviderCommand.make({ providerId: "claude", authMode: "api_key", apiKey: "a-new-key", baseUrl: "https://api.example.com", defaultModel: "sonnet", homePath: "/h" }).pipe(anyAnswer),
+      );
   });
 
   it("name the page in the browser's tab", () => {
