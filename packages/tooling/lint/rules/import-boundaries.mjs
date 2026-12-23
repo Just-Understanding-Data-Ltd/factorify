@@ -11,6 +11,8 @@ const PUBLIC_ENTRIES = new Set([
   // Writing typed workflows, and the engine that runs them.
   "@factorify/sdk",
   "@factorify/sdk/engine",
+  // Putting what others wrote into a prompt.
+  "@factorify/sdk/prompt",
   // What a worker and the control plane say to each other: schemas only.
   "@factorify/sdk/protocol",
   // How agents are set and what an arm makes of that. Plain data and pure rules.
@@ -23,6 +25,10 @@ const PUBLIC_ENTRIES = new Set([
   "@factorify/optimizer",
   // What a proposal is made from and answers with. Schemas only.
   "@factorify/optimizer/proposal",
+  // The built-in workflow that looks after a factory, for the control plane that starts it and the worker that does it.
+  "@factorify/supervisor",
+  // What a supervisor is started with and what it answers. Schemas only.
+  "@factorify/supervisor/launch",
   // Models that make images, video and audio, and the machine side of asking them.
   "@factorify/media-core",
   "@factorify/media-core/node",
@@ -69,6 +75,7 @@ const BENEATH = new Map([
   ["packages/media/elevenlabs", ["@factorify/media-core"]],
   ["packages/sdk", ["@factorify/media-core", "@factorify/provider-core"]],
   ["packages/optimizer", ["@factorify/sdk"]],
+  ["packages/supervisor", ["@factorify/sdk"]],
 ]);
 const PLACED_ELSEWHERE = /^packages\/(?:application|domains|providers|tooling|worker)\//;
 /** A package of this workspace, and the entry of it that is imported. */

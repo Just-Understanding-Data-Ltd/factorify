@@ -5,6 +5,7 @@ packages:
   - packages/optimizer
   - packages/runtime
   - packages/sdk
+  - packages/supervisor
   - packages/testing
   - packages/worker
   - packages/domains/*

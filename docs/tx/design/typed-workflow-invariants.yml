@@ -526,6 +526,16 @@ invariants:
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/application/src/features/factories/approval.test.ts
+  - id: INV-WF-109
+    rule: "A launch of a supervisor shall give its agent what is new of the factory since the last look that came to its end, in the folder of the factory's code and in the conversation of the launches before it. It shall look again after as long as the agent asks for, with only what is new by then, and end when the agent asks for no more."
+    enforcement: integration_test
+    subsystem: supervision
+    test_ref: packages/supervisor/src/supervise.test.ts
+  - id: INV-WF-110
+    rule: "A supervisor's agent shall have the tools that its settings allow and no others: to tell people, to stop and start the factory as well, or, when they say nothing, to mend it too. It shall not start the factory, nor have a run made again, while it has changed files that are not in use yet. What models and reviewers wrote shall reach it as data that cannot end its own tag."
+    enforcement: integration_test
+    subsystem: supervision
+    test_ref: packages/supervisor/src/supervise.test.ts
   - id: INV-WF-116
     rule: "There shall be one list of notifications. Those that wait for a person to do something and that nobody has seen come first in it, and only they shall ring in the workbench and be emailed; the others are only listed. One that is told once in a while shall not be told again before that while is over."
     enforcement: integration_test

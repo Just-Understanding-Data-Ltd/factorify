@@ -1,0 +1,97 @@
+/**
+ * An agent that looks after a factory, as an ordinary typed workflow. A launch looks at what is new, and then goes on
+ * looking for as long as its agent has something to wait for. All of its looks, and those of the launches before it,
+ * are one conversation. It decides nothing itself: what its agent does, it does with tools, and the control plane has
+ * the last word on each.
+ */
+import { Agent, askAgent, defineFactory, definePlugin, sleep, step, type StepContext, StepError, type Tool, workflow } from "@factorify/sdk";
+import { Duration, Effect, type Schema } from "effect";
+import { codeCapability, LaunchInput, Launched, Look, LOOK, LookAnswer, type News, SUPERVISOR_FACTORY_ID } from "./launch";
+import { toolsFor } from "./tools";
+import { briefing, goingOn, ONCE_MORE } from "./words";
+
+/** An agent that mends something runs tests and waits for them, so it has long. */
+const LONGEST_LOOK = "3 hours";
+/** A launch that has looked so often ends. The next one goes on with the conversation. */
+const MOST_LOOKS = 50;
+
+type Done<A> = Effect.Effect<A, StepError, StepContext>;
+
+/** A machine that has the code of a factory, as its supervisor uses it. */
+export interface SupervisionHost {
+  /** The folder of the code, where the agent works. */
+  readonly folder: string;
+  /** Tools of the factory's own, which its vertical lends the supervisor. */
+  readonly tools: ReadonlyArray<Tool>;
+  readonly news: Done<News>;
+  /** What a run did, with its files fetched into the folder. */
+  readonly lookAtRun: (run: string) => Done<Schema.Json>;
+  /** What a shell command printed and how it ended, whether or not that was well. */
+  readonly run: (command: string, minutes: number) => Done<string>;
+  readonly write: (path: string, text: string) => Done<void>;
+  readonly edit: (path: string, before: string, after: string) => Done<void>;
+  readonly stop: (reason: string) => Done<void>;
+  /** Test the code, check it and use it from now on. Answers how many changes the launch may still load. */
+  readonly load: (change: { readonly changed: string; readonly commit?: string }) => Done<string>;
+  readonly makeAgain: (again: { readonly run: string; readonly fromStep: string; readonly note: string }) => Done<void>;
+  readonly start: Done<void>;
+  readonly tell: (notice: { readonly title: string; readonly detail: string; readonly needsThem: boolean }) => Done<void>;
+}
+
+/** One look: the agent is told what is new, does what it finds needful, and says what it found. */
+const look = (host: SupervisionHost, launch: LaunchInput, isFirst: boolean) =>
+  Effect.gen(function* () {
+    const { name, tools: _names, ...settings } = launch.supervisor.agent;
+    const news = yield* host.news;
+    const ask = (prompt: string) =>
+      askAgent({
+        agent: Agent(name, settings),
+        prompt,
+        returns: LookAnswer,
+        tools: toolsFor(host, launch.supervisor),
+        standing: { folder: host.folder, goesOnFrom: launch.goesOnFrom },
+      });
+    const { value } = yield* ask(isFirst ? briefing(launch, news, host.folder) : goingOn(news)).pipe(
+      // What it did is done, so it is not to do all of it again for want of a well-formed answer.
+      Effect.catchIf(({ signature }) => signature === "answer_does_not_fit", () => ask(ONCE_MORE)),
+    );
+    const { found, again_in_minutes: againInMinutes } = value;
+    return { until: news.until, found, ...(againInMinutes === undefined ? {} : { againInMinutes }) };
+  });
+
+/** The workflow of a worker that has the code of these factories. */
+export const supervise = (hostOf: (factoryId: string) => SupervisionHost | undefined) =>
+  workflow(SUPERVISOR_FACTORY_ID, { version: 1, input: LaunchInput, output: Launched }, (launch) =>
+    Effect.gen(function* () {
+      const needs = [codeCapability(launch.factoryId)];
+      for (let looks = 1; ; looks += 1) {
+        const { found, againInMinutes } = yield* step(
+          `${LOOK}${looks}`,
+          { needs, timeout: LONGEST_LOOK, success: Look },
+          Effect.suspend(() => {
+            const host = hostOf(launch.factoryId);
+            return host ? look(host, launch, looks === 1) : new StepError({ signature: "code_missing", message: `This worker does not have the code of "${launch.factoryId}"`, needs });
+          }),
+        );
+        if (againInMinutes === undefined || looks === MOST_LOOKS) return { looks, found };
+        yield* sleep(`wait-${looks}`, Duration.minutes(againInMinutes));
+      }
+    }),
+  );
+
+/** The factory of launches. It has no arms, so its runs count for no bandit, and nobody reviews them. */
+export const supervisorPlugin = definePlugin({
+  id: "factorify-supervisor",
+  name: "Factorify supervisor",
+  factories: [
+    defineFactory({
+      id: SUPERVISOR_FACTORY_ID,
+      name: "Supervisors",
+      outputType: "application/json",
+      workflow: supervise(() => undefined),
+      approvalMode: "auto_approve",
+      rubric: { passMark: 0, criteria: [] },
+      arms: [],
+    }),
+  ],
+});
