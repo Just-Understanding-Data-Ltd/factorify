@@ -1,13 +1,14 @@
 import type { Component } from "effect/ui";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
-import { describe, it } from "vitest";
+import { Locator, Scene } from "effect/ui/testing";
+import { describe, expect, it } from "vitest";
 import { refresh } from "../../lib/queries";
 import { navigatePush, navigateReplace, openRun, reviewRun, WorkbenchRoute } from "../../lib/routes";
 import type { RunRow, RunsPageData } from "../../lib/types";
 import { button, choice, click, link, row } from "../../testing";
-import { armRow, banditsData, busy, factories, runRow, runsPage } from "../../testing/fixtures";
+import { armRow, banditsData, busy, factories, factoryRow, runRow, runsPage } from "../../testing/fixtures";
+import { StartRun, StartRunEvents } from "./start-run";
 import { WorkflowsPage } from "./workflows-page";
 
 const { placeholder, role } = HtmlLocator;
@@ -126,6 +127,26 @@ describe("the filters", () => {
       .expect(text("No runs yet")).toExist()
       .expect(button("Clear filters")).toBeAbsent()
       .expect(link("Set up a schedule")).toHaveAttribute("href", "/schedules");
+  });
+});
+
+describe("starting a run", () => {
+  const ready = [factoryRow("articles", { name: "Articles", workflow_name: "article", workflow_version: 1 })];
+  const start = button("Start a run");
+  const openWith = (page: RunsPageData, props: Component.Props<typeof WorkflowsPage> = {}) =>
+    HtmlScene.start(WorkflowsPage, props).loaded("factories", ready).loaded("arms", arms).loaded("runs", page).subscription(CLOCK, after(0));
+  const forms = (scene: ReturnType<typeof openWith>) => Scene.children(scene.view, StartRun).map(({ props }) => props);
+
+  it("opens a form for the factory in view, or else that of the newest run, and has the focus again when it is left", () => {
+    expect(forms(openWith(listing(waiting, running), { factory: "articles" }).click(start))).toEqual([{ factoryId: "articles" }]);
+    const opened = openWith(listing(waiting, running)).click(start);
+    expect(forms(opened)).toEqual([{ factoryId: "clips" }]);
+    expect(forms(opened.childEmit(StartRun, StartRunEvents.Closed()).expectHas(HtmlCommand.Focus))).toEqual([]);
+  });
+
+  it("is offered once there is a factory to start one of, on an empty list too", () => {
+    openWith(listing()).expect(start).toHaveCount(2).expect(link("Set up a schedule")).toExist();
+    open({}, listing()).expect(start).toBeAbsent().expect(link("Set up a schedule")).toExist();
   });
 });
 

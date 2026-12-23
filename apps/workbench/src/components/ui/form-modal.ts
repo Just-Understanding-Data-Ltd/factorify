@@ -27,6 +27,7 @@ export const FormModal = <Msg>(
       h.div.class("fixed inset-0 bg-black/70 backdrop-blur-xs").on("click", () => opts.onClose),
       h.div
         .attrs({ role: "dialog", "aria-modal": "true", "aria-label": opts.title })
+        .on("keydown", ({ composing, key }) => (key === "Escape" && !composing ? opts.onClose : undefined))
         .class(
           cn(
             "relative z-10 w-full max-h-[90vh] rounded-xl border border-border bg-[#09090b] shadow-2xl flex flex-col overflow-hidden",

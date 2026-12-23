@@ -15,8 +15,10 @@ import { BanditsQuery } from "@wb/features/bandits/queries";
 import { inTheirPlaces } from "@wb/features/runs/held-rows";
 import { RunsListQuery } from "@wb/features/runs/queries";
 import { RowLink, workflowColumns } from "@wb/features/runs/run-rows";
+import { StartRun, startable } from "@wb/features/runs/start-run";
 import { fmtFromNow } from "@wb/lib/format";
-import { GitBranchIcon } from "@wb/lib/icons";
+import { Icon } from "@wb/lib/icon";
+import { GitBranchIcon, PlusIcon } from "@wb/lib/icons";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
 import { lastLoaded, loadedOr } from "@wb/lib/results";
 import { navigatePush, navigateReplace, navigateTable, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
@@ -33,6 +35,8 @@ const QUICK = [
 ];
 const isQuick = (status: string) => QUICK.some((quick) => quick.status === status);
 const OTHERS = RUN_STATUSES.filter((status) => !isQuick(status)).map((status) => ({ value: status, label: sentence(statusWords(status)) }));
+
+const StartButton = Html.ref("StartButton", "button");
 
 /** For how long after the last thing they did there the reader is taken to be at work in the list. */
 const STAYS_MS = 15_000;
@@ -59,6 +63,8 @@ const WorkflowsMsg = UiSchema.TaggedEnum({
   PageTurned: { next: Schema.NullOr(Schema.String) },
   OpenWorkflow: { runId: Schema.String },
   ReviewRun: { runId: Schema.String },
+  OpenedStart: {},
+  ClosedStart: {},
 });
 
 export const WorkflowsPage = Html.component({
@@ -73,6 +79,8 @@ export const WorkflowsPage = Html.component({
     isScrolled: Schema.Boolean,
     /** The rows that were there when the reader began to work in the list. They keep their places until the reader is done. */
     held: Schema.NullOr(cp.runTelemetry.listRuns.output.fields.runs),
+    /** Whether the form that starts a run is open. */
+    isStarting: Schema.Boolean,
   }),
   message: WorkflowsMsg,
   queries: {
@@ -92,7 +100,7 @@ export const WorkflowsPage = Html.component({
     },
   },
 }).make({
-  init: () => ({ cursorHistory: [], now: null, workedAt: null, isScrolled: false, held: null }),
+  init: () => ({ cursorHistory: [], now: null, workedAt: null, isScrolled: false, held: null, isStarting: false }),
   head: () => [Head.title("Workflows · Factorify")],
   onPropsChange: () => WorkflowsMsg.MovedOn(),
   subscriptions: ({ model }) => [
@@ -138,6 +146,8 @@ export const WorkflowsPage = Html.component({
       TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Workflows({ search: mergeUrlSearch($.props, change.search) }))),
       OpenWorkflow: ({ runId }) => $.run(openRun(runId)),
       ReviewRun: ({ runId }) => $.run(reviewRun(runId)),
+      OpenedStart: () => $.evolve({ isStarting: true }),
+      ClosedStart: () => $.evolve({ isStarting: false }).run(HtmlCommand.focus(StartButton, () => Component.noop)),
     });
   },
   view: (h, model) => {
@@ -161,6 +171,9 @@ export const WorkflowsPage = Html.component({
           readAt === undefined ? null : Button(h, { variant: "outline", size: "xs" }).on("click", () => WorkflowsMsg.Refresh()).children("Try again"),
         );
     };
+
+    const canStart = startable(factories).length > 0;
+    const startButton = () => Button(h, { size: "sm" }).on("click", () => WorkflowsMsg.OpenedStart()).children(Icon(h, PlusIcon), "Start a run");
 
     const quickly = (value: string, label: string, count: number | undefined) =>
       Button(h, { variant: status === value ? "secondary" : "ghost", class: cn("px-2 text-xs sm:px-2.5", status !== value && "text-muted-foreground") })
@@ -204,7 +217,10 @@ export const WorkflowsPage = Html.component({
         ),
         isFiltered
           ? Button(h, { variant: "outline", size: "sm" }).on("click", () => WorkflowsMsg.ClearFilters()).children("Clear filters")
-          : ButtonLink(h, { href: WorkbenchRoute.print(WorkbenchRoute.Schedules()), variant: "outline", size: "sm" }).children("Set up a schedule"),
+          : h.div.class("flex flex-wrap justify-center gap-2").children(
+              canStart && startButton(),
+              ButtonLink(h, { href: WorkbenchRoute.print(WorkbenchRoute.Schedules()), variant: "outline", size: "sm" }).children("Set up a schedule"),
+            ),
       );
     };
 
@@ -261,7 +277,7 @@ export const WorkflowsPage = Html.component({
     return h.div.class("space-y-4").children(
       h.div.class("flex flex-wrap items-center justify-between gap-2").children(
         PageTitle(h, { title: "Workflows", text: "Every run of every factory, the newest first. Open one to see its steps and what its agents said.", icon: GitBranchIcon }),
-        liveness(),
+        h.div.class("flex flex-wrap items-center justify-between gap-3 max-sm:w-full").children(liveness(), canStart && startButton().ref(StartButton)),
       ),
       filters,
       QueryView(h, read, {
@@ -269,6 +285,7 @@ export const WorkflowsPage = Html.component({
         onRetry: WorkflowsMsg.Refresh(),
         render: (page) => (page.runs.length === 0 && model.held === null && !cursor ? nothing() : list(page)),
       }),
+      model.isStarting && StartRun(h, { props: { factoryId: factory ?? lastLoaded(runs)?.runs[0]?.factory_id }, onEmit: { Closed: () => WorkflowsMsg.ClosedStart() } }),
     );
   },
 });
