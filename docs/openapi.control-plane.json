@@ -16624,7 +16624,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "What was paid, as the ledger has it."
           },
           "listPrice": {
             "anyOf": [
@@ -16634,7 +16635,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "What the same work comes to at the providers' own prices, whoever paid. What was paid is a part of it, so never add the two."
           },
           "machine": {
             "anyOf": [
@@ -16644,10 +16646,12 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The time of your own machines, which has no rate yet."
           },
           "tries": {
-            "type": "number"
+            "type": "number",
+            "description": "Of how many tries of a step this is the cost."
           },
           "unpriced": {
             "type": "object",
@@ -16667,7 +16671,8 @@
               "listPrice",
               "machine"
             ],
-            "additionalProperties": true
+            "additionalProperties": true,
+            "description": "For how many of those tries the amount leaves something out, because nobody knows it."
           }
         },
         "required": [
@@ -16690,7 +16695,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "What was paid, as the ledger has it."
           },
           "listPrice": {
             "anyOf": [
@@ -16700,7 +16706,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "What the same work comes to at the providers' own prices, whoever paid. What was paid is a part of it, so never add the two."
           },
           "machine": {
             "anyOf": [
@@ -16710,7 +16717,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The time of your own machines, which has no rate yet."
           }
         },
         "required": [
@@ -16734,7 +16742,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "What one good run makes, in the words of the factory's code. Null when that does not say."
           },
           "runs": {
             "type": "object",
@@ -16762,25 +16771,68 @@
               "stopped",
               "open"
             ],
-            "additionalProperties": true
+            "additionalProperties": true,
+            "description": "How many runs there are of each kind. One that is `replaced` was good, and the run that asked for it had its work done again."
           },
           "making": {
-            "$ref": "#/components/schemas/Cost"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Cost"
+              },
+              {
+                "description": "The work that counts in good runs: those that passed, and that nobody has called bad since."
+              }
+            ]
           },
           "rework": {
-            "$ref": "#/components/schemas/Cost"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Cost"
+              },
+              {
+                "description": "What was done again in good runs: tries of a step that failed, were cut off or were sent back. What a step does over inside itself counts as making."
+              }
+            ]
           },
           "scrap": {
-            "$ref": "#/components/schemas/Cost"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Cost"
+              },
+              {
+                "description": "Runs that failed, were rejected, ran out of time or were called bad afterwards."
+              }
+            ]
           },
           "stopped": {
-            "$ref": "#/components/schemas/Cost"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Cost"
+              },
+              {
+                "description": "Runs that somebody cancelled or terminated."
+              }
+            ]
           },
           "total": {
-            "$ref": "#/components/schemas/Cost"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Cost"
+              },
+              {
+                "description": "These four together."
+              }
+            ]
           },
           "open": {
-            "$ref": "#/components/schemas/Cost"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Cost"
+              },
+              {
+                "description": "Runs that have not ended. They are not in the total."
+              }
+            ]
           },
           "units": {
             "anyOf": [
@@ -16788,7 +16840,8 @@
                 "type": "object",
                 "properties": {
                   "made": {
-                    "type": "number"
+                    "type": "number",
+                    "description": "All of the others together."
                   },
                   "approvedByPerson": {
                     "type": "number"
@@ -16797,10 +16850,12 @@
                     "type": "number"
                   },
                   "notJudgedYet": {
-                    "type": "number"
+                    "type": "number",
+                    "description": "The run passed, and nobody has said yet whether what it made is any good."
                   },
                   "noReview": {
-                    "type": "number"
+                    "type": "number",
+                    "description": "The run passed, and nothing in its workflow asks whether what it made is any good."
                   }
                 },
                 "required": [
@@ -16815,7 +16870,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "What the good runs made, by who approved it. Null when the factory does not say what one good run makes."
           },
           "perUnit": {
             "anyOf": [
@@ -16850,7 +16906,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "What one of those cost: each line divided by all that was made. Null when that is nothing."
           },
           "arms": {
             "type": "array",
@@ -16886,25 +16943,68 @@
                     "stopped",
                     "open"
                   ],
-                  "additionalProperties": true
+                  "additionalProperties": true,
+                  "description": "How many runs there are of each kind. One that is `replaced` was good, and the run that asked for it had its work done again."
                 },
                 "making": {
-                  "$ref": "#/components/schemas/Cost"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Cost"
+                    },
+                    {
+                      "description": "The work that counts in good runs: those that passed, and that nobody has called bad since."
+                    }
+                  ]
                 },
                 "rework": {
-                  "$ref": "#/components/schemas/Cost"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Cost"
+                    },
+                    {
+                      "description": "What was done again in good runs: tries of a step that failed, were cut off or were sent back. What a step does over inside itself counts as making."
+                    }
+                  ]
                 },
                 "scrap": {
-                  "$ref": "#/components/schemas/Cost"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Cost"
+                    },
+                    {
+                      "description": "Runs that failed, were rejected, ran out of time or were called bad afterwards."
+                    }
+                  ]
                 },
                 "stopped": {
-                  "$ref": "#/components/schemas/Cost"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Cost"
+                    },
+                    {
+                      "description": "Runs that somebody cancelled or terminated."
+                    }
+                  ]
                 },
                 "total": {
-                  "$ref": "#/components/schemas/Cost"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Cost"
+                    },
+                    {
+                      "description": "These four together."
+                    }
+                  ]
                 },
                 "open": {
-                  "$ref": "#/components/schemas/Cost"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Cost"
+                    },
+                    {
+                      "description": "Runs that have not ended. They are not in the total."
+                    }
+                  ]
                 },
                 "units": {
                   "anyOf": [
@@ -16912,7 +17012,8 @@
                       "type": "object",
                       "properties": {
                         "made": {
-                          "type": "number"
+                          "type": "number",
+                          "description": "All of the others together."
                         },
                         "approvedByPerson": {
                           "type": "number"
@@ -16921,10 +17022,12 @@
                           "type": "number"
                         },
                         "notJudgedYet": {
-                          "type": "number"
+                          "type": "number",
+                          "description": "The run passed, and nobody has said yet whether what it made is any good."
                         },
                         "noReview": {
-                          "type": "number"
+                          "type": "number",
+                          "description": "The run passed, and nothing in its workflow asks whether what it made is any good."
                         }
                       },
                       "required": [
@@ -16939,7 +17042,8 @@
                     {
                       "type": "null"
                     }
-                  ]
+                  ],
+                  "description": "What the good runs made, by who approved it. Null when the factory does not say what one good run makes."
                 },
                 "perUnit": {
                   "anyOf": [
@@ -16974,7 +17078,8 @@
                     {
                       "type": "null"
                     }
-                  ]
+                  ],
+                  "description": "What one of those cost: each line divided by all that was made. Null when that is nothing."
                 }
               },
               "required": [
@@ -16990,7 +17095,8 @@
                 "perUnit"
               ],
               "additionalProperties": true
-            }
+            },
+            "description": "The same for each arm that these runs were made with, the one of the most good runs first."
           },
           "own": {
             "type": "object",
@@ -17021,25 +17127,68 @@
                   "stopped",
                   "open"
                 ],
-                "additionalProperties": true
+                "additionalProperties": true,
+                "description": "How many runs there are of each kind. One that is `replaced` was good, and the run that asked for it had its work done again."
               },
               "making": {
-                "$ref": "#/components/schemas/Cost"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/Cost"
+                  },
+                  {
+                    "description": "The work that counts in good runs: those that passed, and that nobody has called bad since."
+                  }
+                ]
               },
               "rework": {
-                "$ref": "#/components/schemas/Cost"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/Cost"
+                  },
+                  {
+                    "description": "What was done again in good runs: tries of a step that failed, were cut off or were sent back. What a step does over inside itself counts as making."
+                  }
+                ]
               },
               "scrap": {
-                "$ref": "#/components/schemas/Cost"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/Cost"
+                  },
+                  {
+                    "description": "Runs that failed, were rejected, ran out of time or were called bad afterwards."
+                  }
+                ]
               },
               "stopped": {
-                "$ref": "#/components/schemas/Cost"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/Cost"
+                  },
+                  {
+                    "description": "Runs that somebody cancelled or terminated."
+                  }
+                ]
               },
               "total": {
-                "$ref": "#/components/schemas/Cost"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/Cost"
+                  },
+                  {
+                    "description": "These four together."
+                  }
+                ]
               },
               "open": {
-                "$ref": "#/components/schemas/Cost"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/Cost"
+                  },
+                  {
+                    "description": "Runs that have not ended. They are not in the total."
+                  }
+                ]
               }
             },
             "required": [
@@ -17051,10 +17200,12 @@
               "total",
               "open"
             ],
-            "additionalProperties": true
+            "additionalProperties": true,
+            "description": "Each run of the factory by itself, without the runs that it started. To know what several factories cost, add these up."
           },
           "spentMillicents": {
-            "type": "number"
+            "type": "number",
+            "description": "What was paid on those days, whichever run it was for."
           }
         },
         "required": [
@@ -26293,7 +26444,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Read what the work of a factory cost, split into making, rework, scrap and stopped runs, and what one good unit of it did.",
-        "description": "Amounts are whole millicents, of which 100,000 make a dollar. `billed` is what was paid, and `listPrice` what the same work comes to at the providers' own prices, whoever paid: never add the two. `machine` has no rate yet. Null means that nobody knows, not that it was free, and `unpriced` counts the `tries` of a step whose cost an amount leaves out for that reason. `making` is the work that counts in runs that passed, `rework` what was done again in them, `scrap` the runs that failed, were rejected or were called bad afterwards, and `stopped` those that somebody called off. `total` is these four, and `open` the runs that have not ended. `perUnit` divides the four by what was made, and `units` says who approved that: `notJudgedYet` passed, and nobody has looked at it. Both are null while the factory does not say in `unit` what one good run makes. A run counts on the day it started, together with every run that it started. `own` has each run by itself: add that up over factories. `spentMillicents` is what was paid on those days, whichever run it was for. For operators: needs the operator token when the control plane has one.",
+        "description": "Amounts are whole millicents, of which 100,000 make a dollar. Null means that nobody knows, not that it was free. A run counts on the day it started, whatever it cost or came to since, and together with every run that it started. What passed and has not been looked at yet counts as made, and `units` tells it apart from what somebody approved. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
