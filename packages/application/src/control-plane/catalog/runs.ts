@@ -99,7 +99,7 @@ export const resumeRun = contract({
 export const cancelRun = contract({
   id: "runs.cancel",
   summary:
-    "Cancel a run: at once when no worker holds it, otherwise by a durable request that ends it cancelled when its attempt completes.",
+    "Cancel a run: at once when no worker holds it, otherwise by a durable request that ends it cancelled when its attempt completes. No compensation of its workflow runs: that is for a workflow that fails.",
   auth: "tailscale-operator",
   http: {
     method: "POST",

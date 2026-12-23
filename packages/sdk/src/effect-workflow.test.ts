@@ -295,4 +295,27 @@ describe("compensation", () => {
         expect(undone).toEqual([]);
       }),
     ));
+
+  // @spec INV-WF-086
+  it.each([["ends well", Effect.succeed("paid")], ["fails", new StepError({ signature: "declined", message: "no" })]] as const)(
+    "does not run when the run is cancelled while a step is under way that %s",
+    (_, end) =>
+      run(
+        Effect.gen(function* () {
+          const undone: Array<string> = [];
+          const release = (seat: string) => step("release", Effect.sync(() => (undone.push(seat), seat))).pipe(Effect.ignore);
+          const flow = workflow("w", options, () =>
+            Effect.gen(function* () {
+              yield* step("reserve", Effect.succeed("seat")).pipe(Workflow.withCompensation(release));
+              yield* step("pay", Effect.andThen(Effect.sync(memory.requestCancel), end));
+              return yield* step("send", Effect.succeed("sent"));
+            }),
+          );
+          const { memory, go } = makeDriver(flow);
+          expect(yield* go).toEqual({ end: "cancelled" });
+          expect(memory.entries().map(({ name }) => name)).toEqual(["reserve", "pay"]);
+          expect(undone).toEqual([]);
+        }),
+      ),
+  );
 });

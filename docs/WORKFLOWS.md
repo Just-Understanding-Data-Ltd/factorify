@@ -294,6 +294,8 @@ A waiting run holds no worker, and a restart does not lose the time that has pas
 pnpm factorify cp signals.send --runId <runId> --signalName reply --payloadJson '{"ok":true}'
 ```
 
+A name is answered once, so number the names to hear several: `reply-1`, `reply-2`. When a run is sent back past a signal or a timer, the signal must be sent again and the timer starts over.
+
 Wait for anything outside with a signal, or in a step. A workflow that waits between its steps for something else holds its worker, so it fails with `workflow_stuck`: after a minute when nothing but its own code could end the wait, as with a `Deferred`, and after an hour of a promise, a call or an `Effect.sleep`.
 
 ## Running on a schedule
@@ -423,4 +425,4 @@ With launchd, use the same command with `KeepAlive` and `RunAtLoad`. `PATH` must
 
 - [The example](../verticals/example/index.ts): research, draft, judge, review, publish.
 - [The exact rules](tx/design/typed-workflow-invariants.md) for replay, waiting, rewinding and versions.
-- Workflows are built on `effect/workflow`, whose `Activity`, `DurableDeferred`, `DurableClock` and `withCompensation` work inside yours.
+- Workflows are built on `effect/workflow`, whose `Activity`, `DurableDeferred`, `DurableClock` and `withCompensation` work inside yours. A compensation runs when the workflow fails, not when somebody cancels the run or it runs out of time. Rent things with an expiry of their own.

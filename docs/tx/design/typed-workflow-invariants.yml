@@ -117,7 +117,7 @@ invariants:
     subsystem: retries
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
   - id: INV-WF-011
-    rule: "The engine shall leave a run only when every branch waits, needs another worker or must retry, and every step it started has ended and been reported; it shall leave at most once in an attempt and make no other call for the run after it."
+    rule: "The engine shall leave a run only when every branch waits, needs another worker or must retry, and every step it started has ended, with the result of each that finished and the cost of each that was stopped already reported; it shall leave at most once in an attempt and make no other call for the run after it. A step that was stopped at no cost, or that must start again on another worker, has no result to report."
     enforcement: integration_test
     subsystem: leaving
     test_ref: packages/sdk/src/engine.test.ts
@@ -187,7 +187,7 @@ invariants:
     subsystem: versions
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
   - id: INV-WF-025
-    rule: "If two different workflows a worker is given have the same name and version, then the registry shall refuse them, naming both, before the worker claims anything."
+    rule: "If two different workflows a worker is given have the same name and version, then the registry shall refuse them, naming the name and version they share, before the worker claims anything."
     enforcement: integration_test
     subsystem: versions
     test_ref: packages/sdk/src/engine.test.ts
@@ -421,6 +421,11 @@ invariants:
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/replay-run.test.ts
+  - id: INV-WF-086
+    rule: "When a run is cancelled, terminated or timed out, no compensation of its workflow shall run, also when a step that was under way then fails. A compensation shall run only when the workflow itself fails."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/sdk/src/effect-workflow.test.ts
 
 failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."
