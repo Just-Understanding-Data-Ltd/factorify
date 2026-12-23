@@ -37,20 +37,8 @@ const delivery = {
 };
 
 /** Every setting some speech model has; each model's own schema decides which it takes. */
-export interface SpeechOptions {
-  readonly voiceId: string;
-  readonly stability?: number;
-  readonly similarity?: number;
-  readonly outputFormat?: typeof Mp3.Type | typeof Wav.Type;
-  readonly languageCode?: string;
-  readonly cloneStrength?: number;
-  readonly style?: number;
-  readonly speed?: number;
-  readonly speakerBoost?: boolean;
-  readonly previousText?: string;
-  readonly nextText?: string;
-  readonly nextRequestIds?: ReadonlyArray<string>;
-}
+export const speechOptions = Schema.Struct({ ...voice, ...language, ...around, ...delivery, cloneStrength: Schema.optionalKey(Share) });
+type SpeechOptions = typeof speechOptions.Type;
 
 const family = (): ReadonlyArray<AnyMediaModel> => elevenLabsModels;
 
