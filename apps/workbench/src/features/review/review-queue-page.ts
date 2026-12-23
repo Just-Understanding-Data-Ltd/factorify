@@ -9,7 +9,9 @@ import { Button } from "@wb/components/ui/button";
 import { optStr } from "@wb/lib/field-schemas";
 import { filled } from "@wb/lib/table-url-state";
 import type { RunsPageData } from "@wb/lib/types";
-import { FactoriesQuery, lastLoaded, loadedOr, refresh, RunsListQuery } from "@wb/queries";
+import { RunsListQuery } from "@wb/features/runs/queries";
+import { FactoriesQuery, refresh } from "@wb/lib/queries";
+import { lastLoaded, loadedOr } from "@wb/lib/results";
 import { navigatePush, navigateReplace, WorkbenchRoute } from "@wb/lib/routes";
 
 /** The two lists a reviewer goes through. */

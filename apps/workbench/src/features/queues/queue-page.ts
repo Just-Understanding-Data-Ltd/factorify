@@ -15,7 +15,10 @@ import { Textarea } from "@wb/components/ui/textarea";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { Icon } from "@wb/lib/icon";
 import { BadgeCheckIcon, GitBranchIcon, UploadIcon } from "@wb/lib/icons";
-import { answeredBy, FactoriesQuery, lastLoaded, PushCsvCommand, refresh, RunsListQuery } from "@wb/queries";
+import { PushCsvCommand } from "@wb/features/queues/queries";
+import { RunsListQuery } from "@wb/features/runs/queries";
+import { FactoriesQuery, refresh } from "@wb/lib/queries";
+import { answeredBy, lastLoaded } from "@wb/lib/results";
 import { navigatePush, navigateReplace, navigateTable, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
 
 const WAITING_FOR_A_PERSON = "human-approval";

@@ -1,6 +1,6 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { Chevron } from "@wb/components/shared/chevron";
+import { Chevron } from "@wb/features/runs/components/chevron";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";

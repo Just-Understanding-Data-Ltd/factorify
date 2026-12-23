@@ -24,16 +24,9 @@ import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { AlertCircleIcon, ArrowRightIcon, GitBranchIcon, PlusIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
-import {
-  AckAlertCommand,
-  answeredBy,
-  BackupDbCommand,
-  CreateQueueCommand,
-  DashboardQuery,
-  DrainWorkerCommand,
-  QueueActionCommand,
-  refresh,
-} from "@wb/queries";
+import { AckAlertCommand, BackupDbCommand, CreateQueueCommand, DashboardQuery, DrainWorkerCommand, QueueActionCommand } from "@wb/features/dashboard/queries";
+import { refresh } from "@wb/lib/queries";
+import { answeredBy } from "@wb/lib/results";
 import { navigatePush, openRun, WorkbenchRoute } from "@wb/lib/routes";
 
 const DashboardMsg = UiSchema.TaggedEnum({

@@ -4,7 +4,8 @@ import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { RunComparison } from "@wb/features/review/components/run-comparison";
 import { PageTitle } from "@wb/components/shared/page-title";
-import { ComparisonQuery, lastLoaded } from "@wb/queries";
+import { ComparisonQuery } from "@wb/features/review/queries";
+import { lastLoaded } from "@wb/lib/results";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
 
 const Message = UiSchema.TaggedEnum({ WentOn: {} });

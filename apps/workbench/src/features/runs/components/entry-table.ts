@@ -1,15 +1,15 @@
 import { counted } from "@factorify/application/control-plane/schemas";
 import type { RunEntry } from "@factorify/sdk/protocol";
 import type { Html } from "effect/ui/html";
-import { Chevron } from "@wb/components/shared/chevron";
+import { Chevron } from "@wb/features/runs/components/chevron";
 import { AttemptBadge, StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { EmptyNote } from "@wb/components/ui/empty";
 import { TableCell, TableRow } from "@wb/components/ui/table";
-import { type EntryActions, EntryDetail, entryKindLabel } from "@wb/features/runs/components/entry-detail";
+import { type EntryActions, EntryDetail } from "@wb/features/runs/components/entry-detail";
 import { HistoryTable, OrderButton, UnfinishedButton } from "@wb/features/runs/components/history-table";
-import { currentEntries, entryDurationMs, entryKey, forgottenEntries } from "@wb/lib/run-entries";
+import { currentEntries, entryDurationMs, entryKey, entryKindLabel, forgottenEntries } from "@wb/lib/run-entries";
 import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
 import { cn } from "@wb/lib/utils";
 

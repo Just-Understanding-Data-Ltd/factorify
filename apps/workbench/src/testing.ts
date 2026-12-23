@@ -7,11 +7,15 @@ import { HtmlLocator, HtmlPlay, TestHtmlHost } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { vi } from "vitest";
 import { App } from "./app/app";
-import { WorkbenchServicesLayer } from "./queries";
+import { WorkbenchServicesLayer } from "./app/services";
 import { WorkbenchRoute } from "./lib/routes";
 import { factoryRow, runRow } from "./testing/fixtures";
 
 export const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+
+/** A row of a table, by words in it. */
+export const row = (words: string) =>
+  Locator.make(`the row of ${words}`, (root) => Locator.all(root, Locator.tag("tr")).filter((tr) => Locator.textOf(tr).includes(words)));
 
 /** The first select that offers this choice. */
 export const choice = (value: string) =>

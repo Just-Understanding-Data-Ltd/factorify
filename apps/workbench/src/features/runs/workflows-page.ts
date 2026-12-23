@@ -15,7 +15,9 @@ import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/li
 import type { RunRow } from "@wb/lib/types";
 import { fmtDateTime, fmtDuration, fmtUsd } from "@wb/lib/format";
 import { GitBranchIcon } from "@wb/lib/icons";
-import { FactoriesQuery, loadedOr, refresh, RunsListQuery } from "@wb/queries";
+import { RunsListQuery } from "@wb/features/runs/queries";
+import { FactoriesQuery, refresh } from "@wb/lib/queries";
+import { loadedOr } from "@wb/lib/results";
 import { navigatePush, navigateReplace, navigateTable, openRun, WorkbenchRoute } from "@wb/lib/routes";
 
 const WorkflowsMsg = UiSchema.TaggedEnum({

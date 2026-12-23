@@ -14,6 +14,7 @@
   ],
   "rules": {
     "factorify/import-boundaries": "error",
+    "factorify/feature-boundaries": "error",
     "factorify/effect-core": "error",
     "factorify/domain-schema": "error",
     "factorify/domain-layout": "error",

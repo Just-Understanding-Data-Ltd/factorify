@@ -2,7 +2,6 @@
 import { Schema } from "effect";
 import { criteriaIn, type CriterionResult, isNote, type RunEntry, WorkflowRefSchema, type WorkflowRef } from "@factorify/sdk/protocol";
 import { parseJsonSafe } from "./format";
-import type { TimelineItem } from "../features/runs/workflow-history";
 
 const PinnedWorkflowSchema = Schema.Struct({ workflow: Schema.optionalKey(WorkflowRefSchema) });
 
@@ -46,6 +45,8 @@ export const entryInFocus = (entries: ReadonlyArray<RunEntry>): RunEntry | null 
 export const entryDurationMs = ({ durationMs, startedAt, finishedAt }: RunEntry): number | null =>
   durationMs ?? (finishedAt === null ? null : Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)));
 
+export const entryKindLabel = (kind: RunEntry["kind"]): string => (kind === "child" ? "child run" : kind);
+
 /** A value as a person reads it: text stays text, anything else is JSON. */
 export const valueText = (value: Schema.Json): string => (typeof value === "string" && value !== "" ? value : JSON.stringify(value));
 
@@ -58,20 +59,6 @@ export const outcomeText = ({ outcome }: RunEntry): string | null => {
   if (!outcome.ok) return outcome.error.message;
   return valueText(outcome.value);
 };
-
-export const entryTimelineItems = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<TimelineItem> =>
-  currentEntries(entries).map((entry) => ({
-    id: entryKey(entry),
-    stageId: entry.name,
-    name: entry.name,
-    category: entry.kind,
-    status: entry.status,
-    startedAt: entry.startedAt,
-    completedAt: entry.finishedAt,
-    durationMs: entryDurationMs(entry) ?? 0,
-    sessionId: null,
-    childRunId: entry.childRunId,
-  }));
 
 export interface EntrySignals {
   /** The signals the run waits for, by name. */

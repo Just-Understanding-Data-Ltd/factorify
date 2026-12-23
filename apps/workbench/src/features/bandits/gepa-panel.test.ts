@@ -2,7 +2,7 @@ import { describe, it } from "vitest";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import type { BanditArmRow, GepaState } from "../../lib/types";
-import { SetBanditArmStatusCommand, TriggerGepaCommand } from "../../queries";
+import { SetBanditArmStatusCommand, TriggerGepaCommand } from "./queries";
 import { BanditsPage } from "./bandits-page";
 import { navigatePush, WorkbenchRoute } from "../../lib/routes";
 import { anyAnswer, button } from "../../testing";

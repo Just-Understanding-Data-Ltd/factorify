@@ -1,14 +1,14 @@
-import { Command, Head } from "effect/ui";
+import { Head } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import { toast, ToastProvider } from "../../components/ui/sonner";
-import { WorkbenchApiError } from "../../lib/errors";
 import type { ProviderCredentialView } from "../../lib/types";
 import { ProvidersPage } from "./providers-page";
-import { CreateProviderCommand, DeleteProviderCommand, RefreshTagsCommand, StartProviderOAuthCommand, SubmitProviderOAuthCodeCommand, UpdateProviderCommand } from "../../queries";
+import { CreateProviderCommand, DeleteProviderCommand, StartProviderOAuthCommand, SubmitProviderOAuthCodeCommand, UpdateProviderCommand } from "./queries";
+import { refresh } from "../../lib/queries";
 import { anyAnswer, button, choice } from "../../testing";
-import { providerView } from "../../testing/fixtures";
+import { busy, providerView } from "../../testing/fixtures";
 
 const apiKey = HtmlLocator.placeholder("Paste provider API key (never returned in plaintext after save)");
 const model = HtmlLocator.placeholder("e.g. sonnet, auto, gpt-5.4-codex");
@@ -24,7 +24,7 @@ describe("the provider settings", () => {
       .type(apiKey, "a-key-for-openrouter")
       .click(button("Remove Provider"))
       .expect(button("Save Provider Settings")).toBeDisabled()
-      .fail(DeleteProviderCommand, new WorkbenchApiError({ status: 500, message: "Busy", path: "/" }));
+      .fail(DeleteProviderCommand, busy);
     scene.expect(apiKey).toHaveValue("");
     expect(scene.pending).toEqual([]);
   });
@@ -40,7 +40,6 @@ describe("the provider settings", () => {
       );
   });
 
-  const busy = new WorkbenchApiError({ status: 500, message: "Busy", path: "/" });
   const refused = toast.error({ id: "prov-fail", title: "Provider update failed", description: "Busy" });
 
   it("keep the form of a new provider open, with its words, when the control plane refuses", () => {
@@ -110,7 +109,7 @@ describe("the provider settings", () => {
 
   // They once read the whole workbench again: the page itself did, every four seconds of a sign-in.
   it("are read again without the rest of the workbench, by hand and while a sign-in runs", () => {
-    const again = RefreshTagsCommand.make({ scope: "providers" }).pipe(Command.asNoop);
+    const again = refresh("providers");
     signingIn(null).click(button("Refresh")).expectHas(again);
     signingIn(flow).subscription("workbench/ProvidersPoll", { _tag: "PollTick" }).expectHas(again);
     expect(signingIn(null).subscription("workbench/ProvidersPoll", { _tag: "PollTick" }).pending).toEqual([]);

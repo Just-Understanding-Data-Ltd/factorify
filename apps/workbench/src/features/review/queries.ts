@@ -1,0 +1,145 @@
+import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
+import { AnnotationVerdictSchema, ContestSchema, PreferenceSchema, RemarksSchema, ReviewSettingsSchema, ReviewVerdictSchema } from "@factorify/sdk/protocol";
+import { Effect, Layer, Schema } from "effect";
+import { Command, Query } from "effect/ui";
+import * as api from "@wb/lib/api-client";
+import { WorkbenchApiError } from "@wb/lib/errors";
+import { optStr } from "@wb/lib/field-schemas";
+import { AnnotateTag, DashboardTag, QueueTag, RunDetailTag, WorkflowsTag } from "@wb/lib/tags";
+
+export class ApprovalsQuery extends Query.Service<ApprovalsQuery>()("workbench/Approvals", {
+  success: cp.approvals.listApprovals.output.fields.approvals,
+  error: WorkbenchApiError,
+  staleTime: "10 seconds",
+  tags: [AnnotateTag, QueueTag, DashboardTag],
+}) {
+  static readonly layer = this.toLayer(api.listApprovals);
+}
+
+/** Everything a person needs to judge a run. */
+export class ReviewQuery extends Query.Service<ReviewQuery>()("workbench/Review", {
+  args: cp.runs.reviewRun.input.fields,
+  success: cp.runs.reviewRun.output,
+  error: WorkbenchApiError,
+  staleTime: "10 seconds",
+  tags: [RunDetailTag, AnnotateTag],
+}) {
+  static readonly layer = this.toLayer((run) => api.ask(cp.runs.reviewRun, run));
+}
+
+/** Two results side by side. Which is which is in it once somebody has answered. */
+export class ComparisonQuery extends Query.Service<ComparisonQuery>()("workbench/Comparison", {
+  args: cp.comparisons.getComparison.input.fields,
+  success: cp.comparisons.getComparison.output,
+  error: WorkbenchApiError,
+  staleTime: "10 seconds",
+  tags: [RunDetailTag, AnnotateTag],
+}) {
+  static readonly layer = this.toLayer((comparison) => api.ask(cp.comparisons.getComparison, comparison));
+}
+
+/** How often each arm and version was preferred over another. */
+export class ContestsQuery extends Query.Service<ContestsQuery>()("workbench/Contests", {
+  args: { factoryId: optStr },
+  success: Schema.Array(ContestSchema),
+  error: WorkbenchApiError,
+  staleTime: "10 seconds",
+  tags: [AnnotateTag],
+}) {
+  static readonly layer = this.toLayer((filter) => Effect.map(api.ask(cp.comparisons.tallyComparisons, filter), ({ contests }) => contests));
+}
+
+/** What people said about runs, of all factories unless one is picked. */
+export class AnnotationsQuery extends Query.Service<AnnotationsQuery>()("workbench/Annotations", {
+  args: { factoryId: optStr, runId: optStr, verdict: Schema.optional(AnnotationVerdictSchema), tag: optStr, search: optStr, cursor: optStr, limit: optStr },
+  success: cp.annotations.listAnnotations.output,
+  error: WorkbenchApiError,
+  staleTime: "10 seconds",
+  tags: [AnnotateTag],
+}) {
+  static readonly layer = this.toLayer((filter) => api.ask(cp.annotations.listAnnotations, filter));
+}
+
+const Done = Schema.Struct({ ok: Schema.Literal(true) });
+
+/** Says what a reviewer thinks of a run. */
+export class SubmitReviewCommand extends Command.Service<SubmitReviewCommand>()("workbench/SubmitReview", {
+  args: {
+    runId: Schema.String,
+    factoryId: Schema.String,
+    /** The review it answers; null outside one. */
+    approvalId: Schema.NullOr(Schema.String),
+    verdict: ReviewVerdictSchema,
+    /** The step to send the run back to. */
+    to: optStr,
+    ...RemarksSchema.fields,
+  },
+  success: Done,
+  error: WorkbenchApiError,
+  invalidates: () => [AnnotateTag, QueueTag, WorkflowsTag, DashboardTag, RunDetailTag],
+}) {
+  static readonly layer = this.toLayer(api.submitReview);
+}
+
+/** Puts two results side by side for the reviewer. */
+export class OpenComparisonCommand extends Command.Service<OpenComparisonCommand>()("workbench/OpenComparison", {
+  args: cp.comparisons.openComparison.input.fields,
+  success: cp.comparisons.openComparison.output,
+  error: WorkbenchApiError,
+}) {
+  static readonly layer = this.toLayer((runs) => api.ask(cp.comparisons.openComparison, runs));
+}
+
+/** Says which of two results is better, and what the reviewer thinks of each. */
+export class AnswerComparisonCommand extends Command.Service<AnswerComparisonCommand>()("workbench/AnswerComparison", {
+  args: { comparisonId: Schema.String, better: PreferenceSchema, a: Schema.optional(RemarksSchema), b: Schema.optional(RemarksSchema) },
+  success: cp.comparisons.answerComparison.output,
+  error: WorkbenchApiError,
+  invalidates: () => [AnnotateTag, RunDetailTag],
+}) {
+  static readonly layer = this.toLayer(api.answerComparison);
+}
+
+/** Decides what becomes of the runs that were compared, one after the other. */
+export class DecideComparedCommand extends Command.Service<DecideComparedCommand>()("workbench/DecideCompared", {
+  args: {
+    decisions: Schema.Array(Schema.Struct({ runId: Schema.String, factoryId: Schema.String, approvalId: Schema.NullOr(Schema.String), verdict: Schema.Literals(["good", "bad"]) })),
+  },
+  success: Done,
+  error: WorkbenchApiError,
+  invalidates: () => [AnnotateTag, QueueTag, WorkflowsTag, DashboardTag, RunDetailTag],
+}) {
+  static readonly layer = this.toLayer(({ decisions }) => Effect.as(Effect.forEach(decisions, api.submitReview, { discard: true }), { ok: true }));
+}
+
+export class SaveReviewSettingsCommand extends Command.Service<SaveReviewSettingsCommand>()("workbench/SaveReviewSettings", {
+  args: { factoryId: Schema.String, settings: ReviewSettingsSchema },
+  success: cp.factories.saveReviewSettings.output,
+  error: WorkbenchApiError,
+  invalidates: () => [AnnotateTag],
+}) {
+  static readonly layer = this.toLayer(({ factoryId, settings }) => api.ask(cp.factories.saveReviewSettings, { ...settings, factoryId }));
+}
+
+export class ResetReviewSettingsCommand extends Command.Service<ResetReviewSettingsCommand>()("workbench/ResetReviewSettings", {
+  args: cp.factories.resetReviewSettings.input.fields,
+  success: cp.factories.resetReviewSettings.output,
+  error: WorkbenchApiError,
+  invalidates: () => [AnnotateTag],
+}) {
+  static readonly layer = this.toLayer((factory) => api.ask(cp.factories.resetReviewSettings, factory));
+}
+
+export const ReviewQueriesLayer = Layer.mergeAll(
+  ApprovalsQuery.layer,
+  ReviewQuery.layer,
+  ComparisonQuery.layer,
+  ContestsQuery.layer,
+  AnnotationsQuery.layer,
+  SubmitReviewCommand.layer,
+  OpenComparisonCommand.layer,
+  AnswerComparisonCommand.layer,
+  DecideComparedCommand.layer,
+  SaveReviewSettingsCommand.layer,
+  ResetReviewSettingsCommand.layer,
+);

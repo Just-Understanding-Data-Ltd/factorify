@@ -4,9 +4,9 @@ import { Html, HtmlHead } from "effect/ui/html";
 import { WorkbenchShell } from "@wb/app/workbench-shell";
 import { Toaster, ToastProvider } from "@wb/components/ui/sonner";
 import { filled } from "@wb/lib/table-url-state";
-import { refreshScopeOnStreamConnect } from "@wb/lib/live-events";
-import { makeOnePlayer } from "@wb/lib/one-player";
-import { makeSseStream } from "@wb/lib/sse-stream";
+import { refreshScopeOnStreamConnect } from "@wb/app/live-events";
+import { makeOnePlayer } from "@wb/app/one-player";
+import { makeSseStream } from "@wb/app/sse-stream";
 import { AnnotationsPage } from "@wb/features/review/annotations-page";
 import { BanditsPage } from "@wb/features/bandits/bandits-page";
 import { BenchmarksPage } from "@wb/features/benchmarks/benchmarks-page";
@@ -19,7 +19,10 @@ import { ReviewQueuePage } from "@wb/features/review/review-queue-page";
 import { SchedulesPage } from "@wb/features/schedules/schedules-page";
 import { WorkflowDetailPage } from "@wb/features/runs/workflow-detail-page";
 import { WorkflowsPage } from "@wb/features/runs/workflows-page";
-import { ApprovalsQuery, loadedOr, refresh, RefreshScope } from "@wb/queries";
+import { ApprovalsQuery } from "@wb/features/review/queries";
+import { refresh } from "@wb/lib/queries";
+import { loadedOr } from "@wb/lib/results";
+import { RefreshScope } from "@wb/lib/tags";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
 
 export const RouteContent = Html.component({

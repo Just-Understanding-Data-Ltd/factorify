@@ -10,14 +10,12 @@ import { ComparisonResult, ComparisonResultEvents } from "./components/compariso
 import { RunComparison, RunComparisonEvents } from "./components/run-comparison";
 import { RunReview, RunReviewEvents } from "./components/run-review";
 import { toast, ToastProvider } from "../../components/ui/sonner";
-import { WorkbenchApiError } from "../../lib/errors";
-import { AnswerComparisonCommand, DecideComparedCommand, OpenComparisonCommand } from "../../queries";
+import { AnswerComparisonCommand, DecideComparedCommand, OpenComparisonCommand } from "./queries";
 import { openComparisonPage, openRun } from "../../lib/routes";
 import { anyAnswer, button, choice } from "../../testing";
-import { runRow } from "../../testing/fixtures";
+import { busy, runRow } from "../../testing/fixtures";
 
 const { text } = Locator;
-const busy = new WorkbenchApiError({ status: 500, message: "Busy", path: "/" });
 
 const run = (id: string, over: Partial<ComparisonOutcome["a"]> = {}): ComparisonOutcome["a"] => ({
   id, status: "waiting-human-review", ended: false, armId: "warm", version: "1.0.0", score: 80, costMillicents: 120_000, createdAt: "2026-12-21T09:00:00.000Z", approvalId: `appr_${id}`, verdict: null, ...over,

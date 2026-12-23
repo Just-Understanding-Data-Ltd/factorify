@@ -5,7 +5,7 @@ import { Effect, Layer } from "effect";
 import { Router } from "effect/ui";
 import { BrowserHost, BrowserRouter } from "effect/ui/html";
 import { App } from "@wb/app/app";
-import { WorkbenchServicesLayer } from "@wb/queries";
+import { WorkbenchServicesLayer } from "@wb/app/services";
 import { WorkbenchRoute } from "@wb/lib/routes";
 
 const rootElement = document.getElementById("root");

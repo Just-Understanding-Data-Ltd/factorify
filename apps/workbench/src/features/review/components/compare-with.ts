@@ -10,7 +10,10 @@ import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { RUN_WAITING_FOR_HUMAN } from "@wb/lib/run-status";
 import type { RunRow } from "@wb/lib/types";
 import { fmtDateTime } from "@wb/lib/format";
-import { answeredBy, loadedOr, OpenComparisonCommand, refresh, RunsListQuery } from "@wb/queries";
+import { OpenComparisonCommand } from "@wb/features/review/queries";
+import { RunsListQuery } from "@wb/features/runs/queries";
+import { refresh } from "@wb/lib/queries";
+import { answeredBy, loadedOr } from "@wb/lib/results";
 import { openComparisonPage } from "@wb/lib/routes";
 
 const Message = UiSchema.TaggedEnum({

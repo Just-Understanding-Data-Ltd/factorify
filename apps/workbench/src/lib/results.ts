@@ -2,8 +2,6 @@ import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command } from "effect/ui";
 import type { WorkbenchApiError } from "@wb/lib/errors";
-import { RefreshTagsCommand } from "./commands";
-import type { RefreshScope } from "../lib/tags";
 
 /** What a query has loaded, or `otherwise` while it has not. */
 export const loadedOr = <A, E, B>(result: AsyncResult.AsyncResult<A, E>, otherwise: B): A | B =>
@@ -17,5 +15,3 @@ export const answeredBy =
   <Failed>(failed: (why: string) => Failed) =>
   <A, Done>(done: (result: A) => Done) =>
     Command.match({ onSuccess: done, onFailure: ({ message }: WorkbenchApiError) => failed(message) });
-
-export const refresh = (scope: RefreshScope) => RefreshTagsCommand.make({ scope }).pipe(Command.asNoop);
