@@ -38,7 +38,7 @@ const withSectionToggled = (view: WorkflowDetailViewConfig, sectionId: WorkflowV
   ...view,
   sections: view.sections.some(({ id }) => id === sectionId)
     ? view.sections.map((section) => (section.id === sectionId ? { ...section, enabled: !section.enabled } : section))
-    : [...view.sections, { id: sectionId, enabled: false, defaultExpanded: true }],
+    : [...view.sections, { id: sectionId, enabled: false }],
 });
 
 const withDefaultTab = (view: WorkflowDetailViewConfig, tab: WorkflowViewTabId): WorkflowDetailViewConfig => ({
@@ -65,11 +65,9 @@ export const parseMetaFieldsDraft = (
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.includes("="))
-    .map((line, i) => {
+    .map((line) => {
       const idx = line.indexOf("=");
-      const label = line.slice(0, idx).trim();
-      const jsonPath = line.slice(idx + 1).trim();
-      return { key: `meta_${i}_${label.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`, label, jsonPath };
+      return { label: line.slice(0, idx).trim(), jsonPath: line.slice(idx + 1).trim() };
     })
     .filter((f) => f.label.length > 0 && f.jsonPath.length > 0);
 

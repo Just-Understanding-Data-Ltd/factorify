@@ -13,7 +13,6 @@ export {
   defaultWorkflowDetailViewConfig,
   readJsonPath,
   WorkflowDetailViewConfigSchema,
-  WorkflowViewSectionIdSchema,
   WorkflowViewTabIdSchema,
   type FactoryPayloadField,
   type WorkflowDetailViewConfig,

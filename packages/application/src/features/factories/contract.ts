@@ -6,7 +6,7 @@ import { AgentSchema } from "@factorify/sdk/settings";
 import { contract, DELETE, WRITE_IDEMPOTENT } from "../../platform/contract";
 
 const FactoryIdInput = Schema.Struct({ factoryId: Schema.String });
-const WorkflowViewOutput = Schema.Struct({ factoryId: Schema.String, config: WorkflowDetailViewConfigSchema });
+const WorkflowViewOutput = Schema.Struct({ factoryId: Schema.String, config: Schema.toType(WorkflowDetailViewConfigSchema) });
 const WorkflowViewChanged = Schema.Struct({ ok: Schema.Literal(true), ...WorkflowViewOutput.fields });
 const ReviewSettingsOutput = Schema.Struct({ factoryId: Schema.String, settings: Schema.toType(ReviewSettingsSchema) });
 const ReviewSettingsChanged = Schema.Struct({ ok: Schema.Literal(true), ...ReviewSettingsOutput.fields });

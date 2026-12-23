@@ -230,20 +230,19 @@ describe("a run's page", () => {
     open(review({ score: 91 })).expect(attr("data-run-waits")).toHaveText(/"score": 91/);
   });
 
-  it("offers to hide only the sections that can be hidden, and keeps what else a saved view says", () => {
-    const view = defaultWorkflowDetailViewConfig("articles");
-    const saved = { ...view, sections: [{ id: "history_tabs", enabled: false, defaultExpanded: true }] } as const;
+  it("saves the layout with what a person changed of it, and keeps what else it says", () => {
+    const saved = { ...defaultWorkflowDetailViewConfig("articles"), sections: [{ id: "relationships", enabled: false }] } as const;
     open({ ...waitingRun, workflowViewConfig: saved })
       .click(button(/^Customize/))
-      .expect(HtmlLocator.label("Custom Panels")).toBeAbsent()
-      .expect(HtmlLocator.label("History & Graph Tabs")).toBeAbsent()
       .change(HtmlLocator.label("Input and Results"), { checked: false })
+      .type(HtmlLocator.label("Custom Summary Metadata Fields (one Label=manifest.dot.path per line)"), "Topic = payload.topic\nno path")
       .click(button("Save View"))
       .expectHas(
         SaveWorkflowViewCommand.make({
           ...saved,
           factoryId: "articles",
-          sections: [...saved.sections, { id: "input_results", enabled: false, defaultExpanded: true }],
+          sections: [...saved.sections, { id: "input_results", enabled: false }],
+          customMetadataFields: [{ label: "Topic", jsonPath: "payload.topic" }],
         }).pipe(anyAnswer),
       );
   });
@@ -251,10 +250,10 @@ describe("a run's page", () => {
   // A path that ends in a word every object knows once showed the source of a function.
   it("shows the fields of the manifest that the view names, and none for a path that leads nowhere", () => {
     const customMetadataFields = [
-      { key: "a", label: "Topic", jsonPath: "payload.topic" },
-      { key: "b", label: "Tone", jsonPath: "payload.tone" },
-      { key: "c", label: "Maker", jsonPath: "payload.constructor" },
-      { key: "d", label: "Reader", jsonPath: "payload.reader" },
+      { label: "Topic", jsonPath: "payload.topic" },
+      { label: "Tone", jsonPath: "payload.tone" },
+      { label: "Maker", jsonPath: "payload.constructor" },
+      { label: "Reader", jsonPath: "payload.reader" },
     ];
     const run = { manifest_json: '{"workflow":{"name":"article","version":1},"payload":{"topic":"Tides","tone":{"dry":true},"reader":null}}' };
     open({ ...workflowRunData([], { run }), workflowViewConfig: { ...defaultWorkflowDetailViewConfig("articles"), customMetadataFields } })

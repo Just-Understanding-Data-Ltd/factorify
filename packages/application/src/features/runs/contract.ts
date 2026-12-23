@@ -70,7 +70,7 @@ export const getRunHierarchy = contract({
     agentThread: Schema.Array(AgentMessageSchema),
     streamItems: Schema.Array(AgentStreamItemSchema),
     signals: Schema.Array(WorkflowSignalSchema),
-    workflowViewConfig: WorkflowDetailViewConfigSchema,
+    workflowViewConfig: Schema.toType(WorkflowDetailViewConfigSchema),
     pendingApprovals: Schema.Array(ApprovalGateSchema),
   }),
 });
