@@ -3,8 +3,8 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
-import { finishCancelRequest, requestRunCancel, terminateRun } from "./run-cancellation";
-import { MAX_WORKFLOW_DEPTH } from "./run-scope";
+import { requestRunCancel, terminateRun } from "./run-cancellation";
+import { closeRunScope, MAX_WORKFLOW_DEPTH, pendingCancelRequest } from "./run-scope";
 import { CLEAR_RUN_LEASE, transitionRun } from "./run-state-machine";
 import {
   eventsOf,
@@ -112,7 +112,7 @@ describe("run cancellation", () => {
     await run(cancel(db, "r1"));
 
     // The completion moves the run to cancelled, where its children follow their parent-close
-    // policy (INV-DUR-026), and then finishes the request in the same transaction.
+    // policy (INV-DUR-026), and then closes its scope in the same transaction.
     const completion = transitionRun(db, {
       runId: "r1",
       from: ["running"],
@@ -123,8 +123,8 @@ describe("run cancellation", () => {
       set: CLEAR_RUN_LEASE,
       at: AT,
     });
-    const request = finishCancelRequest(db, "r1", AT);
-    expect(request).toMatchObject({ sender: "alice", note: "operator changed their mind" });
+    expect(pendingCancelRequest(db, "r1")).toMatchObject({ sender: "alice", note: "operator changed their mind" });
+    closeRunScope(db, "r1", AT);
     expect(signalsOf(raw, "r1").map((signal) => signal.status)).toEqual(["consumed"]);
     expect(activityStatuses(raw, "r1")).toEqual({ a1: "cancelled" });
     expect(runState(raw, "c1").status).toBe("cancelled");

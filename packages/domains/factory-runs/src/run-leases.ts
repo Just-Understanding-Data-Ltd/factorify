@@ -8,9 +8,8 @@ import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@facto
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { nextNotBefore, type RetryPolicy } from "./retry-policy";
 import { closeAttempt } from "./run-attempts";
-import { finishCancelRequest } from "./run-cancellation";
 import { attemptsUsed } from "./run-progress";
-import { pendingCancelRequest } from "./run-scope";
+import { closeRunScope, pendingCancelRequest } from "./run-scope";
 import { CLEAR_RUN_LEASE, transitionRun } from "./run-state-machine";
 import { factoryRuns } from "./schema";
 
@@ -126,7 +125,7 @@ export const releaseRuns = (
       // Closed before the cancelled run's scope, which would otherwise cancel the record without its outcome.
       closeAttempt(db, { ...run, runId, workerId, outcome, actor, at }),
     );
-    if (outcome === "cancelled") finishCancelRequest(db, runId, at);
+    if (outcome === "cancelled") closeRunScope(db, runId, at);
   }
   return { requeued: counts.requeued, deadLettered: counts.dead_lettered, cancelled: counts.cancelled, events };
 };

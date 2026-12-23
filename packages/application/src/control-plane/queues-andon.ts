@@ -13,8 +13,8 @@ import {
   insertQueuedRootRun,
   CLEAR_RUN_LEASE,
   closeAttempt,
+  closeRunScope,
   computeTopicHash,
-  finishCancelRequest,
   isSafeRunId,
   pendingCancelRequest,
   currentAddress,
@@ -433,7 +433,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           // The workflow ran to its end, so no step will read what an operator wrote. One that failed may still, when it is resumed.
           if (options?.value !== undefined) closeWaitingMessages(deps.db.orm, input.runId, ts);
           // After the attempt record, which closing the run's scope would otherwise cancel without its outcome.
-          if (cancelRequest !== undefined) finishCancelRequest(deps.db.orm, input.runId, ts);
+          if (cancelRequest !== undefined) closeRunScope(deps.db.orm, input.runId, ts);
 
           deps.db.raw
             .prepare(

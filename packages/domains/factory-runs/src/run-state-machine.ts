@@ -252,23 +252,21 @@ const policyOf = (child: OpenChild): ParentClosePolicy =>
     ? child.parent_close_policy
     : "request_cancel";
 
-export type RunCancelStep =
-  | { readonly kind: "cancelled"; readonly fromStatus: RunStatus; readonly events: ReadonlyArray<FactoryEventEnvelope> }
+/** What a cancel did. Its events are in append order: the run's descendants' first, its own last. */
+export type RunCancelOutcome =
+  | { readonly status: "cancelled"; readonly fromStatus: RunStatus; readonly events: ReadonlyArray<FactoryEventEnvelope> }
   | {
-      readonly kind: "requested";
+      readonly status: "cancel_requested";
+      readonly fromStatus: "running";
       readonly signal: WorkflowSignal;
       /** True when the run already held a cancel request: it is returned and nothing is written. */
       readonly duplicate: boolean;
       readonly events: ReadonlyArray<FactoryEventEnvelope>;
-    }
-  | { readonly kind: "refused"; readonly currentStatus: string | null };
+    };
 
-const cancelWithin = (
-  db: ControlPlaneSqlite,
-  request: RunControlRequest,
-  close: () => Readonly<Record<string, FactoryEventPayloadValue>>,
-  closing: ChildClosing,
-): RunCancelStep => {
+type RunCancelRefusal = { readonly status: "refused"; readonly currentStatus: string | null };
+
+const cancelWithin = (db: ControlPlaneSqlite, request: RunControlRequest, closing: ChildClosing): RunCancelOutcome | RunCancelRefusal => {
   const result = applyTransition(
     db,
     {
@@ -280,26 +278,22 @@ const cancelWithin = (
       reason: request.reason,
       set: CLEAR_RUN_LEASE,
       at: request.at,
-      sideWrites: close,
+      sideWrites: () => closeRunScope(db, request.runId, request.at),
     },
     closing,
   );
-  if (result.ok) return { kind: "cancelled", fromStatus: result.fromStatus, events: transitionEvents(result) };
-  if (result.currentStatus !== "running") return { kind: "refused", currentStatus: result.currentStatus };
+  if (result.ok) return { status: "cancelled", fromStatus: result.fromStatus, events: transitionEvents(result) };
+  if (result.currentStatus !== "running") return { status: "refused", currentStatus: result.currentStatus };
   const { signal, duplicate, event } = recordCancelRequest(db, request);
-  return { kind: "requested", signal, duplicate, events: event ? [event] : [] };
+  return { status: "cancel_requested", fromStatus: "running", signal, duplicate, events: event ? [event] : [] };
 };
 
 /**
  * Cancel one run (INV-DUR-007): at once when no worker holds it, by a durable request when one
- * does. `close` runs in the transition's transaction and returns the detail its event records.
- * The events are in append order, the run's own last.
+ * does.
  */
-export const cancelRun = (
-  db: ControlPlaneSqlite,
-  request: RunControlRequest,
-  close: () => Readonly<Record<string, FactoryEventPayloadValue>>,
-): RunCancelStep => cancelWithin(db, request, close, "close_children");
+export const cancelRun = (db: ControlPlaneSqlite, request: RunControlRequest): RunCancelOutcome | RunCancelRefusal =>
+  cancelWithin(db, request, "close_children");
 
 /**
  * Apply each open child's parent-close policy once `parent` has reached a terminal status
@@ -352,15 +346,10 @@ const closeChildren = (
           break;
         }
         case "request_cancel": {
-          const step = cancelWithin(
-            db,
-            { runId: child.id, actor: parent.actor, reason: PARENT_CLOSED, at: parent.at },
-            () => closeRunScope(db, child.id, parent.at),
-            "within_parent_close",
-          );
-          if (step.kind === "refused") continue;
+          const step = cancelWithin(db, { runId: child.id, actor: parent.actor, reason: PARENT_CLOSED, at: parent.at }, "within_parent_close");
+          if (step.status === "refused") continue;
           events.push(...step.events);
-          if (step.kind === "cancelled") counts.cancelledRuns += 1;
+          if (step.status === "cancelled") counts.cancelledRuns += 1;
           else if (!step.duplicate) counts.cancelRequestedRuns += 1;
           break;
         }

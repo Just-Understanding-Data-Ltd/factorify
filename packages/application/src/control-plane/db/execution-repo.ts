@@ -5,7 +5,7 @@ import {
   attemptsUsed,
   CLEAR_RUN_LEASE,
   closeAttempt,
-  finishCancelRequest,
+  closeRunScope,
   nextNotBefore,
   openAttempt,
   pendingCancelRequest,
@@ -185,7 +185,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
           at,
         }),
       );
-      if (outcome === "cancelled") finishCancelRequest(db.orm, run.id, at);
+      if (outcome === "cancelled") closeRunScope(db.orm, run.id, at);
     }
     return { requeued: counts.requeued, deadLettered: counts.dead_lettered, cancelled: counts.cancelled, events };
   };
