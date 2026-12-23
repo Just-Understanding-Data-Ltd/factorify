@@ -17,7 +17,7 @@ goals:
   - The control plane, not the worker's goodwill, enforces fencing, lease expiry, capabilities, worker and queue concurrency and queue spend caps at claim, renew and complete.
   - Every attempt is recorded with its worker and outcome, lease loss requeues with backoff, and retryable and non-retryable failures are told apart.
   - The worker follows one tested runtime policy for retries, lease renewal, aborts, spend reporting, workspaces and shutdown.
-  - Schedules fire once per live slot within a catch-up window, pushes are idempotent, reads never write, and closed history is pruned while immutable logs are kept.
+  - Schedules fire each slot at most once, and after an outage the latest one if it is within the catch-up window, pushes are idempotent, reads never write, and closed history is pruned while immutable logs are kept.
 
 architecture: |
   Checks live in domain services under packages/domains/* and in use cases under
@@ -43,7 +43,7 @@ architecture: |
   - hosts/src/worker-registry.ts: what a worker registered and how many runs it holds (INV-DISPATCH-006, 007).
   - factory-runs/src: run-attempts.ts (one record for each attempt), retry-policy.ts (the backoff) and
     run-retention.ts (INV-DISPATCH-003, 009, 010, 024, 025).
-  - factories/src/workflow-schedules.ts and schedule.ts (INV-DISPATCH-019 to 021, 028).
+  - factories/src/workflow-schedules.ts and schedule.ts (INV-DISPATCH-019 to 021, 028, 038 to 041).
 
   The settings are in the [retry], [schedules] and [retention] sections of config.toml.
 
@@ -161,12 +161,12 @@ invariants:
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
   - id: INV-DISPATCH-020
-    rule: "If a schedule's due slot is older than the catch-up window when the scheduler sees it, then the control plane shall skip that slot (count it in skipped_runs and record a schedule_missed event) and advance next_run_at from now, creating no runs for it."
+    rule: "When slots of an active schedule are due, the control plane shall take the latest and skip it only if that slot itself is older than the catch-up window, and shall count every earlier one in skipped_runs (at most 1,000 at a time). It shall record what it did (as schedule_missed when the latest was too old) in the transaction that sets next_run_at to the first slot after now."
     enforcement: integration_test
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
   - id: INV-DISPATCH-021
-    rule: "When a cancel_other schedule fires while earlier runs are open, the control plane shall cancel them through the run cancellation of durable-execution-invariants (queued runs cancelled, running runs given a cancel request), with reason schedule_overlap and actor system:scheduler, in the firing transaction."
+    rule: "When a cancel_other schedule fires while earlier runs are open, the control plane shall cancel them through the run cancellation of durable-execution-invariants (queued runs cancelled, running runs given a cancel request), with reason schedule_overlap and actor system:scheduler, in the firing transaction, and shall create the new runs only once none of the earlier ones is open."
     enforcement: integration_test
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
@@ -186,7 +186,7 @@ invariants:
     subsystem: retention
     test_ref: packages/application/src/control-plane/db/run-retention.test.ts
   - id: INV-DISPATCH-025
-    rule: "The control plane shall keep factory_events and audit_log immutable: their triggers reject every UPDATE and DELETE, and retention never targets them."
+    rule: "The control plane shall keep factory_events, audit_log and spend_entries immutable: their triggers reject every UPDATE and DELETE, and retention never targets them. A correction of what was spent shall be a new row."
     enforcement: integration_test
     subsystem: retention
     test_ref: packages/application/src/control-plane/db/run-retention.test.ts
@@ -201,7 +201,7 @@ invariants:
     subsystem: workers
     test_ref: packages/application/src/control-plane/workflow-engine.test.ts
   - id: INV-DISPATCH-028
-    rule: "Every slot of an active schedule shall be fired or accounted for: the next slot after a fire shall be the first one after that moment, however close it is; saving a schedule with the timing it already has shall keep its due slot; and a schedule that cannot be fired shall stay due without holding back the others."
+    rule: "Every slot of an active schedule shall be fired, buffered or counted in skipped_runs. A schedule shall hold one buffered slot at most, count a further one, and drop the one it holds neither for a run started by hand nor for a slot that falls due, except that under cancel_other the newer slot takes its place and it is counted; saving it with the timing it already has shall keep its due slot; and one that cannot be fired shall stay due without holding back the others."
     enforcement: integration_test
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
@@ -250,6 +250,31 @@ invariants:
     enforcement: integration_test
     subsystem: queues
     test_ref: packages/application/src/control-plane/queues-andon.test.ts
+  - id: INV-DISPATCH-038
+    rule: "A schedule's slots shall be the clock times of its own time zone, UTC when it names none, whatever the time zone of the machine."
+    enforcement: integration_test
+    subsystem: schedules
+    test_ref: packages/domains/factories/src/schedule.test.ts
+  - id: INV-DISPATCH-039
+    rule: "On the day the clocks go forward, a slot in the missing hour shall be fired once, after the change. On the day they go back, a schedule that runs in every hour shall be fired in both passes of the repeated hour, and any other once, in the first."
+    enforcement: integration_test
+    subsystem: schedules
+    test_ref: packages/domains/factories/src/schedule.test.ts
+  - id: INV-DISPATCH-040
+    rule: "When a schedule is due while a run it started is open, one that sleeps or waits for a person included, the control plane shall count the slot as skipped under skip, keep it waiting under buffer_one until no run of the schedule is open, and start its runs at once under allow."
+    enforcement: integration_test
+    subsystem: schedules
+    test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
+  - id: INV-DISPATCH-041
+    rule: "While a schedule is paused the control plane shall fire none of its slots. When it is resumed, the next to fire shall be the first slot after that moment; those in between, and one that was waiting when it was paused, shall be neither fired nor counted."
+    enforcement: integration_test
+    subsystem: schedules
+    test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
+  - id: INV-DISPATCH-042
+    rule: "When two control planes have one database open, each slot of a schedule shall be fired once and each run leased to one worker at a time."
+    enforcement: integration_test
+    subsystem: schedules
+    test_ref: packages/application/src/control-plane/maintenance.test.ts
 
 failure_modes:
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."
@@ -261,7 +286,8 @@ failure_modes:
   - "Renewal runs every 30 seconds against a 15 second TTL and the lease lapses during a step. Prevented by INV-DISPATCH-013."
   - "launchd kills the worker before it deregisters, so its runs wait for the reaper TTL. Prevented by INV-DISPATCH-014."
   - "A paused schedule fires once more because the ticker read it before the pause. Prevented by INV-DISPATCH-019."
-  - "After a weekend outage a schedule fires a stale Friday slot on Monday. Prevented by INV-DISPATCH-020."
+  - "After a weekend outage a schedule fires a stale Friday slot on Monday, or leaves out Monday's because Friday's was too old. Prevented by INV-DISPATCH-020."
+  - "A cancel_other schedule starts its new run while the cancelled one is still publishing, and both write to one place. Prevented by INV-DISPATCH-021."
   - "Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024."
 
 edge_cases:
@@ -280,7 +306,7 @@ edge_cases:
 
 retention: |
   - docs: All versions retained
-  - Closed-run history (workflow_journal, workflow_signals, run_activities, run_spans) is kept for [retention] closed_run_history_days (90 by default) after the run reaches a terminal status, then pruned by INV-DISPATCH-024. factory_events and audit_log are kept indefinitely (INV-DISPATCH-025).
+  - Closed-run history (workflow_journal, workflow_signals, run_activities, run_spans) is kept for [retention] closed_run_history_days (90 by default) after the run reaches a terminal status, then pruned by INV-DISPATCH-024. factory_events, audit_log and spend_entries are kept indefinitely (INV-DISPATCH-025).
 
 testing_strategy: |
   ## Traceability

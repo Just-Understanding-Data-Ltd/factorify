@@ -26,7 +26,9 @@ export const parseCronExpression = (
   // Always parse with a zone: an unzoned cron follows the host's clock, not UTC.
   const named = timezone?.trim() ?? "";
   const tz = named.length === 0 || named.toUpperCase() === "UTC" ? "UTC" : named;
-  const parsed = Cron.parse(trimmed, tz);
+  const read = (onDstOverlap: "earlier" | "both") => Cron.parse(trimmed, tz, { onDstOverlap });
+  // When the clocks go back an hour comes twice. A schedule that runs in every hour (`*` reads as no hours) takes both.
+  const parsed = Result.flatMap(read("earlier"), (cron) => (cron.hours.size % 24 === 0 ? read("both") : Result.succeed(cron)));
   if (Result.isFailure(parsed)) {
     return {
       ok: false,
@@ -47,6 +49,33 @@ export const computeNextFireIso = (
     return Cron.next(parsed.cron, after).toISOString();
   } catch {
     return null;
+  }
+};
+
+/** After a long outage the slots of a busy schedule are counted up to here, so that one firing stays short. */
+const MAX_COUNTED_SLOTS = 1_000;
+
+/**
+ * The slots that fell due from `firstDue`, which has passed, up to and including `now`: the latest, and
+ * how many came before it.
+ */
+export const computeDueSlots = (
+  expr: string,
+  timezone: string,
+  firstDue: string,
+  now: Date,
+): { readonly latest: string; readonly earlier: number } => {
+  const parsed = parseCronExpression(expr, timezone);
+  if (!parsed.ok) return { latest: firstDue, earlier: 0 };
+  try {
+    // `prev` leaves out the moment it is given, and a slot at `now` is due.
+    const latest = Cron.prev(parsed.cron, new Date(now.getTime() + 1));
+    let slot = new Date(firstDue);
+    let earlier = 0;
+    for (; slot < latest && earlier < MAX_COUNTED_SLOTS; earlier += 1) slot = Cron.next(parsed.cron, slot);
+    return { latest: earlier === 0 ? firstDue : latest.toISOString(), earlier };
+  } catch {
+    return { latest: firstDue, earlier: 0 };
   }
 };
 

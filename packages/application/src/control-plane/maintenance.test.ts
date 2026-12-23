@@ -1,11 +1,15 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Effect, Fiber } from "effect";
-import { openFactoryTestDeps } from "./run-workflow/testing";
+import { addFactories, openFactoryTestDeps, registerArticleWorker } from "./run-workflow/testing";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import type { SqliteDb } from "./db/sqlite";
-import { runScheduleTicker, sweepControlPlane } from "./maintenance";
-import { fixedConfigStore } from "./use-cases/testing";
+import { runScheduleTicker, sweepControlPlane, tickSchedules } from "./maintenance";
+import { claimRun } from "./use-cases/workers";
+import { fixedConfigStore, openUseCaseTestDeps } from "./use-cases/testing";
 
 const insertRun = (db: SqliteDb, id: string, status: string, updatedAt: string, leasedBy: string | null = null) =>
   db.raw
@@ -60,6 +64,33 @@ describe("control-plane maintenance", () => {
 
     expect(beforeDue).toBe(0);
     expect(afterDue).toBe(1);
+  });
+
+  // @spec INV-DISPATCH-042
+  it("fires a slot once and leases its run once when two control planes have one database open", () => {
+    const folder = mkdtempSync(join(tmpdir(), "factorify-two-"));
+    const program = Effect.gen(function* () {
+      const open = openUseCaseTestDeps(undefined, { dbPath: join(folder, "control-plane.db") });
+      const first = yield* open;
+      const servers = [first, yield* open];
+      const { db, deps } = first;
+      yield* addFactories(db, "example-editorial");
+      yield* deps.schedules.createSchedule({ id: "sch", name: "Shared", factoryId: "example-editorial", cronExpr: "0 9 * * *", overlapPolicy: "allow" });
+      db.raw.exec(`UPDATE workflow_schedules SET next_run_at = '2026-12-21T09:00:00.000Z'`);
+
+      const ticks = yield* Effect.forEach(servers, (server) => tickSchedules(server.deps, new Date("2026-12-21T09:00:05.000Z")), { concurrency: "unbounded" });
+      expect(ticks.flat().map((fired) => fired.outcome)).toEqual(["triggered"]);
+
+      const jobs = yield* Effect.forEach(
+        servers,
+        (server, i) => registerArticleWorker(server.deps, `w${i}`).pipe(Effect.andThen(claimRun.run(server.deps, { workerId: `w${i}` }))),
+        { concurrency: "unbounded" },
+      );
+      expect(jobs.filter(({ job }) => job !== null)).toHaveLength(1);
+      expect(db.raw.prepare(`SELECT status, attempts FROM factory_runs`).all()).toEqual([{ status: "running", attempts: 1 }]);
+      for (const server of servers) yield* server.db.close();
+    });
+    return Effect.runPromise(program).finally(() => rmSync(folder, { recursive: true, force: true }));
   });
 
   // @spec INV-DISPATCH-024

@@ -742,6 +742,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_signals_request
   ON workflow_signals(run_id, request_id) WHERE request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_annotations_factory ON annotations(factory_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_annotations_created ON annotations(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_signed ON webhook_deliveries(trigger_id, signed_sha256);
 `;
 
 const decodeTableColumns = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
@@ -789,10 +790,26 @@ UPDATE factory_runs SET arm_reward = MIN(1, MAX(0, COALESCE(rubric_score, 100) /
   WHERE status = 'passed' AND published_at IS NOT NULL AND arm_reward IS NULL;
 `;
 
+/** Spend caps are worked out from these rows, so a correction is a row of its own. Made after the repair of old rows. */
+const SPEND_GUARDS = `
+CREATE TRIGGER IF NOT EXISTS trg_spend_no_update
+  BEFORE UPDATE ON spend_entries
+  BEGIN SELECT RAISE(ABORT, 'spend_entries is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_spend_no_delete
+  BEFORE DELETE ON spend_entries
+  BEGIN SELECT RAISE(ABORT, 'spend_entries is immutable'); END;
+`;
+
+/**
+ * Which tables this program knows, kept in the file as user_version. Raise it with every migration: a
+ * program that knows a lower number refuses to open the file (INV-DUR-035).
+ */
+export const SCHEMA_VERSION = 1;
+
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
-    yield* db.exec(DDL);
-    yield* db.exec(SERVICE_ACCOUNTS_DDL);
+    // One commit for them all: each commit waits for the disk, and a new database has some 150 statements.
+    yield* db.withImmediateTx(() => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL));
     yield* ensureColumns(db, "factory_runs", FACTORY_RUNS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "queues", QUEUES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workers", WORKERS_EXTRA_COLUMNS);
@@ -805,7 +822,7 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* ensureColumns(db, "webhook_deliveries", WEBHOOK_DELIVERIES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workflow_signals", WORKFLOW_SIGNALS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "provider_credentials", PROVIDER_CREDENTIALS_EXTRA_COLUMNS);
-    yield* db.exec(POST_MIGRATION_INDEXES);
-    yield* db.exec(DATA_REPAIRS);
+    yield* db.withImmediateTx(() => db.raw.exec(POST_MIGRATION_INDEXES + DATA_REPAIRS + SPEND_GUARDS));
     yield* removeStages(db);
+    yield* db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   });

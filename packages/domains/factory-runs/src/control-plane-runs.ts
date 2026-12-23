@@ -34,9 +34,9 @@ export const computeTopicHash = (factoryId: string, title: string, payloadJson: 
     .update(`${factoryId.trim().toLowerCase()}::${title.trim().toLowerCase()}::${payloadJson.trim()}`)
     .digest("hex");
 
-/** Whether a run with this input hash already exists (the idempotency check for generated runs). */
-export const runExistsForInput = (db: ControlPlaneSqlite, inputSha256: string): boolean =>
-  idsOf(db, sql`SELECT id FROM factory_runs WHERE input_sha256 = ${inputSha256} LIMIT 1`).length > 0;
+/** Whether a factory already has a run with this input hash (the idempotency check for generated runs). */
+export const runExistsForInput = (db: ControlPlaneSqlite, factoryId: string, inputSha256: string): boolean =>
+  idsOf(db, sql`SELECT id FROM factory_runs WHERE factory_id = ${factoryId} AND input_sha256 = ${inputSha256} LIMIT 1`).length > 0;
 
 /** Runs handed out but not finished, per arm of a factory: they count toward each arm's share. */
 export const inFlightRunsByArm = (db: ControlPlaneSqlite, factoryId: string): ReadonlyMap<string, number> =>

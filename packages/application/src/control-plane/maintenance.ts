@@ -3,18 +3,14 @@
  * maintenance sweep. The server only runs them on timers.
  */
 import { Cause, Clock, type Duration, Effect, Schedule } from "effect";
-import type { ScheduleTriggerOutcome } from "@domains/factories";
 import { pruneClosedRunHistory, timeOutExpiredRuns } from "@domains/factory-runs";
 import { sweepProposals } from "./gepa";
 import type { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
 
-const scheduleEventType = (outcome: ScheduleTriggerOutcome["outcome"]) =>
-  outcome === "missed" ? "schedule_missed" : outcome === "skipped" ? "schedule_skipped" : "schedule_triggered";
-
 /**
- * Fire every due schedule as of `now` and record one event per outcome. A slot older than the
- * configured catch-up window is skipped and recorded as `schedule_missed` (INV-DISPATCH-020).
+ * Fire every due schedule as of `now` and announce what each firing recorded in its transaction
+ * (INV-DISPATCH-020, 021).
  */
 export const tickSchedules = (
   deps: Pick<ControlPlaneDeps, "schedules" | "configStore" | "instrumentation" | "bus">,
@@ -25,14 +21,7 @@ export const tickSchedules = (
       .tickDueSchedules(now, deps.configStore.getConfig().schedules.catchUpWindowSec)
       .pipe(Effect.mapError(fromDomainError));
     for (const o of outcomes) {
-      // Earlier runs a cancel_other firing cancelled, recorded in its transaction (INV-DISPATCH-021).
       for (const event of o.events) deps.instrumentation.announce(event);
-      yield* deps.instrumentation.emit({
-        eventType: scheduleEventType(o.outcome),
-        actor: "system:scheduler",
-        factoryId: o.factoryId,
-        payload: { scheduleId: o.scheduleId, outcome: o.outcome, createdCount: o.createdRunIds.length },
-      });
       deps.bus.emit("schedule.triggered", {
         scheduleId: o.scheduleId,
         outcome: o.outcome,

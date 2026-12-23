@@ -65,6 +65,14 @@ describe("the schedules", () => {
       .loaded("factories", factories)
       .loaded("bandits", bandits);
 
+  it("say when a slot waits for the last run to end", () => {
+    const page = (buffered_pending: number) =>
+      HtmlScene.start(SchedulesPage, {}).loaded("schedules", { schedules: [{ ...schedule, buffered_pending }], presets: [] }).loaded("factories", factories).loaded("bandits", bandits);
+    const waits = text("next run waits until the last one has ended");
+    page(1).expect(waits).toExist();
+    page(0).expect(waits).toBeAbsent();
+  });
+
   it("are triggered, paused, resumed and deleted by name, and link to their last run", () => {
     const triggered = TriggerScheduleCommand.make({ scheduleId: "sch-1" }).pipe(anyAnswer);
     const first = (name: string) => Locator.make(`the first ${name}`, (root) => Locator.all(root, button(name)).slice(0, 1));

@@ -130,5 +130,6 @@ describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
     expect(rt.runtime.error5xxCount).toBe(0);
     expect(rt.runtime.totalRequests).toBeGreaterThanOrEqual(130);
     expect(rt.runtime.p95LatencyMs).toBeLessThan(5000);
-  });
+    // Each write waits for the disk, which other tests use at the same time.
+  }, 20_000);
 });
