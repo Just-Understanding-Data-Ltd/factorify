@@ -27,6 +27,21 @@ it("counts spend that was once recorded as 'cash' as billed", async () => {
   expect(db.raw.prepare(`SELECT cost_kind FROM spend_entries WHERE id = 'spd_old'`).get()).toEqual({ cost_kind: "billed" });
 });
 
+it("takes the indexes from an older database that no query uses", async () => {
+  const db = await Effect.runPromise(openTestDb());
+  const indexes = () => db.raw.prepare(`SELECT name FROM sqlite_schema WHERE type = 'index' ORDER BY name`).all().map(({ name }) => name);
+  const needed = indexes();
+  db.raw.exec(`
+    CREATE INDEX idx_runs_factory ON factory_runs(factory_id, created_at DESC);
+    CREATE INDEX idx_comparisons_a ON run_comparisons(a_run_id);
+    CREATE INDEX idx_sessions_native ON agent_sessions(protocol, native_session_id);
+    CREATE INDEX idx_enrichments_factory ON run_enrichments(factory_id, updated_at DESC);
+    CREATE INDEX idx_approvals_pending_run ON approval_gates(run_id) WHERE status = 'pending';
+  `);
+  await Effect.runPromise(runMigrations(db));
+  expect(indexes()).toEqual(needed);
+});
+
 describe("a database from before the Agent Client Protocol providers", () => {
   // Antigravity's rows say "acp" there. Left so, its sessions and settings would belong to no provider.
   it("has its Antigravity rows renamed, once, with all else left as it was", async () => {

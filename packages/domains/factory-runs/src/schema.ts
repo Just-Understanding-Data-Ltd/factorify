@@ -63,7 +63,6 @@ export const runEnrichments = sqliteTable(
   (t) => [
     unique().on(t.run_id, t.enricher_id, t.artifact_sha256, t.schema_version),
     index("idx_enrichments_run").on(t.run_id, t.updated_at),
-    index("idx_enrichments_factory").on(t.factory_id, t.updated_at),
   ],
 );
 
@@ -134,7 +133,6 @@ export const approvalGates = sqliteTable(
   (t) => [
     index("idx_approvals_status").on(t.status, t.created_at),
     uniqueIndex("idx_approvals_pending_unique").on(t.run_id, t.gate_id).where(sql`status = 'pending'`),
-    index("idx_approvals_pending_run").on(t.run_id).where(sql`status = 'pending'`),
   ],
 );
 
@@ -283,7 +281,7 @@ export const runComparisons = sqliteTable(
     answered_at: text("answered_at"),
     created_at: text("created_at").notNull(),
   },
-  (t) => [index("idx_comparisons_a").on(t.a_run_id), index("idx_comparisons_b").on(t.b_run_id), index("idx_comparisons_factory").on(t.factory_id)],
+  (t) => [index("idx_comparisons_b").on(t.b_run_id), index("idx_comparisons_factory").on(t.factory_id)],
 );
 
 /** One piece of work. Only the run state machine writes `status`. */
@@ -331,7 +329,6 @@ export const factoryRuns = sqliteTable(
   },
   (t) => [
     index("idx_runs_queue_status").on(t.queue_id, t.status),
-    index("idx_runs_factory").on(t.factory_id, t.created_at),
     index("idx_runs_input_sha").on(t.factory_id, t.input_sha256),
     index("idx_runs_keyset").on(t.created_at, t.id),
     index("idx_runs_fac_status_keyset").on(t.factory_id, t.status, t.created_at, t.id),

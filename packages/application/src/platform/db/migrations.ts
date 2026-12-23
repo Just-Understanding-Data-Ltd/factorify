@@ -76,7 +76,6 @@ CREATE TABLE IF NOT EXISTS factory_runs (
   published_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_runs_queue_status ON factory_runs(queue_id, status);
-CREATE INDEX IF NOT EXISTS idx_runs_factory ON factory_runs(factory_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_input_sha ON factory_runs(factory_id, input_sha256);
 
 CREATE TABLE IF NOT EXISTS workflow_journal (
@@ -205,7 +204,6 @@ CREATE TABLE IF NOT EXISTS run_comparisons (
   answered_at TEXT,
   created_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_comparisons_a ON run_comparisons(a_run_id);
 CREATE INDEX IF NOT EXISTS idx_comparisons_b ON run_comparisons(b_run_id);
 CREATE INDEX IF NOT EXISTS idx_comparisons_factory ON run_comparisons(factory_id);
 
@@ -252,7 +250,6 @@ CREATE TABLE IF NOT EXISTS agent_sessions (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_run ON agent_sessions(run_id);
-CREATE INDEX IF NOT EXISTS idx_sessions_native ON agent_sessions(protocol, native_session_id);
 
 CREATE TABLE IF NOT EXISTS agent_threads (
   id TEXT PRIMARY KEY,
@@ -403,8 +400,6 @@ CREATE TABLE IF NOT EXISTS run_enrichments (
   UNIQUE(run_id, enricher_id, artifact_sha256, schema_version)
 );
 CREATE INDEX IF NOT EXISTS idx_enrichments_run ON run_enrichments(run_id, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_enrichments_factory ON run_enrichments(factory_id, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_approvals_pending_run ON approval_gates(run_id) WHERE status = 'pending';
 
 CREATE TABLE IF NOT EXISTS run_activities (
   id TEXT PRIMARY KEY,
@@ -777,6 +772,15 @@ CREATE INDEX IF NOT EXISTS idx_annotations_created ON annotations(created_at DES
 CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_signed ON webhook_deliveries(trigger_id, signed_sha256);
 `;
 
+/** Indexes of older databases that no query uses, or that repeat the start of another. Every write kept them up to date. */
+const DROP_NEEDLESS_INDEXES = `
+DROP INDEX IF EXISTS idx_runs_factory;
+DROP INDEX IF EXISTS idx_comparisons_a;
+DROP INDEX IF EXISTS idx_sessions_native;
+DROP INDEX IF EXISTS idx_enrichments_factory;
+DROP INDEX IF EXISTS idx_approvals_pending_run;
+`;
+
 const decodeTableColumns = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
 
 const columnsOf = (db: SqliteDb, tableName: string): ReadonlySet<string> =>
@@ -877,7 +881,7 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* ensureColumns(db, "webhook_deliveries", WEBHOOK_DELIVERIES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workflow_signals", WORKFLOW_SIGNALS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "provider_credentials", PROVIDER_CREDENTIALS_EXTRA_COLUMNS);
-    yield* inTransaction(db.orm, () => db.raw.exec(POST_MIGRATION_INDEXES + DATA_REPAIRS + SPEND_GUARDS));
+    yield* inTransaction(db.orm, () => db.raw.exec(DROP_NEEDLESS_INDEXES + POST_MIGRATION_INDEXES + DATA_REPAIRS + SPEND_GUARDS));
     yield* removeStages(db);
     yield* attempt("exec", () => db.raw.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`));
   });

@@ -129,7 +129,6 @@ export const agentSessions = sqliteTable(
   },
   (t) => [
     index("idx_sessions_run").on(t.run_id),
-    index("idx_sessions_native").on(t.protocol, t.native_session_id),
   ],
 );
 
