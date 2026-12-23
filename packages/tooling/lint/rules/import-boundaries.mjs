@@ -40,7 +40,8 @@ const PUBLIC_ENTRIES = new Set([
 ]);
 /** What runs agents on this machine. Only a worker does. */
 const AGENT_RUNNERS = new Set(["@factorify/provider-registry", "@factorify/provider-core/node"]);
-const BROWSER_ENTRIES = new Set([
+/** What a browser may load. browser-entries.test.ts follows their imports. */
+export const BROWSER_ENTRIES = new Set([
   "@factorify/provider-core/model",
   "@factorify/sdk/protocol",
   "@factorify/sdk/review",

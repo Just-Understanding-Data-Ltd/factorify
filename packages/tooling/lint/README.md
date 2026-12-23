@@ -38,7 +38,7 @@ pnpm exec vitest run --project lint
 
 Three rules list exceptions in `.oxlintrc.json`. `pinned.ts` holds how many each may have, and `exceptions.test.ts` fails when one is no longer needed.
 
-Each rule has a test beside it, and `plugin.test.ts` runs the real Oxlint with the real configuration over a small fixture repository. Oxlint's JavaScript plugins are still an alpha feature, so its version is pinned.
+Each rule has a test beside it, and `plugin.test.ts` runs the real Oxlint with the real configuration over a small fixture repository. `browser-entries.test.ts` follows the imports of everything a browser may load, and fails when one leads to Node, the database or a use case. Oxlint's JavaScript plugins are still an alpha feature, so its version is pinned.
 
 ## Project checks
 
