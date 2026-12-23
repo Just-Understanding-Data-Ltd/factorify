@@ -331,7 +331,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
     ): Effect.Effect<LeaseRenewal, ControlPlaneError> =>
       db.withImmediateTx(() => renewRunLease(db.orm, workerId, params)),
 
-    /** A run with its factory's pass mark, so a reader can tell whether its score passes. */
+    /** A run with its pass mark, so a reader can tell whether its score passes. */
     getRun: (id: string) => attempt("get", () => findRun(db.orm, id)),
   };
 };

@@ -378,7 +378,7 @@ defineFactory({ id: "notes", workflow: noteV2, previousWorkflows: [noteV1] /* ..
 
 When a run under way meets changed code without a new version, it goes on as well as it can. A renamed step is done, and paid for, again. The run's page and `pnpm factorify diagnose <run>` then say which step was started and which finished one was left out.
 
-A run also keeps the pass mark and the criteria of the rubric it was created with, on every attempt and after a resume. When you change the rubric, the change counts for new runs. To judge an item by the new one, queue it again. The factory's `approvalMode` and `autoApproveMinScore` are not kept: a change counts at once, so a factory that starts to ask a person asks for the runs under way too.
+A run also keeps the pass mark and the criteria of the rubric it was created with, on every attempt and after a resume. When you change the rubric, the change counts for new runs. To judge an item by the new one, queue it again. Benchmarks, and GEPA when it looks for what to improve, always go by the rubric as it stands. The factory's `approvalMode` and `autoApproveMinScore` are not kept: a change counts at once, so a factory that starts to ask a person asks for the runs under way too.
 
 To know before you deploy, give `replayRun` of `@factorify/sdk/testing` the changed workflow, a run's `input` and its `entries` (`pnpm factorify cp runs.entries --runId <run>`). It carries nothing out, and answers whether they still fit.
 
