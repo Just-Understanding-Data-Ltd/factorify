@@ -3232,6 +3232,466 @@
           "signalName"
         ]
       },
+      "FactoriesListOutput": {
+        "type": "object",
+        "properties": {
+          "factories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "output_type": {
+                  "type": "string"
+                },
+                "default_rubric_id": {
+                  "type": "string"
+                },
+                "approval_mode": {
+                  "type": "string"
+                },
+                "auto_approve_min_score": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "plugin_id": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                },
+                "workflow_name": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "workflow_version": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reward_json": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "improve_json": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "agents": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "instanceId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "model": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "reasoning": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "minimal",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      "options": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        }
+                      },
+                      "instructions": {
+                        "type": "string"
+                      },
+                      "tools": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "payloadFields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "enum"
+                        ]
+                      },
+                      "options": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "defaultValue": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "description": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "label",
+                      "type"
+                    ],
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "version",
+                "output_type",
+                "default_rubric_id",
+                "approval_mode",
+                "auto_approve_min_score",
+                "plugin_id",
+                "updated_at",
+                "workflow_name",
+                "workflow_version",
+                "reward_json",
+                "improve_json",
+                "agents",
+                "payloadFields"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "rubrics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "pass_threshold": {
+                  "type": "number"
+                },
+                "criteria_json": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "version",
+                "pass_threshold",
+                "criteria_json",
+                "updated_at"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "factories",
+          "rubrics"
+        ],
+        "additionalProperties": true
+      },
+      "WorkflowView": {
+        "type": "object",
+        "properties": {
+          "factoryId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "defaultTab": {
+            "type": "string",
+            "enum": [
+              "compact",
+              "timeline",
+              "history",
+              "dag"
+            ]
+          },
+          "visibleTabs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "compact",
+                "timeline",
+                "history",
+                "dag"
+              ]
+            }
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "summary",
+                    "input_results",
+                    "relationships",
+                    "pending_activities",
+                    "custom_panels",
+                    "history_tabs"
+                  ]
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "defaultExpanded": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "enabled",
+                "defaultExpanded"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "actions": {
+            "type": "object",
+            "properties": {
+              "sendSignal": {
+                "type": "boolean"
+              },
+              "agentThread": {
+                "type": "boolean"
+              },
+              "annotate": {
+                "type": "boolean"
+              },
+              "spawnSubWorkflow": {
+                "type": "boolean"
+              },
+              "resumeFromStage": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sendSignal",
+              "agentThread",
+              "annotate",
+              "spawnSubWorkflow",
+              "resumeFromStage"
+            ],
+            "additionalProperties": true
+          },
+          "customMetadataFields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "jsonPath": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "jsonPath"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "customPanels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "manifest",
+                    "enrichment",
+                    "metrics"
+                  ]
+                },
+                "jsonPath": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "kv",
+                    "json"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "source",
+                "kind"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "defaultTab",
+          "visibleTabs",
+          "sections",
+          "actions",
+          "customMetadataFields",
+          "customPanels"
+        ],
+        "additionalProperties": true
+      },
+      "FactoriesGetWorkflowViewOutput": {
+        "type": "object",
+        "properties": {
+          "factoryId": {
+            "type": "string"
+          },
+          "config": {
+            "$ref": "#/components/schemas/WorkflowView"
+          }
+        },
+        "required": [
+          "factoryId",
+          "config"
+        ],
+        "additionalProperties": true
+      },
       "FactoriesSaveWorkflowViewInput": {
         "type": "object",
         "properties": {
@@ -3393,6 +3853,52 @@
           "customMetadataFields",
           "customPanels"
         ]
+      },
+      "FactoriesSaveWorkflowViewOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "factoryId": {
+            "type": "string"
+          },
+          "config": {
+            "$ref": "#/components/schemas/WorkflowView"
+          }
+        },
+        "required": [
+          "ok",
+          "factoryId",
+          "config"
+        ],
+        "additionalProperties": true
+      },
+      "FactoriesResetWorkflowViewOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "factoryId": {
+            "type": "string"
+          },
+          "config": {
+            "$ref": "#/components/schemas/WorkflowView"
+          }
+        },
+        "required": [
+          "ok",
+          "factoryId",
+          "config"
+        ],
+        "additionalProperties": true
       },
       "FactoriesGetReviewSettingsOutput": {
         "type": "object",
@@ -10198,7 +10704,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesListOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -10240,7 +10753,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesGetWorkflowViewOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -10290,7 +10810,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesSaveWorkflowViewOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -10332,7 +10859,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesResetWorkflowViewOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"

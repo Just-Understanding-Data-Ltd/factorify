@@ -95,7 +95,6 @@ describe("control-plane catalog", () => {
       audit: 1,
       spend: 1,
       alerts: 2,
-      factories: 4,
       bandits: 6,
       enrichments: 2,
       sessions: 3,

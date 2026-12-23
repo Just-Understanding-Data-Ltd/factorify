@@ -312,7 +312,7 @@ export const WorkflowDetailPage = Html.component({
         const cur = $.model.customizeView.draft ?? workflowViewOf(hierarchy);
         const config = { ...cur, factoryId, customMetadataFields: parseMetaFieldsDraft($.model.customizeView.metaFieldsText) };
         return customizeView({ saving: true }).run(
-          SaveWorkflowViewCommand.make({ factoryId, config }).pipe(ends("view", "Saved workflow detail view layout")),
+          SaveWorkflowViewCommand.make(config).pipe(ends("view", "Saved workflow detail view layout")),
         );
       },
       AddToBenchmark: () =>

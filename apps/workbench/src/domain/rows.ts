@@ -1,6 +1,6 @@
 /** The rows of a run, a factory, a queue and a worker, as the control plane's lists answer them. */
+import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { FactoryPayloadFieldSchema, type FactoryPayloadField, WorkerHeartbeatInputSchema } from "@factorify/application/control-plane/schemas";
-import { AgentSchema } from "@factorify/sdk/settings";
 import { Schema } from "effect";
 import { NullableNumber, NullableString } from "./field-schemas";
 
@@ -53,19 +53,7 @@ export const WorkerRowSchema = Schema.Struct({
 });
 export type WorkerRow = typeof WorkerRowSchema.Type;
 
-export const FactoryRowSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  version: Schema.String,
-  output_type: Schema.String,
-  /** The workflow that carries out its runs; both null for a factory saved without one. */
-  workflow_name: Schema.optionalKey(NullableString),
-  workflow_version: Schema.optionalKey(NullableNumber),
-  /** The workflow's named agents. Absent from an older control plane. */
-  agents: Schema.optionalKey(Schema.Array(AgentSchema)),
-  payloadFields: Schema.optionalKey(Schema.Array(FactoryPayloadFieldSchema)),
-});
-export type FactoryRow = typeof FactoryRowSchema.Type;
+export type FactoryRow = AnswerOf<typeof cp.factories.listFactories>["factories"][number];
 
 export const RunRowSchema = Schema.Struct({
   id: Schema.String,

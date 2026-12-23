@@ -21,7 +21,6 @@ import {
   CreateBanditArmResponseSchema,
   DashboardAnalyticsSchema,
   EventsPageSchema,
-  FactoryRowSchema,
   GepaAskedSchema,
   QueueRowSchema,
   ResumeRunResponseSchema,
@@ -39,11 +38,9 @@ import {
   type AttachmentRef,
   type DashboardSnapshotData,
   type LatestWorkflowRun,
-  type WorkflowDetailViewConfig,
   type WorkflowHierarchyData,
 } from "@wb/domain/types";
 
-const FactoriesResponse = Schema.Struct({ factories: Schema.Array(FactoryRowSchema) });
 const ApprovalsResponse = Schema.Struct({ approvals: Schema.Array(ApprovalRowSchema) });
 const WorkersResponse = Schema.Struct({ workers: Schema.Array(WorkerRowSchema) });
 const EntriesResponse = Schema.Struct({ entries: Schema.Array(RunEntrySchema) });
@@ -151,7 +148,7 @@ const DECISIONS = { good: "approved", bad: "rejected", rewind: "rewind" } as con
 
 const QUEUE_ACTIONS = { pause: cp.queues.pauseQueue, resume: cp.queues.resumeQueue, drain: cp.queues.drainQueue } as const;
 
-export const listFactories = () => call(FactoriesResponse, cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
+export const listFactories = () => Effect.map(ask(cp.factories.listFactories, {}), ({ factories }) => factories);
 export const listApprovals = () => call(ApprovalsResponse, cp.approvals.listApprovals, {}).pipe(Effect.map((r) => r.approvals));
 
 const listWorkers = () => call(WorkersResponse, cp.workers.listWorkers, {}).pipe(Effect.map((r) => r.workers));
@@ -216,9 +213,6 @@ export const getLatestWorkflowRun = (factoryId: string) =>
     const latest: LatestWorkflowRun = { run, entries: yield* listRunEntries(run.id) };
     return { latest };
   });
-export const saveWorkflowView = (factoryId: string, config: WorkflowDetailViewConfig) =>
-  call(ApiAckResponseSchema, cp.factories.saveWorkflowView, { ...config, factoryId });
-export const resetWorkflowView = (factoryId: string) => call(ApiAckResponseSchema, cp.factories.resetWorkflowView, { factoryId });
 export const resumeRun = (p: Input<typeof cp.runs.resumeRun>) =>
   call(ResumeRunResponseSchema, cp.runs.resumeRun, {
     ...p,

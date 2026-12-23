@@ -233,8 +233,9 @@ describe("a run's page", () => {
       .click(button("Save View"))
       .expectHas(
         SaveWorkflowViewCommand.make({
+          ...saved,
           factoryId: "articles",
-          config: { ...saved, sections: [...saved.sections, { id: "input_results", enabled: false, defaultExpanded: true }] },
+          sections: [...saved.sections, { id: "input_results", enabled: false, defaultExpanded: true }],
         }).pipe(anyAnswer),
       );
   });
@@ -460,9 +461,9 @@ describe("the control plane client", () => {
 
   it("reads the answers of a control plane that still sends stages and of one that no longer does", async () => {
     const run = { ...olderRunData(), stagesJson: '[{"id":"write"}]', journal: [], activitiesByStage: {} };
-    const factory = { id: "clips", name: "Clips", version: "1", output_type: "video/mp4", workflow_name: null, workflow_version: null };
+    const factory = factoryRow("clips");
     for (const [hierarchy, row] of [[run, { ...factory, stages_json: "[]" }], [olderRunData(), factory]] as const) {
-      vi.stubGlobal("fetch", (url: string) => Promise.resolve(Response.json(url.includes("/factories") ? { factories: [row] } : hierarchy)));
+      vi.stubGlobal("fetch", (url: string) => Promise.resolve(Response.json(url.includes("/factories") ? { factories: [row], rubrics: [] } : hierarchy)));
       expect(await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }))).toEqual(olderRunData());
       expect(await Effect.runPromise(listFactories())).toEqual([factory]);
     }

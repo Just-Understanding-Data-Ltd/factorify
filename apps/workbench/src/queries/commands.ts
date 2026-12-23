@@ -11,7 +11,6 @@ import {
   GepaAskedSchema,
   ResumeRunResponseSchema,
   ScheduleTriggerResponseSchema,
-  WorkflowDetailViewConfigSchema,
 } from "@wb/domain/types";
 import * as api from "@wb/lib/api-client";
 import {
@@ -179,31 +178,22 @@ export class BackupDbCommand extends Command.Service<BackupDbCommand>()("workben
   static readonly layer = this.toLayer(api.backupDb);
 }
 
-export class SaveWorkflowViewCommand extends Command.Service<SaveWorkflowViewCommand>()(
-  "workbench/SaveWorkflowView",
-  {
-    args: {
-      factoryId: Schema.String,
-      config: WorkflowDetailViewConfigSchema,
-    },
-    success: ApiAckResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [RunDetailTag, FactoriesTag],
-  },
-) {
-  static readonly layer = this.toLayer((args) => api.saveWorkflowView(args.factoryId, args.config));
+export class SaveWorkflowViewCommand extends Command.Service<SaveWorkflowViewCommand>()("workbench/SaveWorkflowView", {
+  args: cp.factories.saveWorkflowView.input.fields,
+  success: cp.factories.saveWorkflowView.output,
+  error: WorkbenchApiError,
+  invalidates: () => [RunDetailTag, FactoriesTag],
+}) {
+  static readonly layer = this.toLayer((config) => api.ask(cp.factories.saveWorkflowView, config));
 }
 
-export class ResetWorkflowViewCommand extends Command.Service<ResetWorkflowViewCommand>()(
-  "workbench/ResetWorkflowView",
-  {
-    args: { factoryId: Schema.String },
-    success: ApiAckResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [RunDetailTag, FactoriesTag],
-  },
-) {
-  static readonly layer = this.toLayer((args) => api.resetWorkflowView(args.factoryId));
+export class ResetWorkflowViewCommand extends Command.Service<ResetWorkflowViewCommand>()("workbench/ResetWorkflowView", {
+  args: cp.factories.resetWorkflowView.input.fields,
+  success: cp.factories.resetWorkflowView.output,
+  error: WorkbenchApiError,
+  invalidates: () => [RunDetailTag, FactoriesTag],
+}) {
+  static readonly layer = this.toLayer((factory) => api.ask(cp.factories.resetWorkflowView, factory));
 }
 
 export class ResumeRunCommand extends Command.Service<ResumeRunCommand>()("workbench/ResumeRun", {

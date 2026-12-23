@@ -87,7 +87,24 @@ export const runRow = (over: Partial<RunRow> = {}): RunRow => ({
   ...over,
 });
 
-export const factoryRow = (id: string, over: Partial<FactoryRow> = {}): FactoryRow => ({ id, name: id, version: "1", output_type: "text/markdown", ...over });
+export const factoryRow = (id: string, over: Partial<FactoryRow> = {}): FactoryRow => ({
+  id,
+  name: id,
+  version: "1",
+  output_type: "text/markdown",
+  default_rubric_id: `${id}-rubric`,
+  approval_mode: "needs_human_approve",
+  auto_approve_min_score: null,
+  plugin_id: "core",
+  updated_at: "2026-12-21T07:00:00Z",
+  workflow_name: null,
+  workflow_version: null,
+  reward_json: null,
+  improve_json: null,
+  agents: [],
+  payloadFields: [],
+  ...over,
+});
 
 export const nobodySaidAnything: AnswerOf<typeof cp.annotations.listAnnotations> = {
   annotations: [],
