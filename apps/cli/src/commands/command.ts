@@ -42,6 +42,8 @@ export interface Command {
 /** The command did what it was asked. */
 export const printed = (stdout: string, exitCode = 0): CommandResult => ({ exitCode, stdout: `${stdout}\n`, stderr: "" });
 
+export const isHelp = (arg: string | undefined): boolean => arg === "--help" || arg === "-h";
+
 /** Carry a command out. `stop` ends one that would go on, as Ctrl-C does. */
 export const runCommand = (
   command: Command,
@@ -49,7 +51,7 @@ export const runCommand = (
   context: CommandContext & { readonly stop?: AbortSignal | undefined },
 ): Promise<CommandResult> => {
   const usage = command.usage.join("\n");
-  if (args.some((arg) => arg === "--help" || arg === "-h")) return Promise.resolve(printed(usage));
+  if (args.some(isHelp)) return Promise.resolve(printed(usage));
   const read = readCommandLine(args, command.takes);
   if (!read.ok) return Promise.resolve({ exitCode: 2, stdout: "", stderr: `${read.message}\n${usage}\n` });
   const { stop } = context;

@@ -228,6 +228,19 @@ describe("a command line that is wrong", () => {
     expect(await runFactorifyCli(["bandits", "decay", "--help"], r)).toEqual({ exitCode: 0, stdout: "Usage: factorify bandits decay [--factory <id>] [--factor 0.95]\n", stderr: "" });
     expect(r.sent).toEqual([]);
   });
+
+  it("lists the commands that begin with a word, when asked for help on it or when the next word is none of them", async () => {
+    const commands = [
+      "Usage: factorify workers list",
+      "Usage: factorify workers drain <workerId>",
+      "Usage: factorify workers resume <workerId>",
+      "",
+    ].join("\n");
+    const r = recorder();
+    expect(await runFactorifyCli(["workers", "--help"], r)).toEqual({ exitCode: 0, stdout: commands, stderr: "" });
+    expect(await runFactorifyCli(["workers", "stop", "w1"], r)).toEqual({ exitCode: 2, stdout: "", stderr: `Unknown factorify command: workers stop w1\n${commands}` });
+    expect(r.sent).toEqual([]);
+  });
 });
 
 describe("list paging flags", () => {

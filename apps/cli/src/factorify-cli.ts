@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import type { ControlPlaneFetch } from "@factorify/application/control-plane/catalog";
 import { cancel } from "./commands/cancel";
-import { type Command, type CommandResult, printed, runCommand } from "./commands/command";
+import { type Command, type CommandResult, isHelp, printed, runCommand } from "./commands/command";
 import { cpCall, cpList } from "./commands/cp";
 import { diagnose } from "./commands/diagnose";
 import { importCommand } from "./commands/import";
@@ -63,7 +63,7 @@ export const runFactorifyCli = async (
     fetch: opts.fetchImpl,
   });
   const [group] = argv;
-  if (!group || group === "--help" || group === "-h" || group === "help") {
+  if (!group || isHelp(group) || group === "help") {
     return printed(
       [
         "Every day (<run> is a run's id, or the beginning of one):",
@@ -102,7 +102,9 @@ export const runFactorifyCli = async (
 
   if (group === "with-gpu") return runWithGpu(argv.slice(1));
 
-  return { exitCode: 2, stdout: "", stderr: `Unknown factorify command: ${argv.join(" ")}\n` };
+  const inGroup = [...COMMANDS].flatMap(([one, { usage }]) => (one.startsWith(`${group} `) ? usage : []));
+  if (inGroup.length > 0 && isHelp(argv[1])) return printed(inGroup.join("\n"));
+  return { exitCode: 2, stdout: "", stderr: [`Unknown factorify command: ${argv.join(" ")}`, ...inGroup, ""].join("\n") };
 };
 
 /** The commands that change this machine, and must not leave it half way. */
