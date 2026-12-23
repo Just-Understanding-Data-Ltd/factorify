@@ -86,8 +86,8 @@ export const workerIdOf = (host: string, name: string | undefined): string =>
 
 const startError =
   (url: string) =>
-  ({ status, message }: WorkerClientError): WorkerStartError =>
-    status === undefined
+  ({ status, undecodable, message }: WorkerClientError): WorkerStartError =>
+    status === undefined && !undecodable
       ? new WorkerStartError({ reason: "unreachable", message: `No control plane answers at ${url} (${message})` })
       : status === 401
         ? new WorkerStartError({ reason: "token_refused", message: `The control plane at ${url} refused the worker token` })
