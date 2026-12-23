@@ -16,7 +16,7 @@ describe("the workflows", () => {
   const open = (props: Partial<typeof later> = {}) => HtmlScene.start(WorkflowsPage, props).loaded("factories", factories).loaded("runs", runsPage);
 
   it("lists each run with what it took, and opens one", () => {
-    open().expect(row("Tides")).toHaveText(/run_1.*articles.*draft-1.*1m 0s · \$0\.0000/);
+    open().expect(row("Tides")).toHaveText(/run_1.*articles.*draft-1.*1m 0s · \$0\.00/);
     open().click(row("Moons")).expectHas(openRun("run_2"));
     open().click(button("Refresh")).expectHas(refresh("workflows"));
   });

@@ -39,7 +39,7 @@ describe("the dashboard", () => {
   const open = () => HtmlScene.start(DashboardPage, {}).loaded("snapshot", snapshot);
 
   it("counts runs, workers and spend", () => {
-    for (const words of ["42", "7", "p95 4.2ms · 2 5xx", "1 / 2", "$1.0000", "Cap: $5.0000", "Spend Caps: ON"]) open().expect(text(words)).toExist();
+    for (const words of ["42", "7", "p95 4.2ms · 2 5xx", "1 / 2", "$1.00", "Cap: $5.00", "Spend Caps: ON"]) open().expect(text(words)).toExist();
   });
 
   it("says how many of all runs it lists, or that there is none", () => {

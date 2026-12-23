@@ -1,8 +1,9 @@
 import { Option, Schema } from "effect";
 
+/** Two decimals, and four for what is less than a cent. */
 export const fmtUsd = (millicents: number | null | undefined): string => {
   if (millicents === null || millicents === undefined) return "Unlimited";
-  return `$${(millicents / 100_000).toFixed(4)}`;
+  return `$${(millicents / 100_000).toFixed(millicents > 0 && millicents < 995 ? 4 : 2)}`;
 };
 
 export const fmtDuration = (ms: number | null | undefined): string => {
@@ -10,8 +11,11 @@ export const fmtDuration = (ms: number | null | undefined): string => {
   if (ms < 1000) return `${Math.round(ms)}ms`;
   // Rounded before it is split, so that no duration says 60 seconds.
   if (ms < 59_950) return `${(ms / 1000).toFixed(1)}s`;
-  const total = Math.round(ms / 1000);
-  return `${Math.floor(total / 60)}m ${total % 60}s`;
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h ${minutes % 60}m` : `${Math.floor(hours / 24)}d ${hours % 24}h`;
 };
 
 export const fmtBytes = (bytes: number | null | undefined): string => {
@@ -35,6 +39,19 @@ export const fmtShortTime = fmtInstant(timeOf);
 export const fmtDay = fmtInstant(dayOf);
 export const fmtHour = fmtInstant((instant) => String(instant.getHours()).padStart(2, "0"));
 export const fmtDateTime = fmtInstant((instant) => `${dayOf(instant)} ${timeOf(instant)}`);
+
+const UNITS = [["day", 86_400_000], ["hour", 3_600_000], ["minute", 60_000]] as const;
+const fromNow = new Intl.RelativeTimeFormat("en");
+
+/** How long ago an instant was, or how long it is until then: "5 minutes ago", "in 3 hours". */
+export const fmtFromNow = (iso: string | null | undefined, now: number): string =>
+  fmtInstant((instant) => {
+    const away = instant.getTime() - now;
+    const unit = UNITS.find(([, length]) => Math.abs(away) >= length);
+    if (unit === undefined) return away > 0 ? "in a moment" : "just now";
+    const [name, length] = unit;
+    return fromNow.format(Math.trunc(away / length), name);
+  })(iso);
 
 /** Decode a JSON string with `schema`, or `fallback` when it is empty, malformed or another shape. */
 export const parseJsonSafe = <A>(schema: Schema.Decoder<A>, raw: string | null | undefined, fallback: NoInfer<A>): A =>
