@@ -118,6 +118,16 @@ describe("webhook triggers service", () => {
     expect(await Effect.runPromise(webhooks.listTriggers())).toHaveLength(1);
   });
 
+  it("is not made to read a header that no call can have", async () => {
+    const { webhooks } = await setup();
+    const making = (headers: { readonly signatureHeader?: string; readonly idempotencyHeader?: string }) => webhooks.createTrigger({ name: "Hub", factoryId: "hook-fac", ...headers });
+    expect(await failureOf(making({ signatureHeader: "X Signature" }))).toMatchObject({ code: "bad_request", message: '"x signature" cannot be the name of a header' });
+    expect(await failureOf(making({ idempotencyHeader: "x-delivery:" }))).toMatchObject({ code: "bad_request", message: '"x-delivery:" cannot be the name of a header' });
+    expect(await Effect.runPromise(webhooks.listTriggers())).toHaveLength(1);
+    // Left empty it is the one that a sender without its own uses.
+    expect(await Effect.runPromise(making({ signatureHeader: " X-Hub-Signature-256 ", idempotencyHeader: "" }))).toMatchObject({ trigger: { signatureHeader: "x-hub-signature-256", idempotencyHeader: "x-delivery-id" } });
+  });
+
   it("moves to another factory with the address and the secret that it has, and lets go of a variant of the old one", async () => {
     const { db, webhooks, trigger, deliver, runOf } = await setup();
     await Effect.runPromise(addFactories(db, "next-fac"));

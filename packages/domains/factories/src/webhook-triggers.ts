@@ -30,6 +30,7 @@ import { targetAfter } from "./trigger-target";
 import { matchesWebhookFilters } from "./webhook-filter";
 import { mapWebhookToFactoryPayload, verifyWebhookHmacSha256 } from "./webhook-trigger";
 import {
+  isHeaderName,
   type WebhookDeliveryOutcome,
   type WebhookFilterRule,
   WebhookFilterRuleSchema,
@@ -227,8 +228,12 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
   ): Effect.Effect<{ readonly trigger: WebhookTriggerView; readonly signingSecretOnce: string }, ControlPlaneError> => {
     const name = input.name.trim();
     const factoryId = input.factoryId.trim();
+    const signatureHeader = (input.signatureHeader?.trim() || "x-factorify-signature").toLowerCase();
+    const idempotencyHeader = (input.idempotencyHeader?.trim() || "x-delivery-id").toLowerCase();
     return inTransaction(db, (tx) => {
       if (name === "") return refuse("bad_request", "A webhook needs a name");
+      const unusable = [signatureHeader, idempotencyHeader].find((header) => !isHeaderName(header));
+      if (unusable !== undefined) return refuse("bad_request", `"${unusable}" cannot be the name of a header`);
       // A trigger for a factory that cannot run would accept deliveries for nothing.
       const refusal = factoryRefusal(tx, factoryId);
       if (refusal !== undefined) return refuse("bad_request", refusal);
@@ -246,8 +251,8 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
           arm_id: input.armId?.trim() || "auto",
           encrypted_secret: cipher.encrypt(signingSecret),
           secret_hint: cipher.maskKey(signingSecret),
-          signature_header: (input.signatureHeader?.trim() || "x-factorify-signature").toLowerCase(),
-          idempotency_header: (input.idempotencyHeader?.trim() || "x-delivery-id").toLowerCase(),
+          signature_header: signatureHeader,
+          idempotency_header: idempotencyHeader,
           filter_rules_json: JSON.stringify(input.filterRules ?? []),
           payload_map_json: JSON.stringify(input.payloadMap ?? []),
           enabled: true,

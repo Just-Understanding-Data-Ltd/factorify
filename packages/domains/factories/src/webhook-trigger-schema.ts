@@ -19,6 +19,9 @@ export const WebhookPayloadMapEntrySchema = Schema.Struct({
 
 export type WebhookPayloadMapEntry = typeof WebhookPayloadMapEntrySchema.Type;
 
+/** Whether a call can have a header of this name (RFC 9110). */
+export const isHeaderName = (name: string): boolean => /^[\w!#$%&'*+.^`|~-]+$/.test(name);
+
 /** A trigger as operators see it: the signing secret appears only as a hint. */
 export const WebhookTriggerViewSchema = Schema.Struct({
   id: Schema.String,
