@@ -14,6 +14,7 @@ import { ResumeRunCommand, SaveWorkflowViewCommand, SendWorkflowSignalCommand } 
 import { WorkflowDetailPage } from "./workflow-detail-page";
 
 const { attr, inside, tag, text } = Locator;
+const { role } = HtmlLocator;
 const row = (key: string) => attr("data-entry", key);
 
 const open = (data: WorkflowHierarchyData, props: { readonly tab?: string; readonly stage?: string } = {}) =>
@@ -224,8 +225,8 @@ describe("a run's page", () => {
   it("speaks of steps and child runs, never of stages or of what workflows are built on", () => {
     const shown = open(workflowRunData(article, { run: { status: "sleeping", current_stage: "approve" } }));
     for (const tab of ["compact", "timeline", "history", "dag"]) shown.click(attr("data-workflow-tab", tab)).expect(machinery).toBeAbsent();
-    shown.click(button(/^Signal/)).expect(attr("data-signal-modal")).toExist().expect(machinery).toBeAbsent();
-    open(waitingRun).click(button(/^Customize/)).expect(attr("data-customize-wf-view-modal")).toExist().expect(machinery).toBeAbsent();
+    shown.click(button(/^Signal/)).expect(role("dialog", { name: "Send a signal" })).toExist().expect(machinery).toBeAbsent();
+    open(waitingRun).click(button(/^Customize/)).expect(role("dialog", { name: "Customize Workflow Detail View" })).toExist().expect(machinery).toBeAbsent();
   });
 
   it("shows a reviewer what the workflow asks them to look at, beside the wait and in the entry", () => {

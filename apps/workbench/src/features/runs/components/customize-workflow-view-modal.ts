@@ -110,7 +110,6 @@ export const CustomizeWorkflowViewModal = <Msg>(
     title: "Customize Workflow Detail View",
     subtitle: `Headless layout · PUT /v1/factories/${opts.factoryId}/workflow-view`,
     icon: Settings2Icon,
-    dataTestId: "data-customize-wf-view-modal",
     maxWidthClass: "max-w-xl",
     onClose: opts.onClose,
     body: h.div.class("space-y-4").children(

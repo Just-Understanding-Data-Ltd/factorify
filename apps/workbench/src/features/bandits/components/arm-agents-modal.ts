@@ -98,7 +98,6 @@ export const ArmAgentsModal = <Msg>(
     title: `Agents of ${opts.arm.slug}`,
     subtitle: opts.arm.factory_id,
     icon: BotIcon,
-    dataTestId: "data-arm-agents",
     onClose: opts.onClose,
     body: h.div.class("space-y-3").children(
       h.p.class("text-xs text-muted-foreground").children(

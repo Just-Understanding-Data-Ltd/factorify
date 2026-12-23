@@ -13,7 +13,6 @@ export const FormModal = <Msg>(
     readonly title: string;
     readonly subtitle?: string;
     readonly icon?: IconData;
-    readonly dataTestId?: string;
     readonly maxWidthClass?: string;
     readonly onClose: Msg;
     readonly body: View.Content<Msg>;
@@ -24,10 +23,10 @@ export const FormModal = <Msg>(
 
   return h.div
     .class("fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4")
-    .attrs(opts.dataTestId ? { [opts.dataTestId]: "true" } : {})
     .children(
       h.div.class("fixed inset-0 bg-black/70 backdrop-blur-xs").on("click", () => opts.onClose),
       h.div
+        .attrs({ role: "dialog", "aria-modal": "true", "aria-label": opts.title })
         .class(
           cn(
             "relative z-10 w-full max-h-[90vh] rounded-xl border border-border bg-[#09090b] shadow-2xl flex flex-col overflow-hidden",

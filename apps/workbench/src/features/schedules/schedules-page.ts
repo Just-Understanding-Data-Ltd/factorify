@@ -237,7 +237,6 @@ export const SchedulesPage = Html.component({
             title: "Create Effect Cron Schedule",
             subtitle: "Standard 5-field cron evaluated with Effect Cron.parse + IANA timezone",
             icon: CalendarDaysIcon,
-            dataTestId: "data-create-schedule-modal",
             maxWidthClass: "max-w-2xl",
             onClose: SchedMsg.ToggleCreateForm(),
             body: h.div.class("space-y-4").children(

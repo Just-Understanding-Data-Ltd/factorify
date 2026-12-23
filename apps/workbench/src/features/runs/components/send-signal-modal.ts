@@ -94,7 +94,6 @@ export const SendSignalModal = <Msg>(
     title: "Send a signal",
     subtitle: opts.runId,
     icon: WavesIcon,
-    dataTestId: "data-signal-modal",
     maxWidthClass: "max-w-xl",
     onClose: opts.onClose,
     body: h.div.class("space-y-4").children(

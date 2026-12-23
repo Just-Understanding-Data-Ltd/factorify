@@ -74,8 +74,8 @@ const renderHourlyBars = <Msg>(
                 .class("w-full rounded-t bg-zinc-800 overflow-hidden flex flex-col justify-end")
                 .style({ height: `${pct}%` })
                 .children(h.div.class("w-full bg-emerald-500/80").style({ height: `${passPct}%` })),
-              h.span.class("text-[9px] font-mono text-muted-foreground").children(hour),
-              h.span.class("h-3 text-[9px] text-muted-foreground whitespace-nowrap").children(days[i] === days[i - 1] ? null : days[i]),
+              h.span.class("shrink-0 text-[9px] font-mono text-muted-foreground").children(hour),
+              h.span.class("h-3 shrink-0 text-[9px] text-muted-foreground whitespace-nowrap").children(days[i] === days[i - 1] ? null : days[i]),
             );
         }),
   );
