@@ -153,3 +153,33 @@ export const takeBackArmTrial = (
       updated_at = ${run.at}
     WHERE factory_id = ${run.factoryId} AND (id = ${run.armId} OR slug = ${run.armId})`);
 };
+
+/** What an arm has earned, as its row keeps it. */
+export interface ArmEvidence {
+  readonly trials: number;
+  readonly successes: number;
+  readonly rewardSum: number;
+  readonly costMillicents: number;
+}
+
+/**
+ * The part of an arm's evidence that some of its runs brought. Decay leaves an arm with less than its runs
+ * earned, so the part is a share of what is left. As with decay, trials are whole, and the rest keeps its ratio to them.
+ */
+export const shareOfEvidence = ({ trials, successes, rewardSum, costMillicents }: ArmEvidence, share: number): ArmEvidence => {
+  const part = Math.round(trials * share);
+  const ratio = trials > 0 ? part / trials : 0;
+  return {
+    trials: part,
+    successes: Math.min(part, Math.round(successes * ratio)),
+    rewardSum: Math.min(part, Math.round(rewardSum * ratio * 10_000) / 10_000),
+    costMillicents: Math.round(costMillicents * share),
+  };
+};
+
+/** Add to an arm what runs counted for it on another control plane. */
+export const addArmEvidence = (db: ControlPlaneSqlite, armId: string, { trials, successes, rewardSum, costMillicents }: ArmEvidence, at: string): void => {
+  db.run(sql`UPDATE bandit_arms SET trials = trials + ${trials}, successes = successes + ${successes}, reward_sum = reward_sum + ${rewardSum},
+      total_cost_millicents = total_cost_millicents + ${costMillicents}, updated_at = ${at}
+    WHERE id = ${armId}`);
+};

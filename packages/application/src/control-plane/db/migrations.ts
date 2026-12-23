@@ -749,6 +749,15 @@ const decodeTableColumns = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({
 const columnsOf = (db: SqliteDb, tableName: string): ReadonlySet<string> =>
   new Set(decodeTableColumns(db.raw.prepare(`PRAGMA table_info(${tableName})`).all()).map((c) => c.name));
 
+/** Every column that the database has, as `table.column`. */
+export const readAllColumns = (db: SqliteDb): Effect.Effect<ReadonlySet<string>, ControlPlaneError> =>
+  db
+    .all(
+      Schema.Struct({ name: Schema.String }),
+      `SELECT t.name || '.' || c.name AS name FROM sqlite_schema t JOIN pragma_table_info(t.name) c WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite_%'`,
+    )
+    .pipe(Effect.map((columns) => new Set(columns.map(({ name }) => name))));
+
 const ensureColumns = (
   db: SqliteDb,
   tableName: string,

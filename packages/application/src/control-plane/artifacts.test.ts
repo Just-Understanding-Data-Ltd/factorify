@@ -78,6 +78,7 @@ describe("locateRunArtifact", () => {
     close();
   });
 
+  // @spec INV-DUR-044
   it("finds a file by its place under its own artifacts root when the address names the folder of another machine", async () => {
     const { deps, root, artifactsRoot, addArtifact, close } = await setup();
     const there = join(root, "other-machine", "run1", "attempt-1");

@@ -232,6 +232,31 @@ invariants:
     enforcement: integration_test
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/run-comparisons.test.ts
+  - id: INV-DUR-040
+    rule: "When the work of another control plane is brought into this one, every row of it shall be written in one transaction, after a backup of this database and after every file is in its place with the content that was recorded of it. A failure before the end shall leave the database as the backup has it, but for the record of the backup itself."
+    enforcement: integration_test
+    subsystem: import
+    test_ref: packages/application/src/control-plane/import/import.test.ts
+  - id: INV-DUR-041
+    rule: "An import shall never change a run that is here, nor anything that hangs on it. A run with the id of another run here, a file with the name of another file here, or a run that a worker still holds shall be named, and nothing shall be taken."
+    enforcement: integration_test
+    subsystem: import
+    test_ref: packages/application/src/control-plane/import/import.test.ts
+  - id: INV-DUR-042
+    rule: "An import shall never write to the database file or the files of the control plane that it takes from. It shall read a copy of the database with its write-ahead log, and shall refuse one that is damaged, that no control plane made, or that a newer version made."
+    enforcement: integration_test
+    subsystem: import
+    test_ref: packages/application/src/control-plane/import/import.test.ts
+  - id: INV-DUR-043
+    rule: "The same import a second time shall take nothing, write nothing and add nothing to what an arm has earned."
+    enforcement: integration_test
+    subsystem: import
+    test_ref: packages/application/src/control-plane/import/import.test.ts
+  - id: INV-DUR-044
+    rule: "A run that was brought in shall go on from its last finished step: a decision, a due timer or the end of a lost lease moves it as it does any run, and the files that its journal names under the other control plane's folder shall be found under this one's."
+    enforcement: integration_test
+    subsystem: import
+    test_ref: packages/application/src/control-plane/import/import.test.ts
 
 failure_modes:
   - "A late reviewer decision revives a cancelled or timed-out run. Prevented by INV-DUR-002 and INV-DUR-017."
