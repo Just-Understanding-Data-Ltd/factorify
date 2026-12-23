@@ -10,9 +10,9 @@ export interface RunInfo {
   readonly title: string;
   /** The settings of the arm this run tries. */
   readonly arm: Schema.JsonObject;
-  /** The factory's criteria, as JSON text. */
+  /** The factory's criteria as they stood when the run was created, as JSON text. */
   readonly rubric: string | undefined;
-  /** The score from which a verdict passes. */
+  /** The score from which a verdict passes, as it stood when the run was created. */
   readonly passMark: number;
 }
 

@@ -9,6 +9,7 @@ import { filledIn, readRemarks } from "@domains/annotations";
 import { annotations } from "@domains/annotations/schema";
 import { type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import { type Feedback, NOTE_MARK } from "@factorify/sdk/protocol";
+import { RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import { approvalGates, factoryEvents, factoryRuns, runActivities, workflowJournal } from "./schema";
 
@@ -137,20 +138,25 @@ const WorkflowRunRows = Schema.Array(
     output_type: Schema.NullOr(Schema.String),
     approval_mode: Schema.NullOr(Schema.String),
     auto_approve_min_score: Schema.NullOr(Schema.Number),
+    pass_threshold: Schema.Number,
     criteria_json: Schema.NullOr(Schema.String),
   }),
 );
 export type WorkflowRun = (typeof WorkflowRunRows.Type)[number];
 
-/** A run with what its factory and rubric say about judging and publishing it. */
+/**
+ * A run with what is said about judging and publishing it: the rubric it was created with, or its factory's for a run
+ * from before runs kept their own, and the factory's rule for reviews as it stands.
+ */
 export const findWorkflowRun = (db: ControlPlaneSqlite, runId: string): WorkflowRun | undefined =>
   Schema.decodeUnknownSync(WorkflowRunRows)(
-    db.all(sql`SELECT r.factory_id, r.queue_id, r.arm_id, r.title, r.current_stage, r.attempts, r.cost_millicents, r.manifest_json,
-        f.output_type, f.approval_mode, f.auto_approve_min_score, rb.criteria_json
-      FROM factory_runs r
-      LEFT JOIN factories f ON f.id = r.factory_id
+    db.all(sql`SELECT factory_id, queue_id, arm_id, title, current_stage, attempts, cost_millicents, manifest_json,
+        f.output_type, f.approval_mode, f.auto_approve_min_score, ${sql.raw(RUN_PASS_THRESHOLD_SQL)} AS pass_threshold,
+        CASE WHEN NOT json_valid(manifest_json) OR json_type(manifest_json, '$.rubric') IS NULL THEN rb.criteria_json ELSE json_extract(manifest_json, '$.rubric.criteriaJson') END AS criteria_json
+      FROM factory_runs
+      LEFT JOIN factories f ON f.id = factory_id
       LEFT JOIN rubrics rb ON rb.id = f.default_rubric_id
-      WHERE r.id = ${runId}`),
+      WHERE factory_runs.id = ${runId}`),
   )[0];
 
 /** Mark the step a run is now at. */

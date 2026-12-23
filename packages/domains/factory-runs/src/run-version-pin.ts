@@ -1,10 +1,11 @@
 /**
  * A run is pinned to the factory definition it was created against: every creator (queue push,
- * schedule, webhook, child spawn, topic proposal) stores the factory's version and the name and
- * version of its typed workflow in the run's manifest_json through `pinRunManifest`. A worker that has
- * that version carries the run out, so changing a factory never changes a run already in flight.
+ * schedule, webhook, child spawn, topic proposal) stores the factory's version, the name and version
+ * of its typed workflow, and its rubric's pass mark and criteria in the run's manifest_json through
+ * `pinRunManifest`. A worker that has that version carries the run out, so changing a factory or its
+ * rubric never changes a run already in flight. Only the factory's rule for reviews is read as it stands.
  *
- * The factories domain depends on this one, so its table is read here as SQL text.
+ * The domains of factories and rubrics depend on this one, so their tables are read here as SQL text.
  */
 import { asc, inArray, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
@@ -18,6 +19,8 @@ const FactoryDefinitionRows = Schema.Array(
     version: Schema.String,
     workflow_name: Schema.NullOr(Schema.String),
     workflow_version: Schema.NullOr(Schema.Int),
+    pass_threshold: Schema.NullOr(Schema.Number),
+    criteria_json: Schema.NullOr(Schema.String),
   }),
 );
 const decodeManifest = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
@@ -26,17 +29,22 @@ const decodeInput = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ payload: Schema.optional(Schema.Json), payloadJson: Schema.optional(Schema.String) })),
 );
 
-/** A factory's version and workflow as they stand now, or undefined for an unknown factory. */
-const liveFactory = (
-  db: ControlPlaneSqlite,
-  factoryId: string,
-): { readonly version: string; readonly workflow: WorkflowRef | undefined } | undefined => {
+/** The rubric pass mark when a run's factory names no rubric: the rubrics table's default. */
+export const DEFAULT_RUBRIC_PASS_THRESHOLD = 85;
+
+/** A factory's version, workflow and rubric as they stand now, or undefined for an unknown factory. */
+const liveFactory = (db: ControlPlaneSqlite, factoryId: string) => {
   const [row] = Schema.decodeUnknownSync(FactoryDefinitionRows)(
-    db.all(sql`SELECT version, workflow_name, workflow_version FROM factories WHERE id = ${factoryId} LIMIT 1`),
+    db.all(sql`SELECT f.version, f.workflow_name, f.workflow_version, rb.pass_threshold, rb.criteria_json
+      FROM factories f LEFT JOIN rubrics rb ON rb.id = f.default_rubric_id WHERE f.id = ${factoryId}`),
   );
   if (!row) return undefined;
-  const { version, workflow_name: name, workflow_version } = row;
-  return { version, workflow: name !== null && workflow_version !== null ? { name, version: workflow_version } : undefined };
+  const { version, workflow_name: name, workflow_version, pass_threshold, criteria_json } = row;
+  return {
+    version,
+    workflow: name !== null && workflow_version !== null ? { name, version: workflow_version } : undefined,
+    rubric: { passMark: pass_threshold ?? DEFAULT_RUBRIC_PASS_THRESHOLD, criteriaJson: criteria_json },
+  };
 };
 
 /** The factory of GEPA proposals. The optimizer defines it, on which no domain can depend. */
@@ -55,12 +63,12 @@ export const factoryRefusal = (db: ControlPlaneSqlite, factoryId: string): strin
 };
 
 /**
- * A new run's manifest_json with its factory's version and workflow added. They overwrite any the
- * creator supplied.
+ * A new run's manifest_json with its factory's version, workflow and rubric added. They overwrite any
+ * the creator supplied.
  */
 export const pinRunManifest = (db: ControlPlaneSqlite, factoryId: string, manifestJson: string): string => {
   const factory = liveFactory(db, factoryId);
-  return JSON.stringify({ ...decodeManifest(manifestJson), factoryVersion: factory?.version, workflow: factory?.workflow });
+  return JSON.stringify({ ...decodeManifest(manifestJson), factoryVersion: factory?.version, workflow: factory?.workflow, rubric: factory?.rubric });
 };
 
 /** The typed workflow a run carries out, or undefined for one made of the stages that came before workflows. */

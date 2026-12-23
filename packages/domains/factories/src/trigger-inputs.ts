@@ -1,6 +1,6 @@
 /** What a person gives to create or change what starts runs by itself: a schedule or a webhook trigger. */
 import { Schema } from "effect";
-import { RunPrioritySchema } from "@domains/factory-runs/api";
+import { RunPayloadJsonSchema, RunPrioritySchema } from "@domains/factory-runs/api";
 import { WebhookFilterRuleSchema, WebhookPayloadMapEntrySchema } from "./webhook-trigger-schema";
 
 /** What a schedule may leave out, whether it is created or changed. */
@@ -10,7 +10,7 @@ const ScheduleOptions = {
   overlapPolicy: Schema.optional(Schema.Literals(["skip", "allow", "buffer_one", "cancel_other"])),
   batchSize: Schema.optional(Schema.Finite),
   priority: Schema.optional(RunPrioritySchema),
-  payloadJson: Schema.optional(Schema.String),
+  payloadJson: Schema.optional(RunPayloadJsonSchema),
 };
 
 export const ScheduleCreateInputSchema = Schema.Struct({

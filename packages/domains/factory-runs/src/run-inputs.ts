@@ -1,11 +1,16 @@
 /**
  * Whether a factory has already run an input. A push or a proposal asks for up to 500 inputs inside one write
- * transaction, so each finder prepares its statement once and answers from an index.
+ * transaction, so each finder prepares its statement once and answers from an index. And whether it is an input.
  */
 import { and, asc, desc, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
-import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { Option } from "effect";
+import { type ControlPlaneSqlite, decodeJson, isJsonObject } from "@factorify/runtime";
 import { UNSUCCESSFUL_RUN_STATUSES } from "./run-status";
 import { factoryRuns } from "./schema";
+
+/** Why a run cannot take this text as its input, or undefined when it can (INV-DUR-056). */
+export const inputRefusal = (payloadJson: string): string | undefined =>
+  Option.exists(decodeJson(payloadJson), isJsonObject) ? undefined : 'payloadJson must be a JSON object that can be read, such as {"topic":"tea"}';
 
 /** What a run id already stands for, or undefined when it is free (INV-DISPATCH-022). */
 export const findRunInput = (db: ControlPlaneSqlite, runId: string) =>

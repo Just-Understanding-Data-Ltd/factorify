@@ -47,7 +47,7 @@ const finishReview = (db: ControlPlaneSqlite, review: RunEntryRow, { decision, r
 /**
  * Resolve a pending approval gate inside the caller's open transaction: mark the gate resolved,
  * move its run on, forget what `rewind` planned with the move, and keep what the reviewer said next to
- * the AI's verdict (the run's rubric score against its rubric's pass mark).
+ * the AI's verdict (the run's rubric score against its pass mark).
  */
 export const applyApprovalDecision = (
   db: ControlPlaneSqlite,

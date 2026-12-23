@@ -1,4 +1,4 @@
-import { Effect, type Schema } from "effect";
+import { Effect, Option, type Schema } from "effect";
 import { closeWaitingMessages } from "@domains/agents";
 import { raiseAlert } from "@domains/audit";
 import { recordArmTrial, resolveRunArm } from "@domains/bandit-arms";
@@ -21,6 +21,7 @@ import {
   findTwin,
   twinRefusal,
   inputFinder,
+  inputRefusal,
   isSafeRunId,
   leaseFence,
   makeFactoryEventEnvelope,
@@ -37,7 +38,7 @@ import {
   type SpawnedChildRun,
   transitionRun,
 } from "@domains/factory-runs";
-import { type ControlPlaneError, newId, parseJsonObject, refuse } from "@factorify/runtime";
+import { type ControlPlaneError, decodeJson, newId, parseJsonObject, refuse } from "@factorify/runtime";
 import type { AlertNotifier, EventBus } from "./adapters";
 import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { Instrumentation } from "./instrumentation";
@@ -155,7 +156,11 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
         if (body.items.length > MAX_BATCH_ITEMS) {
           return yield* refuse("bad_request", `Batch exceeds maximum of ${MAX_BATCH_ITEMS} items`);
         }
-        for (const item of body.items) {
+        for (const [index, item] of body.items.entries()) {
+          const unreadable = inputRefusal(item.payloadJson);
+          if (unreadable !== undefined) {
+            return yield* refuse("bad_request", `Item ${index + 1} ("${item.title}"): ${unreadable}. Nothing in this batch was queued`);
+          }
           if (item.runId && !isSafeRunId(item.runId)) {
             return yield* refuse("bad_request", `Invalid runId format: "${item.runId}" (use ${SAFE_RUN_ID_RULE})`);
           }
@@ -282,6 +287,10 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
       Effect.gen(function* () {
         if (input.runId !== undefined && !isSafeRunId(input.runId)) {
           return yield* refuse("bad_request", `Invalid child runId "${input.runId}": use ${SAFE_RUN_ID_RULE}`);
+        }
+        // A workflow may give a child text or a list too, but nothing that would reach it as an empty input.
+        if (Option.isNone(decodeJson(input.payloadJson))) {
+          return yield* refuse("bad_request", "payloadJson must be JSON that can be read");
         }
         const at = new Date().toISOString();
         const res = yield* deps.db.withImmediateTx(() =>

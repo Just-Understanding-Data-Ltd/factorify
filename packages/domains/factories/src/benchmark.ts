@@ -18,8 +18,8 @@ export interface EstimatedArm {
 /**
  * How well an arm would do on a frozen case, going by past results only: the arm is never run on the
  * case's input. The score weighs what the case's own run scored against the arm's mean live reward, or is
- * that mean when the run was never scored. `passMark` is the factory's own, so a case passes here by
- * the rule a real run passes review by.
+ * that mean when the run was never scored. `passMark` is the factory's own as it stands, so a case
+ * passes here by the rule a new run passes review by.
  */
 export const estimateCell = (c: EstimatedCase, arm: EstimatedArm, passMark: number): BenchmarkCellResult => {
   const mean = (arm.reward_sum / arm.trials) * 100;

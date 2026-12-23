@@ -1,3 +1,4 @@
+import type { SQLOutputValue } from "node:sqlite";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
@@ -14,10 +15,13 @@ import { resumeRun, spawnChildRun } from "../use-cases/runs";
 import { createSchedule, triggerSchedule } from "../use-cases/schedules";
 import { createWebhook, ingestWebhook } from "../use-cases/webhooks";
 
+const rubricOf = (manifestJson: SQLOutputValue | undefined) =>
+  Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ rubric: Schema.Json })))(manifestJson).rubric;
+
 // @spec INV-DUR-006
-it("pins the factory's workflow on a run however it is created, over anything the caller supplies", () => Effect.runPromise(Effect.gen(function* () {
+it("pins the factory's workflow and rubric on a run however it is created, over anything the caller supplies", () => Effect.runPromise(Effect.gen(function* () {
   const t = yield* openWorkflowTest();
-  const forged = { workflow: { name: "forged", version: 9 } };
+  const forged = { workflow: { name: "forged", version: 9 }, rubric: { passMark: 1, criteriaJson: "[]" } };
   yield* t.push("pushed", "fac", forged);
   yield* spawnChildRun.run(t.deps, { parentRunId: "pushed", parentStageId: "a", factoryId: "fac", runId: "spawned", title: "C", payloadJson: JSON.stringify(forged) });
   const topics = yield* proposeTopics.run(t.deps, { queueId: "default", factoryId: "fac", topics: [{ title: "Topic", payloadJson: JSON.stringify(forged) }] });
@@ -37,12 +41,12 @@ it("pins the factory's workflow on a run however it is created, over anything th
     t.db.raw
       .prepare(`SELECT id, factory_id, manifest_json FROM factory_runs`)
       .all()
-      .map((row) => [`${String(row["id"])}`, { factoryId: row["factory_id"], workflow: pinnedWorkflow(String(row["manifest_json"])) }]),
+      .map((row) => [`${String(row["id"])}`, { factoryId: row["factory_id"], workflow: pinnedWorkflow(String(row["manifest_json"])), rubric: rubricOf(row["manifest_json"]) }]),
   );
-  for (const id of ["pushed", "spawned", ...topics.accepted.map((a) => a.runId), ...scheduled.createdRunIds]) {
-    expect(pins.get(id)?.workflow, id).toEqual(ARTICLE);
+  expect([...pins.keys()]).toEqual(expect.arrayContaining(["pushed", "spawned", ...topics.accepted.map((a) => a.runId), ...scheduled.createdRunIds]));
+  for (const [id, pin] of pins) {
+    if (pin.factoryId === "fac") expect(pin, id).toMatchObject({ workflow: ARTICLE, rubric: { passMark: 80, criteriaJson: '["clear"]' } });
   }
-  expect([...pins.values()].filter((pin) => pin.factoryId === "fac" && pin.workflow?.name !== "article")).toEqual([]);
   expect([...pins.keys()].some((id) => id.startsWith("whrun"))).toBe(true);
   t.close();
 })));

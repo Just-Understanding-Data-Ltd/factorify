@@ -2,7 +2,7 @@
 import { and, count, desc, eq, getColumns, inArray, isNotNull, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
 import { type Effect, Record, Schema, Struct } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
-import { RUN_AI_PASSED_SQL, RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
+import { RUN_AI_PASSED_SQL, RUN_HAS_PENDING_APPROVAL_SQL, RUN_MANIFEST_IN_LIST_SQL, RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
 import { factoryRuns } from "./schema";
 
 export type FactoryRunRow = typeof factoryRuns.$inferSelect;
@@ -17,7 +17,7 @@ export const findRunRow = (db: ControlPlaneSqlite, id: string): FactoryRunRow | 
 const passMark = sql.raw(RUN_PASS_THRESHOLD_SQL).mapWith(Number);
 const JUDGE_PASSED = sql.raw(RUN_AI_PASSED_SQL);
 
-/** A run with its factory's pass mark, so a reader can tell whether its score passes. */
+/** A run with its pass mark, so a reader can tell whether its score passes. */
 export const findRun = (db: ControlPlaneSqlite, id: string): (FactoryRunRow & { readonly pass_threshold: number }) | undefined =>
   db.select({ ...getColumns(factoryRuns), pass_threshold: passMark }).from(factoryRuns).where(eq(factoryRuns.id, id)).get();
 
@@ -104,6 +104,7 @@ export const makeRunList = (db: ControlPlaneSqlite, proposalFactoryId: string) =
           runs: db
             .select({
               ...getColumns(factoryRuns),
+              manifest_json: sql.raw(RUN_MANIFEST_IN_LIST_SQL).mapWith(String),
               // The outer run's id is text: in a select list Drizzle prints a column without its table, and would name the child's.
               child_count: sql`(SELECT COUNT(*) FROM factory_runs c WHERE c.parent_run_id = factory_runs.id)`.mapWith(Number),
             })

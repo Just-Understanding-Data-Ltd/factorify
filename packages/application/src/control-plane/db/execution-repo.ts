@@ -78,7 +78,7 @@ const needsOf = (requiredCapabilities: string | null): ReadonlyArray<string> =>
 export const makeExecutionRepo = (db: SqliteDb) => {
   const nowIso = () => new Date().toISOString();
 
-  /** A run with its factory's pass mark, so a reader can tell whether its score passes. */
+  /** A run with its pass mark, so a reader can tell whether its score passes. */
   const getRun = (id: string) => attempt("get", () => findRun(db.orm, id));
 
   /** The runs in line at `at`, in the order they are claimed, with what each asks of a worker. */

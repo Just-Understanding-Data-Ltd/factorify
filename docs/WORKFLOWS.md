@@ -40,6 +40,8 @@ pnpm factorify cp queues.push --queueId default \
   --json '{"factoryId":"notes","items":[{"title":"Tides","payloadJson":"{\"topic\":\"tides\"}"}]}'
 ```
 
+When the input of one item is not a JSON object, the whole push is refused, and the answer names the item. Send a long id as text: JSON changes the last digits of a whole number above 9007199254740991.
+
 Runs of one queue go in order of priority and then of age, whichever factory they are of. Give a large batch a queue of its own, or push it with low priority, so that it does not hold up other work.
 
 ## Steps
@@ -312,7 +314,7 @@ Wait for anything outside with a signal, or in a step. A workflow that waits bet
 
 ## Running on a schedule
 
-The workbench's Schedules page queues runs of a factory by a cron expression, in a time zone of your choice. Its overlap policy says what happens when the last run is still open:
+The workbench's Schedules page queues runs of a factory by a cron expression, in a time zone of your choice. Each run gets the schedule's payload as its input, so it must be a JSON object. Its overlap policy says what happens when the last run is still open:
 
 | Policy | When the last run is still open |
 | --- | --- |
@@ -375,6 +377,8 @@ defineFactory({ id: "notes", workflow: noteV2, previousWorkflows: [noteV1] /* ..
 ```
 
 When a run under way meets changed code without a new version, it goes on as well as it can. A renamed step is done, and paid for, again. The run's page and `pnpm factorify diagnose <run>` then say which step was started and which finished one was left out.
+
+A run also keeps the pass mark and the criteria of the rubric it was created with, on every attempt and after a resume. When you change the rubric, the change counts for new runs. To judge an item by the new one, queue it again. Benchmarks, and GEPA when it looks for what to improve, always go by the rubric as it stands. The factory's `approvalMode` and `autoApproveMinScore` are not kept: a change counts at once, so a factory that starts to ask a person asks for the runs under way too.
 
 To know before you deploy, give `replayRun` of `@factorify/sdk/testing` the changed workflow, a run's `input` and its `entries` (`pnpm factorify cp runs.entries --runId <run>`). It carries nothing out, and answers whether they still fit.
 

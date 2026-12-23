@@ -192,7 +192,7 @@ invariants:
     subsystem: capabilities
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
   - id: INV-WF-027
-    rule: "When the workflow returns a value, the control plane shall end the run as passed, unless the last eval that finished with a score turned the work down (a score below the rubric's pass mark, or a blocker) and no review was approved after it: then it shall end the run as failed, naming that eval, its score and the pass mark. An eval that failed gives no verdict, so the one before it still counts."
+    rule: "When the workflow returns a value, the control plane shall end the run as passed, unless the last eval that finished with a score turned the work down (a score below the pass mark the run was created with, or a blocker) and no review was approved after it: then it shall end the run as failed, naming that eval, its score and the pass mark. An eval that failed gives no verdict, so the one before it still counts."
     enforcement: integration_test
     subsystem: ending
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts

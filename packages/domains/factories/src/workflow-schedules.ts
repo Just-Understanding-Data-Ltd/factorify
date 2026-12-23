@@ -6,7 +6,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import { resolveRunArm, seedFromKey } from "@domains/bandit-arms";
 import {
   activeScheduleRunIds,
@@ -14,12 +14,13 @@ import {
   cancelRunInTransaction,
   type FactoryEventEnvelope,
   factoryRefusal,
+  inputRefusal,
   insertQueuedRootRun,
   makeFactoryEventEnvelope,
   runExistsForInput,
 } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
-import { attempt, ControlPlaneError, type ControlPlaneSqlite, decodeJson, inTransaction, newId, parseJsonObject, refuse } from "@factorify/runtime";
+import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, parseJsonObject, refuse } from "@factorify/runtime";
 import { computeDueSlots, computeNextFireIso, computeUpcomingFireIsos, parseCronExpression } from "./schedule";
 import type { ScheduleFiringSchema, WorkflowScheduleView } from "./schedule-schema";
 import { workflowSchedules } from "./schema";
@@ -66,7 +67,8 @@ const toView = (row: WorkflowSchedule, now: Date = new Date()): WorkflowSchedule
 /** The payload as it is stored, or why it cannot be. */
 const payloadText = (raw: string): string | ControlPlaneError => {
   const text = raw.trim() || "{}";
-  return Option.isSome(decodeJson(text)) ? text : refuse("bad_request", "payloadJson must be valid JSON");
+  const refusal = inputRefusal(text);
+  return refusal === undefined ? text : refuse("bad_request", refusal);
 };
 
 /** Why nothing can be fired by this cron expression, if that is so. */
