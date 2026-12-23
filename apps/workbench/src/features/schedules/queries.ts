@@ -3,7 +3,6 @@ import { Effect, Layer, Schema } from "effect";
 import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
 import { WorkbenchApiError } from "@wb/lib/errors";
-import { optStr } from "@wb/lib/field-schemas";
 import { DashboardTag, EventsTag, QueueTag, SchedulesTag, WebhooksTag, WorkflowsTag } from "@wb/lib/tags";
 
 export class SchedulesQuery extends Query.Service<SchedulesQuery>()("workbench/Schedules", {
@@ -84,33 +83,33 @@ export class WebhooksListQuery extends Query.Service<WebhooksListQuery>()("workb
   static readonly layer = this.toLayer(() => Effect.map(api.ask(cp.webhooks.listWebhooks, {}), ({ triggers }) => triggers));
 }
 
+/** The last calls of one webhook. */
+export class WebhookCallsQuery extends Query.Service<WebhookCallsQuery>()("workbench/WebhookCalls", {
+  args: cp.webhooks.listWebhookDeliveries.input.fields,
+  success: cp.webhooks.listWebhookDeliveries.output.fields.deliveries,
+  error: WorkbenchApiError,
+  staleTime: "10 seconds",
+  tags: [WebhooksTag],
+}) {
+  static readonly layer = this.toLayer((trigger) => Effect.map(api.ask(cp.webhooks.listWebhookDeliveries, trigger), ({ deliveries }) => deliveries));
+}
+
 export class CreateWebhookCommand extends Command.Service<CreateWebhookCommand>()("workbench/CreateWebhook", {
-  args: {
-    name: Schema.String,
-    factoryId: Schema.String,
-    queueId: Schema.String,
-    armId: Schema.String,
-    filterPath: optStr,
-    filterValue: optStr,
-  },
+  args: cp.webhooks.createWebhook.input.fields,
   success: cp.webhooks.createWebhook.output,
   error: WorkbenchApiError,
   invalidates: () => [WebhooksTag],
 }) {
-  static readonly layer = this.toLayer(({ filterPath, filterValue, ...webhook }) =>
-    api.ask(cp.webhooks.createWebhook, {
-      ...webhook,
-      filterRules: filterPath && filterValue ? [{ path: filterPath, op: "eq", value: filterValue }] : undefined,
-    }));
+  static readonly layer = this.toLayer((webhook) => api.ask(cp.webhooks.createWebhook, webhook));
 }
 
-export class ToggleWebhookCommand extends Command.Service<ToggleWebhookCommand>()("workbench/ToggleWebhook", {
-  args: { triggerId: Schema.String, enabled: Schema.Boolean },
+export class UpdateWebhookCommand extends Command.Service<UpdateWebhookCommand>()("workbench/UpdateWebhook", {
+  args: cp.webhooks.updateWebhook.input.fields,
   success: cp.webhooks.updateWebhook.output,
   error: WorkbenchApiError,
   invalidates: () => [WebhooksTag],
 }) {
-  static readonly layer = this.toLayer((change) => api.ask(cp.webhooks.updateWebhook, change));
+  static readonly layer = this.toLayer((changes) => api.ask(cp.webhooks.updateWebhook, changes));
 }
 
 export class DeleteWebhookCommand extends Command.Service<DeleteWebhookCommand>()("workbench/DeleteWebhook", {
@@ -123,12 +122,12 @@ export class DeleteWebhookCommand extends Command.Service<DeleteWebhookCommand>(
 }
 
 export class TestWebhookCommand extends Command.Service<TestWebhookCommand>()("workbench/TestWebhook", {
-  args: { triggerId: Schema.String },
+  args: cp.webhooks.testWebhook.input.fields,
   success: cp.webhooks.testWebhook.output,
   error: WorkbenchApiError,
   invalidates: () => [WebhooksTag, WorkflowsTag, DashboardTag],
 }) {
-  static readonly layer = this.toLayer(({ triggerId }) => api.ask(cp.webhooks.testWebhook, { triggerId, rawBody: "{}" }));
+  static readonly layer = this.toLayer((call) => api.ask(cp.webhooks.testWebhook, call));
 }
 
 export const SchedulesQueriesLayer = Layer.mergeAll(
@@ -139,8 +138,9 @@ export const SchedulesQueriesLayer = Layer.mergeAll(
   TriggerScheduleCommand.layer,
   DeleteScheduleCommand.layer,
   WebhooksListQuery.layer,
+  WebhookCallsQuery.layer,
   CreateWebhookCommand.layer,
-  ToggleWebhookCommand.layer,
+  UpdateWebhookCommand.layer,
   DeleteWebhookCommand.layer,
   TestWebhookCommand.layer,
 );

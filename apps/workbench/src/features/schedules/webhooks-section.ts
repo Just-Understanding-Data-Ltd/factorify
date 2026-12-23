@@ -1,237 +1,191 @@
+/** The webhooks: addresses that other apps call to start runs. */
+import { counted } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { TextField, SelectField, FormActions } from "@wb/components/ui/form-field";
-import { chosenFactory, factoryChoices } from "@wb/lib/factory-choice";
+import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { QueryView } from "@wb/components/shared/query-view";
-import { CopyableId } from "@wb/components/shared/copyable-id";
-import { Badge } from "@wb/components/ui/badge";
+import { SettingsSection } from "@wb/components/shared/settings-section";
 import { Button } from "@wb/components/ui/button";
-import { Card, CardContent } from "@wb/components/ui/card";
-import { FormModal } from "@wb/components/ui/form-modal";
-import { toast, ToastProvider } from "@wb/components/ui/sonner";
-import { ActionToast, webhookTestToast } from "@wb/features/schedules/action-outcome";
-import { fmtDateTime } from "@wb/lib/format";
+import { AlertDialog } from "@wb/components/ui/dialog";
+import { ToastProvider, toast } from "@wb/components/ui/sonner";
+import { actionsId } from "@wb/features/schedules/components/list-row";
+import { WebhookAccess } from "@wb/features/schedules/components/webhook-access";
+import { WebhookCalls } from "@wb/features/schedules/components/webhook-calls";
+import { WebhookForm } from "@wb/features/schedules/components/webhook-form";
+import { WebhookRow } from "@wb/features/schedules/components/webhook-row";
+import { WebhookTest } from "@wb/features/schedules/components/webhook-test";
+import { DeleteWebhookCommand, UpdateWebhookCommand, WebhooksListQuery } from "@wb/features/schedules/queries";
 import { Icon } from "@wb/lib/icon";
-import { ArrowRightIcon, PlusIcon, Trash2Icon, WavesIcon } from "@wb/lib/icons";
-import { CreateWebhookCommand, DeleteWebhookCommand, TestWebhookCommand, ToggleWebhookCommand, WebhooksListQuery } from "@wb/features/schedules/queries";
+import { PlusIcon, WebhookIcon } from "@wb/lib/icons";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
+import type { WebhookTriggerView } from "@wb/lib/types";
+import { toggled } from "@wb/lib/utils";
 
-const WebhookMsg = UiSchema.TaggedEnum({
-  OpenCreate: {},
-  CloseCreate: {},
-  NameChanged: { value: Schema.String },
-  FactoryChanged: { value: Schema.String },
-  QueueChanged: { value: Schema.String },
-  ArmChanged: { value: Schema.String },
-  FilterPathChanged: { value: Schema.String },
-  FilterValueChanged: { value: Schema.String },
-  SubmitCreate: {},
-  CreatedSecret: { secret: Schema.String, name: Schema.String },
-  DismissSecret: {},
-  ToggleEnabled: { id: Schema.String, enabled: Schema.Boolean },
-  SendTest: { id: Schema.String },
-  DeleteOne: { id: Schema.String },
-  Refresh: {},
-  Done: ActionToast.fields,
-  Failed: { error: Schema.String },
+const WebhookSchema = cp.webhooks.listWebhooks.output.fields.triggers.value;
+
+/** What is open over the list. */
+const Opened = UiSchema.TaggedEnum({
+  /** To make one, or to change this one. */
+  Form: { saved: Schema.NullOr(WebhookSchema) },
+  Test: { webhook: WebhookSchema },
+  /** How to call it, with the secret of one that was just made. */
+  Access: { webhook: WebhookSchema, secret: Schema.NullOr(Schema.String) },
+  /** Whether to delete it. */
+  Delete: { webhook: WebhookSchema },
 });
 
-const ends = answeredBy((error) => WebhookMsg.Failed({ error }));
-const did = (message: string) => WebhookMsg.Done({ tone: "success", message });
+const Message = UiSchema.TaggedEnum({
+  Opens: { opened: Opened },
+  Closed: {},
+  OpenedMenu: { triggerId: Schema.String },
+  ClosedMenu: {},
+  ToggledCalls: { triggerId: Schema.String },
+  Switched: { triggerId: Schema.String, on: Schema.Boolean },
+  Deleted: { webhook: WebhookSchema },
+  Refreshed: {},
+  Done: { triggerId: Schema.String, deleted: Schema.NullOr(Schema.String) },
+  Failed: { triggerId: Schema.String, why: Schema.String },
+});
+const endsFor = (triggerId: string) => answeredBy((why) => Message.Failed({ triggerId, why }));
 
-const EMPTY_FORM = { name: "", factoryId: "", queueId: "default", armId: "auto", filterPath: "", filterValue: "" };
+/** The id of the button that makes a new one, to which the focus goes when there is no row to return to. */
+const NEW_WEBHOOK = "new-webhook";
+
+const whatStays = ({ matchedDeliveries: started }: WebhookTriggerView): string =>
+  `Calls to its address are refused from then on. ${started === 0 ? "It has not started a run yet." : started === 1 ? "The run that it has started stays." : `The ${counted(started, "run")} that it has started stay.`}`;
+
+const NoWebhooks = <Msg>(h: Html.H<Msg>) =>
+  h.div.class("space-y-1 px-4 py-10 text-center").children(
+    Icon(h, WebhookIcon, { class: "mx-auto mb-3 size-6 text-muted-foreground" }),
+    h.h3.class("text-sm font-medium text-foreground").children("No webhooks yet"),
+    h.p.class("mx-auto max-w-md text-sm text-muted-foreground").children("Make one when another app should start runs: when a post is published, a form is sent or an issue is opened."),
+  );
 
 export const WebhooksSection = Html.component({
-  name: "SignedWebhooksSection",
-  props: Schema.Struct({}),
-  model: Schema.Struct({
-    createOpen: Schema.Boolean,
-    name: Schema.String,
-    /** Empty until one is picked. */
-    factoryId: Schema.String,
-    queueId: Schema.String,
-    armId: Schema.String,
-    filterPath: Schema.String,
-    filterValue: Schema.String,
-    busy: Schema.Boolean,
-    newSecretBanner: Schema.NullOr(Schema.String),
+  name: "WebhooksSection",
+  props: Schema.Struct({
+    now: Schema.Number,
+    /** Where Factorify is reached, from this page. */
+    origin: Schema.String,
   }),
-  message: WebhookMsg,
+  model: Schema.Struct({
+    opened: Schema.NullOr(Opened),
+    /** The webhook whose menu is open. */
+    menu: Schema.NullOr(Schema.String),
+    /** Those whose last calls are shown. */
+    calls: Schema.Array(Schema.String),
+    /** Those that something is being done with. */
+    busy: Schema.Array(Schema.String),
+  }),
+  message: Message,
   queries: {
     webhooks: { query: WebhooksListQuery, args: () => ({}) },
     factories: { query: FactoriesQuery, args: () => ({}) },
   },
 }).make({
-  init: () => ({
-    createOpen: false,
-    ...EMPTY_FORM,
-    busy: false,
-    newSecretBanner: null,
-  }),
-  update: ($, message) =>
-    WebhookMsg.match(message, {
-      OpenCreate: () => $.evolve({ ...EMPTY_FORM, createOpen: true }),
-      CloseCreate: () => $.evolve({ createOpen: false }),
-      NameChanged: ({ value }) => $.evolve({ name: value }),
-      FactoryChanged: ({ value }) => $.evolve({ factoryId: value }),
-      QueueChanged: ({ value }) => $.evolve({ queueId: value }),
-      ArmChanged: ({ value }) => $.evolve({ armId: value }),
-      FilterPathChanged: ({ value }) => $.evolve({ filterPath: value }),
-      FilterValueChanged: ({ value }) => $.evolve({ filterValue: value }),
-      SubmitCreate: () => {
-        const factory = chosenFactory($.model.factoryId, lastLoaded($.queries.factories) ?? []);
-        if (!$.model.name.trim() || !factory) return $;
-        return $.evolve({ busy: true }).run(
-          CreateWebhookCommand.make({
-            name: $.model.name.trim(),
-            factoryId: factory.id,
-            queueId: $.model.queueId.trim() || "default",
-            armId: $.model.armId.trim() || "auto",
-            ...($.model.filterPath.trim() ? { filterPath: $.model.filterPath.trim() } : {}),
-            ...($.model.filterValue.trim() ? { filterValue: $.model.filterValue.trim() } : {}),
-          }).pipe(ends((res) => WebhookMsg.CreatedSecret({ secret: res.signingSecretOnce, name: res.trigger.name }))),
-        );
-      },
-      CreatedSecret: ({ secret, name }) =>
-        $.send(ToastProvider, toast.success({ id: `wh-ok-${name}`, title: `Created signed webhook "${name}"` })).evolve({
-          busy: false,
-          createOpen: false,
-          newSecretBanner: secret,
+  init: () => ({ opened: null, menu: null, calls: [], busy: [] }),
+  update: ($, message) => {
+    const doing = (triggerId: string) => $.evolve({ menu: null, busy: [...$.model.busy, triggerId] });
+    const done = (triggerId: string) => ({ busy: $.model.busy.filter((id) => id !== triggerId) });
+    return Message.match(message, {
+      Opens: ({ opened }) => $.evolve({ menu: null, opened }),
+      Closed: () => $.evolve({ opened: null }),
+      OpenedMenu: ({ triggerId }) => $.evolve({ menu: triggerId }),
+      ClosedMenu: () => $.evolve({ menu: null }),
+      ToggledCalls: ({ triggerId }) => $.evolve({ calls: toggled($.model.calls, triggerId) }),
+      Switched: ({ triggerId, on }) =>
+        doing(triggerId).run(UpdateWebhookCommand.make({ triggerId, enabled: on }).pipe(endsFor(triggerId)(() => Message.Done({ triggerId, deleted: null })))),
+      Deleted: ({ webhook: { id, name } }) => doing(id).run(DeleteWebhookCommand.make({ triggerId: id }).pipe(endsFor(id)(() => Message.Done({ triggerId: id, deleted: name })))),
+      Refreshed: () => $.run(refresh("all")),
+      Done: ({ triggerId, deleted }) =>
+        deleted === null ? $.evolve(done(triggerId)) : $.send(ToastProvider, toast.success({ id: "webhook-done", title: `Deleted "${deleted}"` })).evolve({ ...done(triggerId), opened: null }),
+      Failed: ({ triggerId, why }) => $.send(ToastProvider, toast.error({ id: "webhook-error", title: "That did not work", description: why })).evolve(done(triggerId)),
+    });
+  },
+  view: (h, { opened, menu, calls, busy }) => {
+    const { now, origin } = h.props;
+    const factories = lastLoaded(h.queries.factories) ?? [];
+    return h.div.class("contents").children(
+      SettingsSection(
+        h,
+        {
+          title: "Webhooks",
+          text: "Addresses that other apps call to start runs, such as your site when it publishes a post.",
+          action: Button(h, { variant: "outline", size: "xs" })
+            .attr("id", NEW_WEBHOOK)
+            .on("click", () => Message.Opens({ opened: Opened.Form({ saved: null }) }))
+            .children(Icon(h, PlusIcon, { class: "size-3.5" }), "New webhook"),
+        },
+        QueryView(h, h.queries.webhooks, {
+          errorTitle: "The webhooks could not be loaded",
+          onRetry: Message.Refreshed(),
+          render: (webhooks) =>
+            webhooks.length === 0
+              ? NoWebhooks(h)
+              : h.ul.class("divide-y divide-border/50").children(
+                  webhooks.map((webhook) => {
+                    const { id } = webhook;
+                    const callsOpen = calls.includes(id);
+                    return WebhookRow(h, {
+                      webhook,
+                      now,
+                      origin,
+                      factoryName: factories.find((factory) => factory.id === webhook.factoryId)?.name,
+                      calls: callsOpen ? WebhookCalls(h, { key: `calls of ${id}`, props: { triggerId: id, now } }) : null,
+                      callsOpen,
+                      onCalls: Message.ToggledCalls({ triggerId: id }),
+                      busy: busy.includes(id),
+                      menuOpen: menu === id,
+                      onMenu: (open) => (open ? Message.OpenedMenu({ triggerId: id }) : Message.ClosedMenu()),
+                      onAction: (action) =>
+                        Message.Opens({
+                          opened:
+                            action === "test"
+                              ? Opened.Test({ webhook })
+                              : action === "how"
+                                ? Opened.Access({ webhook, secret: null })
+                                : action === "edit"
+                                  ? Opened.Form({ saved: webhook })
+                                  : Opened.Delete({ webhook }),
+                        }),
+                      onSwitch: (on) => Message.Switched({ triggerId: id, on }),
+                    });
+                  }),
+                ),
         }),
-      DismissSecret: () => $.evolve({ newSecretBanner: null }),
-      ToggleEnabled: ({ id, enabled }) =>
-        $.evolve({ busy: true }).run(
-          ToggleWebhookCommand.make({ triggerId: id, enabled }).pipe(ends(() => did(enabled ? "Webhook enabled" : "Webhook paused"))),
-        ),
-      SendTest: ({ id }) =>
-        $.evolve({ busy: true }).run(
-          TestWebhookCommand.make({ triggerId: id }).pipe(ends((r) => WebhookMsg.Done(webhookTestToast(r)))),
-        ),
-      DeleteOne: ({ id }) =>
-        $.evolve({ busy: true }).run(
-          DeleteWebhookCommand.make({ triggerId: id }).pipe(ends(() => did("Deleted webhook trigger"))),
-        ),
-      // The form needs the factories too, and they may have failed together with the webhooks.
-      Refresh: () => $.run(refresh("all")),
-      Done: ({ tone, message: text }) =>
-        $.send(ToastProvider, toast[tone]({ id: `wh-${text}`, title: text })).evolve({ busy: false }),
-      Failed: ({ error }) =>
-        $.send(ToastProvider, toast.error({ id: "wh-fail", title: "Webhook action failed", description: error })).evolve({
-          busy: false,
-        }),
-    }),
-  view: (h, model) =>
-    QueryView(h, h.queries.webhooks, {
-      errorTitle: "Unable to load signed webhooks",
-      onRetry: WebhookMsg.Refresh(),
-      render: (triggers) => {
-        const factories = lastLoaded(h.queries.factories) ?? [];
-        const factory = chosenFactory(model.factoryId, factories);
-        return h.div.class("space-y-4").children(
-          h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-            h.div.children(
-              h.h2.class("text-sm font-semibold text-foreground flex items-center gap-2").children(
-                Icon(h, WavesIcon, { class: "size-4 text-emerald-400" }),
-                "Signed Inbound Webhooks",
-              ),
-              h.p.class("text-xs text-muted-foreground").children(
-                "HMAC-SHA256 verified endpoints with delivery deduplication and JSON filter rules feeding typed factory workflows.",
-              ),
-            ),
-            Button(h, { size: "xs" })
-              .on("click", () => WebhookMsg.OpenCreate())
-              .children(Icon(h, PlusIcon, { class: "size-3.5" }), "New Webhook"),
-          ),
-
-          model.newSecretBanner
-            ? h.div.class("rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 flex flex-wrap items-center justify-between gap-2").children(
-                h.div.class("space-y-1").children(
-                  h.div.class("text-xs font-semibold text-emerald-200").children(
-                    "Copy your signing secret now (shown once, encrypted at rest with AES-256-GCM):",
-                  ),
-                  h.code.class("block text-xs font-mono text-emerald-100 select-all").children(model.newSecretBanner),
-                ),
-                Button(h, { variant: "ghost", size: "xs" })
-                  .on("click", () => WebhookMsg.DismissSecret())
-                  .children("Dismiss"),
-              )
-            : null,
-
-          triggers.length === 0
-            ? Card(h, { size: "sm", class: "bg-zinc-950/80 border-border/70" }).children(
-                CardContent(h, { class: "py-8 text-center text-xs text-muted-foreground" }).children(
-                  "No signed webhook triggers yet. Click New Webhook to expose an HMAC-SHA256 endpoint for any factory.",
-                ),
-              )
-            : h.div.class("space-y-2").children(
-                triggers.map((wh) =>
-                  Card(h, { size: "sm", class: "bg-zinc-950/85 border-border/70" }).key(wh.id).children(
-                    CardContent(h, { class: "flex flex-wrap items-center justify-between gap-3" }).children(
-                      h.div.class("space-y-1 min-w-0").children(
-                        h.div.class("flex flex-wrap items-center gap-2").children(
-                          h.span.class("text-sm font-medium text-foreground").children(wh.name),
-                          Badge(h, {
-                            variant: "outline",
-                            class: wh.enabled
-                              ? "text-[10px] bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
-                              : "text-[10px] text-zinc-400",
-                          }).children(wh.enabled ? "Active" : "Paused"),
-                          Badge(h, { variant: "secondary", class: "font-mono text-[10px]" }).children(
-                            `${wh.factoryId} -> ${wh.queueId} (${wh.armId})`,
-                          ),
-                        ),
-                        h.div.class("flex flex-wrap items-center gap-2 text-[11px] font-mono text-muted-foreground").children(
-                          CopyableId(h, wh.ingestPath, "POST"),
-                          h.span.children(`sig: ${wh.signatureHeader} (${wh.secretHint})`),
-                          h.span.children(`deliveries: ${wh.matchedDeliveries}/${wh.totalDeliveries}`),
-                          wh.lastDeliveryAt ? h.span.children(`last: ${fmtDateTime(wh.lastDeliveryAt)}`) : null,
-                        ),
-                      ),
-                      h.div.class("flex items-center gap-1.5").children(
-                        Button(h, { variant: "outline", size: "xs" })
-                          .prop("disabled", model.busy)
-                          .on("click", () => WebhookMsg.SendTest({ id: wh.id }))
-                          .children(Icon(h, ArrowRightIcon, { class: "size-3" }), "Test"),
-                        Button(h, { variant: "outline", size: "xs" })
-                          .prop("disabled", model.busy)
-                          .on("click", () => WebhookMsg.ToggleEnabled({ id: wh.id, enabled: !wh.enabled }))
-                          .children(wh.enabled ? "Pause" : "Enable"),
-                        Button(h, { variant: "ghost", size: "icon-xs" })
-                          .prop("disabled", model.busy)
-                          .attr("aria-label", "Delete webhook")
-                          .on("click", () => WebhookMsg.DeleteOne({ id: wh.id }))
-                          .children(Icon(h, Trash2Icon, { class: "size-3.5 text-rose-400" })),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-          FormModal(h, {
-            open: model.createOpen,
-            title: "Create Signed Webhook Trigger",
-            subtitle: "HMAC-SHA256 verified intake with automatic delivery deduplication.",
-            icon: WavesIcon,
-            onClose: WebhookMsg.CloseCreate(),
-            body: h.div.class("space-y-3").children(
-              h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-                TextField(h, { label: "Trigger Name", value: model.name, onChange: WebhookMsg.NameChanged, placeholder: "e.g. CMS Publish or Sentry Fatal" }),
-                SelectField(h, { label: "Target Factory", value: factory?.id ?? "", onChange: WebhookMsg.FactoryChanged, options: factoryChoices(factories) }),
-              ),
-              h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-                TextField(h, { label: "Intake Queue", value: model.queueId, onChange: WebhookMsg.QueueChanged, placeholder: "default", mono: true }),
-                TextField(h, { label: "Arm Selection", value: model.armId, onChange: WebhookMsg.ArmChanged, placeholder: "auto (Thompson Sampling)", mono: true }),
-              ),
-              h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-                TextField(h, { label: "Optional Filter Path (dot path)", value: model.filterPath, onChange: WebhookMsg.FilterPathChanged, placeholder: "e.g. event or data.severity", mono: true }),
-                TextField(h, { label: "Must Equal Value", value: model.filterValue, onChange: WebhookMsg.FilterValueChanged, placeholder: "e.g. post.published", mono: true }),
-              ),
-            ),
-            footer: FormActions(h, { onCancel: WebhookMsg.CloseCreate(), onSubmit: WebhookMsg.SubmitCreate(), submit: "Create Webhook", disabled: model.busy || !model.name.trim() || !factory }),
+      ),
+      opened === null
+        ? null
+        : Opened.match(opened, {
+            Form: ({ saved }) =>
+              WebhookForm(h, {
+                key: "webhook form",
+                props: { saved },
+                onEmit: { Closed: () => Message.Closed(), Created: (created) => Message.Opens({ opened: Opened.Access(created) }) },
+              }),
+            Test: ({ webhook }) => WebhookTest(h, { key: "webhook test", props: { webhook }, onEmit: () => Message.Closed() }),
+            Access: ({ webhook, secret }) =>
+              WebhookAccess(h, {
+                webhook,
+                origin,
+                secret,
+                // The list does not show a new one yet when this opens.
+                returnTo: secret === null ? actionsId(webhook.id) : NEW_WEBHOOK,
+                onClose: Message.Closed(),
+              }),
+            Delete: ({ webhook }) =>
+              AlertDialog(h, {
+                title: `Delete "${webhook.name}"?`,
+                text: whatStays(webhook),
+                action: "Delete",
+                busy: busy.includes(webhook.id),
+                returnTo: busy.includes(webhook.id) ? NEW_WEBHOOK : actionsId(webhook.id),
+                onConfirm: Message.Deleted({ webhook }),
+                onCancel: Message.Closed(),
+              }),
           }),
-        );
-      },
-    }),
+    );
+  },
 });

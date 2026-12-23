@@ -4,7 +4,6 @@ import { Locator } from "effect/ui/testing";
 import { beforeEach, describe, it, vi } from "vitest";
 import { toast, ToastProvider } from "../../components/ui/sonner";
 import { refresh } from "../../lib/queries";
-import { navigatePush, WorkbenchRoute } from "../../lib/routes";
 import type { WorkflowScheduleRow } from "../../lib/types";
 import { anyAnswer, button } from "../../testing";
 import { busy, factories } from "../../testing/fixtures";
@@ -31,7 +30,6 @@ const open = (...schedules: ReadonlyArray<WorkflowScheduleRow>) =>
   HtmlScene.start(SchedulesPage, {}).loaded("schedules", { schedules, presets: [] }).loaded("factories", factories).subscription("schedules/clock", SchedulesMessage.Ticked({ now }));
 /** What the menu of a schedule says when somebody picks from it, which a scene does not run. */
 const picked = (id: string, action: string) => [Menu, `actions-${id}`, MenuEvents.Picked({ value: action })] as const;
-const toRun = (runId: string) => navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} }));
 const onOff = (name: string) => role("switch", { name });
 
 describe("the schedules", () => {
@@ -44,12 +42,12 @@ describe("the schedules", () => {
     for (const said of ["Tides", "Every weekday at 07:00, London time", "Articles", "Next run in 1 hour", "Today at 07:00", "Last run passed", "2 hours ago"]) page.expect(Locator.inside(Locator.tag("li"), text(said, { exact: true }))).toExist();
     // One that is off says so, and one that has no short sentence says its expression.
     for (const said of ["Moons", "*/7 3-5 * * *", ", Tokyo time, 3 runs each time", "Off", "Not run yet"]) page.expect(text(said)).toExist();
-    page.click(role("link", { name: "Last run passed" })).expectHas(toRun("run_1"));
+    page.expect(role("link", { name: "Last run passed" })).toHaveAttribute("href", "/workflows/run_1");
   });
 
   it("say what stands in the way of one, and lead to what can be done about it", () => {
     const stuck = { ...tides, skipped_runs: 12, openRuns: { count: 1, oldest: run("run_7", "sleeping") }, obstacle: { kind: "skipping", message: "Its last run has not ended" } } as const;
-    open(stuck).expect(text("Its last run has not ended. 12 times so far.")).toExist().click(role("link", { name: "Open that run, from 2 hours ago" })).expectHas(toRun("run_7"));
+    open(stuck).expect(text("Its last run has not ended. 12 times so far.")).toExist().expect(role("link", { name: "Open that run, from 2 hours ago" })).toHaveAttribute("href", "/workflows/run_7");
     open({ ...tides, obstacle: { kind: "missed", message: "Factorify was not running" } }).expect(text("Factorify was not running.")).toExist().expect(role("link", { name: /^Open that run/ })).toBeAbsent();
     open({ ...tides, factory_id: "gone", obstacle: { kind: "factory", message: 'Factory "gone" does not exist' } })
       .expect(text("gone", { exact: true })).toExist()

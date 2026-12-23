@@ -20,7 +20,6 @@ import { Icon } from "@wb/lib/icon";
 import { CalendarDaysIcon, PlusIcon } from "@wb/lib/icons";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
-import { openRun } from "@wb/lib/routes";
 import type { WorkflowScheduleRow } from "@wb/lib/types";
 
 const ScheduleSchema = cp.schedules.listSchedules.output.fields.schedules.value;
@@ -40,7 +39,6 @@ export const SchedulesMessage = UiSchema.TaggedEnum({
   AskedToDelete: { schedule: ScheduleSchema },
   KeptIt: {},
   Deleted: { schedule: ScheduleSchema },
-  OpenedRun: { runId: Schema.String },
   Done: { scheduleId: Schema.String, toast: Schema.NullOr(ActionToast) },
   Failed: { scheduleId: Schema.String, why: Schema.String },
 });
@@ -53,6 +51,12 @@ const EXAMPLES: ReadonlyArray<{ readonly title: string; readonly text: string; r
   { title: "Once a week", text: "Mondays at 09:00", timing: { ...NEW_TIMING, repeat: "weekly", time: "09:00" } },
   { title: "Every hour", text: "On the hour, day and night", timing: { ...NEW_TIMING, repeat: "hourly" } },
 ];
+
+/** The id of the button that makes a new one, to which the focus goes when there is no row to return to. */
+const NEW_SCHEDULE = "new-schedule";
+
+/** Where this page was opened. */
+const ownOrigin = (): string => (typeof location === "undefined" ? "" : location.origin);
 
 const whatStays = ({ total_runs: total }: WorkflowScheduleRow): string =>
   total === 0 ? "It has not started a run yet." : `It starts no more runs. The ${total === 1 ? "run that it has started stays" : `${counted(total, "run")} that it has started stay`}.`;
@@ -126,7 +130,6 @@ export const SchedulesPage = Html.component({
       KeptIt: () => $.evolve({ deleting: null }),
       Deleted: ({ schedule: { id, name } }) =>
         doing(id).run(DeleteScheduleCommand.make({ scheduleId: id }).pipe(endsFor(id)(() => Message.Done({ scheduleId: id, toast: { tone: "success", message: `Deleted "${name}"` } })))),
-      OpenedRun: ({ runId }) => $.run(openRun(runId)),
       Done: ({ scheduleId, toast: said }) => {
         const next = $.evolve({ ...done(scheduleId), ...($.model.deleting?.id === scheduleId ? { deleting: null } : {}) });
         return said === null ? next : next.send(ToastProvider, toast[said.tone]({ id: "schedule-done", title: said.message }));
@@ -146,6 +149,7 @@ export const SchedulesPage = Html.component({
           onRefresh: Message.Refreshed(),
           actions: [
             Button(h, { size: "xs" })
+              .attr("id", NEW_SCHEDULE)
               .on("click", () => Message.Began({ timing: NEW_TIMING }))
               .children(Icon(h, PlusIcon, { class: "size-3.5" }), "New schedule"),
           ],
@@ -169,14 +173,13 @@ export const SchedulesPage = Html.component({
                         onAction: (action) =>
                           action === "run" ? Message.RanNow({ schedule }) : action === "edit" ? Message.Edited({ schedule }) : Message.AskedToDelete({ schedule }),
                         onSwitch: (on) => Message.Switched({ scheduleId: schedule.id, on }),
-                        onOpenRun: (runId) => Message.OpenedRun({ runId }),
                       }),
                     ),
                   ),
             ),
         }),
       ),
-      WebhooksSection(h, { props: {} }),
+      now === null ? null : WebhooksSection(h, { props: { now, origin: ownOrigin() } }),
       form === null || now === null ? null : ScheduleForm(h, { key: "schedule form", props: { now, saved: form.saved, timing: form.timing }, onEmit: () => Message.ClosedForm() }),
       deleting === null
         ? null
@@ -185,7 +188,7 @@ export const SchedulesPage = Html.component({
             text: whatStays(deleting),
             action: "Delete",
             busy: busy.includes(deleting.id),
-            returnTo: actionsId(deleting.id),
+            returnTo: busy.includes(deleting.id) ? NEW_SCHEDULE : actionsId(deleting.id),
             onConfirm: Message.Deleted({ schedule: deleting }),
             onCancel: Message.KeptIt(),
           }),

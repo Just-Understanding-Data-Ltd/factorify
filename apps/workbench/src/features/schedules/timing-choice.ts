@@ -4,7 +4,7 @@ import { Schema } from "effect";
 import { clockTime } from "@wb/lib/format";
 
 /** `custom` is an expression that the person writes. */
-export const RepeatSchema = Schema.Literals(["hourly", "daily", "weekdays", "weekly", "monthly", "custom"]);
+const RepeatSchema = Schema.Literals(["hourly", "daily", "weekdays", "weekly", "monthly", "custom"]);
 export type Repeat = typeof RepeatSchema.Type;
 
 /** What was filled in, of every way to repeat, so that going to another way and back loses nothing. */

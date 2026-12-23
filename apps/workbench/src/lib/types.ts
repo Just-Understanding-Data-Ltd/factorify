@@ -88,3 +88,4 @@ export type WorkflowScheduleRow = AnswerOf<typeof cp.schedules.listSchedules>["s
 export type ProviderCredentialView = AnswerOf<typeof cp.providers.listProviders>["providers"][number];
 
 export type WebhookTriggerView = AnswerOf<typeof cp.webhooks.listWebhooks>["triggers"][number];
+export type WebhookCall = AnswerOf<typeof cp.webhooks.listWebhookDeliveries>["deliveries"][number];

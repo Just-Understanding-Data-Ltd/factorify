@@ -22,9 +22,3 @@ export const scheduleTriggerToast = (
   outcome === "triggered" && createdRunIds.length > 0
     ? { tone: "success", message: `"${name}" started ${counted(createdRunIds.length, "run")}` }
     : { tone: "warning", message: `"${name}" started nothing: ${WHY_NOTHING[outcome] ?? outcome}` };
-
-/** Send Test answers 200 for every outcome; only an enqueued run is a success. */
-export const webhookTestToast = (result: { readonly status: string; readonly detail: string }): ActionToast => ({
-  tone: result.status === "enqueued" ? "success" : "warning",
-  message: result.detail,
-});

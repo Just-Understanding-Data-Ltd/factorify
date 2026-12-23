@@ -50,6 +50,10 @@ describe("how a schedule went last", () => {
     expect(ran("passed", "waiting-human-review", "running")).toMatchObject({ text: "Last 3 runs: 1 passed, 1 waits for your review, 1 is still going", tone: "waits", runId: "run_2" });
   });
 
+  it("never lie ahead, also when one started since the clock of the page moved on last", () => {
+    expect(lastInWords(row({ last_run_at: new Date(now + 20_000).toISOString() }), now).detail).toBe("just now");
+  });
+
   it("is nothing before the first, and only the run when an older control plane says no more", () => {
     expect(lastInWords(row({ last_run_at: null, last_run_id: null }), now)).toEqual({ text: "Not run yet", tone: "none" });
     const { lastRuns, ...older } = row();

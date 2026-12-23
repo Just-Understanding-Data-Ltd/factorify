@@ -53,7 +53,7 @@ export interface RowControls<Msg, Action extends string> {
   readonly onSwitch: (on: boolean) => Msg;
 }
 
-export const ListRow = <Msg, Action extends string>(
+export const ListRow = <Msg, Action extends string, R = never>(
   h: Html.H<Msg>,
   opts: RowControls<Msg, Action> & {
     readonly id: string;
@@ -64,7 +64,7 @@ export const ListRow = <Msg, Action extends string>(
     readonly facts: readonly [Fact<Msg>, Fact<Msg>];
     readonly actions: ReadonlyArray<MenuAction<Action>>;
   },
-  ...below: ReadonlyArray<View.Input<Msg>>
+  ...below: ReadonlyArray<View.Input<Msg, R>>
 ) => {
   const { id, name, busy } = opts;
   return h.li.key(id).class("@container/row px-3 py-3.5 sm:px-4").children(

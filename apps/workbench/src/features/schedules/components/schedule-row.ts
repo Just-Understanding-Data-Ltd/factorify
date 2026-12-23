@@ -6,7 +6,7 @@ import type { MenuAction } from "@wb/components/ui/menu";
 import { FactoryLine, ListRow, type RowControls, RowWarning } from "@wb/features/schedules/components/list-row";
 import { RunLink } from "@wb/features/schedules/components/run-link";
 import { isStopped, lastInWords, nextOf, type Tone } from "@wb/features/schedules/schedule-row-words";
-import { fmtFromNow } from "@wb/lib/format";
+import { fmtAgo } from "@wb/lib/format";
 import { PencilIcon, PlayIcon, Trash2Icon } from "@wb/lib/icons";
 import { timingInWords, zoneInWords } from "@wb/lib/schedule-words";
 import type { WorkflowScheduleRow } from "@wb/lib/types";
@@ -35,7 +35,7 @@ const Timing = <Msg>(h: Html.H<Msg>, { cron_expr, timezone, batch_size }: Workfl
   );
 };
 
-const Obstacle = <Msg>(h: Html.H<Msg>, { schedule, now, onOpenRun, onEdit }: { readonly schedule: WorkflowScheduleRow; readonly now: number; readonly onOpenRun: (runId: string) => Msg; readonly onEdit: Msg }) => {
+const Obstacle = <Msg>(h: Html.H<Msg>, { schedule, now, onEdit }: { readonly schedule: WorkflowScheduleRow; readonly now: number; readonly onEdit: Msg }) => {
   const { obstacle, openRuns, skipped_runs: skipped } = schedule;
   if (!obstacle) return null;
   const stopped = isStopped(schedule);
@@ -44,7 +44,7 @@ const Obstacle = <Msg>(h: Html.H<Msg>, { schedule, now, onOpenRun, onEdit }: { r
     h,
     { stopped },
     `${obstacle.message}.${obstacle.kind === "skipping" && skipped > 0 ? ` ${counted(skipped, "time")} so far.` : ""} `,
-    run ? RunLink(h, { class: "font-medium text-foreground underline", runId: run.id, onOpen: onOpenRun(run.id) }).children(`Open that run, from ${fmtFromNow(run.created_at, now)}`) : null,
+    run ? RunLink(h, { class: "font-medium text-foreground underline", runId: run.id }).children(`Open that run, from ${fmtAgo(run.created_at, now)}`) : null,
     stopped
       ? Button(h, { variant: "link", class: "h-auto p-0 text-xs font-medium text-foreground underline" }).on("click", () => onEdit).children(obstacle.kind === "timing" ? "Choose other times" : "Choose another factory")
       : null,
@@ -58,10 +58,9 @@ export const ScheduleRow = <Msg>(
     readonly now: number;
     /** What its factory is called, unless there is none any more. */
     readonly factoryName: string | undefined;
-    readonly onOpenRun: (runId: string) => Msg;
   },
 ) => {
-  const { schedule, now, factoryName, onOpenRun, ...controls } = opts;
+  const { schedule, now, factoryName, ...controls } = opts;
   const { id, name } = schedule;
   const next = nextOf(schedule, now);
   const last = lastInWords(schedule, now);
@@ -79,11 +78,11 @@ export const ScheduleRow = <Msg>(
         { ...next, quiet: !on },
         {
           dot: DOTS[last.tone],
-          text: last.runId === undefined ? h.span.class("text-muted-foreground").children(last.text) : RunLink(h, { class: "min-w-0", runId: last.runId, onOpen: onOpenRun(last.runId) }).children(last.text),
+          text: last.runId === undefined ? h.span.class("text-muted-foreground").children(last.text) : RunLink(h, { class: "min-w-0", runId: last.runId }).children(last.text),
           ...(last.detail === undefined ? {} : { detail: last.detail }),
         },
       ],
     },
-    Obstacle(h, { schedule, now, onOpenRun, onEdit: opts.onAction("edit") }),
+    Obstacle(h, { schedule, now, onEdit: opts.onAction("edit") }),
   );
 };

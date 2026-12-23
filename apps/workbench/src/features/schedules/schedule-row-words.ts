@@ -1,6 +1,6 @@
 /** What the list says of a schedule: when it runs next, and how it went the last time. */
 import { Array as Arr } from "effect";
-import { fmtDayAndTime, fmtFromNow } from "@wb/lib/format";
+import { fmtAgo, fmtDayAndTime, fmtFromNow } from "@wb/lib/format";
 import type { WorkflowScheduleRow } from "@wb/lib/types";
 import { sentence } from "@wb/lib/utils";
 
@@ -62,7 +62,7 @@ const inWords = (alike: Arr.NonEmptyArray<Outcome>): string => {
 export const lastInWords = (schedule: WorkflowScheduleRow, now: number): Said & { readonly tone: Tone; readonly runId?: string } => {
   const { last_run_at: lastRunAt, last_run_id: lastRunId, lastRuns } = schedule;
   if (lastRunAt === null) return { text: "Not run yet", tone: "none" };
-  const detail = fmtFromNow(lastRunAt, now);
+  const detail = fmtAgo(lastRunAt, now);
   if (lastRuns === undefined) return { text: "Last run", detail, tone: "none", ...(lastRunId === null ? {} : { runId: lastRunId }) };
 
   const runs = lastRuns.map(({ id, status }) => ({ id, ...(OUTCOMES[status] ?? { one: `is ${status}`, tone: "none" as const }) }));

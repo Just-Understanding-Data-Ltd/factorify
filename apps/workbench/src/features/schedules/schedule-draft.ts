@@ -14,7 +14,7 @@ export const OVERLAPS = [
   { value: "allow", label: "Start anyway, beside it" },
   { value: "cancel_other", label: "Stop it, and start the new one" },
 ] as const;
-export const OverlapSchema = Schema.Literals(OVERLAPS.map(({ value }) => value));
+const OverlapSchema = Schema.Literals(OVERLAPS.map(({ value }) => value));
 
 export const ScheduleDraftSchema = Schema.Struct({
   /** Empty until one is picked, which means the first. */
@@ -56,7 +56,7 @@ export const draftOf = (saved: WorkflowScheduleRow): ScheduleDraft => ({
 });
 
 /** What a schedule is made of, as it is sent. */
-export interface ScheduleFields {
+interface ScheduleFields {
   readonly name: string;
   readonly factoryId: string;
   readonly cronExpr: string;
