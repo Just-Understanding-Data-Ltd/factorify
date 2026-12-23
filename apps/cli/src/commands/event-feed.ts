@@ -67,7 +67,7 @@ export const readEvents = <E>(body: Stream.Stream<Uint8Array, E>) =>
     Stream.mapAccum(
       () => "",
       (name, line) => {
-        const [, field, value = ""] = /^(event|data): (.*)$/.exec(line) ?? [];
+        const [, field, value = ""] = /^(event|data): (.*)$/s.exec(line) ?? [];
         if (field === "event") return [value, []];
         return [name, field === "data" ? [{ name, data: value }] : []];
       },
