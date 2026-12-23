@@ -5,7 +5,7 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { makeRadioGroup } from "effect/ui/kit";
 import { ProviderLogo } from "@wb/components/shared/provider-logo";
-import { Dialog, FormFooter } from "@wb/components/ui/dialog";
+import { FormDialog } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
 import { fieldHintClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
@@ -94,15 +94,17 @@ export const AddProvider = Html.component({
   view: (h, model) => {
     const plan = model.agent === null ? undefined : planFor(model.agent, model.name);
     const isTaken = plan !== undefined && h.props.takenIds.includes(plan.providerId);
-    const canAdd = plan !== undefined && plan.providerId !== "" && !isTaken && !model.isBusy;
-    return Dialog(
+    return FormDialog(
       h,
       {
         title: "Add a provider",
         text: "Another account of an agent, or a service of your own.",
         onClose: Message.Closed(),
         onSubmit: Message.Confirmed(),
-        footer: FormFooter(h, { send: "Add", canSend: canAdd, refusal: model.refusal, onCancel: Message.Closed() }),
+        send: model.isBusy ? "Adding..." : "Add",
+        canSend: plan !== undefined && plan.providerId !== "" && !isTaken,
+        busy: model.isBusy,
+        refusal: model.refusal,
       },
       h.div.class("space-y-5").children(
         Agents(h, {

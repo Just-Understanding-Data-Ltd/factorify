@@ -139,6 +139,13 @@ describe("how a new run gets its arm", () => {
     ask({}).childEmit(...escaped).expectNone().expect(asked).toBeAbsent();
   });
 
+  it("says in the question why nothing was taken off, or in a notice to somebody who has closed that", () => {
+    const asked = () => open().click(button("Take 5% off")).click(inside(role("alertdialog"), button("Take 5% off")));
+    asked().fail(DecayBanditsCommand, busy).expect(role("alert")).toHaveText("Nothing was taken off. Busy")
+      .childEmit(...escaped).click(button("Take 5% off")).expect(role("alertdialog")).toExist().expect(role("alert")).toBeAbsent();
+    asked().keepPending(DecayBanditsCommand).childEmit(...escaped).fail(DecayBanditsCommand, busy).sent(ToastProvider, toast.error({ id: "ban-err", title: "That did not work", description: "Busy" }));
+  });
+
   it("goes by a judge, and the page says how often that one agrees with people", () => {
     open().expect(words("Where both the judge and a person marked a run, they agreed 6 times out of 8.")).toExist();
     const unread = HtmlScene.start(BanditsPage, {}).loaded("data", banditsData([dry])).loaded("factories", factories).loaded("providers", []);

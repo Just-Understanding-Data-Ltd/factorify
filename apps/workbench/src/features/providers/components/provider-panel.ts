@@ -16,7 +16,7 @@ import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { Models, SettingsOfProvider } from "@wb/features/providers/components/settings";
 import { machineFor, SignInSection } from "@wb/features/providers/components/sign-in";
 import { StandingLine } from "@wb/features/providers/components/standing-line";
-import { type Panel, PanelMessage, PanelModelSchema, whatIsMissing } from "@wb/features/providers/panel";
+import { type Panel, PanelMessage, PanelModelSchema, type RefusedAt, whatIsMissing } from "@wb/features/providers/panel";
 import { changesOf, formOf } from "@wb/features/providers/provider-form";
 import {
   CancelProviderOAuthCommand,
@@ -35,7 +35,7 @@ import { answeredBy } from "@wb/lib/results";
 const onceRead = Command.afterRefetch("5 seconds");
 
 const failing = (what: string) => answeredBy((why) => PanelMessage.Failed({ what, why }));
-const refusing = (where: "sign-in" | "save") => answeredBy((why) => PanelMessage.Refused({ where, why }));
+const refusing = (where: RefusedAt) => answeredBy((why) => PanelMessage.Refused({ where, why }));
 
 const Head = (h: Html.H<PanelMessage>, { provider, standing, machines, model }: Panel) =>
   h.header.class("flex flex-wrap items-center gap-x-4 gap-y-3").children(
@@ -95,6 +95,7 @@ const Removal = (h: Html.H<PanelMessage>, { provider, model }: Panel) =>
           text: `Its settings and its saved key are deleted. A factory that names ${provider.providerId} cannot run until it names another provider.`,
           action: "Remove",
           busy: model.isBusy,
+          refusal: model.refusal?.where === "removal" ? `It was not removed. ${model.refusal.why}` : null,
           onConfirm: PanelMessage.RemovalConfirmed(),
           onCancel: PanelMessage.RemovalDeclined(),
         })
@@ -174,14 +175,16 @@ export const ProviderPanel = Html.component({
         );
       },
       AllModelsAsked: () => $.evolve({ showsAllModels: true }),
-      RemovalAsked: () => $.evolve({ asksRemoval: true }),
+      RemovalAsked: () => $.evolve({ asksRemoval: true, refusal: null }),
       RemovalDeclined: () => $.evolve({ asksRemoval: false }),
-      RemovalConfirmed: () =>
-        $.evolve({ ...NOTHING_TYPED, isBusy: true }).run(DeleteProviderCommand.make({ providerId }).pipe(failing(`${displayName} was not removed`)(() => PanelMessage.Removed()))),
+      RemovalConfirmed: () => $.evolve({ isBusy: true, refusal: null }).run(DeleteProviderCommand.make({ providerId }).pipe(refusing("removal")(() => PanelMessage.Removed()))),
       Removed: () => $.send(ToastProvider, toast.success({ ...said, title: `${displayName} was removed` })).evolve({ isBusy: false }).emit(ProviderPanelEvents.Removed()),
       Done: ({ title, text }) => (title === undefined ? $ : $.send(ToastProvider, toast.success({ ...said, title, ...(text === undefined ? {} : { description: text }) }))).evolve({ isBusy: false }),
-      Failed: ({ what, why }) => $.send(ToastProvider, toast.error({ ...said, title: what, description: why })).evolve({ isBusy: false, asksRemoval: false }),
-      Refused: ({ where, why }) => $.evolve({ isBusy: false, refusal: { where, why } }),
+      Failed: ({ what, why }) => $.send(ToastProvider, toast.error({ ...said, title: what, description: why })).evolve({ isBusy: false }),
+      Refused: ({ where, why }) =>
+        where === "removal" && !$.model.asksRemoval
+          ? $.send(ToastProvider, toast.error({ ...said, title: `${displayName} was not removed`, description: why })).evolve({ isBusy: false })
+          : $.evolve({ isBusy: false, refusal: { where, why } }),
     });
   },
   view: (h, model) => {

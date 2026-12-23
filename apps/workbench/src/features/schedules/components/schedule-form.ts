@@ -4,7 +4,7 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { NeededValues, StartValuesFields } from "@wb/components/shared/start-values-fields";
-import { Dialog, FormFooter } from "@wb/components/ui/dialog";
+import { FormDialog } from "@wb/components/ui/dialog";
 import { Fold } from "@wb/components/ui/fold";
 import { Input } from "@wb/components/ui/input";
 import { controlClass, LabelledField } from "@wb/components/ui/labelled-field";
@@ -124,7 +124,7 @@ export const ScheduleForm = Html.component({
     },
     NotSaved: ($, { why }) => $.evolve({ busy: false, refusal: why }),
     // It stays until there is an answer, or nobody would hear that it was not saved.
-    Closed: ($) => ($.model.busy ? $ : $.emit(ScheduleFormEvents.Closed())),
+    Closed: ($) => $.emit(ScheduleFormEvents.Closed()),
   },
   view: (h, { draft, restOpen: chosenOpen, busy, refusal }) => {
     const { saved, now } = h.props;
@@ -145,7 +145,7 @@ export const ScheduleForm = Html.component({
     const lacks = factories === null ? "The factories are still loading" : answer.ok || answer.saidAt === "field" || (answer.saidAt === "fold" && restOpen) ? undefined : answer.message;
 
     return h.div.class("contents").children(
-      Dialog(
+      FormDialog(
         h,
         {
           title: saved === null ? "New schedule" : "Edit schedule",
@@ -153,14 +153,11 @@ export const ScheduleForm = Html.component({
           onClose: Message.Closed(),
           returnTo: saved === null ? undefined : actionsId(saved.id),
           onSubmit: Message.Submitted(),
-          footer: FormFooter(h, {
-            lacks,
-            refusal: refusal && `It was not saved. ${refusal}`,
-            onCancel: Message.Closed(),
-            send: busy ? "Saving..." : deleted ? "Create it again" : saved === null ? "Create schedule" : "Save",
-            canSend: factories !== null && answer.ok,
-            busy,
-          }),
+          lacks,
+          refusal: refusal && `It was not saved. ${refusal}`,
+          send: busy ? "Saving..." : deleted ? "Create it again" : saved === null ? "Create schedule" : "Save",
+          canSend: factories !== null && answer.ok,
+          busy,
         },
         h.div.class("space-y-5").children(
           notice === undefined ? null : h.p.class("rounded-lg bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200").children(notice),

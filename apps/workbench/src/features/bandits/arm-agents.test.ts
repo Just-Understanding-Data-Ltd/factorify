@@ -1,4 +1,4 @@
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { reasoningOption } from "@factorify/provider-core/model";
@@ -6,7 +6,7 @@ import type { BanditArmRow, FactoryRow } from "../../lib/types";
 import { CreateBanditArmCommand } from "./queries";
 import { BanditsPage } from "./bandits-page";
 import { anyAnswer, button, escaped } from "../../testing";
-import { armRow, banditsData, factoryRow, nobodySaidAnything, providerView } from "../../testing/fixtures";
+import { armRow, banditsData, busy, factoryRow, nobodySaidAnything, providerView } from "../../testing/fixtures";
 
 const { and, attr, inside, tag, text } = Locator;
 const { label, role } = HtmlLocator;
@@ -89,6 +89,17 @@ describe("the agents of an arm", () => {
     const open = page({}, {}, [claude], others).click(button(TRY)).expect(NAME).toHaveValue("dry-3").expect(save).toBeDisabled(false);
     open.type(NAME, " dry-2 ").expect(text("Another arm of articles has this name")).toExist().expect(save).toBeDisabled();
     open.type(NAME, " ").expect(save).toBeDisabled();
+  });
+
+  it("stay as they were chosen when the arm could not be made, and the form says why", () => {
+    const open = () => page({}).click(button(TRY)).change(of("writer", "Reasoning"), "low").submit(NAME);
+    open().keepPending(CreateBanditArmCommand).expect(button("Saving...")).toHaveAttribute("aria-disabled", "true").childEmit(...escaped).fail(CreateBanditArmCommand, busy)
+      .expect(role("alert")).toHaveText("It was not saved. Busy").expect(of("writer", "Reasoning")).toHaveValue("low")
+      .change(of("writer", "Reasoning"), "high").expect(role("alert")).toBeAbsent();
+    open().fail(CreateBanditArmCommand, busy).type(NAME, "drier").expect(role("alert")).toBeAbsent();
+    // Enter once more does not ask for a second one.
+    const { pending } = open().keepPending(CreateBanditArmCommand).submit(NAME);
+    expect(pending).toHaveLength(1);
   });
 
   it("are left as they were when somebody thinks better of it", () => {

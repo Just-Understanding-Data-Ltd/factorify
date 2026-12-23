@@ -4,7 +4,7 @@ import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
-import { Dialog, FormFooter } from "@wb/components/ui/dialog";
+import { FormDialog } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
 import { CheckField, fieldLabelClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { Textarea } from "@wb/components/ui/textarea";
@@ -104,19 +104,17 @@ export const SendSignalModal = <Msg>(
     }).children(NativeSelectOption(h).attr("value", "").children("Pick what it has finished"), nativeSelectOptions(h, entrySignals.rewindTo)),
   );
 
-  return Dialog(
+  return FormDialog(
     h,
     {
       title: "Send a signal",
       text: "A signal tells a run something it waits for. One that is sent early is kept until the run asks for it.",
       onClose: opts.onClose,
       onSubmit: opts.onSubmit,
-      footer: FormFooter(h, {
-        send: state.sending ? "Sending..." : "Send",
-        canSend: !state.sending && state.signalName.trim() !== "" && !isWrong,
-        refusal: state.error,
-        onCancel: opts.onClose,
-      }),
+      send: state.sending ? "Sending..." : "Send",
+      canSend: state.signalName.trim() !== "" && !isWrong,
+      busy: state.sending,
+      refusal: state.error && `It was not sent. ${state.error}`,
     },
     h.div.class("space-y-5").children(
       presets.length === 0

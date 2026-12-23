@@ -4,7 +4,7 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { isTerminalRunStatus } from "@factorify/application/control-plane/schemas";
 import { QueryView } from "@wb/components/shared/query-view";
-import { Dialog, FormFooter } from "@wb/components/ui/dialog";
+import { FormDialog } from "@wb/components/ui/dialog";
 import { fieldHintClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { NullableString } from "@wb/lib/field-schemas";
@@ -57,7 +57,7 @@ export const CompareWith = Html.component({
     const { runs, hasMore } = loadedOr(h.queries.runs, { runs: [], hasMore: false });
     const others = comparable(runs, runId, title);
     return h.div.children(
-      Dialog(
+      FormDialog(
         h,
         {
           title: "Compare with another run",
@@ -65,7 +65,10 @@ export const CompareWith = Html.component({
           class: "max-w-lg",
           onClose: Message.Closed(),
           onSubmit: Message.Confirmed(),
-          footer: FormFooter(h, { send: "Compare", canSend: model.picked !== "" && !model.opening, refusal: model.refusal, onCancel: Message.Closed() }),
+          send: model.opening ? "Opening..." : "Compare",
+          canSend: model.picked !== "",
+          busy: model.opening,
+          refusal: model.refusal,
         },
         QueryView(h, h.queries.runs, {
           onRetry: Message.Retried(),

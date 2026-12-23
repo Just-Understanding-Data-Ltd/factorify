@@ -68,7 +68,9 @@ describe("starting a run by hand", () => {
   it("goes to the run once there is one", () => {
     // What makes a click on it, and Enter in a field, send the form.
     open().expect(start).toHaveAttribute("type", "submit");
-    open().type(label("Title"), "Moons").submit(label("Title")).expect(start).toBeDisabled()
+    open().type(label("Title"), "Moons").submit(label("Title")).keepPending(PushRunCommand).expect(button("Starting...")).toHaveAttribute("aria-disabled", "true")
+      // Closed by then, it led nowhere, and nobody heard of one that was not started.
+      .childEmit(...escaped)
       .resolve(PushRunCommand, { ok: true, enqueued: ["run_9"], skippedDuplicates: 0, duplicateRunIds: [] })
       .expectExact(openRun("run_9")).emitted(StartRunEvents.Closed());
   });

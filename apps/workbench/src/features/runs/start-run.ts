@@ -4,7 +4,7 @@ import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { StartValuesFields } from "@wb/components/shared/start-values-fields";
-import { Dialog, FormFooter } from "@wb/components/ui/dialog";
+import { FormDialog } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
 import { LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
@@ -164,7 +164,7 @@ export const StartRun = Html.component({
     const arms = (loadedOr(h.queries.arms, null)?.arms ?? []).filter((arm) => arm.factory_id === factory?.id && arm.status === "active");
     const queues = loadedOr(h.queries.queues, []).filter(({ kind }) => kind === "intake");
     const fields = inputFieldsOf(factory, seen);
-    const canStart = !isStarting && factory !== undefined && title.trim() !== "" && inputFrom(start, fields) !== undefined;
+    const canStart = factory !== undefined && title.trim() !== "" && inputFrom(start, fields) !== undefined;
     const missing = start === null ? [] : [...(title.trim() === "" ? ["Title"] : []), ...missingIn(asSent(start), fields).map(fieldLabel)];
 
     const select = (label: string, value: string, options: Parameters<typeof nativeSelectOptions>[1], onChange: (event: { readonly value: string }) => typeof Message.Type, hint?: View.Input<typeof Message.Type>) =>
@@ -185,26 +185,24 @@ export const StartRun = Html.component({
       .children("Compare arms");
 
     return h.div.class("contents").children(
-      Dialog(
+      FormDialog(
         h,
         {
           title: "Start a run",
           text: "It starts as soon as a worker is free.",
           onClose: Message.Closed(),
           onSubmit: Message.Submitted(),
-          footer: FormFooter(h, {
-            send: "Start the run",
-            canSend: canStart,
-            lacks: missing.length > 0 ? `Fill in ${fmtList(missing)}` : undefined,
-            refusal:
-              twin === null
-                ? refusal
-                : [
-                    "There is a run with this title and input already, so none was started. ",
-                    h.a.attr("href", runHref(twin)).class("font-medium underline underline-offset-4").on("click", plainClick(Message.OpenedTwin({ runId: twin })), { preventDefault: true }).children("Open it"),
-                  ],
-            onCancel: Message.Closed(),
-          }),
+          send: isStarting ? "Starting..." : "Start the run",
+          canSend: canStart,
+          busy: isStarting,
+          lacks: missing.length > 0 ? `Fill in ${fmtList(missing)}` : undefined,
+          refusal:
+            twin === null
+              ? refusal
+              : [
+                  "There is a run with this title and input already, so none was started. ",
+                  h.a.attr("href", runHref(twin)).class("font-medium underline underline-offset-4").on("click", plainClick(Message.OpenedTwin({ runId: twin })), { preventDefault: true }).children("Open it"),
+                ],
         },
         h.div.class("space-y-5").children(
           select("Factory", factory?.id ?? "", factories.map(({ id, name }) => ({ value: id, label: name })), ({ value }) => Message.PickedFactory({ value })),

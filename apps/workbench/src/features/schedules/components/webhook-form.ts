@@ -4,7 +4,7 @@ import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { Button } from "@wb/components/ui/button";
-import { Dialog, FormFooter } from "@wb/components/ui/dialog";
+import { FormDialog } from "@wb/components/ui/dialog";
 import { Fold } from "@wb/components/ui/fold";
 import { Input } from "@wb/components/ui/input";
 import { controlClass, fieldHintClass, fieldLabelClass, LabelledField } from "@wb/components/ui/labelled-field";
@@ -235,7 +235,7 @@ export const WebhookForm = Html.component({
     Saved: ($, { name }) => $.send(ToastProvider, toast.success({ id: "webhook-saved", title: `Saved "${name}"` })).emit(WebhookFormEvents.Closed()),
     NotSaved: ($, { why }) => $.evolve({ busy: false, refusal: why }),
     // It stays until there is an answer: the secret of a new one comes only with that, and nobody would hear that one was not saved.
-    Closed: ($) => ($.model.busy ? $ : $.emit(WebhookFormEvents.Closed())),
+    Closed: ($) => $.emit(WebhookFormEvents.Closed()),
   },
   view: (h, { draft, restOpen, busy, refusal }) => {
     const { saved } = h.props;
@@ -258,7 +258,7 @@ export const WebhookForm = Html.component({
     const lacks = factories === null ? "The factories are still loading" : answer.ok || answer.about === "conditions" ? undefined : answer.message;
 
     return h.div.class("contents").children(
-      Dialog(
+      FormDialog(
         h,
         {
           title: saved === null ? "New webhook" : "Edit webhook",
@@ -266,14 +266,11 @@ export const WebhookForm = Html.component({
           onClose: Message.Closed(),
           returnTo: saved === null ? undefined : actionsId(saved.id),
           onSubmit: Message.Submitted(),
-          footer: FormFooter(h, {
-            lacks,
-            refusal: refusal && `It was not saved. ${refusal}`,
-            onCancel: Message.Closed(),
-            send: busy ? "Saving..." : deleted ? "Create it again" : isNew ? "Create webhook" : "Save",
-            canSend: factories !== null && answer.ok,
-            busy,
-          }),
+          lacks,
+          refusal: refusal && `It was not saved. ${refusal}`,
+          send: busy ? "Saving..." : deleted ? "Create it again" : isNew ? "Create webhook" : "Save",
+          canSend: factories !== null && answer.ok,
+          busy,
         },
         h.div.class("space-y-5").children(
           notice === undefined ? null : h.p.class("rounded-lg bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200").children(notice),

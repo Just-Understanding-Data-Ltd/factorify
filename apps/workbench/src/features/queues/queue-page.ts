@@ -9,7 +9,7 @@ import { PageHeader } from "@wb/components/shared/page-title";
 import { runColumns } from "@wb/components/shared/run-columns";
 import { Button, ButtonLink } from "@wb/components/ui/button";
 import { DataTable } from "@wb/components/ui/data-table";
-import { Dialog, FormFooter } from "@wb/components/ui/dialog";
+import { FormDialog } from "@wb/components/ui/dialog";
 import { LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect } from "@wb/components/ui/native-select";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/lib/table-url-state";
@@ -142,14 +142,17 @@ export const QueuePage = Html.component({
     const csvForm = () => {
       const { csvDraft, csvFactoryId, pushing, refusal } = model;
       const factory = chosenFactory(csvFactoryId || h.props.factory, factories);
-      return Dialog(
+      return FormDialog(
         h,
         {
           title: "Start runs from a CSV",
           text: "One run for each line. They start as soon as a worker is free.",
           onClose: QueueMsg.ClosedCsv(),
           onSubmit: QueueMsg.SubmitCsv(),
-          footer: FormFooter(h, { send: "Start the runs", canSend: !pushing && factory !== undefined && hasLines(csvDraft), refusal, onCancel: QueueMsg.ClosedCsv() }),
+          send: pushing ? "Starting..." : "Start the runs",
+          canSend: factory !== undefined && hasLines(csvDraft),
+          busy: pushing,
+          refusal,
         },
         h.div.class("space-y-5").children(
           LabelledField(

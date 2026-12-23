@@ -59,7 +59,7 @@ export const QueuesSection = <Msg>(
         ),
         h.p.class("text-xs text-muted-foreground").children("It may spend without a limit, and is written to config.toml too."),
         h.div.class("flex flex-wrap items-center justify-end gap-2").children(
-          FormFooter(h, { send: "Create queue", canSend: !busy && draft.id.trim() !== "" && isCount(draft.atOnce), onCancel: onDraft(null) }),
+          FormFooter(h, { send: "Create queue", canSend: draft.id.trim() !== "" && isCount(draft.atOnce), busy, onCancel: onDraft(null) }),
         ),
       ),
     ...queues.map((queue) => {

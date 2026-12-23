@@ -16,7 +16,7 @@ import { inTheirPlaces } from "@wb/features/runs/held-rows";
 import { RunsListQuery } from "@wb/features/runs/queries";
 import { RowLink, workflowColumns } from "@wb/features/runs/run-rows";
 import { StartRun, startable } from "@wb/features/runs/start-run";
-import { fmtFromNow } from "@wb/lib/format";
+import { fmtAgo } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { PlusIcon } from "@wb/lib/icons";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
@@ -165,7 +165,7 @@ export const WorkflowsPage = Html.component({
         .class("flex flex-wrap items-center gap-2 text-xs text-muted-foreground")
         .children(
           h.span.attr("aria-hidden", "true").class(cn("size-1.5 rounded-full", readAt === undefined ? "bg-emerald-400" : "bg-amber-400")),
-          readAt === undefined ? "Live" : `Not up to date, last read ${fmtFromNow(new Date(readAt).toISOString(), model.now ?? readAt)}`,
+          readAt === undefined ? "Live" : `Not up to date, last read ${fmtAgo(new Date(readAt).toISOString(), model.now ?? readAt)}`,
           readAt === undefined ? null : Button(h, { variant: "outline", size: "xs" }).on("click", () => WorkflowsMsg.Refresh()).children("Try again"),
         );
     };

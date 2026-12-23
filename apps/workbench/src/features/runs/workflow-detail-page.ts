@@ -54,12 +54,6 @@ import { navigatePush, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes
 const failed = (action: DetailAction) => (message: string) => DetailMsg.ActionFailed({ action, message });
 /** How the page hears that an action ended, and what it says once that went well. */
 const ends = (action: DetailAction, message: string) => answeredBy(failed(action))(() => DetailMsg.ActionSucceeded({ action, message }));
-/** What it says first when the action failed, before why. */
-const NOT_DONE: Readonly<Record<DetailAction, string>> = {
-  rewind: "The run did not go back",
-  signal: "The signal was not sent",
-  view: "What this page shows was not saved",
-};
 
 const DetailModel = Schema.Struct({
   activeTab: WorkflowViewTabIdSchema,
@@ -99,7 +93,7 @@ const afterAction = (model: typeof DetailModel.Type, action: DetailAction, error
     case "signal":
       return { signalModal: { ...model.signalModal, sending: false, error, ...(error ? {} : { note: "" }) } };
     case "view":
-      return { customizeView: { ...model.customizeView, saving: false, ...(error ? {} : { open: false }) } };
+      return { customizeView: { ...model.customizeView, saving: false, error, ...(error ? {} : { open: false }) } };
   }
 };
 
@@ -206,7 +200,7 @@ export const WorkflowDetailPage = Html.component({
         const draft = signalDraftFor($.model.signalModal, entries && entrySignals(entries, hierarchy.pendingApprovals), name);
         return $.evolve({ signalModal: { ...draft, open: true, error: null } });
       },
-      CloseSignalModal: () => signalModal({ open: false, sending: false, error: null }),
+      CloseSignalModal: () => signalModal({ open: false }),
       SignalChanged: ({ state }) => $.evolve({ signalModal: state }),
       SubmitSignal: () => {
         const s = $.model.signalModal;
@@ -225,32 +219,33 @@ export const WorkflowDetailPage = Html.component({
       OpenCustomizeView: () => {
         if (!hierarchy) return $;
         const cur = hierarchy.workflowViewConfig;
-        return customizeView({ open: true, draft: cur, metaFieldsText: formatMetaFieldsDraft(cur.customMetadataFields), saving: false });
+        return customizeView({ open: true, draft: cur, metaFieldsText: formatMetaFieldsDraft(cur.customMetadataFields), error: null });
       },
-      CloseCustomizeView: () => customizeView({ open: false, saving: false }),
+      CloseCustomizeView: () => customizeView({ open: false }),
       CustomizeViewChanged: ({ state }) => $.evolve({ customizeView: state }),
       SaveCustomizeView: () => {
         if (!hierarchy) return $;
         const factoryId = hierarchy.run.factory_id;
         const cur = $.model.customizeView.draft ?? hierarchy.workflowViewConfig;
         const config = { ...cur, factoryId, customMetadataFields: parseMetaFieldsDraft($.model.customizeView.metaFieldsText) };
-        return customizeView({ saving: true }).run(
+        return customizeView({ saving: true, error: null }).run(
           SaveWorkflowViewCommand.make(config).pipe(ends("view", "Saved what this page shows")),
         );
       },
       ResetCustomizeView: () => {
         if (!hierarchy) return $;
         const factoryId = hierarchy.run.factory_id;
-        return customizeView({ saving: true }).run(
+        return customizeView({ saving: true, error: null }).run(
           ResetWorkflowViewCommand.make({ factoryId }).pipe(ends("view", "This page shows what it did at first")),
         );
       },
       ActionSucceeded: ({ action, message: text }) =>
         $.send(ToastProvider, toast.success({ id: `wf-${text}`, title: text })).evolve(afterAction($.model, action, null)),
-      ActionFailed: ({ action, message: text }) =>
-        $.send(ToastProvider, toast.error({ id: "wf-err", title: NOT_DONE[action], description: text })).evolve(
-          afterAction($.model, action, text),
-        ),
+      ActionFailed: ({ action, message: why }) => {
+        const after = $.evolve(afterAction($.model, action, why));
+        // A form says it itself.
+        return action === "rewind" ? after.send(ToastProvider, toast.error({ id: "wf-err", title: "The run did not go back", description: why })) : after;
+      },
     });
   },
   view: (h, model) =>

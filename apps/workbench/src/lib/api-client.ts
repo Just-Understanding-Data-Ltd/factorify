@@ -25,6 +25,16 @@ const toWorkbenchError = (path: string) => (error: ControlPlaneClientError) =>
     path,
   });
 
+interface AskOptions extends Pick<ControlPlaneCallOptions, "headers"> {
+  /** How long to wait for the answer. A form that is being sent stays open until then. */
+  readonly minutes?: number;
+}
+
+const unanswered = ({ http: { method, path } }: UseCaseContract, minutes: number) => {
+  const inTime = `The control plane did not answer within ${minutes === 1 ? "a minute" : `${minutes} minutes`}`;
+  return new WorkbenchApiError({ status: 0, message: method === "GET" ? inTime : `${inTime}. It may have done it all the same, so look before you try again.`, path });
+};
+
 /** The fields of a call, without those that are undefined and, for a read, the empty filters. */
 const filled = (entry: UseCaseContract, input: object) =>
   Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined && !(entry.http.method === "GET" && value === "")));
@@ -39,11 +49,17 @@ const controlPlane = () => makeControlPlaneClient({ baseUrl: "", fetch: (url, in
 export const ask = <C extends UseCaseContract>(
   entry: C,
   input: Input<C> & object,
-  options?: ControlPlaneCallOptions,
+  { minutes = 1, ...options }: AskOptions = {},
 ): Effect.Effect<AnswerOf<C>, WorkbenchApiError> =>
-  controlPlane()
-    .ask<UseCaseContract & Pick<C, "output">>(entry, filled(entry, input), options)
-    .pipe(Effect.mapError(toWorkbenchError(entry.http.path)), Effect.map(({ value }) => value));
+  Effect.suspend(() => {
+    const signal = AbortSignal.timeout(minutes * 60_000);
+    return controlPlane()
+      .ask<UseCaseContract & Pick<C, "output">>(entry, filled(entry, input), { ...options, signal })
+      .pipe(
+        Effect.mapError((error) => (error.reason === "transport" && signal.aborted ? unanswered(entry, minutes) : toWorkbenchError(entry.http.path)(error))),
+        Effect.map(({ value }) => value),
+      );
+  });
 
 const UploadResponseSchema = Schema.fromJsonString(Schema.Struct({ attachment: AttachmentRefSchema }));
 const decodeErrorBody = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ error: Schema.String })));

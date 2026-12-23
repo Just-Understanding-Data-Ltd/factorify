@@ -179,6 +179,11 @@ describe("picking another run to compare with", () => {
       .change(choice("tides"), "moons").expect(text("These can't be compared. Busy")).toBeAbsent();
   });
 
+  it("stays until there is an answer, which leads to the two", () => {
+    open().change(choice("tides"), "tides").click(button("Compare")).keepPending(OpenComparisonCommand).expect(button("Opening...")).toHaveAttribute("aria-disabled", "true")
+      .childEmit(...escaped).resolve(OpenComparisonCommand, { ok: true, comparisonId: "cmp_7", created: true }).expectHas(openComparisonPage("cmp_7"));
+  });
+
   it("closes without comparing anything", () => {
     open().click(button("Cancel")).emitted(CompareWithEvents.Closed());
   });

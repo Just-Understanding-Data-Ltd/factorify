@@ -59,6 +59,12 @@ describe("adding a provider", () => {
     picked("claude").type(name, "Work").click(add).fail(CreateProviderCommand, busy).expect(HtmlLocator.role("alert")).toHaveText("Busy").expect(name).toHaveValue("Work").expect(add).toBeDisabled(false);
   });
 
+  // Nobody heard whether it was added once the form was gone.
+  it("stays until there is an answer", () => {
+    picked("claude").type(name, "Work").click(add).keepPending(CreateProviderCommand).expect(button("Adding...")).toHaveAttribute("aria-disabled", "true")
+      .childEmit(...escaped).fail(CreateProviderCommand, busy).expect(HtmlLocator.role("alert")).toHaveText("Busy").childEmit(...escaped).emitted({ _tag: "Closed" });
+  });
+
   // The control plane makes the id, so it is not for the page to say what it became.
   it("tells the page under which id it was added", () => {
     picked("claude").type(name, "Work").click(add)

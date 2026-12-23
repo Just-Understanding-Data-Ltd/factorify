@@ -76,6 +76,8 @@ export const BanditsPage = Html.component({
     /** Whether the reader is asked if old results should count less, which can't be undone. */
     isAsking: Schema.Boolean,
     busy: Schema.Boolean,
+    /** Why what the open dialog asked for was not done, until something is changed in it. */
+    refusal: Schema.NullOr(Schema.String),
   }),
   message: BanditsMsg,
   queries: {
@@ -87,12 +89,13 @@ export const BanditsPage = Html.component({
     providers: { query: ProvidersListQuery, args: () => ({}) },
   },
 }).make({
-  init: () => ({ editing: null, isAsking: false, busy: false }),
+  init: () => ({ editing: null, isAsking: false, busy: false, refusal: null }),
   head: () => [Head.title("Bandits · Factorify")],
   update: ($, message) => {
     /** The page with one filter changed, from its first page. */
     const filtered = (change: { readonly [filter: string]: string | undefined }) => WorkbenchRoute.Bandits({ search: mergeUrlSearch({ ...$.props, page: undefined }, change) });
     const arms = lastLoaded($.queries.data)?.arms ?? [];
+    const { busy, editing, isAsking } = $.model;
     return BanditsMsg.match(message, {
       // The page also shows the factories and what people said, which are read by themselves.
       Refresh: () => $.run(refresh("all")),
@@ -111,10 +114,10 @@ export const BanditsPage = Html.component({
             }),
           ),
         ),
-      AskToDecay: () => $.evolve({ isAsking: true }),
+      AskToDecay: () => $.evolve({ isAsking: true, refusal: null }),
       KeepResults: () => $.evolve({ isAsking: false }),
       DecayResults: ({ factoryId }) =>
-        $.evolve({ busy: true }).run(
+        $.evolve({ busy: true, refusal: null }).run(
           DecayBanditsCommand.make({ ...(factoryId ? { factoryId } : {}), decayFactor: KEPT }).pipe(ends(({ updatedArms }) => did(`The old results of ${counted(updatedArms, "arm")} count less now`))),
         ),
       ProposeInstructions: ({ factoryId }) =>
@@ -127,16 +130,15 @@ export const BanditsPage = Html.component({
         ),
       EditAgents: ({ armId }) => {
         const arm = chosenArm(arms, armId);
-        return arm ? $.evolve({ editing: { armId, slug: nameLike(arm.slug, namesTaken(arms, arm.factory_id)), config: configOf(arm) } }) : $;
+        return arm ? $.evolve({ editing: { armId, slug: nameLike(arm.slug, namesTaken(arms, arm.factory_id)), config: configOf(arm) }, refusal: null }) : $;
       },
-      ArmSlugChanged: ({ slug }) => ($.model.editing ? $.evolve({ editing: { ...$.model.editing, slug } }) : $),
-      ArmConfigChanged: ({ config }) => ($.model.editing ? $.evolve({ editing: { ...$.model.editing, config } }) : $),
+      ArmSlugChanged: ({ slug }) => (editing ? $.evolve({ editing: { ...editing, slug }, refusal: null }) : $),
+      ArmConfigChanged: ({ config }) => (editing ? $.evolve({ editing: { ...editing, config }, refusal: null }) : $),
       CloseAgents: () => $.evolve({ editing: null }),
       SaveArm: () => {
-        const { editing } = $.model;
         const arm = chosenArm(arms, editing?.armId);
-        if (!editing || !arm) return $;
-        return $.evolve({ busy: true }).run(
+        if (!editing || !arm || busy) return $;
+        return $.evolve({ busy: true, refusal: null }).run(
           CreateBanditArmCommand.make(armLike(arm, editing.slug, editing.config)).pipe(ends((saved) => BanditsMsg.ArmSaved({ slug: saved.arm.slug }))),
         );
       },
@@ -145,7 +147,9 @@ export const BanditsPage = Html.component({
       ActionSucceeded: ({ message: title, detail }) =>
         $.send(ToastProvider, toast.success({ id: `ban-${title}`, title, ...(detail === undefined ? {} : { description: detail }) })).evolve({ busy: false, isAsking: false }),
       ActionFailed: ({ message: why }) =>
-        $.send(ToastProvider, toast.error({ id: "ban-err", title: "That did not work", description: why })).evolve({ busy: false }),
+        isAsking || editing !== null
+          ? $.evolve({ busy: false, refusal: why })
+          : $.send(ToastProvider, toast.error({ id: "ban-err", title: "That did not work", description: why })).evolve({ busy: false }),
     });
   },
   view: (h, model) => {
@@ -223,6 +227,7 @@ export const BanditsPage = Html.component({
           slug: editing.slug,
           config: editing.config,
           saving: model.busy,
+          refusal: model.refusal,
           onSlug: (slug) => BanditsMsg.ArmSlugChanged({ slug }),
           onConfig: (config) => BanditsMsg.ArmConfigChanged({ config }),
           onSave: BanditsMsg.SaveArm(),
@@ -269,6 +274,7 @@ export const BanditsPage = Html.component({
                 text: `${whatDecays(ofWhich)} This can't be undone.`,
                 action: "Take 5% off",
                 busy: model.busy,
+                refusal: model.refusal && `Nothing was taken off. ${model.refusal}`,
                 onConfirm: BanditsMsg.DecayResults({ factoryId }),
                 onCancel: BanditsMsg.KeepResults(),
               }),

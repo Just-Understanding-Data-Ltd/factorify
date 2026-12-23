@@ -4,7 +4,7 @@ import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
 import { toast, ToastProvider } from "../../components/ui/sonner";
 import type { WorkflowHierarchyData, WorkflowSignalRow } from "../../lib/types";
-import { anyAnswer, button } from "../../testing";
+import { anyAnswer, button, escaped } from "../../testing";
 import { article, busy, entry, waitingRun, workflowRunData } from "../../testing/fixtures";
 import { SendWorkflowSignalCommand } from "./queries";
 import { WorkflowDetailPage } from "./workflow-detail-page";
@@ -29,7 +29,7 @@ describe("the form that sends a signal", () => {
       .type(label("Note (optional)"), "Said on the phone")
       .click(button("Send"))
       .expectHas(SendWorkflowSignalCommand.make({ runId: "run_1", signalName: "reply", payloadJson: '{"answer":"yes"}', note: "Said on the phone", wakeRun: true }).pipe(anyAnswer))
-      .expect(button("Sending...")).toBeDisabled()
+      .keepPending(SendWorkflowSignalCommand).expect(button("Sending...")).toHaveAttribute("aria-disabled", "true").childEmit(...escaped).expect(form).toExist()
       .resolve(SendWorkflowSignalCommand, { ok: true, signal, matchedWaiter: true, resolvedApprovalId: null, nextRunStatus: "queued", duplicate: false })
       .sent(ToastProvider, toast.success({ id: 'wf-Sent the signal "reply"', title: 'Sent the signal "reply"' }));
   });
@@ -37,8 +37,8 @@ describe("the form that sends a signal", () => {
   it("keeps what was typed when it could not be sent, and says why", () => {
     const told = label("What to tell the run, as JSON");
     open(asleep).type(told, '{"answer":"yes"}').click(button("Send")).fail(SendWorkflowSignalCommand, busy)
-      .sent(ToastProvider, toast.error({ id: "wf-err", title: "The signal was not sent", description: "Busy" }))
-      .expect(form).toHaveText(/Busy/).expect(told).toHaveValue('{"answer":"yes"}').expect(button("Send")).toBeDisabled(false);
+      .expect(role("alert")).toHaveText("It was not sent. Busy").expect(told).toHaveValue('{"answer":"yes"}').expect(button("Send")).toBeDisabled(false)
+      .type(told, '{"answer":"no"}').expect(role("alert")).toBeAbsent().childEmit(...escaped).expect(form).toBeAbsent();
   });
 
   it("says when what was typed is no JSON, and does not send it", () => {

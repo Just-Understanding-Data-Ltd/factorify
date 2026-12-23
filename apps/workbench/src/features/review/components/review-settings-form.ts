@@ -3,7 +3,7 @@ import { ReviewModeSchema, ReviewSettingsSchema } from "@factorify/sdk/protocol"
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Dialog, FormFooter } from "@wb/components/ui/dialog";
+import { FormDialog } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
 import { CheckField, fieldHintClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
@@ -68,20 +68,18 @@ export const ReviewSettingsForm = Html.component({
     const { factoryId, page } = h.props;
     const code = (text: string) => h.code.class("break-all font-mono text-foreground").children(text);
     return h.div.children(
-      Dialog(
+      FormDialog(
         h,
         {
           title: "Page settings",
           class: "max-w-lg",
           onClose: Message.ClickedClose(),
           onSubmit: Message.ClickedSave(),
-          footer: FormFooter(h, {
-            send: "Save",
-            canSend: !model.saving,
-            refusal: model.refusal,
-            reset: { label: "Back to the factory's own", onReset: Message.ClickedReset() },
-            onCancel: Message.ClickedClose(),
-          }),
+          send: model.saving ? "Saving..." : "Save",
+          canSend: true,
+          busy: model.saving,
+          refusal: model.refusal,
+          reset: { label: "Back to the factory's own", onReset: Message.ClickedReset() },
         },
         h.div.class("space-y-5").children(
           LabelledField(

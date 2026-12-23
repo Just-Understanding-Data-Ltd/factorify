@@ -5,6 +5,9 @@ import { type ProviderDraft, ProviderDraftSchema, whyNotYet } from "@wb/features
 import type { Machine, Standing } from "@wb/features/providers/standing";
 import type { ProviderCredentialView } from "@wb/lib/types";
 
+const RefusedAtSchema = Schema.Literals(["sign-in", "save", "removal"]);
+export type RefusedAt = typeof RefusedAtSchema.Type;
+
 export const PanelMessage = UiSchema.TaggedEnum({
   Changed: { change: ProviderDraftSchema },
   /** `null` for one that is not in the list, which is then typed. */
@@ -32,7 +35,7 @@ export const PanelMessage = UiSchema.TaggedEnum({
   Done: { title: Schema.optionalKey(Schema.String), text: Schema.optionalKey(Schema.String) },
   Failed: { what: Schema.String, why: Schema.String },
   /** The same for what is said beside the button that was pressed. */
-  Refused: { where: Schema.Literals(["sign-in", "save"]), why: Schema.String },
+  Refused: { where: RefusedAtSchema, why: Schema.String },
 });
 export type PanelMessage = typeof PanelMessage.Type;
 
@@ -46,7 +49,7 @@ export const PanelModelSchema = Schema.Struct({
   openedFlowId: Schema.NullOr(Schema.String),
   code: Schema.String,
   isBusy: Schema.Boolean,
-  refusal: Schema.NullOr(Schema.Struct({ where: Schema.Literals(["sign-in", "save"]), why: Schema.String })),
+  refusal: Schema.NullOr(Schema.Struct({ where: RefusedAtSchema, why: Schema.String })),
   showsAllModels: Schema.Boolean,
   asksRemoval: Schema.Boolean,
 });

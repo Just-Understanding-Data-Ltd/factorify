@@ -19,25 +19,30 @@ interface ReturnOption {
   readonly returnTo?: string | undefined;
 }
 
+interface DialogOptions<Msg> extends ClassOption, ReturnOption {
+  readonly title: string;
+  readonly text?: View.Input<Msg>;
+  readonly onClose: Msg;
+}
+
 /**
  * A window over the page, to do one thing in. Its content scrolls between a title and a footer that stay in view.
  * Escape, the cross and what the footer offers close it. A click beside it does not, so that nothing typed is lost.
  */
 export const Dialog = <Msg>(
   h: Html.H<Msg>,
-  opts: ClassOption & ReturnOption & {
-    readonly title: string;
-    readonly text?: View.Input<Msg>;
-    readonly onClose: Msg;
+  opts: DialogOptions<Msg> & {
     /** What is filled in here is sent: by the submit button in the footer, or by Enter in a field. */
     readonly onSubmit?: Msg;
+    /** Nothing closes it for now. */
+    readonly stays?: boolean;
     readonly footer: View.Input<Msg>;
   },
   ...body: ReadonlyArray<View.Input<Msg>>
 ) =>
   DialogPrimitive(h, {
     props: { open: true, disablePointerDismissal: true, triggerId: opts.returnTo ?? null },
-    onEmit: { RequestedClose: () => opts.onClose, RequestedOpen: () => undefined, Settled: () => undefined },
+    onEmit: { RequestedClose: () => (opts.stays ? undefined : opts.onClose), RequestedOpen: () => undefined, Settled: () => undefined },
     view: (dialog) => {
       const { onSubmit } = opts;
       const content = [
@@ -53,7 +58,7 @@ export const Dialog = <Msg>(
           ? content
           : h.form.attr("novalidate", "").class("flex min-h-0 flex-1 flex-col").on("submit", () => onSubmit).children(content),
         dialog
-          .close(Button(h, { variant: "ghost", size: "icon-sm", class: "absolute top-3 right-3 text-muted-foreground" }))
+          .close(Button(h, { variant: "ghost", size: "icon-sm", class: "absolute top-3 right-3 text-muted-foreground", props: { disabled: opts.stays } }))
           .attr("aria-label", "Close")
           .children(Icon(h, XIcon)),
       );
@@ -67,27 +72,25 @@ export const Dialog = <Msg>(
 const noteClass = "mr-auto min-w-0 flex-1 basis-full text-xs leading-relaxed wrap-anywhere sm:basis-52";
 const Refusal = <Msg>(h: Html.H<Msg>, why: View.Input<Msg>) => h.p.attr("role", "alert").class(cn(noteClass, "text-red-300")).children(why);
 
+interface FormOptions<Msg> {
+  /** What has to be put right first. */
+  readonly lacks?: string | undefined;
+  /** Why the control plane did not take it, until something is changed. */
+  readonly refusal?: View.Input<Msg> | null;
+  readonly reset?: { readonly label: string; readonly onReset: Msg };
+  /** What the button that sends it says. */
+  readonly send: string;
+  readonly canSend: boolean;
+  /** It is being sent. */
+  readonly busy: boolean;
+}
+
 /**
- * What a form in a dialog ends in, always in view: why it was not sent or what is still missing, what puts back how it
- * was at first, the way out, and the button that sends it.
+ * What a form ends in: why it was not sent or what is still missing, what puts back how it was at first, the way out,
+ * and the button that sends it, which keeps the focus meanwhile, for when that fails.
  */
-export const FormFooter = <Msg>(
-  h: Html.H<Msg>,
-  opts: {
-    /** What has to be put right first. */
-    readonly lacks?: string | undefined;
-    /** Why the control plane did not take it, until something is changed. */
-    readonly refusal?: View.Input<Msg> | null;
-    readonly reset?: { readonly label: string; readonly onReset: Msg };
-    readonly onCancel: Msg;
-    /** What the button that sends it says. */
-    readonly send: string;
-    readonly canSend: boolean;
-    /** It is being sent, and stays until there is an answer. The focus stays on the button, for when that fails. */
-    readonly busy?: boolean;
-  },
-) => {
-  const { lacks, refusal = null, reset, busy = false } = opts;
+export const FormFooter = <Msg>(h: Html.H<Msg>, opts: FormOptions<Msg> & { readonly onCancel: Msg }) => {
+  const { lacks, refusal = null, reset, busy } = opts;
   return [
     refusal !== null
       ? Refusal(h, refusal)
@@ -99,6 +102,13 @@ export const FormFooter = <Msg>(
     Button(h, { class: "max-sm:h-9", props: { disabled: busy || !opts.canSend, focusableWhenDisabled: busy, type: "submit" } }).children(opts.send),
   ];
 };
+
+/**
+ * A dialog with a form in it. While that is being sent it stays, however somebody tries to leave it: what comes of it
+ * is said here, and nobody would hear that it was refused.
+ */
+export const FormDialog = <Msg>(h: Html.H<Msg>, opts: DialogOptions<Msg> & FormOptions<Msg> & { readonly onSubmit: Msg }, ...body: ReadonlyArray<View.Input<Msg>>) =>
+  Dialog(h, { ...opts, stays: opts.busy, footer: FormFooter(h, { ...opts, onCancel: opts.onClose }) }, ...body);
 
 /** Asks before something is done that cannot be taken back. The way out has the focus. */
 export const AlertDialog = <Msg>(

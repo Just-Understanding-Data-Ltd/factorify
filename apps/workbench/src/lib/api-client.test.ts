@@ -1,12 +1,14 @@
+import { controlPlaneContracts } from "@factorify/application/control-plane/catalog";
 import { RunEntrySchema } from "@factorify/sdk/protocol";
 import { Effect, Schema } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { inWorkbench } from "../testing";
 import { answered, asked as question, ran } from "../testing/conversation";
 import { article, factoryRow, olderRunData, paused, runRow, waitingRun, workflowRunData } from "../testing/fixtures";
-import { getConversation, getLatestWorkflowRun, getWorkflowHierarchy, listFactories } from "./api-client";
+import { ask, getConversation, getLatestWorkflowRun, getWorkflowHierarchy, listFactories } from "./api-client";
+import type { WorkbenchApiError } from "./errors";
 import type { WorkflowHierarchyData } from "./types";
 
 const { attr, text } = Locator;
@@ -66,6 +68,18 @@ describe("the control plane client", () => {
       expect(await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }))).toEqual(olderRunData());
       expect(await Effect.runPromise(listFactories())).toEqual([factory]);
     }
+  });
+
+  // A form that is being sent stays open until there is an answer, so there has to be one.
+  it("stops waiting for an answer that does not come, and says what that means", async () => {
+    const clock = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+    onTestFinished(() => clock.mockRestore());
+    vi.stubGlobal("fetch", (_url: string, { signal }: RequestInit) => (signal?.aborted ? Promise.reject(new DOMException("signal timed out", "TimeoutError")) : Promise.resolve(Response.json({ factories: [], rubrics: [] }))));
+    const asked = <A>(call: Effect.Effect<A, WorkbenchApiError>) => Effect.runPromise(Effect.map(Effect.flip(call), ({ message, status }) => ({ message, status })));
+    expect(await asked(listFactories())).toEqual({ status: 0, message: "The control plane did not answer within a minute" });
+    // Whether it was done is not known.
+    const sent = ask(controlPlaneContracts.factories.setApproval, { factoryId: "articles", mode: "auto_approve" });
+    expect(await asked(sent)).toEqual({ status: 0, message: "The control plane did not answer within a minute. It may have done it all the same, so look before you try again." });
   });
 
   // A header takes only Latin-1, so a file with another name could not be uploaded.

@@ -1,7 +1,7 @@
 import type { NamedAgent } from "@factorify/sdk/settings";
 import type { Schema } from "effect";
 import type { Html } from "effect/ui/html";
-import { Dialog, FormFooter } from "@wb/components/ui/dialog";
+import { FormDialog } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
 import { LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
@@ -31,6 +31,8 @@ export const ArmAgentsModal = <Msg>(
     readonly slug: string;
     readonly config: Schema.JsonObject;
     readonly saving: boolean;
+    /** Why it was not saved, until something is changed. */
+    readonly refusal: string | null;
     readonly onSlug: (slug: string) => Msg;
     readonly onConfig: (config: Schema.JsonObject) => Msg;
     readonly onSave: Msg;
@@ -97,7 +99,7 @@ export const ArmAgentsModal = <Msg>(
     );
   };
 
-  return Dialog(
+  return FormDialog(
     h,
     {
       title: "Try other agents",
@@ -105,7 +107,10 @@ export const ArmAgentsModal = <Msg>(
       class: "max-w-2xl",
       onClose: opts.onClose,
       onSubmit: opts.onSave,
-      footer: FormFooter(h, { send: opts.saving ? "Saving..." : "Save as new arm", canSend: !opts.saving && !isTaken && opts.slug.trim() !== "", onCancel: opts.onClose }),
+      send: opts.saving ? "Saving..." : "Save as new arm",
+      canSend: !isTaken && opts.slug.trim() !== "",
+      busy: opts.saving,
+      refusal: opts.refusal && `It was not saved. ${opts.refusal}`,
     },
     h.div.class("space-y-5").children(
       LabelledField(

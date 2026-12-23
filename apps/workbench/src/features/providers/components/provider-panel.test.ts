@@ -273,16 +273,20 @@ describe("removing a provider", () => {
     open(team)
       .click(button("Remove provider"))
       .click(button("Remove"))
-      .expect(button("Remove")).toBeDisabled()
+      .expect(button("Remove")).toHaveAttribute("aria-disabled", "true")
       .expectHas(DeleteProviderCommand.make({ providerId: "claude" }).pipe(anyAnswer))
       .resolve(DeleteProviderCommand, { ok: true })
       .sent(ToastProvider, toast.success({ id: "provider-claude", title: "Claude Code was removed" }))
       .emitted({ _tag: "Removed" });
   });
 
-  it("says why it could not be removed", () => {
-    open(team).click(button("Remove provider")).click(button("Remove")).fail(DeleteProviderCommand, busy)
-      .sent(ToastProvider, toast.error({ id: "provider-claude", title: "Claude Code was not removed", description: "Busy" }))
-      .expect(HtmlLocator.role("alertdialog")).toBeAbsent();
+  it("says in the question why it was not removed, or in a notice to somebody who has closed that", () => {
+    const question = HtmlLocator.role("alertdialog");
+    const why = HtmlLocator.role("alert");
+    const confirmed = () => open(team).click(button("Remove provider")).click(button("Remove"));
+    confirmed().fail(DeleteProviderCommand, busy).expect(why).toHaveText("It was not removed. Busy").expect(question).toExist()
+      .childEmit(...escaped).expect(question).toBeAbsent().click(button("Remove provider")).expect(why).toBeAbsent();
+    confirmed().keepPending(DeleteProviderCommand).childEmit(...escaped).fail(DeleteProviderCommand, busy)
+      .sent(ToastProvider, toast.error({ id: "provider-claude", title: "Claude Code was not removed", description: "Busy" })).expect(why).toBeAbsent();
   });
 });

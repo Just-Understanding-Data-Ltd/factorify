@@ -7,7 +7,7 @@ import { caution } from "@wb/features/dashboard/components/caution";
 import { Folded } from "@wb/features/dashboard/components/folded";
 import { Section } from "@wb/features/dashboard/components/section";
 import { roomText, workerQueueText } from "@wb/features/dashboard/queue-room";
-import { fmtDateTime, fmtFromNow } from "@wb/lib/format";
+import { fmtAgo, fmtDateTime } from "@wb/lib/format";
 import type { WorkerRow } from "@wb/lib/types";
 
 type Load = NonNullable<WorkerRow["load"]>;
@@ -21,7 +21,7 @@ const RESOURCES: ReadonlyArray<{ readonly id: Load["queues"][number]["resource"]
 
 const doing = (worker: WorkerRow, now: number | null): string => {
   const { cwnd: limit, in_flight: running, last_heartbeat_at: heard, max_concurrency: most, status } = worker;
-  if (status === "offline") return `Last heard from ${now === null ? fmtDateTime(heard) : fmtFromNow(heard, now)}.`;
+  if (status === "offline") return `Last heard from ${now === null ? fmtDateTime(heard) : fmtAgo(heard, now)}.`;
   return status === "draining" ? "Takes no new work, and finishes what it has." : roomText({ running, limit, most });
 };
 

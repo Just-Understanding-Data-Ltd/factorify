@@ -5,8 +5,8 @@ import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
 import { toast, ToastProvider } from "../../components/ui/sonner";
 import type { WorkflowHierarchyData } from "../../lib/types";
-import { anyAnswer, button } from "../../testing";
-import { waitingRun } from "../../testing/fixtures";
+import { anyAnswer, button, escaped } from "../../testing";
+import { busy, waitingRun } from "../../testing/fixtures";
 import { ResetWorkflowViewCommand, SaveWorkflowViewCommand } from "./queries";
 import { WorkflowDetailPage } from "./workflow-detail-page";
 
@@ -41,6 +41,14 @@ describe("what a run's page shows", () => {
       .resolve(SaveWorkflowViewCommand, answer)
       .sent(ToastProvider, toast.success({ id: "wf-Saved what this page shows", title: "Saved what this page shows" }))
       .expect(dialog).toBeAbsent();
+  });
+
+  it("stays as it was typed when it could not be saved, and says why", () => {
+    const more = label("More to show at the top, from the input");
+    open({}).type(more, "Topic = payload.topic").click(button("Save")).keepPending(SaveWorkflowViewCommand).expect(button("Saving...")).toHaveAttribute("aria-disabled", "true")
+      .childEmit(...escaped).fail(SaveWorkflowViewCommand, busy)
+      .expect(role("alert")).toHaveText("It was not saved. Busy").expect(more).toHaveValue("Topic = payload.topic")
+      .type(more, "Topic = topic").expect(role("alert")).toBeAbsent().childEmit(...escaped).expect(dialog).toBeAbsent();
   });
 
   it("can be put back to the default", () => {

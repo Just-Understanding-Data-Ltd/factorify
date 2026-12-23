@@ -198,6 +198,11 @@ describe("the queues", () => {
       .expectHas(CreateQueueCommand.make({ id: "renders", maxConcurrency: 2 }).pipe(anyAnswer));
   });
 
+  it("keep the focus where it is while a new one is made, for when that fails", () => {
+    drafted().type(name, "renders").click(button("Create queue")).keepPending(CreateQueueCommand).expect(button("Create queue")).toHaveAttribute("aria-disabled", "true").expect(button("Cancel")).toBeDisabled()
+      .fail(CreateQueueCommand, busy).sent(ToastProvider, toast.error({ id: "dash-err", title: "That did not work", description: "Busy" })).expect(name).toHaveValue("renders").expect(button("Create queue")).toBeDisabled(false);
+  });
+
   it("give the focus back to where their form was opened, and leave it alone while somebody types", () => {
     drafted().type(name, "r").expectNone().click(button("Cancel")).expectHas(toButton).expect(name).toBeAbsent();
   });

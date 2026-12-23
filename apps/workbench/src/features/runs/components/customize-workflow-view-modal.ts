@@ -6,7 +6,7 @@ import {
 } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
-import { Dialog, FormFooter } from "@wb/components/ui/dialog";
+import { FormDialog } from "@wb/components/ui/dialog";
 import { CheckField, fieldLabelClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
@@ -74,6 +74,8 @@ export const CustomizeViewModalStateSchema = Schema.Struct({
   draft: Schema.NullOr(WorkflowDetailViewConfigSchema),
   metaFieldsText: Schema.String,
   saving: Schema.Boolean,
+  /** Why it was not saved, until something is changed. */
+  error: Schema.NullOr(Schema.String),
 });
 export type CustomizeViewModalState = typeof CustomizeViewModalStateSchema.Type;
 
@@ -82,6 +84,7 @@ export const initialCustomizeViewState: CustomizeViewModalState = {
   draft: null,
   metaFieldsText: "",
   saving: false,
+  error: null,
 };
 
 /** What the page of a run shows. It is set for a whole factory, so that all its runs look the same to everyone. */
@@ -98,8 +101,9 @@ export const CustomizeWorkflowViewModal = <Msg>(
   },
 ) => {
   if (!opts.state.open) return null;
+  const { error, saving } = opts.state;
   const cfg = opts.state.draft ?? opts.currentConfig;
-  const redraft = (draft: WorkflowDetailViewConfig) => opts.onChange({ ...opts.state, draft });
+  const redraft = (draft: WorkflowDetailViewConfig) => opts.onChange({ ...opts.state, draft, error: null });
   const checkbox = (id: string, label: string, checked: boolean, toggledTo: WorkflowDetailViewConfig) =>
     CheckField(h, { label, checked, onToggle: redraft(toggledTo) }).key(id);
   const choices = (name: string, boxes: ReadonlyArray<ReturnType<typeof checkbox>>) =>
@@ -108,19 +112,18 @@ export const CustomizeWorkflowViewModal = <Msg>(
       h.div.class("flex flex-wrap gap-x-5 gap-y-2").children(boxes),
     );
 
-  return Dialog(
+  return FormDialog(
     h,
     {
       title: "What this page shows",
       text: `This counts for every run of "${opts.factoryName}", and for everyone who opens one.`,
       onClose: opts.onClose,
       onSubmit: opts.onSave,
-      footer: FormFooter(h, {
-        send: opts.state.saving ? "Saving..." : "Save",
-        canSend: !opts.state.saving,
-        reset: { label: "Back to the default", onReset: opts.onReset },
-        onCancel: opts.onClose,
-      }),
+      send: saving ? "Saving..." : "Save",
+      canSend: true,
+      busy: saving,
+      refusal: error && `It was not saved. ${error}`,
+      reset: { label: "Back to the default", onReset: opts.onReset },
     },
     h.div.class("space-y-5").children(
       LabelledField(
@@ -144,7 +147,7 @@ export const CustomizeWorkflowViewModal = <Msg>(
         Textarea(h, {
           class: "min-h-20 font-mono",
           props: { value: opts.state.metaFieldsText },
-          onUpdate: ({ value }) => opts.onChange({ ...opts.state, metaFieldsText: value }),
+          onUpdate: ({ value }) => opts.onChange({ ...opts.state, metaFieldsText: value, error: null }),
         }),
       ),
     ),

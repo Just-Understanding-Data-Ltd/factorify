@@ -9,7 +9,7 @@ import { QueryView } from "@wb/components/shared/query-view";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@wb/components/ui/card";
-import { Dialog, FormFooter } from "@wb/components/ui/dialog";
+import { FormDialog } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
 import { LabelledField } from "@wb/components/ui/labelled-field";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
@@ -362,14 +362,16 @@ export const BenchmarksPage = Html.component({
           ),
 
           model.createOpen &&
-            Dialog(
+            FormDialog(
               h,
               {
                 title: "Create Benchmark Suite",
                 text: "Group past runs to compare arms on.",
                 onClose: BenchMsg.CloseCreate(),
                 onSubmit: BenchMsg.SubmitCreate(),
-                footer: FormFooter(h, { send: "Create Suite", canSend: !model.busy && model.name.trim() !== "" && factory !== undefined, onCancel: BenchMsg.CloseCreate() }),
+                send: "Create Suite",
+                canSend: model.name.trim() !== "" && factory !== undefined,
+                busy: model.busy,
               },
               h.div.class("space-y-5").children(
                 LabelledField(h, { label: "Suite Name" }, Input(h, { props: { value: model.name }, onUpdate: BenchMsg.NameChanged }).attr("placeholder", "Our twenty best runs")),

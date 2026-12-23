@@ -101,7 +101,8 @@ export class BackupDbCommand extends Command.Service<BackupDbCommand>()("workben
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag, AuditTag],
 }) {
-  static readonly layer = this.toLayer(() => api.ask(cp.admin.backupDatabase, {}));
+  // It is uploaded as well.
+  static readonly layer = this.toLayer(() => api.ask(cp.admin.backupDatabase, {}, { minutes: 15 }));
 }
 
 /** Reads all of the page again. */

@@ -86,7 +86,7 @@ describe("the benchmarks", () => {
       .type(label("Suite Name"), "Silver");
     form.expect(choice("clips")).toHaveValue("articles").click(button("Create Suite"))
       .expectHas(CreateBenchmarkSuiteCommand.make({ name: "Silver", factoryId: "articles", description: "" }).pipe(anyAnswer));
-    form.loaded("factories", []).expect(button("Create Suite")).toBeDisabled();
+    open().loaded("factories", []).click(button("New Suite")).type(label("Suite Name"), "Silver").expect(button("Create Suite")).toBeDisabled();
   });
 
   // The arms that were picked for one suite were once replayed on the next.

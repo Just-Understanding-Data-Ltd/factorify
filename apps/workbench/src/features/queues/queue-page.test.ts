@@ -5,7 +5,7 @@ import { toast, ToastProvider } from "../../components/ui/sonner";
 import { WorkbenchApiError } from "../../lib/errors";
 import { refresh } from "../../lib/queries";
 import { navigatePush, navigateReplace, WorkbenchRoute } from "../../lib/routes";
-import { anyAnswer, button, choice, link, row } from "../../testing";
+import { anyAnswer, button, choice, escaped, link, row } from "../../testing";
 import { busy, factories, runRow, runsPage } from "../../testing/fixtures";
 import { PushCsvCommand } from "./queries";
 import { QueuePage } from "./queue-page";
@@ -108,8 +108,15 @@ describe("the queue", () => {
     it("stays open with what was typed when no run was started, and says why", () => {
       typed().click(start).resolve(PushCsvCommand, { ...answer, enqueued: [], skippedDuplicates: 1 })
         .expect(form).toHaveText(/A run with the title and input of each line is there already\./).expect(label("Lines")).toHaveValue("title\nOne");
-      typed().click(start).expect(start).toBeDisabled().fail(PushCsvCommand, new WorkbenchApiError({ status: 400, message: "topic: Missing key", path: "/v1/queues/default/push-csv" }))
+      typed().click(start).fail(PushCsvCommand, new WorkbenchApiError({ status: 400, message: "topic: Missing key", path: "/v1/queues/default/push-csv" }))
         .expect(form).toHaveText(/topic: Missing key/).expect(start).toBeDisabled(false).type(label("Lines"), "title\nTwo").expect(text("topic: Missing key")).toBeAbsent();
+    });
+
+    // Whoever closed it meanwhile never heard that no run was started.
+    it("stays until there is an answer, however somebody tries to leave it", () => {
+      typed().click(start).keepPending(PushCsvCommand).expect(button("Starting...")).toHaveAttribute("aria-disabled", "true").expect(button("Cancel")).toBeDisabled().expect(button("Close")).toBeDisabled()
+        .childEmit(...escaped).expect(form).toExist()
+        .fail(PushCsvCommand, busy).expect(form).toHaveText(/Busy/).childEmit(...escaped).expect(form).toBeAbsent();
     });
   });
 });

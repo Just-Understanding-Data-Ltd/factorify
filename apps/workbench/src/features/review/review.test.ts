@@ -13,7 +13,7 @@ import { reviewPages } from "./review-pages";
 import { ReviewQueuePage } from "./review-queue-page";
 import { ResetReviewSettingsCommand, SaveReviewSettingsCommand, SubmitReviewCommand } from "./queries";
 import { navigatePush, navigateReplace, openRun, WorkbenchRoute } from "../../lib/routes";
-import { anyAnswer, button, choice } from "../../testing";
+import { anyAnswer, button, choice, escaped } from "../../testing";
 import { busy, factoryRow, runRow } from "../../testing/fixtures";
 
 const { text } = Locator;
@@ -173,8 +173,10 @@ describe("the settings of a factory's page", () => {
       .emitted(ReviewSettingsFormEvents.Closed());
   });
 
-  it("are left as they were by closing the form", () => {
+  it("are left as they were by closing the form, which stays while they are being saved", () => {
     open().click(button("Cancel")).emitted(ReviewSettingsFormEvents.Closed());
+    open().click(button("Save")).keepPending(SaveReviewSettingsCommand).expect(button("Saving...")).toHaveAttribute("aria-disabled", "true")
+      .childEmit(...escaped).fail(SaveReviewSettingsCommand, busy).expect(HtmlLocator.role("alert")).toHaveText("They were not saved. Busy").childEmit(...escaped).emitted(ReviewSettingsFormEvents.Closed());
   });
 
   it("can be given back to the factory, and stay open when that fails", () => {
