@@ -26,6 +26,7 @@ import {
 } from "@factorify/runtime";
 import { webhookDeliveries, webhookTriggers } from "./schema";
 import type { CreateWebhookTriggerInput, UpdateWebhookTriggerInput } from "./trigger-inputs";
+import { targetAfter } from "./trigger-target";
 import {
   mapWebhookToFactoryPayload,
   matchesWebhookFilters,
@@ -265,11 +266,14 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
     inTransaction(db, (tx) => {
       const existing = selectTrigger(tx, id);
       if (!existing) return undefined;
+      const target = targetAfter(existing, patch);
+      // One whose factory is gone can still be renamed, paused or moved, only not to another that cannot run.
+      const refusal = target.factory_id === existing.factory_id ? undefined : factoryRefusal(tx, target.factory_id);
+      if (refusal !== undefined) return refuse("bad_request", refusal);
       tx.update(webhookTriggers)
         .set({
           name: patch.name?.trim() || existing.name,
-          queue_id: patch.queueId?.trim() || existing.queue_id,
-          arm_id: patch.armId?.trim() || existing.arm_id,
+          ...target,
           filter_rules_json: patch.filterRules ? JSON.stringify(patch.filterRules) : existing.filter_rules_json,
           enabled: patch.enabled ?? existing.enabled,
           updated_at: new Date().toISOString(),

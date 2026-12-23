@@ -35,6 +35,14 @@ it("a change to a schedule keeps what a firing wrote just before it", async () =
   expect(await run(schedules.getSchedule(id))).toMatchObject({ name: "Every night", next_run_at: "2099-01-01T03:00:00.000Z" });
 });
 
+it("a schedule that moves to another factory lets go of a variant of the old one", async () => {
+  const schedules = makeWorkflowSchedules(openSchedulesDb().db);
+  const { id } = await run(schedules.createSchedule({ name: "Nightly", factoryId: "f1", armId: "a1", cronExpr: "0 3 * * *" }));
+  expect(await run(schedules.updateSchedule(id, { factoryId: "f1", name: "Every night" }))).toMatchObject({ factory_id: "f1", arm_id: "a1" });
+  expect(await run(schedules.updateSchedule(id, { factoryId: "f2" }))).toMatchObject({ factory_id: "f2", arm_id: "auto" });
+  expect(await run(schedules.updateSchedule(id, { factoryId: "f3", armId: "a3" }))).toMatchObject({ factory_id: "f3", arm_id: "a3" });
+});
+
 it("a refused schedule leaves nothing behind", async () => {
   const { db } = openSchedulesDb();
   const schedules = makeWorkflowSchedules(db);

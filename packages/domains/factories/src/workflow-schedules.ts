@@ -26,6 +26,7 @@ import type { ScheduleFiringSchema, WorkflowScheduleView } from "./schedule-sche
 import { LEFT_OUT, MISSED, scheduleViewer, type WorkflowSchedule } from "./schedule-views";
 import { workflowSchedules } from "./schema";
 import { type CreateScheduleInput, MAX_BATCH_SIZE, type UpdateScheduleInput } from "./trigger-inputs";
+import { targetAfter } from "./trigger-target";
 
 export type ScheduleTriggerOutcome = typeof ScheduleFiringSchema.Type & {
   /** What a tick recorded (the runs it cancelled under cancel_other, then its own outcome), for the caller to announce after commit. */
@@ -358,9 +359,7 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
         const row = {
           ...existing,
           name: patch.name?.trim() || existing.name,
-          factory_id: patch.factoryId?.trim() || existing.factory_id,
-          queue_id: patch.queueId?.trim() || existing.queue_id,
-          arm_id: patch.armId?.trim() || existing.arm_id,
+          ...targetAfter(existing, patch),
           cron_expr: cronExpr,
           timezone,
           status: patch.status ?? existing.status,

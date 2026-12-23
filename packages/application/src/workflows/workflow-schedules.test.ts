@@ -705,10 +705,13 @@ describe("what a schedule says of itself", () => {
   });
 
   it.each(["buffer_one", "cancel_other"] as const)("says that a time waits for its last run, under %s", async (overlapPolicy) => {
-    const { view, runIds, setStatus, outcomesAt } = await openView({ cronExpr: "0 * * * *", overlapPolicy });
+    const { repo, view, runIds, setStatus, outcomesAt } = await openView({ cronExpr: "0 * * * *", overlapPolicy });
     await outcomesAt("09:01");
     setStatus(runIds()[0], "running");
     expect(await outcomesAt("10:01")).toEqual(["buffered"]);
+    // A new name changes nothing of that, nor of when it is due.
+    const { next_run_at } = await view();
+    expect(await Effect.runPromise(repo.updateSchedule("sch", { name: "Renamed" }))).toMatchObject({ next_run_at });
     expect(await view()).toMatchObject({ obstacle: { kind: "waiting", message: "It was due while its last run was going, and starts as soon as that has ended" } });
     setStatus(runIds()[0], "cancelled");
     expect(await outcomesAt("10:02")).toEqual(["triggered"]);

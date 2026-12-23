@@ -59,6 +59,7 @@ export type CreateWebhookTriggerInput = typeof WebhookCreateInputSchema.Type;
 export const WebhookUpdateInputSchema = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
   enabled: Schema.optionalKey(Schema.Boolean),
+  factoryId: Schema.optionalKey(Schema.String),
   queueId: Schema.optionalKey(Schema.String),
   armId: Schema.optionalKey(Schema.String),
   filterRules: Schema.optionalKey(Schema.Array(WebhookFilterRuleSchema)),

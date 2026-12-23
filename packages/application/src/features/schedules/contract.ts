@@ -48,6 +48,7 @@ export const getSchedule = contract({
 export const updateSchedule = contract({
   id: "schedules.update",
   summary: "Change a schedule's cron, timezone, target, payload or status (pause and resume).",
+  details: "Another factory lets go of a pinned arm, unless `armId` names a new one.",
   auth: "tailscale-operator",
   http: { method: "PATCH", path: "/v1/schedules/:scheduleId" },
   input: Schema.Struct({ ...ScheduleUpdateInputSchema.fields, ...ScheduleIdInput.fields }),

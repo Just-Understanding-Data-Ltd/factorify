@@ -10,6 +10,7 @@ import { openTestDb } from "../platform/testing";
 // writes to the trigger, the delivery log, the queue and the run it enqueues.
 
 const RunRow = Schema.Struct({
+  factory_id: Schema.String,
   queue_id: Schema.String,
   current_stage: Schema.String,
   status: Schema.String,
@@ -114,6 +115,24 @@ describe("webhook triggers service", () => {
     const { webhooks } = await setup();
     expect(await failureOf(webhooks.createTrigger({ name: " ", factoryId: "hook-fac" }))).toMatchObject({ code: "bad_request", message: "A webhook needs a name" });
     expect(await Effect.runPromise(webhooks.listTriggers())).toHaveLength(1);
+  });
+
+  it("moves to another factory with the address and the secret that it has, and lets go of a variant of the old one", async () => {
+    const { db, webhooks, trigger, deliver, runOf } = await setup();
+    await Effect.runPromise(addFactories(db, "next-fac"));
+    const change = (patch: Parameters<typeof webhooks.updateTrigger>[1]) => webhooks.updateTrigger(trigger.id, patch);
+    // The factory that it has already is no move.
+    expect(await Effect.runPromise(change({ factoryId: "hook-fac", armId: "arm-of-hook-fac" }))).toMatchObject({ armId: "arm-of-hook-fac" });
+    expect(await Effect.runPromise(change({ factoryId: "hook-fac", name: "Renamed" }))).toMatchObject({ name: "Renamed", armId: "arm-of-hook-fac" });
+
+    expect(await failureOf(change({ factoryId: "nowhere" }))).toMatchObject({ code: "bad_request", message: 'There is no factory "nowhere"' });
+    db.raw.prepare("DELETE FROM factories WHERE id = 'hook-fac'").run();
+    expect(await Effect.runPromise(change({ factoryId: "hook-fac", enabled: true }))).toMatchObject({ obstacle: 'There is no factory "hook-fac"' });
+
+    const { id, ingestPath, secretHint, queueId, filterRules } = trigger;
+    expect(await Effect.runPromise(change({ factoryId: " next-fac " }))).toMatchObject({ id, ingestPath, secretHint, queueId, filterRules, factoryId: "next-fac", armId: "auto", obstacle: null });
+    const { runId = "" } = await deliver(published);
+    expect(runOf(runId)).toMatchObject({ factory_id: "next-fac", queue_id: "hooks-q" });
   });
 
   // @spec INV-DISPATCH-029
