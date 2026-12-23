@@ -13,6 +13,7 @@ import { computeContextUsage } from "./domain/context-usage";
 import { paginateOffsetRows, sortDataTableRows } from "./domain/data-table-utils";
 import type { AgentStreamItemRow, RunActivityRow } from "./domain/types";
 import { floorCounts, RUN_STATUSES, spanStatus } from "./domain/run-status";
+import { fmtDuration } from "./lib/format";
 import { olderRunData, runRow } from "./testing/fixtures";
 
 const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
@@ -257,6 +258,12 @@ describe("typed payload draft", () => {
       floorCounts([{ status: "waiting-human-review" }, { status: "queued" }, { status: "passed" }]),
     ).toEqual({ queued: 1, running: 0, waiting: 1, shipped: 1, failed: 0 });
     expect(RUN_STATUSES).toContain("waiting-human-review");
+  });
+});
+
+describe("a duration", () => {
+  it("never says 60 seconds", () => {
+    expect([null, 250, 59_940, 59_960, 61_000, 119_600].map(fmtDuration)).toEqual(["-", "250ms", "59.9s", "1m 0s", "1m 1s", "2m 0s"]);
   });
 });
 
