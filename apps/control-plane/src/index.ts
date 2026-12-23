@@ -268,7 +268,8 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
             }
           }),
         ),
-        Effect.catchDefect(() =>
+        // A bug, or an interruption from inside the work: left alone, either would end the process.
+        Effect.catchCause(() =>
           Effect.sync(() => {
             if (!res.headersSent) sendJson(res, 500, { error: "Internal server error" });
           }),

@@ -87,7 +87,7 @@ export const makeUseCaseMcp = (
         Effect.map((outcome) => toolResult(outcome.httpStatus, outcome.output)),
         Effect.tapCause(logServerError),
         Effect.catch((err) => Effect.succeed(failureResult(err))),
-        Effect.catchDefect(() => Effect.succeed(toolResult(500, { error: "Internal server error" }))),
+        Effect.catchCause(() => Effect.succeed(toolResult(500, { error: "Internal server error" }))),
       ),
     );
   };

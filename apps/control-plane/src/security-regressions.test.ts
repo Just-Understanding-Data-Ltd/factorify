@@ -495,6 +495,7 @@ describe("control plane security regressions", () => {
     const health = await fetch(`${base}/health`);
     expect(health.status).toBe(200);
   });
+
   it("an attachment that is too large, or a form with one, is told so", async () => {
     const { base } = await boot();
     await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", items: [{ runId: "run_a", title: "A", payloadJson: "{}" }] });
@@ -511,6 +512,7 @@ describe("control plane security regressions", () => {
     expect((await readJson(form, Refused)).error).toContain("Allowed: image/png, image/jpeg, image/webp, video/mp4, video/webm");
     expect((await fetch(`${base}/health`)).status).toBe(200);
   });
+
   it("an attachment is kept under its own name and the ending of its type, which its first bytes must show", async () => {
     const { base } = await boot();
     await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", items: [{ runId: "run_a", title: "A", payloadJson: "{}" }] });

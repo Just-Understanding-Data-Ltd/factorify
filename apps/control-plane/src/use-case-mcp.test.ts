@@ -133,12 +133,15 @@ describe("control-plane MCP endpoint", () => {
     }
     expect(log.filter((line) => /^db_error: .*no such table: annotations/.test(line))).toHaveLength(2);
 
-    vi.spyOn(srv.annotations, "list").mockReturnValue(Effect.die(new Error("a bug")));
-    for (const { status, text } of await both()) {
-      expect(status).toBe(500);
-      expect(text).toBe(JSON.stringify({ error: "Internal server error" }));
+    const list = vi.spyOn(srv.annotations, "list");
+    for (const [broken, why] of [[Effect.die(new Error("a bug")), "Error: a bug"], [Effect.interrupt, "Error: All fibers interrupted without error"]] as const) {
+      list.mockReturnValue(broken);
+      for (const { status, text } of await both()) {
+        expect(status).toBe(500);
+        expect(text).toBe(JSON.stringify({ error: "Internal server error" }));
+      }
+      expect(log.filter((line) => line === `Unhandled control-plane error: ${why}`)).toHaveLength(2);
     }
-    expect(log.filter((line) => line === "Unhandled control-plane error: Error: a bug")).toHaveLength(2);
   });
 
   it("refuses a cross-site request, takes POST only and reports an unknown tool", async () => {
