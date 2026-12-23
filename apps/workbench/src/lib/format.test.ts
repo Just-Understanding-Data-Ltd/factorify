@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { fmtDuration, fmtFromNow, fmtUsd } from "./format";
+import { describe, expect, it, vi } from "vitest";
+import { fmtDayAndTime, fmtDuration, fmtFromNow, fmtUsd } from "./format";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -27,6 +27,44 @@ describe("an instant told from now", () => {
 
   it("is a dash without one, and the text itself when it names none", () => {
     expect([fmtFromNow(null, now), fmtFromNow("soon", now)]).toEqual(["-", "soon"]);
+  });
+});
+
+describe("a day and a time", () => {
+  /** A Wednesday, at noon in London and one in the morning of Thursday in Auckland. */
+  const now = Date.parse("2026-12-23T12:00:00Z");
+
+  it("names the days around now, then the weekday, and then the date", () => {
+    const told = (iso: string) => fmtDayAndTime(iso, now, "Europe/London");
+    expect(told("2026-12-23T19:00:00Z")).toBe("today at 19:00");
+    expect(told("2026-12-23T00:00:00Z")).toBe("today at 00:00");
+    expect(told("2026-12-24T07:05:00Z")).toBe("tomorrow at 07:05");
+    expect(told("2026-12-22T23:59:00Z")).toBe("yesterday at 23:59");
+    expect(told("2026-12-25T07:00:00Z")).toBe("Friday at 07:00");
+    expect(told("2026-12-29T07:00:00Z")).toBe("Tuesday at 07:00");
+    expect(told("2026-12-21T07:00:00Z")).toBe("Monday at 07:00");
+    // A week away has the name of today, or of the day it is told on.
+    expect(told("2026-12-30T07:00:00Z")).toBe("Wed 30 December at 07:00");
+    expect(told("2026-12-16T07:00:00Z")).toBe("Wed 16 December at 07:00");
+    expect(told("2027-01-04T07:00:00Z")).toBe("Mon 4 January at 07:00");
+    expect(told("2028-02-29T07:00:00Z")).toBe("Tue 29 February 2028 at 07:00");
+  });
+
+  it("goes by the clock and the calendar of its zone", () => {
+    expect(fmtDayAndTime("2026-12-23T12:30:00Z", now, "Pacific/Auckland")).toBe("today at 01:30");
+    expect(fmtDayAndTime("2026-12-23T10:30:00Z", now, "Pacific/Auckland")).toBe("yesterday at 23:30");
+    expect(fmtDayAndTime("2026-12-23T12:30:00Z", now, "America/New_York")).toBe("today at 07:30");
+    // Seven in the morning in London is six o'clock in UTC once the clocks have changed.
+    expect(fmtDayAndTime("2027-06-01T06:00:00Z", Date.parse("2027-06-01T05:00:00Z"), "Europe/London")).toBe("today at 07:00");
+    // The day on which the clocks change has 23 hours, and the one after it is still tomorrow.
+    expect(fmtDayAndTime("2027-03-28T23:30:00Z", Date.parse("2027-03-28T00:30:00Z"), "Europe/London")).toBe("tomorrow at 00:30");
+  });
+
+  it("goes by the reader's own clock without a zone, and with one that nobody knows", () => {
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    expect(fmtDayAndTime("2026-12-23T19:00:00Z", now)).toBe("tomorrow at 04:00");
+    expect(fmtDayAndTime("2026-12-23T19:00:00Z", now, "Mars/Olympus")).toBe("tomorrow at 04:00");
+    expect(fmtDayAndTime("soon", now)).toBe("soon");
   });
 });
 

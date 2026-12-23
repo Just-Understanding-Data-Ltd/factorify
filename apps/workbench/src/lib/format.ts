@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { DateTime, Option, Schema } from "effect";
 
 /** Two decimals, and four for what is less than a cent. */
 export const fmtUsd = (millicents: number | null | undefined): string => {
@@ -51,6 +51,39 @@ export const fmtFromNow = (iso: string | null | undefined, now: number): string 
     if (unit === undefined) return away > 0 ? "in a moment" : "just now";
     const [name, length] = unit;
     return fromNow.format(Math.trunc(away / length), name);
+  })(iso);
+
+/** Their names by number, as a clock counts them: a week from Sunday, which is 0, and a year from January, which is the first. */
+export const WEEKDAYS: ReadonlyArray<string> = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+export const MONTHS: ReadonlyArray<string> = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** 07:05 */
+export const clockTime = (hour: number, minute: number): string => `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+
+/** What the clock and the calendar of a zone say at an instant: the reader's own when the zone is not known. */
+const inZone = (instant: number, timezone: string | undefined): DateTime.DateTime.PartsWithWeekday =>
+  DateTime.toParts(
+    DateTime.makeZonedUnsafe(instant, {
+      timeZone: Option.getOrElse(timezone === undefined ? Option.none() : DateTime.zoneFromString(timezone), () => DateTime.zoneMakeLocal()),
+    }),
+  );
+const dayNumber = ({ year, month, day }: DateTime.DateTime.Parts): number => Date.UTC(year, month - 1, day) / 86_400_000;
+
+/**
+ * An instant as a person names it, by the reader's own clock or that of a zone: "today at 19:00",
+ * "Friday at 07:00", "Mon 4 January at 07:00".
+ */
+export const fmtDayAndTime = (iso: string, now: number, timezone?: string): string =>
+  fmtInstant((instant) => {
+    const then = inZone(instant.getTime(), timezone);
+    const today = inZone(now, timezone);
+    const away = dayNumber(then) - dayNumber(today);
+    const weekday = WEEKDAYS[then.weekDay] ?? "";
+    // Nobody has to think which year a month of the last or the next ten is in.
+    const year = Math.abs(away) > 300 ? ` ${then.year}` : "";
+    const near = { "-1": "yesterday", "0": "today", "1": "tomorrow" }[String(away)];
+    const day = near ?? (Math.abs(away) < 7 ? weekday : `${weekday.slice(0, 3)} ${then.day} ${MONTHS[then.month - 1]}${year}`);
+    return `${day} at ${clockTime(then.hour, then.minute)}`;
   })(iso);
 
 /** Decode a JSON string with `schema`, or `fallback` when it is empty, malformed or another shape. */
