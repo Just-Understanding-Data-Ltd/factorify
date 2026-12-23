@@ -122,6 +122,21 @@ describe("provider credentials service", () => {
   });
 
   // Antigravity was "acp" before the Agent Client Protocol had providers of its own, and callers still say so.
+  // Workers only look in an agent's own folder, so nothing would ever put right what was known of the other one.
+  it("forgets who is signed in when the settings folder or the program changes, and only then", async () => {
+    const { service } = setup();
+    await run(service.ensureDefaults());
+    const signedIn = { oauthStatus: "authenticated" as const, oauthAccount: "kim@example.com" };
+    const nobodyKnows = { oauthStatus: "unknown", oauthAccount: null };
+    const report = () => run(service.updateOAuthFlowFromWorker({ workerId: "w1", providerStatuses: [{ providerId: "claude", ...signedIn }] }));
+    await report();
+    expect(await run(service.updateProvider("claude", { defaultModel: "opus", homePath: "" }))).toMatchObject(signedIn);
+    expect(await run(service.updateProvider("claude", { homePath: "~/.claude-team" }))).toMatchObject(nobodyKnows);
+    await report();
+    expect(await run(service.updateProvider("claude", { homePath: "~/.claude-team", enabled: false }))).toMatchObject(signedIn);
+    expect(await run(service.updateProvider("claude", { binaryPath: "/opt/claude" }))).toMatchObject(nobodyKnows);
+  });
+
   it("stores a provider made with the old name of a protocol under the new one", async () => {
     const { service } = setup();
     const provider = await run(service.createProvider({ providerId: "second-agy", displayName: "Second", protocol: "acp" }));

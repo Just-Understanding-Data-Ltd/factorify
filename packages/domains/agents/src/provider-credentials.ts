@@ -286,6 +286,9 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
         if (baseUrl !== null && baseUrl !== existing.base_url && existing.encrypted_api_key && !cleanKey) {
           return refuse("bad_request", "Enter the API key again to change the base URL. A saved key is never sent to a new address.");
         }
+        const binaryPath = nextText(input.binaryPath, existing.binary_path);
+        const homePath = nextText(input.homePath, existing.home_path);
+        const isElsewhere = binaryPath !== existing.binary_path || homePath !== existing.home_path;
         tx.update(providerCredentials)
           .set({
             display_name: input.displayName?.trim() || existing.display_name,
@@ -293,10 +296,12 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
             auth_mode: input.authMode ?? existing.auth_mode,
             encrypted_api_key: cleanKey ? cipher.encrypt(cleanKey) : existing.encrypted_api_key,
             key_hint: cleanKey ? cipher.maskKey(cleanKey) : existing.key_hint,
-            binary_path: nextText(input.binaryPath, existing.binary_path),
-            home_path: nextText(input.homePath, existing.home_path),
+            binary_path: binaryPath,
+            home_path: homePath,
             base_url: baseUrl,
             default_model: nextText(input.defaultModel, existing.default_model),
+            // Who was signed in there says nothing of who is here.
+            ...(isElsewhere ? { oauth_status: "unknown" as const, oauth_account: null } : {}),
             updated_at: new Date().toISOString(),
           })
           .where(eq(providerCredentials.provider_id, providerId))
