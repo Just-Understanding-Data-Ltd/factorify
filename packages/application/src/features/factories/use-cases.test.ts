@@ -151,6 +151,8 @@ describe("one factory as one document", () => {
   it.each([
     makes("a file of one of two types", ["video/mp4", "video/webm"], FileOf("video/mp4", "video/webm")),
     makes("a file of any type", [], ArtifactSchema),
+    makes("a file or nothing", ["image/png"], Schema.NullOr(FileOf("image/png"))),
+    makes("nothing", [], Schema.Null),
     makes("text, which is kept as Markdown", ["text/markdown"], Schema.String),
     makes("a value", ["application/json"], Schema.Struct({ mimeType: Schema.Literal("text/csv") })),
     makes("a value that has a name", ["application/json"], Place),

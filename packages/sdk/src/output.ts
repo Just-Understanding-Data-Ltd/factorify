@@ -23,9 +23,13 @@ const readFile = Schema.decodeUnknownOption(
   Schema.Struct({ properties: Schema.Struct({ uri: Schema.Json, sha256: Schema.Json, mimeType: Schema.Struct({ enum: Schema.optionalKey(Schema.Array(Schema.String)) }) }) }),
 );
 
-/** What can come out, one by one: text, a file, or neither. */
+const isNothing = Schema.is(Schema.Struct({ type: Schema.Literal("null") }));
+
+/** What can come out, one by one: text, a file, or neither. A run that ends with null has no result that is kept. */
 const partsOf = (output: AcceptedValue) =>
-  alternativesOf(output).map((part) => ({ text: Option.getOrUndefined(readText(part)), file: Option.getOrUndefined(readFile(part))?.properties.mimeType }));
+  alternativesOf(output).flatMap((part) =>
+    isNothing(part) ? [] : { text: Option.getOrUndefined(readText(part)), file: Option.getOrUndefined(readFile(part))?.properties.mimeType },
+  );
 
 /** The type that an output names: of its text, which needs a file to be kept in, or else of its file. */
 export const typeNamedBy = (output: AcceptedValue): string | undefined => {
