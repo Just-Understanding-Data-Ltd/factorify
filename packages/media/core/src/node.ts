@@ -77,6 +77,10 @@ const EXTENSION: Readonly<Record<MediaMimeType, string>> = {
   "audio/wav": ".wav",
 };
 
+/** What a provider says a job cost; undefined when it says nothing, or no number. */
+const priced = (millicents: number | undefined): number | undefined =>
+  millicents !== undefined && Number.isFinite(millicents) ? Math.ceil(millicents) : undefined;
+
 const DOWNLOAD_TIMEOUT_MS = 20 * 60_000;
 const FIRST_LOOK_MS = 3000;
 const LONGEST_BETWEEN_LOOKS_MS = 30_000;
@@ -206,7 +210,7 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
       provider.answers === "at-once"
         ? Effect.gen(function* () {
             const output = yield* provider.generate(job);
-            const costMillicents = Math.ceil(output.costMillicents ?? estimate);
+            const costMillicents = priced(output.costMillicents) ?? estimate;
             const { requestId } = output;
             return yield* patiently(save(key, output)).pipe(
               Effect.flatMap((path) => Effect.map(onDisk("read the file", () => sha256(readFileSync(join(folder, path)))), (hash) => ({ path, sha256: hash }))),
@@ -254,14 +258,16 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
     estimate: number,
   ): Effect.Effect<Pick<MadeMedia, "path" | "costMillicents">, MediaProviderError | E> =>
     Effect.gen(function* () {
-      const settle = (costMillicents: number | undefined): Effect.Effect<void, E> =>
-        costMillicents === undefined || Math.ceil(costMillicents) === estimate
+      const settle = (said: number | undefined): Effect.Effect<void, E> => {
+        const costMillicents = priced(said) ?? estimate;
+        return costMillicents === estimate
           ? Effect.void
           : notes.once(
               `${key}-paid`,
               // The estimate is on the job's own note already.
-              Effect.succeed({ value: { costMillicents: Math.ceil(costMillicents) }, cost: { millicents: Math.ceil(costMillicents) - estimate, providerId: provider.id } }),
+              Effect.succeed({ value: { costMillicents }, cost: { millicents: costMillicents - estimate, providerId: provider.id } }),
             ).pipe(Effect.asVoid);
+      };
       const giveUp = (message: string): Effect.Effect<void, E> => Effect.asVoid(notes.once(`${key}-gone`, Effect.succeed({ value: { message } })));
 
       for (let looks = 0; ; looks += 1) {
@@ -280,7 +286,7 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
       const path = yield* patiently(save(key, output)).pipe(
         Effect.tapError(({ signature, message }) => (signature === "media_file_gone" ? giveUp(message) : Effect.void)),
       );
-      return { path, costMillicents: output.costMillicents === undefined ? estimate : Math.ceil(output.costMillicents) };
+      return { path, costMillicents: priced(output.costMillicents) ?? estimate };
     });
 
   return (request: MediaRequest, { timeoutSec = 3600 }: { readonly timeoutSec?: number | undefined } = {}): Effect.Effect<MadeMedia, MediaFailure | E> =>

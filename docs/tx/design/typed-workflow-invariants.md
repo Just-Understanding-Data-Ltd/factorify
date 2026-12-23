@@ -151,6 +151,7 @@ queues.
 | INV-WF-088 | When a worker sends the same start, finish, stop, ask, leave or finish-run of an attempt again, the control plane shall change and announce nothing more than the first call did. A finished step shall answer with its first outcome, a wait with how it stands now, and a call whose attempt has ended with conflict. (journal) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
 | INV-WF-089 | When a step has noted something under a key, the control plane shall keep the note through a crash, a retry, a rerun and a send-back to that step, and the engine shall give it to every later attempt at the step and shall not do the noted work again under that key. What was not saved is no note. (journal) | integration_test | packages/application/src/control-plane/run-workflow/conformance.test.ts |
 | INV-WF-090 | While a turn runs that an agent's key pays for, the worker shall keep on its disk what the agent has said it cost so far, whether the agent names a running total or the cost of each part, and when the turn ends or is cut short the step shall report that cost once. (spend) | integration_test | packages/worker/src/step-host.test.ts |
+| INV-WF-095 | When a step says that it cost an amount that is no finite number, the engine shall leave that amount out, log a warning that names the step, and save the step's result and what else it cost. A media job whose provider names such a price shall count for its estimate. (journal) | integration_test | packages/sdk/src/engine.test.ts |
 
 ## Failure Modes
 

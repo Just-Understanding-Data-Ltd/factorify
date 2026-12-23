@@ -456,6 +456,11 @@ invariants:
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-WF-095
+    rule: "When a step says that it cost an amount that is no finite number, the engine shall leave that amount out, log a warning that names the step, and save the step's result and what else it cost. A media job whose provider names such a price shall count for its estimate."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/sdk/src/engine.test.ts
 
 failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."

@@ -393,12 +393,18 @@ export const makeAttempt = Effect.fnUntraced(function* (
       let sessionId: string | undefined;
       let artifact: Artifact | undefined;
       const agents: Array<AskedAgent> = [];
+      /** The journal would refuse the step's finished work together with a sum that is no number. */
+      const numbered =
+        (add: StepReport["addCost"]): StepReport["addCost"] =>
+        (cost) =>
+          Number.isFinite(cost.millicents) ? add(cost) : Effect.logWarning(`Step "${name}" of run ${runId} says it cost ${cost.millicents}, which is no number. That is not counted`);
       const report: StepReport = {
-        addCost: (cost) =>
+        addCost: numbered((cost) =>
           Effect.sync(() => {
             costMillicents = (costMillicents ?? 0) + cost.millicents;
             providerId = cost.providerId ?? providerId;
           }),
+        ),
         setSession: (id) =>
           Effect.sync(() => {
             sessionId = id;
@@ -416,7 +422,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
             idempotencyKey: `${runId}/${name}`,
             startedBefore,
             feedback,
-            addCost: tools.addCost,
+            addCost: numbered(tools.addCost),
             tools: {
               folder: tools.folder,
               askAgent: (ask) =>
