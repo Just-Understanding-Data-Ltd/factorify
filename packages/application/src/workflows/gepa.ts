@@ -203,7 +203,7 @@ const planProposal = (
   { parentArmId, agent: wanted, now, automatic = false }: Omit<ProposalRequest, "actor">,
 ): Plan | Refusal => {
   const { orm } = db;
-  const { everyRuns, maxPerDay, maxOpenCandidates, maxTraces } = configStore.getConfig().gepa;
+  const { maxPerDay, maxOpenCandidates, maxTraces } = configStore.getConfig().gepa;
   const opted = improvementOf(factory);
   if (Result.isFailure(opted)) return no("bad_request", `Factory "${factory.id}" ${opted.failure}`);
   const { improve, learning } = opted.success;
@@ -213,12 +213,7 @@ const planProposal = (
   if (countProposalsSince(orm, utcDayStart(now)) >= maxPerDay) {
     return notYet(`Today's ${maxPerDay} proposals have been made (max_per_day under [gepa] in config.toml, by UTC day)`);
   }
-  if (automatic) {
-    if (countUndecidedProposals(orm, factory.id) >= maxOpenCandidates) return notYet(`"${factory.id}" has ${maxOpenCandidates} undecided candidates`);
-    if (countRunsSinceProposal(orm, factory.id, learning?.formula) < everyRuns) {
-      return notYet(`Fewer than ${everyRuns} runs have ${learning ? "received a reward metric" : "finished"} since the last proposal`);
-    }
-  }
+  if (automatic && countUndecidedProposals(orm, factory.id) >= maxOpenCandidates) return notYet(`"${factory.id}" has ${maxOpenCandidates} undecided candidates`);
 
   if (wanted !== undefined && !improve.agents.includes(wanted)) {
     return no("bad_request", `improve.agents of "${factory.id}" does not list "${wanted}". It lists: ${improve.agents.join(", ") || "none"}`);
