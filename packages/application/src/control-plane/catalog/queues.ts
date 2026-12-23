@@ -36,7 +36,7 @@ export const pushCsvToQueue = contract({
   input: Schema.Struct({
     ...QueueIdInput.fields,
     csv: Schema.String,
-    factoryId: Schema.optional(Schema.String),
+    factoryId: Schema.String,
     armId: Schema.optional(Schema.String),
   }),
 });

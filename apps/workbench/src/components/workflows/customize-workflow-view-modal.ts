@@ -2,6 +2,7 @@ import { defaultWorkflowDetailViewConfig } from "@factorify/application/control-
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
+import { CheckboxField } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
@@ -12,7 +13,6 @@ import {
   type WorkflowViewSectionId,
   type WorkflowViewTabId,
 } from "@wb/domain/types";
-import { parseJsonSafe } from "@wb/lib/format";
 import { Settings2Icon } from "@wb/lib/icons";
 
 /** How a factory's runs are shown: as it says, or in the usual way. */
@@ -29,8 +29,6 @@ const ALL_TABS: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: 
 const TOGGLE_SECTIONS: ReadonlyArray<{ readonly id: WorkflowViewSectionId; readonly label: string }> = [
   { id: "input_results", label: "Input and Results" },
   { id: "relationships", label: "Parent & Child Runs" },
-  { id: "custom_panels", label: "Custom Panels" },
-  { id: "history_tabs", label: "History & Graph Tabs" },
 ];
 
 const HEADER_ACTIONS = [
@@ -82,18 +80,6 @@ export const parseMetaFieldsDraft = (
     })
     .filter((f) => f.label.length > 0 && f.jsonPath.length > 0);
 
-const isJsonArray = Schema.is(Schema.Array(Schema.Json));
-
-export const resolveDotPathFromJson = (jsonText: string, dotPath: string): string | null => {
-  let cur: Schema.Json | undefined = parseJsonSafe(Schema.Json, jsonText || "{}", null);
-  for (const seg of dotPath.split(".").filter(Boolean)) {
-    if (cur === null || cur === undefined || typeof cur !== "object") return null;
-    cur = isJsonArray(cur) ? cur[Number(seg)] : cur[seg];
-  }
-  if (cur === null || cur === undefined) return null;
-  return typeof cur === "object" ? JSON.stringify(cur) : String(cur);
-};
-
 export const CustomizeViewModalStateSchema = Schema.Struct({
   open: Schema.Boolean,
   draft: Schema.NullOr(WorkflowDetailViewConfigSchema),
@@ -124,13 +110,7 @@ export const CustomizeWorkflowViewModal = <Msg>(
   const cfg = opts.state.draft ?? opts.currentConfig;
   const redraft = (draft: WorkflowDetailViewConfig) => opts.onChange({ ...opts.state, draft });
   const checkbox = (id: string, label: string, checked: boolean, toggledTo: WorkflowDetailViewConfig) =>
-    h.label
-      .key(id)
-      .class("flex items-center gap-2 rounded-md border border-border/60 bg-zinc-900/70 px-2.5 py-1.5 text-xs cursor-pointer")
-      .children(
-        h.input.attrs({ type: "checkbox" }).prop("checked", checked).class("accent-sky-500").on("change", () => redraft(toggledTo)),
-        h.span.children(label),
-      );
+    CheckboxField(h, { label, checked, onToggle: redraft(toggledTo), class: "rounded-md border border-border/60 bg-zinc-900/70 px-2.5 py-1.5" }).key(id);
 
   return FormModal(h, {
     open: opts.state.open,

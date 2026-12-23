@@ -170,10 +170,18 @@ describe("queues push-csv arguments", () => {
   it("fills the slots no flag covered, in order", async () => {
     const a = await run(["queues", "push-csv", "{dir}/b.csv", "--queue", "morning", "example-short"]);
     expect(a.urls).toEqual(["http://cp.local/v1/queues/morning/push-csv?factoryId=example-short"]);
-    const b = await run(["queues", "push-csv", "--file", "{dir}/b.csv", "morning"]);
-    expect(b.urls).toEqual(["http://cp.local/v1/queues/morning/push-csv?factoryId=example-editorial"]);
+    const b = await run(["queues", "push-csv", "--file", "{dir}/b.csv", "morning", "example-short"]);
+    expect(b.urls).toEqual(["http://cp.local/v1/queues/morning/push-csv?factoryId=example-short"]);
     const c = await run(["queues", "push-csv", "{dir}/b.csv", "morning", "example-short"]);
     expect(c.urls).toEqual(["http://cp.local/v1/queues/morning/push-csv?factoryId=example-short"]);
+  });
+
+  // They once became runs of the example factory.
+  it("asks for the factory when none is named", async () => {
+    const r = await run(["queues", "push-csv", "--file", "{dir}/b.csv", "morning"]);
+    expect(r.res.exitCode).toBe(2);
+    expect(r.res.stderr).toContain("push-csv <file.csv> <queueId> <factoryId>");
+    expect(r.urls).toEqual([]);
   });
 
   it("refuses leftover positionals instead of ignoring them", async () => {

@@ -4,7 +4,7 @@ import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Icon } from "@wb/lib/icon";
 import { ExternalLinkIcon, MenuIcon, SettingsIcon, XIcon } from "@wb/lib/icons";
-import { pageTitleForRoute, WORKBENCH_NAV_ITEMS, WORKBENCH_SETTINGS_ITEMS, type NavItem } from "@wb/lib/nav-registry";
+import { isShown, pageTitleForRoute, WORKBENCH_NAV, WORKBENCH_SETTINGS } from "@wb/lib/nav-registry";
 import { cn } from "@wb/lib/utils";
 import { WorkbenchRoute, type WorkbenchRouteValue } from "@wb/routes";
 
@@ -13,84 +13,68 @@ const renderNavList = <Msg>(
   route: WorkbenchRouteValue,
   pendingApprovals: number,
   onNavigate: (target: WorkbenchRouteValue) => Msg,
-) => {
-  const groups: ReadonlyArray<{ readonly key: NavItem["group"]; readonly label: string }> = [
-    { key: "observe", label: "Observe" },
-    { key: "evaluate", label: "Evaluate" },
-    { key: "developer", label: "Developer" },
-  ];
-
-  return h.nav.class("flex-1 overflow-y-auto px-3 py-3 space-y-5").children(
-    groups.map((grp) => {
-      const items = WORKBENCH_NAV_ITEMS.filter((i) => i.group === grp.key);
-      return h.div.key(grp.key).class("space-y-1").children(
-        h.div.class("px-2.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80").children(
-          grp.label,
-        ),
-        items.map((item) => {
-          const active = item.isActive(route);
-          if (item.external) {
-            return h.a
-              .key(item.id)
-              .attrs({ href: item.href, target: "_blank", rel: "noopener noreferrer" })
-              .class(
-                "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors",
-              )
-              .children(
-                h.span.class("flex items-center gap-2.5 min-w-0").children(
-                  Icon(h, item.icon, { class: "size-4 shrink-0 opacity-75" }),
-                  h.span.class("truncate").children(item.label),
+) =>
+  h.nav.class("flex-1 overflow-y-auto px-3 py-3 space-y-5").children(
+    WORKBENCH_NAV.map(({ label, items }) =>
+      h.div.key(label).class("space-y-1").children(
+        h.div.class("px-2.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80").children(label),
+        items.map((item) =>
+          "href" in item
+            ? h.a
+                .key(item.label)
+                .attrs({ href: item.href, target: "_blank", rel: "noopener noreferrer" })
+                .class(
+                  "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors",
+                )
+                .children(
+                  h.span.class("flex items-center gap-2.5 min-w-0").children(
+                    Icon(h, item.icon, { class: "size-4 shrink-0 opacity-75" }),
+                    h.span.class("truncate").children(item.label),
+                  ),
+                  Icon(h, ExternalLinkIcon, { class: "size-3 shrink-0 opacity-50" }),
+                )
+            : h.a
+                .key(item.label)
+                .attr("href", WorkbenchRoute.print(item.route))
+                .class(
+                  cn(
+                    "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm transition-colors",
+                    isShown(item, route)
+                      ? "bg-accent text-accent-foreground font-medium ring-1 ring-border"
+                      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                  ),
+                )
+                .on("click", () => onNavigate(item.route), { preventDefault: true })
+                .children(
+                  h.span.class("flex items-center gap-2.5 min-w-0").children(
+                    Icon(h, item.icon, { class: "size-4 shrink-0" }),
+                    h.span.class("truncate").children(item.label),
+                  ),
+                  item.route._tag === "Queue" && pendingApprovals > 0
+                    ? Badge(h, {
+                        variant: "secondary",
+                        class: "bg-amber-500/20 text-amber-300 border-amber-500/30 font-mono text-[10px] px-1.5",
+                      }).children(String(pendingApprovals))
+                    : null,
                 ),
-                Icon(h, ExternalLinkIcon, { class: "size-3 shrink-0 opacity-50" }),
-              );
-          }
-          return h.a
-            .key(item.id)
-            .attr("href", item.href)
-            .class(
-              cn(
-                "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm transition-colors",
-                active
-                  ? "bg-accent text-accent-foreground font-medium ring-1 ring-border"
-                  : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-              ),
-            )
-            .on(
-              "click",
-              () => onNavigate(item.route()),
-              { preventDefault: true },
-            )
-            .children(
-              h.span.class("flex items-center gap-2.5 min-w-0").children(
-                Icon(h, item.icon, { class: "size-4 shrink-0" }),
-                h.span.class("truncate").children(item.label),
-              ),
-              item.id === "queue" && pendingApprovals > 0
-                ? Badge(h, {
-                    variant: "secondary",
-                    class: "bg-amber-500/20 text-amber-300 border-amber-500/30 font-mono text-[10px] px-1.5",
-                  }).children(String(pendingApprovals))
-                : null,
-            );
-        }),
-      );
-    }),
+        ),
+      ),
+    ),
   );
-};
 
 const settingsLinks = <Msg>(h: Html.H<Msg>, route: WorkbenchRouteValue, paddingX: string, onNavigate: (target: WorkbenchRouteValue) => Msg) =>
-  WORKBENCH_SETTINGS_ITEMS.map((item) =>
+  WORKBENCH_SETTINGS.map((item) =>
     h.a
-      .key(item.id)
-      .attr("href", item.href)
+      .key(item.label)
+      .attr("href", WorkbenchRoute.print(item.route))
       .class(
         cn(
           "flex items-center gap-2 rounded-md py-1.5 text-xs transition-colors",
           paddingX,
-          item.isActive(route) ? "bg-accent text-accent-foreground font-medium" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+          isShown(item, route) ? "bg-accent text-accent-foreground font-medium" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
         ),
       )
-      .on("click", () => onNavigate(item.route()), { preventDefault: true })
+      .on("click", () => onNavigate(item.route), { preventDefault: true })
       .children(Icon(h, item.icon, { class: "size-3.5 shrink-0" }), h.span.children(item.label)),
   );
 
@@ -142,7 +126,7 @@ export const WorkbenchShell = <Msg, R>(
               .class(
                 cn(
                   "inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors",
-                  opts.settingsMenuOpen || WORKBENCH_SETTINGS_ITEMS.some((i) => i.isActive(opts.route))
+                  opts.settingsMenuOpen || WORKBENCH_SETTINGS.some((item) => isShown(item, opts.route))
                     ? "bg-accent text-accent-foreground font-medium"
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                 ),

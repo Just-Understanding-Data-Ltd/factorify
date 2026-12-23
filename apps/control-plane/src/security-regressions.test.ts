@@ -325,14 +325,22 @@ describe("control plane security regressions", () => {
   it("refuses a CSV push over the batch limit instead of dropping rows", async () => {
     const { base } = await boot();
     const csv = ["title", ...Array.from({ length: 501 }, (_, i) => `topic ${i}`)].join("\n");
-    const res = await fetch(`${base}/v1/queues/default/push-csv`, { method: "POST", body: csv });
+    const res = await fetch(`${base}/v1/queues/default/push-csv?factoryId=example-editorial`, { method: "POST", body: csv });
     expect(res.status).toBe(400);
-    const queued = await fetch(`${base}/v1/queues/default/push-csv`, {
+    const queued = await fetch(`${base}/v1/queues/default/push-csv?factoryId=example-editorial`, {
       method: "POST",
       body: 'title\n"Volcanoes, explained"\n',
     });
     expect(queued.status).toBe(200);
     expect((await readJson(queued, Enqueued)).enqueued).toHaveLength(1);
+  });
+
+  // It once made runs of the example factory.
+  it("refuses a CSV push that names no factory", async () => {
+    const { base } = await boot();
+    const res = await fetch(`${base}/v1/queues/default/push-csv`, { method: "POST", body: "title\nRivers\n" });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("factoryId");
   });
 
   it("ends the oldest event stream when a new one pushes it past the subscriber cap", async () => {

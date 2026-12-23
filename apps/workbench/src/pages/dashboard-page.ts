@@ -5,18 +5,19 @@ import { FactoriesCard } from "@wb/components/shared/factories-card";
 import { FactoryFloorGrid } from "@wb/components/shared/factory-floor-grid";
 import { QueryView } from "@wb/components/shell/query-view";
 import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { runColumns } from "@wb/components/shared/run-columns";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { WorkerLoadView } from "@wb/components/shared/worker-load";
 import { Alert, AlertDescription, AlertTitle } from "@wb/components/ui/alert";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
+import { RowsTable } from "@wb/components/ui/data-table";
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { queueRoomText, slowedText } from "@wb/domain/queue-room";
-import { currentStep, runDurationMs } from "@wb/domain/run-status";
+import { runDurationMs } from "@wb/domain/run-status";
 import type { DashboardSnapshotData, WorkerRow } from "@wb/domain/types";
 import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
@@ -48,6 +49,7 @@ const DashboardMsg = UiSchema.TaggedEnum({
   DrainWorker: { workerId: Schema.String },
   AckAlert: { alertId: Schema.String },
   BackupDb: {},
+  QueueCreated: { message: Schema.String },
   ActionSucceeded: { message: Schema.String },
   ActionFailed: { message: Schema.String },
 });
@@ -133,6 +135,7 @@ const renderDashboardContent = (
     readonly busy: boolean;
   },
 ) => {
+  const { factory, status, step } = runColumns<typeof DashboardMsg.Type>(h);
   const activeAlerts = data.alerts.filter((a) => a.acknowledged === 0);
   const onlineWorkers = data.workers.filter((w) => w.status === "online").length;
   const humanApprovalCount = data.analytics?.bucketCounts?.["human-approval"] ?? data.analytics?.bucketCounts?.humanApproval ?? data.approvals.length;
@@ -370,35 +373,19 @@ const renderDashboardContent = (
         ),
       ),
       CardContent(h).children(
-        Table(h).children(
-          TableHeader(h).children(
-            TableRow(h).children(
-              TableHead(h).children("Run ID"),
-              TableHead(h).children("Title"),
-              TableHead(h).children("Factory"),
-              TableHead(h).children("Step"),
-              TableHead(h).children("Status"),
-              TableHead(h).children("Duration"),
-            ),
-          ),
-          TableBody(h).children(
-            data.recentRuns.map((r) =>
-              TableRow(h, { class: "cursor-pointer" })
-                .key(r.id)
-                .on("click", () => DashboardMsg.GoRun({ runId: r.id }))
-                .children(
-                  TableCell(h, { class: "font-mono text-xs text-sky-400" }).children(r.id),
-                  TableCell(h, { class: "text-xs max-w-[240px] truncate" }).children(r.title),
-                  TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(r.factory_id),
-                  TableCell(h, { class: "font-mono text-xs" }).children(currentStep(r) ?? "-"),
-                  TableCell(h).children(StatusBadge(h, r.status)),
-                  TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(
-                    fmtDuration(runDurationMs(r)),
-                  ),
-                ),
-            ),
-          ),
-        ),
+        RowsTable(h, {
+          rows: data.recentRuns,
+          rowKey: (r) => r.id,
+          onRowClick: (r) => DashboardMsg.GoRun({ runId: r.id }),
+          columns: [
+            { id: "id", header: "Run ID", cellClass: "font-mono text-xs text-sky-400", render: (r) => r.id },
+            { id: "title", header: "Title", cellClass: "text-xs max-w-[240px] truncate", render: (r) => r.title },
+            factory,
+            step,
+            status,
+            { id: "duration", header: "Duration", cellClass: "font-mono text-xs text-muted-foreground", render: (r) => fmtDuration(runDurationMs(r)) },
+          ],
+        }),
       ),
     ),
   );
@@ -426,7 +413,7 @@ export const DashboardPage = Html.component({
     queueConcDraft: "3",
     busy: false,
   }),
-  head: () => [Head.title("Dashboard | Factorify")],
+  head: () => [Head.title("Dashboard · Factorify")],
   update: ($, message) =>
     DashboardMsg.match(message, {
       Refresh: () => $.run(refresh("dashboard")),
@@ -442,7 +429,7 @@ export const DashboardPage = Html.component({
         const kind = $.model.queueKindDraft === "resource" ? "resource" : "intake";
         const maxConcurrency = Math.max(1, Number($.model.queueConcDraft) || 3);
         return $.evolve({ busy: true }).run(
-          CreateQueueCommand.make({ id, kind, maxConcurrency }).pipe(ends(() => did(`Queue "${id}" created (uncapped) and synced to config.toml`))),
+          CreateQueueCommand.make({ id, kind, maxConcurrency }).pipe(ends(() => DashboardMsg.QueueCreated({ message: `Queue "${id}" created (uncapped) and synced to config.toml` }))),
         );
       },
       QueueAction: ({ queueId, action }) =>
@@ -461,12 +448,14 @@ export const DashboardPage = Html.component({
         $.evolve({ busy: true }).run(
           BackupDbCommand.make({}).pipe(ends(() => did("SQLite WAL backup completed"))),
         ),
-      ActionSucceeded: ({ message: text }) =>
+      QueueCreated: ({ message: text }) =>
         $.send(ToastProvider, toast.success({ id: `dash-${text}`, title: text })).evolve({
           busy: false,
           showNewQueue: false,
           queueIdDraft: "",
         }),
+      ActionSucceeded: ({ message: text }) =>
+        $.send(ToastProvider, toast.success({ id: `dash-${text}`, title: text })).evolve({ busy: false }),
       ActionFailed: ({ message: text }) =>
         $.send(ToastProvider, toast.error({ id: "dash-err", title: "Action failed", description: text })).evolve({
           busy: false,

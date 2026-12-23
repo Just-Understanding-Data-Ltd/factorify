@@ -7,7 +7,7 @@ import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
-import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange, turnPage } from "@wb/domain/table-url-state";
+import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/domain/table-url-state";
 import type { AuditRow, FactoryEventRow, SessionRow } from "@wb/domain/types";
 import { fmtDateTime, fmtShortTime } from "@wb/lib/format";
 import { AuditLogQuery, EventsLogQuery, SessionsListQuery } from "@wb/queries";
@@ -21,20 +21,11 @@ const EventsMsg = UiSchema.TaggedEnum({
 
 export const EventsPage = Html.component({
   name: "EventsPage",
-  props: Schema.Struct({
-    ...TABLE_URL_SEARCH_FIELDS,
-    type: Schema.optional(Schema.String),
-  }),
+  props: WorkbenchRoute.cases.Events.fields.search,
   model: Schema.Struct({ history: Schema.Array(Schema.String) }),
   message: EventsMsg,
   queries: {
-    page: {
-      query: EventsLogQuery,
-      args: ({ props }) => ({
-        ...(props.type ? { eventType: props.type } : {}),
-        ...(props.cursor ? { cursor: props.cursor } : {}),
-      }),
-    },
+    page: { query: EventsLogQuery, args: ({ props }) => ({ eventType: props.type, cursor: props.cursor }) },
   },
 }).make({
   init: () => ({ history: [] }),
@@ -119,17 +110,11 @@ const SessionsMsg = UiSchema.TaggedEnum({
 
 export const SessionsPage = Html.component({
   name: "SessionsPage",
-  props: Schema.Struct({
-    ...TABLE_URL_SEARCH_FIELDS,
-    runId: Schema.optional(Schema.String),
-  }),
+  props: WorkbenchRoute.cases.Sessions.fields.search,
   model: Schema.Struct({}),
   message: SessionsMsg,
   queries: {
-    sessions: {
-      query: SessionsListQuery,
-      args: ({ props }) => (props.runId ? { runId: props.runId } : {}),
-    },
+    sessions: { query: SessionsListQuery, args: ({ props }) => ({ runId: props.runId }) },
   },
 }).make({
   init: () => ({}),
@@ -227,16 +212,11 @@ const AuditMsg = UiSchema.TaggedEnum({
 
 export const AuditPage = Html.component({
   name: "AuditPage",
-  props: Schema.Struct({
-    ...TABLE_URL_SEARCH_FIELDS,
-  }),
+  props: WorkbenchRoute.cases.Audit.fields.search,
   model: Schema.Struct({ history: Schema.Array(Schema.String) }),
   message: AuditMsg,
   queries: {
-    page: {
-      query: AuditLogQuery,
-      args: ({ props }) => (props.cursor ? { cursor: props.cursor } : {}),
-    },
+    page: { query: AuditLogQuery, args: ({ props }) => ({ cursor: props.cursor }) },
   },
 }).make({
   init: () => ({ history: [] }),

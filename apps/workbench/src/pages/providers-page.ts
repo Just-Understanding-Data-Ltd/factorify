@@ -47,13 +47,6 @@ const AUTH_MODE_OPTIONS = [
   { value: "oauth", label: "OAuth Subscription (CLI)" },
 ];
 
-const oauthMethodForProtocol = (protocol: string): string => {
-  if (protocol === "claude-agent-rpc") return "claudeai";
-  if (protocol === "codex-app-server") return "chatgpt";
-  if (protocol === "agy-stream-json") return "google";
-  return "oauth";
-};
-
 const ProvidersMsg = UiSchema.TaggedEnum({
   SelectProvider: { providerId: Schema.String },
   SetAuthMode: { mode: Schema.Literals(["oauth", "api_key"]) },
@@ -65,7 +58,7 @@ const ProvidersMsg = UiSchema.TaggedEnum({
   SaveProvider: { providerId: Schema.String },
   ClearApiKey: { providerId: Schema.String },
   DeleteProvider: { providerId: Schema.String },
-  StartOAuth: { providerId: Schema.String, protocol: Schema.String },
+  StartOAuth: { providerId: Schema.String },
   SubmitOAuthCode: { providerId: Schema.String, flowId: Schema.String },
   CancelOAuth: { providerId: Schema.String, flowId: Schema.String },
   OpenAddModal: {},
@@ -81,6 +74,8 @@ const ProvidersMsg = UiSchema.TaggedEnum({
   SubmitAddProvider: {},
   RefreshNow: {},
   PollTick: {},
+  ProviderAdded: { providerId: Schema.String, displayName: Schema.String },
+  Saved: { message: Schema.String },
   Done: { message: Schema.String },
   Failed: { error: Schema.String },
 });
@@ -156,7 +151,7 @@ export const ProvidersPage = Html.component({
     addOpen: false,
     ...NOTHING_TO_ADD,
   }),
-  head: () => [Head.title("Providers | Factorify")],
+  head: () => [Head.title("Providers · Factorify")],
   subscriptions: () => [
     Subscription.make(
       "workbench/ProvidersPoll",
@@ -199,23 +194,20 @@ export const ProvidersPage = Html.component({
             baseUrl: form.baseUrlInput,
             defaultModel: form.defaultModelInput,
             homePath: form.homePathInput,
-          }).pipe(ends(() => did(`Saved ${providerId} credentials`))),
+          }).pipe(ends(() => ProvidersMsg.Saved({ message: `Saved ${providerId} credentials` }))),
         );
       },
       ClearApiKey: ({ providerId }) =>
         $.evolve({ busy: true }).run(
-          ClearProviderKeyCommand.make({ providerId }).pipe(ends(() => did(`Removed BYOK API key for ${providerId} (reverted to OAuth)`))),
+          ClearProviderKeyCommand.make({ providerId }).pipe(ends(() => ProvidersMsg.Saved({ message: `Removed BYOK API key for ${providerId} (reverted to OAuth)` }))),
         ),
       DeleteProvider: ({ providerId }) =>
         $.evolve({ busy: true, selectedId: "claude", draftProviderId: "", apiKeyInput: "" }).run(
           DeleteProviderCommand.make({ providerId }).pipe(ends(() => did(`Deleted custom provider ${providerId}`))),
         ),
-      StartOAuth: ({ providerId, protocol }) =>
+      StartOAuth: ({ providerId }) =>
         $.evolve({ busy: true, oauthCodeInput: "" }).run(
-          StartProviderOAuthCommand.make({
-            providerId,
-            authMethod: oauthMethodForProtocol(protocol),
-          }).pipe(ends(() => did(`Started OAuth sign-in for ${providerId}`))),
+          StartProviderOAuthCommand.make({ providerId }).pipe(ends(() => did(`Started OAuth sign-in for ${providerId}`))),
         ),
       SubmitOAuthCode: ({ providerId, flowId }) => {
         if (!$.model.oauthCodeInput.trim()) return $.model;
@@ -244,10 +236,8 @@ export const ProvidersPage = Html.component({
       SubmitAddProvider: () => {
         const providerId = $.model.addId.trim();
         const displayName = $.model.addName.trim() || providerId;
-        if (!providerId) {
-          return $.send(ToastProvider, toast.error({ id: "prov-err", title: "Provider ID is required" }));
-        }
-        return $.evolve({ busy: true, addOpen: false, selectedId: providerId, draftProviderId: "", apiKeyInput: "" }).run(
+        if (!providerId) return $;
+        return $.evolve({ busy: true }).run(
           CreateProviderCommand.make({
             providerId,
             displayName,
@@ -257,12 +247,23 @@ export const ProvidersPage = Html.component({
             ...($.model.addBaseUrl.trim() ? { baseUrl: $.model.addBaseUrl.trim() } : {}),
             ...($.model.addModel.trim() ? { defaultModel: $.model.addModel.trim() } : {}),
             ...($.model.addHomePath.trim() ? { homePath: $.model.addHomePath.trim() } : {}),
-          }).pipe(ends(() => did(`Added provider ${displayName}`))),
+          }).pipe(ends(({ provider }) => ProvidersMsg.ProviderAdded({ providerId: provider.providerId, displayName: provider.displayName }))),
         );
       },
-      RefreshNow: () => $.run(refresh("all")),
-      PollTick: () => (providers.some((p) => p.activeOAuthFlow !== null) ? $.run(refresh("all")) : $.model),
+      RefreshNow: () => $.run(refresh("providers")),
+      PollTick: () => (providers.some((p) => p.activeOAuthFlow !== null) ? $.run(refresh("providers")) : $.model),
+      ProviderAdded: ({ providerId, displayName }) =>
+        $.send(ToastProvider, toast.success({ id: `prov-added-${providerId}`, title: `Added provider ${displayName}` })).evolve({
+          busy: false,
+          addOpen: false,
+          selectedId: providerId,
+          draftProviderId: "",
+          apiKeyInput: "",
+          ...NOTHING_TO_ADD,
+        }),
       Done: ({ message: text }) =>
+        $.send(ToastProvider, toast.success({ id: `prov-${text}`, title: text })).evolve({ busy: false, oauthCodeInput: "" }),
+      Saved: ({ message: text }) =>
         $.send(ToastProvider, toast.success({ id: `prov-${text}`, title: text })).evolve({
           busy: false,
           apiKeyInput: "",
@@ -415,12 +416,7 @@ export const ProvidersPage = Html.component({
                                 size: "xs",
                               })
                                 .prop("disabled", model.busy)
-                                .on("click", () =>
-                                  ProvidersMsg.StartOAuth({
-                                    providerId: selected.providerId,
-                                    protocol: selected.protocol,
-                                  }),
-                                )
+                                .on("click", () => ProvidersMsg.StartOAuth({ providerId: selected.providerId }))
                                 .children(
                                   selected.oauthStatus === "authenticated" ? "Re-Authenticate OAuth" : "Sign In with OAuth",
                                 ),
@@ -507,16 +503,14 @@ export const ProvidersPage = Html.component({
                                   )
                                 : null,
                             ),
-                            h.div.class("space-y-1.5").children(
-                              h.label.class("text-[11px] font-medium text-muted-foreground").children(
-                                selected.hasApiKey ? "Rotate API Key (leave blank to keep stored key)" : "API Key",
-                              ),
-                              Input(h, {
-                                class: "h-8 text-xs font-mono bg-zinc-900",
-                                props: { value: model.apiKeyInput },
-                                onUpdate: ({ value }) => ProvidersMsg.ApiKeyChanged({ value }),
-                                }).attrs({ type: "password", placeholder: "Paste provider API key (never returned in plaintext after save)" }),
-                            ),
+                            TextField(h, {
+                              label: selected.hasApiKey ? "Rotate API Key (leave blank to keep stored key)" : "API Key",
+                              value: model.apiKeyInput,
+                              onChange: ProvidersMsg.ApiKeyChanged,
+                              placeholder: "Paste provider API key (never returned in plaintext after save)",
+                              mono: true,
+                              secret: true,
+                            }),
                           )
                         : null,
 

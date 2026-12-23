@@ -33,7 +33,7 @@ import {
   TriggerScheduleCommand,
   UpdateScheduleCommand,
 } from "./queries";
-import { navigatePush, WorkbenchRoute } from "./routes";
+import { navigatePush, openRun, WorkbenchRoute } from "./routes";
 import { anyAnswer, button, choice } from "./testing";
 import { armRow, factoryRow, runRow, worker } from "./testing/fixtures";
 
@@ -46,11 +46,14 @@ const factories = [
   factoryRow("articles", { name: "Articles", payloadFields: [{ key: "topic", label: "Topic", type: "string" }, { key: "count", label: "Count", type: "number", defaultValue: 3 }, { key: "effort", label: "Effort", type: "enum", options: ["low", "high"] }] }),
   factoryRow("clips", { name: "Clips" }),
 ];
+/** What a select shows, by the label above it. */
+const under = (label: string) =>
+  Locator.make(`the select under ${label}`, (root) =>
+    Locator.all(root, Locator.tag("div")).filter((div) => Locator.textOf(div).startsWith(label)).slice(-1).flatMap((div) => Locator.all(div, Locator.tag("select"))),
+  );
 const bandits: BanditsPageData = {
   arms: [armRow(), armRow({ id: "arm-2", slug: "warm" })],
   gepa: { enabled: false, howToEnable: null, factories: [] },
-  factories,
-  alignment: {},
 };
 
 describe("the schedules", () => {
@@ -103,6 +106,14 @@ describe("the schedules", () => {
     form().type(placeholder('{"topicSource": "generator"}'), "{").expect(text("Invalid JSON")).toExist().expect(button("Create Schedule")).toBeDisabled();
   });
 
+  it("are for the first factory while none is picked, also when the factories could not be read again", () => {
+    const form = open().click(button("New Schedule")).type(placeholder("e.g. Daily Morning Batch"), "Nightly").loadFailed("factories", busy);
+    form.expect(under("Factory")).toHaveValue("articles").click(button("Create Schedule")).expectHas(
+      CreateScheduleCommand.make({ name: "Nightly", factoryId: "articles", queueId: "default", armId: "auto", cronExpr: "0 7 * * *", timezone: "Europe/London", overlapPolicy: "skip", batchSize: 1, payloadJson: "{}" }).pipe(anyAnswer),
+    );
+    open().click(button("New Schedule")).type(placeholder("e.g. Daily Morning Batch"), "Nightly").loaded("factories", []).expect(button("Create Schedule")).toBeDisabled();
+  });
+
   it("can have an arm made for them, with the values typed for the factory's fields", () => {
     open()
       .click(button("New Schedule"))
@@ -137,6 +148,19 @@ describe("the signed webhooks", () => {
     open().click(button("Delete webhook")).expectHas(DeleteWebhookCommand.make({ id: "wh-1" }).pipe(anyAnswer));
   });
 
+  it("say how a test went, and warn when it queued nothing", () => {
+    const tested = () => open().click(button("Test"));
+    tested().resolve(TestWebhookCommand, { ok: true, status: "enqueued", detail: "Enqueued run r1" })
+      .sent(ToastProvider, toast.success({ id: "wh-Enqueued run r1", title: "Enqueued run r1" }));
+    tested().resolve(TestWebhookCommand, { ok: false, status: "disabled", detail: "Webhook trigger is paused" })
+      .sent(ToastProvider, toast.warning({ id: "wh-Webhook trigger is paused", title: "Webhook trigger is paused" }));
+  });
+
+  it("are read again together with the factories that a new one needs", () => {
+    HtmlScene.start(WebhooksSection, {}).loadFailed("webhooks", busy).loadFailed("factories", busy)
+      .click(button("Retry")).expectHas(RefreshTagsCommand.make({ scope: "all" }).pipe(Command.asNoop));
+  });
+
   it("are made from the form, and show their secret once", () => {
     open()
       .click(button("New Webhook"))
@@ -152,7 +176,32 @@ describe("the signed webhooks", () => {
       .sent(ToastProvider, toast.success({ id: "wh-ok-CMS", title: 'Created signed webhook "CMS"' }))
       .expect(text("the-secret")).toExist()
       .click(button("Dismiss"))
-      .expect(text("the-secret")).toBeAbsent();
+      .expect(text("the-secret")).toBeAbsent()
+      .expect(button("Create Webhook")).toBeAbsent();
+  });
+
+  // One that was opened before the factories had loaded once named the example factory.
+  it("are for the first factory while none is picked, also when the form was opened before they loaded", () => {
+    const form = HtmlScene.start(WebhooksSection, {})
+      .loaded("webhooks", [])
+      .keepPending("factories")
+      .click(button("New Webhook"))
+      .type(placeholder("e.g. CMS Publish or Sentry Fatal"), "Alerts")
+      .expect(button("Create Webhook")).toBeDisabled()
+      .loaded("factories", factories);
+    form.expect(under("Target Factory")).toHaveValue("articles").click(button("Create Webhook"))
+      .expectHas(CreateWebhookCommand.make({ name: "Alerts", factoryId: "articles", queueId: "default", armId: "auto" }).pipe(anyAnswer));
+  });
+
+  it("keep their form open, with its words, when the control plane refuses", () => {
+    const name = placeholder("e.g. CMS Publish or Sentry Fatal");
+    open()
+      .click(button("New Webhook"))
+      .type(name, "Alerts")
+      .click(button("Create Webhook"))
+      .fail(CreateWebhookCommand, busy)
+      .sent(ToastProvider, toast.error({ id: "wh-fail", title: "Webhook action failed", description: "Busy" }))
+      .expect(name).toHaveValue("Alerts");
   });
 });
 
@@ -184,7 +233,7 @@ describe("the benchmarks", () => {
   });
 
   it("open on the first suite, and show no other suite's cases while the next one loads", () => {
-    expect(Story.head(listed().current)).toEqual([Head.title("Benchmarks | Factorify")]);
+    expect(Story.head(listed().current)).toEqual([Head.title("Benchmarks · Factorify")]);
     // Picking the suite that is shown already asks for nothing new.
     open().click(button(/^suite-1/)).click(button("Estimate Scores")).expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-1" }).pipe(anyAnswer));
     open().expect(text("Tides")).toExist().click(button(/^suite-2/)).expect(text("Tides")).toBeAbsent();
@@ -206,6 +255,45 @@ describe("the benchmarks", () => {
       .change(choice("clips"), "clips")
       .click(button("Create Suite"))
       .expectHas(CreateBenchmarkSuiteCommand.make({ name: "Silver", factoryId: "clips", description: "" }).pipe(anyAnswer));
+  });
+
+  it("keep their form open, with its words, when the control plane refuses", () => {
+    const name = placeholder("e.g. Golden 20 Production Runs");
+    open()
+      .click(button("New Suite"))
+      .type(name, "Silver")
+      .click(button("Create Suite"))
+      .fail(CreateBenchmarkSuiteCommand, busy)
+      .sent(ToastProvider, toast.error({ id: "bench-fail", title: "Benchmark action failed", description: "Busy" }))
+      .expect(name).toHaveValue("Silver");
+  });
+
+  it("are for the first factory each time the form is opened, until another is picked", () => {
+    const form = open()
+      .click(button("New Suite"))
+      .change(choice("clips"), "clips")
+      .click(button("Cancel"))
+      .click(button("New Suite"))
+      .type(placeholder("e.g. Golden 20 Production Runs"), "Silver");
+    form.expect(choice("clips")).toHaveValue("articles").click(button("Create Suite"))
+      .expectHas(CreateBenchmarkSuiteCommand.make({ name: "Silver", factoryId: "articles", description: "" }).pipe(anyAnswer));
+    form.loaded("factories", []).expect(button("Create Suite")).toBeDisabled();
+  });
+
+  // The arms that were picked for one suite were once replayed on the next.
+  it("show a new suite once it is made, with none of its arms picked", () => {
+    const silver = { ...suite, id: "suite-2", name: "Silver" };
+    open()
+      .click(button("warm (active)"))
+      .click(button("New Suite"))
+      .type(placeholder("e.g. Golden 20 Production Runs"), "Silver")
+      .click(button("Create Suite"))
+      .resolve(CreateBenchmarkSuiteCommand, { suite: silver })
+      .sent(ToastProvider, toast.success({ id: "bench-suite-suite-2", title: 'Created suite "Silver"' }))
+      .expect(button("Create Suite")).toBeAbsent()
+      .loaded("detail", { suite: silver, cases: [frozen], runs: [] })
+      .click(button("Run Offline Replay"))
+      .expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-2" }).pipe(anyAnswer));
   });
 });
 
@@ -233,6 +321,11 @@ describe("the dashboard", () => {
 
   it("counts runs, workers and spend", () => {
     for (const words of ["42", "1 / 2", "$1.0000", "Cap: $5.0000", "Spend Caps: ON"]) open().expect(text(words)).toExist();
+  });
+
+  it("lists the last runs, and opens the one that is clicked", () => {
+    const run = Locator.tag("tr").pipe(Locator.inside(Locator.tag("tbody")));
+    open().expect(run).toHaveText(/run_1.*Tides/).click(run).expectHas(openRun("run_1"));
   });
 
   it("has one quiet notice of the settings that do not count, and none when they all do", () => {
@@ -350,5 +443,22 @@ describe("the dashboard", () => {
       .change(choice("resource"), "resource")
       .click(button("Create"))
       .expectHas(CreateQueueCommand.make({ id: "renders", kind: "resource", maxConcurrency: 3 }).pipe(anyAnswer));
+  });
+
+  // Any action that went well once closed the form and threw its text away.
+  it("keeps the form of a new queue until the queue is made, whatever else ends", () => {
+    const id = placeholder("queue-id (e.g. gpu-render)");
+    const made = 'Queue "renders" created (uncapped) and synced to config.toml';
+    open()
+      .click(button("New Queue"))
+      .type(id, "renders")
+      .click(button("Acknowledge"))
+      .resolve(AckAlertCommand, { ok: true })
+      .sent(ToastProvider, toast.success({ id: "dash-Alert acknowledged", title: "Alert acknowledged" }))
+      .expect(id).toHaveValue("renders")
+      .click(button("Create"))
+      .resolve(CreateQueueCommand, { ok: true })
+      .sent(ToastProvider, toast.success({ id: `dash-${made}`, title: made }))
+      .expect(id).toBeAbsent();
   });
 });

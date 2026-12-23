@@ -12,6 +12,7 @@ export {
   BenchmarkComparisonMatrix,
   defaultWorkflowDetailViewConfig,
   FactoryPayloadFieldSchema,
+  readJsonPath,
   WebhookFilterRuleSchema,
   WorkflowDetailViewConfigSchema,
   WorkflowViewSectionIdSchema,

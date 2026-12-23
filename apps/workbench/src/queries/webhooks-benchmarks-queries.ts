@@ -14,7 +14,7 @@ import {
   WebhookTestResultSchema,
   WebhookTriggerViewSchema,
 } from "@wb/domain/types";
-import { ControlPlaneClient } from "@wb/lib/api-client";
+import * as api from "@wb/lib/api-client";
 import { BanditsTag, BenchmarksTag, DashboardTag, WebhooksTag, WorkflowsTag } from "./tags";
 import { optStr } from "@wb/domain/field-schemas";
 
@@ -25,7 +25,7 @@ export class WebhooksListQuery extends Query.Service<WebhooksListQuery>()("workb
   staleTime: "10 seconds",
   tags: [WebhooksTag],
 }) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => () => api.listWebhooks()));
+  static readonly layer = this.toLayer(api.listWebhooks);
 }
 
 export class CreateWebhookCommand extends Command.Service<CreateWebhookCommand>()("workbench/CreateWebhook", {
@@ -41,11 +41,11 @@ export class CreateWebhookCommand extends Command.Service<CreateWebhookCommand>(
   error: WorkbenchApiError,
   invalidates: () => [WebhooksTag],
 }) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ filterPath, filterValue, ...webhook }) =>
+  static readonly layer = this.toLayer(({ filterPath, filterValue, ...webhook }) =>
     api.createWebhook({
       ...webhook,
       filterRules: filterPath && filterValue ? [{ path: filterPath, op: "eq", value: filterValue }] : undefined,
-    })));
+    }));
 }
 
 export class ToggleWebhookCommand extends Command.Service<ToggleWebhookCommand>()("workbench/ToggleWebhook", {
@@ -54,7 +54,7 @@ export class ToggleWebhookCommand extends Command.Service<ToggleWebhookCommand>(
   error: WorkbenchApiError,
   invalidates: () => [WebhooksTag],
 }) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ id, enabled }) => api.updateWebhook(id, { enabled })));
+  static readonly layer = this.toLayer(({ id, enabled }) => api.updateWebhook(id, { enabled }));
 }
 
 export class DeleteWebhookCommand extends Command.Service<DeleteWebhookCommand>()("workbench/DeleteWebhook", {
@@ -63,7 +63,7 @@ export class DeleteWebhookCommand extends Command.Service<DeleteWebhookCommand>(
   error: WorkbenchApiError,
   invalidates: () => [WebhooksTag],
 }) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ id }) => api.deleteWebhook(id)));
+  static readonly layer = this.toLayer(({ id }) => api.deleteWebhook(id));
 }
 
 export class TestWebhookCommand extends Command.Service<TestWebhookCommand>()("workbench/TestWebhook", {
@@ -72,7 +72,7 @@ export class TestWebhookCommand extends Command.Service<TestWebhookCommand>()("w
   error: WorkbenchApiError,
   invalidates: () => [WebhooksTag, WorkflowsTag, DashboardTag],
 }) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ id }) => api.testWebhook(id)));
+  static readonly layer = this.toLayer(({ id }) => api.testWebhook(id));
 }
 
 export class BenchmarksListQuery extends Query.Service<BenchmarksListQuery>()("workbench/BenchmarksList", {
@@ -82,7 +82,7 @@ export class BenchmarksListQuery extends Query.Service<BenchmarksListQuery>()("w
   staleTime: "10 seconds",
   tags: [BenchmarksTag],
 }) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => () => api.listBenchmarks()));
+  static readonly layer = this.toLayer(api.listBenchmarks);
 }
 
 export class BenchmarkDetailQuery extends Query.Service<BenchmarkDetailQuery>()("workbench/BenchmarkDetail", {
@@ -92,7 +92,7 @@ export class BenchmarkDetailQuery extends Query.Service<BenchmarkDetailQuery>()(
   staleTime: "5 seconds",
   tags: [BenchmarksTag],
 }) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ suiteId }) => api.getBenchmarkDetail(suiteId)));
+  static readonly layer = this.toLayer(({ suiteId }) => api.getBenchmarkDetail(suiteId));
 }
 
 export class CreateBenchmarkSuiteCommand extends Command.Service<CreateBenchmarkSuiteCommand>()(
@@ -104,8 +104,8 @@ export class CreateBenchmarkSuiteCommand extends Command.Service<CreateBenchmark
     invalidates: () => [BenchmarksTag],
   },
 ) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => (suite) =>
-    api.createBenchmarkSuite({ ...suite, description: suite.description || undefined })));
+  static readonly layer = this.toLayer((suite) =>
+    api.createBenchmarkSuite({ ...suite, description: suite.description || undefined }));
 }
 
 export class AddRunToBenchmarkCommand extends Command.Service<AddRunToBenchmarkCommand>()(
@@ -117,7 +117,7 @@ export class AddRunToBenchmarkCommand extends Command.Service<AddRunToBenchmarkC
     invalidates: () => [BenchmarksTag],
   },
 ) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ suiteId, runId }) => api.addRunToBenchmark(suiteId, runId)));
+  static readonly layer = this.toLayer(({ suiteId, runId }) => api.addRunToBenchmark(suiteId, runId));
 }
 
 export class RemoveBenchmarkCaseCommand extends Command.Service<RemoveBenchmarkCaseCommand>()(
@@ -129,7 +129,7 @@ export class RemoveBenchmarkCaseCommand extends Command.Service<RemoveBenchmarkC
     invalidates: () => [BenchmarksTag],
   },
 ) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ suiteId, caseId }) => api.removeBenchmarkCase(suiteId, caseId)));
+  static readonly layer = this.toLayer(({ suiteId, caseId }) => api.removeBenchmarkCase(suiteId, caseId));
 }
 
 export class RunBenchmarkSuiteCommand extends Command.Service<RunBenchmarkSuiteCommand>()(
@@ -141,7 +141,7 @@ export class RunBenchmarkSuiteCommand extends Command.Service<RunBenchmarkSuiteC
     invalidates: () => [BenchmarksTag],
   },
 ) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ suiteId, armIds }) => api.runBenchmarkSuite(suiteId, armIds)));
+  static readonly layer = this.toLayer(({ suiteId, armIds }) => api.runBenchmarkSuite(suiteId, armIds));
 }
 
 export class PromoteBenchmarkArmCommand extends Command.Service<PromoteBenchmarkArmCommand>()(
@@ -153,7 +153,7 @@ export class PromoteBenchmarkArmCommand extends Command.Service<PromoteBenchmark
     invalidates: () => [BenchmarksTag, BanditsTag],
   },
 ) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ suiteId, armId }) => api.promoteBenchmarkArm(suiteId, armId)));
+  static readonly layer = this.toLayer(({ suiteId, armId }) => api.promoteBenchmarkArm(suiteId, armId));
 }
 
 export const WebhooksBenchmarksLayer = Layer.mergeAll(

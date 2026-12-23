@@ -8,11 +8,10 @@ export const fmtUsd = (millicents: number | null | undefined): string => {
 export const fmtDuration = (ms: number | null | undefined): string => {
   if (ms === null || ms === undefined || ms < 0) return "-";
   if (ms < 1000) return `${Math.round(ms)}ms`;
-  const sec = ms / 1000;
-  if (sec < 60) return `${sec.toFixed(1)}s`;
-  const m = Math.floor(sec / 60);
-  const rem = Math.round(sec % 60);
-  return `${m}m ${rem}s`;
+  // Rounded before it is split, so that no duration says 60 seconds.
+  if (ms < 59_950) return `${(ms / 1000).toFixed(1)}s`;
+  const total = Math.round(ms / 1000);
+  return `${Math.floor(total / 60)}m ${total % 60}s`;
 };
 
 export const fmtBytes = (bytes: number | null | undefined): string => {

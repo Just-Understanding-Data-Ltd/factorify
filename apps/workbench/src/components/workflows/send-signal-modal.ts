@@ -1,7 +1,8 @@
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
-import { Badge } from "@wb/components/ui/badge";
+import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
+import { CheckboxField, Field } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { Input } from "@wb/components/ui/input";
 import { Textarea } from "@wb/components/ui/textarea";
@@ -68,15 +69,6 @@ export const signalDraftFor = (state: SignalModalState, signals: EntrySignals | 
 
 const RewindPayloadSchema = Schema.Struct({ rewindToStage: Schema.optionalKey(Schema.String) });
 
-const signalStatusTone = (status: WorkflowSignalRow["status"]): string =>
-  status === "waiting"
-    ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
-    : status === "delivered"
-      ? "bg-sky-500/15 text-sky-300 border-sky-500/35"
-      : status === "consumed"
-        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
-        : "bg-rose-500/15 text-rose-300 border-rose-500/35";
-
 export const SendSignalModal = <Msg>(
   h: Html.H<Msg>,
   opts: {
@@ -135,8 +127,9 @@ export const SendSignalModal = <Msg>(
           ),
 
           h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-            h.div.class("space-y-1").children(
-              h.label.class("text-[11px] text-muted-foreground font-medium").children("Signal Name"),
+            Field(
+              h,
+              "Signal Name",
               Input(h, {
                 class: "h-8 font-mono text-xs bg-zinc-950",
                 props: { value: opts.state.signalName },
@@ -144,8 +137,9 @@ export const SendSignalModal = <Msg>(
               }).attr("placeholder", "The name the workflow waits for"),
             ),
             entrySignals.awaitsReview
-              ? h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] text-muted-foreground font-medium").children("Or rewind to"),
+              ? Field(
+                  h,
+                  "Or rewind to",
                   NativeSelect(h, {
                     size: "sm",
                     class: "w-full font-mono text-xs",
@@ -173,8 +167,9 @@ export const SendSignalModal = <Msg>(
             }).attr("placeholder", '{"decision": "approved", "reviewer": "operator"}'),
           ),
 
-          h.div.class("space-y-1").children(
-            h.label.class("text-[11px] text-muted-foreground font-medium").children("Operator Note (optional)"),
+          Field(
+            h,
+            "Operator Note (optional)",
             Input(h, {
               class: "h-8 text-xs bg-zinc-950",
               props: { value: opts.state.note },
@@ -182,14 +177,12 @@ export const SendSignalModal = <Msg>(
             }).attr("placeholder", "Why this signal was sent..."),
           ),
 
-          h.label.class("inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none").children(
-            h.input
-              .attrs({ type: "checkbox" })
-              .prop("checked", opts.state.wakeRun)
-              .class("accent-sky-500 rounded")
-              .on("change", () => opts.onChange({ ...opts.state, wakeRun: !opts.state.wakeRun })),
-            h.span.children("Wake the run if it is paused or waits for a review"),
-          ),
+          CheckboxField(h, {
+            label: "Wake the run if it is paused or waits for a review",
+            checked: opts.state.wakeRun,
+            onToggle: opts.onChange({ ...opts.state, wakeRun: !opts.state.wakeRun }),
+            class: "inline-flex text-muted-foreground select-none",
+          }),
 
           opts.state.error
             ? h.div.class("rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300").children(
@@ -227,9 +220,7 @@ export const SendSignalModal = <Msg>(
                       .children(
                         h.div.class("flex items-center justify-between gap-2").children(
                           h.div.class("flex items-center gap-1.5 min-w-0").children(
-                            Badge(h, { variant: "outline", class: cn("text-[10px] font-mono", signalStatusTone(sig.status)) }).children(
-                              sig.status,
-                            ),
+                            StatusBadge(h, sig.status, "text-[10px]"),
                             h.span.class("font-mono text-foreground font-medium truncate").children(sig.signal_name),
                           ),
                           h.div.class("flex items-center gap-1.5 shrink-0").children(

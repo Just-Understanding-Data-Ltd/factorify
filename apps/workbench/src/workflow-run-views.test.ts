@@ -3,15 +3,17 @@ import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { Effect, Schema } from "effect";
+import { defaultWorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import type { FactoryRow, WorkflowHierarchyData } from "./domain/types";
-import { Answered, anyAnswer, button } from "./testing";
+import { Answered, anyAnswer, button, inWorkbench } from "./testing";
 import { entry, factoryRow, olderRunData, runRow, worker, workflowRunData } from "./testing/fixtures";
-import { ControlPlaneClient, ControlPlaneClientLive } from "./lib/api-client";
+import { getLatestWorkflowRun, getWorkflowHierarchy, listFactories } from "./lib/api-client";
 import { FactoriesCard, FactoryShape } from "./components/shared/factories-card";
+import { toast, ToastProvider } from "./components/ui/sonner";
 import { WorkbenchApiError } from "./domain/errors";
 import { currentStep } from "./domain/run-status";
-import { AddRunToBenchmarkCommand, ResumeRunCommand, SendWorkflowSignalCommand } from "./queries";
+import { AddRunToBenchmarkCommand, ResumeRunCommand, SaveWorkflowViewCommand, SendWorkflowSignalCommand } from "./queries";
 import { WorkflowDetailPage } from "./pages/workflow-detail-page";
 import { navigatePush, WorkbenchRoute } from "./routes";
 
@@ -184,6 +186,26 @@ describe("a run's page", () => {
       .expect(button("Sending...")).toBeDisabled();
   });
 
+  // Every action that went well once cleared what was typed for the agent.
+  it("keeps what is typed for the agent until the turn is sent, whatever else ends", () => {
+    const prompt = HtmlLocator.placeholder("Write to the agent, or drop images and videos here...");
+    const added = 'Added run to "Golden" benchmark suite';
+    const sent = "Sent to the agent. The run carries on from there.";
+    HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1", stage: "draft-1" })
+      .loaded("hierarchy", waiting)
+      .type(prompt, "Shorter")
+      .click(button("Benchmark"))
+      .resolve(AddRunToBenchmarkCommand, { ok: true, createdNew: true, suite: { id: "suite-1", name: "Golden" } })
+      .sent(ToastProvider, toast.success({ id: `wf-${added}`, title: added }))
+      .expect(prompt).toHaveValue("Shorter")
+      .click(button("Resume"))
+      // Without a protocol, because nobody picked one: the thread goes on with its own.
+      .expectHas(ResumeRunCommand.make({ runId: "run_1", fromStage: "draft-1", invalidateDownstream: true, mode: "resume", prompt: "Shorter", sessionId: "s1" }).pipe(anyAnswer))
+      .resolve(ResumeRunCommand, { sessionId: "s1" })
+      .sent(ToastProvider, toast.success({ id: "wf-turn-s1", title: sent }))
+      .expect(prompt).toHaveValue("");
+  });
+
   it("speaks of steps and child runs, never of stages or of what workflows are built on", () => {
     const shown = open(workflowRunData(article, { run: { status: "sleeping", current_stage: "approve" } }));
     for (const tab of ["compact", "timeline", "history", "dag"]) shown.click(attr("data-workflow-tab", tab)).expect(machinery).toBeAbsent();
@@ -198,6 +220,39 @@ describe("a run's page", () => {
       .click(row("approve@1"))
       .expect(row("approve@1")).toExist();
     open(review({ score: 91 })).expect(attr("data-run-waits")).toHaveText(/"score": 91/);
+  });
+
+  it("offers to hide only the sections that can be hidden, and keeps what else a saved view says", () => {
+    const view = defaultWorkflowDetailViewConfig("articles");
+    const saved = { ...view, sections: [{ id: "history_tabs", enabled: false, defaultExpanded: true }] } as const;
+    open({ ...waiting, workflowViewConfig: saved })
+      .click(button(/^Customize/))
+      .expect(HtmlLocator.label("Custom Panels")).toBeAbsent()
+      .expect(HtmlLocator.label("History & Graph Tabs")).toBeAbsent()
+      .change(HtmlLocator.label("Input and Results"), { checked: false })
+      .click(button("Save View"))
+      .expectHas(
+        SaveWorkflowViewCommand.make({
+          factoryId: "articles",
+          config: { ...saved, sections: [...saved.sections, { id: "input_results", enabled: false, defaultExpanded: true }] },
+        }).pipe(anyAnswer),
+      );
+  });
+
+  // A path that ends in a word every object knows once showed the source of a function.
+  it("shows the fields of the manifest that the view names, and none for a path that leads nowhere", () => {
+    const customMetadataFields = [
+      { key: "a", label: "Topic", jsonPath: "payload.topic" },
+      { key: "b", label: "Tone", jsonPath: "payload.tone" },
+      { key: "c", label: "Maker", jsonPath: "payload.constructor" },
+      { key: "d", label: "Reader", jsonPath: "payload.reader" },
+    ];
+    const run = { manifest_json: '{"workflow":{"name":"article","version":1},"payload":{"topic":"Tides","tone":{"dry":true},"reader":null}}' };
+    open({ ...workflowRunData([], { run }), workflowViewConfig: { ...defaultWorkflowDetailViewConfig("articles"), customMetadataFields } })
+      .expect(text("TopicTides")).toExist()
+      .expect(text('{"dry":true}')).toExist()
+      .expect(text("Maker")).toBeAbsent()
+      .expect(text("Reader")).toBeAbsent();
   });
 
   it("offers the finished entries to a reviewer who sends the run back", () => {
@@ -393,15 +448,13 @@ describe("the control plane client", () => {
     });
     return asked;
   };
-  const read = <A, E>(use: (api: import("./lib/api-client").ControlPlaneClientShape) => Effect.Effect<A, E>) =>
-    Effect.runPromise(ControlPlaneClient.use(use).pipe(Effect.provide(ControlPlaneClientLive)));
 
   it("reads a run's entries, and the workers that could run it, with the run", async () => {
     const asked = serve(waiting);
-    const data = await read((api) => api.getWorkflowHierarchy({ runId: "run_1" }));
+    const data = await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }));
     expect(data.workflowRun).toEqual(waiting.workflowRun);
     expect([...asked].sort()).toEqual(["/v1/runs/run_1/entries", "/v1/runs/run_1/hierarchy", "/v1/workers"]);
-    const { latest } = await read((api) => api.getLatestWorkflowRun("articles"));
+    const { latest } = await Effect.runPromise(getLatestWorkflowRun("articles"));
     expect(latest?.entries).toEqual(article);
   });
 
@@ -410,16 +463,43 @@ describe("the control plane client", () => {
     const factory = { id: "clips", name: "Clips", version: "1", output_type: "video/mp4", workflow_name: null, workflow_version: null };
     for (const [hierarchy, row] of [[run, { ...factory, stages_json: "[]" }], [olderRunData(), factory]] as const) {
       vi.stubGlobal("fetch", (url: string) => Promise.resolve(Response.json(url.includes("/factories") ? { factories: [row] } : hierarchy)));
-      expect(await read((api) => api.getWorkflowHierarchy({ runId: "run_1" }))).toEqual(olderRunData());
-      expect(await read((api) => api.listFactories())).toEqual([factory]);
+      expect(await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }))).toEqual(olderRunData());
+      expect(await Effect.runPromise(listFactories())).toEqual([factory]);
     }
+  });
+
+  // A header takes only Latin-1, so a file with another name could not be uploaded.
+  it("uploads files one after the other, whatever their names are, and stops at the first that is refused", () => {
+    serve(waiting);
+    const others = fetch;
+    const uploaded: Array<string> = [];
+    vi.stubGlobal("fetch", (url: string) => {
+      const { pathname, searchParams } = new URL(url, "http://workbench");
+      if (pathname !== "/v1/runs/run_1/attachments") return others(url);
+      const filename = searchParams.get("filename") ?? "";
+      uploaded.push(filename);
+      const attachment = { artifactId: `a${uploaded.length}`, mimeType: "image/png", filename, mediaUrl: "/f.png", bytes: 1, sha256: "ab" };
+      return Promise.resolve(filename === "bad.png" ? Response.json({ error: "Too large" }, { status: 413 }) : Response.json({ attachment }));
+    });
+    const pick = (...names: ReadonlyArray<string>) => ({ files: names.map((name) => new File(["x"], name, { type: "image/png" })) });
+    const attached = (nth: number) => Locator.make(`attachment ${nth}`, (root) => Locator.all(root, HtmlLocator.role("button", { name: /^Remove / })).slice(nth - 1, nth));
+    return inWorkbench("/workflows/run_1?stage=draft-1&session=none", (play) =>
+      Effect.gen(function* () {
+        yield* play.change(attr("type", "file"), pick("\u622a\u56fe.png", "b.png"));
+        yield* play.expect(attached(1)).toHaveAttribute("aria-label", "Remove \u622a\u56fe.png");
+        yield* play.expect(attached(2)).toHaveAttribute("aria-label", "Remove b.png");
+        yield* play.change(attr("type", "file"), pick("bad.png", "c.png"));
+        yield* play.expect(text("Too large")).toExist();
+        expect(uploaded).toEqual(["\u622a\u56fe.png", "b.png", "bad.png"]);
+      }),
+    );
   });
 
   it("asks for no entries of a run from before workflows were code", async () => {
     const asked = serve(olderRunData());
-    const data = await read((api) => api.getWorkflowHierarchy({ runId: "run_1" }));
+    const data = await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }));
     expect(data.workflowRun).toBeUndefined();
     expect(asked).toEqual(["/v1/runs/run_1/hierarchy"]);
-    expect(await read((api) => api.getLatestWorkflowRun("clips"))).toEqual({ latest: null });
+    expect(await Effect.runPromise(getLatestWorkflowRun("clips"))).toEqual({ latest: null });
   });
 });

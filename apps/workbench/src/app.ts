@@ -4,7 +4,7 @@ import { Html, HtmlHead } from "effect/ui/html";
 import { WorkbenchShell } from "@wb/components/shell/workbench-shell";
 import { Toaster, ToastProvider } from "@wb/components/ui/sonner";
 import { filled } from "@wb/domain/table-url-state";
-import { refreshScopeForEvent, refreshScopeOnStreamConnect } from "@wb/domain/live-events";
+import { refreshScopeOnStreamConnect } from "@wb/domain/live-events";
 import { makeOnePlayer } from "@wb/lib/one-player";
 import { makeSseStream } from "@wb/lib/sse-stream";
 import { AnnotationsPage } from "@wb/pages/annotations-page";
@@ -19,7 +19,7 @@ import { ReviewQueuePage } from "@wb/pages/review-queue-page";
 import { SchedulesPage } from "@wb/pages/schedules-page";
 import { WorkflowDetailPage } from "@wb/pages/workflow-detail-page";
 import { WorkflowsPage } from "@wb/pages/workflows-page";
-import { ApprovalsQuery, loadedOr, refresh } from "@wb/queries";
+import { ApprovalsQuery, loadedOr, refresh, RefreshScope } from "@wb/queries";
 import { navigatePush, WorkbenchRoute } from "@wb/routes";
 
 export const RouteContent = Html.component({
@@ -77,7 +77,7 @@ const AppMsg = UiSchema.TaggedEnum({
   ToggleSettingsMenu: {},
   Navigate: { route: WorkbenchRoute },
   SseConnected: {},
-  SseEventReceived: { eventType: Schema.String },
+  Stale: { scope: RefreshScope },
 });
 
 export const App = Html.component({
@@ -110,7 +110,7 @@ export const App = Html.component({
     Subscription.make(
       "workbench/SseEvents",
       makeSseStream().pipe(
-        Stream.map((ev) => (ev._tag === "Connected" ? AppMsg.SseConnected() : AppMsg.SseEventReceived({ eventType: ev.eventType }))),
+        Stream.map((ev) => (ev._tag === "Connected" ? AppMsg.SseConnected() : AppMsg.Stale({ scope: ev.scope }))),
       ),
     ),
   ],
@@ -126,7 +126,7 @@ export const App = Html.component({
         const next = $.evolve({ sseConnectedBefore: true });
         return scope ? next.run(refresh(scope)) : next;
       },
-      SseEventReceived: ({ eventType }) => $.run(refresh(refreshScopeForEvent(eventType))),
+      Stale: ({ scope }) => $.run(refresh(scope)),
     }),
   view: (h, model) =>
     ToastProvider(h, {

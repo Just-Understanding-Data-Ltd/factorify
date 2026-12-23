@@ -1,5 +1,5 @@
 /** The pages that list things: what a row says, and that search, order and page live in the address. */
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Contest } from "@factorify/sdk/protocol";
 import { Command } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
@@ -11,7 +11,7 @@ import { BanditsPage } from "./pages/bandits-page";
 import { AuditPage, EventsPage, SessionsPage } from "./pages/ops-pages";
 import { QueuePage } from "./pages/queue-page";
 import { WorkflowsPage } from "./pages/workflows-page";
-import { PushCsvCommand, RefreshTagsCommand } from "./queries";
+import { PushCsvCommand, RefreshTagsCommand, SampleBanditCommand } from "./queries";
 import { navigatePush, navigateReplace, openComparisonPage, WorkbenchRoute } from "./routes";
 import { anyAnswer, button, choice } from "./testing";
 import { armRow, factoryRow, runRow } from "./testing/fixtures";
@@ -23,8 +23,9 @@ const { AnnotateRun, Annotations, Audit, Bandits, Events, Queue, Sessions, Workf
 const row = (words: string) =>
   Locator.make(`the row of ${words}`, (root) => Locator.all(root, tag("tr")).filter((tr) => Locator.textOf(tr).includes(words)));
 const inspect = (runId: string) => navigatePush(WorkflowDetail({ params: { runId }, search: {} }));
-const refresh = (scope: "queue" | "workflows") => RefreshTagsCommand.make({ scope }).pipe(Command.asNoop);
+const refresh = (scope: "queue" | "workflows" | "all") => RefreshTagsCommand.make({ scope }).pipe(Command.asNoop);
 
+const busy = new WorkbenchApiError({ status: 500, message: "Busy", path: "/" });
 const factories = [factoryRow("articles"), factoryRow("clips")];
 const runs = {
   runs: [
@@ -55,7 +56,7 @@ describe("the queue", () => {
     const { factory: _, ...anyFactory } = ordered;
     open(later).change(choice("clips"), "").expectHas(navigatePush(Queue({ search: anyFactory })));
     open().change(choice("clips"), "clips").expectHas(navigatePush(Queue({ search: { bucket: "human-approval", factory: "clips" } })));
-    open(later).type(placeholder("Filter by Run ID, title, or step..."), " moon ").expectHas(navigateReplace(Queue({ search: { ...ordered, q: "moon" } })));
+    open(later).type(placeholder("Filter by Run ID, title, or step..."), " moon ").expectHas(navigateReplace(Queue({ search: { ...ordered, q: " moon " } })));
   });
 
   it("goes on by cursor and back the way it came, and orders by a column", () => {
@@ -68,17 +69,25 @@ describe("the queue", () => {
   });
 
   it("offers to try again when the runs could not be read", () => {
-    HtmlScene.start(QueuePage, {}).loaded("factories", factories).loadFailed("runs", new WorkbenchApiError({ status: 500, message: "Busy", path: "/" }))
+    HtmlScene.start(QueuePage, {}).loaded("factories", factories).loadFailed("runs", busy)
       .expect(text("Busy")).toExist().click(button("Retry")).expectHas(refresh("queue"));
   });
 
-  it("pushes a batch for a factory", () => {
-    open()
-      .click(button("Bulk CSV Push"))
-      .type(tag("textarea"), "title\nOne")
-      .change(choice("clips"), "clips")
-      .click(button("Push Batch"))
-      .expectHas(PushCsvCommand.make({ queueId: "default", factoryId: "clips", csvText: "title\nOne" }).pipe(anyAnswer));
+  describe("take a batch", () => {
+    const pushed = (factoryId: string) => PushCsvCommand.make({ queueId: "default", factoryId, csvText: "title\nOne" }).pipe(anyAnswer);
+    const typed = (props: Partial<typeof later> = {}) => open(props).click(button("Bulk CSV Push")).type(tag("textarea"), "title\nOne");
+
+    it("for the factory that is picked", () => {
+      typed().change(choice("clips"), "clips").click(button("Push Batch")).expectHas(pushed("clips"));
+    });
+
+    // It once went to the example factory, whatever was installed.
+    it("for the one the list is filtered to while none is picked, else for the first", () => {
+      typed().expect(choice("clips")).toHaveValue("articles").click(button("Push Batch")).expectHas(pushed("articles"));
+      typed({ factory: "clips" }).click(button("Push Batch")).expectHas(pushed("clips"));
+      typed().loadFailed("factories", busy).click(button("Push Batch")).expectHas(pushed("articles"));
+      typed().loaded("factories", []).expect(button("Push Batch")).toBeDisabled();
+    });
   });
 });
 
@@ -97,7 +106,7 @@ describe("the workflows", () => {
   it("keeps the other filters and the order when one changes, and starts again at the first page", () => {
     open(later).change(choice("clips"), "clips").expectHas(navigatePush(Workflows({ search: { ...ordered, factory: "clips" } })));
     open(later).change(choice("passed"), "passed").expectHas(navigatePush(Workflows({ search: { ...ordered, status: "passed" } })));
-    open(later).type(placeholder("Search Run ID, title, or step..."), " moon ").expectHas(navigateReplace(Workflows({ search: { ...ordered, q: "moon" } })));
+    open(later).type(placeholder("Search Run ID, title, or step..."), " moon ").expectHas(navigateReplace(Workflows({ search: { ...ordered, q: " moon " } })));
     const { rootsOnly: _, ...withChildren } = ordered;
     open(later).click(button("Without Child Runs")).expectHas(navigatePush(Workflows({ search: withChildren })));
     open(withChildren).click(button("With Child Runs")).expectHas(navigatePush(Workflows({ search: ordered })));
@@ -149,7 +158,7 @@ describe("what people said about runs", () => {
     open(later).change(choice("rewind"), "rewind").expectHas(navigatePush(Annotations({ search: { ...ordered, verdict: "rewind" } })));
     open(later).click(button("Show only Moons")).expectHas(navigatePush(Annotations({ search: { ...ordered, run: "run_2" } })));
     open(later).click(button("great")).expectHas(navigatePush(Annotations({ search: { ...ordered, tag: "great" } })));
-    open(later).type(HtmlLocator.label("Search annotations"), " moon ").expectHas(navigateReplace(Annotations({ search: { ...ordered, q: "moon" } })));
+    open(later).type(HtmlLocator.label("Search annotations"), " moon ").expectHas(navigateReplace(Annotations({ search: { ...ordered, q: " moon " } })));
   });
 
   it("leads back to the comparison that something was said in", () => {
@@ -181,6 +190,12 @@ describe("what people said about runs", () => {
     open({}, []).expect(text("Nobody has said anything yet")).toExist();
     open({ tag: "great" }, []).expect(text("No annotation matches")).toExist();
   });
+});
+
+it("the lists are searched for the words, without the spaces around them", () => {
+  const spaced = { q: " moon " };
+  const pages = [HtmlScene.start(QueuePage, spaced), HtmlScene.start(WorkflowsPage, spaced), HtmlScene.start(AnnotationsPage, spaced)];
+  for (const { queryInfo } of pages) expect(queryInfo.map(({ args }) => args)).toContainEqual(expect.objectContaining({ search: "moon" }));
 });
 
 describe("the logs", () => {
@@ -231,6 +246,13 @@ describe("the agent sessions", () => {
     open({ page: "2" }).type(placeholder("Filter sessions by ID, protocol, provider, run..."), "pi").expectHas(navigateReplace(Sessions({ search: { pageSize: "10", q: "pi" } })));
   });
 
+  // An old link, or a list that got shorter, once said "81-12 of 12" and "Page 9 / 2".
+  it("shows the last page for a page past the end, and goes back from there", () => {
+    open({ page: "9" }).expect(row("ses-11")).toExist().expect(text("11-12 of 12")).toExist().expect(text("Page 2 / 2")).toExist()
+      .click(button("Prev")).expectHas(navigatePush(Sessions({ search: { pageSize: "10", page: "1" } })));
+    open({ page: "3", q: "zzz" }).expect(text("0-0 of 0")).toExist().expect(text("Page 1 / 1")).toExist();
+  });
+
   it("opens a thread at its step, and offers none for a session without a run", () => {
     open({ q: "PI-RPC" }).expect(row("pi-rpc · claude")).toExist().expect(button("Open Thread")).toBeAbsent();
     open({ q: "ses-3" }).click(button("Open Thread")).expectHas(navigatePush(WorkflowDetail({ params: { runId: "run_1" }, search: { tab: "dag", stage: "draft-1", session: "ses-3" } })));
@@ -241,15 +263,35 @@ describe("the arms", () => {
   const data: BanditsPageData = {
     arms: [armRow(), armRow({ id: "arm-2", slug: "warm", role: "explore", reward_sum: 3 })],
     gepa: { enabled: false, howToEnable: null, factories: [] },
-    factories,
-    alignment: {},
   };
-  const open = (props: { readonly q?: string; readonly page?: string } = {}) => HtmlScene.start(BanditsPage, { factory: "articles", ...props }).loaded("data", data).loaded("providers", []);
+  const said = { annotations: [], total: 8, hasMore: false, nextCursor: null, alignment: { cohensKappa: 0.61, totalPairs: 8, agreementRate: 0.75 } };
+  const open = (props: { readonly factory?: string | undefined; readonly q?: string; readonly page?: string } = {}) =>
+    HtmlScene.start(BanditsPage, { factory: "articles", ...props }).loaded("data", data).loaded("factories", factories).loaded("annotations", said).loaded("providers", []);
 
   it("show how each does, by any word of the arm", () => {
     open().expect(row("dry")).toHaveText(/baseline.*active.*\(2\.0, 3\.0\).*40\.0% \[0-100%\]/).expect(text("2 arms")).toExist();
     open({ q: "EXPLORE" }).expect(row("dry")).toBeAbsent().expect(row("warm")).toExist().expect(text("2 arms")).toExist();
     open({ page: "2" }).type(placeholder("Filter workflow & model arms by slug, factory, role..."), "x").expectHas(navigateReplace(Bandits({ search: { factory: "articles", q: "x" } })));
     open({ page: "2" }).click(button("Trials")).expectHas(navigateReplace(Bandits({ search: { factory: "articles", sort: "trials", dir: "asc" } })));
+  });
+
+  // They once drew an arm of the first factory, whatever the table was filtered to.
+  it("are drawn for the factory the page is filtered to, else for the first", () => {
+    const sampled = (factoryId: string) => SampleBanditCommand.make({ factoryId }).pipe(anyAnswer);
+    open({ factory: "clips" }).click(button("Sample Thompson")).expectHas(sampled("clips"));
+    open({ factory: undefined }).click(button("Sample Thompson")).expectHas(sampled("articles"));
+    open({ factory: undefined }).loaded("factories", []).expect(button("Sample Thompson")).toBeDisabled();
+  });
+
+  it("are shown also when the annotations could not be read, without how often the judge agrees with people", () => {
+    open().expect(text("Human-vs-AI kappa: 0.61 (8 paired annotations, 75% agreement).")).toExist();
+    HtmlScene.start(BanditsPage, {}).loaded("data", data).loaded("factories", factories).loaded("providers", []).loadFailed("annotations", busy)
+      .expect(row("dry")).toExist().expect(text("Human-vs-AI kappa: -.")).toExist();
+  });
+
+  // Without the factories no arm can be drawn, so reading only the arms again would not be enough.
+  it("are read again together with the factories and the annotations when they could not be read", () => {
+    HtmlScene.start(BanditsPage, {}).loadFailed("data", busy).loadFailed("factories", busy).loadFailed("annotations", busy).loaded("providers", [])
+      .click(button("Retry")).expectHas(refresh("all"));
   });
 });

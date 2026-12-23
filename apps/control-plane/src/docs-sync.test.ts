@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
@@ -60,23 +60,5 @@ describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () 
     expect(refs.filter((name) => name === undefined || !(name in spec.components.schemas))).toEqual([]);
     expect(spec.components.schemas["SendWorkflowSignalInput"]).toHaveProperty("required", ["signalName"]);
     expect(spec.components.schemas["SendWorkflowSignalInput"]).not.toHaveProperty("properties.runId");
-  });
-
-  it("the workbench listens for every event the control plane broadcasts", () => {
-    // The routes and the application use cases they serve both broadcast on the bus.
-    const sourceDirs = [import.meta.dirname, resolve(repoRoot, "packages/application/src/control-plane")];
-    const emitted = new Set<string>();
-    for (const dir of sourceDirs) {
-      for (const file of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
-        if (!file.endsWith(".ts") || file.endsWith(".test.ts")) continue;
-        for (const m of readFileSync(resolve(dir, file), "utf8").matchAll(/bus\.emit\("([a-z_.-]+)"/g)) {
-          if (m[1]) emitted.add(m[1]);
-        }
-      }
-    }
-    expect(emitted.size).toBeGreaterThan(10);
-    const workbench = readFileSync(resolve(repoRoot, "apps/workbench/src/domain/live-events.ts"), "utf8");
-    const missing = [...emitted].filter((name) => !workbench.includes(`"${name}"`)).sort();
-    expect(missing).toEqual([]);
   });
 });

@@ -1,28 +1,27 @@
 import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Field, TextField } from "@wb/components/ui/form-field";
+import { FormActions, SelectField, TextField } from "@wb/components/ui/form-field";
 import { QueryView } from "@wb/components/shell/query-view";
 import { WebhooksSection } from "@wb/pages/webhooks-section";
+import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent } from "@wb/components/ui/card";
 import { FormModal } from "@wb/components/ui/form-modal";
-import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { Textarea } from "@wb/components/ui/textarea";
 import { ArmBuilderStateSchema, ArmPayloadSelector, initialArmBuilderState } from "@wb/components/workflows/arm-payload-selector";
-import { scheduleTriggerToast } from "@wb/domain/action-outcome";
-import { EXAMPLE_FACTORY } from "@wb/domain/factory-choice";
+import { ActionToast, scheduleTriggerToast } from "@wb/domain/action-outcome";
+import { chosenFactory } from "@wb/domain/factory-choice";
 import { serializeTypedDraftToJson } from "@wb/domain/typed-draft";
-import type { FactoryRow, WorkflowScheduleRow } from "@wb/domain/types";
 import { fmtDateTime, isJson } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import {
   ArrowRightIcon,
   CalendarDaysIcon,
   PlusIcon,
-  RefreshCcwIcon,
   SendIcon,
   Trash2Icon,
 } from "@wb/lib/icons";
@@ -37,6 +36,7 @@ import {
   TriggerScheduleCommand,
   UpdateScheduleCommand,
   answeredBy,
+  lastLoaded,
   refresh,
   loadedOr,
 } from "@wb/queries";
@@ -71,24 +71,12 @@ const SchedMsg = UiSchema.TaggedEnum({
   TriggerNow: { scheduleId: Schema.String, name: Schema.String },
   DeleteSchedule: { scheduleId: Schema.String, name: Schema.String },
   OpenRun: { runId: Schema.String },
-  ActionDone: { message: Schema.String, resetForm: Schema.optional(Schema.Boolean) },
-  ActionWarning: { message: Schema.String },
+  ActionDone: { ...ActionToast.fields, resetForm: Schema.optional(Schema.Boolean) },
   ActionError: { message: Schema.String },
 });
 
 const ends = answeredBy((message) => SchedMsg.ActionError({ message }));
-const did = (message: string) => SchedMsg.ActionDone({ message });
-
-/** The factory a schedule is for: the first there is while none is picked. */
-const pickedFactory = (picked: string, factories: ReadonlyArray<FactoryRow>) => {
-  const factory = factories.find(({ id }) => id === picked) ?? factories[0];
-  return { id: factory?.id ?? (picked || EXAMPLE_FACTORY), payloadFields: factory?.payloadFields ?? [] };
-};
-
-const statusBadgeTone = (status: WorkflowScheduleRow["status"]): string =>
-  status === "active"
-    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
-    : "bg-zinc-500/15 text-zinc-300 border-zinc-500/35";
+const did = (message: string) => SchedMsg.ActionDone({ tone: "success", message });
 
 export const SchedulesPage = Html.component({
   name: "SchedulesPage",
@@ -96,6 +84,7 @@ export const SchedulesPage = Html.component({
   model: Schema.Struct({
     showCreate: Schema.Boolean,
     name: Schema.String,
+    /** Empty until one is picked. */
     factoryId: Schema.String,
     armId: Schema.String,
     armBuilder: ArmBuilderStateSchema,
@@ -129,8 +118,9 @@ export const SchedulesPage = Html.component({
     busy: false,
   }),
   head: () => [Head.title("Schedules · Factorify")],
-  update: ($, message) =>
-    SchedMsg.match(message, {
+  update: ($, message) => {
+    const factory = chosenFactory($.model.factoryId, lastLoaded($.queries.factories) ?? []);
+    return SchedMsg.match(message, {
       Refresh: () => $.run(refresh("all")),
       ToggleCreateForm: () => $.evolve({ showCreate: !$.model.showCreate }),
       NameChanged: ({ value }) => $.evolve({ name: value }),
@@ -144,15 +134,14 @@ export const SchedulesPage = Html.component({
       ArmBuilderChanged: ({ builder }) => $.evolve({ armBuilder: builder }),
       SubmitCreateArm: () => {
         const b = $.model.armBuilder;
-        if (!b.slug.trim()) return $;
-        const factory = pickedFactory($.model.factoryId, loadedOr($.queries.factories, []));
+        if (!b.slug.trim() || !factory) return $;
         return $.evolve({ armBuilder: { ...b, creating: true } }).run(
           CreateBanditArmCommand.make({
             factoryId: factory.id,
             slug: b.slug.trim(),
             role: b.role,
             status: b.status,
-            configJson: serializeTypedDraftToJson(factory.payloadFields, b.values),
+            configJson: serializeTypedDraftToJson(factory.payloadFields ?? [], b.values),
           }).pipe(ends((res) => SchedMsg.ArmCreated({ armId: res.arm.id, slug: res.arm.slug }))),
         );
       },
@@ -169,12 +158,12 @@ export const SchedulesPage = Html.component({
       PayloadChanged: ({ value }) => $.evolve({ payloadJson: value }),
       SubmitCreate: () => {
         const m = $.model;
-        if (!m.name.trim() || !m.cronExpr.trim()) return $;
+        if (!m.name.trim() || !m.cronExpr.trim() || !factory) return $;
         const batchNum = Math.max(1, Math.min(50, Number.parseInt(m.batchSize, 10) || 1));
         return $.evolve({ busy: true }).run(
           CreateScheduleCommand.make({
             name: m.name.trim(),
-            factoryId: m.factoryId.trim() || loadedOr($.queries.factories, [])[0]?.id || EXAMPLE_FACTORY,
+            factoryId: factory.id,
             queueId: m.queueId.trim() || "default",
             armId: m.armId || "auto",
             cronExpr: m.cronExpr.trim(),
@@ -182,7 +171,7 @@ export const SchedulesPage = Html.component({
             overlapPolicy: m.overlapPolicy,
             batchSize: batchNum,
             payloadJson: m.payloadJson.trim() || "{}",
-          }).pipe(ends(() => SchedMsg.ActionDone({ message: `Created schedule "${m.name.trim()}"`, resetForm: true }))),
+          }).pipe(ends(() => SchedMsg.ActionDone({ tone: "success", message: `Created schedule "${m.name.trim()}"`, resetForm: true }))),
         );
       },
       ToggleStatus: ({ scheduleId, nextStatus }) =>
@@ -191,34 +180,28 @@ export const SchedulesPage = Html.component({
         ),
       TriggerNow: ({ scheduleId, name }) =>
         $.evolve({ busy: true }).run(
-          TriggerScheduleCommand.make({ scheduleId }).pipe(
-            ends((r) => {
-              const { tone, message: said } = scheduleTriggerToast(name, r);
-              return tone === "success" ? did(said) : SchedMsg.ActionWarning({ message: said });
-            }),
-          ),
+          TriggerScheduleCommand.make({ scheduleId }).pipe(ends((r) => SchedMsg.ActionDone(scheduleTriggerToast(name, r)))),
         ),
       DeleteSchedule: ({ scheduleId, name }) =>
         $.evolve({ busy: true }).run(
           DeleteScheduleCommand.make({ scheduleId }).pipe(ends(() => did(`Deleted schedule "${name}"`))),
         ),
       OpenRun: ({ runId }) => $.run(openRun(runId)),
-      ActionDone: ({ message: text, resetForm }) =>
-        $.send(ToastProvider, toast.success({ id: `sched-${text}`, title: text })).evolve({
+      ActionDone: ({ tone, message: text, resetForm }) =>
+        $.send(ToastProvider, toast[tone]({ id: `sched-${text}`, title: text })).evolve({
           busy: false,
           ...(resetForm ? { showCreate: false, name: "", payloadJson: "{}" } : {}),
         }),
-      ActionWarning: ({ message: text }) =>
-        $.send(ToastProvider, toast.warning({ id: `sched-${text}`, title: text })).evolve({ busy: false }),
       ActionError: ({ message: text }) =>
         $.send(ToastProvider, toast.error({ id: "sched-err", title: "Schedule action failed", description: text })).evolve({
           busy: false,
           armBuilder: { ...$.model.armBuilder, creating: false },
         }),
-    }),
+    });
+  },
   view: (h, model) => {
-    const factories = loadedOr(h.queries.factories, []);
-    const factory = pickedFactory(model.factoryId, factories);
+    const factories = lastLoaded(h.queries.factories) ?? [];
+    const factory = chosenFactory(model.factoryId, factories);
     const allArms = loadedOr(h.queries.bandits, null)?.arms ?? [];
     const payloadValid = isJson(model.payloadJson.trim() || "{}");
 
@@ -232,20 +215,14 @@ export const SchedulesPage = Html.component({
 
         return h.div.class("space-y-5").children(
           h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-            h.div.class("space-y-1").children(
-              h.h1.class("text-xl sm:text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2").children(
-                Icon(h, CalendarDaysIcon, { class: "size-5 text-sky-400" }),
-                "Workflow Schedules",
-              ),
-              h.p.class("text-xs text-muted-foreground").children(
-                "Durable SQLite schedules powered by Effect Cron & Schedule.spaced with timezone awareness and overlap protection.",
-              ),
-            ),
+            PageTitle(h, {
+              title: "Workflow Schedules",
+              text: "Durable SQLite schedules powered by Effect Cron & Schedule.spaced with timezone awareness and overlap protection.",
+              icon: CalendarDaysIcon,
+            }),
             h.div.class("flex items-center gap-2").children(
-              Button(h, { variant: "outline", size: "sm" })
-                .on("click", () => SchedMsg.Refresh())
-                .children(Icon(h, RefreshCcwIcon, { class: "size-3.5" }), "Refresh"),
-              Button(h, { size: "sm" })
+              RefreshButton(h, SchedMsg.Refresh()),
+              Button(h, { size: "xs" })
                 .on("click", () => SchedMsg.ToggleCreateForm())
                 .children(Icon(h, PlusIcon, { class: "size-3.5" }), "New Schedule"),
             ),
@@ -296,40 +273,18 @@ export const SchedulesPage = Html.component({
 
                   h.div.class("grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3").children(
                     TextField(h, { label: "Schedule Name", value: model.name, onChange: SchedMsg.NameChanged, placeholder: "e.g. Daily Morning Batch" }),
-                    Field(
-                      h,
-                      "Factory",
-                      NativeSelect(h, {
-                        size: "sm",
-                        class: "h-8 w-full text-xs font-mono bg-zinc-900",
-                        value: factory.id,
-                        onChange: ({ value }) => SchedMsg.FactoryChanged({ value }),
-                      }).children(
-                        nativeSelectOptions(h, factories.length > 0 ? factories.map(({ id }) => id) : [EXAMPLE_FACTORY]),
-                      ),
-                    ),
+                    SelectField(h, { label: "Factory", value: factory?.id ?? "", onChange: SchedMsg.FactoryChanged, options: factories.map(({ id }) => id) }),
                     TextField(h, { label: "Intake Queue", value: model.queueId, onChange: SchedMsg.QueueChanged, placeholder: "default", mono: true }),
                     TextField(h, { label: "Cron Expression (5-field)", value: model.cronExpr, onChange: SchedMsg.CronChanged, placeholder: "0 7 * * *", mono: true }),
-                    Field(
-                      h,
-                      "Timezone (IANA)",
-                      NativeSelect(h, {
-                        size: "sm",
-                        class: "h-8 w-full text-xs font-mono bg-zinc-900",
-                        value: model.timezone,
-                        onChange: ({ value }) => SchedMsg.TimezoneChanged({ value }),
-                      }).children(
-                        nativeSelectOptions(h, TIMEZONES),
-                      ),
-                    ),
+                    SelectField(h, { label: "Timezone (IANA)", value: model.timezone, onChange: SchedMsg.TimezoneChanged, options: TIMEZONES }),
                     TextField(h, { label: "Batch Size per Fire", value: model.batchSize, onChange: SchedMsg.BatchSizeChanged, placeholder: "1", mono: true }),
                   ),
 
                   ArmPayloadSelector(h, {
-                    factoryId: factory.id,
+                    factoryId: factory?.id ?? "",
                     selectedArmId: model.armId,
                     arms: allArms,
-                    payloadFields: factory.payloadFields,
+                    payloadFields: factory?.payloadFields ?? [],
                     builder: model.armBuilder,
                     onSelectArm: (value) => SchedMsg.ArmChanged({ value }),
                     onBuilderChange: (builder) => SchedMsg.ArmBuilderChanged({ builder }),
@@ -337,18 +292,12 @@ export const SchedulesPage = Html.component({
                   }),
 
                   h.div.class("grid grid-cols-1 lg:grid-cols-2 gap-3").children(
-                    Field(
-                      h,
-                      "Overlap Policy",
-                      NativeSelect(h, {
-                        size: "sm",
-                        class: "h-8 w-full text-xs bg-zinc-900",
-                        value: model.overlapPolicy,
-                        onChange: ({ value }) => SchedMsg.OverlapChanged({ value: OVERLAP_POLICIES.find((policy) => policy.value === value)?.value ?? "skip" }),
-                      }).children(
-                        nativeSelectOptions(h, OVERLAP_POLICIES),
-                      ),
-                    ),
+                    SelectField(h, {
+                      label: "Overlap Policy",
+                      value: model.overlapPolicy,
+                      onChange: ({ value }) => SchedMsg.OverlapChanged({ value: OVERLAP_POLICIES.find((policy) => policy.value === value)?.value ?? "skip" }),
+                      options: OVERLAP_POLICIES,
+                    }),
                     h.div.class("space-y-1").children(
                       h.div.class("flex items-center justify-between").children(
                         h.label.class("text-[11px] text-muted-foreground font-medium").children("Brief / Template Payload JSON"),
@@ -363,14 +312,12 @@ export const SchedulesPage = Html.component({
                   ),
 
                 ),
-            footer: h.div.class("flex items-center gap-2").children(
-              Button(h, { variant: "outline", size: "sm" })
-                .on("click", () => SchedMsg.ToggleCreateForm())
-                .children("Cancel"),
-              Button(h, { size: "sm", props: { disabled: model.busy || !model.name.trim() || !model.cronExpr.trim() || !payloadValid } })
-                .on("click", () => SchedMsg.SubmitCreate())
-                .children(model.busy ? "Saving..." : "Create Schedule"),
-            ),
+            footer: FormActions(h, {
+              onCancel: SchedMsg.ToggleCreateForm(),
+              onSubmit: SchedMsg.SubmitCreate(),
+              submit: model.busy ? "Saving..." : "Create Schedule",
+              disabled: model.busy || !model.name.trim() || !model.cronExpr.trim() || !payloadValid || !factory,
+            }),
           }),
 
           data.schedules.length === 0
@@ -393,9 +340,7 @@ export const SchedulesPage = Html.component({
                       h.div.class("flex flex-wrap items-start justify-between gap-3").children(
                         h.div.class("space-y-1.5 min-w-0").children(
                           h.div.class("flex flex-wrap items-center gap-2").children(
-                            Badge(h, { variant: "outline", class: cn("text-[10px] font-mono", statusBadgeTone(sched.status)) }).children(
-                              sched.status,
-                            ),
+                            StatusBadge(h, sched.status, "text-[10px]"),
                             h.span.class("text-sm font-semibold text-foreground").children(sched.name),
                             Badge(h, { variant: "outline", class: "font-mono text-[10px] text-sky-300 border-sky-500/30 bg-sky-500/10" }).children(
                               `${sched.cron_expr} · ${sched.timezone}`,

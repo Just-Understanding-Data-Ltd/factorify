@@ -27,6 +27,38 @@ export interface DataTableColumn<Row, Msg> extends SortableColumn<Row> {
   readonly render: (row: Row) => View.Content<Msg> | string | null;
 }
 
+const alignClass = ({ align }: { readonly align?: "right" }) => (align === "right" ? "text-right" : "text-left");
+
+interface TableOptions<Row, Msg> {
+  readonly rows: ReadonlyArray<Row>;
+  readonly rowKey: (row: Row) => string;
+  readonly columns: ReadonlyArray<DataTableColumn<Row, Msg>>;
+  readonly onRowClick?: (row: Row) => Msg;
+}
+
+/** Rows under their columns: all there is to a table without a search or pages. */
+export const RowsTable = <Row, Msg>(
+  h: Html.H<Msg>,
+  opts: TableOptions<Row, Msg> & {
+    readonly containerClass?: string;
+    /** What stands over a column in place of its name. */
+    readonly head?: (column: DataTableColumn<Row, Msg>) => View.Content<Msg>;
+  },
+) => {
+  const { columns, onRowClick, head = ({ header }) => header } = opts;
+  return Table(h, { containerClass: opts.containerClass }).children(
+    TableHeader(h).children(TableRow(h).children(columns.map((col) => TableHead(h, { class: alignClass(col) }).key(col.id).children(head(col))))),
+    TableBody(h).children(
+      opts.rows.map((row) => {
+        const rowEl = TableRow(h, { class: onRowClick ? "cursor-pointer" : undefined }).key(opts.rowKey(row));
+        return (onRowClick ? rowEl.on("click", () => onRowClick(row)) : rowEl).children(
+          columns.map((col) => TableCell(h, { class: cn(alignClass(col), col.cellClass) }).key(col.id).children(col.render(row))),
+        );
+      }),
+    ),
+  );
+};
+
 /** The pages of a list that the control plane reads by cursor. */
 interface CursorPages<Msg> {
   /** The cursors of the pages before this one. */
@@ -44,10 +76,7 @@ const PAGE_SIZES = [10, 25, 50];
  */
 export const DataTable = <Row, Msg>(
   h: Html.H<Msg>,
-  opts: {
-    readonly rows: ReadonlyArray<Row>;
-    readonly rowKey: (row: Row) => string;
-    readonly columns: ReadonlyArray<DataTableColumn<Row, Msg>>;
+  opts: TableOptions<Row, Msg> & {
     readonly url: TableUrlState;
     readonly onChange: (change: TableChange) => Msg;
     /** The search box, and the words of a row that it looks in. */
@@ -55,14 +84,14 @@ export const DataTable = <Row, Msg>(
     readonly toolbarRight?: (found: ReadonlyArray<Row>) => View.Content<Msg>;
     readonly cursor?: CursorPages<Msg>;
     readonly emptyTitle?: string;
-    readonly onRowClick?: (row: Row) => Msg;
     readonly maxHeightClass?: string;
   },
 ) => {
-  const { url, search, onChange, onRowClick, cursor } = opts;
+  const { url, search, onChange, cursor } = opts;
   const found = search ? rowsMatching(opts.rows, url.q, search.words) : opts.rows;
   const sorted = sortDataTableRows(found, opts.columns, url.sortKey, url.sortDir);
-  const shown = cursor ? sorted : paginateOffsetRows(sorted, url.page, url.pageSize).items;
+  const paged = paginateOffsetRows(sorted, url.page, url.pageSize);
+  const shown = cursor ? sorted : paged.items;
 
   const footer = (count: ReadonlyArray<View.Content<Msg>>, turns: ReadonlyArray<View.Content<Msg>>) =>
     h.div.class("flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60 text-xs text-muted-foreground").children(
@@ -88,9 +117,9 @@ export const DataTable = <Row, Msg>(
     );
 
   const offsetFooter = () => {
-    const { page, pageSize } = url;
+    const { page, pageCount } = paged;
+    const { pageSize } = url;
     const total = found.length;
-    const pageCount = Math.max(1, Math.ceil(total / pageSize));
     const turnTo = (to: number) => onChange({ search: { page: String(to) }, how: "push" });
     return footer(
       [
@@ -129,7 +158,6 @@ export const DataTable = <Row, Msg>(
         Icon(h, active ? (url.sortDir === "asc" ? ChevronUpIcon : ChevronDownIcon) : ChevronsUpDownIcon, { class: "size-3 opacity-75" }),
       );
   };
-  const alignClass = ({ align }: DataTableColumn<Row, Msg>) => (align === "right" ? "text-right" : "text-left");
 
   return Card(h, { size: "sm", class: "bg-zinc-950/90 border-border/70 max-w-full overflow-hidden" }).children(
     CardContent(h, { class: "space-y-3 max-w-full" }).children(
@@ -153,19 +181,7 @@ export const DataTable = <Row, Msg>(
         ? h.div.class("rounded-md border border-dashed border-border/60 py-10 px-4 text-center space-y-1").children(
             h.div.class("text-sm font-medium text-foreground").children(opts.emptyTitle ?? "No records match"),
           )
-        : Table(h, { containerClass: opts.maxHeightClass ?? "lg:max-h-[calc(100vh-300px)]" }).children(
-            TableHeader(h).children(
-              TableRow(h).children(opts.columns.map((col) => TableHead(h, { class: alignClass(col) }).key(col.id).children(head(col)))),
-            ),
-            TableBody(h).children(
-              shown.map((row) => {
-                const rowEl = TableRow(h, { class: onRowClick ? "cursor-pointer" : undefined }).key(opts.rowKey(row));
-                return (onRowClick ? rowEl.on("click", () => onRowClick(row)) : rowEl).children(
-                  opts.columns.map((col) => TableCell(h, { class: cn(alignClass(col), col.cellClass) }).key(col.id).children(col.render(row))),
-                );
-              }),
-            ),
-          ),
+        : RowsTable(h, { ...opts, rows: shown, containerClass: opts.maxHeightClass ?? "lg:max-h-[calc(100vh-300px)]", head }),
 
       cursor ? cursorFooter(cursor) : offsetFooter(),
     ),

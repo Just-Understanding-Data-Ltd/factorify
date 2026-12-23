@@ -1,8 +1,11 @@
+import type { FactoryEventType } from "@domains/factory-runs";
 import { Effect } from "effect";
+import type { LiveEventName } from "./live-event-names";
 import type { SseEvent } from "./schemas";
 
 export interface EventBus {
-  readonly emit: (type: string, payload: SseEvent["payload"]) => void;
+  /** A factory event is also announced under its own type, for other subscribers: the workbench does not listen for those. */
+  readonly emit: (type: LiveEventName | FactoryEventType, payload: SseEvent["payload"]) => void;
   /** onEvict runs when the bus drops this listener to make room; close its connection then. */
   readonly subscribe: (listener: (event: SseEvent) => void, onEvict?: () => void) => () => void;
   readonly subscriberCount: () => number;

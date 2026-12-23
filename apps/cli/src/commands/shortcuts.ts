@@ -47,7 +47,7 @@ const push = (name: string, usage: string, isCsv: boolean): [string, Command] =>
       const left = [...words];
       const path = values.get("file") ?? left.shift();
       const queueId = values.get("queue") ?? left.shift() ?? "default";
-      const factoryId = values.get("factory") ?? left.shift() ?? (isCsv ? "example-editorial" : undefined);
+      const factoryId = values.get("factory") ?? left.shift();
       if (left.length > 0) return yield* misuse(`Unexpected argument: ${left.join(" ")}`);
       if (path === undefined || factoryId === undefined) return yield* misuse(MISSING);
 
@@ -84,7 +84,7 @@ export const SHORTCUTS: ReadonlyArray<[string, Command]> = [
   shortcut("backup-db", cp.admin.backupDatabase),
   shortcut("queues list", cp.queues.listQueues),
   push("queues push", "[--queue <id>] --factory <id> --file <items.json|items.csv>", false),
-  push("queues push-csv", "<items.csv> [queueId] [factoryId]", true),
+  push("queues push-csv", "<file.csv> <queueId> <factoryId>", true),
   shortcut("queues pause", cp.queues.pauseQueue, queue),
   shortcut("queues resume", cp.queues.resumeQueue, queue),
   shortcut("queues drain", cp.queues.drainQueue, queue),

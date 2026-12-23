@@ -213,7 +213,7 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     description: "Parses header-mapped CSV lines safely with null-prototype records and emits run_created per run.",
     auth: "tailscale-operator",
     queryParams: [
-      { name: "factoryId", description: "Target factory ID" },
+      { name: "factoryId", description: "The factory whose runs these become (required)" },
       { name: "armId", description: "Optional bandit arm ID" },
     ],
     curlExample: `curl -X POST "$FACTORIFY_URL/v1/queues/default/push-csv?factoryId=example-editorial" -H "Content-Type: text/csv" --data-binary $'title,topic\nBrief 1,Queues'`,

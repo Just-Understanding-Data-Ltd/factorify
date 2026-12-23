@@ -7,7 +7,6 @@ import { HtmlLocator, HtmlPlay, TestHtmlHost } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { vi } from "vitest";
 import { App } from "./app";
-import { ControlPlaneClientLive } from "./lib/api-client";
 import { WorkbenchServicesLayer } from "./queries";
 import { WorkbenchRoute } from "./routes";
 import { factoryRow, runRow } from "./testing/fixtures";
@@ -89,7 +88,7 @@ export const inWorkbench = <A, E>(url: string, use: (play: Effect.Success<typeof
     Effect.flatMap(use),
     Effect.scoped,
     Effect.provide(
-      Layer.mergeAll(Router.memory({ routes: WorkbenchRoute, url }), WorkbenchServicesLayer.pipe(Layer.provide(ControlPlaneClientLive)), TestHtmlHost.layer()).pipe(
+      Layer.mergeAll(Router.memory({ routes: WorkbenchRoute, url }), WorkbenchServicesLayer, TestHtmlHost.layer()).pipe(
         Layer.provideMerge(TestHost.layer()),
       ),
     ),

@@ -12,8 +12,8 @@ import { Button } from "@wb/components/ui/button";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/components/ui/native-select";
-import { NullableString, optStr } from "@wb/domain/field-schemas";
-import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange, turnPage } from "@wb/domain/table-url-state";
+import { NullableString } from "@wb/domain/field-schemas";
+import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/domain/table-url-state";
 import type { AnnotationsPageData } from "@wb/domain/types";
 import { fmtDateTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
@@ -50,8 +50,8 @@ const summaryOf = ({ alignment, total }: AnnotationsPageData): string => {
 
 export const AnnotationsPage = Html.component({
   name: "AnnotationsPage",
-  props: Schema.Struct({ ...TABLE_URL_SEARCH_FIELDS, factory: optStr, run: optStr, verdict: optStr, tag: optStr }),
-  model: Schema.Struct({ search: Schema.String, history: Schema.Array(Schema.String) }),
+  props: WorkbenchRoute.cases.Annotations.fields.search,
+  model: Schema.Struct({ history: Schema.Array(Schema.String) }),
   message: Message,
   queries: {
     factories: { query: FactoriesQuery, args: () => ({}) },
@@ -64,13 +64,13 @@ export const AnnotationsPage = Html.component({
         runId: props.run,
         verdict: AnnotationVerdictSchema.literals.find((verdict) => verdict === props.verdict),
         tag: props.tag,
-        search: props.q,
+        search: props.q?.trim() || undefined,
         cursor: props.cursor,
       }),
     },
   },
 }).make({
-  init: ($) => ({ search: $.props.q ?? "", history: [] }),
+  init: () => ({ history: [] }),
   head: () => [Head.title("Annotations · Factorify")],
   update: ($, message) => {
     /** The list with these filters changed, from its first page. */
@@ -78,7 +78,7 @@ export const AnnotationsPage = Html.component({
     return Message.match(message, {
       Filtered: ({ by, value }) =>
         $.evolve({ history: [] }).run(navigatePush(filtered(by === "factory" ? { factory: value, run: null } : { [by]: value }))),
-      SearchChanged: ({ value }) => $.evolve({ search: value, history: [] }).run(navigateReplace(filtered({ q: value.trim() }))),
+      SearchChanged: ({ value }) => $.evolve({ history: [] }).run(navigateReplace(filtered({ q: value }))),
       TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Annotations({ search: mergeUrlSearch($.props, change.search) }))),
       PageTurned: ({ next }) => {
         const { history, cursor } = turnPage($.model.history, $.props.cursor, next);
@@ -173,7 +173,7 @@ export const AnnotationsPage = Html.component({
         RefreshButton(h, Message.Refreshed()),
       ),
       h.div.class("flex flex-wrap items-center gap-2").children(
-        Input(h, { class: "h-8 min-w-[180px] flex-1 text-xs", props: { value: model.search }, onUpdate: ({ value }) => Message.SearchChanged({ value }) }).attrs({
+        Input(h, { class: "h-8 min-w-[180px] flex-1 text-xs", props: { value: q ?? "" }, onUpdate: ({ value }) => Message.SearchChanged({ value }) }).attrs({
           "aria-label": "Search annotations",
           placeholder: "Search notes, tags, fields and runs...",
         }),

@@ -7,19 +7,21 @@ import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
-import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange } from "@wb/domain/table-url-state";
+import { mergeUrlSearch, readTableUrlState, TableChange } from "@wb/domain/table-url-state";
 import { ArmAgentsModal } from "@wb/components/workflows/arm-agents-modal";
 import { GepaPanel } from "@wb/components/workflows/gepa-panel";
 import { armAgentsLine, armBelief, armLike } from "@wb/domain/arm-agents";
-import { banditTargetFactory } from "@wb/domain/bandit-target";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import type { BanditArmRow } from "@wb/domain/types";
 import { parseJsonSafe } from "@wb/lib/format";
 import {
+  AnnotationsQuery,
   answeredBy,
   BanditsQuery,
   CreateBanditArmCommand,
   DecayBanditsCommand,
+  FactoriesQuery,
+  lastLoaded,
   loadedOr,
   ProvidersListQuery,
   refresh,
@@ -52,10 +54,7 @@ const did = (message: string) => BanditsMsg.ActionSucceeded({ message });
 
 export const BanditsPage = Html.component({
   name: "BanditsPage",
-  props: Schema.Struct({
-    ...TABLE_URL_SEARCH_FIELDS,
-    factory: Schema.optional(Schema.String),
-  }),
+  props: WorkbenchRoute.cases.Bandits.fields.search,
   model: Schema.Struct({
     /** The arm whose agents are being set differently, and what they are set to so far. */
     editing: Schema.NullOr(Schema.Struct({ armId: Schema.String, slug: Schema.String, config: Schema.JsonObject })),
@@ -63,10 +62,10 @@ export const BanditsPage = Html.component({
   }),
   message: BanditsMsg,
   queries: {
-    data: {
-      query: BanditsQuery,
-      args: ({ props }) => (props.factory ? { factoryId: props.factory } : {}),
-    },
+    data: { query: BanditsQuery, args: ({ props }) => ({ factoryId: props.factory }) },
+    factories: { query: FactoriesQuery, args: () => ({}) },
+    /** Only for how often the judge agrees with people, which comes with any page of them. */
+    annotations: { query: AnnotationsQuery, args: ({ props }) => ({ factoryId: props.factory, limit: "1" }) },
     providers: { query: ProvidersListQuery, args: () => ({}) },
   },
 }).make({
@@ -77,7 +76,8 @@ export const BanditsPage = Html.component({
   head: () => [Head.title("Bandits & GEPA · Factorify")],
   update: ($, message) =>
     BanditsMsg.match(message, {
-      Refresh: () => $.run(refresh("bandits")),
+      // The page also shows the factories and what people said, which are read by themselves.
+      Refresh: () => $.run(refresh("all")),
       TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Bandits({ search: mergeUrlSearch($.props, change.search) }))),
       SampleArm: ({ factoryId }) =>
         $.evolve({ busy: true }).run(
@@ -123,10 +123,12 @@ export const BanditsPage = Html.component({
       errorTitle: "Unable to load Bandits & GEPA studio",
       onRetry: BanditsMsg.Refresh(),
       render: (data) => {
-        const targetFactoryId = banditTargetFactory(h.props.factory, data.factories);
-        const kappa = Number(data.alignment?.cohensKappa ?? data.alignment?.kappa ?? 0);
-        const pairs = Number(data.alignment?.totalPairs ?? data.alignment?.sampleCount ?? 0);
-        const agreementPct = Math.round(Number(data.alignment?.agreementRate ?? 0) * 100);
+        const factories = lastLoaded(h.queries.factories) ?? [];
+        const targetFactoryId = h.props.factory ?? factories[0]?.id ?? null;
+        const alignment = lastLoaded(h.queries.annotations)?.alignment;
+        const agreement = alignment
+          ? `${(alignment.cohensKappa ?? 0).toFixed(2)} (${alignment.totalPairs ?? 0} paired annotations, ${Math.round((alignment.agreementRate ?? 0) * 100)}% agreement)`
+          : "-";
 
         const armColumns: ReadonlyArray<DataTableColumn<BanditArmRow, typeof BanditsMsg.Type>> = [
           {
@@ -172,7 +174,7 @@ export const BanditsPage = Html.component({
             id: "agents",
             header: "Agents",
             render: (a) => {
-              const factory = data.factories.find(({ id }) => id === a.factory_id);
+              const factory = factories.find(({ id }) => id === a.factory_id);
               // Only a typed workflow has agents that an arm sets by these names.
               if (!factory?.workflow_name) return "-";
               const line = armAgentsLine(parseJsonSafe(Schema.JsonObject, a.config_json, {}), factory.agents ?? []) ?? "as declared";
@@ -224,7 +226,7 @@ export const BanditsPage = Html.component({
           editing && editedArm
             ? ArmAgentsModal(h, {
                 arm: editedArm,
-                agents: data.factories.find(({ id }) => id === editedArm.factory_id)?.agents ?? [],
+                agents: factories.find(({ id }) => id === editedArm.factory_id)?.agents ?? [],
                 providers: loadedOr(h.queries.providers, []),
                 slug: editing.slug,
                 config: editing.config,
@@ -238,7 +240,7 @@ export const BanditsPage = Html.component({
           h.div.class("flex flex-wrap items-center justify-between gap-2").children(
             PageTitle(h, {
               title: "Bandits & GEPA",
-              text: `Two-level Thompson Sampling. Human-vs-AI kappa: ${kappa.toFixed(2)} (${pairs} paired annotations, ${agreementPct}% agreement).`,
+              text: `Two-level Thompson Sampling. Human-vs-AI kappa: ${agreement}.`,
             }),
             h.div.class("flex flex-wrap items-center gap-2").children(
               Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy || targetFactoryId === null } })

@@ -1,7 +1,8 @@
-export interface ActionToast {
-  readonly tone: "success" | "warning";
-  readonly message: string;
-}
+import { Schema } from "effect";
+
+/** What is said of an action that the control plane took: a warning when it did not do what was asked. */
+export const ActionToast = Schema.Struct({ tone: Schema.Literals(["success", "warning"]), message: Schema.String });
+type ActionToast = typeof ActionToast.Type;
 
 /**
  * Trigger Now answers 200 whether or not it created runs: skipped, buffered and duplicate

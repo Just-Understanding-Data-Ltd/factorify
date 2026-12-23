@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command } from "effect/ui";
 import type { WorkbenchApiError } from "@wb/domain/errors";
 import { RefreshTagsCommand } from "./commands";
-import type { REFRESH_SCOPES } from "./tags";
+import type { RefreshScope } from "./tags";
 
 /** What a query has loaded, or `otherwise` while it has not. */
 export const loadedOr = <A, E, B>(result: AsyncResult.AsyncResult<A, E>, otherwise: B): A | B =>
@@ -18,4 +18,4 @@ export const answeredBy =
   <A, Done>(done: (result: A) => Done) =>
     Command.match({ onSuccess: done, onFailure: ({ message }: WorkbenchApiError) => failed(message) });
 
-export const refresh = (scope: (typeof REFRESH_SCOPES)[number]) => RefreshTagsCommand.make({ scope }).pipe(Command.asNoop);
+export const refresh = (scope: RefreshScope) => RefreshTagsCommand.make({ scope }).pipe(Command.asNoop);

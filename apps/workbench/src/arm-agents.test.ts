@@ -6,7 +6,7 @@ import type { BanditsPageData, FactoryRow } from "./domain/types";
 import { CreateBanditArmCommand } from "./queries";
 import { BanditsPage } from "./pages/bandits-page";
 import { anyAnswer, button } from "./testing";
-import { armRow, factoryRow, providerView } from "./testing/fixtures";
+import { armRow, factoryRow, nobodySaidAnything, providerView } from "./testing/fixtures";
 
 const { inside, tag, text } = Locator;
 const { label } = HtmlLocator;
@@ -32,10 +32,12 @@ const page = (config: object, over: Partial<FactoryRow> = {}, providers = [claud
   const data: BanditsPageData = {
     arms: [armRow({ config_json: JSON.stringify(config) })],
     gepa: { enabled: false, howToEnable: null, factories: [] },
-    factories: [factoryRow("articles", { ...articles, ...over })],
-    alignment: {},
   };
-  return HtmlScene.start(BanditsPage, {}).loaded("data", data).loaded("providers", providers);
+  return HtmlScene.start(BanditsPage, {})
+    .loaded("data", data)
+    .loaded("factories", [factoryRow("articles", { ...articles, ...over })])
+    .loaded("annotations", nobodySaidAnything)
+    .loaded("providers", providers);
 };
 const options = (name: string) => tag("option").pipe(inside(label(name)));
 

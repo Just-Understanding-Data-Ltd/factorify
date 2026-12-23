@@ -1,25 +1,19 @@
+import { LIVE_EVENT_NAMES } from "@factorify/application/control-plane/schemas";
 import { describe, expect, it } from "vitest";
 import { Schema } from "effect";
-import { LIVE_EVENT_NAMES, refreshScopeForEvent, refreshScopeOnStreamConnect } from "./domain/live-events";
-import appSource from "./app.ts?raw";
+import { refreshScopeForEvent, refreshScopeOnStreamConnect, staleScopes } from "./domain/live-events";
 import * as QueryTags from "./queries/tags";
-import { banditTargetFactory } from "./domain/bandit-target";
 import { scheduleTriggerToast, webhookTestToast } from "./domain/action-outcome";
 import { turnProtocolField } from "./domain/agent-turn";
 import { providerFormDraft } from "./domain/provider-form";
 import { serializeTypedDraftToJson } from "./domain/typed-draft";
 import { attachmentUploadRequest } from "./domain/upload";
-import apiClientSource from "./lib/api-client.ts?raw";
-import providersPageSource from "./pages/providers-page.ts?raw";
-import banditsPageSource from "./pages/bandits-page.ts?raw";
-import workflowDetailPageSource from "./pages/workflow-detail-page.ts?raw";
 import { buildCompactGroups, buildTimelineBars, flattenChildWorkflows } from "./domain/workflow-history";
 import { computeContextUsage } from "./domain/context-usage";
 import { paginateOffsetRows, sortDataTableRows } from "./domain/data-table-utils";
 import type { AgentStreamItemRow, RunActivityRow } from "./domain/types";
 import { floorCounts, spanStatus } from "./domain/run-status";
-import workflowsPageSource from "./pages/workflows-page.ts?raw";
-import factoryFloorSource from "./components/shared/factory-floor-grid.ts?raw";
+import { fmtDuration } from "./lib/format";
 import { olderRunData, runRow } from "./testing/fixtures";
 
 const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
@@ -136,9 +130,18 @@ describe("live events", () => {
     expect(refreshScopeForEvent("review-settings.updated")).toBe("annotate");
     expect(refreshScopeForEvent("worker.registered")).toBe("dashboard");
     expect(refreshScopeForEvent("bandit.updated")).toBe("bandits");
+    expect(refreshScopeForEvent("provider.updated")).toBe("providers");
+    expect(refreshScopeForEvent("webhook.updated")).toBe("webhooks");
     // agent.stream fires for every streamed chunk; refetching every query each time stalls the UI.
     expect(refreshScopeForEvent("agent.stream")).toBe("run-detail");
     expect(refreshScopeForEvent("run.created")).toBe("all");
+  });
+
+  it("refreshes each part once for many events", () => {
+    expect(staleScopes(["run.message", "run.message", "run.message"])).toEqual(["all"]);
+    expect(staleScopes(["agent.stream", "worker.heartbeat", "agent.stream"])).toEqual(["run-detail", "dashboard"]);
+    expect(staleScopes(["agent.stream", "run.created", "worker.heartbeat"])).toEqual(["all"]);
+    expect(staleScopes([])).toEqual([]);
   });
 });
 
@@ -152,23 +155,6 @@ describe("refresh scopes", () => {
     for (const [name, tag] of tags) {
       expect(all, name).toContain(tag);
     }
-  });
-});
-
-describe("bandits page target factory", () => {
-  const factories = [{ id: "alpha" }, { id: "beta" }];
-
-  // Sample and Create Candidate always used the first factory, so on /bandits?factory=beta a
-  // GEPA candidate arm was written onto alpha while the table showed beta.
-  it("acts on the factory the page is filtered to", () => {
-    expect(banditTargetFactory("beta", factories)).toBe("beta");
-    expect(banditTargetFactory(undefined, factories)).toBe("alpha");
-    expect(banditTargetFactory(undefined, [])).toBeNull();
-  });
-
-  it("every factory-scoped bandit action uses that target", () => {
-    expect(banditsPageSource).not.toContain("data.factories[0]");
-    expect(banditsPageSource).toContain("banditTargetFactory(");
   });
 });
 
@@ -191,33 +177,12 @@ describe("trigger and test outcomes", () => {
   });
 });
 
-describe("run page agent drawer", () => {
-  // Every successful run-page action (approve, signal, save view, add to benchmark)
-  // cleared the drawer's unsent prompt and uploaded attachments; only a sent turn should.
-  it("only a sent turn clears the drawer composer", () => {
-    const handler = (name: string) => {
-      const start = workflowDetailPageSource.indexOf(`      ${name}: (`);
-      expect(start, name).toBeGreaterThan(-1);
-      const next = workflowDetailPageSource.indexOf("\n      Action", start + name.length + 8);
-      return workflowDetailPageSource.slice(start, next === -1 ? undefined : next);
-    };
-    expect(handler("DrawerTurnSent")).toContain('prompt: ""');
-    expect(handler("ActionSucceeded")).not.toContain('prompt: ""');
-    expect(handler("ActionSucceeded")).not.toContain("attachments: []");
-  });
-});
-
 describe("agent drawer protocol", () => {
   // The drawer always sent its default claude-agent-rpc, so forking a codex session created a
   // claude session under a codex parent, with the turn index taken from the codex thread.
   it("sends a protocol only when the operator picked one", () => {
     expect(turnProtocolField({ protocol: "claude-agent-rpc", protocolChosen: false })).toEqual({});
     expect(turnProtocolField({ protocol: "pi-rpc", protocolChosen: true })).toEqual({ protocol: "pi-rpc" });
-  });
-
-  it("the drawer submit uses that rule", () => {
-    expect(workflowDetailPageSource).toContain("...turnProtocolField(d)");
-    expect(workflowDetailPageSource).not.toContain("protocol: d.protocol,");
   });
 });
 
@@ -242,14 +207,6 @@ describe("provider settings form", () => {
     const live = { ...empty, draftProviderId: "claude", defaultModelInput: "opus" };
     expect(providerFormDraft(live, claude)).toBe(live);
   });
-
-  it("is what Save and every field edit go through", () => {
-    for (const handler of ["SaveProvider", "SetAuthMode", "BaseUrlChanged", "DefaultModelChanged", "HomePathChanged"]) {
-      const at = providersPageSource.indexOf(`${handler}: (`);
-      expect(at, handler).toBeGreaterThan(0);
-      expect(providersPageSource.slice(at, at + 600), handler).toContain("formDraft(");
-    }
-  });
 });
 
 describe("attachment upload request", () => {
@@ -260,11 +217,6 @@ describe("attachment upload request", () => {
     expect(new URL(req.path, "http://x").searchParams.get("filename")).toBe(name);
     expect(req.path.startsWith("/v1/runs/run%201/attachments?")).toBe(true);
   });
-
-  it("is the request the API client sends", () => {
-    expect(apiClientSource).toContain("attachmentUploadRequest(");
-    expect(apiClientSource).not.toContain('"X-Filename"');
-  });
 });
 
 // A dropped event stream reconnected without refreshing anything, so the dashboard, queues and
@@ -273,10 +225,6 @@ describe("event stream reconnect", () => {
   it("refreshes everything on a reconnect, nothing on the first connect", () => {
     expect(refreshScopeOnStreamConnect(false)).toBeNull();
     expect(refreshScopeOnStreamConnect(true)).toBe("all");
-  });
-  it("is applied when the app sees the stream connect", () => {
-    const at = appSource.indexOf("SseConnected: () =>");
-    expect(appSource.slice(at, at + 400)).toContain("refreshScopeOnStreamConnect(");
   });
 });
 
@@ -304,8 +252,12 @@ describe("typed payload draft", () => {
     expect(
       floorCounts([{ status: "waiting-human-review" }, { status: "queued" }, { status: "passed" }]),
     ).toEqual({ queued: 1, running: 0, waiting: 1, shipped: 1, failed: 0 });
-    expect(workflowsPageSource).toContain("RUN_STATUSES");
-    for (const source of [workflowsPageSource, factoryFloorSource]) expect(source).not.toContain("awaiting_approval");
+  });
+});
+
+describe("a duration", () => {
+  it("never says 60 seconds", () => {
+    expect([null, 250, 59_940, 59_960, 61_000, 119_600].map(fmtDuration)).toEqual(["-", "250ms", "59.9s", "1m 0s", "1m 1s", "2m 0s"]);
   });
 });
 

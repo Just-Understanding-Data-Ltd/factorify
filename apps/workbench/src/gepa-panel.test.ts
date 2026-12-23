@@ -6,7 +6,7 @@ import { SetBanditArmStatusCommand, TriggerGepaCommand } from "./queries";
 import { BanditsPage } from "./pages/bandits-page";
 import { navigatePush, WorkbenchRoute } from "./routes";
 import { anyAnswer, button } from "./testing";
-import { armRow } from "./testing/fixtures";
+import { armRow, nobodySaidAnything } from "./testing/fixtures";
 
 const { text } = Locator;
 const { label } = HtmlLocator;
@@ -18,10 +18,8 @@ const page = (gepa: Partial<GepaState>, arms: ReadonlyArray<BanditArmRow> = [arm
   const data: BanditsPageData = {
     arms,
     gepa: { enabled: true, howToEnable: null, factories: [{ factoryId: "articles", agents: ["writer"], proposal: null }], ...gepa },
-    factories: [],
-    alignment: {},
   };
-  return HtmlScene.start(BanditsPage, factory === undefined ? {} : { factory }).loaded("data", data).loaded("providers", []);
+  return HtmlScene.start(BanditsPage, factory === undefined ? {} : { factory }).loaded("data", data).loaded("factories", []).loaded("annotations", nobodySaidAnything).loaded("providers", []);
 };
 
 describe("GEPA in the workbench", () => {
