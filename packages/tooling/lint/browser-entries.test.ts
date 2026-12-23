@@ -1,6 +1,7 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { Schema } from "effect";
+import ts from "typescript";
 import { expect, it } from "vitest";
 import { BROWSER_ENTRIES } from "./rules/import-boundaries.mjs";
 
@@ -17,7 +18,12 @@ const entries = new Map(
   }),
 );
 
-const IMPORTS = /^(?:import|export)\b(?!\s+type\b)[^"';=]*?\bfrom\s+["']([^"']+)["']|^import\s+["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']/gm;
+/** What a file imports when it runs, so without its types. */
+const importsOf = (file: string) => {
+  const compilerOptions = { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext, verbatimModuleSyntax: true };
+  const { outputText } = ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions });
+  return ts.preProcessFile(outputText, true, true).importedFiles.map(({ fileName }) => fileName);
+};
 
 /** What a file runs with: our own files, and the packages that are not ours. */
 const reachedFrom = (start: string) => {
@@ -26,8 +32,7 @@ const reachedFrom = (start: string) => {
   const visit = (file: string): void => {
     if (files.has(file)) return;
     files.add(file);
-    for (const [, from, alone, later] of readFileSync(file, "utf8").matchAll(IMPORTS)) {
-      const specifier = from ?? alone ?? later ?? "";
+    for (const specifier of importsOf(file)) {
       const target = specifier.startsWith(".") ? [`${specifier}.ts`, specifier].map((path) => resolve(dirname(file), path)).find(existsSync) : entries.get(specifier);
       if (target !== undefined) visit(target);
       else packages.add(specifier);
