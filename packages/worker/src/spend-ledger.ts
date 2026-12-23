@@ -6,14 +6,18 @@ import type { Spend } from "./runtime-config";
  * ends or is stopped; until then it is owed, and the worker must still report it if the attempt ends first.
  */
 export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void = () => undefined) => {
-  /** The run's cost as far as the control plane has told, or been told. */
-  let reported = 0;
+  // What the control plane says the run has cost can hold a step's cost before the worker hears that it was taken.
+  // So the two figures are kept apart, and the higher one counts.
+  let told = 0;
+  let atStart: number | undefined;
+  let settled = 0;
   const owed = new Map<string, { readonly costMillicents: number; readonly providerId?: string | undefined }>();
   const stillOwed = (): ReadonlyArray<OwedSpend> => [...owed].flatMap(([step, spend]) => (spend.costMillicents !== 0 ? [{ step, ...spend }] : []));
   return {
     /** The control plane's own total, given when a step starts. */
     known: (runSpentMillicents: number): void => {
-      reported = Math.max(reported, runSpentMillicents);
+      atStart ??= runSpentMillicents;
+      told = Math.max(told, runSpentMillicents);
     },
     add: (step: string, { costMillicents = 0, providerId }: Spend): void => {
       const before = owed.get(step);
@@ -28,10 +32,10 @@ export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void
     },
     /** The control plane has been told that the step cost this. */
     settle: (step: string, costMillicents = 0): void => {
-      reported += costMillicents;
+      settled += costMillicents;
       if (owed.delete(step)) onOwed(stillOwed());
     },
-    total: (): number => [...owed.values()].reduce((sum, { costMillicents }) => sum + costMillicents, reported),
+    total: (): number => [...owed.values()].reduce((sum, { costMillicents }) => sum + costMillicents, Math.max(told, (atStart ?? 0) + settled)),
     owed: stillOwed,
   };
 };

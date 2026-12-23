@@ -372,6 +372,11 @@ invariants:
     enforcement: integration_test
     subsystem: queues
     test_ref: packages/domains/queues/src/queued-runs.test.ts
+  - id: INV-DISPATCH-070
+    rule: "When a step of a run starts while another one's cost is being reported, the worker shall count that cost once against the run's limits, whether it first hears of it in the control plane's total or in the answer to its report."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/worker/src/step-host.test.ts
 
 failure_modes:
   - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."

@@ -139,6 +139,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-066 | While an agent's turn runs, the worker shall post its events one at a time and in order, and shall start none after the turn's final message; the step's result shall not depend on whether they arrived. (worker-runtime) | integration_test | packages/worker/src/agent-bridge.test.ts |
 | INV-DISPATCH-067 | When the control plane goes away for less than a minute and is back before the lease of a run under way has run out, the run shall go on without repeating a step or using a try. When the lease has run out by then, the run shall go on from its last finished step in another attempt. (leases) | integration_test | packages/worker/src/typed-workflow-failures.e2e.test.ts |
 | INV-DISPATCH-068 | When a worker claims, the control plane shall look at the claimable runs of all active queues in order of priority (high, normal, low) and then of age, and shall lease the first that this worker and its queue can take. (queues) | integration_test | packages/domains/queues/src/queued-runs.test.ts |
+| INV-DISPATCH-070 | When a step of a run starts while another one's cost is being reported, the worker shall count that cost once against the run's limits, whether it first hears of it in the control plane's total or in the answer to its report. (spend) | integration_test | packages/worker/src/step-host.test.ts |
 
 ## Failure Modes
 

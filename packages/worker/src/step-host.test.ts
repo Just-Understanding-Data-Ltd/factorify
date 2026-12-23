@@ -386,6 +386,19 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect((await ask()).signature).toMatch(/^spend_refused:/);
   });
 
+  // @spec INV-DISPATCH-070
+  // The control plane has taken what "voice" cost, and says so when "draft" starts, before the worker reads its answer to "voice".
+  it("counts what a step cost once when another step starts before the worker hears that the cost was taken", async () => {
+    const { step, ledger } = await claimed({ spendLimits: { perRunMaxMillicents: 300, allowedBilledProviders: [], runSpentMillicents: 0 } });
+    const { addCost } = await step("voice");
+    await run(addCost({ millicents: 200 }));
+    const { askAgent } = await step("draft", 200);
+    // As workflow-run does once finishStep is answered.
+    ledger.settle("voice", 200);
+    expect(await failureOf(askAgent({ instanceId: "openai-compat", prompt: "one" }))).toMatchObject({ signature: "agent_not_configured" });
+    expect(ledger.total()).toBe(200);
+  });
+
   it("owes less once a step corrects an estimate it had noted", async () => {
     const { step, ledger, costs } = await claimed();
     const { addCost } = await step("voice");
