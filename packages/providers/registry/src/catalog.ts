@@ -42,6 +42,32 @@ export const LEGACY_ANTIGRAVITY_PROTOCOL = "acp";
 export const currentProtocol = (protocol: string): string =>
   protocol === LEGACY_ANTIGRAVITY_PROTOCOL ? antigravityInfo.protocol : protocol;
 
+const builtInFor = (protocol: string): BuiltInProviderInfo | undefined => PROVIDER_CATALOG.find((info) => info.protocol === currentProtocol(protocol));
+
 /** What is known of the provider that speaks a protocol, under its present or its older name. */
-export const infoForProtocol = (protocol: string): ProviderInfo | undefined =>
-  PROVIDER_CATALOG.find((info) => info.protocol === currentProtocol(protocol));
+export const infoForProtocol = (protocol: string): ProviderInfo | undefined => builtInFor(protocol);
+
+/** What a person can set for an agent. The provider decides that, so index.test.ts checks these against it. */
+export interface ProviderSettings {
+  /** False for one that only uses the accounts it is signed in to itself. */
+  readonly takesApiKey: boolean;
+  /** Where it keeps its account and settings, unless it is told of another folder. Absent when it takes no other. */
+  readonly settingsFolder?: string;
+}
+
+const SETTINGS: Readonly<Record<ProviderId, ProviderSettings>> = {
+  claude: { takesApiKey: true, settingsFolder: "~/.claude" },
+  codex: { takesApiKey: true, settingsFolder: "~/.codex" },
+  agy: { takesApiKey: true },
+  pi: { takesApiKey: true, settingsFolder: "~/.pi/agent" },
+  cursor: { takesApiKey: true, settingsFolder: "~/.cursor" },
+  kiro: { takesApiKey: true, settingsFolder: "~/.kiro" },
+  opencode: { takesApiKey: false },
+  t3: { takesApiKey: false, settingsFolder: "~/.t3" },
+  "openai-compat": { takesApiKey: true },
+};
+
+export const settingsForProtocol = (protocol: string): ProviderSettings => {
+  const info = builtInFor(protocol);
+  return info ? SETTINGS[info.id] : { takesApiKey: true };
+};

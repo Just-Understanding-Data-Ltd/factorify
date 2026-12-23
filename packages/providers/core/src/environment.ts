@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { Effect } from "effect";
 import type { AgentProcess, ProviderHost, ProviderSetup, ProviderSignIn, SignInStatus } from "./contract";
 import { type QuickAnswer, quickCommand } from "./process";
@@ -59,8 +60,12 @@ export const configuredKey = ({ apiKey }: ProviderSetup): string | undefined => 
 export const noOtherAddress = (displayName: string, setup: ProviderSetup): string | undefined =>
   configuredKey(setup) !== undefined && setup.baseUrl?.trim() ? `${displayName} uses its key at its vendor's own address only: remove the base URL` : undefined;
 
-const settingsFolder = ({ homeVariable }: Pick<AgentVariables, "homeVariable">, { homePath }: ProviderSetup) =>
-  homePath && homeVariable ? { [homeVariable]: homePath } : {};
+/** A folder as a person wrote it. "~" is the home of whoever runs the worker: nobody at the workbench can know where that is. */
+export const folderAt = (path: string, home: string | undefined): string =>
+  home !== undefined && (path === "~" || path.startsWith("~/")) ? join(home, path.slice(1)) : path;
+
+const settingsFolder = ({ homeVariable }: Pick<AgentVariables, "homeVariable">, { homePath }: ProviderSetup, home: string | undefined) =>
+  homePath && homeVariable ? { [homeVariable]: folderAt(homePath, home) } : {};
 
 /**
  * The environment one turn runs in. A provider's key is passed only when the operator configured one:
@@ -77,7 +82,7 @@ export const agentEnvironment = (
   return {
     ...buildSanitizedOAuthEnv({ ...hostEnv, ...unasked }),
     ...isolated?.env,
-    ...settingsFolder(variables, setup),
+    ...settingsFolder(variables, setup, hostEnv["HOME"]),
     ...(apiKey ? variables.apiKeyEnv(apiKey, setup.baseUrl) : {}),
   };
 };
@@ -111,7 +116,7 @@ export const programSignIn = (bin: string, homeVariable: string | undefined, sig
               // The sign-in page is opened by the operator's browser, not on the worker.
               BROWSER: "echo",
               NO_OPEN_BROWSER: "1",
-              ...settingsFolder({ homeVariable }, setup),
+              ...settingsFolder({ homeVariable }, setup, host.home),
             },
           }),
         }),

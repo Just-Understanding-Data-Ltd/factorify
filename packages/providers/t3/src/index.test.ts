@@ -1,5 +1,5 @@
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { ANSWER, describeProvider, failureOf, type RequestChanges, type Scene, temporaryFolder, tryTurn, turnRequest } from "@factorify/provider-testing";
 import { Effect, Fiber } from "effect";
 import { describe, expect, it, vi } from "vitest";
@@ -233,6 +233,14 @@ describe("a machine without T3 Code running", () => {
     expect(failure).toMatchObject({ reason: "failed", retryable: true });
     expect(failure.message).toMatch(/not running on this machine.*Start it/);
     expect(t3.seen()).toBe("");
+  });
+
+  it("is looked for in the folder a person named, from the home of whoever runs the worker", async () => {
+    const { t3, instance } = await attempt();
+    const setup = { ...instance.setup, homePath: `~/${basename(t3.home)}` };
+    const isPresent = (home: string) => Effect.runPromise(t3Provider.isPresent({ setup, host: { ...instance.host, home } }));
+    expect(await isPresent(dirname(t3.home))).toBe(true);
+    expect(await isPresent("/nowhere")).toBe(false);
   });
 
   it("is told apart from one whose T3 does not answer", async () => {

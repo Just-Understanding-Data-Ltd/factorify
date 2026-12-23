@@ -1,8 +1,11 @@
-import { readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { turnProcess } from "@factorify/provider-core/node";
+import { piAgent } from "@factorify/provider-pi";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
-import { AGENT_PROTOCOLS, currentProtocol, infoForProtocol, PROVIDER_CATALOG } from "./catalog";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { AGENT_PROTOCOLS, currentProtocol, infoForProtocol, PROVIDER_CATALOG, settingsForProtocol } from "./catalog";
 import { AGENT_PROVIDERS, providerById, providerForProtocol } from "./index";
 
 describe("the built-in providers", () => {
@@ -22,6 +25,26 @@ describe("the built-in providers", () => {
     for (const { info, signIn } of AGENT_PROVIDERS) {
       expect([info.id, infoForProtocol(info.protocol)?.signInElsewhere !== undefined]).toEqual([info.id, signIn?.login === undefined]);
     }
+  });
+
+  // The workbench offers what the catalog says, and only a provider itself knows what it does with that.
+  it("are offered an API key and a settings folder where they take one, and nowhere else", () => {
+    const isolatedHome = mkdtempSync(join(tmpdir(), "factorify-registry-"));
+    onTestFinished(() => rmSync(isolatedHome, { recursive: true }));
+    const instance = { setup: { homePath: "/elsewhere" }, host: { env: {}, home: "/home/ada", isolatedHome } };
+    // Nobody signs in to pi from the workbench, so one of its turns is asked instead.
+    const turnOfPi = () => turnProcess(piAgent, { ...instance, turnId: "turn_1", model: "auto", prompt: "Go", workspacePath: isolatedHome, onOutput: () => undefined });
+    for (const { info, missingSetup, signIn } of AGENT_PROVIDERS) {
+      const { takesApiKey, settingsFolder } = settingsForProtocol(info.protocol);
+      expect([info.id, takesApiKey]).toEqual([info.id, missingSetup({ apiKey: "a-key" }) === undefined]);
+      // T3 Code has no program that Factorify starts: its own tests give it another folder.
+      if (info.id === "t3") continue;
+      const program = info.id === "pi" ? turnOfPi() : signIn?.login?.(instance.setup, instance.host);
+      expect([info.id, settingsFolder !== undefined]).toEqual([info.id, Object.values(program?.env ?? {}).includes("/elsewhere")]);
+    }
+    expect(settingsForProtocol("t3-mcp").settingsFolder).toBe("~/.t3");
+    // One that this version does not know may take a key.
+    expect(settingsForProtocol("carrier-pigeon")).toEqual({ takesApiKey: true });
   });
 
   // Databases hold these. Changing one would leave its sessions and keys without a provider.

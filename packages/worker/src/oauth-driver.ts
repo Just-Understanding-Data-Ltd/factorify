@@ -2,11 +2,13 @@
  * Signing in to agents from the workbench, and saying who is signed in. The control plane hands out each sign-in as
  * something to do, and is told how far it is until it has heard how it ended.
  */
+import { mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProviderHost, untilAborted } from "@factorify/provider-core";
+import { folderAt } from "@factorify/provider-core/node";
 import { AGENT_PROVIDERS, providerForProtocol } from "@factorify/provider-registry";
-import { Clock, Effect, Semaphore } from "effect";
+import { Clock, Effect, Result, Semaphore } from "effect";
 import { type ControlPlaneClient, isTransient, type ProviderInstanceRef } from "./client";
 import { makeModelReporter } from "./instance-models";
 import { SIGN_IN_LIMITS, type SignInProgram, type SignInReport, startSignIn } from "./sign-in-program";
@@ -96,6 +98,15 @@ const makeSignInReporter = (client: OAuthClient, limits: typeof OAUTH_LIMITS, st
   };
 };
 
+/** An account of its own begins with a new folder, and Codex refuses one that is not there. */
+const makeSettingsFolder = (homePath: string, { home }: ProviderHost): Effect.Effect<void, string> => {
+  const folder = folderAt(homePath, home);
+  return Effect.try({
+    try: () => void mkdirSync(folder, { recursive: true, mode: 0o700 }),
+    catch: (cause) => `The settings folder ${folder} could not be made: ${cause instanceof Error ? cause.message : String(cause)}`,
+  });
+};
+
 /** A sign-in that the control plane has not yet heard the end of. */
 interface SignIn {
   readonly providerId: string | undefined;
@@ -163,9 +174,18 @@ export const createWorkerOAuthManager = (client: OAuthClient, workerId: string, 
         return;
       }
       const setup = { homePath: homePath ?? undefined, binaryPath: binaryPath ?? undefined };
-      const process = provider.signIn.login?.(setup, thisHost());
-      if (process === undefined) fail(`This sign-in asks questions that need somebody at the worker: run "${provider.signIn.command}" there.`);
-      else if (!(yield* provider.isPresent({ setup, host: thisHost() }))) fail(`${process.bin} is not installed on this worker's machine.`);
+      const host = thisHost();
+      const process = provider.signIn.login?.(setup, host);
+      if (process === undefined) {
+        fail(`This sign-in asks questions that need somebody at the worker: run "${provider.signIn.command}" there.`);
+        return;
+      }
+      if (!(yield* provider.isPresent({ setup, host }))) {
+        fail(`${process.bin} is not installed on this worker's machine.`);
+        return;
+      }
+      const folder = yield* Effect.result(homePath ? makeSettingsFolder(homePath, host) : Effect.void);
+      if (Result.isFailure(folder)) fail(folder.failure);
       else signIn.program = startSignIn(process, provider.signIn, limits, report);
     });
 

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { guardsOf, isAlive, tempDir } from "@factorify/testing/testing";
 import { Effect } from "effect";
@@ -55,7 +55,7 @@ const workerWith = (
   };
 };
 
-const starts = (flow: { readonly protocol: string; readonly binaryPath?: string }): Partial<Poll> => ({
+const starts = (flow: { readonly protocol: string; readonly binaryPath?: string; readonly homePath?: string }): Partial<Poll> => ({
   pendingFlows: [{ flowId: "flow-1", providerId: "p", authMethod: "oauth", homePath: null, binaryPath: null, ...flow }],
 });
 const pastes = (code: string, flowId = "flow-1"): Partial<Poll> => ({ submittedCodes: [{ flowId, code }] });
@@ -76,6 +76,18 @@ describe("a provider's sign-in", () => {
     const { poll, hears } = workerWith([starts({ protocol: "cursor-acp" })]);
     await poll();
     expect((await hears("failed"))?.detailMessage).toBe("cursor-agent is not installed on this worker's machine.");
+  });
+
+  // A second account begins with a new folder, and Codex refuses one that is not there.
+  it("makes the settings folder it is for, or says why it could not", async () => {
+    const homePath = join(tempDir(), "of-its-own", "cursor");
+    const binaryPath = fakeProgram(tempDir(), "login", ['[ -d "$CURSOR_CONFIG_DIR" ]']);
+    const { poll, hears } = workerWith([starts({ protocol: "cursor-acp", binaryPath, homePath }), { pendingFlows: [{ flowId: "flow-2", providerId: "p", protocol: "cursor-acp", authMethod: "oauth", homePath: join(binaryPath, "below"), binaryPath }] }]);
+    await poll();
+    expect(await hears("authenticated")).toMatchObject({ flowId: "flow-1" });
+    expect(statSync(homePath).mode & 0o777).toBe(0o700);
+    await poll();
+    expect((await hears("failed"))?.detailMessage).toMatch(/^The settings folder .*login\/below could not be made: ENOTDIR/);
   });
 
   // One list of sites served every provider, so a program could show an operator a link to another vendor's.

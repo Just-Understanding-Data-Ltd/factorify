@@ -103,7 +103,7 @@ A provider runs turns with one agent: Claude Code, Codex, pi, Antigravity, Curso
 - **`tools`** of a turn are functions the agent may call. A program is lent them by a small MCP server on 127.0.0.1 with a token of its own, which ends with the turn (`tool-server.ts`). A provider without the capability refuses such a turn.
 - **`isPresent`** says whether its program is on this machine, and **`capabilities`** what it can do. Callers check these, never a provider's id.
 
-A row of `provider_credentials` is an *instance*: a provider's protocol with a sign-in or key, home and address of its own. A step names an instance. The worker finds its provider by the protocol, and tells the control plane which models each instance on its machine offers. The control plane serves that with the provider as `offered`.
+A row of `provider_credentials` is an *instance*: a provider's protocol with a sign-in or key, home and address of its own. In its home, `~` is the home of whoever runs the worker. A step names an instance. The worker finds its provider by the protocol, and tells the control plane which models each instance on its machine offers. The control plane serves that with the provider as `offered`.
 
 A turn is checked against its own model before its prompt is sent, and a setting that does not fit fails it with the ones that would. Nothing is rounded or dropped. A model that is not listed runs without settings. With settings it needs the provider's `fallbackOptions`, which a provider has only when its agent or service takes the same values for every model or refuses a wrong one itself. An option can never add arguments, set a variable or change what an agent may do without asking: only what a descriptor offers is accepted, and providers offer no such setting.
 
@@ -116,7 +116,7 @@ A turn is checked against its own model before its prompt is sent, and a setting
    - Anything else: write an `AgentProvider`. `packages/providers/openai-compat` calls a service, and `packages/providers/t3` a server on the worker's machine.
 2. Name each setting's real flag or field in `turn`, and list the models with `listModels`. Check them against the program's `--help` or its current documentation, and leave out what you cannot confirm.
 3. Call `describeProvider` (`provider-testing`) from its test with a recording of what the real agent prints. It checks everything above, including that no secret of the machine reaches the agent. Tests start no real agent and use no network: `provider-testing/src/no-agents.ts` runs before every test file and leaves only the programs it names on `PATH`, with an empty home.
-4. Add it to `packages/providers/registry`: its info to `catalog.ts` and itself to `index.ts`. The types hold the two together.
+4. Add it to `packages/providers/registry`: to `catalog.ts` its info and what a person can set for it (an API key, another settings folder), and itself to `index.ts`. The types and `index.test.ts` hold these together.
 
 ## The database
 
