@@ -1,5 +1,5 @@
 import type { Html } from "effect/ui/html";
-import { JsonViewer } from "@wb/components/shared/json-viewer";
+import { JsonViewer } from "@wb/features/runs/components/json-viewer";
 import type { RunWait } from "@wb/features/runs/run-waiting";
 import { cn } from "@wb/lib/utils";
 

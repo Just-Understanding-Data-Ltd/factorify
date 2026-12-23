@@ -1,6 +1,6 @@
 import { LIVE_EVENT_NAMES, type LiveEventName } from "@factorify/application/control-plane/schemas";
 import { Effect, Queue, Stream } from "effect";
-import { staleScopes } from "@wb/lib/live-events";
+import { staleScopes } from "@wb/app/live-events";
 import type { RefreshScope } from "@wb/lib/tags";
 
 type Heard = "open" | LiveEventName;

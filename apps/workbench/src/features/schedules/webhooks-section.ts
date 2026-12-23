@@ -10,7 +10,7 @@ import { Button } from "@wb/components/ui/button";
 import { Card, CardContent } from "@wb/components/ui/card";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
-import { ActionToast, webhookTestToast } from "@wb/lib/action-outcome";
+import { ActionToast, webhookTestToast } from "@wb/features/schedules/action-outcome";
 import { fmtDateTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { ArrowRightIcon, PlusIcon, Trash2Icon, WavesIcon } from "@wb/lib/icons";

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
-import { Chevron } from "@wb/components/shared/chevron";
-import { JsonViewer } from "@wb/components/shared/json-viewer";
+import { Chevron } from "@wb/features/runs/components/chevron";
+import { JsonViewer } from "@wb/features/runs/components/json-viewer";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { isToolUse } from "@wb/features/runs/context-usage";

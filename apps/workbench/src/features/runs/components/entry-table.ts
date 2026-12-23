@@ -1,7 +1,7 @@
 import { counted } from "@factorify/application/control-plane/schemas";
 import type { RunEntry } from "@factorify/sdk/protocol";
 import type { Html } from "effect/ui/html";
-import { Chevron } from "@wb/components/shared/chevron";
+import { Chevron } from "@wb/features/runs/components/chevron";
 import { AttemptBadge, StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";

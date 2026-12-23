@@ -1,9 +1,9 @@
 import { LIVE_EVENT_NAMES } from "@factorify/application/control-plane/schemas";
 import { describe, expect, it } from "vitest";
 import { Schema } from "effect";
-import { refreshScopeForEvent, refreshScopeOnStreamConnect, staleScopes } from "./lib/live-events";
+import { refreshScopeForEvent, refreshScopeOnStreamConnect, staleScopes } from "./app/live-events";
 import * as QueryTags from "./lib/tags";
-import { scheduleTriggerToast, webhookTestToast } from "./lib/action-outcome";
+import { scheduleTriggerToast, webhookTestToast } from "./features/schedules/action-outcome";
 import { turnProtocolField } from "./features/runs/agent-turn";
 import { providerFormDraft } from "./features/providers/provider-form";
 import { serializeTypedDraftToJson } from "./features/schedules/typed-draft";

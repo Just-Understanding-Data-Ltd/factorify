@@ -1,6 +1,6 @@
 import type { Html } from "effect/ui/html";
-import { Chevron } from "@wb/components/shared/chevron";
-import { JsonViewer } from "@wb/components/shared/json-viewer";
+import { Chevron } from "@wb/features/runs/components/chevron";
+import { JsonViewer } from "@wb/features/runs/components/json-viewer";
 import type { WorkflowHierarchyData } from "@wb/lib/types";
 
 /** What a run was given and what came of it. One line until it is opened, so the history stays in view. */
