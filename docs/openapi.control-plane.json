@@ -1090,20 +1090,13 @@
             "type": "string"
           },
           "ok": {
-            "type": "boolean"
+            "type": "boolean",
+            "enum": [
+              false
+            ]
           },
           "durationMs": {
             "type": "number"
-          },
-          "outputJson": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "errorSignature": {
             "anyOf": [
@@ -1146,76 +1139,6 @@
             ]
           },
           "providerId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "artifactUri": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "artifactSha256": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "artifactMimeType": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "artifactBytes": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "rubricScore0to100": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "blockerCount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "sessionId": {
             "anyOf": [
               {
                 "type": "string"
@@ -5431,248 +5354,6 @@
         ],
         "additionalProperties": true
       },
-      "JournalEntry": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "run_id": {
-            "type": "string"
-          },
-          "activity_name": {
-            "type": "string"
-          },
-          "idempotency_key": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "result_json": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "wake_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "created_at": {
-            "type": "string"
-          },
-          "updated_at": {
-            "type": "string"
-          },
-          "kind": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "step",
-                  "eval",
-                  "review",
-                  "timer",
-                  "signal",
-                  "child"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "started_seq": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "finished_seq": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "finished_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "attempt": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "worker_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "duration_ms": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "cost_millicents": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "blockers": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "artifact_json": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "agents_json": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "child_run_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "wait_json": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "awaited": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "run_id",
-          "activity_name",
-          "idempotency_key",
-          "status",
-          "result_json",
-          "wake_at",
-          "created_at",
-          "updated_at",
-          "kind",
-          "started_seq",
-          "finished_seq",
-          "started_at",
-          "finished_at",
-          "attempt",
-          "worker_id",
-          "duration_ms",
-          "cost_millicents",
-          "score",
-          "blockers",
-          "artifact_json",
-          "agents_json",
-          "child_run_id",
-          "wait_json",
-          "awaited"
-        ],
-        "additionalProperties": true
-      },
       "AgentStreamItem": {
         "type": "object",
         "properties": {
@@ -5939,25 +5620,17 @@
                 "id": {
                   "type": "string",
                   "enum": [
-                    "summary",
                     "input_results",
-                    "relationships",
-                    "pending_activities",
-                    "custom_panels",
-                    "history_tabs"
+                    "relationships"
                   ]
                 },
                 "enabled": {
-                  "type": "boolean"
-                },
-                "defaultExpanded": {
                   "type": "boolean"
                 }
               },
               "required": [
                 "id",
-                "enabled",
-                "defaultExpanded"
+                "enabled"
               ],
               "additionalProperties": true
             }
@@ -5973,20 +5646,12 @@
               },
               "annotate": {
                 "type": "boolean"
-              },
-              "spawnSubWorkflow": {
-                "type": "boolean"
-              },
-              "resumeFromStage": {
-                "type": "boolean"
               }
             },
             "required": [
               "sendSignal",
               "agentThread",
-              "annotate",
-              "spawnSubWorkflow",
-              "resumeFromStage"
+              "annotate"
             ],
             "additionalProperties": true
           },
@@ -5995,9 +5660,6 @@
             "items": {
               "type": "object",
               "properties": {
-                "key": {
-                  "type": "string"
-                },
                 "label": {
                   "type": "string"
                 },
@@ -6006,55 +5668,8 @@
                 }
               },
               "required": [
-                "key",
                 "label",
                 "jsonPath"
-              ],
-              "additionalProperties": true
-            }
-          },
-          "customPanels": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "title": {
-                  "type": "string"
-                },
-                "source": {
-                  "type": "string",
-                  "enum": [
-                    "manifest",
-                    "enrichment",
-                    "metrics"
-                  ]
-                },
-                "jsonPath": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "kind": {
-                  "type": "string",
-                  "enum": [
-                    "kv",
-                    "json"
-                  ]
-                }
-              },
-              "required": [
-                "id",
-                "title",
-                "source",
-                "kind"
               ],
               "additionalProperties": true
             }
@@ -6065,8 +5680,7 @@
           "visibleTabs",
           "sections",
           "actions",
-          "customMetadataFields",
-          "customPanels"
+          "customMetadataFields"
         ],
         "additionalProperties": true
       },
@@ -6226,25 +5840,10 @@
               "$ref": "#/components/schemas/ChildWorkflowNode"
             }
           },
-          "journal": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/JournalEntry"
-            }
-          },
           "activities": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RunActivity"
-            }
-          },
-          "activitiesByStage": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "array",
-              "items": {
-                "$ref": "#/components/schemas/RunActivity"
-              }
             }
           },
           "spans": {
@@ -6261,6 +5860,26 @@
           },
           "moreEvents": {
             "type": "boolean"
+          },
+          "diverged": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "insteadOf": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "insteadOf",
+              "at"
+            ],
+            "additionalProperties": true
           },
           "sessions": {
             "type": "array",
@@ -6289,12 +5908,6 @@
           "workflowViewConfig": {
             "$ref": "#/components/schemas/WorkflowView"
           },
-          "attachments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RunArtifact"
-            }
-          },
           "pendingApprovals": {
             "type": "array",
             "items": {
@@ -6306,9 +5919,7 @@
           "run",
           "breadcrumb",
           "childrenTree",
-          "journal",
           "activities",
-          "activitiesByStage",
           "spans",
           "events",
           "sessions",
@@ -6316,7 +5927,6 @@
           "streamItems",
           "signals",
           "workflowViewConfig",
-          "attachments",
           "pendingApprovals"
         ],
         "additionalProperties": true
@@ -7495,21 +7105,11 @@
             "items": {
               "$ref": "#/components/schemas/RunActivity"
             }
-          },
-          "activitiesByStage": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "array",
-              "items": {
-                "$ref": "#/components/schemas/RunActivity"
-              }
-            }
           }
         },
         "required": [
           "runId",
-          "activities",
-          "activitiesByStage"
+          "activities"
         ],
         "additionalProperties": true
       },
@@ -8160,11 +7760,8 @@
               "file_change",
               "mcp_tool_call",
               "dynamic_tool_call",
-              "collab_agent_tool_call",
               "web_search",
-              "image_view",
               "message_delta",
-              "approval_request",
               "token_usage"
             ]
           },
@@ -8175,8 +7772,7 @@
                 "enum": [
                   "inProgress",
                   "completed",
-                  "failed",
-                  "declined"
+                  "failed"
                 ]
               },
               {
@@ -8757,26 +8353,15 @@
               "properties": {
                 "id": {
                   "type": "string",
-                  "enum": [
-                    "summary",
-                    "input_results",
-                    "relationships",
-                    "pending_activities",
-                    "custom_panels",
-                    "history_tabs"
-                  ]
+                  "description": "input_results or relationships. Any other is left out."
                 },
                 "enabled": {
-                  "type": "boolean"
-                },
-                "defaultExpanded": {
                   "type": "boolean"
                 }
               },
               "required": [
                 "id",
-                "enabled",
-                "defaultExpanded"
+                "enabled"
               ],
               "additionalProperties": true
             }
@@ -8792,20 +8377,12 @@
               },
               "annotate": {
                 "type": "boolean"
-              },
-              "spawnSubWorkflow": {
-                "type": "boolean"
-              },
-              "resumeFromStage": {
-                "type": "boolean"
               }
             },
             "required": [
               "sendSignal",
               "agentThread",
-              "annotate",
-              "spawnSubWorkflow",
-              "resumeFromStage"
+              "annotate"
             ],
             "additionalProperties": true
           },
@@ -8814,9 +8391,6 @@
             "items": {
               "type": "object",
               "properties": {
-                "key": {
-                  "type": "string"
-                },
                 "label": {
                   "type": "string"
                 },
@@ -8825,55 +8399,8 @@
                 }
               },
               "required": [
-                "key",
                 "label",
                 "jsonPath"
-              ],
-              "additionalProperties": true
-            }
-          },
-          "customPanels": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "title": {
-                  "type": "string"
-                },
-                "source": {
-                  "type": "string",
-                  "enum": [
-                    "manifest",
-                    "enrichment",
-                    "metrics"
-                  ]
-                },
-                "jsonPath": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "kind": {
-                  "type": "string",
-                  "enum": [
-                    "kv",
-                    "json"
-                  ]
-                }
-              },
-              "required": [
-                "id",
-                "title",
-                "source",
-                "kind"
               ],
               "additionalProperties": true
             }
@@ -8884,8 +8411,7 @@
           "visibleTabs",
           "sections",
           "actions",
-          "customMetadataFields",
-          "customPanels"
+          "customMetadataFields"
         ]
       },
       "FactoriesSaveWorkflowViewOutput": {
@@ -11551,32 +11077,12 @@
                 "type": "null"
               }
             ]
-          },
-          "countsByType": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "event_type": {
-                  "type": "string"
-                },
-                "cnt": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "event_type",
-                "cnt"
-              ],
-              "additionalProperties": true
-            }
           }
         },
         "required": [
           "events",
           "hasMore",
-          "nextCursor",
-          "countsByType"
+          "nextCursor"
         ],
         "additionalProperties": true
       },
@@ -11599,7 +11105,6 @@
               "run_claimed",
               "run_stage_started",
               "run_stage_completed",
-              "run_resumed",
               "run_passed",
               "run_failed",
               "run_rejected",
@@ -11621,19 +11126,12 @@
               "external_ref_recorded",
               "worker_booted",
               "worker_registered",
-              "worker_heartbeat",
               "worker_lease_renewed",
               "worker_lease_lost",
               "worker_drained",
               "worker_resumed",
               "worker_deregistered",
               "worker_reclaimed",
-              "worker_complete_retried",
-              "stage_assets_verified",
-              "stage_assets_failed",
-              "media_generated",
-              "artifact_uploaded_r2",
-              "intermediate_evicted",
               "queue_batch_pushed",
               "queue_paused",
               "queue_resumed",
@@ -11649,25 +11147,15 @@
               "bandit_drift_decayed",
               "bandit_arm_status_changed",
               "backup_completed",
-              "ui_page_viewed",
-              "ui_verdict_clicked",
-              "ui_dag_node_selected",
-              "ui_layout_customized",
               "queue_created",
               "child_workflow_started",
               "child_workflow_completed",
               "child_workflow_failed",
-              "activity_scheduled",
-              "activity_started",
-              "activity_completed",
-              "activity_failed",
               "attachment_uploaded",
               "agent_message_recorded",
               "session_forked",
               "session_compacted",
-              "workflow_signal_waiting",
               "workflow_signal_sent",
-              "workflow_signal_consumed",
               "workflow_signal_refused",
               "schedule_created",
               "schedule_updated",
@@ -11690,8 +11178,7 @@
             "enum": [
               "control-plane",
               "studio-worker",
-              "cli",
-              "workbench"
+              "cli"
             ]
           },
           "actor": {
@@ -14743,44 +14230,6 @@
       "AnalyticsGetOutput": {
         "type": "object",
         "properties": {
-          "statusCounts": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "status": {
-                  "type": "string"
-                },
-                "cnt": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "status",
-                "cnt"
-              ],
-              "additionalProperties": true
-            }
-          },
-          "stageCounts": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "current_stage": {
-                  "type": "string"
-                },
-                "cnt": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "current_stage",
-                "cnt"
-              ],
-              "additionalProperties": true
-            }
-          },
           "bucketCounts": {
             "type": "object",
             "additionalProperties": {
@@ -14832,99 +14281,12 @@
               ],
               "additionalProperties": true
             }
-          },
-          "workerHistory": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "worker_id": {
-                  "type": "string"
-                },
-                "in_flight": {
-                  "type": "number"
-                },
-                "cwnd": {
-                  "type": "number"
-                },
-                "ram_free_gb": {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "swap_used_mb": {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "disk_free_gb": {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "recorded_at": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "worker_id",
-                "in_flight",
-                "cwnd",
-                "ram_free_gb",
-                "swap_used_mb",
-                "disk_free_gb",
-                "recorded_at"
-              ],
-              "additionalProperties": true
-            }
-          },
-          "eventCounts": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "event_type": {
-                  "type": "string"
-                },
-                "cnt": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "event_type",
-                "cnt"
-              ],
-              "additionalProperties": true
-            }
           }
         },
         "required": [
-          "statusCounts",
-          "stageCounts",
           "bucketCounts",
           "scoreBuckets",
-          "hourlyThroughput",
-          "workerHistory",
-          "eventCounts"
+          "hourlyThroughput"
         ],
         "additionalProperties": true
       },
@@ -15157,63 +14519,6 @@
         ],
         "additionalProperties": true
       },
-      "ArmsVerdict": {
-        "type": "object",
-        "properties": {
-          "leaderArmId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "retireArmIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "readyForInnerUpgradeIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "intervals": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "object",
-              "properties": {
-                "mean": {
-                  "type": "number"
-                },
-                "ciLow": {
-                  "type": "number"
-                },
-                "ciHigh": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "mean",
-                "ciLow",
-                "ciHigh"
-              ],
-              "additionalProperties": true
-            }
-          }
-        },
-        "required": [
-          "leaderArmId",
-          "retireArmIds",
-          "readyForInnerUpgradeIds",
-          "intervals"
-        ],
-        "additionalProperties": true
-      },
       "BanditsListOutput": {
         "type": "object",
         "properties": {
@@ -15285,10 +14590,10 @@
                 "role": {
                   "type": "string",
                   "enum": [
+                    "explore",
                     "baseline",
-                    "mipro",
                     "gepa",
-                    "explore"
+                    "mipro"
                   ]
                 },
                 "ci95": {
@@ -15310,9 +14615,6 @@
                     "ciHigh"
                   ],
                   "additionalProperties": true
-                },
-                "freezeWindowPosts": {
-                  "type": "number"
                 },
                 "isLeader": {
                   "type": "boolean"
@@ -15379,32 +14681,12 @@
                 "proposal_json",
                 "role",
                 "ci95",
-                "freezeWindowPosts",
                 "isLeader",
                 "recommendedRetire",
                 "onFrontier",
                 "proposal"
               ],
               "additionalProperties": true
-            }
-          },
-          "killAndSpawn": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ArmsVerdict"
-              },
-              {
-                "type": "object",
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/ArmsVerdict"
-                }
-              }
-            ]
-          },
-          "metrics": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RunMetric"
             }
           },
           "gepa": {
@@ -15510,8 +14792,6 @@
         },
         "required": [
           "arms",
-          "killAndSpawn",
-          "metrics",
           "gepa"
         ],
         "additionalProperties": true
@@ -15533,8 +14813,7 @@
                   "explore",
                   "baseline",
                   "gepa",
-                  "mipro",
-                  "custom"
+                  "mipro"
                 ]
               },
               {
@@ -15745,10 +15024,10 @@
                   "role": {
                     "type": "string",
                     "enum": [
+                      "explore",
                       "baseline",
-                      "mipro",
                       "gepa",
-                      "explore"
+                      "mipro"
                     ]
                   },
                   "version": {
@@ -17508,7 +16787,7 @@
           "Workers"
         ],
         "summary": "Record a worker's liveness, in-flight count and free resources.",
-        "description": "Call it every `[workers] heartbeat_interval_sec` seconds. It answers 404 when the control plane no longer knows the worker, or when another process has its name: the worker then registers again. Needs the worker Bearer token.",
+        "description": "Call it every 15 seconds. A worker that is not heard from for `[workers] lease_reclaim_ttl_sec` seconds loses its runs, also when it renews their leases. It answers 404 when the control plane no longer knows the worker, or when another process has its name: the worker then registers again. Needs the worker Bearer token.",
         "security": [
           {
             "workerBearer": []
@@ -17563,7 +16842,7 @@
           "Workers"
         ],
         "summary": "Extend a worker's lease on the run it is executing; a stale attempt does not renew.",
-        "description": "Without `leaseTtlSec` the lease lasts `[workers] lease_reclaim_ttl_sec` seconds. When `renewed` is false, stop the work at once. When `cancelRequested` is true, stop the step and complete the attempt, which ends the run cancelled. Needs the worker Bearer token.",
+        "description": "Without `leaseTtlSec` the lease lasts `[workers] lease_reclaim_ttl_sec` seconds. When `renewed` is false, stop the work at once. When `cancelRequested` is true, stop the step and give the run back with `complete`, which ends it cancelled. Needs the worker Bearer token.",
         "security": [
           {
             "workerBearer": []
@@ -17845,7 +17124,7 @@
           "Workers"
         ],
         "summary": "Give a claimed run back outside its workflow: the worker stopped the attempt, or could not start it. Reports the failure and any money still owed, and records a span.",
-        "description": "A retryable failure puts the run back on its queue while it has attempts left. After `[alerts] andon_consecutive_failures` failures in a row for the same reason an alert is raised, and the queue runs one at a time until a run passes. It never stops by itself. Needs the worker Bearer token.",
+        "description": "`ok` is always false: a run whose workflow has ended is ended with `finish-run`. A retryable failure puts the run back on its queue while it has attempts left. After `[alerts] andon_consecutive_failures` failures in a row for the same reason an alert is raised, and the queue runs one at a time until a run passes. It never stops by itself. Needs the worker Bearer token.",
         "security": [
           {
             "workerBearer": []
@@ -19290,7 +18569,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Read a run's sub-workflow tree, breadcrumb, journal, activities, events, transcript, signals and pending approvals.",
+        "summary": "Read a run's sub-workflow tree, breadcrumb, activities, events, transcript, signals and pending approvals.",
         "description": "`childrenTree` holds at most 200 runs, the nearest and oldest first, and `signals` the newest 200. For operators: needs the operator token when the control plane has one. Workers may call it too, with their own token.",
         "security": [
           {
@@ -22115,19 +21394,12 @@
         "tags": [
           "Instrumentation & Events"
         ],
-        "summary": "Record an instrumentation event from a worker, the CLI or the workbench.",
-        "description": "The sources `studio-worker` and `cli` need the worker token. The workbench may only report its own ui_* events, and nobody may report what the control plane itself did. For operators: needs the operator token when the control plane has one. Workers may call it too, with their own token.",
+        "summary": "Record an instrumentation event from a worker or the CLI.",
+        "description": "Its source is `studio-worker` or `cli`. Nobody may report what the control plane itself did. Needs the worker Bearer token.",
         "security": [
           {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {
             "workerBearer": []
-          },
-          {}
+          }
         ],
         "requestBody": {
           "required": true,
@@ -23646,7 +22918,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Read the dashboard analytics with a count of every instrumentation event type.",
+        "summary": "Count the runs for the dashboard: by bucket of the run list, by score and by hour.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
@@ -23887,7 +23159,7 @@
             "name": "factoryId",
             "in": "query",
             "required": false,
-            "description": "Only the arms of this factory, with their metrics.",
+            "description": "Only the arms of this factory.",
             "schema": {
               "type": "string"
             }

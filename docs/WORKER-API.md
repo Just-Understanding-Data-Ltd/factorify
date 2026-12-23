@@ -22,12 +22,18 @@
 
 You need this only to write a worker yourself; `createWorker` does it for you.
 
-1. **Register** at the start, and again only when a heartbeat answers 404. An `instanceId` that the process makes up, sent with every call of steps 1, 2, 3 and 6, keeps a second process from taking the same worker id: that one gets 409.
+1. **Register** at the start with the workflows it has, each as `name@version`, and again only when a heartbeat answers 404. An `instanceId` that the process makes up, sent with every call of steps 1, 2, 3 and 10, keeps a second process from taking the same worker id: that one gets 409.
 2. **Heartbeat** every 15 seconds.
 3. **Claim** a run when there is room for it.
-4. **Renew the lease** every 30 seconds while it runs. Stop at once when the answer says `renewed: false`. When it says `cancelRequested: true`, stop and complete.
-5. **Complete**, trying again until it is taken or answers 404 or 409. Only then remove the run's files.
-6. **Drain, then deregister** when stopping.
+4. **Renew the lease** every 30 seconds, or every third of `leaseTtlSec` when that is less, until step 7, 8 or 9 is done. Stop at once when the answer says `renewed: false`. When it says `cancelRequested: true`, stop and give the run back.
+5. **Open the run** with `open-run`, and call its workflow from the top. A step or a wait that is among the `finished` entries is not done again: its outcome is there.
+6. **Carry out each step**: call `start-step`, do the work when that answers `next: run`, send the files it made, and call `finish-step` with the outcome, the cost and, for a judge, the score and blockers. Go on with the outcome that this answers. When a step is stopped before it ends, tell what it had cost with `stop-step`.
+7. **Ask for each wait** with `ask-wait`: a review, a timer, a signal or a child run. Once the run does nothing but wait, let go of it with `leave-run`: it is claimed again when there is an answer. Do the same when `finish-step` answers `next: retry`, or when the next step needs another worker.
+8. **Finish the run** with `finish-run` and what its workflow returned or failed with. The control plane decides whether it passed: it has not when its last judge turned the work down and nobody approved it since.
+9. **Give the run back** with `complete` only when its workflow has not ended: the run is to be cancelled, or this worker cannot start it or go on with it. Say why, and `retryable: true` when another try may go better, as the run fails without it.
+10. **Drain, then deregister** when stopping. The runs it still has go back on their queues.
+
+Each call about a run names it and the `attempt`, which is the `attempts` of the claim. When no answer comes, send the call again. A 409 means that the worker no longer has the run: stop its work.
 
 ## Routes
 
@@ -79,7 +85,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `PATCH /v1/schedules/{scheduleId}` | operator | Change a schedule's cron, timezone, target, payload or status (pause and resume) |
 | `DELETE /v1/schedules/{scheduleId}` | operator | Delete a schedule. Runs it already created are kept |
 | `GET /v1/runs/{runId}` | operator | Read one run with its artifacts, metrics, sessions, spans, recent events, activities and messages |
-| `GET /v1/runs/{runId}/hierarchy` | operator or worker | Read a run's sub-workflow tree, breadcrumb, journal, activities, events, transcript, signals and pending approvals |
+| `GET /v1/runs/{runId}/hierarchy` | operator or worker | Read a run's sub-workflow tree, breadcrumb, activities, events, transcript, signals and pending approvals |
 | `GET /v1/runs/{runId}/entries` | operator | List what a run's typed workflow has done and waits for, in the order it started, with the entries it was sent back past |
 | `GET /v1/runs/{runId}/review` | operator | Read everything a person needs to judge a run: its input, files, steps and scores, the review that waits, what was said before, a result to compare it with, and the review page's settings |
 | `GET /v1/runs/{runId}/diagnosis` | operator | Say in plain words why a run is where it is: what it waits for, what keeps it from running or why it failed, and what to do about it |
@@ -136,7 +142,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `GET /v1/metrics/runtime` | operator | Read the control plane's own request, event-loop and database metrics |
 | `GET /v1/events/schema` | operator | Return the JSON Schema of the instrumentation event envelope |
 | `GET /v1/events/log` | operator | Page through the instrumentation event log, newest first, filtered by type (several with commas), run, factory or worker |
-| `POST /v1/events/ingest` | operator or worker | Record an instrumentation event from a worker, the CLI or the workbench |
+| `POST /v1/events/ingest` | worker | Record an instrumentation event from a worker or the CLI |
 | `GET /v1/events` | operator | Follow events as they happen (SSE) |
 
 ### Providers
@@ -186,7 +192,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | Route | Auth | |
 | --- | --- | --- |
 | `GET /v1/config` | operator | Read the live configuration, without storage paths or other host-only settings, and what in config.toml does nothing |
-| `GET /v1/analytics` | operator | Read the dashboard analytics with a count of every instrumentation event type |
+| `GET /v1/analytics` | operator | Count the runs for the dashboard: by bucket of the run list, by score and by hour |
 | `GET /v1/audit` | operator | Page through the audit log, newest first, by keyset cursor |
 | `GET /v1/spend` | operator | Read what was billed today (UTC) and in all, the total of each provider, and the configured spend caps |
 | `GET /v1/alerts` | operator | List the alerts raised by queues, runs and spend caps, the open ones first |

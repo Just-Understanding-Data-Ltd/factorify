@@ -4,10 +4,10 @@
 
 ## Architecture
 
-- Every lifecycle transition of the control plane, a worker, the CLI and the workbench emits a schema-validated `FactoryEventEnvelope`.
+- Every lifecycle transition emits a schema-validated `FactoryEventEnvelope`.
 - Events persist in the append-only SQLite `factory_events` table (guarded by `BEFORE UPDATE` / `BEFORE DELETE` immutability triggers) with composite keyset cursor indexes (`occurred_at DESC, event_id DESC`).
 - Every event with a `runId` automatically carries a deterministic W3C 32-hex `traceId` matching `run_spans` and OTLP exports.
-- Query live via `GET /v1/events/log?eventType=run_created&runId=...`, inspect the live Draft 2020-12 JSON Schema at `GET /v1/events/schema`, or ingest worker/UI events via `POST /v1/events/ingest`.
+- Query live via `GET /v1/events/log?eventType=run_created&runId=...`, inspect the live Draft 2020-12 JSON Schema at `GET /v1/events/schema`, or ingest a worker's own events via `POST /v1/events/ingest`.
 
 ## FactoryEventEnvelope JSON Schema (Draft 2020-12)
 
@@ -31,7 +31,6 @@
         "run_claimed",
         "run_stage_started",
         "run_stage_completed",
-        "run_resumed",
         "run_passed",
         "run_failed",
         "run_rejected",
@@ -53,19 +52,12 @@
         "external_ref_recorded",
         "worker_booted",
         "worker_registered",
-        "worker_heartbeat",
         "worker_lease_renewed",
         "worker_lease_lost",
         "worker_drained",
         "worker_resumed",
         "worker_deregistered",
         "worker_reclaimed",
-        "worker_complete_retried",
-        "stage_assets_verified",
-        "stage_assets_failed",
-        "media_generated",
-        "artifact_uploaded_r2",
-        "intermediate_evicted",
         "queue_batch_pushed",
         "queue_paused",
         "queue_resumed",
@@ -81,25 +73,15 @@
         "bandit_drift_decayed",
         "bandit_arm_status_changed",
         "backup_completed",
-        "ui_page_viewed",
-        "ui_verdict_clicked",
-        "ui_dag_node_selected",
-        "ui_layout_customized",
         "queue_created",
         "child_workflow_started",
         "child_workflow_completed",
         "child_workflow_failed",
-        "activity_scheduled",
-        "activity_started",
-        "activity_completed",
-        "activity_failed",
         "attachment_uploaded",
         "agent_message_recorded",
         "session_forked",
         "session_compacted",
-        "workflow_signal_waiting",
         "workflow_signal_sent",
-        "workflow_signal_consumed",
         "workflow_signal_refused",
         "schedule_created",
         "schedule_updated",
@@ -122,8 +104,7 @@
       "enum": [
         "control-plane",
         "studio-worker",
-        "cli",
-        "workbench"
+        "cli"
       ]
     },
     "actor": {
