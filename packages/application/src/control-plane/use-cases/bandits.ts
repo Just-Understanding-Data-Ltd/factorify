@@ -1,7 +1,7 @@
 /**
  * Bandit arms: the treatments a factory's runs are split across. An operator creates arms, reads
- * each arm's credible interval with the kill-and-spawn verdict, selects an arm (paced by provider
- * quota when pacing is on), decays old evidence, retires arms and asks for a GEPA proposal.
+ * each arm's credible interval with the kill-and-spawn verdict, selects an arm, decays old
+ * evidence, retires arms and asks for a GEPA proposal.
  */
 import { Effect } from "effect";
 import {
@@ -12,7 +12,6 @@ import {
   formatStageAttributionForGepa,
   FUNNEL_TEMPLATES,
   measureArms,
-  selectArmWithProviderPacing,
   selectOuterLoopArm,
   stampArmConfig,
   toBanditState,
@@ -25,7 +24,6 @@ import { decodeJson, isJsonObject } from "@factorify/runtime";
 import { ControlPlaneError } from "../schemas";
 import { fromDomainError, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/bandits";
-import { toQuotaSnapshot } from "./quotas";
 
 /** Posts an arm must have before kill-and-spawn may retire it. */
 const FREEZE_WINDOW_POSTS = 20;
@@ -144,47 +142,17 @@ export const createBanditArm = useCase({
     }),
 });
 
-/**
- * Pick an arm for a factory. With provider pacing on (the request's `pacingEnabled`, else the live
- * config), Thompson draws are weighted down for arms on providers near their reserve floor;
- * otherwise the outer-loop bandit applies its share floor, then Thompson sampling.
- */
+/** Pick an arm for a factory: the outer-loop bandit applies its share floor, then Thompson sampling. */
 export const selectBanditArm = useCase({
   ...contract.selectBanditArm,
-  deps: ["telRepo", "providerQuotas", "configStore", "instrumentation"],
+  deps: ["telRepo", "instrumentation"],
   run: (deps, input) =>
     Effect.gen(function* () {
       const arms = (yield* deps.telRepo.listBanditArms(input.factoryId)).map(toBanditState);
-      const pacing = deps.configStore.getConfig().providerPacing;
-      const seed = input.seed !== undefined ? { seed: input.seed } : {};
-      if (input.pacingEnabled ?? pacing.enabled) {
-        const quotas = (yield* deps.providerQuotas.list().pipe(Effect.mapError(fromDomainError))).map(toQuotaSnapshot);
-        const paced = selectArmWithProviderPacing({ arms, quotas, config: { ...pacing, enabled: true }, ...seed });
-        if (!paced) {
-          return yield* new ControlPlaneError({
-            code: "not_found",
-            message: `No eligible bandit arm for factory "${input.factoryId}" (none active, or every provider is at its reserve floor)`,
-          });
-        }
-        yield* deps.instrumentation.emit({
-          eventType: "bandit_arm_selected",
-          actor: "operator",
-          factoryId: input.factoryId,
-          payload: {
-            armId: paced.arm.id,
-            slug: paced.arm.slug,
-            reason: paced.reason,
-            draw: paced.effectiveScore,
-            pacingMultiplier: paced.pacingMultiplier,
-          },
-        });
-        return { ok: true as const, selected: { ...paced, draw: paced.effectiveScore } };
-      }
-
       const selected = selectOuterLoopArm({
         arms,
         ...(input.minShareFloor !== undefined ? { minShareFloor: input.minShareFloor } : {}),
-        ...seed,
+        ...(input.seed !== undefined ? { seed: input.seed } : {}),
       });
       if (!selected) {
         return yield* new ControlPlaneError({

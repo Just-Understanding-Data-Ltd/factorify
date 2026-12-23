@@ -46,7 +46,6 @@ import { toggled } from "@wb/lib/utils";
 import {
   AddRunToBenchmarkCommand,
   answeredBy,
-  CompactSessionCommand,
   loadedOr,
   refresh,
   ResetWorkflowViewCommand,
@@ -98,8 +97,6 @@ const afterAction = (model: typeof DetailModel.Type, action: DetailAction, error
   switch (action) {
     case "rewind":
       return { resuming: false, ...(error ? {} : { resumeNote: "" }) };
-    case "compact":
-      return { drawer: { ...model.drawer, compacting: false, error } };
     case "send":
       return { drawer: { ...model.drawer, submitting: false, error } };
     case "signal":
@@ -228,16 +225,6 @@ export const WorkflowDetailPage = Html.component({
       CloseAgentDrawer: () => drawer({ open: false, dragActive: false }),
       DrawerSelectSession: ({ sessionId }) => drawer({ sessionId, protocolChosen: false }),
       DrawerProtocolChanged: ({ protocol }) => drawer({ protocol, protocolChosen: true }),
-      DrawerCompact: () => {
-        const d = $.model.drawer;
-        return drawer({ compacting: true, error: null }).run(
-          CompactSessionCommand.make({
-            runId: $.props.runId,
-            ...(d.sessionId ? { sessionId: d.sessionId } : {}),
-            ...(d.stageId ? { stageId: d.stageId } : {}),
-          }).pipe(ends("compact", "Context compacted and boundary recorded")),
-        );
-      },
       DrawerToggleWorkGroup: ({ groupId }) => drawer({ expandedGroupIds: toggled($.model.drawer.expandedGroupIds, groupId) }),
       DrawerToggleWorkItem: ({ itemId }) => drawer({ expandedItemIds: toggled($.model.drawer.expandedItemIds, itemId) }),
       DrawerResolveApproval: ({ approvalId, decision }) => {
@@ -519,7 +506,6 @@ export const WorkflowDetailPage = Html.component({
             onClose: DetailMsg.CloseAgentDrawer(),
             onSelectSession: (sessionId) => DetailMsg.DrawerSelectSession({ sessionId }),
             onProtocolChange: (protocol) => DetailMsg.DrawerProtocolChanged({ protocol }),
-            onCompact: DetailMsg.DrawerCompact(),
             onToggleWorkGroup: (groupId) => DetailMsg.DrawerToggleWorkGroup({ groupId }),
             onToggleWorkItem: (itemId) => DetailMsg.DrawerToggleWorkItem({ itemId }),
             onResolveApproval: (approvalId, decision) => DetailMsg.DrawerResolveApproval({ approvalId, decision }),

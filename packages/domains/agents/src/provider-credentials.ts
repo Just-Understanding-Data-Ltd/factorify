@@ -351,26 +351,21 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
     expireStaleOAuthFlows: (): Effect.Effect<void, ProviderCredentialsError> =>
       attempt("tx", () => db.transaction(expireStaleOAuthFlows, IMMEDIATE)),
 
-    /** Every provider. Seeding a missing built-in is the one write, and only on a database not yet booted. */
+    /** Every provider. Reads only (INV-DISPATCH-023). */
     listProviders: (): Effect.Effect<ReadonlyArray<PublicProviderView>, ProviderCredentialsError> =>
-      ensureDefaults().pipe(
-        Effect.andThen(
-          attempt("tx", () =>
-            db.transaction((tx) =>
-              tx
-                .select()
-                .from(providerCredentials)
-                .orderBy(desc(providerCredentials.is_builtin), asc(providerCredentials.display_name))
-                .all()
-                .map((row) => toPublicView(row, activeFlowFor(tx, row.provider_id))),
-            ),
-          ),
+      attempt("tx", () =>
+        db.transaction((tx) =>
+          tx
+            .select()
+            .from(providerCredentials)
+            .orderBy(desc(providerCredentials.is_builtin), asc(providerCredentials.display_name))
+            .all()
+            .map((row) => toPublicView(row, activeFlowFor(tx, row.provider_id))),
         ),
       ),
 
     createProvider: (input: CreateProviderInput): Effect.Effect<PublicProviderView, ProviderCredentialsError> =>
       Effect.gen(function* () {
-        yield* ensureDefaults();
         const cleanKey = input.apiKey?.trim();
         const encrypted = cleanKey ? cipher.encrypt(cleanKey) : null;
         const row = yield* attempt("tx", () =>
@@ -407,7 +402,6 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
       input: UpdateProviderInput,
     ): Effect.Effect<PublicProviderView | null, ProviderCredentialsError> =>
       Effect.gen(function* () {
-        yield* ensureDefaults();
         const result = yield* attempt("tx", () =>
           db.transaction((tx) => {
             const existing = selectProvider(tx, providerId);
@@ -475,28 +469,22 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
 
     /** Worker-only decryption: the plaintext key is returned only in api_key mode. */
     resolveForWorker: (providerId: string): Effect.Effect<WorkerCredentials, ProviderCredentialsError> =>
-      ensureDefaults().pipe(
-        Effect.andThen(
-          attempt("tx", () =>
-            db.transaction((tx): WorkerCredentials => {
-              const row = selectProvider(tx, providerId);
-              if (!row) return { providerId, authMode: "oauth" };
-              const decrypted =
-                row.auth_mode === "api_key" && row.encrypted_api_key ? cipher.decrypt(row.encrypted_api_key) : null;
-              return {
-                providerId: row.provider_id,
-                protocol: row.protocol,
-                authMode: decrypted ? "api_key" : "oauth",
-                ...(decrypted ? { apiKey: decrypted } : {}),
-                ...(row.base_url ? { baseUrl: row.base_url } : {}),
-                ...(row.default_model ? { defaultModel: row.default_model } : {}),
-                ...(row.home_path ? { homePath: row.home_path } : {}),
-                ...(row.binary_path ? { binaryPath: row.binary_path } : {}),
-              };
-            }, IMMEDIATE),
-          ),
-        ),
-      ),
+      attempt("tx", () => {
+        const row = selectProvider(db, providerId);
+        if (!row) return { providerId, authMode: "oauth" };
+        const decrypted =
+          row.auth_mode === "api_key" && row.encrypted_api_key ? cipher.decrypt(row.encrypted_api_key) : null;
+        return {
+          providerId: row.provider_id,
+          protocol: row.protocol,
+          authMode: decrypted ? "api_key" : "oauth",
+          ...(decrypted ? { apiKey: decrypted } : {}),
+          ...(row.base_url ? { baseUrl: row.base_url } : {}),
+          ...(row.default_model ? { defaultModel: row.default_model } : {}),
+          ...(row.home_path ? { homePath: row.home_path } : {}),
+          ...(row.binary_path ? { binaryPath: row.binary_path } : {}),
+        };
+      }),
 
     /** Start a sign-in flow, cancelling any the provider already has in progress. */
     startOAuthFlow: (
@@ -504,7 +492,6 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
       authMethod: string,
     ): Effect.Effect<PublicOAuthFlowView, ProviderCredentialsError> =>
       Effect.gen(function* () {
-        yield* ensureDefaults();
         const ts = new Date().toISOString();
         const flowId = newId("oauth", 10);
         const flow = yield* attempt("tx", () =>

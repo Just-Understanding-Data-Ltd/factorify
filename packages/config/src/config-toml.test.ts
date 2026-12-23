@@ -8,11 +8,10 @@ import {
 } from "./index";
 
 describe("Factorify config.toml defaults & queue syncing", () => {
-  it("defaults spend caps and provider pacing to OFF", () => {
+  it("defaults spend caps to OFF", () => {
     expect(defaultFactorifyConfig.spend.enforced).toBe(false);
     expect(defaultFactorifyConfig.spend.perRunMaxMillicents).toBeNull();
     expect(defaultFactorifyConfig.spend.dailyUtcMaxMillicents).toBeNull();
-    expect(defaultFactorifyConfig.providerPacing.enabled).toBe(false);
   });
 
   it("leaves adaptive queues, GEPA and moving local files off, by default and in files from before they existed", () => {
@@ -52,12 +51,10 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     expect(toml).toContain("enabled = false");
     expect(toml).toContain("[spend]");
     expect(toml).toContain("enforced = false");
-    expect(toml).toContain("[provider_pacing]");
     expect(toml).toContain("[[queues]]");
 
     const parsed = parseFactorifyConfigToml(toml);
     expect(parsed.spend.enforced).toBe(false);
-    expect(parsed.providerPacing.enabled).toBe(false);
     expect(parsed.queues[0]?.id).toBe("default");
     expect(parsed.queues[0]?.spendCapMillicents).toBeNull();
   });
@@ -70,7 +67,7 @@ describe("Factorify config.toml defaults & queue syncing", () => {
   it("appends newly created queues without a spend cap and preserves existing settings", () => {
     const base = renderDocumentedConfigToml({
       ...defaultFactorifyConfig,
-      providerPacing: { ...defaultFactorifyConfig.providerPacing, enabled: true },
+      adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, enabled: true },
     });
     const { toml, config } = upsertQueueInConfigToml(base, {
       id: "gpu-heavy",
@@ -79,7 +76,7 @@ describe("Factorify config.toml defaults & queue syncing", () => {
       priorityPolicy: "priority",
       spendCapMillicents: null,
     });
-    expect(config.providerPacing.enabled).toBe(true);
+    expect(config.adaptiveQueues.enabled).toBe(true);
     expect(config.queues.map((q) => q.id)).toEqual(["default", "gpu-heavy"]);
     expect(config.queues[1]?.spendCapMillicents).toBeNull();
     expect(toml).toContain('id = "gpu-heavy"');

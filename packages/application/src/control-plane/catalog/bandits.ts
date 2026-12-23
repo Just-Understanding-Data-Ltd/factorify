@@ -44,7 +44,7 @@ export const createBanditArm = contract({
 
 export const selectBanditArm = contract({
   id: "bandits.select",
-  summary: "Select an active arm for a factory, paced by provider quota when pacing is enabled.",
+  summary: "Select an active arm for a factory.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/bandits/select" },
   input: BanditSelectInputSchema,

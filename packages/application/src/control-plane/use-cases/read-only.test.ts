@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog } from "../catalog";
@@ -57,9 +61,7 @@ const runEveryGet = async (deps: ControlPlaneDeps, ids: Readonly<Record<string, 
 
 /** What the server does at boot before it serves anything. */
 const boot = (deps: ControlPlaneDeps) =>
-  Effect.runPromise(
-    Effect.all([deps.execRepo.ensureQueue("default", 4), deps.providerCredentials.ensureDefaults()]),
-  );
+  Effect.runPromise(deps.execRepo.ensureQueue("default", 4));
 
 const BASE_IDS = {
   factoryId: "f-read",
@@ -131,7 +133,6 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
   await seed(deps, "annotations.create", { runId: IDS.runId, factoryId: IDS.factoryId, verdict: "note", reviewer: "operator", data: { likeness: 7 } });
   await seed(deps, "bandits.createArm", { factoryId: IDS.factoryId, slug: "arm-b", configJson: "{}" });
   await seed(deps, "serviceAccounts.create", { name: "ci", role: "operator" });
-  await seed(deps, "quotas.upsert", { providerId: "claude", weeklyRemainingPct: 50 });
   await seed(deps, "schedules.create", {
     id: IDS.scheduleId,
     name: "Read schedule",
@@ -185,6 +186,8 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
       VALUES ('thread-read', 'sess-read', 0, 'turn', '{}', '2026-12-01T00:00:00Z');
     INSERT INTO eval_results (id, run_id, rubric_id, rubric_version, overall_score, passed, judge_model, created_at)
       VALUES ('eval-read', 'run-read', 'rb', '1', 90, 1, 'judge', '2026-12-01T00:00:00Z');
+    INSERT INTO provider_quotas (provider_id, weekly_remaining_pct, weekly_reset_at, updated_at)
+      VALUES ('claude', 50, '2026-12-08T00:00:00Z', '2026-12-01T00:00:00Z');
   `);
   await seed(deps, "factories.saveReviewSettings", { factoryId: IDS.factoryId, quickTags: ["hands"], autoPlay: true, autoAdvance: true });
   const { config: workflowView } = await Effect.runPromise(getWorkflowView.run(deps, { factoryId: IDS.factoryId }));
@@ -228,5 +231,24 @@ describe("GET use cases are read-only", () => {
     expect(results.filter((r) => r.outcome !== "ok").map((r) => `${r.id}: ${r.outcome}`)).toEqual([]);
     expect(results).toHaveLength(getEntries.length);
     await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DISPATCH-023
+  it("answers every GET while another connection is writing", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "factorify-read-only-"));
+    const dbPath = join(folder, "factorify.sqlite");
+    const { db, deps } = await Effect.runPromise(openUseCaseTestDeps(undefined, { dbPath }));
+    await boot(deps);
+    const ids = await seedDatabase(deps, db);
+    db.raw.exec("PRAGMA busy_timeout = 0");
+    const writer = new DatabaseSync(dbPath);
+    writer.exec("BEGIN IMMEDIATE");
+
+    const results = await runEveryGet(deps, ids);
+
+    expect(results.filter((r) => r.outcome !== "ok").map((r) => `${r.id}: ${r.outcome}`)).toEqual([]);
+    writer.close();
+    await Effect.runPromise(db.close());
+    rmSync(folder, { recursive: true });
   });
 });

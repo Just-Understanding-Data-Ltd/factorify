@@ -1,7 +1,6 @@
 /**
- * Run transcripts: the agent messages and live stream items of a run's sessions, and compacting
- * a session's context. Only the worker writes transcript items; an operator's message to
- * the agent goes through `runs.resume`.
+ * Run transcripts: the agent messages and live stream items of a run's sessions. Only the worker
+ * writes transcript items; an operator's message to the agent goes through `runs.resume`.
  */
 import { Effect } from "effect";
 import { fromDomainError, useCase } from "../use-case";
@@ -80,54 +79,4 @@ export const recordRunStreamItem = useCase({
     }),
 });
 
-export const compactRunSession = useCase({
-  ...contract.compactRunSession,
-  deps: ["execRepo", "agentTranscripts", "enterpriseRepo", "instrumentation", "bus"],
-  precondition: runMustExist,
-  run: (deps, { runId, ...input }) =>
-    Effect.gen(function* () {
-      const run = yield* requireRun(deps.execRepo, runId);
-      const out = yield* deps.agentTranscripts.compactSession(runId, input).pipe(Effect.mapError(fromDomainError));
-      const tokens = {
-        beforeTokens: out.beforeTokens,
-        afterTokens: out.afterTokens,
-        compactedCount: out.compactedCount,
-      };
-      yield* deps.enterpriseRepo.recordAudit({
-        actor: "operator",
-        action: "session.compacted",
-        resourceType: "session",
-        resourceId: out.sessionId,
-        detail: { runId, ...tokens },
-      });
-      yield* deps.instrumentation.emit({
-        eventType: "session_compacted",
-        actor: "operator",
-        runId,
-        factoryId: run.factory_id,
-        stageId: out.stageId,
-        sessionId: out.sessionId,
-        payload: tokens,
-      });
-      deps.bus.emit("agent.stream", {
-        runId,
-        sessionId: out.sessionId,
-        stageId: out.stageId,
-        itemId: out.item.id,
-        itemType: out.item.item_type,
-        status: out.item.status,
-        title: out.item.title,
-        beforeTokens: out.beforeTokens,
-        afterTokens: out.afterTokens,
-      });
-      return { ok: true as const, ...out };
-    }),
-});
-
-export const runTranscriptUseCases = [
-  listRunMessages,
-  recordRunMessage,
-  listRunStreamItems,
-  recordRunStreamItem,
-  compactRunSession,
-] as const;
+export const runTranscriptUseCases = [listRunMessages, recordRunMessage, listRunStreamItems, recordRunStreamItem] as const;

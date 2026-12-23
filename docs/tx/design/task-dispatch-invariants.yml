@@ -176,7 +176,7 @@ invariants:
     subsystem: api-idempotency
     test_ref: packages/application/src/control-plane/queues-andon.test.ts
   - id: INV-DISPATCH-023
-    rule: "When any registered use case whose HTTP method is GET runs against a seeded control-plane database, the control plane shall leave every table's rows unchanged."
+    rule: "When any registered use case whose HTTP method is GET runs against a seeded control-plane database, the control plane shall leave every table's rows unchanged and shall answer it while another connection holds the database's write lock."
     enforcement: integration_test
     subsystem: api-idempotency
     test_ref: packages/application/src/control-plane/use-cases/read-only.test.ts

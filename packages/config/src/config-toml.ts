@@ -100,13 +100,6 @@ export const renderDocumentedConfigToml = (
     `heartbeat_interval_sec = ${cfg.workers.heartbeatIntervalSec}`,
     `lease_reclaim_ttl_sec = ${cfg.workers.leaseReclaimTtlSec}`,
     "",
-    "[provider_pacing]",
-    "# Opt-in multi-provider weekly quota pacing when using multiple coding models as bandit arms.",
-    `enabled = ${cfg.providerPacing.enabled ? "true" : "false"}`,
-    `reserve_floor_pct = ${cfg.providerPacing.reserveFloorPct}`,
-    `max_boost_multiplier = ${cfg.providerPacing.maxBoostMultiplier}`,
-    `min_throttle_multiplier = ${cfg.providerPacing.minThrottleMultiplier}`,
-    "",
     "[adaptive_queues]",
     "# Opt-in: each queue finds how many runs at once it can take, up to its max_concurrency. It goes up by one after",
     "# grow_after_runs good runs while full, and is multiplied by shrink_factor when a run meets a rate limit, an overload",
@@ -198,7 +191,6 @@ export const readFactorifyConfigToml = (tomlText: string, base: FactorifyConfig 
   const sp = toml.table("spend");
   const al = toml.table("alerts");
   const wk = toml.table("workers");
-  const pp = toml.table("provider_pacing");
   const aq = toml.table("adaptive_queues");
   const gp = toml.table("gepa");
   const rn = toml.table("runs");
@@ -270,12 +262,6 @@ export const readFactorifyConfigToml = (tomlText: string, base: FactorifyConfig 
       // every job is reclaimed; a heartbeat of 0 would run the stale-worker reaper in a busy loop.
       heartbeatIntervalSec: wk.number("heartbeat_interval_sec", base.workers.heartbeatIntervalSec, between(5, 300)),
       leaseReclaimTtlSec: wk.number("lease_reclaim_ttl_sec", base.workers.leaseReclaimTtlSec, between(60, 3600)),
-    },
-    providerPacing: {
-      enabled: pp.flag("enabled", base.providerPacing.enabled),
-      reserveFloorPct: pp.number("reserve_floor_pct", base.providerPacing.reserveFloorPct),
-      maxBoostMultiplier: pp.number("max_boost_multiplier", base.providerPacing.maxBoostMultiplier),
-      minThrottleMultiplier: pp.number("min_throttle_multiplier", base.providerPacing.minThrottleMultiplier),
     },
     adaptiveQueues: {
       enabled: aq.flag("enabled", base.adaptiveQueues.enabled),

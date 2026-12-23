@@ -57,8 +57,6 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/alerts/{alertId}/ack` | operator | Acknowledge an alert |
 | `GET /v1/docs` | operator | This API as a web page, with examples |
 | `GET /v1/docs/worker-api.md` | operator | This page |
-| `GET /v1/bandits/provider-quotas` | operator | Read how much of each provider's quota is left |
-| `POST /v1/bandits/provider-quotas` | operator | Record how much of a provider's quota is left |
 | `POST /v1/bandits/arms` | operator | Create an arm |
 | `GET /v1/factories/{factoryId}/review-settings` | operator | Read how a factory's work is reviewed: one result at a time or two side by side, the tags on offer, and whether films play and the next run comes up by themselves |
 | `PUT /v1/factories/{factoryId}/review-settings` | operator | Change how a factory's work is reviewed |
@@ -131,7 +129,6 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/runs/{runId}/messages` | worker | Add a message to a conversation |
 | `GET /v1/runs/{runId}/stream-events` | operator | List what a run's agents did as they worked: thoughts, tool calls and output |
 | `POST /v1/runs/{runId}/stream-events` | worker | Record something an agent did as it works |
-| `POST /v1/runs/{runId}/compact` | operator | Shorten an agent's conversation, and mark where |
 | `GET /v1/runs/{runId}/signals` | operator | List the signals sent to a run |
 | `POST /v1/runs/{runId}/signals` | operator | Send a run a signal |
 | `POST /v1/runs/{runId}/signals/await` | worker | Take a signal, or wait for it |

@@ -132,7 +132,6 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
                   .limit(1)
                   .get()?.winner_arm_id ?? null,
             })),
-        IMMEDIATE,
       ),
     ),
 
@@ -164,7 +163,7 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
             matrix: decodeMatrix(r.results_json),
           }));
         return { suite, cases, runs };
-      }, IMMEDIATE),
+      }),
     ),
 
   createSuite: (input: {

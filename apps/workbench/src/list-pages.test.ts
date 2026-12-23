@@ -11,7 +11,7 @@ import { BanditsPage } from "./pages/bandits-page";
 import { AuditPage, EventsPage, SessionsPage } from "./pages/ops-pages";
 import { QueuePage } from "./pages/queue-page";
 import { WorkflowsPage } from "./pages/workflows-page";
-import { PushCsvCommand, RefreshTagsCommand, UpsertProviderQuotaCommand } from "./queries";
+import { PushCsvCommand, RefreshTagsCommand } from "./queries";
 import { navigatePush, navigateReplace, openComparisonPage, WorkbenchRoute } from "./routes";
 import { anyAnswer, button, choice } from "./testing";
 import { armRow, factoryRow, runRow } from "./testing/fixtures";
@@ -242,7 +242,6 @@ describe("the arms", () => {
     arms: [armRow(), armRow({ id: "arm-2", slug: "warm", role: "explore", reward_sum: 3 })],
     gepa: { enabled: false, howToEnable: null, factories: [] },
     factories,
-    providerPacing: { weights: [], config: { enabled: false, reserveFloorPct: 0 } },
     alignment: {},
   };
   const open = (props: { readonly q?: string; readonly page?: string } = {}) => HtmlScene.start(BanditsPage, { factory: "articles", ...props }).loaded("data", data).loaded("providers", []);
@@ -252,10 +251,5 @@ describe("the arms", () => {
     open({ q: "EXPLORE" }).expect(row("dry")).toBeAbsent().expect(row("warm")).toExist().expect(text("2 arms")).toExist();
     open({ page: "2" }).type(placeholder("Filter workflow & model arms by slug, factory, role..."), "x").expectHas(navigateReplace(Bandits({ search: { factory: "articles", q: "x" } })));
     open({ page: "2" }).click(button("Trials")).expectHas(navigateReplace(Bandits({ search: { factory: "articles", sort: "trials", dir: "asc" } })));
-  });
-
-  // Saving a percentage once overwrote the reset time and the reserve floor that the server had stored.
-  it("save only the weekly percentage of a provider", () => {
-    open().click(button("Update Quota")).expectHas(UpsertProviderQuotaCommand.make({ providerId: "claude", weeklyRemainingPct: 75 }).pipe(anyAnswer));
   });
 });

@@ -33,7 +33,6 @@ const page = (config: object, over: Partial<FactoryRow> = {}, providers = [claud
     arms: [armRow({ config_json: JSON.stringify(config) })],
     gepa: { enabled: false, howToEnable: null, factories: [] },
     factories: [factoryRow("articles", { ...articles, ...over })],
-    providerPacing: { weights: [], config: { enabled: false, reserveFloorPct: 0 } },
     alignment: {},
   };
   return HtmlScene.start(BanditsPage, {}).loaded("data", data).loaded("providers", providers);

@@ -49,7 +49,6 @@ const bandits: BanditsPageData = {
   arms: [armRow(), armRow({ id: "arm-2", slug: "warm" })],
   gepa: { enabled: false, howToEnable: null, factories: [] },
   factories,
-  providerPacing: { weights: [], config: { enabled: false, reserveFloorPct: 0 } },
   alignment: {},
 };
 
@@ -198,7 +197,7 @@ describe("the dashboard", () => {
     totalRuns: 42,
     analytics: { scoreBuckets: [{ bucket: "0-50", count: 1 }, { bucket: "50-100", cnt: 4 }], hourlyThroughput: [] },
     runtime: null,
-    config: { alerts: { andonConsecutiveFailures: 3 }, spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000 }, providerPacing: { enabled: false, reserveFloorPct: 0 } },
+    config: { alerts: { andonConsecutiveFailures: 3 }, spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000 } },
     configWarnings: [],
     version: "0.1.0+154221e",
     spendTodayMillicents: 100_000,
@@ -206,7 +205,7 @@ describe("the dashboard", () => {
   const open = () => HtmlScene.start(DashboardPage, {}).loaded("snapshot", snapshot);
 
   it("counts runs, workers and spend", () => {
-    for (const words of ["42", "1 / 2", "$1.0000", "Cap: $5.0000", "Spend Caps: ON", "Provider Pacing: Optional"]) open().expect(text(words)).toExist();
+    for (const words of ["42", "1 / 2", "$1.0000", "Cap: $5.0000", "Spend Caps: ON"]) open().expect(text(words)).toExist();
   });
 
   it("has one quiet notice of the settings that do not count, and none when they all do", () => {

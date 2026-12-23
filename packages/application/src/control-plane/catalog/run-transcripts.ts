@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { AgentMessageCreateInputSchema, AgentStreamItemUpsertInputSchema, SessionCompactInputSchema } from "../schemas-execution";
+import { AgentMessageCreateInputSchema, AgentStreamItemUpsertInputSchema } from "../schemas-execution";
 import { contract } from "./contract";
 import { RunIdInput } from "./runs";
 
@@ -41,12 +41,4 @@ export const recordRunStreamItem = contract({
   input: Schema.Struct({ ...AgentStreamItemUpsertInputSchema.fields, ...RunIdInput.fields }),
 });
 
-export const compactRunSession = contract({
-  id: "transcripts.compact",
-  summary: "Compact a session's context: summarise older turns and keep the recent ones, freeing tokens.",
-  auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/runs/:runId/compact" },
-  input: Schema.Struct({ ...SessionCompactInputSchema.fields, ...RunIdInput.fields }),
-});
-
-export const runTranscriptContracts = [listRunMessages, recordRunMessage, listRunStreamItems, recordRunStreamItem, compactRunSession] as const;
+export const runTranscriptContracts = [listRunMessages, recordRunMessage, listRunStreamItems, recordRunStreamItem] as const;

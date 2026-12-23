@@ -108,16 +108,6 @@ export const agentStreamItems = sqliteTable(
   ],
 );
 
-/** How much of a subscription provider's weekly allowance is left, as last reported. */
-export const providerQuotas = sqliteTable("provider_quotas", {
-  provider_id: text("provider_id").primaryKey(),
-  weekly_remaining_pct: real("weekly_remaining_pct").notNull(),
-  window_remaining_pct: real("window_remaining_pct"),
-  weekly_reset_at: text("weekly_reset_at").notNull(),
-  reserve_floor_pct: real("reserve_floor_pct").notNull().default(5),
-  updated_at: text("updated_at").notNull(),
-});
-
 /** A native agent session (Claude, Codex, pi, ACP, OpenAI-compatible) a worker opened for a run's stage. */
 export const agentSessions = sqliteTable(
   "agent_sessions",
@@ -143,22 +133,6 @@ export const agentSessions = sqliteTable(
   ],
 );
 
-/** The events of an agent session, in turn order. */
-export const agentThreads = sqliteTable(
-  "agent_threads",
-  {
-    id: text("id").primaryKey(),
-    session_id: text("session_id").notNull(),
-    run_id: text("run_id"),
-    stage_id: text("stage_id"),
-    turn_index: integer("turn_index").notNull(),
-    event_tag: text("event_tag").notNull(),
-    payload_json: text("payload_json").notNull(),
-    created_at: text("created_at").notNull(),
-  },
-  (t) => [index("idx_threads_session").on(t.session_id, t.turn_index)],
-);
-
 export const agents = sqliteTable("agents", {
   id: text("id").primaryKey(),
   protocol: text("protocol").notNull(),
@@ -177,7 +151,5 @@ export const controlPlaneTables = {
   providerOAuthFlows,
   agentMessages,
   agentStreamItems,
-  providerQuotas,
   agentSessions,
-  agentThreads,
 };

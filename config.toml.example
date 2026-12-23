@@ -36,13 +36,6 @@ andon_consecutive_failures = 3
 heartbeat_interval_sec = 15
 lease_reclaim_ttl_sec = 90
 
-[provider_pacing]
-# Opt-in multi-provider weekly quota pacing when using multiple coding models as bandit arms.
-enabled = false
-reserve_floor_pct = 5
-max_boost_multiplier = 1.8
-min_throttle_multiplier = 0.25
-
 [adaptive_queues]
 # Opt-in: each queue finds how many runs at once it can take, up to its max_concurrency. It goes up by one after
 # grow_after_runs good runs while full, and is multiplied by shrink_factor when a run meets a rate limit, an overload

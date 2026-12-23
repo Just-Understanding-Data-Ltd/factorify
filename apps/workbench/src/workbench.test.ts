@@ -69,7 +69,7 @@ describe("Factorify Effect UI Workbench domain logic", () => {
     expect(flattenChildWorkflows(sampleHierarchy.childrenTree).length).toBe(1);
   });
 
-  it("computes T3 context window usage, tool counts, streaming state, and compactions", () => {
+  it("computes T3 context window usage, tool counts, and streaming state", () => {
     const command: AgentStreamItemRow = {
       id: "si_1",
       run_id: "run_1",
@@ -96,14 +96,12 @@ describe("Factorify Effect UI Workbench domain logic", () => {
         { ...command, id: "si_2", item_type: "context_compaction", used_tokens: 28_000, cached_tokens: null, created_at: "2026-12-21T07:00:05Z" },
         { ...command, id: "si_3", item_type: "message_delta", status: "inProgress", used_tokens: null, max_tokens: null, cached_tokens: null, created_at: "2026-12-21T07:00:06Z" },
       ],
-      2,
     );
-    expect(usage.usedTokens).toBe(28_000);
+    expect(usage.usedTokens).toBe(92_000);
     expect(usage.maxTokens).toBe(200_000);
-    expect(usage.pct).toBe(14);
+    expect(usage.pct).toBe(46);
     expect(usage.cachedTokens).toBe(48_000);
     expect(usage.toolUses).toBe(1);
-    expect(usage.compactionCount).toBe(1);
     expect(usage.streamingCount).toBe(1);
   });
 
@@ -194,7 +192,7 @@ describe("trigger and test outcomes", () => {
 });
 
 describe("run page agent drawer", () => {
-  // Every successful run-page action (compact, approve, signal, save view, add to benchmark)
+  // Every successful run-page action (approve, signal, save view, add to benchmark)
   // cleared the drawer's unsent prompt and uploaded attachments; only a sent turn should.
   it("only a sent turn clears the drawer composer", () => {
     const handler = (name: string) => {
@@ -279,18 +277,6 @@ describe("event stream reconnect", () => {
   it("is applied when the app sees the stream connect", () => {
     const at = appSource.indexOf("SseConnected: () =>");
     expect(appSource.slice(at, at + 400)).toContain("refreshScopeOnStreamConnect(");
-  });
-});
-
-// Saving a provider's weekly percentage used to send a made-up reset date (now + 5 days) and
-// floor (5), overwriting the real reset time and reserve floor on every save.
-describe("provider quota save", () => {
-  it("sends only the provider and weekly percentage", () => {
-    const at = banditsPageSource.indexOf("SaveQuota: () =>");
-    const handler = banditsPageSource.slice(at, banditsPageSource.indexOf("Command.match", at));
-    expect(handler).toContain("weeklyRemainingPct: pct");
-    expect(handler).not.toContain("weeklyResetAt");
-    expect(handler).not.toContain("reserveFloorPct");
   });
 });
 

@@ -99,7 +99,6 @@ describe("control-plane maintenance", () => {
 
   it("keeps the reaper's sweeps and expires sign-ins: stale workers reclaimed, clocks woken, old OAuth flows failed", async () => {
     const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps());
-    await Effect.runPromise(deps.providerCredentials.ensureDefaults());
     const flow = await Effect.runPromise(deps.providerCredentials.startOAuthFlow("claude", "oauth"));
     db.raw.prepare(`UPDATE provider_oauth_flows SET updated_at = '2026-01-01T00:00:00.000Z'`).run();
     const longAgo = "2026-01-01T00:00:00.000Z";

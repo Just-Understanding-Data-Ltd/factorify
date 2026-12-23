@@ -138,7 +138,6 @@ const renderDashboardContent = (
   const humanApprovalCount = data.analytics?.bucketCounts?.["human-approval"] ?? data.analytics?.bucketCounts?.humanApproval ?? data.approvals.length;
   const totalRuns = data.analytics?.bucketCounts?.all ?? data.totalRuns;
   const spendEnforced = data.config?.spend.enforced ?? false;
-  const pacingEnabled = data.config?.providerPacing.enabled ?? false;
   const scores = (data.analytics?.scoreBuckets ?? []).map(({ bucket, cnt, count }) => ({ bucket, runs: cnt ?? count ?? 0 }));
   const mostRuns = Math.max(1, ...scores.map(({ runs }) => runs));
   const cornered = (title: string, corner: View.Content<typeof DashboardMsg.Type>) =>
@@ -154,9 +153,6 @@ const renderDashboardContent = (
           : Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(`Version ${data.version}`),
         Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(
           spendEnforced ? "Spend Caps: ON" : "Spend Caps: OFF (config.toml)",
-        ),
-        Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(
-          pacingEnabled ? "Provider Pacing: ON" : "Provider Pacing: Optional",
         ),
         Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy } })
           .on("click", () => DashboardMsg.BackupDb())

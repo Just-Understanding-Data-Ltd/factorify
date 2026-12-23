@@ -259,9 +259,6 @@ importers:
 
   packages/domains/agents:
     dependencies:
-      '@domains/bandit-arms':
-        specifier: workspace:*
-        version: link:../bandit-arms
       '@domains/factory-runs':
         specifier: workspace:*
         version: link:../factory-runs

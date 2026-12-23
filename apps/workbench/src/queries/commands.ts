@@ -253,22 +253,6 @@ export class SendWorkflowSignalCommand extends Command.Service<SendWorkflowSigna
   static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.sendWorkflowSignal));
 }
 
-export class CompactSessionCommand extends Command.Service<CompactSessionCommand>()(
-  "workbench/CompactSession",
-  {
-    args: {
-      runId: Schema.String,
-      sessionId: optStr,
-      stageId: optStr,
-    },
-    success: ApiAckResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [RunDetailTag, SessionsTag, EventsTag],
-  },
-) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.compactSession));
-}
-
 /** Says what a reviewer thinks of a run. */
 export class SubmitReviewCommand extends Command.Service<SubmitReviewCommand>()("workbench/SubmitReview", {
   args: {
@@ -338,7 +322,7 @@ export class ResetReviewSettingsCommand extends Command.Service<ResetReviewSetti
 }
 
 export class SampleBanditCommand extends Command.Service<SampleBanditCommand>()("workbench/SampleBandit", {
-  args: { factoryId: Schema.String, pacingEnabled: optBool },
+  args: { factoryId: Schema.String },
   success: ApiAckResponseSchema,
   error: WorkbenchApiError,
   invalidates: () => [BanditsTag, EventsTag],
@@ -353,21 +337,6 @@ export class DecayBanditsCommand extends Command.Service<DecayBanditsCommand>()(
   invalidates: () => [BanditsTag],
 }) {
   static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ factoryId }) => api.decayBandits(factoryId)));
-}
-
-export class UpsertProviderQuotaCommand extends Command.Service<UpsertProviderQuotaCommand>()(
-  "workbench/UpsertProviderQuota",
-  {
-    args: {
-      providerId: Schema.String,
-      weeklyRemainingPct: Schema.Number,
-    },
-    success: ApiAckResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [BanditsTag],
-  },
-) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.upsertProviderQuota));
 }
 
 export class CreateBanditArmCommand extends Command.Service<CreateBanditArmCommand>()(
@@ -425,7 +394,6 @@ export const CommandsLayer = Layer.mergeAll(
   ResetWorkflowViewCommand.layer,
   ResumeRunCommand.layer,
   SendWorkflowSignalCommand.layer,
-  CompactSessionCommand.layer,
   SubmitReviewCommand.layer,
   OpenComparisonCommand.layer,
   AnswerComparisonCommand.layer,
@@ -434,7 +402,6 @@ export const CommandsLayer = Layer.mergeAll(
   ResetReviewSettingsCommand.layer,
   SampleBanditCommand.layer,
   DecayBanditsCommand.layer,
-  UpsertProviderQuotaCommand.layer,
   CreateBanditArmCommand.layer,
   TriggerGepaCommand.layer,
   SetBanditArmStatusCommand.layer,

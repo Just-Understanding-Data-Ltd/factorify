@@ -126,7 +126,6 @@ export const MetricIngestInputSchema = Schema.Struct({
   lagHours: Schema.optional(Schema.Number),
   tagsJson: Schema.optional(Schema.String),
 });
-export type MetricIngestInput = typeof MetricIngestInputSchema.Type;
 
 export const SessionUpsertInputSchema = Schema.Struct({
   sessionId: Schema.String,
@@ -180,26 +179,21 @@ export const GepaTriggerInputSchema = Schema.Struct({
   /** One of the factory's `improve.agents`; by default they take turns. */
   agent: Schema.optional(Schema.String),
 });
-export type GepaTriggerInput = typeof GepaTriggerInputSchema.Type;
 
 export const BanditSelectInputSchema = Schema.Struct({
   factoryId: Schema.String,
   minShareFloor: Schema.optional(Schema.Number),
   seed: Schema.optional(Schema.Number),
-  pacingEnabled: Schema.optional(Schema.Boolean),
 });
-export type BanditSelectInput = typeof BanditSelectInputSchema.Type;
 
 export const BanditDecayInputSchema = Schema.Struct({
   factoryId: Schema.optional(Schema.String),
   decayFactor: Schema.optional(Schema.Number),
 });
-export type BanditDecayInput = typeof BanditDecayInputSchema.Type;
 
 export const BanditArmStatusInputSchema = Schema.Struct({
   status: Schema.Literals(["active", "candidate", "retired"]),
 });
-export type BanditArmStatusInput = typeof BanditArmStatusInputSchema.Type;
 
 const FunnelStepDefinitionSchema = Schema.Struct({
   stageId: Schema.String,

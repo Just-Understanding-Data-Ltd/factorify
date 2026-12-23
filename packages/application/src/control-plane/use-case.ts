@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import type { ServiceAccounts } from "@domains/auth";
-import type { AgentSessions, AgentTranscripts, ProviderCredentials, ProviderQuotas } from "@domains/agents";
+import type { AgentSessions, AgentTranscripts, ProviderCredentials } from "@domains/agents";
 import type { Benchmarks, WebhookTriggers, WorkflowSchedules, WorkflowViews } from "@domains/factories";
 import type { RunArtifacts, RunComparisons, RunEnrichments, RunHierarchy, RunMetrics, RunReviews, RunSpans } from "@domains/factory-runs";
 import type { Annotations, ReviewSettingsStore } from "@domains/annotations";
@@ -63,7 +63,6 @@ export interface ControlPlaneDeps {
   readonly benchmarks: Benchmarks;
   readonly runHierarchy: RunHierarchy;
   readonly agentTranscripts: AgentTranscripts;
-  readonly providerQuotas: ProviderQuotas;
   readonly serviceAccounts: ServiceAccounts;
   readonly agentSessions: AgentSessions;
   readonly runMetrics: RunMetrics;

@@ -304,15 +304,35 @@ describe("the page of a run from before workflows were code", () => {
     search("nothing").expect(text("No raw instrumentation events recorded for this workflow.")).toExist();
   });
 
+  const message: WorkflowHierarchyData["agentThread"][number] = {
+    id: "m1", session_id: "s1", run_id: "run_1", stage_id: "write", turn_index: 0, role: "assistant", mode: "normal", content_text: "A draft",
+    attachments_json: "[]", metadata_json: "{}", created_at: "2026-12-21T07:00:00Z",
+  };
+
   it("shows the thread of the step that is opened, and every message when that step has none", () => {
-    const message: WorkflowHierarchyData["agentThread"][number] = {
-      id: "m1", session_id: "s1", run_id: "run_1", stage_id: "write", turn_index: 0, role: "assistant", mode: "normal", content_text: "A draft",
-      attachments_json: "[]", metadata_json: "{}", created_at: "2026-12-21T07:00:00Z",
-    };
     const data = olderRunData({}, { agentThread: [message, { ...message, id: "m2", session_id: "s2", stage_id: "judge", content_text: "A score" }] });
     const thread = (stage: string) => HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "none", stage }).loaded("hierarchy", data);
     thread("judge").expect(text("A score")).toExist().expect(text("A draft")).toBeAbsent();
     thread("render").expect(text("A score")).toExist().expect(text("A draft")).toExist();
+  });
+
+  it("still shows where an old conversation was marked as compacted, and takes no token figures from it", () => {
+    const usage = {
+      id: "i1", run_id: "run_1", session_id: "s1", stage_id: "write", protocol: "claude-agent-rpc", turn_index: 0, item_type: "token_usage", status: "completed", title: "", detail_text: "",
+      payload_json: "{}", duration_ms: null, used_tokens: 92_000, max_tokens: 200_000, cached_tokens: null, reasoning_tokens: null,
+      created_at: "2026-12-21T07:00:00Z", updated_at: "2026-12-21T07:00:00Z",
+    };
+    const compaction = { ...usage, id: "i2", item_type: "context_compaction", title: "Context compacted", used_tokens: 28_000, max_tokens: 100_000 };
+    HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1" })
+      .loaded("hierarchy", olderRunData({}, { streamItems: [usage, compaction] }))
+      .expect(text("Context compacted")).toExist()
+      .expect(text("92k / 200k (46%)")).toExist();
+  });
+
+  it("says that an agent did not report its token usage, and makes up no figure", () => {
+    HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1" })
+      .loaded("hierarchy", olderRunData({}, { agentThread: [message] }))
+      .expect(attr("data-t3-context-bar", "true")).toHaveText("claude-agent-rpcToken usage not reported");
   });
 });
 

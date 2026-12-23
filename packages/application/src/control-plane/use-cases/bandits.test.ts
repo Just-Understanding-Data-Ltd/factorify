@@ -1,6 +1,5 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
 import { reasoningOption } from "@factorify/provider-core/model";
 import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { registerVerticalPlugin } from "../plugins";
@@ -8,10 +7,9 @@ import { addStagesFactory } from "../run-workflow/testing";
 import { decodeUseCaseInput } from "../use-case";
 import { createBanditArm, evaluateFunnel, listBandits, selectBanditArm, setBanditArmStatus } from "./bandits";
 import { listFactories } from "./factories";
-import { listProviderQuotas, upsertProviderQuota } from "./quotas";
-import { fixedConfigStore, openUseCaseTestDeps } from "./testing";
+import { openUseCaseTestDeps } from "./testing";
 
-const setup = (config?: FactorifyConfig) => run(openUseCaseTestDeps(fixedConfigStore(config)));
+const setup = () => run(openUseCaseTestDeps());
 
 const arm = (factoryId: string, slug: string, configJson = "{}") => ({ factoryId, slug, configJson });
 
@@ -112,50 +110,15 @@ describe("bandit use cases", () => {
   it("selects only active arms and reports not_found when there are none", async () => {
     const { db, deps } = await setup();
     const created = await run(createBanditArm.run(deps, arm("f1", "only")));
-    const selected = await run(selectBanditArm.run(deps, { factoryId: "f1", seed: 7, pacingEnabled: false }));
+    const selected = await run(selectBanditArm.run(deps, { factoryId: "f1", seed: 7 }));
     expect(selected.selected.arm.id).toBe(created.arm.id);
     expect(await run(deps.instrumentation.countsByType())).toContainEqual({ event_type: "bandit_arm_selected", cnt: 1 });
 
     await run(setBanditArmStatus.run(deps, { armId: created.arm.id, status: "retired" }));
-    expect((await failureOf(selectBanditArm.run(deps, { factoryId: "f1", pacingEnabled: false }))).message).toContain(
+    expect((await failureOf(selectBanditArm.run(deps, { factoryId: "f1" }))).message).toContain(
       "No active bandit arms",
     );
     expect((await failureOf(setBanditArmStatus.run(deps, { armId: "missing", status: "active" }))).code).toBe("not_found");
-    db.raw.close();
-  });
-
-  it("with pacing on, never selects an arm whose provider is at its reserve floor", async () => {
-    const { db, deps } = await setup();
-    await run(createBanditArm.run(deps, arm("f1", "claude-writer")));
-    const codex = await run(createBanditArm.run(deps, arm("f1", "codex-writer")));
-    await run(upsertProviderQuota.run(deps, { providerId: "claude", weeklyRemainingPct: 0 }));
-    for (let seed = 1; seed <= 20; seed += 1) {
-      const paced = await run(selectBanditArm.run(deps, { factoryId: "f1", seed, pacingEnabled: true }));
-      expect(paced.selected.arm.id).toBe(codex.arm.id);
-    }
-    await run(upsertProviderQuota.run(deps, { providerId: "codex", weeklyRemainingPct: 0 }));
-    expect((await failureOf(selectBanditArm.run(deps, { factoryId: "f1", seed: 1, pacingEnabled: true }))).message).toContain(
-      "every provider is at its reserve floor",
-    );
-    db.raw.close();
-  });
-
-  it("follows the live pacing setting when the request does not say", async () => {
-    const pacingOn = { ...defaultFactorifyConfig, providerPacing: { ...defaultFactorifyConfig.providerPacing, enabled: true } };
-    const { db, deps } = await setup(pacingOn);
-    await run(createBanditArm.run(deps, arm("f1", "claude-writer")));
-    await run(upsertProviderQuota.run(deps, { providerId: "claude", weeklyRemainingPct: 0 }));
-    expect((await failureOf(selectBanditArm.run(deps, { factoryId: "f1", seed: 1 }))).message).toContain("reserve floor");
-    db.raw.close();
-  });
-
-  it("lists every provider quota with its pacing weight", async () => {
-    const { db, deps } = await setup();
-    const upserted = await run(upsertProviderQuota.run(deps, { providerId: "claude", weeklyRemainingPct: 0 }));
-    expect(upserted.weight.status).toBe("paused_floor");
-    const listed = await run(listProviderQuotas.run(deps, {}));
-    expect(listed.quotas.map((q) => q.provider_id)).toEqual(["claude"]);
-    expect(listed.weights.map((w) => w.status)).toEqual(["paused_floor"]);
     db.raw.close();
   });
 

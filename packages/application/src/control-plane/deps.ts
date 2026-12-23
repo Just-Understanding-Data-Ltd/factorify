@@ -1,5 +1,5 @@
 import { makeServiceAccounts } from "@domains/auth";
-import { makeAgentSessions, makeAgentTranscripts, makeProviderCredentials, makeProviderQuotas } from "@domains/agents";
+import { makeAgentSessions, makeAgentTranscripts, makeProviderCredentials } from "@domains/agents";
 import { makeAnnotations, makeReviewSettings } from "@domains/annotations";
 import { makeAlerts } from "@domains/audit";
 import { makeBenchmarks, makeWebhookTriggers, makeWorkflowSchedules, makeWorkflowViews } from "@domains/factories";
@@ -101,7 +101,6 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     benchmarks: makeBenchmarks(db.orm),
     runHierarchy: makeRunHierarchy(db.orm),
     agentTranscripts: makeAgentTranscripts(db.orm),
-    providerQuotas: makeProviderQuotas(db.orm),
     serviceAccounts: makeServiceAccounts(db.orm),
     agentSessions: makeAgentSessions(db.orm),
     runMetrics: makeRunMetrics(db.orm),

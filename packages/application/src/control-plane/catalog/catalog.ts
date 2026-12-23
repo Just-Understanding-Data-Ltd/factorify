@@ -14,7 +14,6 @@ import * as events from "./events";
 import * as factories from "./factories";
 import * as providers from "./providers";
 import * as queues from "./queues";
-import * as quotas from "./quotas";
 import * as serviceAccounts from "./service-accounts";
 import * as runTelemetry from "./run-telemetry";
 import * as runTranscripts from "./run-transcripts";
@@ -40,7 +39,6 @@ export const controlPlaneContracts = {
   factories,
   providers,
   queues,
-  quotas,
   serviceAccounts,
   runTelemetry,
   runTranscripts,
@@ -63,7 +61,6 @@ const contracts: ReadonlyArray<UseCaseContract> = [
   ...annotations.annotationContracts,
   ...comparisons.comparisonContracts,
   ...bandits.banditContracts,
-  ...quotas.quotaContracts,
   ...serviceAccounts.serviceAccountContracts,
   ...enrichments.enrichmentContracts,
   ...runTelemetry.runTelemetryContracts,

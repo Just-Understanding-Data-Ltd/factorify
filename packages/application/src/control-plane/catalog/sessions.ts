@@ -21,7 +21,7 @@ export const upsertSession = contract({
 
 export const getSession = contract({
   id: "sessions.get",
-  summary: "Read an agent session with its thread events.",
+  summary: "Read an agent session.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/sessions/:sessionId" },
   input: Schema.Struct({ sessionId: Schema.String }),

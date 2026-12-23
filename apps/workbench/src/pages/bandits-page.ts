@@ -6,15 +6,12 @@ import { PageTitle } from "@wb/components/shared/page-title";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
 import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange } from "@wb/domain/table-url-state";
 import { ArmAgentsModal } from "@wb/components/workflows/arm-agents-modal";
 import { GepaPanel } from "@wb/components/workflows/gepa-panel";
 import { armAgentsLine, armBelief, armLike } from "@wb/domain/arm-agents";
 import { banditTargetFactory } from "@wb/domain/bandit-target";
-import { Input } from "@wb/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import type { BanditArmRow } from "@wb/domain/types";
 import { parseJsonSafe } from "@wb/lib/format";
@@ -29,18 +26,14 @@ import {
   SampleBanditCommand,
   SetBanditArmStatusCommand,
   TriggerGepaCommand,
-  UpsertProviderQuotaCommand,
 } from "@wb/queries";
 import { navigateTable, openRun, WorkbenchRoute } from "@wb/routes";
 
 const BanditsMsg = UiSchema.TaggedEnum({
   Refresh: {},
-  SampleArm: { factoryId: Schema.String, pacingEnabled: Schema.Boolean },
+  SampleArm: { factoryId: Schema.String },
   ApplyDecay: {},
   TableChanged: { change: TableChange },
-  ProviderIdChanged: { value: Schema.String },
-  WeeklyPctChanged: { value: Schema.String },
-  SaveQuota: {},
   ProposeInstructions: { factoryId: Schema.String },
   DecideCandidate: { armId: Schema.String, slug: Schema.String, status: Schema.Literals(["active", "retired"]) },
   OpenRun: { runId: Schema.String },
@@ -64,8 +57,6 @@ export const BanditsPage = Html.component({
     factory: Schema.optional(Schema.String),
   }),
   model: Schema.Struct({
-    providerDraft: Schema.String,
-    weeklyPctDraft: Schema.String,
     /** The arm whose agents are being set differently, and what they are set to so far. */
     editing: Schema.NullOr(Schema.Struct({ armId: Schema.String, slug: Schema.String, config: Schema.JsonObject })),
     busy: Schema.Boolean,
@@ -81,8 +72,6 @@ export const BanditsPage = Html.component({
 }).make({
   init: () => ({
     editing: null,
-    providerDraft: "claude",
-    weeklyPctDraft: "75",
     busy: false,
   }),
   head: () => [Head.title("Bandits & GEPA · Factorify")],
@@ -90,28 +79,14 @@ export const BanditsPage = Html.component({
     BanditsMsg.match(message, {
       Refresh: () => $.run(refresh("bandits")),
       TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Bandits({ search: mergeUrlSearch($.props, change.search) }))),
-      SampleArm: ({ factoryId, pacingEnabled }) =>
+      SampleArm: ({ factoryId }) =>
         $.evolve({ busy: true }).run(
-          SampleBanditCommand.make({ factoryId, pacingEnabled }).pipe(ends(() => did(pacingEnabled ? "Sampled quota-paced arm" : "Sampled Thompson arm"))),
+          SampleBanditCommand.make({ factoryId }).pipe(ends(() => did("Sampled Thompson arm"))),
         ),
       ApplyDecay: () =>
         $.evolve({ busy: true }).run(
           DecayBanditsCommand.make($.props.factory ? { factoryId: $.props.factory } : {}).pipe(ends(() => did("Applied 0.95x weekly drift decay"))),
         ),
-      ProviderIdChanged: ({ value }) => $.evolve({ providerDraft: value }),
-      WeeklyPctChanged: ({ value }) => $.evolve({ weeklyPctDraft: value }),
-      SaveQuota: () => {
-        const pct = Number($.model.weeklyPctDraft);
-        if (!$.model.providerDraft.trim() || !Number.isFinite(pct)) return $;
-        // Only the weekly percentage is edited here; the server keeps the stored
-        // reset time, window and reserve floor.
-        return $.evolve({ busy: true }).run(
-          UpsertProviderQuotaCommand.make({
-            providerId: $.model.providerDraft.trim(),
-            weeklyRemainingPct: pct,
-          }).pipe(ends(() => did(`Saved quota for ${$.model.providerDraft.trim()}`))),
-        );
-      },
       ProposeInstructions: ({ factoryId }) =>
         $.evolve({ busy: true }).run(
           TriggerGepaCommand.make({ factoryId }).pipe(ends(({ runId, agent, notice }) => did(notice ? `Run ${runId} is queued. ${notice}` : `Run ${runId} works on the instructions of ${agent}`))),
@@ -262,16 +237,13 @@ export const BanditsPage = Html.component({
             : null,
           h.div.class("flex flex-wrap items-center justify-between gap-2").children(
             PageTitle(h, {
-              title: "Bandits, Provider Pacing & GEPA",
-              text: `Two-level Thompson Sampling with opt-in weekly quota pacing. Human-vs-AI kappa: ${kappa.toFixed(2)} (${pairs} paired annotations, ${agreementPct}% agreement).`,
+              title: "Bandits & GEPA",
+              text: `Two-level Thompson Sampling. Human-vs-AI kappa: ${kappa.toFixed(2)} (${pairs} paired annotations, ${agreementPct}% agreement).`,
             }),
             h.div.class("flex flex-wrap items-center gap-2").children(
               Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy || targetFactoryId === null } })
-                .on("click", () => BanditsMsg.SampleArm({ factoryId: targetFactoryId ?? "", pacingEnabled: false }))
+                .on("click", () => BanditsMsg.SampleArm({ factoryId: targetFactoryId ?? "" }))
                 .children("Sample Thompson"),
-              Button(h, { size: "xs", props: { disabled: model.busy || targetFactoryId === null } })
-                .on("click", () => BanditsMsg.SampleArm({ factoryId: targetFactoryId ?? "", pacingEnabled: true }))
-                .children("Sample Quota-Paced"),
               Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy } })
                 .on("click", () => BanditsMsg.ApplyDecay())
                 .children("Apply 0.95x Decay"),
@@ -292,66 +264,6 @@ export const BanditsPage = Html.component({
             emptyTitle: "No bandit arms match",
             maxHeightClass: "lg:max-h-[420px]",
           }),
-
-          h.div.children(
-            Card(h, { size: "sm", class: "bg-zinc-950/90 border-border/70" }).children(
-              CardHeader(h).children(
-                h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-                  CardTitle(h, { class: "text-sm" }).children("Multi-Provider Weekly Quota Pacing"),
-                  Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(
-                    data.providerPacing.config.enabled ? "config.toml: ENABLED" : "config.toml: OPTIONAL (OFF)",
-                  ),
-                ),
-              ),
-              CardContent(h, { class: "space-y-3" }).children(
-                h.div.class("flex flex-wrap items-end gap-2").children(
-                  h.div.class("space-y-1").children(
-                    h.label.class("text-[11px] text-muted-foreground").children("Provider"),
-                    Input(h, {
-                      class: "h-8 w-32 text-xs font-mono",
-                      props: { value: model.providerDraft },
-                      onUpdate: ({ value }) => BanditsMsg.ProviderIdChanged({ value }),
-                    }),
-                  ),
-                  h.div.class("space-y-1").children(
-                    h.label.class("text-[11px] text-muted-foreground").children("Weekly Remaining %"),
-                    Input(h, {
-                      class: "h-8 w-24 text-xs font-mono",
-                      props: { value: model.weeklyPctDraft },
-                      onUpdate: ({ value }) => BanditsMsg.WeeklyPctChanged({ value }),
-                    }).attrs({ type: "number", min: "0", max: "100" }),
-                  ),
-                  Button(h, { size: "sm", props: { disabled: model.busy } })
-                    .on("click", () => BanditsMsg.SaveQuota())
-                    .children("Update Quota"),
-                ),
-                data.providerPacing.weights.length === 0
-                  ? h.div.class("text-xs text-muted-foreground").children(
-                      "No provider quotas tracked yet. Record Claude, Codex, or Gemini remaining % above to pace multi-model arms across the week.",
-                    )
-                  : Table(h, { containerClass: "lg:max-h-[240px]" }).children(
-                      TableHeader(h).children(
-                        TableRow(h).children(
-                          TableHead(h).children("Provider"),
-                          TableHead(h).children("Remaining"),
-                          TableHead(h).children("Pace"),
-                          TableHead(h).children("Mult"),
-                        ),
-                      ),
-                      TableBody(h).children(
-                        data.providerPacing.weights.map((w) =>
-                          TableRow(h).key(w.providerId).children(
-                            TableCell(h, { class: "font-mono text-xs font-medium" }).children(w.providerId),
-                            TableCell(h, { class: "font-mono text-xs" }).children(`${w.weeklyRemainingPct}%`),
-                            TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(`${w.expectedRemainingPct}%`),
-                            TableCell(h, { class: "font-mono text-xs text-sky-300" }).children(`${w.pacingMultiplier}x`),
-                          ),
-                        ),
-                      ),
-                    ),
-              ),
-            ),
-          ),
 
           GepaPanel(h, {
             gepa: data.gepa,

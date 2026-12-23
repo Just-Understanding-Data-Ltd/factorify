@@ -19,7 +19,6 @@ const page = (gepa: Partial<GepaState>, arms: ReadonlyArray<BanditArmRow> = [arm
     arms,
     gepa: { enabled: true, howToEnable: null, factories: [{ factoryId: "articles", agents: ["writer"], proposal: null }], ...gepa },
     factories: [],
-    providerPacing: { weights: [], config: { enabled: false, reserveFloorPct: 0 } },
     alignment: {},
   };
   return HtmlScene.start(BanditsPage, factory === undefined ? {} : { factory }).loaded("data", data).loaded("providers", []);

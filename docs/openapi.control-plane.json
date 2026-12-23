@@ -1281,7 +1281,6 @@
               "image_view",
               "message_delta",
               "approval_request",
-              "context_compaction",
               "token_usage"
             ]
           },
@@ -1436,134 +1435,6 @@
           "sessionId",
           "stageId",
           "itemType"
-        ],
-        "additionalProperties": true
-      },
-      "SessionCompactInput": {
-        "type": "object",
-        "properties": {
-          "sessionId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "stageId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "keepRecentTurns": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "summaryNote": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "additionalProperties": true
-      },
-      "ProviderQuotaUpsertInput": {
-        "type": "object",
-        "properties": {
-          "providerId": {
-            "type": "string"
-          },
-          "weeklyRemainingPct": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
-          },
-          "windowRemainingPct": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "weeklyResetAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "reserveFloorPct": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "providerId",
-          "weeklyRemainingPct"
         ],
         "additionalProperties": true
       },
@@ -2100,16 +1971,6 @@
                   "-Infinity",
                   "NaN"
                 ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "pacingEnabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
               },
               {
                 "type": "null"
@@ -7955,72 +7816,6 @@
         }
       }
     },
-    "/v1/bandits/provider-quotas": {
-      "get": {
-        "tags": [
-          "Sessions, Bandits & Admin"
-        ],
-        "summary": "Read how much of each provider's quota is left",
-        "description": "Supports opt-in pacing across multiple coding-model bandit arms to maximize weekly subscription utilization without breaching reserve floors.",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Sessions, Bandits & Admin"
-        ],
-        "summary": "Record how much of a provider's quota is left",
-        "description": "Updates weekly remaining %, 5h window remaining %, reset timestamp, and reserve floor %.",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProviderQuotaUpsertInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      }
-    },
     "/v1/runs/{runId}/stream-events": {
       "get": {
         "tags": [
@@ -8117,55 +7912,6 @@
           },
           "401": {
             "description": "Missing or invalid worker Bearer token"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      }
-    },
-    "/v1/runs/{runId}/compact": {
-      "post": {
-        "tags": [
-          "Runs & DAG"
-        ],
-        "summary": "Shorten an agent's conversation, and mark where",
-        "description": "Reduces active context token footprint, records a context_compaction stream boundary, and emits live SSE updates.",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "parameters": [
-          {
-            "name": "runId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SessionCompactInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
           },
           "404": {
             "description": "Resource not found"
