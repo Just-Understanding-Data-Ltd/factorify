@@ -87,16 +87,16 @@ const word = (text: string): string => {
 /** One word of a command, where a dollar sign would stand for a variable as well. */
 const argument = (text: string): string => word(text.replaceAll("$", "$$$$"));
 
-/** `path` and `node` are words of a systemd setting already. KillMode: otherwise systemd stops the agents with the worker, and their steps fail. */
-const unitOf = (ours: typeof Marker.Type, path: string, node: string): string =>
-  `# ${markerOf(ours)}
+/** KillMode: otherwise systemd stops the agents with the worker, and their steps fail. */
+export const systemdFile = (service: InstalledService): string =>
+  `# ${markerOf(service)}
 [Unit]
-Description=Factorify ${ours.role}
+Description=Factorify ${service.role}
 
 [Service]
-WorkingDirectory=${ours.checkout.replaceAll("%", "%%")}
-Environment=${path}
-ExecStart=${[node, ...argsOf(ours).map(argument)].join(" ")}
+WorkingDirectory=${service.checkout.replaceAll("%", "%%")}
+Environment=${word(`PATH=${service.path}`)}
+ExecStart=${[service.node, ...argsOf(service)].map(argument).join(" ")}
 Restart=always
 RestartSec=10
 KillMode=mixed
@@ -104,14 +104,3 @@ KillMode=mixed
 [Install]
 WantedBy=default.target
 `;
-
-export const systemdFile = (service: InstalledService): string => unitOf(service, word(`PATH=${service.path}`), argument(service.node));
-
-/** What to write in place of a unit from before KillMode was in it. Undefined when there is nothing to renew, or somebody changed it. */
-export const renewedUnit = (text: string): string | undefined => {
-  const ours = readServiceFile(text);
-  const [, path, node] = /^Environment=(.*)\nExecStart=("(?:[^"\\]|\\.)*"|\S+) /m.exec(text) ?? [];
-  if (ours === undefined || path === undefined || node === undefined) return undefined;
-  const unit = unitOf(ours, path, node);
-  return text === unit.replace("KillMode=mixed\n", "") ? unit : undefined;
-};

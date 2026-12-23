@@ -397,7 +397,7 @@ invariants:
     subsystem: access
     test_ref: apps/control-plane/src/operator-token.test.ts
   - id: INV-DISPATCH-083
-    rule: "When systemd stops a service that Factorify installed, only the service's own process shall be told to end, and what it leaves behind shall be ended after it. When factorify update restarts a service whose unit is as an older version wrote it, without this, it shall renew the unit first. It shall leave a unit that a person changed as it is."
+    rule: "When systemd stops a service that Factorify installed, only the service's own process shall be told to end, and what it leaves behind shall be ended after it."
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: apps/cli/src/machine/services.test.ts

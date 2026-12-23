@@ -486,7 +486,7 @@ RestartSec=10
 KillMode=mixed
 ```
 
-`KillMode=mixed` tells only the worker to stop, so that it can hand back its runs. Without it systemd stops the agents and commands at the same moment, and the steps they work on fail. `pnpm factorify install worker` writes this line. If your unit does not have it, run `pnpm factorify update --services worker`. If you changed the unit yourself, add the line by hand.
+`KillMode=mixed` tells only the worker to stop, so that it can hand back its runs. Without it systemd stops the agents and commands at the same moment, and the steps they work on fail.
 
 With launchd, use the same command with `KeepAlive` and `RunAtLoad`. `PATH` must have the agents' programs. Restart it always: it ends with 1 when it cannot start, also when the control plane is not up yet. Stop it with SIGTERM. Set `FACTORIFY_WORKER_ID` when the machine's name may change.
 
