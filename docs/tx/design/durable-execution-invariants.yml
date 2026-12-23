@@ -114,7 +114,7 @@ invariants:
     subsystem: cancellation
     test_ref: packages/domains/factory-runs/src/run-cancellation.test.ts
   - id: INV-DUR-010
-    rule: "When the maintenance sweep runs, the control plane shall transition to timed_out, clear the lease of, and apply the cancellation propagation of INV-DUR-008 to every open run (queued, running, sleeping, paused or waiting-human-review) whose opt-in execution timeout (factory_runs.execution_timeout_sec, set by executionTimeoutSec on queue push or child spawn) has passed since its creation or latest reset, with reason execution_timeout. As with Temporal's WorkflowExecutionTimeout, a run without one is never timed out, however long it waits; a stuck attempt is caught instead when its lease expires and the reaper releases it."
+    rule: "When the maintenance sweep runs, the control plane shall transition to timed_out, clear the lease of, and apply the cancellation propagation of INV-DUR-008 to every open run (queued, running, sleeping, paused or waiting-human-review) whose opt-in execution timeout (factory_runs.execution_timeout_sec, set by executionTimeoutSec on queue push or child spawn) has passed since its creation or latest reset, with reason execution_timeout. As with Temporal's WorkflowExecutionTimeout, a run without one is never timed out, however long it waits."
     enforcement: integration_test
     subsystem: timeouts
     test_ref: packages/domains/factory-runs/src/run-timeouts.test.ts

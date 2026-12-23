@@ -137,6 +137,7 @@ export const agent = <S extends AnswerSchema = never>(
       name,
       kind: "step",
       needs: capabilitiesFor(run.info.arm, options.needs ?? [], options),
+      timeout: options.timeout,
       perform: Effect.map(ask(options), ({ json, thread }) => ({ value: { value: json, thread } })),
     }),
   ).pipe(

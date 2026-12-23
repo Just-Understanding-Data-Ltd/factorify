@@ -47,6 +47,19 @@ describe("a step that fails", () => {
     expect(linesOf(plan)).toHaveLength(1);
   }, 60_000);
 
+  // @spec INV-WF-080
+  it("is stopped when it hangs, and gives back its place for the next try", async () => {
+    let tries = 0;
+    const call = Effect.suspend(() => ((tries += 1) === 1 ? Effect.never : Effect.succeed("answered")));
+    const ask = workflow("ask", { version: 1, input: Nothing }, () => step("call", { needs: ["service"], timeout: "1 second" }, call));
+    const lab = await openLab(pluginOf({ id: "calls", workflow: ask }), { config: "[retry]\ninitial_interval_sec = 0\n" });
+    await lab.push("calls", "run_call");
+    await lab.work("one", { workflows: [ask], queues: { service: 1 } });
+    await lab.until("run_call", "passed");
+    expect(await lab.view("run_call")).toMatchObject({ attempts: 2 });
+    expect((await lab.entry("run_call", "call")).outcome).toEqual({ ok: true, value: "answered" });
+  }, 60_000);
+
   // @spec INV-WF-009
   it("fails the run with its own words once the retries are used up", async () => {
     const did = join(tempDir(), "did");

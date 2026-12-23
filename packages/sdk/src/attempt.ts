@@ -11,6 +11,7 @@ import {
   Clock,
   Context,
   Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -28,6 +29,9 @@ import { type JournalError, type RunJournal, StepError, type StepHost, type Step
 import { type Artifact, type AskedAgent, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";
 import { type NamedStep, StepContext } from "./runtime";
 import { outcomeOf } from "./values";
+
+/** How long a step may take that does not say. Long enough for any real one. */
+const STEP_TIMEOUT = Duration.hours(24);
 
 /** Why the attempt stopped before the workflow ended. */
 export type Stop = { readonly stop: "cancelled" } | { readonly stop: "leave"; readonly because: LeaveRunInput["because"] };
@@ -330,6 +334,14 @@ export const makeAttempt = Effect.fnUntraced(function* (
       return Option.isSome(alone) ? alone.value : yield* host.takeRoom(needs, { wait: true });
     });
 
+  /** One that hangs is stopped like one that failed for now, so what it had cost is kept and its places are free. */
+  const inTime = ({ perform, timeout = STEP_TIMEOUT }: NamedStep): NamedStep["perform"] =>
+    Effect.timeoutOrElse(perform, {
+      duration: timeout,
+      orElse: () =>
+        new StepError({ signature: "step_timeout", message: `It had not ended after ${Duration.format(Duration.fromInputUnsafe(timeout))}, the most it may take`, retryable: true }),
+    });
+
   /** Run the handler and save what came of it. Uninterruptible, but for the handler itself. */
   const perform = (step: NamedStep, runSpentMillicents: number): Effect.Effect<Next, JournalError> =>
     Effect.gen(function* () {
@@ -354,7 +366,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       const feedback = open.feedback?.step === name ? open.feedback : undefined;
       const exit = yield* host.tools({ name, needs: step.needs, run: open, runSpentMillicents, feedback, report, notes: notesOf(name) }).pipe(
         Effect.flatMap((tools) =>
-          Effect.provideService(step.perform, StepContext, {
+          Effect.provideService(inTime(step), StepContext, {
             runId,
             step: name,
             attempt,
