@@ -140,6 +140,7 @@ min_throttle_multiplier = 0.25  # the least
 - **How an arm does still counts.** Its chance is multiplied by what is left of the limit for each part of the time that is left: with half of the week to come, three quarters left gives about 1.5, and a quarter about 0.4. When it would last about as long as it should, nothing changes.
 - **The scarcest limit counts**, of all the agents and models that the arm uses. A short limit, such as one of five hours, can only hold an arm back: it starts again soon, so plenty of it means little.
 - **An arm is left out** once `reserve_floor_pct` or less is left of such a limit, as long as another arm can be chosen. When this is so for all of them, runs start as they would without pacing. A queue never stops for it.
+- **There has to be a choice.** Pacing changes something only in a factory where some of the active arms use up a limit and others do not. The Bandits page says so when there is none.
 - **An arm that is named is never changed**, by a schedule, a webhook, a push or a run.
 - **Old numbers do not count.** When no worker has told of an agent for an hour, its arms are chosen as without pacing. A limit whose time has come is full again.
 
