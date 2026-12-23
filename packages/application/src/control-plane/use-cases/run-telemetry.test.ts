@@ -111,6 +111,22 @@ describe("run telemetry use cases", () => {
     db.raw.close();
   });
 
+  it("refuses a number that JSON cannot hold, which would keep the run's page from opening", async () => {
+    const { db, deps, runId } = await setup();
+    const metric = { runId, metricKey: "views", value: 120, unit: "count", source: "manual" };
+    const item = { runId, sessionId: "s1", stageId: "write", itemType: "reasoning" };
+    for (const [id, input] of [
+      ["runs.recordMetric", { ...metric, value: Infinity }],
+      ["runs.recordMetric", { ...metric, lagHours: Infinity }],
+      ["transcripts.recordStreamItem", { ...item, durationMs: Infinity }],
+      ["transcripts.recordStreamItem", { ...item, usedTokens: Infinity }],
+    ] as const) {
+      expect((await failureOf(execute(deps, id, input))).code).toBe("bad_request");
+    }
+    expect((await run(execute(deps, "runs.get", { runId }))).output).toMatchObject({ metrics: [] });
+    db.raw.close();
+  });
+
   // @spec INV-WF-037
   it("scores a passed run after the fact, and moves its arm's reward by the difference", async () => {
     const { db, deps, runId } = await setup();
