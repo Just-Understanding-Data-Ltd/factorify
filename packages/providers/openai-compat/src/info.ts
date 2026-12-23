@@ -6,5 +6,5 @@ export const openAiCompatInfo = {
   protocol: "openai-compat",
   defaultModel: "gpt-4o-mini",
   takesBaseUrl: true,
-  signInElsewhere: "An OpenAI-compatible service has no sign-in. Choose BYOK API Key, and give its base URL and key.",
+  signInElsewhere: "An OpenAI-compatible service has no sign-in: give its base URL, and its API key if it asks for one.",
 } as const satisfies ProviderInfo;

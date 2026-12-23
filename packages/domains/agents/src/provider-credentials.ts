@@ -145,11 +145,11 @@ const flowView = (tx: ControlPlaneSqlite, flowId: string): PublicOAuthFlowView |
 };
 
 const whyItEnded = ({ status, submitted_code, updated_at }: ProviderOAuthFlowRow, silentSince: string): string => {
-  if (status === "pending") return "No worker started this sign-in. Check that one is running, then start it again.";
+  if (status === "pending") return "No worker started this sign-in. Check that one is running, then start the sign-in again.";
   if (updated_at >= silentSince) return "Nobody finished this sign-in in time. Start it again.";
   return submitted_code === CODE_FETCHED
     ? "The worker did not say whether the code was right. Start the sign-in again."
-    : "The worker stopped answering during this sign-in. Start it again.";
+    : "The worker stopped answering during this sign-in. Start the sign-in again.";
 };
 
 /**

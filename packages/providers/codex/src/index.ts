@@ -151,9 +151,9 @@ export const codexProvider = programProvider({
     status: ({ home }) =>
       statusFromFile(join(home, ".codex", "auth.json"), (text): SignInStatus => {
         const auth = readAuthFile(text) ?? {};
-        if (ACCOUNT.some((name) => auth[name])) return { oauthStatus: "authenticated", oauthAccount: "ChatGPT OAuth" };
+        if (ACCOUNT.some((name) => auth[name])) return { oauthStatus: "authenticated", oauthAccount: "ChatGPT" };
         return auth["OPENAI_API_KEY"]
-          ? { oauthStatus: "authenticated", oauthAccount: "An API key, which is billed" }
+          ? { oauthStatus: "authenticated", oauthAccount: "API key, which is billed" }
           : { oauthStatus: "unauthenticated", oauthAccount: null };
       }),
   },
