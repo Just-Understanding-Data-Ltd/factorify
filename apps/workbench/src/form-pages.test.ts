@@ -292,7 +292,7 @@ describe("the benchmarks", () => {
       .sent(ToastProvider, toast.success({ id: "bench-suite-suite-2", title: 'Created suite "Silver"' }))
       .expect(button("Create Suite")).toBeAbsent()
       .loaded("detail", { suite: silver, cases: [frozen], runs: [] })
-      .click(button("Run Offline Replay"))
+      .click(button("Estimate Scores"))
       .expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-2" }).pipe(anyAnswer));
   });
 });

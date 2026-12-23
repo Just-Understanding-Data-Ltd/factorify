@@ -16,6 +16,8 @@ export interface ProviderInfo {
   readonly defaultModel: string;
   /** What to tell a person who wants to sign in, when that cannot be started from the workbench. */
   readonly signInElsewhere?: string;
+  /** Set when its key may go to another address than its vendor's. Only then is a person asked for a base URL. */
+  readonly takesBaseUrl?: true;
 }
 
 /** What a provider can do. A caller checks these, never the provider's id. */

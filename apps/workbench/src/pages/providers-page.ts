@@ -244,7 +244,7 @@ export const ProvidersPage = Html.component({
             protocol: $.model.addProtocol,
             authMode: $.model.addAuthMode,
             ...($.model.addApiKey.trim() ? { apiKey: $.model.addApiKey.trim() } : {}),
-            ...($.model.addBaseUrl.trim() ? { baseUrl: $.model.addBaseUrl.trim() } : {}),
+            ...(infoForProtocol($.model.addProtocol)?.takesBaseUrl && $.model.addBaseUrl.trim() ? { baseUrl: $.model.addBaseUrl.trim() } : {}),
             ...($.model.addModel.trim() ? { defaultModel: $.model.addModel.trim() } : {}),
             ...($.model.addHomePath.trim() ? { homePath: $.model.addHomePath.trim() } : {}),
           }).pipe(ends(({ provider }) => ProvidersMsg.ProviderAdded({ providerId: provider.providerId, displayName: provider.displayName }))),
@@ -285,7 +285,10 @@ export const ProvidersPage = Html.component({
         const form = providerFormDraft(model, selected);
         const activeMode = form.authMode;
         const activeFlow = selected?.activeOAuthFlow ?? null;
-        const signInElsewhere = selected && infoForProtocol(selected.protocol)?.signInElsewhere;
+        const info = selected && infoForProtocol(selected.protocol);
+        const signInElsewhere = info?.signInElsewhere;
+        // One that was saved earlier is shown everywhere, or nobody could take it out.
+        const asksForBaseUrl = info?.takesBaseUrl || selected?.baseUrl;
         const authModeTile = (
           mode: ProviderFormDraft["authMode"],
           tile: { readonly title: string; readonly text: string; readonly picked: string; readonly mark: View.Content<typeof ProvidersMsg.Type> },
@@ -517,7 +520,7 @@ export const ProvidersPage = Html.component({
                       h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
                         TextField(h, { label: "Default Model", value: form.defaultModelInput, onChange: ProvidersMsg.DefaultModelChanged, placeholder: "e.g. sonnet, auto, gpt-5.4-codex", mono: true }),
                         activeMode === "api_key"
-                          ? TextField(h, { label: "Custom Base URL (optional)", value: form.baseUrlInput, onChange: ProvidersMsg.BaseUrlChanged, placeholder: "https://openrouter.ai/api/v1", mono: true })
+                          ? asksForBaseUrl && TextField(h, { label: "Custom Base URL (optional)", value: form.baseUrlInput, onChange: ProvidersMsg.BaseUrlChanged, placeholder: "https://openrouter.ai/api/v1", mono: true })
                           : TextField(h, { label: "Custom CLI Home Dir (multi-account OAuth)", value: form.homePathInput, onChange: ProvidersMsg.HomePathChanged, placeholder: "Leave blank for default CLI home", mono: true }),
                       ),
 
@@ -558,7 +561,7 @@ export const ProvidersPage = Html.component({
                 : TextField(h, { label: "Dedicated OAuth Home Path (optional)", value: model.addHomePath, onChange: ProvidersMsg.AddHomePathChanged, placeholder: "~/.claude-team", mono: true }),
               h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
                 TextField(h, { label: "Default Model", value: model.addModel, onChange: ProvidersMsg.AddModelChanged, placeholder: "e.g. gpt-4o-mini", mono: true }),
-                TextField(h, { label: "Base URL (optional)", value: model.addBaseUrl, onChange: ProvidersMsg.AddBaseUrlChanged, placeholder: "https://openrouter.ai/api/v1", mono: true }),
+                infoForProtocol(model.addProtocol)?.takesBaseUrl && TextField(h, { label: "Base URL (optional)", value: model.addBaseUrl, onChange: ProvidersMsg.AddBaseUrlChanged, placeholder: "https://openrouter.ai/api/v1", mono: true }),
               ),
             ),
             footer: FormActions(h, { onCancel: ProvidersMsg.CloseAddModal(), onSubmit: ProvidersMsg.SubmitAddProvider(), submit: "Add Provider", disabled: model.busy || !model.addId.trim() }),

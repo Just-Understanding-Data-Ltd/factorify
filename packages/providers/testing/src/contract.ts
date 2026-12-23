@@ -128,6 +128,11 @@ export const describeProvider = (
   const goneBy = async (trial: TurnTrial) => vi.waitFor(() => expect(trial.isRunning()).toBe(false), { timeout: 500 });
 
   describe(`${info.displayName} as a provider`, { timeout: 30_000 }, () => {
+    it("refuses a key for another address, unless it says that it takes one", () => {
+      const refusal = provider.missingSetup({ apiKey: OPERATOR_KEY, baseUrl: "https://gateway.test" });
+      expect(refusal === undefined).toBe(info.takesBaseUrl === true);
+    });
+
     it("answers a first turn, handing on what it says as it says it", async () => {
       const trial = await attempt("answers");
       const ended = await trial.run();

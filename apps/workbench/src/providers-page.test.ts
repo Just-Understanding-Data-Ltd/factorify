@@ -7,7 +7,7 @@ import { WorkbenchApiError } from "./domain/errors";
 import type { ProviderCredentialView } from "./domain/types";
 import { ProvidersPage } from "./pages/providers-page";
 import { CreateProviderCommand, DeleteProviderCommand, RefreshTagsCommand, StartProviderOAuthCommand, SubmitProviderOAuthCodeCommand, UpdateProviderCommand } from "./queries";
-import { anyAnswer, button } from "./testing";
+import { anyAnswer, button, choice } from "./testing";
 import { providerView } from "./testing/fixtures";
 
 const apiKey = HtmlLocator.placeholder("Paste provider API key (never returned in plaintext after save)");
@@ -125,6 +125,23 @@ describe("the provider settings", () => {
     open("oauth").click(button(/^BYOK API Key/)).click(save).expectHas(saves({ authMode: "api_key" }));
     open("api_key").type(HtmlLocator.placeholder("https://openrouter.ai/api/v1"), "https://b.example.com").click(save).expectHas(saves({ authMode: "api_key", baseUrl: "https://b.example.com" }));
     open("oauth").type(HtmlLocator.placeholder("Leave blank for default CLI home"), "/other").click(save).expectHas(saves({ authMode: "oauth", homePath: "/other" }));
+  });
+
+  // With a key and a base URL, an agent that only speaks to its own vendor refuses to run.
+  it("ask for a base URL only where one is used, or to take out one that was saved", () => {
+    const baseUrl = HtmlLocator.placeholder("https://openrouter.ai/api/v1");
+    const open = (protocol: string, saved: string | null) =>
+      HtmlScene.start(ProvidersPage, {}).loaded("providers", [providerView("team", { protocol, authMode: "api_key", baseUrl: saved })]);
+    for (const protocol of ["claude-agent-rpc", "codex-app-server", "openai-compat"]) open(protocol, null).expect(baseUrl).toExist();
+    open("pi-rpc", null).expect(baseUrl).toBeAbsent();
+    open("pi-rpc", "https://gateway.test").expect(baseUrl).toHaveValue("https://gateway.test");
+
+    open("claude-agent-rpc", null).click(button("Add Provider"))
+      .type(HtmlLocator.placeholder("e.g. openrouter-fast or claude-team"), "mine")
+      .type(Locator.make("the new provider's base URL", (root) => Locator.all(root, baseUrl).slice(1)), "https://gateway.test")
+      .change(choice("pi-rpc"), "pi-rpc")
+      .click(submit)
+      .expectHas(CreateProviderCommand.make({ providerId: "mine", displayName: "mine", protocol: "pi-rpc", authMode: "api_key" }).pipe(anyAnswer));
   });
 
   it("name the page in the browser's tab", () => {
