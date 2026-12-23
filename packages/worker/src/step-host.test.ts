@@ -228,7 +228,7 @@ describe("asking an agent", { timeout: 30_000 }, () => {
   it("does not start an agent when it cannot read what the operator wrote", async () => {
     const calls = fakeClaude();
     const ask = async (answer: FakeAnswer) => {
-      const cp = await fake((operation) => (operation === "hierarchy" ? answer : undefined));
+      const cp = await fake((operation, body) => (operation === "messages" && body === null ? answer : undefined));
       return run(
         askAgentOf(
           {

@@ -13,6 +13,7 @@ export const listRunMessages = contract({
   id: "transcripts.listMessages",
   summary: "List a run's agent messages; a session includes the turns it was forked from.",
   auth: "tailscale-operator",
+  alsoFor: "workers",
   http: { method: "GET", path: "/v1/runs/:runId/messages" },
   input: TranscriptQueryInput,
 });

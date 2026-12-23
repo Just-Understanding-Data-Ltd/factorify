@@ -50,7 +50,7 @@ const session = (session_id: string, protocol: string, extra: Readonly<Record<st
 
 interface Conversation {
   readonly sessions?: ReadonlyArray<ReturnType<typeof session>>;
-  readonly agentThread?: ReadonlyArray<ReturnType<typeof message>>;
+  readonly messages?: ReadonlyArray<ReturnType<typeof message>>;
 }
 
 /** A `claude` that carries out these lines, and a control plane that holds this conversation. */
@@ -60,10 +60,10 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
   fakeClaude(bin, script);
   vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
   const posted: Array<{ readonly path: string; readonly body: string }> = [];
-  const { sessions = [], agentThread = [message("s1", 1, "user", "Do it")] } = conversation;
+  const { sessions = [], messages = [message("s1", 1, "user", "Do it")] } = conversation;
   vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
     const { pathname: path } = new URL(requestUrl(input));
-    if (path.endsWith("/hierarchy")) return Promise.resolve(Response.json({ sessions, agentThread }));
+    if (init?.method === "GET") return Promise.resolve(Response.json(path.endsWith("/sessions") ? { sessions } : { messages }));
     if (path.endsWith("/credentials/resolve")) return Promise.resolve(Response.json({ providerId: "claude", authMode: "oauth" }));
     const body = typeof init?.body === "string" ? init.body : "";
     const record = () => {
@@ -79,10 +79,10 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
   const answer = (options: { readonly signal?: AbortSignal; readonly spendLimits?: ClaimSpendLimits } = {}): Promise<AgentTurnOutcome> =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const hierarchy = yield* client.getRunHierarchy(run.id);
-        const waiting = must(pendingOperatorTurn(hierarchy.agentThread), "a message to answer");
-        const its = hierarchy.sessions.find(({ session_id }) => session_id === waiting.session_id);
-        return yield* runAgentTurn({ run, client, hierarchy, message: waiting, session: its, workspacePath, ...options });
+        const conversations = yield* client.getConversations(run.id);
+        const waiting = must(pendingOperatorTurn(conversations.messages), "a message to answer");
+        const its = conversations.sessions.find(({ session_id }) => session_id === waiting.session_id);
+        return yield* runAgentTurn({ run, client, conversations, message: waiting, session: its, workspacePath, ...options });
       }),
     );
   return { bin, answer, posted, transcript: () => posted.filter(({ path }) => path.endsWith("/messages") || path.endsWith("/sessions")) };
@@ -103,13 +103,13 @@ describe("an agent's turn", () => {
 
   it("reports a CLI that exits before reading its prompt, instead of crashing with EPIPE", async () => {
     // Far larger than a pipe buffer, so the write is still pending when the CLI exits.
-    const { bin, answer } = fakeClaudeTurn([], { agentThread: [message("s1", 1, "user", "x".repeat(4 * 1024 * 1024))] });
+    const { bin, answer } = fakeClaudeTurn([], { messages: [message("s1", 1, "user", "x".repeat(4 * 1024 * 1024))] });
     fakeProgram(bin, "claude", ["exit 3"]);
     expect(await answer()).toMatchObject({ ok: false, errorSignature: "agent_exit_3" });
   });
 
   it("is refused for a protocol this worker does not know, rather than given to another agent", async () => {
-    const { answer } = fakeClaudeTurn(["echo ran"], { sessions: [session("s1", "future-agent")], agentThread: [message("s1", 1, "user", "Go")] });
+    const { answer } = fakeClaudeTurn(["echo ran"], { sessions: [session("s1", "future-agent")], messages: [message("s1", 1, "user", "Go")] });
     expect(await answer()).toMatchObject({ ok: false, errorSignature: "unknown_agent_protocol" });
   });
 
@@ -189,7 +189,7 @@ describe("an agent's turn", () => {
     const marker = join(tempDir(), "ran");
     const attachments_json = JSON.stringify([{ artifactId: "art_1", mimeType: "image/png", filename: "att_1-ref.png" }]);
     const { answer } = fakeClaudeTurn([`cat > '${marker}'`, `echo '{"type":"result","result":"looked at it"}'`], {
-      agentThread: [message("s1", 1, "user", "", { mode: "resume", attachments_json })],
+      messages: [message("s1", 1, "user", "", { mode: "resume", attachments_json })],
     });
     expect(await answer()).toMatchObject({ ok: true, answer: "looked at it" });
     expect(readFileSync(marker, "utf8")).toContain("att_1-ref.png");
@@ -198,7 +198,7 @@ describe("an agent's turn", () => {
   it("sends an OpenAI-compatible service the whole conversation at its own address, and nothing when it has none", async () => {
     const { answer, posted } = fakeClaudeTurn([], {
       sessions: [session("s0", "openai-compat"), session("s1", "openai-compat", { parent_session_id: "s0", forked_from_turn: 1 })],
-      agentThread: [
+      messages: [
         message("s0", 1, "user", "First question"),
         message("s0", 1, "assistant", "First answer"),
         message("s0", 2, "user", "Asked after the fork"),
@@ -266,7 +266,7 @@ describe("a fork of a conversation", () => {
     const args = join(tempDir(), "args");
     const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo "$@" > '${args}'`, `echo '{"type":"result","result":"forked"}'`], {
       sessions: [startsWith("claude-parent-native"), session("s_fork", "claude-agent-rpc", { native_session_id: "", parent_session_id: "s_parent" })],
-      agentThread: [
+      messages: [
         message("s_parent", 1, "user", "Start"),
         message("s_parent", 2, "assistant", "Ok", { mode: "resume" }),
         message("s_fork", 3, "user", "Try another way", { mode: "fork" }),
@@ -283,7 +283,7 @@ describe("a fork of a conversation", () => {
     const args = join(tempDir(), "args");
     const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo "$@" > '${args}'`, `echo '{"type":"result","result":"ok"}'`], {
       sessions: [startsWith("claude-parent-native"), session("s_fork", "claude-agent-rpc", { native_session_id: "", parent_session_id: "s_parent", forked_from_turn: 1 })],
-      agentThread: [
+      messages: [
         message("s_parent", 1, "user", "x"),
         message("s_parent", 2, "assistant", "x", { mode: "resume" }),
         message("s_parent", 3, "user", "x", { mode: "resume" }),

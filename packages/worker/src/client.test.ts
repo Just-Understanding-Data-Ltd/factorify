@@ -28,6 +28,13 @@ describe("a worker's calls to its control plane", () => {
     expect(isTransient(refused)).toBe(false);
   });
 
+  // Read the other way round, a message written between the two would have no session, and another agent would answer it.
+  it("read a run's messages first and its sessions after them, and not the whole run", async () => {
+    const cp = await fake((operation) => ({ body: { [operation]: [] } }));
+    expect(await run(clientOf(cp.url).getConversations("run a"))).toEqual({ sessions: [], messages: [] });
+    expect(cp.calls.map(({ path }) => path)).toEqual(["/v1/runs/run%20a/messages", "/v1/sessions"]);
+  });
+
   it("have all their time again on every try", async () => {
     let tries = 0;
     const cp = await fake(() => ({ status: (tries += 1) === 1 ? 503 : 200 }));

@@ -7,7 +7,7 @@ import { boundedTurn, makeTurnLog, type TurnFailure, type TurnOutput, type TurnT
 import { providerForProtocol } from "@factorify/provider-registry";
 import { Duration, Effect } from "effect";
 import { placeOf, saidUpTo, withConversation } from "./agent-threads";
-import { type AgentSession, type AgentThread, type ClaimedRun, type ControlPlaneClient, isTransient, patiently, type RunHierarchy } from "./client";
+import { type AgentMessage, type AgentSession, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, patiently } from "./client";
 import type { ExecutionOutcome } from "./runtime-config";
 import { setupOf } from "./instance-models";
 import { programEnvironment } from "./machine-share";
@@ -39,8 +39,8 @@ const signatureOf = ({ reason, exitCode }: TurnFailure, providerId: string): str
 interface AgentTurn {
   readonly run: ClaimedRun;
   readonly client: ControlPlaneClient;
-  readonly hierarchy: RunHierarchy;
-  readonly message: AgentThread[number];
+  readonly conversations: Conversations;
+  readonly message: AgentMessage;
   /** The conversation the message belongs to. */
   readonly session: AgentSession | undefined;
   readonly workspacePath: string;
@@ -76,7 +76,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
 
 const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "costMillicents" | "providerId">) => void): Effect.Effect<AgentTurnOutcome> =>
   Effect.gen(function* () {
-    const { run, client, hierarchy, message: latestMsg, session, workspacePath, signal } = turn;
+    const { run, client, conversations, message: latestMsg, session, workspacePath, signal } = turn;
     const t0 = Date.now();
     const sessionId = latestMsg.session_id;
     const stageId = latestMsg.stage_id || run.current_stage || "build";
@@ -135,12 +135,12 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
       session?.native_session_id && session.native_session_id !== sessionId ? session.native_session_id : undefined;
     const parentSession =
       provider.capabilities.fork && latestMsg.mode === "fork" && ownNativeId === undefined && session?.parent_session_id
-        ? hierarchy.sessions.find((s) => s.session_id === session.parent_session_id && providerForProtocol(s.protocol) === provider)
+        ? conversations.sessions.find((s) => s.session_id === session.parent_session_id && providerForProtocol(s.protocol) === provider)
         : undefined;
     // A native fork copies the parent's whole conversation, so it is used only when the fork
     // point is the parent's latest turn; forking from an earlier turn starts fresh.
     const parentTipTurn = parentSession
-      ? Math.max(0, ...hierarchy.agentThread.filter((m) => m.session_id === parentSession.session_id).map((m) => m.turn_index))
+      ? Math.max(0, ...conversations.messages.filter((m) => m.session_id === parentSession.session_id).map((m) => m.turn_index))
       : 0;
     const forksAtParentTip =
       session?.forked_from_turn === undefined || session.forked_from_turn === null || session.forked_from_turn >= parentTipTurn;
@@ -234,7 +234,7 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
     };
 
     let log = makeTurnLog(onOutput);
-    const said = saidUpTo(hierarchy, sessionId, latestMsg.turn_index - 1);
+    const said = saidUpTo(conversations, sessionId, latestMsg.turn_index - 1);
     const ask = (nativeId: string | undefined) => {
       const conversation = nativeId !== undefined && provider.capabilities.resume ? { nativeSessionId: nativeId, fork: ownNativeId === undefined } : undefined;
       return provider.runTurn({

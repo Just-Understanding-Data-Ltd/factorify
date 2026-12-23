@@ -45,9 +45,11 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
     if (answer) return answer;
     if (operation === "claim") return { body: { job: queue.shift() ?? null } };
     if (operation === "finish-run") return { body: { status: "passed" } };
-    if (operation === "hierarchy") {
+    // Without a body it is a question, and not a report.
+    if (operation === "sessions" && body === null) return { body: { sessions: [] } };
+    if (operation === "messages" && body === null) {
       const waiting = { session_id: "s1", stage_id: "tea", turn_index: 1, role: "user", mode: "normal", content_text: "Do it", attachments_json: "[]" };
-      return { body: { sessions: [], agentThread: [waiting] } };
+      return { body: { messages: [waiting] } };
     }
     return undefined;
   });

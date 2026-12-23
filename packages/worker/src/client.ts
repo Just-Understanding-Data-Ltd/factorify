@@ -36,7 +36,7 @@ import {
   type WorkerOAuthReport,
 } from "@factorify/application/control-plane/worker";
 
-const { enrichments, events, providers, runs, runTranscripts, sessions, workers } = controlPlaneContracts;
+const { enrichments, events, providers, runTranscripts, sessions, workers } = controlPlaneContracts;
 
 export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
   /** The use case that was called, or what was done with a file. */
@@ -100,8 +100,8 @@ const READ_FILE_TIMEOUT_MS = 5 * 60_000;
 /** The slowest upload worth waiting for, on top of the usual timeout. */
 const MIN_UPLOAD_BYTES_PER_MS = 500;
 
-/** The parts of GET /v1/runs/:id/hierarchy the agent bridge reads. */
-const RunHierarchySchema = Schema.Struct({
+/** What the agent bridge reads of a run's sessions. */
+const SessionsSchema = Schema.Struct({
   sessions: Schema.Array(
     Schema.Struct({
       session_id: Schema.String,
@@ -112,7 +112,10 @@ const RunHierarchySchema = Schema.Struct({
       forked_from_turn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
     }),
   ),
-  agentThread: Schema.Array(
+});
+
+const MessagesSchema = Schema.Struct({
+  messages: Schema.Array(
     Schema.Struct({
       session_id: Schema.String,
       stage_id: Schema.String,
@@ -126,9 +129,10 @@ const RunHierarchySchema = Schema.Struct({
   ),
 });
 
-export type RunHierarchy = typeof RunHierarchySchema.Type;
-export type AgentThread = RunHierarchy["agentThread"];
-export type AgentSession = RunHierarchy["sessions"][number];
+/** A run's conversations: every message, and the session each belongs to. */
+export type Conversations = typeof SessionsSchema.Type & typeof MessagesSchema.Type;
+export type AgentMessage = Conversations["messages"][number];
+export type AgentSession = Conversations["sessions"][number];
 
 const ProviderCredentialSchema = Schema.Struct({
   providerId: Schema.String,
@@ -298,7 +302,11 @@ export const makeControlPlaneClient = (cfg: {
 
     upsertSession: (session: SessionUpsertInput) => send(sessions.upsertSession, session),
 
-    getRunHierarchy: (runId: string) => read(RunHierarchySchema, runs.getRunHierarchy, { runId }),
+    /** The messages first: the session of each is then among those read after them. */
+    getConversations: (runId: string): Effect.Effect<Conversations, WorkerClientError> =>
+      read(MessagesSchema, runTranscripts.listRunMessages, { runId }).pipe(
+        Effect.flatMap(({ messages }) => Effect.map(read(SessionsSchema, sessions.listSessions, { runId }), (listed) => ({ ...listed, messages }))),
+      ),
 
     postStreamEvent: (runId: string, item: AgentStreamItemUpsertInput) => send(runTranscripts.recordRunStreamItem, { ...item, runId }),
 

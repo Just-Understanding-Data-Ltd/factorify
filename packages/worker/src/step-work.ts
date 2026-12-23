@@ -10,12 +10,12 @@ import {
 import { buildSanitizedOAuthEnv, runProcess } from "@factorify/provider-core/node";
 import { providerById, providerForProtocol } from "@factorify/provider-registry";
 import type { TurnTool, WantedSettings } from "@factorify/provider-core";
-import { type AgentChoice, type AgentThread as CarriedThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf } from "@factorify/sdk/protocol";
+import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf } from "@factorify/sdk/protocol";
 import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
 import { answerOf, isAtHand } from "./agent-threads";
-import { type AgentThread, type ClaimedRun, type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
+import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
 import { programEnvironment } from "./machine-share";
 import type { WorkerRuntimeConfig } from "./runtime-config";
 
@@ -64,8 +64,8 @@ const nonBlank = (value: Schema.Json | undefined): string | undefined => (typeof
 const FACTORY_QUESTION = JSON.stringify({ askedBy: "factory" });
 
 /** The operator's message a stage has not answered yet: the last message of its conversations, when a person wrote it. */
-const waitingOperatorMessage = (thread: AgentThread, stageId: string): AgentThread[number] | undefined => {
-  const waiting = pendingOperatorTurn(thread.filter((message) => message.stage_id === stageId));
+const waitingOperatorMessage = (messages: ReadonlyArray<AgentMessage>, stageId: string): AgentMessage | undefined => {
+  const waiting = pendingOperatorTurn(messages.filter((message) => message.stage_id === stageId));
   return waiting?.metadata_json === FACTORY_QUESTION ? undefined : waiting;
 };
 
@@ -79,11 +79,11 @@ export interface AgentQuestion extends WantedSettings {
   /** The conversation the question starts. No two questions may share one: a session has one answer at a time. */
   readonly sessionId: string;
   /** A conversation to carry on. What was said in it after the thread's last answer is left out. */
-  readonly thread?: CarriedThread | undefined;
+  readonly thread?: AgentThread | undefined;
   readonly tools?: ReadonlyArray<TurnTool> | undefined;
   readonly spendLimits: ClaimSpendLimits | undefined;
   /** Claims a message for this question, to answer it or to carry on right after it; false when another question has it. */
-  readonly takeWaiting: (message: AgentThread[number]) => boolean;
+  readonly takeWaiting: (message: AgentMessage) => boolean;
   readonly onCutShort?: OnCutShort | undefined;
 }
 
@@ -120,17 +120,17 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         return failed({ errorSignature: "unknown_agent_provider", errorMessage: `"${stageId}" names the agent "${providerId}", which this worker does not have` });
       }
 
-      const before = yield* patiently(client.getRunHierarchy(run.id)).pipe(Effect.result);
+      const before = yield* patiently(client.getConversations(run.id)).pipe(Effect.result);
       if (before._tag === "Failure") return unavailable("read the run's conversation")(before.failure);
-      const waiting = waitingOperatorMessage(before.success.agentThread, stageId);
+      const waiting = waitingOperatorMessage(before.success.messages, stageId);
       const operators = waiting !== undefined && question.takeWaiting(waiting) ? waiting : undefined;
-      let hierarchy = before.success;
+      let conversations = before.success;
       const { thread } = operators === undefined ? question : {};
-      const last = thread && answerOf(hierarchy, thread);
+      const last = thread && answerOf(conversations, thread);
       if (thread !== undefined && last === undefined) {
         return failed({ errorSignature: "agent_thread_missing", errorMessage: `The conversation "${thread.sessionId}" up to turn ${thread.turn} is not one of this run's` });
       }
-      const atHand = last !== undefined && isAtHand(hierarchy, last, folder);
+      const atHand = last !== undefined && isAtHand(conversations, last, folder);
       // An agent that can copy a conversation always gets a copy, so the thread stays as it was for others to carry on.
       const goesOn = atHand && provider.capabilities.resume && !provider.capabilities.fork && question.takeWaiting(last);
       const isCopy = thread !== undefined && !goesOn;
@@ -143,7 +143,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
             stageId,
             protocol: provider.info.protocol,
             providerId,
-            nativeSessionId: (goesOn ? hierarchy.sessions.find(({ session_id }) => session_id === sessionId)?.native_session_id : undefined) ?? sessionId,
+            nativeSessionId: (goesOn ? conversations.sessions.find(({ session_id }) => session_id === sessionId)?.native_session_id : undefined) ?? sessionId,
             workspacePath: folder,
             ...(isCopy ? { parentSessionId: thread.sessionId, forkedFromTurn: thread.turn } : {}),
             status: "active",
@@ -159,18 +159,18 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
               metadataJson: FACTORY_QUESTION,
             }),
           ),
-          Effect.andThen(patiently(client.getRunHierarchy(run.id))),
+          Effect.andThen(patiently(client.getConversations(run.id))),
           Effect.result,
         );
         if (asked._tag === "Failure") return unavailable("start the agent's conversation")(asked.failure);
-        hierarchy = asked.success;
+        conversations = asked.success;
       }
       // Looked up by conversation: other steps of the run may be asking their own questions now.
-      const message = operators ?? pendingOperatorTurn(hierarchy.agentThread.filter(({ session_id }) => session_id === sessionId));
+      const message = operators ?? pendingOperatorTurn(conversations.messages.filter(({ session_id }) => session_id === sessionId));
       if (message === undefined) {
         return failed({ retryable: true, errorSignature: "agent_turn_missing", errorMessage: "The question was not found in the run's conversation" });
       }
-      const session = hierarchy.sessions.find(({ session_id }) => session_id === sessionId);
+      const session = conversations.sessions.find(({ session_id }) => session_id === sessionId);
       // A model belongs to its provider, and an operator may be talking to another one.
       const answers = session?.provider_id && session.provider_id !== "agent-bridge" ? session.provider_id : undefined;
       const sameAgent =
@@ -182,7 +182,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       const turn = yield* runAgentTurn({
         run,
         client,
-        hierarchy,
+        conversations,
         message,
         session,
         workspacePath: folder,
