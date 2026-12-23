@@ -43,11 +43,12 @@ describe("definePlugin", () => {
     expectTypeOf<"film">().not.toExtend<OutputType>();
   });
 
-  it("passes on what a factory opts in to: a reward made of metrics, and agents that may be improved", () => {
+  it("passes on what a factory opts in to: a reward made of metrics, agents that may be improved, and how its work is reviewed", () => {
     const reward = { scoreWeight: 1, metrics: [{ metric: "signups", weight: 2, fullMarkAt: 50 }] };
     const improve = { agents: ["writer"], keep: ["Never name a competitor"] } as const;
-    const factory = defineFactory({ id: "a", name: "A", outputType: "text/markdown", workflow: article, agents: [Writer], rubric, reward, improve, arms: [] });
-    expect(definePlugin({ id: "example", name: "Example", factories: [factory] }).factories[0]).toMatchObject({ reward, improve });
+    const review = { mode: "blind-comparison", quickTags: ["too long"], autoPlay: false } as const;
+    const factory = defineFactory({ id: "a", name: "A", outputType: "text/markdown", workflow: article, agents: [Writer], rubric, reward, improve, review, arms: [] });
+    expect(definePlugin({ id: "example", name: "Example", factories: [factory] }).factories[0]).toMatchObject({ reward, improve, review });
   });
 
   it("keeps the workflows that earlier runs were made with", () => {

@@ -7,7 +7,8 @@ import { WorkerClientError } from "./client";
 import { createWorkerOAuthManager, probeLocalProviderOAuthStatuses } from "./oauth-driver";
 import { fakeProgram } from "./testing";
 
-const drive = (flow: { readonly protocol: string; readonly binaryPath: string | null }) => {
+/** A worker that is told of this sign-in the first time it asks, and of a pasted code the second time. */
+const drive = (flow: { readonly protocol: string; readonly binaryPath: string | null }, code?: string) => {
   const updates: Array<{ readonly flowId?: string; readonly status?: string; readonly signInUrl?: string | null; readonly detailMessage?: string | null }> = [];
   let polls = 0;
   const manager = createWorkerOAuthManager(
@@ -15,7 +16,8 @@ const drive = (flow: { readonly protocol: string; readonly binaryPath: string | 
       pollOAuthFlows: () => {
         polls += 1;
         const pendingFlows = polls === 1 ? [{ flowId: "flow-1", providerId: "p", authMethod: "oauth", homePath: null, ...flow }] : [];
-        return Effect.succeed({ pendingFlows, submittedCodes: [], cancelledFlowIds: [] });
+        const submittedCodes = polls === 2 && code !== undefined ? [{ flowId: "flow-1", code }] : [];
+        return Effect.succeed({ pendingFlows, submittedCodes, cancelledFlowIds: [] });
       },
       resolveProviderCredential: (providerId) => Effect.succeed({ providerId, authMode: "oauth" }),
       updateOAuthFlow: (update) => Effect.sync(() => void updates.push(update)),
@@ -50,6 +52,17 @@ describe("a provider's sign-in", () => {
     manager.stopAll();
     expect(updates.flatMap(({ signInUrl }) => (signInUrl ? [signInUrl] : []))).toEqual(["https://www.cursor.com/loginDeepControl?a=1"]);
   }, 20_000);
+
+  it.each([
+    ["right", "authenticated"],
+    ["wrong", "failed"],
+  ])("gives its program the code that a person pasted, and reports how that ended: %s, %s", async (code, status) => {
+    const binaryPath = fakeProgram(tempDir(), "login", ["IFS= read -r code", '[ "$code" = right ]']);
+    const { manager, updates } = drive({ protocol: "cursor-acp", binaryPath }, ` ${code}\n`);
+    await Effect.runPromise(manager.pollAndDrive());
+    await Effect.runPromise(manager.pollAndDrive());
+    await vi.waitFor(() => expect(updates).toContainEqual(expect.objectContaining({ flowId: "flow-1", status })), { timeout: 10_000 });
+  });
 });
 
 describe("worker OAuth manager", () => {
