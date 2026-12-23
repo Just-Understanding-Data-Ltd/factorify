@@ -4156,19 +4156,7 @@
             "type": "string"
           },
           "value": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
+            "type": "number"
           },
           "unit": {
             "type": "string",
@@ -4206,14 +4194,6 @@
             "anyOf": [
               {
                 "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
               },
               {
                 "type": "null"
