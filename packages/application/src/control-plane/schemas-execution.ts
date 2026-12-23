@@ -41,7 +41,6 @@ export const ChildWorkflowSpawnInputSchema = Schema.Struct({
   runId: Schema.optional(Schema.String),
   title: Schema.String,
   payloadJson: Schema.String,
-  allowDuplicate: Schema.optional(Schema.Boolean),
   /** What the child does when this parent closes first; config [runs] parent_close_policy when absent. */
   parentClosePolicy: Schema.optional(Schema.Literals(["terminate", "request_cancel", "abandon"])),
   executionTimeoutSec: ExecutionTimeoutSecSchema,
