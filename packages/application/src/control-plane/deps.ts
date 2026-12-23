@@ -1,8 +1,8 @@
-import { makeServiceAccounts } from "@factorify/auth";
-import { makeAgentSessions, makeAgentTranscripts, makeProviderCredentials, makeProviderQuotas } from "@factorify/agents";
-import { makeAnnotations, makeReviewSettings } from "@factorify/annotations";
-import { makeAlerts } from "@factorify/audit";
-import { makeBenchmarks, makeWebhookTriggers, makeWorkflowSchedules, makeWorkflowViews } from "@factorify/factories";
+import { makeServiceAccounts } from "@domains/auth";
+import { makeAgentSessions, makeAgentTranscripts, makeProviderCredentials, makeProviderQuotas } from "@domains/agents";
+import { makeAnnotations, makeReviewSettings } from "@domains/annotations";
+import { makeAlerts } from "@domains/audit";
+import { makeBenchmarks, makeWebhookTriggers, makeWorkflowSchedules, makeWorkflowViews } from "@domains/factories";
 import {
   makeRunArtifacts,
   makeRunComparisons,
@@ -11,8 +11,8 @@ import {
   makeRunMetrics,
   makeRunReviews,
   makeRunSpans,
-} from "@factorify/factory-runs";
-import { makeWorkerRegistry } from "@factorify/hosts";
+} from "@domains/factory-runs";
+import { makeWorkerRegistry } from "@domains/hosts";
 import { type EventBus, makeResendNotifier, type R2S3Config } from "./adapters";
 import { makeBackupRunner } from "./backup";
 import type { SecretsCipher } from "@factorify/runtime";

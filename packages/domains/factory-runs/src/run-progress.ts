@@ -5,8 +5,8 @@
  */
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, max, notLike, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
-import { filledIn, readRemarks } from "@factorify/annotations";
-import { annotations } from "@factorify/annotations/schema";
+import { filledIn, readRemarks } from "@domains/annotations";
+import { annotations } from "@domains/annotations/schema";
 import { type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import { type Feedback, NOTE_MARK } from "@factorify/sdk/protocol";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";

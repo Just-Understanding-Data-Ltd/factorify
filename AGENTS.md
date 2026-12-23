@@ -12,7 +12,7 @@ A self-hosted factory for repeatable, reviewed work: a control plane, workers an
 
 `packages/domains/*` → `packages/application` → `apps/*`, one way only (`factorify/import-boundaries`). `packages/sdk` stands apart: it depends on Effect alone, and a vertical needs nothing else of ours.
 
-- **Domains** own their tables, rules and queries. Another domain imports a domain's root, `/schema` or `/api`; `/api` holds only what is safe in a browser. Tests may also use `/testing`.
+- **Domains** own their tables, rules and queries. They are imported as `@domains/<name>`, so an import shows which one it is from. Another domain imports a domain's root, `/schema` or `/api`; `/api` holds only what is safe in a browser. Tests may also use `/testing`.
 - **The application layer** holds one use case per operation. The HTTP routes, MCP tools, `factorify cp` commands and API reference are all derived from its catalog, so add a use case, not a route.
 - **Apps** are thin: transport, process start-up and platform calls. They never import a domain.
 - **The SDK** (`packages/sdk`) is what workflows are written with, and the engine that runs them. Only it imports `effect/workflow`. Workers and the control plane share its `/protocol`.

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { WorkflowDetailViewConfigSchema } from "@factorify/factories/api";
+import { WorkflowDetailViewConfigSchema } from "@domains/factories/api";
 import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
 import { contract } from "./contract";
 

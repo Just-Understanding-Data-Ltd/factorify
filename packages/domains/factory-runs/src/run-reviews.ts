@@ -4,7 +4,7 @@
  */
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { insertAnnotation } from "@factorify/annotations";
+import { insertAnnotation } from "@domains/annotations";
 import { type ControlPlaneSqlite, sqliteAttempt } from "@factorify/runtime";
 import { answerIn, criteriaIn, isNote, type Remarks, type ReviewFile, type ReviewStep, type ReviewSubject, type RunEntry } from "@factorify/sdk/protocol";
 import { rewindTargetOf } from "./approval-gates";

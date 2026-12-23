@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeProviderQuotas } from "@factorify/agents";
+import { makeProviderQuotas } from "@domains/agents";
 import { openTestDb } from "../use-cases/testing";
 
 describe("provider quota upsert", () => {

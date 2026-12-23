@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
-import { makeWorkflowSchedules } from "@factorify/factories";
+import { makeWorkflowSchedules } from "@domains/factories";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { must } from "@factorify/testing/testing";
 import { tickSchedules } from "../maintenance";

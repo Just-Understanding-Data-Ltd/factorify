@@ -1,6 +1,6 @@
 /** What people say about runs, all in one list, and how often the judge agrees with their verdicts. */
 import { Effect } from "effect";
-import { computeJudgeAlignment } from "@factorify/rubrics";
+import { computeJudgeAlignment } from "@domains/rubrics";
 import { encodeKeysetCursor, readKeysetCursor } from "../db/keyset";
 import type { AnnotationVerdict } from "@factorify/sdk/protocol";
 import { type ControlPlaneDeps, fromDomainError, useCase } from "../use-case";

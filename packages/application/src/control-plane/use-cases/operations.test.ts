@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { type FactoryEventType, makeFactoryEventEnvelope } from "@factorify/factory-runs";
+import { type FactoryEventType, makeFactoryEventEnvelope } from "@domains/factory-runs";
 import { run, tempDir } from "@factorify/testing/testing";
 import { createConfigStore } from "../config-store";
 import { backupDatabase, checkHealth } from "./admin";

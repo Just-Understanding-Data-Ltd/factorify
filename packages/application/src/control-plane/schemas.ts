@@ -1,5 +1,5 @@
 import { Data, Schema } from "effect";
-import { WorkerLoadSchema } from "@factorify/hosts/api";
+import { WorkerLoadSchema } from "@domains/hosts/api";
 import type { Improve, RewardFormula } from "@factorify/sdk/factory-settings";
 import { MEDIA_TYPE, RemarksSchema, type ReviewSettings, WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { AgentSchema } from "@factorify/sdk/settings";
@@ -29,7 +29,7 @@ export {
   type WorkflowDetailViewConfig,
   type WorkflowViewSectionId,
   type WorkflowViewTabId,
-} from "@factorify/factories/api";
+} from "@domains/factories/api";
 
 export const WorkerRegisterInputSchema = Schema.Struct({
   workerId: Schema.String,

@@ -3,8 +3,8 @@
  * moving gives them as its reasons, so the two cannot come to say different things.
  */
 import type { FactorifyConfig } from "@factorify/config";
-import type { WorkerClaimProfile } from "@factorify/hosts";
-import type { QueueRules } from "@factorify/queues";
+import type { WorkerClaimProfile } from "@domains/hosts";
+import type { QueueRules } from "@domains/queues";
 import { queueRules } from "./queue-limit";
 
 /** What the operator's settings say about how much may run, and be spent, at once. */

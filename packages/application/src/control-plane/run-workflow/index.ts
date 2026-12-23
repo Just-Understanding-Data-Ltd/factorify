@@ -6,7 +6,7 @@
  */
 import { Effect, Option, Schema } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
-import { evaluateApprovalGate } from "@factorify/factories";
+import { evaluateApprovalGate } from "@domains/factories";
 import {
   addEntryCost,
   attemptsUsed,
@@ -47,7 +47,7 @@ import {
   transitionEvents,
   transitionRun,
   type WorkflowRun,
-} from "@factorify/factory-runs";
+} from "@domains/factory-runs";
 import {
   type AskWaitInput,
   type AskWaitReply,

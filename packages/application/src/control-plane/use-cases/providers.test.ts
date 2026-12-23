@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeProviderCredentials } from "@factorify/agents";
+import { makeProviderCredentials } from "@domains/agents";
 import { makeEnterpriseRepo } from "../db/enterprise-repo";
 import { createSecretsCipher } from "../db/secrets-crypto";
 import {

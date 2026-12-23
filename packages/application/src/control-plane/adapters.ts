@@ -6,7 +6,7 @@ import {
   putR2Buffer,
   putR2File,
   type R2S3Config,
-} from "@factorify/factory-runs";
+} from "@domains/factory-runs";
 import { ControlPlaneError, type SseEvent } from "./schemas";
 
 /** Resend answers a sent email with its id; only that field is read. */

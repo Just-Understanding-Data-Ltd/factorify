@@ -6,8 +6,8 @@ import {
   latestRunSession,
   openRunSession,
   reactivateSession,
-} from "@factorify/agents";
-import { takeBackArmTrial } from "@factorify/bandit-arms";
+} from "@domains/agents";
+import { takeBackArmTrial } from "@domains/bandit-arms";
 import {
   applyRunReset,
   makeDurableWorkflow,
@@ -16,7 +16,7 @@ import {
   type SendSignalParams,
   type SignalAwaiter,
   type SignalLimits,
-} from "@factorify/factory-runs";
+} from "@domains/factory-runs";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { newHexId } from "@factorify/runtime";
 import type { SqliteDb } from "./db/sqlite";

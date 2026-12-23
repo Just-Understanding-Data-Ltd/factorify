@@ -2,7 +2,7 @@
 import { relative, resolve, sep } from "node:path";
 import { domainPackageNames, fileContext, importVisitors } from "../context.mjs";
 
-/** What each package besides the domains lets others import. A domain offers its root, /schema and /api. */
+/** What each package besides the domains lets others import. A domain, `@domains/<name>`, offers its root, /schema and /api. */
 const PUBLIC_ENTRIES = new Set([
   "@factorify/runtime",
   "@factorify/config",
@@ -50,8 +50,10 @@ const BROWSER_ENTRIES = new Set([
   "@factorify/application/control-plane/catalog",
   "@factorify/provider-registry/catalog",
 ]);
+/** A package of this workspace, and the entry of it that is imported. */
+const OURS = /^(@(?:factorify|domains)\/[^/]+)(?:\/(.*))?$/;
 const TEST_FILE = /\.test\.[cm]?tsx?$|\/testing\.ts$/;
-const TEST_HELPER = /^@factorify\/(?:testing|provider-testing|[^/]+\/testing)$|(?:^|\/)testing(?:\.ts)?$/;
+const TEST_HELPER = /^@factorify\/provider-testing$|(?:^|\/)testing(?:\.ts)?$/;
 
 /**
  * What a package under packages/providers may import of the rest of the workspace.
@@ -119,11 +121,11 @@ const rule = {
         return undefined;
       }
       if (specifier === "effect/workflow" || specifier.startsWith("effect/workflow/")) return path.startsWith("packages/sdk/") ? undefined : "workflow";
-      if (provider !== undefined && specifier.startsWith("@factorify/")) return isOpenToProvider(provider, path, specifier) ? undefined : "provider";
+      if (provider !== undefined && OURS.test(specifier)) return isOpenToProvider(provider, path, specifier) ? undefined : "provider";
       const database = specifier === "drizzle-orm" || specifier.startsWith("drizzle-orm/");
       if (browser && database) return "client";
       if (worker && (database || specifier === "node:sqlite" || specifier === "@factorify/application/control-plane")) return "store";
-      const [packageName, subpath] = /^(@factorify\/[^/]+)(?:\/(.*))?$/.exec(specifier)?.slice(1) ?? [];
+      const [packageName, subpath] = OURS.exec(specifier)?.slice(1) ?? [];
       if (packageName === undefined) return undefined;
       if (domains.has(packageName)) {
         if (app) return "domain";

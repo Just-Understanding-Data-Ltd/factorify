@@ -1,6 +1,6 @@
 /** What a run's diagnosis and the system's say alike. */
-import type { Worker } from "@factorify/hosts";
-import type { QueueRefusal } from "@factorify/queues";
+import type { Worker } from "@domains/hosts";
+import type { QueueRefusal } from "@domains/queues";
 import type { ClaimExplanation } from "../db/execution-repo";
 import type { Finding } from "../schemas-diagnosis";
 import { ago, dollars, duration, workerName } from "../words";

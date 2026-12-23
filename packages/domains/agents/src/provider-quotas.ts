@@ -4,7 +4,7 @@
  */
 import { asc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { nextWeeklyResetMs, WEEK_MS } from "@factorify/bandit-arms";
+import { nextWeeklyResetMs, WEEK_MS } from "@domains/bandit-arms";
 import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { providerQuotas } from "./schema";
 

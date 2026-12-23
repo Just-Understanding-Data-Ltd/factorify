@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { PLACE_SQL, retireStageRuns } from "@factorify/factory-runs";
+import { PLACE_SQL, retireStageRuns } from "@domains/factory-runs";
 import type { ControlPlaneError } from "../schemas";
 import type { SqliteDb } from "./sqlite";
 

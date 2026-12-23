@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeAnnotations } from "@factorify/annotations";
+import { makeAnnotations } from "@domains/annotations";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { run } from "@factorify/testing/testing";
 import { holdRunForReview } from "./control-plane-runs";

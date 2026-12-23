@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { checkDependencyCycles, checkOwnership, schemaTables } from "./project";
+import { checkDependencyCycles, checkDomainNames, checkOwnership, schemaTables } from "./project";
 
 it("discovers multiline renamed and namespaced table factories for ownership comparison", () => {
   const path = "packages/domains/notes/src/schema.ts";
@@ -34,6 +34,11 @@ it("rejects a table declared twice, naming both places", () => {
   expect(checkOwnership([notes, copy])).toEqual([
     "packages/domains/queues/src/schema.ts: table notes is already declared in packages/domains/notes/src/schema.ts",
   ]);
+});
+it("rejects a domain whose package is not named after its folder", () => {
+  const directory = "packages/domains/notes";
+  expect(checkDomainNames([{ directory, name: "@domains/notes" }])).toEqual([]);
+  expect(checkDomainNames([{ directory, name: "@factorify/notes" }])).toEqual(["packages/domains/notes/package.json: name it @domains/notes, not @factorify/notes"]);
 });
 it("rejects cyclic declared dependencies, even if their schema-only edges have no executable import", () => {
   expect(

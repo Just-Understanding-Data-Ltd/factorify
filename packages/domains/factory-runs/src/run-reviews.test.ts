@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeAnnotations } from "@factorify/annotations";
+import { makeAnnotations } from "@domains/annotations";
 import type { EntryKind, EntryOutcome, ReviewFile, Wait } from "@factorify/sdk/protocol";
 import { run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";

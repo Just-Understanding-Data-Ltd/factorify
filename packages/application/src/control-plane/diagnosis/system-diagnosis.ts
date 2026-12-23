@@ -1,9 +1,9 @@
 /** Whether everything is set up, in plain words, and what to do about what is not. It only reads. */
 import { Effect, Option, Schema } from "effect";
-import type { Alert } from "@factorify/audit";
+import type { Alert } from "@domains/audit";
 import type { ConfigWarning } from "@factorify/config";
-import type { FactoryEvent } from "@factorify/factory-runs";
-import type { Worker } from "@factorify/hosts";
+import type { FactoryEvent } from "@domains/factory-runs";
+import type { Worker } from "@domains/hosts";
 import { decodeStrings } from "@factorify/runtime";
 import { claimLimits } from "../claim-rules";
 import { configWarnings } from "../configured-queues";

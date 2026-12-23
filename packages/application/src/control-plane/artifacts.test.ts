@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { makeRunArtifacts, makeRunEnrichments, makeRunHierarchy, openAttempt, type RunArtifact } from "@factorify/factory-runs";
+import { makeRunArtifacts, makeRunEnrichments, makeRunHierarchy, openAttempt, type RunArtifact } from "@domains/factory-runs";
 import { failureOf, run, tempDir } from "@factorify/testing/testing";
 import { locatePublishedPath, locateRunArtifact, parseByteRange } from "./artifacts";
 import { failureCode, openTestDb } from "./use-cases/testing";

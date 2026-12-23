@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeWebhookTriggers, signWebhookPayload } from "@factorify/factories";
+import { makeWebhookTriggers, signWebhookPayload } from "@domains/factories";
 import { addFactories } from "../run-workflow/testing";
 import { makeEnterpriseRepo } from "../db/enterprise-repo";
 import { createSecretsCipher } from "../db/secrets-crypto";

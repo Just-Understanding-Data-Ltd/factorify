@@ -1,5 +1,5 @@
 {
-  "name": "@factorify/agents",
+  "name": "@domains/agents",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -10,8 +10,8 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@factorify/bandit-arms": "workspace:*",
-    "@factorify/factory-runs": "workspace:*",
+    "@domains/bandit-arms": "workspace:*",
+    "@domains/factory-runs": "workspace:*",
     "@factorify/provider-core": "workspace:*",
     "@factorify/provider-registry": "workspace:*",
     "@factorify/runtime": "workspace:*",

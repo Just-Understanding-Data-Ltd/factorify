@@ -3,7 +3,7 @@
  * an embedding), and similarity search over those embeddings within a factory.
  */
 import { Effect, Option } from "effect";
-import { isEmbeddingVector, MAX_EMBEDDING_DIMENSIONS } from "@factorify/factory-runs";
+import { isEmbeddingVector, MAX_EMBEDDING_DIMENSIONS } from "@domains/factory-runs";
 import { decodeJson, isJsonObject } from "@factorify/runtime";
 import { fromDomainError, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/enrichments";

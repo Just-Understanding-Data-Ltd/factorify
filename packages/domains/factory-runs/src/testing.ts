@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Effect, Schema } from "effect";
-import { annotations } from "@factorify/annotations/schema";
+import { annotations } from "@domains/annotations/schema";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { rowBuilder } from "@factorify/testing";
 import { openTestDb, run } from "@factorify/testing/testing";

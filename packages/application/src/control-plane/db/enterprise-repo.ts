@@ -1,9 +1,9 @@
 import { Effect, Option, Schema } from "effect";
-import { resolveRunArm } from "@factorify/bandit-arms";
-import { hashRunConfig } from "@factorify/factories";
-import { computeTopicHash, factoryRefusal, insertQueuedRootRun, RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "@factorify/factory-runs";
+import { resolveRunArm } from "@domains/bandit-arms";
+import { hashRunConfig } from "@domains/factories";
+import { computeTopicHash, factoryRefusal, insertQueuedRootRun, RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "@domains/factory-runs";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
-import { ensureIntakeQueue } from "@factorify/queues";
+import { ensureIntakeQueue } from "@domains/queues";
 import { decodeJson, newId } from "@factorify/runtime";
 import { ControlPlaneError, type TopicProposalInput } from "../schemas";
 import { keysetPage, readKeysetCursor } from "./keyset";

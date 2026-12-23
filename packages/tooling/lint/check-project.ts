@@ -7,7 +7,7 @@ import ts from "typescript";
 import { repositoryRoot } from "./context.mjs";
 import { checkCovered, checkFileNames, checkOxlintConfig, checkScripts, checkSuppressions, checkTsconfig, isCode } from "./loopholes";
 import plugin from "./plugin.mjs";
-import { checkDependencyCycles, checkOwnership, schemaTables } from "./project";
+import { checkDependencyCycles, checkDomainNames, checkOwnership, schemaTables } from "./project";
 import { scanHardcodedSecrets } from "./secrets";
 
 const root = repositoryRoot(process.cwd());
@@ -33,9 +33,10 @@ const decodeManifest = Schema.decodeSync(
   ),
 );
 const manifests = await Promise.all(
-  [...(await packagesIn("packages")), ...(await packagesIn("packages/media")), ...(await packagesIn("packages/providers")), ...domains].map(async (directory) =>
-    decodeManifest(await readFile(join(root, directory, "package.json"), "utf8")),
-  ),
+  [...(await packagesIn("packages")), ...(await packagesIn("packages/media")), ...(await packagesIn("packages/providers")), ...domains].map(async (directory) => ({
+    directory,
+    ...decodeManifest(await readFile(join(root, directory, "package.json"), "utf8")),
+  })),
 );
 
 const read = (path: string) => readFile(join(root, path), "utf8");
@@ -61,6 +62,7 @@ const failures = [
   ...checkTsconfig("apps/workbench/tsconfig.json", await read("apps/workbench/tsconfig.json")),
   ...checkScripts(await read("package.json")),
   ...checkOwnership(tables),
+  ...checkDomainNames(manifests.filter(({ directory }) => domains.includes(directory))),
   ...checkDependencyCycles(Object.fromEntries(manifests.map(({ name, dependencies }) => [name, Object.keys(dependencies ?? {})]))),
   ...(await scanHardcodedSecrets(root)),
 ];

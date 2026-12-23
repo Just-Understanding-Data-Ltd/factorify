@@ -6,7 +6,7 @@
 import { randomInt } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { insertAnnotation } from "@factorify/annotations";
+import { insertAnnotation } from "@domains/annotations";
 import { type ControlPlaneSqlite, newId, sqliteAttempt } from "@factorify/runtime";
 import {
   ArtifactSchema,

@@ -3,7 +3,7 @@
  * workflow detail page and the settings of its review page. An operator can change or reset both.
  */
 import { Effect } from "effect";
-import { inferPayloadFieldsForFactory } from "@factorify/factories";
+import { inferPayloadFieldsForFactory } from "@domains/factories";
 import { optimizerPlugin } from "@factorify/optimizer";
 import { declaredAgents } from "../arm-agents";
 import type { ReviewSettings } from "@factorify/sdk/protocol";

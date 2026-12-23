@@ -7,7 +7,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, lte, or, sql } from "drizzle-orm";
 import { Data, Effect, Option } from "effect";
-import { resolveRunArm, seedFromKey } from "@factorify/bandit-arms";
+import { resolveRunArm, seedFromKey } from "@domains/bandit-arms";
 import {
   activeScheduleRunIds,
   cancelRunInTransaction,
@@ -16,8 +16,8 @@ import {
   insertQueuedRootRun,
   RunCancellationError,
   runExistsForInput,
-} from "@factorify/factory-runs";
-import { ensureIntakeQueue } from "@factorify/queues";
+} from "@domains/factory-runs";
+import { ensureIntakeQueue } from "@domains/queues";
 import { type ControlPlaneSqlite, decodeJson, newId, parseJsonObject, sqliteAttempt } from "@factorify/runtime";
 import { computeNextFireIso, computeUpcomingFireIsos, parseCronExpression } from "./schedule";
 import { workflowSchedules } from "./schema";

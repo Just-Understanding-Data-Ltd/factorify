@@ -1,10 +1,10 @@
 import { sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
-import { closeWaitingMessages } from "@factorify/agents";
-import { makeAlerts } from "@factorify/audit";
-import { resolveRunArm } from "@factorify/bandit-arms";
+import { closeWaitingMessages } from "@domains/agents";
+import { makeAlerts } from "@domains/audit";
+import { resolveRunArm } from "@domains/bandit-arms";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
-import { hashRunConfig } from "@factorify/factories";
+import { hashRunConfig } from "@domains/factories";
 import {
   attemptsUsed,
   factoryRefusal,
@@ -25,7 +25,7 @@ import {
   spawnChildRun,
   transitionRun,
   UNSUCCESSFUL_RUN_STATUSES,
-} from "@factorify/factory-runs";
+} from "@domains/factory-runs";
 import { newId, parseJsonObject } from "@factorify/runtime";
 import type { AlertNotifier, EventBus } from "./adapters";
 import { announceChildSpawn, childSpawnContext } from "./child-spawn";

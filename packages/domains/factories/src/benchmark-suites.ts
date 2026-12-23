@@ -6,8 +6,8 @@
  */
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
-import { activateArm, findArmFactoryId, listFactoryArms } from "@factorify/bandit-arms";
-import { factoryPassMark, findRunForBenchmark } from "@factorify/factory-runs";
+import { activateArm, findArmFactoryId, listFactoryArms } from "@domains/bandit-arms";
+import { factoryPassMark, findRunForBenchmark } from "@domains/factory-runs";
 import { newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { BenchmarkComparisonMatrix } from "./benchmark-schema";
 import { computeBenchmarkComparison, estimateReplayCellFromLiveArmMean } from "./benchmark";

@@ -1,5 +1,5 @@
 {
-  "name": "@factorify/bandit-arms",
+  "name": "@domains/bandit-arms",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@factorify/factory-runs": "workspace:*",
+    "@domains/factory-runs": "workspace:*",
     "@factorify/runtime": "workspace:*",
     "@factorify/sdk": "workspace:*",
     "drizzle-orm": "catalog:",

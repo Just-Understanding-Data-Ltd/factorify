@@ -5,7 +5,7 @@ import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
-import { listSettledRuns, OPEN_RUN_STATUSES, openAttempt, PLACE_SQL, recordArtifact, sha256Hex, TERMINAL_RUN_STATUSES } from "@factorify/factory-runs";
+import { listSettledRuns, OPEN_RUN_STATUSES, openAttempt, PLACE_SQL, recordArtifact, sha256Hex, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
 import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { locateRunArtifact } from "./artifacts";
 import { makeLocalFileMover, runLocalFileMover } from "./local-files";

@@ -20,7 +20,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@factorify/factories": "workspace:*",
+    "@domains/factories": "workspace:*",
     "@factorify/testing": "workspace:*",
     "esbuild": "^0.27.0"
   }

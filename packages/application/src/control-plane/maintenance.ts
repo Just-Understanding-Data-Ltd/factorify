@@ -3,8 +3,8 @@
  * maintenance sweep. The server only runs them on timers.
  */
 import { Cause, Clock, type Duration, Effect, Schedule } from "effect";
-import type { ScheduleTriggerOutcome } from "@factorify/factories";
-import { pruneClosedRunHistory, timeOutExpiredRuns } from "@factorify/factory-runs";
+import type { ScheduleTriggerOutcome } from "@domains/factories";
+import { pruneClosedRunHistory, timeOutExpiredRuns } from "@domains/factory-runs";
 import { sweepProposals } from "./gepa";
 import type { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";

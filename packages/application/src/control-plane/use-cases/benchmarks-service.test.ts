@@ -2,13 +2,13 @@
 // SQLite harness of its own yet, so its service tests run here next to the migrations.
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeBenchmarks } from "@factorify/factories";
+import { makeBenchmarks } from "@domains/factories";
 import { controlPlaneSchema } from "../db/schema";
 import {
   createBenchmarkCasesFactory,
   createBenchmarkRunsFactory,
   createBenchmarkSuitesFactory,
-} from "@factorify/factories/testing";
+} from "@domains/factories/testing";
 import { failureOf } from "@factorify/testing/testing";
 import { openTestDb } from "./testing";
 

@@ -2,7 +2,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
-import { timeOutExpiredRuns } from "@factorify/factory-runs";
+import { timeOutExpiredRuns } from "@domains/factory-runs";
 import { sweepControlPlane } from "../maintenance";
 import { failed, later, ok, reopen, T0, t, useWorkflowTest } from "../run-workflow/testing";
 import { RunDiagnosisSchema } from "../schemas-diagnosis";

@@ -1,6 +1,6 @@
 import { Effect, Option, Result, Schema, Struct } from "effect";
-import type { PublicProviderView } from "@factorify/agents";
-import { applyVerticalReviewSettings } from "@factorify/annotations";
+import type { PublicProviderView } from "@domains/agents";
+import { applyVerticalReviewSettings } from "@domains/annotations";
 import { type Improve, ImproveSchema, RewardFormulaSchema } from "@factorify/sdk/factory-settings";
 import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
 import { checkArmAgents } from "./arm-agents";

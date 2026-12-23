@@ -2,7 +2,7 @@ import type { SQLOutputValue } from "node:sqlite";
 import { Effect, Exit, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
-import { requestRunCancel } from "@factorify/factory-runs";
+import { requestRunCancel } from "@domains/factory-runs";
 import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { parseCsvToItems } from "./queues-andon";
 import { QueuePushBodySchema, type WorkerCompleteInput } from "./schemas";

@@ -4,9 +4,9 @@ import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { controlPlaneSchema } from "./schema";
-import { makeWorkflowSchedules } from "@factorify/factories";
-import { createWorkflowSchedulesFactory } from "@factorify/factories/testing";
-import { createControlPlaneRunsTable } from "@factorify/factory-runs/testing";
+import { makeWorkflowSchedules } from "@domains/factories";
+import { createWorkflowSchedulesFactory } from "@domains/factories/testing";
+import { createControlPlaneRunsTable } from "@domains/factory-runs/testing";
 import { openTestDb } from "../use-cases/testing";
 
 // Until Drizzle migrations own the control-plane database, each Drizzle table must describe the

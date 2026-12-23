@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeAnnotations } from "@factorify/annotations";
+import { makeAnnotations } from "@domains/annotations";
 import { eq } from "drizzle-orm";
 import type { Schema } from "effect";
 import type { Preference, Side } from "@factorify/sdk/protocol";

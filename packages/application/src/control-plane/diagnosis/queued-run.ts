@@ -1,8 +1,8 @@
 /** What keeps a queued run from being claimed, by the rules that the claim itself follows. */
 import { Effect, Option } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
-import { attemptsUsed, endedAttempts } from "@factorify/factory-runs";
-import type { Worker, WorkerLoad } from "@factorify/hosts";
+import { attemptsUsed, endedAttempts } from "@domains/factory-runs";
+import type { Worker, WorkerLoad } from "@domains/hosts";
 import { decodeStrings, sqliteAttempt } from "@factorify/runtime";
 import { agentCapability } from "@factorify/sdk/settings";
 import { claimLimits } from "../claim-rules";

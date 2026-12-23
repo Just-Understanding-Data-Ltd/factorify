@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { makeAgentTranscripts } from "@factorify/agents";
-import { makeRunHierarchy } from "@factorify/factory-runs";
+import { makeAgentTranscripts } from "@domains/agents";
+import { makeRunHierarchy } from "@domains/factory-runs";
 import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { openTestDb } from "../use-cases/testing";
 import type { SqliteDb } from "./sqlite";

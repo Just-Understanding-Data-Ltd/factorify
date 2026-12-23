@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { makeBenchmarks } from "@factorify/factories";
+import { makeBenchmarks } from "@domains/factories";
 import { describe, expect, it } from "vitest";
 import { makeEnterpriseRepo } from "../db/enterprise-repo";
 import {

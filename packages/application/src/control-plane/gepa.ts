@@ -18,12 +18,12 @@ import {
   measureArms,
   unsettledProposals,
   withInstructions,
-} from "@factorify/bandit-arms";
-import { hashRunConfig } from "@factorify/factories";
-import { appendFactoryEvent, entryOutcome, factoryPassMark, findEntry, insertQueuedRootRun, makeFactoryEventEnvelope, sha256Hex } from "@factorify/factory-runs";
-import { someWorkerOffers } from "@factorify/hosts";
+} from "@domains/bandit-arms";
+import { hashRunConfig } from "@domains/factories";
+import { appendFactoryEvent, entryOutcome, factoryPassMark, findEntry, insertQueuedRootRun, makeFactoryEventEnvelope, sha256Hex } from "@domains/factory-runs";
+import { someWorkerOffers } from "@domains/hosts";
 import { ACCEPTED_STEP, improveInstructions, optimizerPlugin, promptChars, Proposal, PROPOSAL_FACTORY_ID, PROPOSAL_QUEUE_ID, ProposalInput } from "@factorify/optimizer";
-import { ensureIntakeQueue } from "@factorify/queues";
+import { ensureIntakeQueue } from "@domains/queues";
 import { ImproveSchema } from "@factorify/sdk/factory-settings";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { agentCapability, choose, type NamedAgent } from "@factorify/sdk/settings";

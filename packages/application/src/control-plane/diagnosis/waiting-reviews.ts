@@ -1,6 +1,6 @@
 /** What waits for a person to decide, and where they may send it back to. It only reads. */
 import { Effect } from "effect";
-import { liveEntries, placesToGoBack, rewindTargetOf, type RunEntryRow } from "@factorify/factory-runs";
+import { liveEntries, placesToGoBack, rewindTargetOf, type RunEntryRow } from "@domains/factory-runs";
 import { sqliteAttempt } from "@factorify/runtime";
 import { ControlPlaneError } from "../schemas";
 import type { WaitingReview } from "../schemas-diagnosis";

@@ -70,6 +70,13 @@ export const checkOwnership = (tables: readonly TableDeclaration[]) => {
   return failures;
 };
 
+/** A domain's package is named after its folder, so that an import shows which domain it is from. */
+export const checkDomainNames = (domains: ReadonlyArray<{ readonly directory: string; readonly name: string }>) =>
+  domains.flatMap(({ directory, name }) => {
+    const expected = `@domains/${directory.slice(directory.lastIndexOf("/") + 1)}`;
+    return name === expected ? [] : [`${directory}/package.json: name it ${expected}, not ${name}`];
+  });
+
 /** Check declared workspace dependencies, including schema-only edges. */
 export const checkDependencyCycles = (
   graph: Readonly<Record<string, readonly string[]>>,

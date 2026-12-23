@@ -133,7 +133,7 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@factorify/factories':
+      '@domains/factories':
         specifier: workspace:*
         version: link:../../packages/domains/factories
       '@factorify/testing':
@@ -185,33 +185,42 @@ importers:
 
   packages/application:
     dependencies:
-      '@factorify/agents':
+      '@domains/agents':
         specifier: workspace:*
         version: link:../domains/agents
-      '@factorify/annotations':
+      '@domains/annotations':
         specifier: workspace:*
         version: link:../domains/annotations
-      '@factorify/audit':
+      '@domains/audit':
         specifier: workspace:*
         version: link:../domains/audit
-      '@factorify/auth':
+      '@domains/auth':
         specifier: workspace:*
         version: link:../domains/auth
-      '@factorify/bandit-arms':
+      '@domains/bandit-arms':
         specifier: workspace:*
         version: link:../domains/bandit-arms
+      '@domains/factories':
+        specifier: workspace:*
+        version: link:../domains/factories
+      '@domains/factory-runs':
+        specifier: workspace:*
+        version: link:../domains/factory-runs
+      '@domains/hosts':
+        specifier: workspace:*
+        version: link:../domains/hosts
+      '@domains/queues':
+        specifier: workspace:*
+        version: link:../domains/queues
+      '@domains/rubrics':
+        specifier: workspace:*
+        version: link:../domains/rubrics
+      '@domains/spend':
+        specifier: workspace:*
+        version: link:../domains/spend
       '@factorify/config':
         specifier: workspace:*
         version: link:../config
-      '@factorify/factories':
-        specifier: workspace:*
-        version: link:../domains/factories
-      '@factorify/factory-runs':
-        specifier: workspace:*
-        version: link:../domains/factory-runs
-      '@factorify/hosts':
-        specifier: workspace:*
-        version: link:../domains/hosts
       '@factorify/optimizer':
         specifier: workspace:*
         version: link:../optimizer
@@ -221,21 +230,12 @@ importers:
       '@factorify/provider-registry':
         specifier: workspace:*
         version: link:../providers/registry
-      '@factorify/queues':
-        specifier: workspace:*
-        version: link:../domains/queues
-      '@factorify/rubrics':
-        specifier: workspace:*
-        version: link:../domains/rubrics
       '@factorify/runtime':
         specifier: workspace:*
         version: link:../runtime
       '@factorify/sdk':
         specifier: workspace:*
         version: link:../sdk
-      '@factorify/spend':
-        specifier: workspace:*
-        version: link:../domains/spend
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.4(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@effect/sql-pg@4.2.1(effect@4.2.1))(@opentelemetry/api@1.9.0)(@types/mssql@9.1.11)(@types/pg@8.23.1)(effect@4.2.1)(mssql@11.0.2)(pg@8.23.1)(typebox@1.3.27)(zod@4.6.6)
@@ -259,10 +259,10 @@ importers:
 
   packages/domains/agents:
     dependencies:
-      '@factorify/bandit-arms':
+      '@domains/bandit-arms':
         specifier: workspace:*
         version: link:../bandit-arms
-      '@factorify/factory-runs':
+      '@domains/factory-runs':
         specifier: workspace:*
         version: link:../factory-runs
       '@factorify/provider-core':
@@ -334,7 +334,7 @@ importers:
 
   packages/domains/bandit-arms:
     dependencies:
-      '@factorify/factory-runs':
+      '@domains/factory-runs':
         specifier: workspace:*
         version: link:../factory-runs
       '@factorify/runtime':
@@ -352,13 +352,13 @@ importers:
 
   packages/domains/factories:
     dependencies:
-      '@factorify/bandit-arms':
+      '@domains/bandit-arms':
         specifier: workspace:*
         version: link:../bandit-arms
-      '@factorify/factory-runs':
+      '@domains/factory-runs':
         specifier: workspace:*
         version: link:../factory-runs
-      '@factorify/queues':
+      '@domains/queues':
         specifier: workspace:*
         version: link:../queues
       '@factorify/runtime':
@@ -377,7 +377,7 @@ importers:
 
   packages/domains/factory-runs:
     dependencies:
-      '@factorify/annotations':
+      '@domains/annotations':
         specifier: workspace:*
         version: link:../annotations
       '@factorify/runtime':

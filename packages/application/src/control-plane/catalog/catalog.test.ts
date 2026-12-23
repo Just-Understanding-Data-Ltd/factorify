@@ -60,25 +60,15 @@ describe("control-plane catalog", () => {
   it("reaches only effect and browser-safe modules", () => {
     const repoRoot = resolve(import.meta.dirname, "../../../../..");
     const packageEntry = (specifier: string): string => {
-      const match = /^@factorify\/([^/]+)(?:\/(.+))?$/.exec(specifier);
-      if (!match?.[1]) throw new Error(`unexpected import ${specifier}`);
-      const [, name, subpath] = match;
-      const provider = /^provider-(.+)$/.exec(name ?? "")?.[1];
-      for (const dir of provider ? [`packages/providers/${provider}`] : [`packages/domains/${name}`, `packages/${name}`]) {
-        const manifestPath = resolve(repoRoot, dir, "package.json");
-        let manifest: string;
-        try {
-          manifest = readFileSync(manifestPath, "utf8");
-        } catch {
-          continue;
-        }
-        const { exports } = Schema.decodeUnknownSync(
-          Schema.fromJsonString(Schema.Struct({ exports: Schema.Record(Schema.String, Schema.String) })),
-        )(manifest);
-        const target = exports[subpath ? `./${subpath}` : "."];
-        if (target) return resolve(repoRoot, dir, target);
-      }
-      throw new Error(`cannot resolve ${specifier}`);
+      const [, scope, name = "", subpath] = /^@(factorify|domains)\/([^/]+)(?:\/(.+))?$/.exec(specifier) ?? [];
+      const provider = /^provider-(.+)$/.exec(name)?.[1];
+      const dir = scope === "domains" ? `packages/domains/${name}` : provider ? `packages/providers/${provider}` : `packages/${name}`;
+      const { exports } = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ exports: Schema.Record(Schema.String, Schema.String) })))(
+        readFileSync(resolve(repoRoot, dir, "package.json"), "utf8"),
+      );
+      const target = exports[subpath ? `./${subpath}` : "."];
+      if (!target) throw new Error(`cannot resolve ${specifier}`);
+      return resolve(repoRoot, dir, target);
     };
     const seen = new Set<string>();
     const externals = new Set<string>();
@@ -89,7 +79,7 @@ describe("control-plane catalog", () => {
       for (const [, typeOnly, specifier] of source.matchAll(/^(?:import|export)(\s+type)?[^"']*?from\s+["']([^"']+)["']/gm)) {
         if (!specifier || typeOnly) continue;
         if (specifier.startsWith(".")) visit(resolve(dirname(file), specifier.endsWith(".ts") ? specifier : `${specifier}.ts`));
-        else if (specifier.startsWith("@factorify/")) visit(packageEntry(specifier));
+        else if (/^@(factorify|domains)\//.test(specifier)) visit(packageEntry(specifier));
         else externals.add(specifier);
       }
     };

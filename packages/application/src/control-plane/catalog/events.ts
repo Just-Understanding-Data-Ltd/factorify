@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { FactoryEventEnvelopeSchema } from "@factorify/factory-runs/api";
+import { FactoryEventEnvelopeSchema } from "@domains/factory-runs/api";
 import { contract } from "./contract";
 
 export const eventSchema = contract({

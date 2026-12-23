@@ -24,12 +24,12 @@ const reported = (messageId: string, filename: string, imports: ReadonlyArray<st
 
 new RuleTester({ cwd: root }).run("import-boundaries", rule, {
   valid: [
-    { filename: domain, code: "import { makeAudit } from '@factorify/audit'; import { queues } from './schema';" },
-    { filename: domain, code: "import { workers } from '@factorify/hosts/schema'; import { WebhookTrigger } from '@factorify/factories/api';" },
+    { filename: domain, code: "import { makeAudit } from '@domains/audit'; import { queues } from './schema';" },
+    { filename: domain, code: "import { workers } from '@domains/hosts/schema'; import { WebhookTrigger } from '@domains/factories/api';" },
     { filename: domain, code: "import { describeSqliteFailure } from '@factorify/runtime';" },
-    { filename: domainTest, code: "import { rowBuilder } from '@factorify/testing'; import { createWorkersFactory } from '@factorify/hosts/testing'; import { seed } from './testing';" },
+    { filename: domainTest, code: "import { rowBuilder } from '@factorify/testing'; import { createWorkersFactory } from '@domains/hosts/testing'; import { seed } from './testing';" },
     { filename: resolve(root, "packages/domains/queues/src/testing.ts"), code: "import { rowBuilder } from '@factorify/testing';" },
-    { filename: useCase, code: "import { makeQueues } from '@factorify/queues'; import { queues } from '@factorify/queues/schema';" },
+    { filename: useCase, code: "import { makeQueues } from '@domains/queues'; import { queues } from '@domains/queues/schema';" },
     { filename: app, code: "import { makeEventBus } from '@factorify/application/control-plane'; import { sha256Hex } from '@factorify/application/control-plane/worker';" },
     { filename: app, code: "import { controlPlaneCatalog } from '@factorify/application/control-plane/catalog'; import { config } from '@factorify/config';" },
     { filename: app, code: "import { createWorker } from '@factorify/worker';" },
@@ -46,7 +46,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     { filename: provider("registry/src/catalog.ts"), code: "import { claudeInfo } from '@factorify/provider-claude/info';" },
     { filename: worker, code: "import { mediaCapability } from '@factorify/media-core'; import { makeMedia } from '@factorify/media-core/node'; import { elevenLabs } from '@factorify/media-elevenlabs';" },
     { filename: media, code: "import { callProvider } from '@factorify/media-core'; import { elevenLabsModels } from './models';" },
-    { filename: appTest, code: "import { signWebhookPayload } from '@factorify/factories/testing';" },
+    { filename: appTest, code: "import { signWebhookPayload } from '@domains/factories/testing';" },
     { filename: browser, code: "import { Effect } from 'effect'; import { AttachmentRefSchema } from '@factorify/application/control-plane/schemas'; import { makeControlPlaneClient } from '@factorify/application/control-plane/catalog';" },
     { filename: browser, code: "const text = 'import { db } from drizzle-orm';" },
     { filename: sdk, code: "import { Activity } from 'effect/workflow';" },
@@ -54,17 +54,17 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
   ],
   invalid: [
     ...reported("domain", app, [
-      "import { putR2Buffer } from '@factorify/factory-runs';",
-      "import type { WebhookTrigger } from '@factorify/factories/api';",
-      "export { queues } from '@factorify/queues/schema';",
-      "const agents = import('@factorify/agents');",
+      "import { putR2Buffer } from '@domains/factory-runs';",
+      "import type { WebhookTrigger } from '@domains/factories/api';",
+      "export { queues } from '@domains/queues/schema';",
+      "const agents = import('@domains/agents');",
       "import { queues } from '../../../packages/domains/queues/src/schema';",
     ]),
-    ...reported("domain", appTest, ["import { makeAudit } from '@factorify/audit';"]),
-    ...reported("domain", browser, ["import { WebhookTrigger } from '@factorify/factories/api';"]),
+    ...reported("domain", appTest, ["import { makeAudit } from '@domains/audit';"]),
+    ...reported("domain", browser, ["import { WebhookTrigger } from '@domains/factories/api';"]),
     ...reported("domain", worker, [
-      "import { putR2Buffer } from '@factorify/factory-runs';",
-      "import type { WebhookTrigger } from '@factorify/factories/api';",
+      "import { putR2Buffer } from '@domains/factory-runs';",
+      "import type { WebhookTrigger } from '@domains/factories/api';",
       "import { queues } from '../../domains/queues/src/schema';",
     ]),
     ...reported("store", worker, [
@@ -86,7 +86,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       "import { codexInfo } from '@factorify/provider-codex/info';",
       "import { AGENT_PROVIDERS } from '@factorify/provider-registry';",
       "import { PROVIDER_CATALOG } from '@factorify/provider-registry/catalog';",
-      "import type { AgentSession } from '@factorify/agents';",
+      "import type { AgentSession } from '@domains/agents';",
       "import { sha256Hex } from '@factorify/application/control-plane/worker';",
       "import { describeSqliteFailure } from '@factorify/runtime';",
       "import { runProcess } from '@factorify/provider-core/src/process';",
@@ -116,7 +116,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     ...reported("testing", domain, [
       "import { seed } from './testing';",
       "import { rowBuilder } from '@factorify/testing';",
-      "import { createWorkersFactory } from '@factorify/hosts/testing';",
+      "import { createWorkersFactory } from '@domains/hosts/testing';",
     ]),
     ...[domain, domainTest, useCase, app, worker, vertical].flatMap((filename) =>
       reported("workflow", filename, [
@@ -130,11 +130,11 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       "import { controlPlaneCatalog } from '@factorify/application/control-plane/catalog';",
     ]),
     ...reported("private", domain, [
-      "export { workers } from '@factorify/hosts/src/service';",
-      "type Host = import('@factorify/hosts/src/service').Host;",
-      "const hosts = require('@factorify/hosts/src/service');",
-      "import hosts = require('@factorify/hosts/src/service');",
-      "const hosts = import(`@factorify/hosts/src/service`);",
+      "export { workers } from '@domains/hosts/src/service';",
+      "type Host = import('@domains/hosts/src/service').Host;",
+      "const hosts = require('@domains/hosts/src/service');",
+      "import hosts = require('@domains/hosts/src/service');",
+      "const hosts = import(`@domains/hosts/src/service`);",
     ]),
     ...reported("private", app, ["import { store } from '@factorify/application/control-plane/db/sqlite';"]),
     ...reported("relative", domain, [

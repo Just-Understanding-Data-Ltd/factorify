@@ -4,7 +4,7 @@
  * activities; an operator spawns children, uploads attachments and resumes.
  */
 import { Effect } from "effect";
-import type { RunActivity } from "@factorify/factory-runs";
+import type { RunActivity } from "@domains/factory-runs";
 import type { ReviewSubject } from "@factorify/sdk/protocol";
 import type { ExecutionRepo } from "../db/execution-repo";
 import { diagnoseRun as diagnose } from "../diagnosis/run-diagnosis";

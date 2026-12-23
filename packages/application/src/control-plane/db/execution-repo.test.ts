@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
-import { holdsRunLease, requestRunCancel, retryDelaySec } from "@factorify/factory-runs";
+import { holdsRunLease, requestRunCancel, retryDelaySec } from "@domains/factory-runs";
 import { must, run } from "@factorify/testing/testing";
 import { openUseCaseTestDeps, type UseCaseTestDeps } from "../use-cases/testing";
 import { queueRules } from "../queue-limit";

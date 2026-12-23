@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { signWebhookPayload } from "@factorify/factories";
-import { finishEntry, startEntry } from "@factorify/factory-runs";
+import { signWebhookPayload } from "@domains/factories";
+import { finishEntry, startEntry } from "@domains/factory-runs";
 import { WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { registerVerticalPlugin } from "./plugins";
 import { addFactories, ARTICLE, factory } from "./run-workflow/testing";

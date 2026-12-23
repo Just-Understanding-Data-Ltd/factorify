@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { signWebhookPayload } from "@factorify/factories/testing";
+import { signWebhookPayload } from "@domains/factories/testing";
 import { must } from "@factorify/testing/testing";
 import { Enqueued, postJson, readJson, testServers, WebhookCreated } from "./test-http";
 

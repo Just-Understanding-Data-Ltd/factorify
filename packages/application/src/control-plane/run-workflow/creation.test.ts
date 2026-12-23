@@ -1,8 +1,8 @@
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { signWebhookPayload } from "@factorify/factories";
-import { pinnedWorkflow } from "@factorify/factory-runs";
+import { signWebhookPayload } from "@domains/factories";
+import { pinnedWorkflow } from "@domains/factory-runs";
 import { runMigrations } from "../db/migrations";
 import { openSqliteDb } from "../db/sqlite";
 import { checkVerticalPlugin, registerVerticalPlugin } from "../plugins";

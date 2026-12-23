@@ -17,8 +17,8 @@ import {
   stampArmConfig,
   toBanditState,
   type TwoLevelArmState,
-} from "@factorify/bandit-arms";
-import { factoryPassMark } from "@factorify/factory-runs";
+} from "@domains/bandit-arms";
+import { factoryPassMark } from "@domains/factory-runs";
 import { checkArmAgents, declaredAgents } from "../arm-agents";
 import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, PROPOSAL_DEPS, proposalOf, requestProposal } from "../gepa";
 import { decodeJson, isJsonObject } from "@factorify/runtime";

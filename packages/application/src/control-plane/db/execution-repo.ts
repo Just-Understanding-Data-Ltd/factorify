@@ -1,6 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { queueLimit, type QueueRefusal, queueRefusal, type QueueRules } from "@factorify/queues";
+import { queueLimit, type QueueRefusal, queueRefusal, type QueueRules } from "@domains/queues";
 import {
   attemptsUsed,
   CLEAR_RUN_LEASE,
@@ -14,9 +14,9 @@ import {
   type RetryPolicy,
   pinnedWorkflow,
   RUN_PASS_THRESHOLD_SQL,
-} from "@factorify/factory-runs";
+} from "@domains/factory-runs";
 import { workflowKey } from "@factorify/sdk/protocol";
-import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@factorify/hosts";
+import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@domains/hosts";
 import { decodeStrings, sqliteAttempt } from "@factorify/runtime";
 import { type ClaimLimits, type QueuedRun, type WorkerLack, workerLack, type WorkerStop, workerStop } from "../claim-rules";
 import { ControlPlaneError } from "../schemas";

@@ -8,7 +8,7 @@ import { mkdirSync, realpathSync, renameSync } from "node:fs";
 import { type FileHandle, open, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { Effect, Stream } from "effect";
-import { holdsRunLease, isSafeRunId, publishedFileAt, publishedR2Key, recordStepOutput } from "@factorify/factory-runs";
+import { holdsRunLease, isSafeRunId, publishedFileAt, publishedR2Key, recordStepOutput } from "@domains/factory-runs";
 import { type Artifact, MEDIA_TYPE } from "@factorify/sdk/protocol";
 import { putR2File } from "./adapters";
 import { type ArtifactSource, locatePublishedPath } from "./artifacts";

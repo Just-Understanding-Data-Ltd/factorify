@@ -10,8 +10,8 @@ import {
   pendingCancelRequest,
   pinnedWorkflow,
   usualStepMs,
-} from "@factorify/factory-runs";
-import type { Worker } from "@factorify/hosts";
+} from "@domains/factory-runs";
+import type { Worker } from "@domains/hosts";
 import { sqliteAttempt } from "@factorify/runtime";
 import { isNote, workflowKey } from "@factorify/sdk/protocol";
 import type { RunRow } from "../db/rows";

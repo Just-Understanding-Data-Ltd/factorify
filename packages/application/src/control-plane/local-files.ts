@@ -14,7 +14,7 @@ import {
   publishedFileAt,
   publishedPath,
   removeEmptiedFolders,
-} from "@factorify/factory-runs";
+} from "@domains/factory-runs";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
 

@@ -2,7 +2,7 @@ import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeReviewSettings } from "@factorify/annotations";
+import { makeReviewSettings } from "@domains/annotations";
 import { DEFAULT_REVIEW_SETTINGS } from "@factorify/sdk/protocol";
 import { tempDir } from "@factorify/testing/testing";
 import { importPluginFiles } from "./plugin-files";

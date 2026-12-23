@@ -24,8 +24,8 @@ export {
   type WorkerQueueSettings,
   workerQueueText,
   type WorkerResource,
-} from "@factorify/hosts/api";
-export type { WorkerOAuthReport } from "@factorify/agents";
+} from "@domains/hosts/api";
+export type { WorkerOAuthReport } from "@domains/agents";
 export {
   buildR2SignedRequest,
   type FactoryEventPayloadValue,
@@ -37,7 +37,7 @@ export {
   type R2S3Config,
   sha256OfFile,
   summarizeProbedItems,
-} from "@factorify/factory-runs";
+} from "@domains/factory-runs";
 export {
   abortedAttemptReport,
   type AttemptAbortReason,

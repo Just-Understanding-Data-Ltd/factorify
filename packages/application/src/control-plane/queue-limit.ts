@@ -1,7 +1,7 @@
 /** An adaptive queue's limit after one of its attempts ended: what the attempt says, and the event of a change. */
 import type { FactorifyConfig } from "@factorify/config";
-import { appendFactoryEvent, attemptStartedAt, failedByChild, type FactoryEventEnvelope, makeFactoryEventEnvelope, stepPace } from "@factorify/factory-runs";
-import { adjustQueueLimit, classifyErrorSignal, type CongestionSignal, isSlow, type QueueRules } from "@factorify/queues";
+import { appendFactoryEvent, attemptStartedAt, failedByChild, type FactoryEventEnvelope, makeFactoryEventEnvelope, stepPace } from "@domains/factory-runs";
+import { adjustQueueLimit, classifyErrorSignal, type CongestionSignal, isSlow, type QueueRules } from "@domains/queues";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 
 /** What the operator's settings say about how much of a queue may run at once. */

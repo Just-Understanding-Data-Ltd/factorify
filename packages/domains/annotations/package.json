@@ -1,5 +1,5 @@
 {
-  "name": "@factorify/annotations",
+  "name": "@domains/annotations",
   "private": true,
   "version": "0.1.0",
   "type": "module",

@@ -1,5 +1,5 @@
 /** What an arm sets for its factory's agents, checked before a run is given that arm. */
-import type { PublicProviderView } from "@factorify/agents";
+import type { PublicProviderView } from "@domains/agents";
 import { settingsFor } from "@factorify/provider-core/model";
 import { AgentSchema, choicesSetBy, type NamedAgent } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";

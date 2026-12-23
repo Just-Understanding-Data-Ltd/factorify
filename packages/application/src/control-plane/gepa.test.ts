@@ -1,6 +1,6 @@
 /** Proposals on a real control plane: what they learn from, what limits them, and the arm they end as. */
 import { defaultFactorifyConfig, mergeFactorifyConfig, type FactorifyConfig } from "@factorify/config";
-import { pruneClosedRunHistory } from "@factorify/factory-runs";
+import { pruneClosedRunHistory } from "@domains/factory-runs";
 import { ACCEPTED_STEP, promptChars, PROPOSAL_FACTORY_ID, ProposalInput, reflectionPrompt } from "@factorify/optimizer";
 import { Effect, Result, Schema } from "effect";
 import { join } from "node:path";

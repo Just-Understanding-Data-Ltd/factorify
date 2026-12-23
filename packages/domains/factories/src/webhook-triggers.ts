@@ -10,9 +10,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { resolveRunArm, seedFromKey } from "@factorify/bandit-arms";
-import { factoryRefusal, insertQueuedRootRun } from "@factorify/factory-runs";
-import { ensureIntakeQueue } from "@factorify/queues";
+import { resolveRunArm, seedFromKey } from "@domains/bandit-arms";
+import { factoryRefusal, insertQueuedRootRun } from "@domains/factory-runs";
+import { ensureIntakeQueue } from "@domains/queues";
 import { type ControlPlaneSqlite, newHexId, parseJsonObject, type SecretsCipher, sqliteAttempt } from "@factorify/runtime";
 import { webhookDeliveries, webhookTriggers } from "./schema";
 import {
