@@ -1,4 +1,4 @@
-import { Agent, agent, ArtifactSchema, command, defineFactory, definePlugin, humanReview, judge, publishFile, type RunInfo, step, workflow } from "@factorify/sdk";
+import { Agent, agent, ArtifactSchema, command, defineFactory, definePlugin, FileOf, humanReview, judge, publishFile, type RunInfo, step, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
 import { Facts } from "./facts";
 
@@ -61,6 +61,8 @@ export const article = workflow(
   {
     version: 3,
     input: Schema.Struct({ audience: Schema.optionalKey(Schema.String) }),
+    // The article, or the text of the last draft when that was turned down.
+    output: Schema.Union([FileOf("text/markdown"), Schema.String]),
     agents: [Researcher, Writer, Critic],
     // What an arm may vary. The code finds it in `run.settings`.
     settings: { tone: Schema.Literals(["direct", "dry"]) },
