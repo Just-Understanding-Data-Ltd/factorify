@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import { getTableColumns, getTableName } from "drizzle-orm";
 import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect, Schema } from "effect";
@@ -6,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import { controlPlaneSchema } from "./schema";
 import { makeWorkflowSchedules } from "@domains/factories";
 import { createWorkflowSchedulesFactory } from "@domains/factories/testing";
-import { createControlPlaneRunsTable } from "@domains/factory-runs/testing";
 import { openTestDb } from "../use-cases/testing";
 
 // Until Drizzle migrations own the control-plane database, each Drizzle table must describe the
@@ -78,21 +76,6 @@ describe("control-plane Drizzle tables", () => {
       db.raw.close();
     },
   );
-
-  // factory_runs has no control-plane Drizzle declaration yet, so domain tests build it from the
-  // factory-runs testing DDL, which must equal the migrated table column for column.
-  it("factory_runs test DDL matches the migrated table", async () => {
-    const tableInfo = (raw: DatabaseSync) =>
-      [...Schema.decodeUnknownSync(ColumnInfo)(raw.prepare(`PRAGMA table_info(factory_runs)`).all())].sort((a, b) =>
-        a.name.localeCompare(b.name),
-      );
-    const db = await Effect.runPromise(openTestDb());
-    const testDb = new DatabaseSync(":memory:");
-    createControlPlaneRunsTable(testDb);
-    expect(tableInfo(testDb)).toEqual(tableInfo(db.raw));
-    testDb.close();
-    db.raw.close();
-  });
 
   it("reads a row its test factory writes through the owning domain's service", async () => {
     const db = await Effect.runPromise(openTestDb());

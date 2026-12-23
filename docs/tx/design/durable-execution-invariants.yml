@@ -266,7 +266,7 @@ testing_strategy: |
   `it(...)`.
 
   Tests run on an in-memory SQLite database, never a mock. Domain tests create the tables from their Drizzle
-  definitions, and factory_runs with `createControlPlaneRunsTable` of packages/domains/factory-runs/src/testing.ts;
-  packages/application/src/control-plane/db/drizzle-parity.test.ts holds both equal to the migrated database.
+  definitions, in packages/domains/factory-runs/src/testing.ts, which
+  packages/application/src/control-plane/db/drizzle-parity.test.ts holds equal to the migrated database.
   Application tests run the real migrations. Time is passed in, never read from the clock.
 

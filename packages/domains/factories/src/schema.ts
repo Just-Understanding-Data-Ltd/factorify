@@ -126,7 +126,28 @@ export const workflowViews = sqliteTable("workflow_views", {
   updated_at: text("updated_at").notNull(),
 });
 
+export const factories = sqliteTable("factories", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  version: text("version").notNull(),
+  output_type: text("output_type").notNull(),
+  default_rubric_id: text("default_rubric_id").notNull(),
+  approval_mode: text("approval_mode").notNull().default("needs_human_approve"),
+  auto_approve_min_score: real("auto_approve_min_score").default(88),
+  plugin_id: text("plugin_id").notNull().default("core"),
+  updated_at: text("updated_at").notNull(),
+  payload_schema_json: text("payload_schema_json").notNull().default("[]"),
+  /** Its runs' workflow; both null for a factory whose vertical has yet to be loaded with one. */
+  workflow_name: text("workflow_name"),
+  workflow_version: integer("workflow_version"),
+  /** The workflow's named agents, as JSON. */
+  agents_json: text("agents_json").notNull().default("[]"),
+  reward_json: text("reward_json"),
+  improve_json: text("improve_json"),
+});
+
 export const controlPlaneTables = {
+  factories,
   workflowSchedules,
   webhookTriggers,
   webhookDeliveries,

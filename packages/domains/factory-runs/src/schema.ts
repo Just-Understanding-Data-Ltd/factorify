@@ -284,7 +284,68 @@ export const runComparisons = sqliteTable(
   (t) => [index("idx_comparisons_a").on(t.a_run_id), index("idx_comparisons_b").on(t.b_run_id), index("idx_comparisons_factory").on(t.factory_id)],
 );
 
+/** One piece of work. Only the run state machine writes `status`. */
+export const factoryRuns = sqliteTable(
+  "factory_runs",
+  {
+    id: text("id").primaryKey(),
+    factory_id: text("factory_id").notNull(),
+    queue_id: text("queue_id").notNull(),
+    arm_id: text("arm_id").notNull().default("default"),
+    title: text("title").notNull(),
+    status: text("status").notNull().default("queued"),
+    current_stage: text("current_stage").notNull().default(""),
+    priority: text("priority").notNull().default("normal"),
+    input_sha256: text("input_sha256").notNull(),
+    manifest_json: text("manifest_json").notNull(),
+    timeline_ast_json: text("timeline_ast_json"),
+    leased_by_worker: text("leased_by_worker"),
+    lease_expires_at: text("lease_expires_at"),
+    rubric_score: real("rubric_score"),
+    blocker_count: integer("blocker_count").default(0),
+    human_verdict: text("human_verdict"),
+    final_artifact_uri: text("final_artifact_uri"),
+    final_artifact_sha256: text("final_artifact_sha256"),
+    cost_millicents: integer("cost_millicents").notNull().default(0),
+    attempts: integer("attempts").notNull().default(0),
+    last_error: text("last_error"),
+    created_at: text("created_at").notNull(),
+    updated_at: text("updated_at").notNull(),
+    published_at: text("published_at"),
+    parent_run_id: text("parent_run_id"),
+    parent_stage_id: text("parent_stage_id"),
+    root_run_id: text("root_run_id"),
+    depth: integer("depth").notNull().default(0),
+    /** A queued run is not claimed before this; null when it may be at once. */
+    not_before: text("not_before"),
+    parent_close_policy: text("parent_close_policy"),
+    execution_timeout_sec: integer("execution_timeout_sec"),
+    /** JSON list of the capabilities a typed workflow's next step needs; null when it asks for none. */
+    required_capabilities: text("required_capabilities"),
+    /** What the run counts for its arm, from 0 to 1; null while it is no trial of it. */
+    arm_reward: real("arm_reward"),
+  },
+  (t) => [
+    index("idx_runs_queue_status").on(t.queue_id, t.status),
+    index("idx_runs_factory").on(t.factory_id, t.created_at),
+    index("idx_runs_input_sha").on(t.factory_id, t.input_sha256),
+    index("idx_runs_keyset").on(t.created_at, t.id),
+    index("idx_runs_fac_status_keyset").on(t.factory_id, t.status, t.created_at, t.id),
+    index("idx_runs_stage_keyset").on(t.current_stage, t.created_at, t.id),
+    index("idx_runs_lease").on(t.status, t.lease_expires_at),
+    index("idx_runs_status_keyset").on(t.status, t.created_at, t.id),
+    index("idx_runs_fac_keyset").on(t.factory_id, t.created_at, t.id),
+    index("idx_runs_parent").on(t.parent_run_id, t.created_at),
+    index("idx_runs_root").on(t.root_run_id, t.depth, t.created_at),
+    // The DDL has COLLATE NOCASE here, which a Drizzle baseline migration would have to add.
+    index("idx_runs_id_nocase").on(t.id),
+    index("idx_runs_claimable").on(t.status, t.not_before),
+    index("idx_runs_title").on(t.factory_id, t.title),
+  ],
+);
+
 export const controlPlaneTables = {
+  factoryRuns,
   factoryEvents,
   runEnrichments,
   runActivities,

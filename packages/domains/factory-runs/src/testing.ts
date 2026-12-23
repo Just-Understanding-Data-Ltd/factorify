@@ -8,7 +8,7 @@ import { openReviewGate } from "./approval-gates";
 import { holdRunForReview } from "./control-plane-runs";
 import type { SignalLimits } from "./durable-workflow";
 import { findEntry, startEntry } from "./run-entries";
-import { approvalGates, artifacts, factoryEvents, runActivities, runComparisons, runEnrichments, runSpans, workflowJournal, workflowSignals } from "./schema";
+import { approvalGates, artifacts, factoryEvents, factoryRuns, runActivities, runComparisons, runEnrichments, runSpans, workflowJournal, workflowSignals } from "./schema";
 
 export const createFactoryEventsFactory = rowBuilder(factoryEvents);
 export const createRunEnrichmentsFactory = rowBuilder(runEnrichments);
@@ -16,61 +16,13 @@ export const createWorkflowJournalFactory = rowBuilder(workflowJournal);
 export const createRunSpansFactory = rowBuilder(runSpans);
 
 /**
- * The control-plane factory_runs table exactly as the migrations leave it (the CREATE TABLE plus
- * the ensureColumns extras), for domain tests: the table has no control-plane Drizzle declaration
- * yet. drizzle-parity.test.ts in the application package holds this DDL equal to the migrated table.
- */
-export const CONTROL_PLANE_RUNS_DDL = `CREATE TABLE factory_runs (
-  id TEXT PRIMARY KEY,
-  factory_id TEXT NOT NULL,
-  queue_id TEXT NOT NULL,
-  arm_id TEXT NOT NULL DEFAULT 'default',
-  title TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'queued',
-  current_stage TEXT NOT NULL DEFAULT '',
-  priority TEXT NOT NULL DEFAULT 'normal',
-  input_sha256 TEXT NOT NULL,
-  manifest_json TEXT NOT NULL,
-  timeline_ast_json TEXT,
-  leased_by_worker TEXT,
-  lease_expires_at TEXT,
-  rubric_score REAL,
-  blocker_count INTEGER DEFAULT 0,
-  human_verdict TEXT,
-  final_artifact_uri TEXT,
-  final_artifact_sha256 TEXT,
-  cost_millicents INTEGER NOT NULL DEFAULT 0,
-  attempts INTEGER NOT NULL DEFAULT 0,
-  last_error TEXT,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  published_at TEXT,
-  parent_run_id TEXT,
-  parent_stage_id TEXT,
-  root_run_id TEXT,
-  depth INTEGER NOT NULL DEFAULT 0,
-  not_before TEXT,
-  parent_close_policy TEXT,
-  execution_timeout_sec INTEGER,
-  required_capabilities TEXT,
-  arm_reward REAL
-)`;
-
-export const createControlPlaneRunsTable = (raw: DatabaseSync): void => {
-  raw.exec(CONTROL_PLANE_RUNS_DDL);
-};
-
-/**
- * An in-memory control-plane database for the durable workflow tests. The signal, gate, journal,
- * event and activity tables are created from their Drizzle definitions and factory_runs from the migrated DDL
- * (drizzle-parity.test.ts in the application package proves both match the live tables).
- * factories and rubrics have no control-plane Drizzle definition yet, so they get the columns these
- * functions use.
+ * An in-memory control-plane database for the durable workflow tests. Its own tables are created from their
+ * Drizzle definitions, which drizzle-parity.test.ts in the application package holds equal to the live tables. The domains
+ * of factories and rubrics build on this one, so their tables only get the columns that these functions read.
  */
 export const openDurableWorkflowDb = () => {
-  const opened = openTestDb(workflowSignals, approvalGates, workflowJournal, factoryEvents, runActivities, annotations, artifacts, runEnrichments, runComparisons);
+  const opened = openTestDb(factoryRuns, workflowSignals, approvalGates, workflowJournal, factoryEvents, runActivities, annotations, artifacts, runEnrichments, runComparisons);
   const { raw } = opened;
-  createControlPlaneRunsTable(raw);
   // The live DDL keeps this index newest first, which Drizzle's index builder cannot declare; SQLite
   // walks it for signal queries, so the order of equal timestamps depends on it.
   raw.exec(`

@@ -28,4 +28,19 @@ export const alerts = sqliteTable(
   (t) => [index("idx_alerts_dedupe").on(t.dedupe_key, t.created_at)],
 );
 
-export const controlPlaneTables = { alerts };
+/** What operators did. Triggers in the DDL reject UPDATE and DELETE. */
+export const auditLog = sqliteTable(
+  "audit_log",
+  {
+    id: text("id").primaryKey(),
+    actor: text("actor").notNull(),
+    action: text("action").notNull(),
+    resource_type: text("resource_type").notNull(),
+    resource_id: text("resource_id").notNull(),
+    detail_json: text("detail_json").notNull().default("{}"),
+    created_at: text("created_at").notNull(),
+  },
+  (t) => [index("idx_audit_keyset").on(t.created_at, t.id)],
+);
+
+export const controlPlaneTables = { auditLog, alerts };

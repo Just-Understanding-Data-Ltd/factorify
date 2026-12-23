@@ -159,7 +159,20 @@ export const agentThreads = sqliteTable(
   (t) => [index("idx_threads_session").on(t.session_id, t.turn_index)],
 );
 
+export const agents = sqliteTable("agents", {
+  id: text("id").primaryKey(),
+  protocol: text("protocol").notNull(),
+  account_email: text("account_email").notNull(),
+  host_slug: text("host_slug").notNull(),
+  default_model: text("default_model").notNull(),
+  five_hour_remaining_pct: real("five_hour_remaining_pct"),
+  weekly_remaining_pct: real("weekly_remaining_pct"),
+  resets_at: text("resets_at"),
+  updated_at: text("updated_at").notNull(),
+});
+
 export const controlPlaneTables = {
+  agents,
   providerCredentials,
   providerOAuthFlows,
   agentMessages,
