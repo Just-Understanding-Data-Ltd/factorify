@@ -84,7 +84,7 @@ describe("what a run waits for, on its page", () => {
       session_id: "ses_1", run_id: "run_1", stage_id: "draft-1", protocol: "acp", provider_id: "claude", native_session_id: "", workspace_path: null, parent_session_id: null, forked_from_turn: null, status: "active", created_at: at, updated_at: at,
     };
     const scene = open({ ...waitingRun, sessions: [session] });
-    scene.expect(button("Agent Thread")).toExist().expect(attr("class", /\bbg-primary\b/)).toBeAbsent().expect(button("Review")).toBeAbsent();
+    scene.expect(button("Agent conversations")).toExist().expect(attr("class", /\bbg-primary\b/)).toBeAbsent().expect(button("Review")).toBeAbsent();
     open(workflowRunData(article, { run: { status: "passed" } })).click(button("Review")).expectHas(reviewRun("run_1"));
   });
 

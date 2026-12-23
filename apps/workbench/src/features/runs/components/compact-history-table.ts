@@ -103,7 +103,7 @@ export const CompactHistoryTable = <Msg>(
                     g.category === "agent" || g.sessionId
                       ? Button(h, { variant: "secondary", size: "xs" })
                           .on("click", () => opts.onOpenAgent(g.stageId, g.sessionId))
-                          .children(Icon(h, BotIcon, { class: "size-3" }), "Agent Thread")
+                          .children(Icon(h, BotIcon, { class: "size-3" }), "Conversation")
                       : null,
                   ),
                 ),

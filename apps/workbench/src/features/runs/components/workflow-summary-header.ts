@@ -55,7 +55,7 @@ export const WorkflowSummaryHeader = <Msg>(
         actions.agentThread && agentStage !== null
           ? Button(h, { variant: "outline", size: "xs" })
               .on("click", () => opts.onOpenAgentDrawer(agentStage, primarySession?.session_id ?? null))
-              .children(Icon(h, BotIcon, { class: "size-3.5" }), "Agent Thread")
+              .children(Icon(h, BotIcon, { class: "size-3.5" }), "Agent conversations")
           : null,
         // Nothing can be sent to a run that is over, as every one from before workflows were code is.
         actions.sendSignal && workflowRun && !isTerminalRunStatus(run.status)

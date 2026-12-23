@@ -143,7 +143,7 @@ export const EntryDetail = <Msg>(
           sessionId
             ? Button(h, { variant: "outline", size: "xs" })
                 .on("click", () => actions.onOpenAgent(entry.name, sessionId))
-                .children(Icon(h, BotIcon, { class: "size-3" }), "Agent Thread")
+                .children(Icon(h, BotIcon, { class: "size-3" }), "Conversation")
             : null,
         )
       : null,

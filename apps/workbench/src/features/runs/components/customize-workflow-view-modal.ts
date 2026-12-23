@@ -25,7 +25,7 @@ const TOGGLE_SECTIONS: ReadonlyArray<{ readonly id: WorkflowViewSectionId; reado
 
 const HEADER_ACTIONS = [
   { id: "sendSignal", label: "Send a signal" },
-  { id: "agentThread", label: "Agent Thread" },
+  { id: "agentThread", label: "Agent conversations" },
   { id: "annotate", label: "Review" },
 ] as const;
 

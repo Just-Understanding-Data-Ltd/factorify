@@ -57,7 +57,7 @@ it("opens a conversation, reads it, goes on from an answer in a copy, and closes
   const field = label("Message to the agent");
   return inWorkbench("/workflows/run_1", (play) =>
     Effect.gen(function* () {
-      yield* play.click(button("Agent Thread"));
+      yield* play.click(button("Agent conversations"));
       yield* play.expect(drawer("draft")).toExist();
       yield* play.expect(role("heading", { name: "The second draft" })).toExist();
       yield* play.expect(button("Copy the id of this conversation in Claude Code")).toExist();
