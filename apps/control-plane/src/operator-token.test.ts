@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
-import { postJson, readJson, testServers } from "./test-http";
+import { postJson, readJson, Refused, testServers } from "./test-http";
 
 const WORKER = "worker-token-for-tests";
 const OPERATOR = "operator-token-for-tests";
@@ -101,9 +101,27 @@ describe("the operator token", () => {
       const response = await postJson(`${base}/v1/mcp`, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "queues_list", arguments: {} } }, { Accept: "application/json, text/event-stream", ...headers });
       return response.text();
     };
-    expect(await callTool({})).toContain('"httpStatus":401');
     expect(await callTool(bearer(WORKER))).toContain('"httpStatus":401');
     expect(await callTool(bearer(OPERATOR))).toContain('"httpStatus":200');
+  });
+
+  // @spec INV-DISPATCH-081
+  it("tells what the MCP endpoint can do only to operators and workers, as it does the API's documents", async () => {
+    const { base, status } = await secured();
+    const ask = (method: string, headers: Record<string, string>) =>
+      postJson(`${base}/v1/mcp`, { jsonrpc: "2.0", id: 1, method, params: {} }, { Accept: "application/json, text/event-stream", ...headers });
+    for (const headers of [{}, bearer("wrong"), basic(OPERATOR, "wrong")]) {
+      for (const method of ["initialize", "tools/list", "tools/call"]) {
+        const refused = await ask(method, headers);
+        expect(refused.status, method).toBe(401);
+        expect(await readJson(refused, Refused), method).toMatchObject({ code: "unauthorized" });
+      }
+      expect(await status("GET", "/v1/mcp", headers)).toBe(401);
+    }
+    const accounts = [await account(base, "operator"), await account(base, "worker")];
+    for (const token of [OPERATOR, WORKER, ...accounts.map(({ tokenOnce }) => tokenOnce)]) {
+      expect(await (await ask("tools/list", bearer(token))).text()).toContain('"name":"queues_list"');
+    }
   });
 
   it("lets a service account do its role's work under its own token, until it is revoked", async () => {

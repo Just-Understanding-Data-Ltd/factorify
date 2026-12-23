@@ -41,7 +41,7 @@ In packages/application/src/control-plane:
   packages/worker follows (INV-DISPATCH-012 to 018).
 - maintenance.ts: the periodic work: due schedules, lost leases, clocks, timeouts and retention.
 
-In apps/control-plane/src, http-security.ts: who may call, and from which page (INV-DISPATCH-078 to 080).
+In apps/control-plane/src, http-security.ts: who may call, and from which page (INV-DISPATCH-078 to 081).
 
 In apps/cli/src/commands, update-here.ts brings a machine to another version (INV-DISPATCH-058).
 
@@ -144,6 +144,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-078 | When a request that is not a GET or HEAD says that a page from elsewhere asked for it, the control plane shall refuse it with unauthorized before any handler runs: when Sec-Fetch-Site is there and is neither same-origin nor none, or when it does not say same-origin and there is an Origin that is neither the address in Host nor one of FACTORIFY_ALLOWED_HOSTS. A signed webhook delivery, which its signature vouches for, and a request with neither header shall not be refused for this. (access) | integration_test | apps/control-plane/src/request-pipeline.test.ts |
 | INV-DISPATCH-079 | While the use of a service account cannot be noted, as when somebody else holds the database's write lock, the control plane shall still admit its token, and shall try to note it at most once a minute. When the service accounts cannot be read, a request with a service account's token shall answer 500, which a worker tries again, and not 401. (access) | integration_test | apps/control-plane/src/operator-token.test.ts |
 | INV-DISPATCH-080 | Before the control plane writes to an open event stream, it shall check again that the stream's token admits an operator, and shall end the stream without writing when it does not, as when its service account was revoked. (access) | integration_test | apps/control-plane/src/operator-token.test.ts |
+| INV-DISPATCH-081 | While an operator token is set, the MCP endpoint shall answer every request that has neither an operator's nor a worker's token with 401, also one that only asks which tools there are. (access) | integration_test | apps/control-plane/src/operator-token.test.ts |
 
 ## Failure Modes
 

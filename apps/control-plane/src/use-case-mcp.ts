@@ -2,8 +2,9 @@
  * The MCP surface of the control-plane use cases: `POST /v1/mcp`, stateless streamable HTTP with
  * JSON responses. The tools are derived from the catalog in the application layer; a tool call
  * runs its use case through `invokeUseCase`, the path the HTTP routes take, so it needs the same
- * bearer token, identifies the caller the same way and fails with the same `{ error, code }`. The
- * server's Host and cross-site checks run before this handler, as for any other POST.
+ * bearer token, identifies the caller the same way and fails with the same `{ error, code }`. Only an
+ * operator or a worker is answered at all, and both are shown every tool. The server's Host and
+ * cross-site checks run before this handler, as for any other POST.
  */
 import type { ServerResponse } from "node:http";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -20,7 +21,7 @@ import {
   type RegisteredUseCase,
 } from "@factorify/application/control-plane";
 import type { HttpCtx } from "./http-ctx";
-import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, errorResponse, logServerError, sendJson } from "./http-security";
+import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, errorResponse, logServerError, sendJson, verifyOperatorOrWorker } from "./http-security";
 import { invokeUseCase } from "./use-case-http";
 
 const MCP_PATH = "/v1/mcp";
@@ -126,16 +127,18 @@ export const makeUseCaseMcp = (
   /** Serves `/v1/mcp`; any other path is left to the next handler. */
   return (ctx: HttpCtx): Effect.Effect<boolean, ControlPlaneError> => {
     if (ctx.pathname !== MCP_PATH) return Effect.succeed(false);
-    // Stateless: there is no server-sent event stream to open or session to end.
-    if (ctx.method !== "POST") {
-      return Effect.sync(() => {
+    return Effect.gen(function* () {
+      yield* verifyOperatorOrWorker(ctx.authHeader, tokens);
+      // Stateless: there is no server-sent event stream to open or session to end.
+      if (ctx.method !== "POST") {
         sendJson(ctx.res, 405, { error: "The MCP endpoint takes POST only", code: "bad_request" });
         return true;
+      }
+      yield* Effect.tryPromise({
+        try: () => serve(ctx),
+        catch: (cause) => refuse("external_error", `MCP transport failed: ${String(cause)}`),
       });
-    }
-    return Effect.tryPromise({
-      try: () => serve(ctx),
-      catch: (cause) => refuse("external_error", `MCP transport failed: ${String(cause)}`),
-    }).pipe(Effect.as(true));
+      return true;
+    });
   };
 };

@@ -38,7 +38,7 @@ architecture: |
     packages/worker follows (INV-DISPATCH-012 to 018).
   - maintenance.ts: the periodic work: due schedules, lost leases, clocks, timeouts and retention.
 
-  In apps/control-plane/src, http-security.ts: who may call, and from which page (INV-DISPATCH-078 to 080).
+  In apps/control-plane/src, http-security.ts: who may call, and from which page (INV-DISPATCH-078 to 081).
 
   In apps/cli/src/commands, update-here.ts brings a machine to another version (INV-DISPATCH-058).
 
@@ -386,6 +386,11 @@ invariants:
     test_ref: apps/control-plane/src/operator-token.test.ts
   - id: INV-DISPATCH-080
     rule: "Before the control plane writes to an open event stream, it shall check again that the stream's token admits an operator, and shall end the stream without writing when it does not, as when its service account was revoked."
+    enforcement: integration_test
+    subsystem: access
+    test_ref: apps/control-plane/src/operator-token.test.ts
+  - id: INV-DISPATCH-081
+    rule: "While an operator token is set, the MCP endpoint shall answer every request that has neither an operator's nor a worker's token with 401, also one that only asks which tools there are."
     enforcement: integration_test
     subsystem: access
     test_ref: apps/control-plane/src/operator-token.test.ts

@@ -128,8 +128,9 @@ export const TRANSPORT_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     tag: "Sessions, Bandits & Admin",
     summary: "The MCP endpoint, with a tool for each use case.",
     description:
-      "Stateless streamable HTTP with JSON answers. Each call runs its use case with the same auth, caller and error body as its HTTP route, so worker tools need the worker Bearer token on the MCP request.",
+      "Stateless streamable HTTP with JSON answers. Each call runs its use case with the same auth, caller and error body as its HTTP route, so worker tools need the worker Bearer token on the MCP request. When an operator token is set, a request with neither an operator's nor a worker's token gets 401, also for the list of tools.",
     auth: "tailscale-operator",
+    alsoFor: "workers",
     requestBody: { required: true, contentTypes: ["application/json"], schema: { type: "object" } },
     curlExample: `curl -X POST $FACTORIFY_URL/v1/mcp -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'`,
     responseExample: '{"result":{"tools":[{"name":"schedules_create","title":"POST /v1/schedules"}]},"jsonrpc":"2.0","id":1}',
