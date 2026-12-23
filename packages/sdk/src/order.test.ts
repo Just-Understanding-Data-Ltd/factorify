@@ -208,6 +208,24 @@ it("a race has the winner it had when a step before it was tried again, and so f
     }),
   ));
 
+// @spec INV-WF-038
+it("a wait that had lost its race does not win the replay when another branch saves a step meanwhile", () =>
+  run(
+    Effect.gen(function* () {
+      const quick = (name: string) => step(name, Effect.succeed(name));
+      const raced = Effect.andThen(quick("again"), Effect.raceFirst(quick("winner"), waitForSignal("loser", Schema.String)));
+      const flow = workflow("w", options, () => Effect.map(Effect.all([raced, quick("beside")], { concurrency: "unbounded" }), ([won]) => won));
+      const memory = makeRun(flow);
+      const earlier = memory.claim();
+      yield* earlier.askWait({ name: "loser", kind: "signal" });
+      yield* earlier.startStep({ name: "winner", kind: "step" });
+      yield* earlier.finishStep({ name: "winner", kind: "step", outcome: { ok: true, value: "winner" }, durationMs: 1 });
+      memory.answer("loser", { ok: true, value: "loser" });
+      yield* attemptOf(flow, memory);
+      expect(memory.outcome()).toEqual({ ok: true, value: "winner" });
+    }),
+  ));
+
 it("a DurableDeferred keeps its first value, though the workflow completes it again itself", () =>
   run(
     Effect.gen(function* () {

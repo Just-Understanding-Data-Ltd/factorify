@@ -446,7 +446,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
         }
         return { blocked: { reason: "waiting", name } } satisfies Next;
       });
-      unanswered.add(mine);
+      // One that ended before this attempt is answered in its turn, like everything that did.
+      if (!kept.has(name)) unanswered.add(mine);
       return Effect.ensuring(
         Effect.raceFirst(Effect.interruptible(Deferred.await(mine.told)), answer(name, saving.withPermit(ask))),
         Effect.sync(() => unanswered.delete(mine)),
