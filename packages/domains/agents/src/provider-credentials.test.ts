@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import type { SecretsCipher } from "@factorify/runtime";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { openTestDb, run } from "@factorify/testing/testing";
+import { failureOf, openTestDb, run } from "@factorify/testing/testing";
 import { makeProviderCredentials } from "./provider-credentials";
 import { providerCredentials, providerOAuthFlows } from "./schema";
 import { createProviderOAuthFlowsFactory } from "./testing";
@@ -105,6 +105,9 @@ describe("provider credentials service", () => {
     const refused = await Effect.runPromiseExit(service.updateProvider("byok", { baseUrl: "https://two.example" }));
     expect(JSON.stringify(refused)).toContain('"code":"bad_request"');
     expect(await run(service.updateProvider("byok", { baseUrl: null }))).toMatchObject({ baseUrl: null });
+    // Nor may it follow a first address, as anyone who reaches this could name a server of their own.
+    expect((await failureOf(service.updateProvider("byok", { baseUrl: "https://two.example" }))).code).toBe("bad_request");
+    expect((await run(service.resolveForWorker("byok"))).baseUrl).toBeUndefined();
     expect(
       await run(service.updateProvider("byok", { baseUrl: "https://two.example", apiKey: "sk-second-key-0002" })),
     ).toMatchObject({ baseUrl: "https://two.example", keyHint: "••••0002" });

@@ -51,6 +51,7 @@ describe("benchmark use cases", () => {
 
     const promoted = await Effect.runPromise(promoteBenchmarkArm.run(deps, { suiteId, armId: "arm-cand" }));
     expect(promoted).toMatchObject({ ok: true, promoted: true, armId: "arm-cand" });
+    expect(db.raw.prepare("SELECT status FROM bandit_arms WHERE id = 'arm-cand'").get()).toEqual({ status: "active" });
     expect(auditFor(suiteId)).toEqual(["benchmark.replayed"]);
     expect(auditFor("arm-cand")).toEqual(["benchmark.arm_promoted"]);
     expect(events.filter((e) => e.type === "gepa.updated")).toHaveLength(1);

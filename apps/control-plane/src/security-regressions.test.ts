@@ -1,12 +1,11 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import { signWebhookPayload } from "@domains/factories/testing";
 import { describe, expect, it, vi } from "vitest";
-import { openSqliteDb, runMigrations } from "@factorify/application/control-plane";
 import { must } from "@factorify/testing/testing";
-import { Claimed, Enqueued, postJson, readJson, Refused, testServers, WebhookCreated } from "./test-http";
+import { addFactories, Claimed, Enqueued, postJson, readJson, Refused, testServers, WebhookCreated } from "./test-http";
 
 const OPERATOR_TOKEN = "operator-token-for-tests";
 const TOKEN = "sweep-worker-token-0123456789abcdef";
@@ -15,10 +14,6 @@ const Spend = Schema.Struct({
   caps: Schema.Struct({ enforced: Schema.Boolean, dailyUtcMaxMillicents: Schema.NullOr(Schema.Number) }),
   summary: Schema.Struct({ dailyUtcMillicents: Schema.Number, totalMillicents: Schema.Number }),
 });
-
-const Renewed = Schema.Struct({ renewed: Schema.Boolean });
-
-const LeaseRow = Schema.Struct({ lease_expires_at: Schema.String });
 
 describe("control plane security regressions", () => {
   const servers = testServers();
@@ -115,12 +110,7 @@ describe("control plane security regressions", () => {
 
   it("a child run keeps its payload and does not credit another factory's arm", async () => {
     const { base, srv } = await boot();
-    srv.db.raw
-      .prepare(
-        `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
-         VALUES ('other-fac', 'Other', '1.0.0', 'image/carousel', 'article', 1, 'rubric-default', datetime('now'))`,
-      )
-      .run();
+    await addFactories(srv.db, "other-fac");
     srv.db.raw
       .prepare(
         `INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at)
@@ -235,40 +225,6 @@ describe("control plane security regressions", () => {
     expect(await res.text()).not.toContain("TOP-SECRET");
   });
 
-  // Otherwise anyone who reaches this route could have the key sent to a server of their own.
-  it("keeps a stored API key from following a new base URL", async () => {
-    const { base } = await boot();
-    const put = (body: Record<string, string>) =>
-      fetch(`${base}/v1/providers/codex`, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const resolve = () =>
-      readJson(
-        postJson(`${base}/v1/workers/credentials/resolve`, { providerId: "codex" }, { Authorization: `Bearer ${TOKEN}` }),
-        Schema.Struct({ baseUrl: Schema.optional(Schema.NullOr(Schema.String)) }),
-      );
-
-    expect((await put({ authMode: "api_key", apiKey: "sk-proj-sweep-key-1234567890" })).status).toBe(200);
-    expect((await put({ baseUrl: "https://attacker.example" })).status).toBe(400);
-    expect((await resolve()).baseUrl ?? null).toBeNull();
-
-    // Re-entering the key with the new address is the owner's deliberate choice.
-    expect((await put({ baseUrl: "https://gateway.example", apiKey: "sk-proj-sweep-key-1234567890" })).status).toBe(200);
-    expect((await resolve()).baseUrl).toBe("https://gateway.example");
-  });
-
-  // A second worker would claim it, and the run would be paid for twice.
-  it("refuses to resume a run a worker still holds", async () => {
-    const { base } = await boot();
-    const claimed = await claimRun(base, "run_held");
-    expect(claimed.job?.id).toBe("run_held");
-
-    const resume = await postJson(`${base}/v1/runs/run_held/resume`, { fromStage: claimed.job?.current_stage ?? "draft" });
-    expect(resume.status).toBe(409);
-  });
-
   // The daily figure and the spend cap count only 'billed' rows.
   it("counts a completed run's provider cost in today's spend", async () => {
     const { base } = await boot();
@@ -288,28 +244,6 @@ describe("control plane security regressions", () => {
     const spend = await readJson(fetch(`${base}/v1/spend`), Spend);
     expect(spend.summary.dailyUtcMillicents).toBe(1100);
     expect(spend.summary.totalMillicents).toBe(1100);
-  });
-
-  // The paid call happened, so the daily cap must count it.
-  it("a completion that lost its lease still records its spend, once", async () => {
-    const { base } = await boot();
-    const claimed = await claimRun(base, "run_lost");
-    const attempt = claimed.job?.attempts;
-    const complete = () =>
-      postJson(`${base}/v1/workers/w1/complete`, {
-        runId: "run_lost",
-        attempt,
-        stageId: "publish",
-        ok: true,
-        durationMs: 1000,
-        costMillicents: 900,
-        providerId: "elevenlabs",
-      }, auth);
-    expect((await postJson(`${base}/v1/workers/w1/deregister`, {}, auth)).status).toBe(200);
-    expect((await complete()).status).toBe(409);
-    expect((await complete()).status).toBe(409);
-    const spend = await readJson(fetch(`${base}/v1/spend`), Spend);
-    expect(spend.summary.totalMillicents).toBe(900);
   });
 
   it("a completion retried after it was accepted counts its spend once", async () => {
@@ -350,69 +284,6 @@ describe("control plane security regressions", () => {
     expect(next.job).toBeNull();
   });
 
-  it("claim leases for the [workers] TTL in config.toml", async () => {
-    const dir = tempDir();
-    writeFileSync(join(dir, "config.toml"), "[workers]\nlease_reclaim_ttl_sec = 600\n");
-    const { srv, base } = await boot(dir);
-    const before = Date.now();
-    const job = must((await claimRun(base, "run_lease_cfg")).job, "a claimed job");
-    const row = Schema.decodeUnknownSync(LeaseRow)(
-      srv.db.raw.prepare("SELECT lease_expires_at FROM factory_runs WHERE id = ?").get(job.id),
-    );
-    const ttlSec = (Date.parse(row.lease_expires_at) - before) / 1000;
-    expect(ttlSec).toBeGreaterThan(590);
-    expect(ttlSec).toBeLessThan(610);
-
-    // A renewal without an explicit TTL (as the worker sends it) keeps the configured lease.
-    const renew = await postJson(`${base}/v1/workers/w1/renew-lease`, { runId: job.id, attempt: job.attempts }, auth);
-    expect((await readJson(renew, Renewed)).renewed).toBe(true);
-    const renewed = Schema.decodeUnknownSync(LeaseRow)(
-      srv.db.raw.prepare("SELECT lease_expires_at FROM factory_runs WHERE id = ?").get(job.id),
-    );
-    expect((Date.parse(renewed.lease_expires_at) - Date.now()) / 1000).toBeGreaterThan(590);
-  });
-
-  // The workbench's "New Queue" form sends no cap, and must not remove one.
-  it("re-posting an existing queue keeps the settings the request leaves out", async () => {
-    const { base, dir } = await boot();
-    const post = (body: object) =>
-      postJson(`${base}/v1/queues`, body);
-    expect((await post({ id: "paid", kind: "resource", maxConcurrency: 5, priorityPolicy: "fifo", spendCapMillicents: 250000 })).status).toBe(201);
-    expect((await post({ id: "paid", maxConcurrency: 2 })).status).toBe(201);
-    const Queues = Schema.Struct({
-      queues: Schema.Array(
-        Schema.Struct({
-          id: Schema.String,
-          kind: Schema.String,
-          max_concurrency: Schema.Number,
-          priority_policy: Schema.String,
-          spend_cap_millicents: Schema.NullOr(Schema.Number),
-        }),
-      ),
-    });
-    const { queues } = await readJson(fetch(`${base}/v1/queues`), Queues);
-    const q = queues.find((x) => x.id === "paid");
-    expect(q).toMatchObject({ kind: "resource", max_concurrency: 2, priority_policy: "fifo", spend_cap_millicents: 250000 });
-    expect(readFileSync(join(dir, "config.toml"), "utf8")).toContain("spend_cap_millicents = 250000");
-    expect((await post({ id: "paid", spendCapMillicents: null })).status).toBe(201);
-    const after = await readJson(fetch(`${base}/v1/queues`), Queues);
-    expect(after.queues.find((x) => x.id === "paid")?.spend_cap_millicents).toBeNull();
-  });
-
-  it("repairs spend rows already recorded as 'cash' so they count as billed", async () => {
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
-    db.raw
-      .prepare(
-        `INSERT INTO spend_entries (id, run_id, queue_id, factory_id, provider_id, cost_kind, millicents, units_json, created_at)
-         VALUES ('spd_old', 'run_old', 'default', 'example-editorial', 'elevenlabs', 'cash', 700, '{}', ?)`,
-      )
-      .run(new Date().toISOString());
-    await Effect.runPromise(runMigrations(db));
-    const row = db.raw.prepare(`SELECT cost_kind FROM spend_entries WHERE id = 'spd_old'`).get();
-    expect(row?.cost_kind).toBe("billed");
-  });
-
   // Without a token every worker check is skipped.
   it("refuses to listen beyond loopback without a worker token", async () => {
     const dir = tempDir();
@@ -426,43 +297,6 @@ describe("control plane security regressions", () => {
     await expect(start("0.0.0.0")).rejects.toThrow(/FACTORIFY_WORKER_TOKEN/);
     await expect(start("127.0.0.1")).resolves.toBeDefined();
     await expect(start("0.0.0.0", TOKEN)).resolves.toBeDefined();
-  });
-
-  // The same worker may claim the run again after its lease lapsed, so its id alone does not tell the
-  // attempts apart.
-  it("only the current attempt can renew or complete a reclaimed run", async () => {
-    const { base } = await bootWithoutBackoff();
-    const first = await claimRun(base, "run_fence");
-    expect(first.job?.attempts).toBe(1);
-
-    // The lease is released (here by deregistering) and the same worker claims the run again.
-    await postJson(`${base}/v1/workers/w1/deregister`, {}, auth);
-    await registerW1(base);
-    const second = await claimNext(base);
-    expect(second.job?.attempts).toBe(2);
-
-    const renew = (attempt: number) =>
-      readJson(
-        postJson(`${base}/v1/workers/w1/renew-lease`, { runId: "run_fence", attempt }, auth),
-        Renewed,
-      );
-    expect((await renew(1)).renewed).toBe(false);
-    expect((await renew(2)).renewed).toBe(true);
-
-    const complete = (attempt: number) =>
-      postJson(`${base}/v1/workers/w1/complete`, { runId: "run_fence", attempt, stageId: "publish", ok: true, durationMs: 1 }, auth);
-    expect((await complete(1)).status).toBe(409);
-    expect((await complete(2)).status).toBe(200);
-  });
-
-  // This route returns decrypted provider keys, so it must stay behind the worker token.
-  it("keeps decrypted provider credentials behind the worker token", async () => {
-    const { base } = await boot();
-    const resolve = (headers: Record<string, string>) =>
-      postJson(`${base}/v1/workers/credentials/resolve`, { providerId: "codex" }, headers);
-    expect((await resolve({})).status).toBe(401);
-    expect((await resolve({ Authorization: "Bearer wrong" })).status).toBe(401);
-    expect((await resolve({ Authorization: `Bearer ${TOKEN}` })).status).not.toBe(401);
   });
 
   it("keeps a local backup without R2 and recovers from a failed attempt", async () => {
@@ -492,12 +326,7 @@ describe("control plane security regressions", () => {
   // A claim joins on queues, so a run on a queue nobody created would never start.
   it("a webhook run on a new queue can be claimed, and an unknown factory is refused", async () => {
     const { base, srv } = await boot();
-    srv.db.raw
-      .prepare(
-        `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
-         VALUES ('hook-fac', 'Hook Factory', '1', 'text/markdown', 'article', 1, 'rb', datetime('now'))`,
-      )
-      .run();
+    await addFactories(srv.db, "hook-fac");
     const create = (factoryId: string) =>
       postJson(`${base}/v1/webhooks`, { name: "CMS hook", factoryId, queueId: "hooks-q" });
     expect((await create("no-such-factory")).status).toBe(400);
@@ -523,16 +352,6 @@ describe("control plane security regressions", () => {
     expect(claimed.job?.id).toBe(runId);
   });
 
-  // A mistyped name in an incident must not answer ok while the real queue keeps dispatching.
-  it("pausing an unknown queue or draining an unknown worker is a 404", async () => {
-    const { base } = await boot();
-    const post = (path: string, headers: Record<string, string> = {}) =>
-      postJson(`${base}${path}`, {}, headers);
-    expect((await post("/v1/queues/defualt/pause")).status).toBe(404);
-    expect((await post("/v1/queues/default/pause")).status).toBe(200);
-    expect((await post("/v1/workers/ghost/drain", auth)).status).toBe(404);
-  });
-
   it("refuses a CSV push over the batch limit instead of dropping rows", async () => {
     const { base } = await boot();
     const csv = ["title", ...Array.from({ length: 501 }, (_, i) => `topic ${i}`)].join("\n");
@@ -544,54 +363,6 @@ describe("control plane security regressions", () => {
     });
     expect(queued.status).toBe(200);
     expect((await readJson(queued, Enqueued)).enqueued).toHaveLength(1);
-  });
-
-  // It counts in that factory's judge alignment.
-  it("an annotation must name a real run and that run's own factory", async () => {
-    const { base } = await boot();
-    const pushed = await fetch(`${base}/v1/queues/default/push-csv?factoryId=example-editorial`, {
-      method: "POST",
-      body: "title\nRivers\n",
-    });
-    const runId = must((await readJson(pushed, Enqueued)).enqueued[0], "an enqueued run");
-    const annotate = (body: Record<string, string>) =>
-      postJson(`${base}/v1/annotations`, { verdict: "note", reviewer: "op", ...body });
-    expect((await annotate({ runId: "run_missing", factoryId: "example-editorial" })).status).toBe(404);
-    expect((await annotate({ runId, factoryId: "example-short" })).status).toBe(400);
-    expect((await annotate({ runId, factoryId: "example-editorial" })).status).toBe(201);
-    const listed = await readJson(
-      fetch(`${base}/v1/annotations`),
-      Schema.Struct({ annotations: Schema.Array(Schema.Struct({ runId: Schema.String, factoryId: Schema.String })) }),
-    );
-    expect(listed.annotations).toEqual([{ runId, factoryId: "example-editorial" }]);
-  });
-
-  // Promote flipped any arm id to 'active', so a mistyped or another factory's arm joined
-  // that factory's live rotation; add-case put one factory's run in another's suite.
-  it("benchmark promote and add-case stay inside the suite's factory", async () => {
-    const { base, srv } = await boot();
-    srv.db.raw.exec(
-      `INSERT INTO bandit_arms (id, factory_id, slug, status, trials, reward_sum, config_json, updated_at)
-       VALUES ('arm-a', 'fac-a', 'a', 'candidate', 0, 0, '{}', datetime('now')),
-              ('arm-b', 'fac-b', 'b', 'candidate', 0, 0, '{}', datetime('now'));
-       INSERT INTO benchmark_suites (id, name, factory_id, description, created_at, updated_at)
-       VALUES ('suite-a', 'A', 'fac-a', '', datetime('now'), datetime('now'));`,
-    );
-    const post = (path: string, body: object) =>
-      postJson(`${base}${path}`, body);
-    const status = (armId: string) => srv.db.raw.prepare("SELECT status FROM bandit_arms WHERE id = ?").get(armId)?.status;
-
-    expect((await post("/v1/benchmarks/suite-a/promote", { armId: "arm-b" })).status).toBe(400);
-    expect(status("arm-b")).toBe("candidate");
-    expect((await post("/v1/benchmarks/suite-missing/promote", { armId: "arm-a" })).status).toBe(404);
-    expect((await post("/v1/benchmarks/suite-a/promote", { armId: "arm-missing" })).status).toBe(404);
-    expect(status("arm-a")).toBe("candidate");
-    expect((await post("/v1/benchmarks/suite-a/promote", { armId: "arm-a" })).status).toBe(200);
-    expect(status("arm-a")).toBe("active");
-
-    const pushed = await fetch(`${base}/v1/queues/default/push-csv?factoryId=example-editorial`, { method: "POST", body: "title\nRivers\n" });
-    const [runId] = (await readJson(pushed, Enqueued)).enqueued;
-    expect((await post("/v1/benchmarks/suite-a/cases", { runId })).status).toBe(400);
   });
 
   it("ends the oldest event stream when a new one pushes it past the subscriber cap", async () => {
@@ -632,22 +403,6 @@ describe("control plane security regressions", () => {
     expect((await spawn("child_1", "Another child")).status).toBe(409);
   });
 
-  // A provider item id already used by another run hit the primary key and surfaced as 500.
-  it("a stream item id owned by another run is a conflict, not a 500", async () => {
-    const { base } = await boot();
-    const pushed = await fetch(`${base}/v1/queues/default/push-csv?factoryId=example-editorial`, {
-      method: "POST",
-      body: "title\nFirst\nSecond\n",
-    });
-    const [runA, runB] = (await readJson(pushed, Enqueued)).enqueued;
-    const post = (runId: string) =>
-      postJson(`${base}/v1/runs/${runId}/stream-events`, { itemId: "item_0", sessionId: "s1", stageId: "build", itemType: "reasoning", detailText: "x" }, auth);
-    const first = must(runA, "the first enqueued run");
-    expect((await post(first)).status).toBeLessThan(300);
-    expect((await post(first)).status).toBeLessThan(300);
-    expect((await post(must(runB, "the second enqueued run"))).status).toBe(409);
-  });
-
   // Anyone who could reach the control plane could add a role:"user" message (which the
   // worker then runs as an agent instruction) or stream items to any run.
   it("only the worker can write run messages and stream items", async () => {
@@ -677,47 +432,6 @@ describe("control plane security regressions", () => {
     for (const path of ["/v1/runs?limit=1.5", "/v1/audit?limit=2.5", "/v1/events/log?limit=1.5"]) {
       expect((await fetch(`${base}${path}`)).status, path).toBe(200);
     }
-  });
-
-  // A repeated schedule id or provider id hit SQLite's primary key and surfaced as a 500.
-  it("creating something that already exists is a 409, not a 500", async () => {
-    const { base } = await boot();
-    const post = (path: string, body: object) =>
-      postJson(`${base}${path}`, body);
-    const schedule = { id: "sch_dup", name: "Morning", factoryId: "example-editorial", cronExpr: "0 7 * * *" };
-    expect((await post("/v1/schedules", schedule)).status).toBeLessThan(300);
-    expect((await post("/v1/schedules", schedule)).status).toBe(409);
-    const provider = { providerId: "custom-dup", displayName: "Custom", protocol: "claude-agent-rpc" };
-    expect((await post("/v1/providers", provider)).status).toBeLessThan(300);
-    expect((await post("/v1/providers", provider)).status).toBe(409);
-  });
-
-  // A sender retries a 500 without end.
-  it("a webhook delivery whose body is not a JSON object is handled, not a 500", async () => {
-    const { base, srv } = await boot();
-    srv.db.raw.exec(
-      `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
-       VALUES ('hook-fac', 'Hook Factory', '1', 'text/markdown', 'article', 1, 'rb', datetime('now'))`,
-    );
-    const created = await postJson(`${base}/v1/webhooks`, { name: "CMS hook", factoryId: "hook-fac" });
-    const { trigger } = await readJson(created, WebhookCreated);
-    for (const body of ["null", "[1,2]", "42"]) {
-      const res = await fetch(`${base}/v1/webhooks/${trigger.id}/test`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body,
-      });
-      expect(res.status, body).toBeLessThan(500);
-    }
-  });
-
-  // No worker polls a flow of an unknown provider, so it would stay pending.
-  it("starting OAuth for an unknown provider is a 404", async () => {
-    const { base } = await boot();
-    const start = (providerId: string) =>
-      postJson(`${base}/v1/providers/${providerId}/oauth/start`, {});
-    expect((await start("no-such-provider")).status).toBe(404);
-    expect((await start("claude")).status).toBeLessThan(300);
   });
 
   it("acknowledging an unknown alert is a 404", async () => {

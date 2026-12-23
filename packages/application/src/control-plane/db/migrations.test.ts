@@ -12,6 +12,19 @@ import { openTestDb } from "../use-cases/testing";
 
 const now = "2026-01-01T00:00:00.000Z";
 
+it("counts spend that was once recorded as 'cash' as billed", async () => {
+  const db = await Effect.runPromise(openTestDb());
+  db.raw
+    .prepare(
+      `INSERT INTO spend_entries (id, run_id, queue_id, factory_id, provider_id, cost_kind, millicents, units_json, created_at)
+       VALUES ('spd_old', 'run_old', 'default', 'example-editorial', 'elevenlabs', 'cash', 700, '{}', ?)`,
+    )
+    .run(now);
+  await Effect.runPromise(runMigrations(db));
+  expect(db.raw.prepare(`SELECT cost_kind FROM spend_entries WHERE id = 'spd_old'`).get()).toEqual({ cost_kind: "billed" });
+  db.raw.close();
+});
+
 describe("a database from before the Agent Client Protocol providers", () => {
   // Antigravity's rows say "acp" there. Left so, its sessions and settings would belong to no provider.
   it("has its Antigravity rows renamed, once, with all else left as it was", async () => {

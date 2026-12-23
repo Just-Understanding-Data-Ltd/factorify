@@ -154,13 +154,16 @@ describe("benchmarks service", () => {
     const suite = await Effect.runPromise(benchmarks.createSuite({ name: "A", factoryId: "fac-a" }));
     expect(await failureOf(benchmarks.promoteWinnerArm("missing", "arm-a2"))).toMatchObject({ code: "not_found" });
     expect(await failureOf(benchmarks.promoteWinnerArm(suite.id, "arm-missing"))).toMatchObject({ code: "not_found" });
+    const statusOf = (armId: string) => db.raw.prepare("SELECT status FROM bandit_arms WHERE id = ?").get(armId)?.["status"];
+    const before = statusOf("arm-b");
     expect(await failureOf(benchmarks.promoteWinnerArm(suite.id, "arm-b"))).toMatchObject({ code: "bad_request" });
+    expect(statusOf("arm-b")).toBe(before);
 
     expect(await Effect.runPromise(benchmarks.promoteWinnerArm(suite.id, "arm-a2"))).toEqual({
       promoted: true,
       armId: "arm-a2",
     });
-    expect(db.raw.prepare("SELECT status FROM bandit_arms WHERE id = 'arm-a2'").get()).toEqual({ status: "active" });
+    expect(statusOf("arm-a2")).toBe("active");
     const [listed] = await Effect.runPromise(benchmarks.listSuites());
     expect(listed?.baseline_arm_id).toBe("arm-a2");
     db.raw.close();
