@@ -7,7 +7,7 @@ import { lstatSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { and, inArray, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction } from "@factorify/runtime";
 import { mimeTypeOf } from "@factorify/sdk/protocol";
 import { isPublishedFolder, publishedPath, publishedR2Key, type PublishedFile } from "./published-file";
 import { putR2File, type R2S3Config, sha256OfFile, sha256OfR2Object } from "./r2-s3";
@@ -149,25 +149,24 @@ const obstacle = (db: ControlPlaneSqlite, file: PublishedFile, sha256?: string):
 const finishMove = (
   db: ControlPlaneSqlite,
   { path, file, mark, copy }: { readonly path: string; readonly file: PublishedFile; readonly mark: string; readonly copy: R2Copy },
-): MoveOutcome => {
-  const stopped = db.transaction(
-    (tx): MoveOutcome | undefined => {
-      const inTheWay = obstacle(tx, file, copy.sha256);
-      if (inTheWay) return inTheWay;
-      if (markOf(path)?.mark !== mark) return refused("it changed while it was being moved");
-      pointToR2(tx, file, copy);
-      return undefined;
-    },
-    { behavior: "immediate" },
+): Effect.Effect<MoveOutcome, ControlPlaneError> =>
+  inTransaction(db, (tx): MoveOutcome | undefined => {
+    const inTheWay = obstacle(tx, file, copy.sha256);
+    if (inTheWay) return inTheWay;
+    if (markOf(path)?.mark !== mark) return refused("it changed while it was being moved");
+    pointToR2(tx, file, copy);
+    return undefined;
+  }).pipe(
+    Effect.map((stopped): MoveOutcome => {
+      if (stopped) return stopped;
+      try {
+        unlinkSync(path);
+        return { kind: "moved", bytes: copy.bytes };
+      } catch (err) {
+        return refused(`it is in R2, but the local copy could not be deleted: ${String(err)}`);
+      }
+    }),
   );
-  if (stopped) return stopped;
-  try {
-    unlinkSync(path);
-    return { kind: "moved", bytes: copy.bytes };
-  } catch (err) {
-    return refused(`it is in R2, but the local copy could not be deleted: ${String(err)}`);
-  }
-};
 
 /** Move one file. Anything but `moved` leaves it on the disk. */
 export const moveLocalFile = (
@@ -196,7 +195,7 @@ export const moveLocalFile = (
     } else if (there !== sha256) {
       return refused("R2 has a different file under its name");
     }
-    return yield* attempt("tx", () => finishMove(db, { path, file, mark, copy: { bucket: r2.bucket, sha256, bytes, writtenAt } }));
+    return yield* finishMove(db, { path, file, mark, copy: { bucket: r2.bucket, sha256, bytes, writtenAt } });
   }).pipe(
     Effect.catchTag("R2S3Error", ({ message }) => Effect.succeed<MoveOutcome>({ kind: "failed", reason: message })),
     Effect.catchIf(
