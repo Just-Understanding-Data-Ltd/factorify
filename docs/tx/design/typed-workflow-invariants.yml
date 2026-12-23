@@ -349,6 +349,31 @@ invariants:
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
+  - id: INV-WF-065
+    rule: "An external ref shall have a unique `(system, kind, external_id)` identity while a run may hold many refs. Recording the same ref again for the same run shall change nothing; recording it for another run shall fail with conflict naming the first run."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/application/src/control-plane/use-cases/refs.test.ts
+  - id: INV-WF-066
+    rule: "`publishRef` inside a step shall save its external refs in the same transaction as the step's outcome. If any ref conflicts with another run, neither the step outcome nor any ref in that step shall be committed."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/application/src/control-plane/use-cases/refs.test.ts
+  - id: INV-WF-067
+    rule: "`runs.recordMetric` shall accept an external `ref` instead of `runId`, resolve the owning run, and derive `lagHours` from `publishedAt` and `observedAt` unless `lagHours` is given."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/control-plane/use-cases/refs.test.ts
+  - id: INV-WF-068
+    rule: "Rewinding a run past a publishing step shall keep the old external ref marked superseded and shall refuse to credit metrics recorded via that ref to the new work; rewinding after the publishing step shall leave the ref active."
+    enforcement: integration_test
+    subsystem: rewind
+    test_ref: packages/application/src/control-plane/use-cases/refs.test.ts
+  - id: INV-WF-069
+    rule: "External refs shall outlive closed-run journal pruning and remain queryable and usable for late metrics."
+    enforcement: integration_test
+    subsystem: retention
+    test_ref: packages/application/src/control-plane/use-cases/refs.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."

@@ -167,6 +167,16 @@ export const AgentThreadSchema = Schema.Struct({
 });
 export type AgentThread = typeof AgentThreadSchema.Type;
 
+/** An external item created by a step in another system, linked to the run. */
+export const PublishedRefSchema = Schema.Struct({
+  system: Schema.NonEmptyString,
+  kind: Schema.NonEmptyString,
+  externalId: Schema.NonEmptyString,
+  url: Schema.optionalKey(Schema.String),
+  publishedAt: Schema.NonEmptyString,
+});
+export type PublishedRef = typeof PublishedRefSchema.Type;
+
 export const FinishStepInputSchema = Schema.Struct({
   ...Lease,
   name: EntryNameSchema,
@@ -182,6 +192,8 @@ export const FinishStepInputSchema = Schema.Struct({
   agents: Schema.optional(Schema.Array(AskedAgentSchema)),
   /** The file the step published, if any. */
   artifact: Schema.optional(ArtifactSchema),
+  /** External refs published by this step, saved in the same transaction as the step outcome. */
+  refs: Schema.optional(Schema.Array(PublishedRefSchema)),
   /** For an eval step: its verdict on the run's work. */
   score: Schema.optional(Schema.Number),
   blockers: Schema.optional(Schema.Number),

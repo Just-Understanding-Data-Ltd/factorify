@@ -10,6 +10,7 @@ import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { isNote } from "@factorify/sdk/protocol";
 import { cancelRunInTransaction, RunCancellationError } from "./run-cancellation";
 import { entriesFrom, forgetEntries, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
+import { supersedeRefsForSteps } from "./run-external-refs";
 import { supersedePendingApprovals } from "./stale-run-work";
 import {
   CLEAR_RUN_LEASE,
@@ -157,6 +158,12 @@ export const forgetPlanned = (
     return cancelled instanceof RunCancellationError ? [] : cancelled.events;
   });
   const replacedWork = entries.some(({ status }) => status === "completed");
+  supersedeRefsForSteps(db, {
+    runId: plan.runId,
+    stepNames: entries.map(({ activity_name }) => activity_name),
+    replacedWork,
+    at: by.at,
+  });
   return { detail: { invalidatedJournalKeys: JSON.stringify(keys), replacedWork }, events };
 };
 

@@ -111,7 +111,10 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/runs/{runId}/terminate` | operator | Terminate an open run at once and take it off its worker |
 | `POST /v1/runs/{runId}/enrichments` | worker | Save what was found out about a run's files, such as tags, a transcript or embeddings |
 | `POST /v1/factories/{factoryId}/similarity` | operator | Find past runs like this one, by their embeddings |
-| `POST /v1/runs/{runId}/metrics` | operator | Record a metric of a run |
+| `POST /v1/metrics` | operator | Record a metric of a run by runId or external ref |
+| `POST /v1/refs` | operator | Record an external ref linking a run to an item created in another system |
+| `GET /v1/refs` | operator | List external refs |
+| `GET /v1/refs/{system}/{kind}/{externalId}` | operator | Find one external ref by its unique identity |
 | `GET /v1/artifacts/{runId}/{filename}` | operator | Read a run's file, or part of it |
 | `GET /v1/factories` | operator | List the factories |
 | `GET /v1/runs/{runId}/enrichments` | operator | List what was found out about a run's files |

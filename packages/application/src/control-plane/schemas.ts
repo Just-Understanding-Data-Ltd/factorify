@@ -163,6 +163,33 @@ export const MetricIngestInputSchema = Schema.Struct({
 });
 export type MetricIngestInput = typeof MetricIngestInputSchema.Type;
 
+export const ExternalRefLookupSchema = Schema.Struct({
+  system: Schema.NonEmptyString,
+  kind: Schema.NonEmptyString,
+  externalId: Schema.NonEmptyString,
+});
+export type ExternalRefLookup = typeof ExternalRefLookupSchema.Type;
+
+export const ExternalRefRecordInputSchema = Schema.Struct({
+  runId: Schema.NonEmptyString,
+  system: Schema.NonEmptyString,
+  kind: Schema.NonEmptyString,
+  externalId: Schema.NonEmptyString,
+  url: Schema.optional(Schema.String),
+  publishedAt: Schema.NonEmptyString,
+  stepName: Schema.optional(Schema.String),
+});
+export type ExternalRefRecordInput = typeof ExternalRefRecordInputSchema.Type;
+
+export const MetricRecordInputSchema = Schema.Struct({
+  ...MetricIngestInputSchema.fields,
+  /** Target run id, or omit and pass `ref` instead. */
+  runId: Schema.optional(Schema.String),
+  /** External ref identifying the run; derives `lagHours` from `publishedAt` and `observedAt` unless `lagHours` is given. */
+  ref: Schema.optional(ExternalRefLookupSchema),
+});
+export type MetricRecordInput = typeof MetricRecordInputSchema.Type;
+
 export const SessionUpsertInputSchema = Schema.Struct({
   sessionId: Schema.String,
   runId: Schema.optional(Schema.String),

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { MetricIngestInputSchema } from "../schemas";
+import { MetricRecordInputSchema } from "../schemas";
 import { contract, QueryFlag, QueryWholeNumber } from "./contract";
 import { RunIdInput } from "./runs";
 
@@ -41,10 +41,10 @@ export const listRunMetrics = contract({
 
 export const recordRunMetric = contract({
   id: "runs.recordMetric",
-  summary: "Record an outcome metric (views, conversion) against a run and its arm. The metric `score`, 0 to 100, scores the run itself.",
+  summary: "Record an outcome metric against a run (by runId or external ref) and its arm. The metric `score`, 0 to 100, scores the run itself.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/runs/:runId/metrics", successStatus: 201 },
-  input: Schema.Struct({ ...MetricIngestInputSchema.fields, ...RunIdInput.fields }),
+  http: { method: "POST", path: "/v1/metrics", successStatus: 201 },
+  input: MetricRecordInputSchema,
 });
 
 export const runTelemetryContracts = [listRuns, listRunSpans, listRunMetrics, recordRunMetric] as const;

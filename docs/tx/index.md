@@ -11,11 +11,11 @@
 
 ## Invariant Summary
 
-**Total invariants**: 134
+**Total invariants**: 139
 
 **By enforcement type**:
 
-- integration_test: 133
+- integration_test: 138
 - linter: 1
 
 **By subsystem**:
@@ -26,7 +26,7 @@
 - worker-runtime: 7
 - schedules: 4
 - api-idempotency: 3
-- retention: 2
+- retention: 3
 - run-lifecycle: 6
 - cancellation: 3
 - timeouts: 1
@@ -38,11 +38,11 @@
 - worker-queues: 8
 - leaving: 3
 - waits: 5
-- rewind: 4
+- rewind: 5
 - versions: 3
 - capabilities: 1
 - ending: 3
-- files: 7
+- files: 9
 - switch: 1
 - candidates: 2
 - limits: 3
@@ -53,6 +53,6 @@
 - events: 1
 - queues: 6
 - agents: 5
-- checks: 5
+- checks: 6
 - engine: 2
 - spend: 1

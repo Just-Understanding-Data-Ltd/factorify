@@ -112,6 +112,13 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
     attempt: 1,
   });
   await seed(deps, "runs.recordMetric", { runId: IDS.runId, metricKey: "views", value: 3, unit: "count", source: "manual" });
+  await seed(deps, "refs.record", {
+    runId: IDS.runId,
+    system: "cms",
+    kind: "article",
+    externalId: "ext-read",
+    publishedAt: "2026-12-01T00:00:00Z",
+  });
   await seed(deps, "transcripts.recordMessage", {
     runId: IDS.runId,
     sessionId: IDS.sessionId,
@@ -197,7 +204,7 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
   db.raw
     .prepare(`UPDATE provider_oauth_flows SET created_at = '2026-01-01T00:00:00Z', updated_at = '2026-01-01T00:00:00Z'`)
     .run();
-  return { ...IDS, suiteId: suite.id, triggerId: trigger.id, flowId: flow.flowId };
+  return { ...IDS, system: "cms", kind: "article", externalId: "ext-read", suiteId: suite.id, triggerId: trigger.id, flowId: flow.flowId };
 };
 
 describe("GET use cases are read-only", () => {

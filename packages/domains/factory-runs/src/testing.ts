@@ -7,7 +7,7 @@ import { openReviewGate } from "./approval-gates";
 import { holdRunForReview } from "./control-plane-runs";
 import type { SignalLimits } from "./durable-workflow";
 import { findEntry, startEntry } from "./run-entries";
-import { approvalGates, factoryEvents, runActivities, runEnrichments, runSpans, workflowJournal, workflowSignals } from "./schema";
+import { approvalGates, factoryEvents, runActivities, runEnrichments, runExternalRefs, runSpans, workflowJournal, workflowSignals } from "./schema";
 
 export const createFactoryEventsFactory = rowBuilder(factoryEvents);
 export const createRunEnrichmentsFactory = rowBuilder(runEnrichments);
@@ -67,7 +67,7 @@ export const createControlPlaneRunsTable = (raw: DatabaseSync): void => {
  * columns these functions use.
  */
 export const openDurableWorkflowDb = () => {
-  const opened = openTestDb(workflowSignals, approvalGates, workflowJournal, factoryEvents, runActivities);
+  const opened = openTestDb(workflowSignals, approvalGates, workflowJournal, factoryEvents, runActivities, runExternalRefs);
   const { raw } = opened;
   createControlPlaneRunsTable(raw);
   // The live DDL keeps this index newest first, which Drizzle's index builder cannot declare; SQLite

@@ -176,11 +176,35 @@ reward: {
 },
 ```
 
-Record a metric when you have it, and the arm's reward is corrected. The metric `score` gives a run a score after it ended:
+Record a metric when you have it, and the arm's reward is corrected. You can address the run by `runId`, or by an [external ref](#external-refs) (`ref`) when metrics arrive from another system (which derives `lagHours` from `publishedAt` and `observedAt` unless `lagHours` is given). The metric `score` gives a run a score after it ended:
 
 ```sh
 pnpm factorify cp runs.recordMetric --runId run_abc123 --json '{"metricKey":"signups","value":12,"unit":"count","source":"manual"}'
+pnpm factorify cp runs.recordMetric --json '{"ref":{"system":"cms","kind":"article","externalId":"art-42"},"metricKey":"signups","value":12,"unit":"count","source":"api","observedAt":"2026-06-02T12:00:00.000Z"}'
 ```
+
+## External refs
+
+When a step creates something in another system, call `publishRef` inside the step so the ref is saved in the same transaction as the step's outcome:
+
+```ts
+yield* step("publish", Effect.gen(function* () {
+  const published = yield* postToExternalSystem(draft.value);
+  yield* publishRef({
+    system: "cms",
+    kind: "article",
+    externalId: published.id,
+    url: published.url,
+    publishedAt: published.publishedAt,
+  });
+  return published.id;
+}));
+```
+
+- Each `(system, kind, externalId)` is unique across runs: repeating it for the same run changes nothing, while recording it for another run is a conflict naming the first run. A run may have many refs.
+- For work posted by hand, record a ref with `pnpm factorify cp refs.record`, list with `refs.list`, and look up one with `refs.find`.
+- Rewinding past the publishing step keeps the old ref marked superseded and refuses to credit metrics recorded against it to the new work.
+- Refs outlive closed-run journal pruning.
 
 ## Waiting
 

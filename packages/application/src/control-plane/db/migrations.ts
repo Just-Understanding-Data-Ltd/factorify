@@ -307,6 +307,24 @@ CREATE TABLE IF NOT EXISTS run_spans (
 );
 CREATE INDEX IF NOT EXISTS idx_spans_run ON run_spans(run_id, started_at ASC);
 
+CREATE TABLE IF NOT EXISTS run_external_refs (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  factory_id TEXT NOT NULL,
+  step_name TEXT,
+  system TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  external_id TEXT NOT NULL,
+  url TEXT,
+  published_at TEXT NOT NULL,
+  superseded_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_external_refs_identity ON run_external_refs(system, kind, external_id);
+CREATE INDEX IF NOT EXISTS idx_external_refs_run ON run_external_refs(run_id, published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_external_refs_factory ON run_external_refs(factory_id, published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_external_refs_system ON run_external_refs(system, published_at DESC);
+
 CREATE TABLE IF NOT EXISTS worker_heartbeats (
   id TEXT PRIMARY KEY,
   worker_id TEXT NOT NULL,
