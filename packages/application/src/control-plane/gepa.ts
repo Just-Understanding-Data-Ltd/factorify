@@ -7,9 +7,11 @@
 import {
   ArmProposalSchema,
   collectProposalEvidence,
+  collectRewardProposalEvidence,
   computeParetoFrontier,
   countProposalsFor,
   countProposalsSince,
+  countRewardRunsSinceProposal,
   countRunsSinceProposal,
   countUndecidedProposals,
   insertProposedArm,
@@ -20,11 +22,11 @@ import {
   withInstructions,
 } from "@factorify/bandit-arms";
 import { hashRunConfig } from "@factorify/factories";
-import { appendFactoryEvent, entryOutcome, factoryPassMark, findEntry, insertQueuedRootRun, makeFactoryEventEnvelope, sha256Hex } from "@factorify/factory-runs";
+import { appendFactoryEvent, entryOutcome, factoryPassMark, findEntry, insertQueuedRootRun, makeFactoryEventEnvelope, rewardMetricKeys, sha256Hex } from "@factorify/factory-runs";
 import { someWorkerOffers } from "@factorify/hosts";
 import { ACCEPTED_STEP, improveInstructions, optimizerPlugin, promptChars, Proposal, PROPOSAL_FACTORY_ID, PROPOSAL_QUEUE_ID, ProposalInput } from "@factorify/optimizer";
 import { ensureIntakeQueue } from "@factorify/queues";
-import { ImproveSchema } from "@factorify/sdk/factory-settings";
+import { type Improve, ImproveSchema, resolveLearnFrom, type RewardFormula, RewardFormulaSchema } from "@factorify/sdk/factory-settings";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { agentCapability, choose, type NamedAgent } from "@factorify/sdk/settings";
 import { Effect, Option, Result, Schema } from "effect";
@@ -41,6 +43,7 @@ type ProposalDeps = Pick<ControlPlaneDeps, (typeof PROPOSAL_DEPS)[number]>;
 export const HOW_TO_ENABLE_GEPA = "GEPA is off. Set enabled = true under [gepa] in config.toml and restart the control plane";
 
 const decodeImprove = Schema.decodeUnknownOption(Schema.fromJsonString(ImproveSchema));
+const decodeReward = Schema.decodeUnknownOption(Schema.fromJsonString(RewardFormulaSchema));
 const decodeInput = Schema.decodeUnknownOption(Schema.fromJsonString(ProposalInput));
 const decodeArmProposal = Schema.decodeUnknownOption(Schema.fromJsonString(ArmProposalSchema));
 const decodeProposal = Schema.decodeUnknownOption(Proposal);
@@ -111,6 +114,19 @@ const rulesToKeep = (criteriaJson: string | undefined, keep: ReadonlyArray<strin
   ...keep,
 ];
 
+/** How many qualifying runs (finished runs, or runs receiving a reward metric in reward mode) arrived since the last proposal or skip. */
+const runsSinceLastProposal = (
+  db: ProposalDeps["db"],
+  factoryId: string,
+  improve: Improve,
+  reward: RewardFormula | undefined,
+): number => {
+  if (improve.learnFrom?.by === "reward") {
+    return reward ? countRewardRunsSinceProposal(db.orm, PROPOSAL_FACTORY_ID, factoryId, rewardMetricKeys(reward)) : 0;
+  }
+  return countRunsSinceProposal(db.orm, PROPOSAL_FACTORY_ID, factoryId);
+};
+
 /** Everything that decides whether there is a proposal, and its input. Reads only; the caller holds the write lock. */
 const planProposal = (
   { db, configStore }: ProposalDeps,
@@ -123,6 +139,10 @@ const planProposal = (
   const { everyRuns, maxPerDay, maxOpenCandidates, maxTraces } = configStore.getConfig().gepa;
   const improve = Option.getOrUndefined(decodeImprove(factory.improve_json));
   if (!improve) return refuse("bad_request", `Factory "${factory.id}" has not opted in. Add improve: { agents: ["<agent>"] } to its definition and load it again`);
+  const reward = Option.getOrUndefined(decodeReward(factory.reward_json));
+  if (improve.learnFrom?.by === "reward" && (!reward || reward.metrics.length === 0)) {
+    return refuse("bad_request", `Factory "${factory.id}" sets improve.learnFrom to learn from reward, but its reward has no metrics`);
+  }
 
   const last = lastProposalFor({ db }, factory.id);
   if (last?.underWay) return notYet(`A proposal for "${factory.id}" is under way already: run ${last.runId}${last.notice === null ? "" : `. ${last.notice}`}`);
@@ -131,7 +151,13 @@ const planProposal = (
   }
   if (automatic) {
     if (countUndecidedProposals(orm, factory.id) >= maxOpenCandidates) return notYet(`"${factory.id}" has ${maxOpenCandidates} undecided candidates`);
-    if (countRunsSinceProposal(orm, PROPOSAL_FACTORY_ID, factory.id) < everyRuns) return notYet(`Fewer than ${everyRuns} runs have finished since the last proposal`);
+    if (runsSinceLastProposal(db, factory.id, improve, reward) < everyRuns) {
+      return notYet(
+        improve.learnFrom?.by === "reward"
+          ? `Fewer than ${everyRuns} runs have received a reward metric since the last proposal`
+          : `Fewer than ${everyRuns} runs have finished since the last proposal`,
+      );
+    }
   }
 
   if (wanted !== undefined && !improve.agents.includes(wanted)) {
@@ -151,6 +177,39 @@ const planProposal = (
     return parentArmId === undefined
       ? refuse("bad_request", `Factory "${factory.id}" has no active arm to improve`)
       : refuse("not_found", `Factory "${factory.id}" has no arm "${parentArmId}"`);
+  }
+
+  if (improve.learnFrom?.by === "reward" && reward) {
+    const resolved = resolveLearnFrom(improve.learnFrom);
+    const collected = collectRewardProposalEvidence(orm, {
+      factoryId: factory.id,
+      arm: { id: parent.armId, slug: parent.slug },
+      agent: agent.name,
+      formula: reward,
+      learnFrom: resolved,
+      maxTraces,
+      sizeOf: promptChars,
+    });
+    if (collected.kind === "not_enough_runs") {
+      return notYet(`${collected.measured} of ${collected.required} runs measured for arm "${parent.slug}"`);
+    }
+    if (collected.kind === "nothing_to_learn") {
+      return refuse("bad_request", collected.reason);
+    }
+    if (automatic && collected.newestLessonAt <= (lastProposedAt(orm, PROPOSAL_FACTORY_ID, { factoryId: factory.id, armId: parent.armId, agent: agent.name }) ?? "")) {
+      return refuse("bad_request", `There is nothing new to learn from since the last proposal for "${agent.name}" under arm "${parent.slug}"`);
+    }
+    return {
+      targetFactoryId: factory.id,
+      parentArmId: parent.armId,
+      agent: agent.name,
+      instructions: instructionsUnder(parseJsonObject(parent.config_json), agent),
+      keep: rulesToKeep(criteriaJson, improve.keep ?? []),
+      traces: collected.traces,
+      goodExamples: collected.goodExamples,
+      learnFrom: "reward",
+      proposer,
+    };
   }
 
   const { newestLessonAt, ...evidence } = collectProposalEvidence(orm, {
@@ -299,8 +358,11 @@ const proposeByItself = (deps: ProposalDeps, now: Date): Effect.Effect<void, Con
   Effect.gen(function* () {
     const { everyRuns } = deps.configStore.getConfig().gepa;
     if (everyRuns === 0) return;
-    for (const { id, improve_json } of yield* deps.telRepo.listFactories()) {
-      if (improve_json === null || countRunsSinceProposal(deps.db.orm, PROPOSAL_FACTORY_ID, id) < everyRuns) continue;
+    for (const { id, improve_json, reward_json } of yield* deps.telRepo.listFactories()) {
+      const improve = Option.getOrUndefined(decodeImprove(improve_json));
+      if (!improve) continue;
+      const reward = Option.getOrUndefined(decodeReward(reward_json));
+      if (runsSinceLastProposal(deps.db, id, improve, reward) < everyRuns) continue;
       const made = yield* propose(deps, { factoryId: id, actor: "system:gepa", now, automatic: true });
       if ("code" in made && made.later !== true) {
         yield* deps.instrumentation.emit({ eventType: "gepa_proposal_skipped", actor: "system:gepa", factoryId: id, occurredAt: now.toISOString(), payload: { reason: made.message } });

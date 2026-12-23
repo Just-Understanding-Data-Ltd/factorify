@@ -79,6 +79,33 @@ export const countRunsSinceProposal = (db: ControlPlaneSqlite, proposalFactoryId
         COALESCE((SELECT MAX(occurred_at) FROM factory_events WHERE factory_id = ${factoryId} AND event_type = 'gepa_proposal_skipped'), ''))`,
   );
 
+/**
+ * How many runs of this factory received a reward metric since a proposal was last made for it,
+ * or was last looked for and skipped. Uses the `metric_recorded` event's recording time.
+ */
+export const countRewardRunsSinceProposal = (
+  db: ControlPlaneSqlite,
+  proposalFactoryId: string,
+  factoryId: string,
+  metricKeys: ReadonlyArray<string>,
+): number => {
+  if (metricKeys.length === 0) return 0;
+  const keys = sql.join(
+    metricKeys.map((key) => sql`${key}`),
+    sql`, `,
+  );
+  return countOf(
+    db,
+    sql`SELECT COUNT(DISTINCT run_id) AS n FROM factory_events
+      WHERE factory_id = ${factoryId}
+        AND event_type = 'metric_recorded'
+        AND json_extract(payload_json, '$.metricKey') IN (${keys})
+        AND occurred_at > MAX(
+          COALESCE((SELECT MAX(r.created_at) FROM factory_runs r WHERE r.factory_id = ${proposalFactoryId} AND ${target} = ${factoryId}), ''),
+          COALESCE((SELECT MAX(occurred_at) FROM factory_events WHERE factory_id = ${factoryId} AND event_type = 'gepa_proposal_skipped'), ''))`,
+  );
+};
+
 const AnsweredRows = Schema.Array(Schema.Struct({ id: Schema.String, payload: Schema.String }));
 
 /** Proposal runs that passed and whose answer has not been looked at, with the input each was given. */

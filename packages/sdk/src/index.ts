@@ -1,7 +1,7 @@
 export { type GeneratedMedia, GeneratedMediaSchema } from "@factorify/media-core";
 export type { ReasoningLevel } from "@factorify/provider-core/model";
 export { Agent, agent, type AgentAnswer, type AgentOptions, type AgentQuestion, type Answered, type AnswerSchema, askAgent } from "./agent";
-export type { Improve, RewardFormula, RewardTerm } from "./factory-settings";
+export type { Improve, LearnFrom, RewardFormula, RewardTerm } from "./factory-settings";
 export { StepFailed } from "./failure";
 export * from "./journal";
 export * from "./plugin";

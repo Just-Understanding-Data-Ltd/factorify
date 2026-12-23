@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { type RewardFormula, RewardFormulaSchema, SCORE_METRIC } from "@factorify/sdk/factory-settings";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
-import { rewardOf } from "./metrics";
+import { evaluateStrictReward, type Measurement, rewardOf, type StrictReward } from "./metrics";
 import { factoryEvents, runMetrics } from "./schema";
 
 const FormulaRows = Schema.Array(Schema.Struct({ reward_json: Schema.NullOr(Schema.String) }));
@@ -66,4 +66,112 @@ export const settleRunReward = (
   const reward = rewardBy(db, formula, { runId, score: run.rubric_score, endedAt: run.ended_at });
   db.run(sql`UPDATE factory_runs SET arm_reward = ${reward} WHERE id = ${runId}`);
   return reward - run.arm_reward;
+};
+
+/** Metric keys that affect a reward formula (its metrics, plus `score` when scoreWeight > 0). */
+export const rewardMetricKeys = (formula: RewardFormula): ReadonlyArray<string> => [
+  ...new Set([...formula.metrics.map(({ metric }) => metric), ...(formula.scoreWeight > 0 ? [SCORE_METRIC] : [])]),
+];
+
+/**
+ * Evaluate strict rewards for a batch of passed runs using Drizzle queries in two round trips.
+ * Runs missing any required metric or score are omitted from the returned map.
+ */
+export const strictRewardsForRuns = (
+  db: ControlPlaneSqlite,
+  formula: RewardFormula,
+  runs: ReadonlyArray<PassedRun>,
+): ReadonlyMap<string, StrictReward> => {
+  const results = new Map<string, StrictReward>();
+  if (runs.length === 0) return results;
+  const runIds = runs.map(({ runId }) => runId);
+  const counted = [...new Set(formula.metrics.map(({ metric }) => metric))];
+
+  const metricsByRun = new Map<string, Array<Measurement>>();
+  if (counted.length > 0) {
+    const rows = db
+      .select()
+      .from(runMetrics)
+      .where(and(inArray(runMetrics.run_id, runIds), inArray(runMetrics.metric_key, counted)))
+      .orderBy(asc(sql`rowid`))
+      .all();
+    for (const row of rows) {
+      const list = metricsByRun.get(row.run_id);
+      if (list) list.push(row);
+      else metricsByRun.set(row.run_id, [row]);
+    }
+  }
+
+  const replacedByRun = new Map<string, string>();
+  const replacedRows = db
+    .select({ runId: factoryEvents.run_id, at: max(factoryEvents.occurred_at) })
+    .from(factoryEvents)
+    .where(and(inArray(factoryEvents.run_id, runIds), sql`json_extract(${factoryEvents.payload_json}, '$.replacedWork') = 1`))
+    .groupBy(factoryEvents.run_id)
+    .all();
+  for (const row of replacedRows) {
+    if (row.runId !== null && row.at !== null) replacedByRun.set(row.runId, row.at);
+  }
+
+  for (const run of runs) {
+    const evaluated = evaluateStrictReward(formula, {
+      score: run.score,
+      metrics: metricsByRun.get(run.runId) ?? [],
+      endedAt: run.endedAt,
+      replacedAt: replacedByRun.get(run.runId) ?? null,
+    });
+    if (evaluated) results.set(run.runId, evaluated);
+  }
+  return results;
+};
+
+/**
+ * Latest `metric_recorded` timestamp (not `observed_at`) for the winning measurements (and `score`
+ * rescores when `scoreWeight > 0`) on the given runs. Ignores out-of-window or superseded measurements
+ * whose `metricId` did not win, while still supporting legacy `metric_recorded` events without `metricId`.
+ */
+export const latestRewardMetricRecordedAt = (
+  db: ControlPlaneSqlite,
+  factoryId: string,
+  query: {
+    readonly runIds: ReadonlyArray<string>;
+    readonly winningMetricIds: ReadonlyArray<string>;
+    readonly metricKeys: ReadonlyArray<string>;
+    readonly includeScore: boolean;
+  },
+): ReadonlyMap<string, string> => {
+  const latest = new Map<string, string>();
+  const { runIds, winningMetricIds, metricKeys, includeScore } = query;
+  if (runIds.length === 0 || metricKeys.length === 0) return latest;
+  const keyList = sql.join(
+    metricKeys.map((key) => sql`${key}`),
+    sql`, `,
+  );
+  const winningFilter =
+    winningMetricIds.length > 0
+      ? sql`(json_extract(${factoryEvents.payload_json}, '$.metricId') IN (${sql.join(
+          winningMetricIds.map((id) => sql`${id}`),
+          sql`, `,
+        )}) OR json_extract(${factoryEvents.payload_json}, '$.metricId') IS NULL${
+          includeScore ? sql` OR json_extract(${factoryEvents.payload_json}, '$.metricKey') = ${SCORE_METRIC}` : sql``
+        })`
+      : sql`json_extract(${factoryEvents.payload_json}, '$.metricId') IS NULL`;
+  const rows = db
+    .select({ runId: factoryEvents.run_id, at: max(factoryEvents.occurred_at) })
+    .from(factoryEvents)
+    .where(
+      and(
+        eq(factoryEvents.factory_id, factoryId),
+        eq(factoryEvents.event_type, "metric_recorded"),
+        inArray(factoryEvents.run_id, runIds),
+        sql`json_extract(${factoryEvents.payload_json}, '$.metricKey') IN (${keyList})`,
+        winningFilter,
+      ),
+    )
+    .groupBy(factoryEvents.run_id)
+    .all();
+  for (const row of rows) {
+    if (row.runId !== null && row.at !== null) latest.set(row.runId, row.at);
+  }
+  return latest;
 };

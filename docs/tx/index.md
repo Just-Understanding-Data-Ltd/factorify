@@ -11,11 +11,11 @@
 
 ## Invariant Summary
 
-**Total invariants**: 134
+**Total invariants**: 138
 
 **By enforcement type**:
 
-- integration_test: 133
+- integration_test: 137
 - linter: 1
 
 **By subsystem**:
@@ -46,7 +46,7 @@
 - switch: 1
 - candidates: 2
 - limits: 3
-- evidence: 1
+- evidence: 5
 - isolation: 1
 - answers: 2
 - webhooks: 1

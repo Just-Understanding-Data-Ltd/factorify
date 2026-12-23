@@ -74,7 +74,7 @@ export const recordRunMetric = useCase({
         actor: "operator",
         runId,
         factoryId: run.factory_id,
-        payload: { metricKey: input.metricKey, value: input.value, source: input.source },
+        payload: { metricId: id, metricKey: input.metricKey, value: input.value, source: input.source },
       });
       deps.bus.emit("metric.recorded", { runId, metricKey: input.metricKey, value: input.value });
       return { ok: true as const, id };

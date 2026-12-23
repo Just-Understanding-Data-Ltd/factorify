@@ -1,7 +1,7 @@
 import { Effect, Option, Result, Schema } from "effect";
 import type { PublicProviderView } from "@factorify/agents";
 import { applyVerticalAnnotationView } from "@factorify/annotations";
-import { type Improve, ImproveSchema, RewardFormulaSchema } from "@factorify/sdk/factory-settings";
+import { type Improve, ImproveSchema, type RewardFormula, RewardFormulaSchema } from "@factorify/sdk/factory-settings";
 import { checkArmAgents } from "./arm-agents";
 import { isJsonObject, parseJsonObject } from "@factorify/runtime";
 import {
@@ -67,16 +67,27 @@ const workflowAsRef = (key: string, value: object | string | number | boolean | 
     ? { name: value.name, version: value.version }
     : value;
 
-const decodeImprove = Schema.decodeUnknownOption(ImproveSchema);
+const decodeImprove = Schema.decodeUnknownResult(ImproveSchema);
 
 /** What a factory's `improve` holds, or why it cannot be used. */
-const readImprove = (given: Schema.Json, agents: VerticalFactorySpec["agents"] = []): Result.Result<Improve, string> => {
+const readImprove = (
+  given: Schema.Json,
+  agents: VerticalFactorySpec["agents"] = [],
+  reward?: RewardFormula,
+): Result.Result<Improve, string> => {
   const improve = decodeImprove(given);
-  if (Option.isNone(improve)) return Result.fail("has an invalid improve (it takes agents, a list of names, and keep, a list of rules)");
-  const unknown = improve.value.agents.filter((name) => !agents.some((agent) => agent.name === name));
-  if (unknown.length === 0) return Result.succeed(improve.value);
-  const known = agents.map(({ name }) => name).join(", ") || "none";
-  return Result.fail(`has an improve that names "${unknown.join('", "')}", which it does not declare. Its agents: ${known}`);
+  if (Result.isFailure(improve)) {
+    return Result.fail(`has an invalid improve (${improve.failure.message})`);
+  }
+  const unknown = improve.success.agents.filter((name) => !agents.some((agent) => agent.name === name));
+  if (unknown.length > 0) {
+    const known = agents.map(({ name }) => name).join(", ") || "none";
+    return Result.fail(`has an improve that names "${unknown.join('", "')}", which it does not declare. Its agents: ${known}`);
+  }
+  if (improve.success.learnFrom !== undefined && (!reward || reward.metrics.length === 0)) {
+    return Result.fail("has improve.learnFrom set to learn from reward, but its reward has no metrics");
+  }
+  return Result.succeed(improve.success);
 };
 
 /**
@@ -114,8 +125,8 @@ export const checkVerticalPlugin = (
             onSuccess: (value) => value,
           });
         };
-        const improve = optIn("improve", (given) => readImprove(given, core.agents), "nothing will propose improvements to it");
         const reward = optIn("reward", (given) => Result.mapError(decodeReward(given), ({ message }) => `has an invalid reward (${message})`), "its arms earn by score alone");
+        const improve = optIn("improve", (given) => readImprove(given, core.agents, reward), "nothing will propose improvements to it");
         const factory = { ...core, ...(improve ? { improve } : {}), ...(reward ? { reward } : {}) };
         const view = jsonField(item, "defaultAnnotationView");
         if (view === undefined) return factory;
@@ -223,8 +234,25 @@ export const writeVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugi
   return { pluginId: plugin.id, factoriesCount: plugin.factories.length };
 };
 
-export const registerVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugin): Effect.Effect<ReturnType<typeof writeVerticalPlugin>, ControlPlaneError> =>
-  db.withImmediateTx(() => writeVerticalPlugin(db, plugin));
+export const registerVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugin): Effect.Effect<ReturnType<typeof writeVerticalPlugin>, ControlPlaneError> => {
+  for (const f of plugin.factories) {
+    if (f.improve !== undefined) {
+      const checked = Schema.decodeUnknownResult(ImproveSchema)(f.improve);
+      if (Result.isFailure(checked)) {
+        return Effect.fail(new ControlPlaneError({ code: "bad_request", message: `Factory "${f.id}" has an invalid improve (${checked.failure.message})` }));
+      }
+      if (checked.success.learnFrom !== undefined && (!f.reward || f.reward.metrics.length === 0)) {
+        return Effect.fail(
+          new ControlPlaneError({
+            code: "bad_request",
+            message: `Factory "${f.id}" sets improve.learnFrom to learn from reward, but its reward has no metrics`,
+          }),
+        );
+      }
+    }
+  }
+  return db.withImmediateTx(() => writeVerticalPlugin(db, plugin));
+};
 
 interface LoadedVerticalPlugin {
   readonly pluginId: string;

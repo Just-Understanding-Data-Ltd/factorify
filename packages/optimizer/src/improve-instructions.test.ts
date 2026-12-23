@@ -1,7 +1,7 @@
 import { testWorkflow } from "@factorify/sdk/testing";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { improveInstructions, optimizerPlugin, type ProposalInput, reflectionPrompt } from "./improve-instructions";
+import { improveInstructions, optimizerPlugin, ProposalInput, reflectionPrompt } from "./improve-instructions";
 
 const input: ProposalInput = {
   targetFactoryId: "articles",
@@ -62,5 +62,43 @@ describe("the workflow that proposes instructions", () => {
   it("belongs to a factory with no arms, which never asks to be improved", () => {
     expect(optimizerPlugin.arms).toEqual([]);
     expect(optimizerPlugin.factories.map(({ improve }) => improve)).toEqual([undefined]);
+  });
+
+  // @spec INV-GEPA-007
+  it("frames reward-based comparisons as hypotheses and keeps metric names inside data tags", () => {
+    const rewardInput: ProposalInput = {
+      ...input,
+      learnFrom: "reward",
+      traces: [{ runId: "r1", title: "Slow hook", problem: "low measured reward (0.41): stayed_pct 41 (median 58)", findings: [], notes: [], output: "Once upon a time" }],
+      goodExamples: [{ runId: "r2", title: "Fast hook", output: "Stop scrolling.", feedback: "high measured reward (0.82): stayed_pct 82 (median 58)" }],
+    };
+    const prompt = reflectionPrompt(rewardInput);
+    expect(prompt).toMatch(/worst and best measured runs/i);
+    expect(prompt).toMatch(/separates/i);
+    expect(prompt).toMatch(/what happened.*not why/i);
+    expect(prompt).toMatch(/hypothesis/i);
+    // Metric names and run text only appear inside data tags, never in the framing prose.
+    const outsideTags = prompt.replace(/<([a-z-]+)>[\s\S]*?<\/\1>/g, "");
+    expect(outsideTags).not.toContain("stayed_pct");
+    expect(outsideTags).not.toContain("Slow hook");
+    expect(outsideTags).not.toContain("Fast hook");
+    expect(prompt).toContain("stayed_pct 41 (median 58)");
+    expect(prompt).toContain("stayed_pct 82 (median 58)");
+  });
+
+  it("still decodes stored proposal inputs from before reward learning", () => {
+    const legacy = JSON.stringify({
+      targetFactoryId: "articles",
+      parentArmId: "arm-1",
+      agent: "writer",
+      instructions: "Write in Markdown.",
+      keep: ["All facts verified"],
+      traces: [{ runId: "r1", title: "Tides", problem: "below the pass mark", score: 60, findings: ["clear"], notes: [] }],
+      goodExamples: [{ runId: "r2", title: "Moon", output: "The moon pulls the sea." }],
+      proposer: { instanceId: "claude-b", model: "opus", reasoning: "high" },
+    });
+    const decoded = Schema.decodeUnknownSync(Schema.fromJsonString(ProposalInput))(legacy);
+    expect(decoded.learnFrom).toBeUndefined();
+    expect(decoded.goodExamples[0]?.feedback).toBeUndefined();
   });
 });

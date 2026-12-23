@@ -131,7 +131,15 @@ defineFactory({
 });
 ```
 
-With [GEPA switched on](SETTINGS.md#better-instructions-gepa), an agent reads runs that were judged too low, sent back or marked bad, and proposes better `instructions` as a new candidate arm.
+With [GEPA switched on](SETTINGS.md#better-instructions-gepa), an agent reads runs that were judged too low, sent back or marked bad, and proposes better `instructions` as a new candidate arm. Add `learnFrom: { by: "reward" }` to `improve` when the factory has a `reward` with metrics so GEPA instead compares the worst and best measured runs of the same arm:
+
+```ts
+improve: {
+  agents: ["writer"],
+  keep: ["Answer in Markdown"],
+  learnFrom: { by: "reward", minRuns: 20, worst: 0.25, best: 0.25 },
+},
+```
 
 ## Judging
 
@@ -176,10 +184,10 @@ reward: {
 },
 ```
 
-Record a metric when you have it, and the arm's reward is corrected. The metric `score` gives a run a score after it ended:
+Record a metric when you have it, and the arm's reward is corrected. When posting happens after the run ends, pass `lagHours` measured from posting so `afterHours` compares runs at the same age since posting rather than since the run finished. The metric `score` gives a run a score after it ended:
 
 ```sh
-pnpm factorify cp runs.recordMetric --runId run_abc123 --json '{"metricKey":"signups","value":12,"unit":"count","source":"manual"}'
+pnpm factorify cp runs.recordMetric --runId run_abc123 --json '{"metricKey":"signups","value":12,"unit":"count","source":"manual","lagHours":24}'
 ```
 
 ## Waiting
