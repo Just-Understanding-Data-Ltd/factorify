@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { boot, postJson, readJson } from "./testing";
 
 describe("Two-level bandit endpoints and runtime telemetry", () => {
-  it("supports /v1/bandits CI95 + Kill-and-Spawn, /v1/bandits/select, /v1/bandits/decay, /v1/bandits/:id/status, and /v1/metrics/runtime", async () => {
+  it("supports /v1/bandits, /v1/bandits/select, /v1/bandits/decay, /v1/bandits/:id/status, and /v1/metrics/runtime", async () => {
     const { base } = await boot({ verticalsDir: join(import.meta.dirname, "../../../verticals") });
 
     // Create candidate arm -> promote to active -> Thompson select -> apply 0.95 decay -> retire

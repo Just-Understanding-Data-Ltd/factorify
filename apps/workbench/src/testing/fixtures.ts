@@ -140,7 +140,6 @@ export const armRow = (over: Partial<BanditArmRow> = {}): BanditArmRow => ({
   proposal_json: null,
   role: "baseline",
   ci95: { mean: 0.4, ciLow: 0, ciHigh: 1 },
-  freezeWindowPosts: 20,
   isLeader: false,
   recommendedRetire: false,
   onFrontier: false,
@@ -150,8 +149,6 @@ export const armRow = (over: Partial<BanditArmRow> = {}): BanditArmRow => ({
 
 export const banditsData = (arms: ReadonlyArray<BanditArmRow>, gepa: Partial<GepaState> = {}): BanditsPageData => ({
   arms,
-  killAndSpawn: {},
-  metrics: [],
   gepa: { enabled: false, howToEnable: null, factories: [], ...gepa },
 });
 

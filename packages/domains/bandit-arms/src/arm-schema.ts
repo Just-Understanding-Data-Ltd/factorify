@@ -43,16 +43,6 @@ export type TwoLevelArmState = typeof TwoLevelArmStateSchema.Type;
 export const BetaCredibleIntervalSchema = Schema.Struct({ mean: Schema.Finite, ciLow: Schema.Finite, ciHigh: Schema.Finite });
 export type BetaCredibleInterval = typeof BetaCredibleIntervalSchema.Type;
 
-/** Which arms of a factory to retire, and which are ready for a new version. */
-export const ArmsVerdictSchema = Schema.Struct({
-  leaderArmId: Schema.NullOr(Schema.String),
-  retireArmIds: Schema.Array(Schema.String),
-  readyForInnerUpgradeIds: Schema.Array(Schema.String),
-  /** By the id of each active arm. */
-  intervals: Schema.Record(Schema.String, BetaCredibleIntervalSchema),
-}).annotate({ identifier: "ArmsVerdict" });
-export type ArmsVerdict = typeof ArmsVerdictSchema.Type;
-
 /** What a proposed arm says about where it came from, for whoever decides on it. */
 export const ArmProposalSchema = Schema.Struct({
   runId: Schema.String,

@@ -1,13 +1,12 @@
 /**
  * Bandit arms: the treatments a factory's runs are split across. An operator creates arms, reads
- * each arm's credible interval with the kill-and-spawn verdict, selects an arm, decays old
- * evidence and retires arms.
+ * how well each does and which to retire, selects an arm, decays old evidence and retires arms.
  */
 import { Effect } from "effect";
 import {
   computeBetaCredibleInterval95,
   computeParetoFrontier,
-  evaluateKillAndSpawn,
+  judgeArms,
   measureArms,
   selectOuterLoopArm,
   stampArmConfig,
@@ -22,12 +21,9 @@ import { decodeJson, isJsonObject } from "@factorify/runtime";
 import { refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
 
-/** Posts an arm must have before kill-and-spawn may retire it. */
-const FREEZE_WINDOW_POSTS = 20;
-
 export const listBandits = useCase({
   ...contract.listBandits,
-  deps: ["db", "arms", "factoryDefinitions", "runMetrics", "configStore"],
+  deps: ["db", "arms", "factoryDefinitions", "configStore"],
   run: (deps, { factoryId }) =>
     Effect.gen(function* () {
       const rows = yield* deps.arms.list(factoryId);
@@ -38,9 +34,7 @@ export const listBandits = useCase({
       for (const { row, state } of states) {
         statesByFactory.set(row.factory_id, [...(statesByFactory.get(row.factory_id) ?? []), state]);
       }
-      const verdicts = new Map(
-        [...statesByFactory].map(([id, arms]) => [id, evaluateKillAndSpawn({ arms, freezeWindowPosts: FREEZE_WINDOW_POSTS })]),
-      );
+      const verdicts = new Map([...statesByFactory].map(([id, arms]) => [id, judgeArms(arms)]));
       const frontier = new Set(
         [...statesByFactory.keys()].flatMap((id) => computeParetoFrontier(measureArms(deps.db.orm, id, factoryPassMark(deps.db.orm, id))).map(({ armId }) => armId)),
       );
@@ -53,17 +47,12 @@ export const listBandits = useCase({
           ...row,
           role: state.role,
           ci95: computeBetaCredibleInterval95(state.alpha, state.beta),
-          freezeWindowPosts: FREEZE_WINDOW_POSTS,
           isLeader: verdict?.leaderArmId === row.id,
           recommendedRetire: verdict?.retireArmIds.includes(row.id) ?? false,
           onFrontier: frontier.has(row.id),
           proposal: proposal && { ...proposal, now: toldNow(factory, parent, proposal.agent) },
         };
       });
-      const killAndSpawn = factoryId
-        ? (verdicts.get(factoryId) ?? evaluateKillAndSpawn({ arms: [], freezeWindowPosts: FREEZE_WINDOW_POSTS }))
-        : Object.fromEntries(verdicts);
-      const metrics = factoryId ? yield* deps.runMetrics.listForFactory(factoryId) : [];
       const { enabled } = deps.configStore.getConfig().gepa;
       const improved = factories
         .filter(({ id }) => factoryId === undefined || id === factoryId)
@@ -71,7 +60,7 @@ export const listBandits = useCase({
           const agents = improvedAgents(factory);
           return agents.length > 0 ? [{ factoryId: factory.id, agents, proposal: lastProposalFor(deps, factory.id) }] : [];
         });
-      return { arms, killAndSpawn, metrics, gepa: { enabled, howToEnable: enabled ? null : HOW_TO_ENABLE_GEPA, factories: improved } };
+      return { arms, gepa: { enabled, howToEnable: enabled ? null : HOW_TO_ENABLE_GEPA, factories: improved } };
     }),
 });
 

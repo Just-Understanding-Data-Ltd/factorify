@@ -1,6 +1,5 @@
 import { Schema } from "effect";
-import { ArmProposalSchema, ArmsVerdictSchema, BanditArmSchema, BetaCredibleIntervalSchema, ProposalRunSchema, TwoLevelArmStateSchema } from "@domains/bandit-arms/api";
-import { RunMetricSchema } from "@domains/factory-runs/api";
+import { ArmProposalSchema, BanditArmSchema, BetaCredibleIntervalSchema, ProposalRunSchema, TwoLevelArmStateSchema } from "@domains/bandit-arms/api";
 import {
   BanditArmStatusInputSchema,
   BanditDecayInputSchema,
@@ -15,9 +14,8 @@ const ListedArm = Schema.Struct({
   ...BanditArmSchema.fields,
   role: TwoLevelArmStateSchema.fields.role,
   ci95: BetaCredibleIntervalSchema,
-  /** An arm is not up for retirement before it has had this many posts. */
-  freezeWindowPosts: Schema.Finite,
   isLeader: Schema.Boolean,
+  /** It has had at least 20 runs, and its whole 95% interval is below the leader's. */
   recommendedRetire: Schema.Boolean,
   /** No other active arm beats it on quality, agreement with people, cost and time at once. */
   onFrontier: Schema.Boolean,
@@ -52,13 +50,9 @@ export const listBandits = contract({
   summary: "List the arms with how well each does, how sure that is, and which to retire, factory by factory.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/bandits" },
-  input: Schema.Struct({ factoryId: QueryText("Only the arms of this factory, with their metrics.") }),
+  input: Schema.Struct({ factoryId: QueryText("Only the arms of this factory.") }),
   output: Schema.Struct({
     arms: Schema.Array(ListedArm),
-    /** One verdict for the factory that was asked for, otherwise one for each factory by its id. */
-    killAndSpawn: Schema.Union([ArmsVerdictSchema, Schema.Record(Schema.String, ArmsVerdictSchema)]),
-    /** Empty unless one factory was asked for. */
-    metrics: Schema.Array(RunMetricSchema),
     gepa: GepaState,
   }),
 });

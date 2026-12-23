@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   computeBetaCredibleInterval95,
-  evaluateKillAndSpawn,
+  judgeArms,
   selectOuterLoopArm,
 } from "./evaluation-design";
 import type { TwoLevelArmState } from "./arm-schema";
 
-describe("Two-Level Evaluation Design (Outer Thompson + 10% Floor + Kill-and-Spawn)", () => {
+describe("which arm the next run gets, and which arms to retire", () => {
   it("enforces the 10% allocation floor", () => {
     const arms: ReadonlyArray<TwoLevelArmState> = [
       { id: "a-base", slug: "baseline", role: "baseline", version: 1, status: "active", alpha: 18, beta: 4, windowPosts: 20 },
@@ -18,16 +18,14 @@ describe("Two-Level Evaluation Design (Outer Thompson + 10% Floor + Kill-and-Spa
     expect(pick?.reason).toBe("floor");
   });
 
-  it("retires dominated arms after 20-post freeze window", () => {
+  it("retires an arm that the leader surely beats, once it has had 20 runs", () => {
     const arms: ReadonlyArray<TwoLevelArmState> = [
       { id: "leader", slug: "gepa-v1", role: "gepa", version: 1, status: "active", alpha: 35, beta: 5, windowPosts: 38 },
       { id: "loser", slug: "bad-path", role: "explore", version: 1, status: "active", alpha: 4, beta: 36, windowPosts: 38 },
       { id: "young", slug: "mipro-v1", role: "mipro", version: 1, status: "active", alpha: 2, beta: 10, windowPosts: 10 },
     ];
-    const evalRes = evaluateKillAndSpawn({ arms, freezeWindowPosts: 20 });
-    expect(evalRes.leaderArmId).toBe("leader");
-    // loser (38 posts >= 20, ciHigh well below leader ciLow) is retired; young (10 posts < 20) stays protected!
-    expect(evalRes.retireArmIds).toEqual(["loser"]);
+    // "young" does no better, but has had 10 runs only.
+    expect(judgeArms(arms)).toEqual({ leaderArmId: "leader", retireArmIds: ["loser"] });
     expect(computeBetaCredibleInterval95(35, 5).ciLow).toBeGreaterThan(computeBetaCredibleInterval95(4, 36).ciHigh);
   });
   it("caps minShareFloor in selectOuterLoopArm for >10 arms", () => {

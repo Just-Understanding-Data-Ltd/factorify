@@ -1,4 +1,4 @@
-import type { ArmsVerdict, BetaCredibleInterval, TwoLevelArmState } from "./arm-schema";
+import type { BetaCredibleInterval, TwoLevelArmState } from "./arm-schema";
 import { argMax, makePrng, round3, sampleBeta } from "./sampling";
 
 /** 95% credible interval for Beta(alpha, beta). */
@@ -49,41 +49,16 @@ export const selectOuterLoopArm = (params: {
   return { arm: best, reason: "thompson", draw: round3(bestDraw) };
 };
 
-/**
- * Which arms to retire and which are ready for a new version. An arm is left alone for its first
- * `freezeWindowPosts` posts; after that it is retired when its whole 95% interval is below the leader's.
- */
-export const evaluateKillAndSpawn = (params: {
-  readonly arms: ReadonlyArray<TwoLevelArmState>;
-  readonly freezeWindowPosts?: number;
-}): ArmsVerdict => {
-  const freezeWindow = params.freezeWindowPosts ?? 20;
-  const active = params.arms.filter((a) => a.status === "active");
-  const intervals: Record<string, BetaCredibleInterval> = {};
-  for (const arm of active) {
-    intervals[arm.id] = computeBetaCredibleInterval95(arm.alpha, arm.beta);
-  }
-  const mature = active.filter((a) => a.windowPosts >= freezeWindow);
-  const [leader] = [...(mature.length > 0 ? mature : active)].sort(
-    (a, b) => (intervals[b.id]?.mean ?? 0) - (intervals[a.id]?.mean ?? 0),
-  );
-  if (leader === undefined) {
-    return { leaderArmId: null, retireArmIds: [], readyForInnerUpgradeIds: [], intervals };
-  }
-  const leaderCiLow = intervals[leader.id]?.ciLow ?? 0;
+/** How many runs an arm must have had before it may be retired. */
+const RUNS_BEFORE_RETIRING = 20;
 
-  const retireArmIds = mature
-    .filter((a) => a.id !== leader.id && (intervals[a.id]?.ciHigh ?? 1) < leaderCiLow)
-    .map((a) => a.id);
-
-  const readyForInnerUpgradeIds = mature
-    .filter((a) => !retireArmIds.includes(a.id))
-    .map((a) => a.id);
-
-  return {
-    leaderArmId: leader.id,
-    retireArmIds,
-    readyForInnerUpgradeIds,
-    intervals,
-  };
+/** The best arm of a factory, and which to retire: those with enough runs whose whole 95% interval is below the leader's. */
+export const judgeArms = (
+  arms: ReadonlyArray<TwoLevelArmState>,
+): { readonly leaderArmId: string | null; readonly retireArmIds: ReadonlyArray<string> } => {
+  const active = arms.filter((a) => a.status === "active").map(({ id, alpha, beta, windowPosts }) => ({ id, windowPosts, ...computeBetaCredibleInterval95(alpha, beta) }));
+  const mature = active.filter((a) => a.windowPosts >= RUNS_BEFORE_RETIRING);
+  const [leader] = [...(mature.length > 0 ? mature : active)].sort((a, b) => b.mean - a.mean);
+  if (leader === undefined) return { leaderArmId: null, retireArmIds: [] };
+  return { leaderArmId: leader.id, retireArmIds: mature.filter((a) => a.ciHigh < leader.ciLow).map((a) => a.id) };
 };

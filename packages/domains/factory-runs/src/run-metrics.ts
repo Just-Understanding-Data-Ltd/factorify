@@ -2,16 +2,13 @@
  * Run metrics on the control-plane SQLite database: outcome metrics (views, conversion, a score)
  * observed for a run, credited to the run's factory and arm.
  */
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import type { RunMetricInput } from "./run-requests";
 import { runMetrics } from "./schema";
 
 export type RunMetric = typeof runMetrics.$inferSelect;
-
-/** The most recent metrics of a factory that one listing returns. */
-const FACTORY_METRIC_LIMIT = 500;
 
 /** Record a metric against a run, observed now unless the input says when. Joins the caller's transaction. */
 export const insertRunMetric = (
@@ -44,18 +41,6 @@ export const makeRunMetrics = (db: ControlPlaneSqlite) => ({
   listForRun: (runId: string): Effect.Effect<ReadonlyArray<RunMetric>, ControlPlaneError> =>
     attempt("all", () =>
       db.select().from(runMetrics).where(eq(runMetrics.run_id, runId)).orderBy(asc(runMetrics.observed_at)).all(),
-    ),
-
-  /** A factory's 500 most recent metrics, newest observation first. */
-  listForFactory: (factoryId: string): Effect.Effect<ReadonlyArray<RunMetric>, ControlPlaneError> =>
-    attempt("all", () =>
-      db
-        .select()
-        .from(runMetrics)
-        .where(eq(runMetrics.factory_id, factoryId))
-        .orderBy(desc(runMetrics.observed_at))
-        .limit(FACTORY_METRIC_LIMIT)
-        .all(),
     ),
 });
 

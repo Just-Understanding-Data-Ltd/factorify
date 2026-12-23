@@ -96,20 +96,17 @@ describe("bandit use cases", () => {
     expect(factories.map(({ id, agents }) => ({ id, agents }))).toEqual([{ id: "articles", agents: [{ name: "writer", model: "opus" }] }, { id: "old", agents: [] }]);
   });
 
-  it("judges kill-and-spawn per factory, so arms of different factories never compete", async () => {
+  it("judges the arms factory by factory, so those of different ones never compete", async () => {
     const { deps } = await setup();
     for (const [factoryId, slug] of [["f1", "a"], ["f1", "b"], ["f2", "c"]] as const) {
       await run(createBanditArm.run(deps, arm(factoryId, slug)));
     }
     const all = await run(listBandits.run(deps, {}));
-    expect(Object.keys(all.killAndSpawn).sort()).toEqual(["f1", "f2"]);
     const leadersByFactory = all.arms.filter((a) => a.isLeader).map((a) => a.factory_id).sort();
     expect(leadersByFactory).toEqual(["f1", "f2"]);
-    expect(all.metrics).toEqual([]);
 
     const one = await run(listBandits.run(deps, { factoryId: "f1" }));
     expect(one.arms.map((a) => a.slug).sort()).toEqual(["a", "b"]);
-    expect("leaderArmId" in one.killAndSpawn).toBe(true);
   });
 
   it("selects only active arms and reports not_found when there are none", async () => {
