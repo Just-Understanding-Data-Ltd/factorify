@@ -6,7 +6,7 @@ import { navigatePush, WorkbenchRoute } from "../../lib/routes";
 import type { WorkflowHierarchyData } from "../../lib/types";
 import { anyAnswer, button } from "../../testing";
 import { article, entry, olderRunData, waitingRun, workflowRunData } from "../../testing/fixtures";
-import { ResumeRunCommand, SaveWorkflowViewCommand, SendWorkflowSignalCommand } from "./queries";
+import { ResumeRunCommand, SendWorkflowSignalCommand } from "./queries";
 import { WorkflowDetailPage } from "./workflow-detail-page";
 
 const { attr, inside, tag, text } = Locator;
