@@ -1,6 +1,9 @@
 import { Effect, Option, Result, Schema, Struct } from "effect";
 import type { PublicProviderView } from "@domains/agents";
 import { applyVerticalReviewSettings } from "@domains/annotations";
+import { addArm } from "@domains/bandit-arms";
+import { upsertFactory } from "@domains/factories";
+import { upsertRubric } from "@domains/rubrics";
 import {
   type FactorifyVerticalPlugin,
   type Improve,
@@ -148,71 +151,32 @@ export const checkVerticalPlugin = (
 
 /** Write a plugin's rubrics, factories and arms. Joins the caller's transaction. */
 export const writeVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugin): { readonly pluginId: string; readonly factoriesCount: number } => {
-  const ts = new Date().toISOString();
-  for (const r of plugin.rubrics) {
-    db.raw
-      .prepare(
-        `INSERT INTO rubrics (id, name, version, pass_threshold, criteria_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           name = excluded.name,
-           version = excluded.version,
-           pass_threshold = excluded.pass_threshold,
-           criteria_json = excluded.criteria_json,
-           updated_at = excluded.updated_at`,
-      )
-      .run(r.id, r.name, r.version, r.passThreshold, r.criteriaJson, ts);
+  const at = new Date().toISOString();
+  for (const { id, name, version, passThreshold, criteriaJson } of plugin.rubrics) {
+    upsertRubric(db.orm, { id, name, version, pass_threshold: passThreshold, criteria_json: criteriaJson, updated_at: at });
   }
-
   for (const f of plugin.factories) {
-    db.raw
-      .prepare(
-        `INSERT INTO factories (id, name, version, output_type, default_rubric_id, approval_mode, auto_approve_min_score, plugin_id, workflow_name, workflow_version, agents_json, reward_json, improve_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           name = excluded.name,
-           version = excluded.version,
-           output_type = excluded.output_type,
-           default_rubric_id = excluded.default_rubric_id,
-           approval_mode = excluded.approval_mode,
-           auto_approve_min_score = excluded.auto_approve_min_score,
-           plugin_id = excluded.plugin_id,
-           workflow_name = excluded.workflow_name,
-           workflow_version = excluded.workflow_version,
-           agents_json = excluded.agents_json,
-           reward_json = excluded.reward_json,
-           improve_json = excluded.improve_json,
-           updated_at = excluded.updated_at`,
-      )
-      .run(
-        f.id,
-        f.name,
-        f.version,
-        f.outputType,
-        f.defaultRubricId,
-        f.approvalMode,
-        f.autoApproveMinScore ?? null,
-        plugin.id,
-        f.workflow.name,
-        f.workflow.version,
-        JSON.stringify(f.agents ?? []),
-        f.reward ? JSON.stringify(f.reward) : null,
-        f.improve ? JSON.stringify(f.improve) : null,
-        ts,
-      );
-    applyVerticalReviewSettings(db.orm, { factoryId: f.id, settings: f.review, at: ts });
+    upsertFactory(db.orm, {
+      id: f.id,
+      name: f.name,
+      version: f.version,
+      output_type: f.outputType,
+      default_rubric_id: f.defaultRubricId,
+      approval_mode: f.approvalMode,
+      auto_approve_min_score: f.autoApproveMinScore ?? null,
+      plugin_id: plugin.id,
+      workflow_name: f.workflow.name,
+      workflow_version: f.workflow.version,
+      agents_json: JSON.stringify(f.agents ?? []),
+      reward_json: f.reward ? JSON.stringify(f.reward) : null,
+      improve_json: f.improve ? JSON.stringify(f.improve) : null,
+      updated_at: at,
+    });
+    applyVerticalReviewSettings(db.orm, { factoryId: f.id, settings: f.review, at });
   }
-
-  for (const arm of plugin.arms) {
-    db.raw
-      .prepare(
-        `INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO NOTHING`,
-      )
-      .run(arm.id, arm.factoryId, arm.slug, arm.status, arm.configJson, ts);
+  for (const { id, factoryId, slug, status, configJson } of plugin.arms) {
+    addArm(db.orm, { id, factory_id: factoryId, slug, status, config_json: configJson, updated_at: at });
   }
-
   return { pluginId: plugin.id, factoriesCount: plugin.factories.length };
 };
 
