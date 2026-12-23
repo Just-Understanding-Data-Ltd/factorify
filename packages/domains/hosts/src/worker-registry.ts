@@ -32,7 +32,6 @@ export interface WorkerRegistration {
 export interface WorkerBeat {
   readonly inFlight: number;
   readonly cwnd?: number | undefined;
-  readonly rttEwmaMs?: number | undefined;
   readonly ramFreeGb?: number | undefined;
   readonly swapUsedMb?: number | undefined;
   readonly diskFreeGb?: number | undefined;
@@ -174,7 +173,6 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
               status: KEEP_DRAINING,
               in_flight: beat.inFlight,
               ...(beat.cwnd !== undefined ? { cwnd: beat.cwnd } : {}),
-              ...(beat.rttEwmaMs !== undefined ? { rtt_ewma_ms: beat.rttEwmaMs } : {}),
               ...(beat.ramFreeGb !== undefined ? { ram_free_gb: beat.ramFreeGb } : {}),
               ...(beat.swapUsedMb !== undefined ? { swap_used_mb: beat.swapUsedMb } : {}),
               ...(beat.diskFreeGb !== undefined ? { disk_free_gb: beat.diskFreeGb } : {}),

@@ -46,7 +46,6 @@ export const worker = (id: string, over: Partial<WorkerRow> = {}): WorkerRow => 
   max_concurrency: 2,
   in_flight: 0,
   cwnd: 2,
-  rtt_ewma_ms: null,
   ram_free_gb: null,
   swap_used_mb: null,
   disk_free_gb: null,

@@ -185,7 +185,7 @@ describe("the offline benchmarks", () => {
 
 describe("the dashboard", () => {
   const queue = {
-    id: "default", kind: "intake", status: "active", priority_policy: "priority", min_concurrency: 1, max_concurrency: 4, cwnd: 2, ssthresh: 3, rtt_ewma_ms: null,
+    id: "default", kind: "intake", status: "active", priority_policy: "priority", min_concurrency: 1, max_concurrency: 4, cwnd: 2, ssthresh: 3,
     consecutive_failures: 0, last_failure_sig: null, spend_cap_millicents: null, updated_at: at, running: 1, limit: 4, adapting: false, last_signal: null,
   };
   const snapshot: DashboardSnapshotData = {
