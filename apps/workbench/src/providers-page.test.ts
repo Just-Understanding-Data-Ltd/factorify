@@ -117,7 +117,7 @@ describe("the provider settings", () => {
   });
 
   it("name the page in the browser's tab", () => {
-    expect(Story.head(HtmlScene.start(ProvidersPage, {}).current)).toEqual([Head.title("Providers | Factorify")]);
+    expect(Story.head(HtmlScene.start(ProvidersPage, {}).current)).toEqual([Head.title("Providers · Factorify")]);
   });
 
   it("offer a sign-in only where one can be started from here, and else say how it signs in", () => {

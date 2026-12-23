@@ -1,5 +1,5 @@
 import { Command } from "effect/ui";
-import { HtmlScene } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { expect, it } from "vitest";
 import { App, RouteContent } from "./app";
 import { AnnotationsPage } from "./pages/annotations-page";
@@ -14,7 +14,7 @@ import { SchedulesPage } from "./pages/schedules-page";
 import { WorkflowDetailPage } from "./pages/workflow-detail-page";
 import { WorkflowsPage } from "./pages/workflows-page";
 import { RefreshTagsCommand } from "./queries";
-import { WorkbenchRoute, type WorkbenchRouteValue } from "./routes";
+import { navigatePush, WorkbenchRoute, type WorkbenchRouteValue } from "./routes";
 
 const shown = (route: WorkbenchRouteValue) => expect(HtmlScene.start(RouteContent, { route }).root);
 
@@ -53,6 +53,15 @@ it("a run's page is made anew for each run", () => {
   shown(detail).toMatchObject({ component: WorkflowDetailPage, key: "run-1" });
   shown(detail).toHaveProperty("props", { runId: "run-1", tab: "dag", stage: "draft" });
   shown(WorkbenchRoute.LegacyRunDetail({ params: { runId: "run-1" } })).toMatchObject({ component: WorkflowDetailPage, key: "run-1", props: { runId: "run-1" } });
+});
+
+it("counts the reviews that wait beside the queue, which opens on them", () => {
+  const review = { id: "appr_1", run_id: "run-1", factory_id: "example", gate_id: "approve", mode: "human", status: "pending", decision: null, reviewer: null, note: null, created_at: "2026-12-21T07:00:00Z" };
+  HtmlScene.start(App, { route: WorkbenchRoute.Providers() })
+    .loaded("approvals", [review, { ...review, id: "appr_2" }])
+    .expect(HtmlLocator.role("link", { name: /^Queue/ })).toHaveText(/^Queue\s*2$/)
+    .click(HtmlLocator.role("link", { name: /^Queue/ }))
+    .expectHas(navigatePush(WorkbenchRoute.Queue({ search: { bucket: "human-approval" } })));
 });
 
 // Whatever happened while the event stream was down stayed unseen: the dashboard, the queues and the approvals.

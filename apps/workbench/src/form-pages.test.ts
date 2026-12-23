@@ -207,7 +207,7 @@ describe("the offline benchmarks", () => {
   });
 
   it("open on the first suite, and show no other suite's cases while the next one loads", () => {
-    expect(Story.head(listed().current)).toEqual([Head.title("Benchmarks | Factorify")]);
+    expect(Story.head(listed().current)).toEqual([Head.title("Benchmarks · Factorify")]);
     // Picking the suite that is shown already asks for nothing new.
     open().click(button(/^suite-1/)).click(button("Run Offline Replay")).expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-1" }).pipe(anyAnswer));
     open().expect(text("Tides")).toExist().click(button(/^suite-2/)).expect(text("Tides")).toBeAbsent();

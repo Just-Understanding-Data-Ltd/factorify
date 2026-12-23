@@ -92,7 +92,7 @@ export const BenchmarksPage = Html.component({
     description: "",
     busy: false,
   }),
-  head: () => [Head.title("Benchmarks | Factorify")],
+  head: () => [Head.title("Benchmarks · Factorify")],
   update: ($, message) =>
     BenchMsg.match(message, {
       SelectSuite: ({ suiteId }) => $.evolve({ selectedSuiteId: suiteId, selectedArmIds: [] }),

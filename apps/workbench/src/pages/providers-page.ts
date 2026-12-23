@@ -151,7 +151,7 @@ export const ProvidersPage = Html.component({
     addOpen: false,
     ...NOTHING_TO_ADD,
   }),
-  head: () => [Head.title("Providers | Factorify")],
+  head: () => [Head.title("Providers · Factorify")],
   subscriptions: () => [
     Subscription.make(
       "workbench/ProvidersPoll",

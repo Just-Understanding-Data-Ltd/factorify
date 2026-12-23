@@ -431,7 +431,7 @@ export const DashboardPage = Html.component({
     queueConcDraft: "3",
     busy: false,
   }),
-  head: () => [Head.title("Dashboard | Factorify")],
+  head: () => [Head.title("Dashboard · Factorify")],
   update: ($, message) =>
     DashboardMsg.match(message, {
       Refresh: () => $.run(refresh("dashboard")),

@@ -87,7 +87,7 @@ export const QueuePage = Html.component({
     csvFactoryId: "",
     pushing: false,
   }),
-  head: () => [Head.title("Queue | Factorify")],
+  head: () => [Head.title("Queue · Factorify")],
   update: ($, message) => {
     /** The list with one filter changed, from its first page. */
     const filtered = (change: { readonly [filter: string]: string | undefined }) =>
