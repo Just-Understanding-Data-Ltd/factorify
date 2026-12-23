@@ -3,7 +3,7 @@
  * which only the types are used: the program is the one that the user installed.
  */
 import type { JsonAgentSessionEvent, RpcCommand, RpcExtensionUIRequest, RpcExtensionUIResponse, RpcResponse } from "@earendil-works/pi-coding-agent";
-import { failureLine, lenient, type LineEvents, messageEvent, millicentsOf, type NormalizedStreamEvent, usageEvents } from "@factorify/provider-core";
+import { failureLine, lenient, type LineEvents, messageEvent, millicentsOf, type NormalizedStreamEvent, thoughtEvent, usageEvents } from "@factorify/provider-core";
 import type { Heard } from "@factorify/provider-core/node";
 import { Option, Schema } from "effect";
 
@@ -107,15 +107,6 @@ const usedIn = (turnId: string, usage: typeof Usage.Type | undefined) =>
 
 const costOf = (usage: typeof Usage.Type | undefined) => (usage?.cost?.total === undefined ? {} : { addedCostMillicents: millicentsOf(usage.cost.total) });
 
-const thinkingEvent = (turnId: string, text: string, append: boolean): NormalizedStreamEvent => ({
-  itemId: `${turnId}_think`,
-  itemType: "reasoning",
-  status: append ? "inProgress" : "completed",
-  title: append ? "Reasoning" : text.slice(0, 80).replace(/\s+/g, " "),
-  detailText: text,
-  appendDelta: append,
-});
-
 const STOPPED_SHORT: ReadonlyArray<string> = ["error", "aborted", "length"] satisfies ReadonlyArray<AssistantMessage["stopReason"]>;
 
 /** A message in full. Only this says that the model failed or was cut off. */
@@ -132,7 +123,7 @@ const readEnd = ({ content = [], usage, stopReason = "stop", errorMessage }: typ
     ...failure,
     ...costOf(usage),
     events: [
-      ...content.flatMap((block) => ("thinking" in block && block.thinking ? [thinkingEvent(turnId, block.thinking, false)] : [])),
+      ...content.flatMap((block) => ("thinking" in block && block.thinking ? [thoughtEvent(`${turnId}_think`, block.thinking, { done: true })] : [])),
       ...(text ? [messageEvent(turnId, text, { done: true })] : []),
       ...(failure?.events ?? []),
       ...usedIn(turnId, usage),
@@ -165,7 +156,7 @@ export const hear = (line: string, turnId: string, seq: number): Heard => {
       const { usage, assistantMessageEvent: { type, delta } = {} } = record;
       const used = usedIn(turnId, usage);
       if (!delta) return { events: used };
-      if (type === "thinking_delta") return { events: [thinkingEvent(turnId, delta, true), ...used] };
+      if (type === "thinking_delta") return { events: [thoughtEvent(`${turnId}_think`, delta, { append: true }), ...used] };
       return { assistantDelta: delta, events: [messageEvent(turnId, delta, { append: true }), ...used] };
     }
     case "message_end":

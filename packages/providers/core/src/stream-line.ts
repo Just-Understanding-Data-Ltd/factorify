@@ -103,6 +103,16 @@ export const messageEvent = (
   appendDelta: options.append ?? false,
 });
 
+/** A thought of the model's: a piece of it (append), or all of it. */
+export const thoughtEvent = (itemId: string, text: string, { append = false, done = false }: { readonly append?: boolean; readonly done?: boolean } = {}): NormalizedStreamEvent => ({
+  itemId,
+  itemType: "reasoning",
+  status: done ? "completed" : "inProgress",
+  title: append ? "Thinking" : text.slice(0, 80).replace(/\s+/g, " "),
+  detailText: text,
+  appendDelta: append,
+});
+
 /** A failed turn, telling a provider's usage limit from any other error. */
 export const failureLine = (turnId: string, seq: number, message: string): LineEvents & { readonly errorMessage: string } => {
   const limited = isRateLimitMsg(message);

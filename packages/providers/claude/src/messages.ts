@@ -7,6 +7,7 @@ import {
   messageEvent,
   millicentsOf,
   type NormalizedStreamEvent,
+  thoughtEvent,
   type TurnOutput,
   usageEvents,
 } from "@factorify/provider-core";
@@ -74,8 +75,7 @@ export const messageReader = (turnId: string): ((message: SDKMessage) => TurnOut
       return { assistantDelta: delta.text, events: [piece] };
     }
     if (delta.type !== "thinking_delta" || !delta.thinking) return NOTHING;
-    const thought = { itemId: `${turnId}_think_${thoughts}`, title: "Thinking", detailText: delta.thinking };
-    return { events: [{ ...thought, itemType: "reasoning", status: "inProgress", appendDelta: true }] };
+    return { events: [thoughtEvent(`${turnId}_think_${thoughts}`, delta.thinking, { append: true })] };
   };
 
   const readWhole = ({ message }: SDKAssistantMessage): LineEvents => {
@@ -83,8 +83,7 @@ export const messageReader = (turnId: string): ((message: SDKMessage) => TurnOut
     let finalAssistantText: string | undefined;
     for (const block of message.content) {
       if (block.type === "thinking" && block.thinking) {
-        const title = block.thinking.slice(0, 80).replace(/\s+/g, " ");
-        events.push({ itemId: `${turnId}_think_${thoughts}`, itemType: "reasoning", status: "completed", title, detailText: block.thinking });
+        events.push(thoughtEvent(`${turnId}_think_${thoughts}`, block.thinking, { done: true }));
         thoughts += 1;
       } else if (block.type === "tool_use") {
         events.push(toolEvent(block));

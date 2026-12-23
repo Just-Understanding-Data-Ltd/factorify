@@ -6,6 +6,7 @@ import {
   type LineEvents,
   messageEvent,
   type NormalizedStreamEvent,
+  thoughtEvent,
   type TurnOutput,
   usageEvents,
 } from "@factorify/provider-core";
@@ -64,20 +65,7 @@ const readStep = (step: typeof Step.Type, turnId: string, seq: number): LineEven
       ? { assistantDelta: step.text_delta, events: [messageEvent(turnId, step.text_delta, { append: true, done }), ...usage] }
       : { events: usage };
   }
-  if (step.thought_delta) {
-    return {
-      events: [
-        {
-          itemId: `${turnId}_think`,
-          itemType: "reasoning",
-          status: done ? "completed" : "inProgress",
-          title: "Thinking",
-          detailText: step.thought_delta,
-          appendDelta: true,
-        },
-      ],
-    };
-  }
+  if (step.thought_delta) return { events: [thoughtEvent(`${turnId}_think`, step.thought_delta, { append: true, done })] };
   if (!step.tool_name) return { events: [] };
   return {
     events: [
