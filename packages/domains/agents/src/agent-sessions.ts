@@ -4,9 +4,9 @@
  * opened for a run's stage.
  */
 import { and, desc, eq } from "drizzle-orm";
-import { Data, Effect } from "effect";
+import type { Effect } from "effect";
 import { currentProtocol } from "@factorify/provider-registry/catalog";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { agentSessions } from "./schema";
 
 export type AgentSession = typeof agentSessions.$inferSelect;
@@ -24,15 +24,8 @@ export interface AgentSessionUpsert {
   readonly status?: string | undefined;
 }
 
-export class AgentSessionError extends Data.TaggedError("AgentSessionError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
-
 /** The most recent sessions listed when no run is named. */
 const RECENT_SESSION_LIMIT = 100;
-
-const attempt = sqliteAttempt((failure) => new AgentSessionError(failure));
 
 /** The run's most recently updated session, of one stage when it is named. Joins the caller's transaction. */
 export const latestRunSession = (
@@ -108,7 +101,7 @@ export const makeAgentSessions = (db: ControlPlaneSqlite) => ({
    * Record a session a worker opened, or update it: a repeat refreshes its native id, status and
    * time, and its workspace path when this call names one. Its run, stage and lineage stay.
    */
-  upsert: (input: AgentSessionUpsert): Effect.Effect<void, AgentSessionError> =>
+  upsert: (input: AgentSessionUpsert): Effect.Effect<void, ControlPlaneError> =>
     attempt("run", () => {
       const ts = new Date().toISOString();
       const status = input.status ?? "active";
@@ -139,11 +132,11 @@ export const makeAgentSessions = (db: ControlPlaneSqlite) => ({
         .run();
     }),
 
-  get: (sessionId: string): Effect.Effect<AgentSession | undefined, AgentSessionError> =>
+  get: (sessionId: string): Effect.Effect<AgentSession | undefined, ControlPlaneError> =>
     attempt("get", () => db.select().from(agentSessions).where(eq(agentSessions.session_id, sessionId)).get()),
 
   /** The run's sessions, or the 100 most recent of all runs, most recently updated first. */
-  list: (runId?: string): Effect.Effect<ReadonlyArray<AgentSession>, AgentSessionError> =>
+  list: (runId?: string): Effect.Effect<ReadonlyArray<AgentSession>, ControlPlaneError> =>
     attempt("all", () =>
       runId
         ? db.select().from(agentSessions).where(eq(agentSessions.run_id, runId)).orderBy(desc(agentSessions.updated_at)).all()

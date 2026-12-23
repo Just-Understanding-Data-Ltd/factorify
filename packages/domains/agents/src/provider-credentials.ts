@@ -5,10 +5,10 @@
  * view, log line or error carries a key or its ciphertext.
  */
 import { and, asc, desc, eq, inArray, lt, ne, notExists } from "drizzle-orm";
-import { Data, Effect, Option, Schema } from "effect";
+import { type Effect, Option, Schema } from "effect";
 import { type OptionDescriptor, OptionDescriptorSchema, type ProviderModel, ProviderModelSchema } from "@factorify/provider-core/model";
 import { currentProtocol, PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
-import { newId, sqliteAttempt, type ControlPlaneSqlite, type SecretsCipher } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, refuse, type SecretsCipher } from "@factorify/runtime";
 import { providerCredentials, providerOAuthFlows } from "./schema";
 
 type ProviderCredentialRow = typeof providerCredentials.$inferSelect;
@@ -17,11 +17,6 @@ type ProviderOAuthFlowRow = typeof providerOAuthFlows.$inferSelect;
 export type ProviderAuthMode = ProviderCredentialRow["auth_mode"];
 export type ProviderOAuthStatus = ProviderCredentialRow["oauth_status"];
 export type OAuthFlowStatus = ProviderOAuthFlowRow["status"];
-
-export class ProviderCredentialsError extends Data.TaggedError("ProviderCredentialsError")<{
-  readonly code: "bad_request" | "not_found" | "conflict" | "db_error";
-  readonly message: string;
-}> {}
 
 export interface PublicOAuthFlowView {
   readonly flowId: string;
@@ -205,14 +200,6 @@ const toPublicView = (
 const nextText = (input: string | null | undefined, current: string | null): string | null =>
   input === undefined ? current : input?.trim() || null;
 
-const IMMEDIATE = { behavior: "immediate" } as const;
-
-/**
- * Run a synchronous Drizzle body, usually one BEGIN IMMEDIATE transaction. A failure reports the
- * SQLite error behind Drizzle's query error, never the statement's parameters.
- */
-const attempt = sqliteAttempt((failure) => new ProviderCredentialsError(failure));
-
 const selectProvider = (tx: ControlPlaneSqlite, providerId: string): ProviderCredentialRow | undefined =>
   tx.select().from(providerCredentials).where(eq(providerCredentials.provider_id, providerId)).get();
 
@@ -321,25 +308,23 @@ const applyFlowReport = (tx: ControlPlaneSqlite, flowId: string, input: WorkerOA
 /** The agents domain's provider-credentials service on the control-plane database. */
 export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsCipher) => {
   /** Seed the built-in providers; an existing row keeps every value an operator set. */
-  const ensureDefaults = (): Effect.Effect<void, ProviderCredentialsError> =>
-    attempt("tx", () =>
-      db.transaction((tx) => {
-        const ts = new Date().toISOString();
-        tx.insert(providerCredentials)
-          .values(
-            DEFAULT_PROVIDERS.map((p) => ({
-              ...p,
-              enabled: true,
-              auth_mode: "oauth" as const,
-              is_builtin: true,
-              oauth_status: "unknown" as const,
-              updated_at: ts,
-            })),
-          )
-          .onConflictDoNothing()
-          .run();
-      }, IMMEDIATE),
-    );
+  const ensureDefaults = (): Effect.Effect<void, ControlPlaneError> =>
+    inTransaction(db, (tx) => {
+      const ts = new Date().toISOString();
+      tx.insert(providerCredentials)
+        .values(
+          DEFAULT_PROVIDERS.map((p) => ({
+            ...p,
+            enabled: true,
+            auth_mode: "oauth" as const,
+            is_builtin: true,
+            oauth_status: "unknown" as const,
+            updated_at: ts,
+          })),
+        )
+        .onConflictDoNothing()
+        .run();
+    });
 
   return {
     ensureDefaults,
@@ -348,127 +333,103 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
      * Fail the sign-in flows nobody finished (see expireStaleOAuthFlows). The maintenance sweep
      * calls it; reads never do, so a GET writes nothing (INV-DISPATCH-023).
      */
-    expireStaleOAuthFlows: (): Effect.Effect<void, ProviderCredentialsError> =>
-      attempt("tx", () => db.transaction(expireStaleOAuthFlows, IMMEDIATE)),
+    expireStaleOAuthFlows: (): Effect.Effect<void, ControlPlaneError> => inTransaction(db, expireStaleOAuthFlows),
 
     /** Every provider. Reads only (INV-DISPATCH-023). */
-    listProviders: (): Effect.Effect<ReadonlyArray<PublicProviderView>, ProviderCredentialsError> =>
-      attempt("tx", () =>
-        db.transaction((tx) =>
+    listProviders: (): Effect.Effect<ReadonlyArray<PublicProviderView>, ControlPlaneError> =>
+      inTransaction(
+        db,
+        (tx) =>
           tx
             .select()
             .from(providerCredentials)
             .orderBy(desc(providerCredentials.is_builtin), asc(providerCredentials.display_name))
             .all()
             .map((row) => toPublicView(row, activeFlowFor(tx, row.provider_id))),
-        ),
+        "deferred",
       ),
 
-    createProvider: (input: CreateProviderInput): Effect.Effect<PublicProviderView, ProviderCredentialsError> =>
-      Effect.gen(function* () {
-        const cleanKey = input.apiKey?.trim();
-        const encrypted = cleanKey ? cipher.encrypt(cleanKey) : null;
-        const row = yield* attempt("tx", () =>
-          db.transaction(
-            (tx) =>
-              tx
-                .insert(providerCredentials)
-                .values({
-                  provider_id: input.providerId,
-                  display_name: input.displayName,
-                  protocol: currentProtocol(input.protocol),
-                  enabled: true,
-                  auth_mode: input.authMode ?? (encrypted ? "api_key" : "oauth"),
-                  encrypted_api_key: encrypted,
-                  key_hint: cleanKey ? cipher.maskKey(cleanKey) : null,
-                  binary_path: input.binaryPath?.trim() || null,
-                  home_path: input.homePath?.trim() || null,
-                  base_url: input.baseUrl?.trim() || null,
-                  default_model: input.defaultModel?.trim() || null,
-                  is_builtin: false,
-                  oauth_status: "unknown",
-                  updated_at: new Date().toISOString(),
-                })
-                .returning()
-                .get(),
-            IMMEDIATE,
-          ),
-        );
-        return toPublicView(row, undefined);
-      }),
+    createProvider: (input: CreateProviderInput): Effect.Effect<PublicProviderView, ControlPlaneError> => {
+      const cleanKey = input.apiKey?.trim();
+      const encrypted = cleanKey ? cipher.encrypt(cleanKey) : null;
+      return inTransaction(db, (tx) =>
+        toPublicView(
+          tx
+            .insert(providerCredentials)
+            .values({
+              provider_id: input.providerId,
+              display_name: input.displayName,
+              protocol: currentProtocol(input.protocol),
+              enabled: true,
+              auth_mode: input.authMode ?? (encrypted ? "api_key" : "oauth"),
+              encrypted_api_key: encrypted,
+              key_hint: cleanKey ? cipher.maskKey(cleanKey) : null,
+              binary_path: input.binaryPath?.trim() || null,
+              home_path: input.homePath?.trim() || null,
+              base_url: input.baseUrl?.trim() || null,
+              default_model: input.defaultModel?.trim() || null,
+              is_builtin: false,
+              oauth_status: "unknown",
+              updated_at: new Date().toISOString(),
+            })
+            .returning()
+            .get(),
+          undefined,
+        ),
+      );
+    },
 
     updateProvider: (
       providerId: string,
       input: UpdateProviderInput,
-    ): Effect.Effect<PublicProviderView | null, ProviderCredentialsError> =>
-      Effect.gen(function* () {
-        const result = yield* attempt("tx", () =>
-          db.transaction((tx) => {
-            const existing = selectProvider(tx, providerId);
-            if (!existing) return null;
-            const cleanKey = input.apiKey?.trim();
-            const baseUrl = nextText(input.baseUrl, existing.base_url);
-            // A stored key is sent to whatever base URL is set, so it may only follow a new
-            // address when the caller re-enters it. Clearing the base URL is always safe.
-            if (baseUrl !== null && baseUrl !== existing.base_url && existing.encrypted_api_key && !cleanKey) {
-              return "key_required" as const;
-            }
-            tx.update(providerCredentials)
-              .set({
-                display_name: input.displayName?.trim() || existing.display_name,
-                enabled: input.enabled ?? existing.enabled,
-                auth_mode: input.authMode ?? existing.auth_mode,
-                encrypted_api_key: cleanKey ? cipher.encrypt(cleanKey) : existing.encrypted_api_key,
-                key_hint: cleanKey ? cipher.maskKey(cleanKey) : existing.key_hint,
-                binary_path: nextText(input.binaryPath, existing.binary_path),
-                home_path: nextText(input.homePath, existing.home_path),
-                base_url: baseUrl,
-                default_model: nextText(input.defaultModel, existing.default_model),
-                updated_at: new Date().toISOString(),
-              })
-              .where(eq(providerCredentials.provider_id, providerId))
-              .run();
-            return providerView(tx, providerId);
-          }, IMMEDIATE),
-        );
-        if (result === "key_required") {
-          return yield* new ProviderCredentialsError({
-            code: "bad_request",
-            message: "Enter the API key again to change the base URL. A saved key is never sent to a new address.",
-          });
+    ): Effect.Effect<PublicProviderView | null, ControlPlaneError> =>
+      inTransaction(db, (tx) => {
+        const existing = selectProvider(tx, providerId);
+        if (!existing) return null;
+        const cleanKey = input.apiKey?.trim();
+        const baseUrl = nextText(input.baseUrl, existing.base_url);
+        // A stored key is sent to whatever base URL is set, so it may only follow a new
+        // address when the caller re-enters it. Clearing the base URL is always safe.
+        if (baseUrl !== null && baseUrl !== existing.base_url && existing.encrypted_api_key && !cleanKey) {
+          return refuse("bad_request", "Enter the API key again to change the base URL. A saved key is never sent to a new address.");
         }
-        return result;
+        tx.update(providerCredentials)
+          .set({
+            display_name: input.displayName?.trim() || existing.display_name,
+            enabled: input.enabled ?? existing.enabled,
+            auth_mode: input.authMode ?? existing.auth_mode,
+            encrypted_api_key: cleanKey ? cipher.encrypt(cleanKey) : existing.encrypted_api_key,
+            key_hint: cleanKey ? cipher.maskKey(cleanKey) : existing.key_hint,
+            binary_path: nextText(input.binaryPath, existing.binary_path),
+            home_path: nextText(input.homePath, existing.home_path),
+            base_url: baseUrl,
+            default_model: nextText(input.defaultModel, existing.default_model),
+            updated_at: new Date().toISOString(),
+          })
+          .where(eq(providerCredentials.provider_id, providerId))
+          .run();
+        return providerView(tx, providerId);
       }),
 
-    clearApiKey: (providerId: string): Effect.Effect<PublicProviderView | null, ProviderCredentialsError> =>
-      attempt("tx", () =>
-        db.transaction((tx) => {
-          if (!selectProvider(tx, providerId)) return null;
-          tx.update(providerCredentials)
-            .set({ encrypted_api_key: null, key_hint: null, auth_mode: "oauth", updated_at: new Date().toISOString() })
-            .where(eq(providerCredentials.provider_id, providerId))
-            .run();
-          return providerView(tx, providerId);
-        }, IMMEDIATE),
-      ),
+    clearApiKey: (providerId: string): Effect.Effect<PublicProviderView | null, ControlPlaneError> =>
+      inTransaction(db, (tx) => {
+        if (!selectProvider(tx, providerId)) return null;
+        tx.update(providerCredentials)
+          .set({ encrypted_api_key: null, key_hint: null, auth_mode: "oauth", updated_at: new Date().toISOString() })
+          .where(eq(providerCredentials.provider_id, providerId))
+          .run();
+        return providerView(tx, providerId);
+      }),
 
     /** Delete a custom provider; false when none matched (built-in providers are never deleted). */
-    deleteCustomProvider: (providerId: string): Effect.Effect<boolean, ProviderCredentialsError> =>
-      attempt("tx", () =>
-        db.transaction(
-          (tx) =>
-            Number(
-              tx
-                .delete(providerCredentials)
-                .where(and(eq(providerCredentials.provider_id, providerId), eq(providerCredentials.is_builtin, false)))
-                .run().changes,
-            ) > 0,
-          IMMEDIATE,
-        ),
-      ),
+    deleteCustomProvider: (providerId: string): Effect.Effect<boolean, ControlPlaneError> =>
+      attempt("run", () => {
+        const isCustom = and(eq(providerCredentials.provider_id, providerId), eq(providerCredentials.is_builtin, false));
+        return Number(db.delete(providerCredentials).where(isCustom).run().changes) > 0;
+      }),
 
     /** Worker-only decryption: the plaintext key is returned only in api_key mode. */
-    resolveForWorker: (providerId: string): Effect.Effect<WorkerCredentials, ProviderCredentialsError> =>
+    resolveForWorker: (providerId: string): Effect.Effect<WorkerCredentials, ControlPlaneError> =>
       attempt("tx", () => {
         const row = selectProvider(db, providerId);
         if (!row) return { providerId, authMode: "oauth" };
@@ -487,171 +448,148 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
       }),
 
     /** Start a sign-in flow, cancelling any the provider already has in progress. */
-    startOAuthFlow: (
-      providerId: string,
-      authMethod: string,
-    ): Effect.Effect<PublicOAuthFlowView, ProviderCredentialsError> =>
-      Effect.gen(function* () {
+    startOAuthFlow: (providerId: string, authMethod: string): Effect.Effect<PublicOAuthFlowView, ControlPlaneError> =>
+      inTransaction(db, (tx) => {
         const ts = new Date().toISOString();
-        const flowId = newId("oauth", 10);
-        const flow = yield* attempt("tx", () =>
-          db.transaction((tx) => {
-            // The worker only picks up flows for a known provider; refuse the rest up front.
-            if (!selectProvider(tx, providerId)) return null;
-            tx.update(providerOAuthFlows)
-              .set({ status: "cancelled", updated_at: ts })
-              .where(isActiveFlowOf(providerId))
-              .run();
-            const row = tx
-              .insert(providerOAuthFlows)
-              .values({
-                flow_id: flowId,
-                provider_id: providerId,
-                status: "pending",
-                auth_method: authMethod,
-                detail_message: "Waiting for worker to start OAuth sign-in flow...",
-                created_at: ts,
-                updated_at: ts,
-              })
-              .returning()
-              .get();
-            tx.update(providerCredentials)
-              .set({ oauth_status: "pending", updated_at: ts })
-              .where(eq(providerCredentials.provider_id, providerId))
-              .run();
-            return toFlowView(row);
-          }, IMMEDIATE),
-        );
-        if (!flow) {
-          return yield* new ProviderCredentialsError({
-            code: "not_found",
-            message: `Provider "${providerId}" not found`,
-          });
-        }
-        return flow;
+        // The worker only picks up flows for a known provider; refuse the rest up front.
+        if (!selectProvider(tx, providerId)) return refuse("not_found", `Provider "${providerId}" not found`);
+        tx.update(providerOAuthFlows)
+          .set({ status: "cancelled", updated_at: ts })
+          .where(isActiveFlowOf(providerId))
+          .run();
+        const row = tx
+          .insert(providerOAuthFlows)
+          .values({
+            flow_id: newId("oauth", 10),
+            provider_id: providerId,
+            status: "pending",
+            auth_method: authMethod,
+            detail_message: "Waiting for worker to start OAuth sign-in flow...",
+            created_at: ts,
+            updated_at: ts,
+          })
+          .returning()
+          .get();
+        tx.update(providerCredentials)
+          .set({ oauth_status: "pending", updated_at: ts })
+          .where(eq(providerCredentials.provider_id, providerId))
+          .run();
+        return toFlowView(row);
       }),
 
-    getOAuthFlow: (flowId: string): Effect.Effect<PublicOAuthFlowView | null, ProviderCredentialsError> =>
+    getOAuthFlow: (flowId: string): Effect.Effect<PublicOAuthFlowView | null, ControlPlaneError> =>
       attempt("tx", () => flowView(db, flowId)),
 
     submitOAuthCode: (
       flowId: string,
       code: string,
-    ): Effect.Effect<PublicOAuthFlowView | null, ProviderCredentialsError> =>
-      attempt("tx", () =>
-        db.transaction((tx) => {
-          if (!selectFlow(tx, flowId)) return null;
-          updateFlow(tx, flowId, { submitted_code: code.trim(), detail_message: "Code submitted, verifying with CLI..." });
-          return flowView(tx, flowId);
-        }, IMMEDIATE),
-      ),
+    ): Effect.Effect<PublicOAuthFlowView | null, ControlPlaneError> =>
+      inTransaction(db, (tx) => {
+        if (!selectFlow(tx, flowId)) return null;
+        updateFlow(tx, flowId, { submitted_code: code.trim(), detail_message: "Code submitted, verifying with CLI..." });
+        return flowView(tx, flowId);
+      }),
 
     /** Cancel a flow. One that has already ended keeps its final state. */
-    cancelOAuthFlow: (flowId: string): Effect.Effect<PublicOAuthFlowView | null, ProviderCredentialsError> =>
-      attempt("tx", () =>
-        db.transaction((tx) => {
-          const existing = selectFlow(tx, flowId);
-          if (!existing) return null;
-          if (ENDED_FLOW_STATUSES.has(existing.status)) return toFlowView(existing);
-          updateFlow(tx, flowId, { status: "cancelled", submitted_code: null, detail_message: "Cancelled by operator." });
-          return flowView(tx, flowId);
-        }, IMMEDIATE),
-      ),
+    cancelOAuthFlow: (flowId: string): Effect.Effect<PublicOAuthFlowView | null, ControlPlaneError> =>
+      inTransaction(db, (tx) => {
+        const existing = selectFlow(tx, flowId);
+        if (!existing) return null;
+        if (ENDED_FLOW_STATUSES.has(existing.status)) return toFlowView(existing);
+        updateFlow(tx, flowId, { status: "cancelled", submitted_code: null, detail_message: "Cancelled by operator." });
+        return flowView(tx, flowId);
+      }),
 
     /**
      * Claim up to four pending flows for a worker, hand it the codes operators submitted for its
      * flows (each code is handed over once), and list its flows an operator cancelled.
      */
-    pollOAuthFlowsForWorker: (workerId: string): Effect.Effect<WorkerOAuthPoll, ProviderCredentialsError> =>
-      attempt("tx", () =>
-        db.transaction((tx): WorkerOAuthPoll => {
-          expireStaleOAuthFlows(tx);
-          const ts = new Date().toISOString();
-          const pending = tx
-            .select({
-              flowId: providerOAuthFlows.flow_id,
-              providerId: providerOAuthFlows.provider_id,
-              protocol: providerCredentials.protocol,
-              authMethod: providerOAuthFlows.auth_method,
-              binaryPath: providerCredentials.binary_path,
-              homePath: providerCredentials.home_path,
-            })
-            .from(providerOAuthFlows)
-            .innerJoin(providerCredentials, eq(providerCredentials.provider_id, providerOAuthFlows.provider_id))
-            .where(eq(providerOAuthFlows.status, "pending"))
-            .orderBy(asc(providerOAuthFlows.created_at))
-            .limit(WORKER_POLL_BATCH)
-            .all();
-          for (const flow of pending) {
-            const started = { status: "awaiting_url", worker_id: workerId, detail_message: "Starting provider CLI sign-in..." } as const;
-            updateFlow(tx, flow.flowId, started, ts);
-          }
+    pollOAuthFlowsForWorker: (workerId: string): Effect.Effect<WorkerOAuthPoll, ControlPlaneError> =>
+      inTransaction(db, (tx): WorkerOAuthPoll => {
+        expireStaleOAuthFlows(tx);
+        const ts = new Date().toISOString();
+        const pending = tx
+          .select({
+            flowId: providerOAuthFlows.flow_id,
+            providerId: providerOAuthFlows.provider_id,
+            protocol: providerCredentials.protocol,
+            authMethod: providerOAuthFlows.auth_method,
+            binaryPath: providerCredentials.binary_path,
+            homePath: providerCredentials.home_path,
+          })
+          .from(providerOAuthFlows)
+          .innerJoin(providerCredentials, eq(providerCredentials.provider_id, providerOAuthFlows.provider_id))
+          .where(eq(providerOAuthFlows.status, "pending"))
+          .orderBy(asc(providerOAuthFlows.created_at))
+          .limit(WORKER_POLL_BATCH)
+          .all();
+        for (const flow of pending) {
+          const started = { status: "awaiting_url", worker_id: workerId, detail_message: "Starting provider CLI sign-in..." } as const;
+          updateFlow(tx, flow.flowId, started, ts);
+        }
 
-          const submittedCodes = tx
-            .select({ flowId: providerOAuthFlows.flow_id, code: providerOAuthFlows.submitted_code })
-            .from(providerOAuthFlows)
-            .where(
-              and(
-                eq(providerOAuthFlows.worker_id, workerId),
-                inArray(providerOAuthFlows.status, ["awaiting_url", "awaiting_code"]),
-              ),
-            )
-            .all()
-            .flatMap(({ flowId, code }) => (code === null ? [] : [{ flowId, code }]));
-          for (const { flowId } of submittedCodes) {
-            updateFlow(tx, flowId, { submitted_code: null }, ts);
-          }
+        const submittedCodes = tx
+          .select({ flowId: providerOAuthFlows.flow_id, code: providerOAuthFlows.submitted_code })
+          .from(providerOAuthFlows)
+          .where(
+            and(
+              eq(providerOAuthFlows.worker_id, workerId),
+              inArray(providerOAuthFlows.status, ["awaiting_url", "awaiting_code"]),
+            ),
+          )
+          .all()
+          .flatMap(({ flowId, code }) => (code === null ? [] : [{ flowId, code }]));
+        for (const { flowId } of submittedCodes) {
+          updateFlow(tx, flowId, { submitted_code: null }, ts);
+        }
 
-          const cancelledFlowIds = tx
-            .select({ flowId: providerOAuthFlows.flow_id })
-            .from(providerOAuthFlows)
-            .where(and(eq(providerOAuthFlows.worker_id, workerId), eq(providerOAuthFlows.status, "cancelled")))
-            .all()
-            .map(({ flowId }) => flowId);
+        const cancelledFlowIds = tx
+          .select({ flowId: providerOAuthFlows.flow_id })
+          .from(providerOAuthFlows)
+          .where(and(eq(providerOAuthFlows.worker_id, workerId), eq(providerOAuthFlows.status, "cancelled")))
+          .all()
+          .map(({ flowId }) => flowId);
 
-          const instances = tx
-            .select({ providerId: providerCredentials.provider_id, protocol: providerCredentials.protocol, revision: providerCredentials.updated_at })
-            .from(providerCredentials)
-            .where(eq(providerCredentials.enabled, true))
-            .orderBy(asc(providerCredentials.provider_id))
-            .all();
+        const instances = tx
+          .select({ providerId: providerCredentials.provider_id, protocol: providerCredentials.protocol, revision: providerCredentials.updated_at })
+          .from(providerCredentials)
+          .where(eq(providerCredentials.enabled, true))
+          .orderBy(asc(providerCredentials.provider_id))
+          .all();
 
-          return { pendingFlows: pending, submittedCodes, cancelledFlowIds, instances };
-        }, IMMEDIATE),
-      ),
+        return { pendingFlows: pending, submittedCodes, cancelledFlowIds, instances };
+      }),
 
     /** Record a worker's progress on a flow, and the sign-in state and the models it found for each provider. */
-    updateOAuthFlowFromWorker: (input: WorkerOAuthReport): Effect.Effect<void, ProviderCredentialsError> =>
-      attempt("tx", () =>
-        db.transaction((tx) => {
-          const ts = new Date().toISOString();
-          if (input.flowId) applyFlowReport(tx, input.flowId, input, ts);
-          for (const st of input.providerStatuses ?? []) {
-            // "unknown" means the probe could not check (agy has no status command), so it never
-            // undoes a completed sign-in. A missing account keeps the one on record.
-            tx.update(providerCredentials)
-              .set({
-                oauth_status: st.oauthStatus,
-                ...(typeof st.oauthAccount === "string" ? { oauth_account: st.oauthAccount } : {}),
-                updated_at: ts,
-              })
-              .where(
-                and(
-                  eq(providerCredentials.provider_id, st.providerId),
-                  st.oauthStatus === "unknown" ? ne(providerCredentials.oauth_status, "authenticated") : undefined,
-                ),
-              )
-              .run();
-          }
-          for (const { providerId, models, fallbackOptions } of input.providerModels ?? []) {
-            // Not a change of its settings, so updated_at stays: it is the revision that workers go by.
-            tx.update(providerCredentials)
-              .set({ models_json: JSON.stringify({ models, fallbackOptions }), models_reported_at: ts, models_worker_id: input.workerId ?? null })
-              .where(eq(providerCredentials.provider_id, providerId))
-              .run();
-          }
-        }, IMMEDIATE),
-      ),
+    updateOAuthFlowFromWorker: (input: WorkerOAuthReport): Effect.Effect<void, ControlPlaneError> =>
+      inTransaction(db, (tx) => {
+        const ts = new Date().toISOString();
+        if (input.flowId) applyFlowReport(tx, input.flowId, input, ts);
+        for (const st of input.providerStatuses ?? []) {
+          // "unknown" means the probe could not check (agy has no status command), so it never
+          // undoes a completed sign-in. A missing account keeps the one on record.
+          tx.update(providerCredentials)
+            .set({
+              oauth_status: st.oauthStatus,
+              ...(typeof st.oauthAccount === "string" ? { oauth_account: st.oauthAccount } : {}),
+              updated_at: ts,
+            })
+            .where(
+              and(
+                eq(providerCredentials.provider_id, st.providerId),
+                st.oauthStatus === "unknown" ? ne(providerCredentials.oauth_status, "authenticated") : undefined,
+              ),
+            )
+            .run();
+        }
+        for (const { providerId, models, fallbackOptions } of input.providerModels ?? []) {
+          // Not a change of its settings, so updated_at stays: it is the revision that workers go by.
+          tx.update(providerCredentials)
+            .set({ models_json: JSON.stringify({ models, fallbackOptions }), models_reported_at: ts, models_worker_id: input.workerId ?? null })
+            .where(eq(providerCredentials.provider_id, providerId))
+            .run();
+        }
+      }),
   };
 };
 

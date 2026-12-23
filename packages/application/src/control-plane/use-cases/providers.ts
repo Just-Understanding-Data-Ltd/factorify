@@ -5,7 +5,7 @@
  */
 import { Effect } from "effect";
 import { ControlPlaneError } from "../schemas";
-import { fromDomainError, useCase } from "../use-case";
+import { useCase } from "../use-case";
 import * as contract from "../catalog/providers";
 
 const providerNotFound = () => new ControlPlaneError({ code: "not_found", message: "Provider not found" });
@@ -22,15 +22,13 @@ const slugProviderId = (raw: string): string =>
 export const resolveWorkerCredentials = useCase({
   ...contract.resolveWorkerCredentials,
   deps: ["providerCredentials"],
-  run: (deps, { providerId }) =>
-    deps.providerCredentials.resolveForWorker(providerId).pipe(Effect.mapError(fromDomainError)),
+  run: (deps, { providerId }) => deps.providerCredentials.resolveForWorker(providerId),
 });
 
 export const pollOAuthFlows = useCase({
   ...contract.pollOAuthFlows,
   deps: ["providerCredentials"],
-  run: (deps, { workerId }) =>
-    deps.providerCredentials.pollOAuthFlowsForWorker(workerId).pipe(Effect.mapError(fromDomainError)),
+  run: (deps, { workerId }) => deps.providerCredentials.pollOAuthFlowsForWorker(workerId),
 });
 
 export const reportOAuthProgress = useCase({
@@ -38,7 +36,7 @@ export const reportOAuthProgress = useCase({
   deps: ["providerCredentials", "bus"],
   run: (deps, input) =>
     Effect.gen(function* () {
-      yield* deps.providerCredentials.updateOAuthFlowFromWorker(input).pipe(Effect.mapError(fromDomainError));
+      yield* deps.providerCredentials.updateOAuthFlowFromWorker(input);
       deps.bus.emit("provider.updated", { flowId: input.flowId ?? null, status: input.status ?? null });
       return { ok: true as const };
     }),
@@ -48,10 +46,7 @@ export const listProviders = useCase({
   ...contract.listProviders,
   deps: ["providerCredentials"],
   run: (deps) =>
-    deps.providerCredentials.listProviders().pipe(
-      Effect.mapError(fromDomainError),
-      Effect.map((providers) => ({ providers })),
-    ),
+    deps.providerCredentials.listProviders().pipe(Effect.map((providers) => ({ providers }))),
 });
 
 export const createProvider = useCase({
@@ -66,19 +61,17 @@ export const createProvider = useCase({
           message: "providerId must contain alphanumeric characters",
         });
       }
-      const provider = yield* deps.providerCredentials
-        .createProvider({
-          providerId,
-          displayName: input.displayName.trim() || providerId,
-          protocol: input.protocol,
-          ...(input.authMode ? { authMode: input.authMode } : {}),
-          ...(input.apiKey ? { apiKey: input.apiKey } : {}),
-          ...(input.binaryPath ? { binaryPath: input.binaryPath } : {}),
-          ...(input.homePath ? { homePath: input.homePath } : {}),
-          ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
-          ...(input.defaultModel ? { defaultModel: input.defaultModel } : {}),
-        })
-        .pipe(Effect.mapError(fromDomainError));
+      const provider = yield* deps.providerCredentials.createProvider({
+        providerId,
+        displayName: input.displayName.trim() || providerId,
+        protocol: input.protocol,
+        ...(input.authMode ? { authMode: input.authMode } : {}),
+        ...(input.apiKey ? { apiKey: input.apiKey } : {}),
+        ...(input.binaryPath ? { binaryPath: input.binaryPath } : {}),
+        ...(input.homePath ? { homePath: input.homePath } : {}),
+        ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
+        ...(input.defaultModel ? { defaultModel: input.defaultModel } : {}),
+      });
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
         action: "provider.created",
@@ -96,9 +89,7 @@ export const startProviderOAuth = useCase({
   deps: ["providerCredentials", "enterpriseRepo"],
   run: (deps, { providerId, authMethod }) =>
     Effect.gen(function* () {
-      const flow = yield* deps.providerCredentials
-        .startOAuthFlow(providerId, authMethod ?? "oauth")
-        .pipe(Effect.mapError(fromDomainError));
+      const flow = yield* deps.providerCredentials.startOAuthFlow(providerId, authMethod ?? "oauth");
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
         action: "provider.oauth_started",
@@ -115,7 +106,7 @@ export const getProviderOAuthFlow = useCase({
   deps: ["providerCredentials"],
   run: (deps, { flowId }) =>
     Effect.gen(function* () {
-      const flow = yield* deps.providerCredentials.getOAuthFlow(flowId).pipe(Effect.mapError(fromDomainError));
+      const flow = yield* deps.providerCredentials.getOAuthFlow(flowId);
       if (!flow) return yield* flowNotFound();
       return { flow };
     }),
@@ -126,9 +117,7 @@ export const submitProviderOAuthCode = useCase({
   deps: ["providerCredentials"],
   run: (deps, { flowId, code }) =>
     Effect.gen(function* () {
-      const flow = yield* deps.providerCredentials
-        .submitOAuthCode(flowId, code)
-        .pipe(Effect.mapError(fromDomainError));
+      const flow = yield* deps.providerCredentials.submitOAuthCode(flowId, code);
       if (!flow) return yield* flowNotFound();
       return { flow };
     }),
@@ -139,7 +128,7 @@ export const cancelProviderOAuth = useCase({
   deps: ["providerCredentials"],
   run: (deps, { flowId }) =>
     Effect.gen(function* () {
-      const flow = yield* deps.providerCredentials.cancelOAuthFlow(flowId).pipe(Effect.mapError(fromDomainError));
+      const flow = yield* deps.providerCredentials.cancelOAuthFlow(flowId);
       if (!flow) return yield* flowNotFound();
       return { flow };
     }),
@@ -150,7 +139,7 @@ export const clearProviderApiKey = useCase({
   deps: ["providerCredentials", "enterpriseRepo", "bus"],
   run: (deps, { providerId }) =>
     Effect.gen(function* () {
-      const provider = yield* deps.providerCredentials.clearApiKey(providerId).pipe(Effect.mapError(fromDomainError));
+      const provider = yield* deps.providerCredentials.clearApiKey(providerId);
       if (!provider) return yield* providerNotFound();
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
@@ -169,9 +158,7 @@ export const updateProvider = useCase({
   deps: ["providerCredentials", "enterpriseRepo", "bus"],
   run: (deps, { providerId, ...changes }) =>
     Effect.gen(function* () {
-      const provider = yield* deps.providerCredentials
-        .updateProvider(providerId, changes)
-        .pipe(Effect.mapError(fromDomainError));
+      const provider = yield* deps.providerCredentials.updateProvider(providerId, changes);
       if (!provider) return yield* providerNotFound();
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
@@ -194,9 +181,7 @@ export const deleteProvider = useCase({
   deps: ["providerCredentials", "enterpriseRepo", "bus"],
   run: (deps, { providerId }) =>
     Effect.gen(function* () {
-      const deleted = yield* deps.providerCredentials
-        .deleteCustomProvider(providerId)
-        .pipe(Effect.mapError(fromDomainError));
+      const deleted = yield* deps.providerCredentials.deleteCustomProvider(providerId);
       if (!deleted) {
         return yield* new ControlPlaneError({
           code: "not_found",
