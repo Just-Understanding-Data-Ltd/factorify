@@ -459,7 +459,8 @@ describe("the machine of a worker", () => {
     const log = join(dir, "log");
     for (const name of ["caffeinate", "systemd-inhibit"]) fakeProgram(dir, name, [`echo $$ >> '${log}'`, "exec sleep 60"]);
     vi.stubEnv("PATH", `${dir}:${process.env["PATH"] ?? ""}`);
-    const pids = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map(Number) : []);
+    // The shell makes the file first and writes to it after that.
+    const pids = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map(Number) : []);
     const ends = new Map<string, () => void>();
     const jobs = [claimedRun("run_a"), claimedRun("run_b")];
     let mayClaim = false;
