@@ -12,7 +12,7 @@ import {
   type WorkflowViewTabId,
 } from "@factorify/application/control-plane/schemas";
 import { OptionDescriptorSchema, ProviderModelSchema } from "@factorify/provider-core/model";
-import { AnnotationSchema, RunEntrySchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
+import { RunEntrySchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { FactoryRowSchema, QueueRowSchema, RunRowSchema, WorkerRowSchema } from "./rows";
 import { NullableNumber, NullableString } from "./field-schemas";
 
@@ -407,28 +407,6 @@ export const WorkflowHierarchyDataSchema = Schema.Struct({
   workflowRun: Schema.optionalKey(WorkflowRunSchema),
 });
 export type WorkflowHierarchyData = typeof WorkflowHierarchyDataSchema.Type;
-
-export const AnnotationAlignmentSchema = Schema.Struct({
-  cohensKappa: Schema.optionalKey(Schema.Number),
-  kappa: Schema.optionalKey(Schema.Number),
-  agreementRate: Schema.optionalKey(Schema.Number),
-  agreementPct: Schema.optionalKey(Schema.Number),
-  totalPairs: Schema.optionalKey(Schema.Number),
-  sampleCount: Schema.optionalKey(Schema.Number),
-  falsePositiveRate: Schema.optionalKey(Schema.Number),
-  falseNegativeRate: Schema.optionalKey(Schema.Number),
-});
-
-/** GET /v1/annotations. */
-export const AnnotationsPageSchema = Schema.Struct({
-  annotations: Schema.Array(AnnotationSchema),
-  /** How many match, on all pages. */
-  total: Schema.Number,
-  hasMore: Schema.Boolean,
-  nextCursor: NullableString,
-  alignment: AnnotationAlignmentSchema,
-});
-export type AnnotationsPageData = typeof AnnotationsPageSchema.Type;
 
 /** Whether GEPA is on, how to switch it on when it is not, and the factories that opted in. */
 export const GepaStateSchema = Schema.Struct({

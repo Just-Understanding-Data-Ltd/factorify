@@ -1,5 +1,5 @@
 /** What the scene tests look for and compare with, and the whole workbench without a browser. Their data is in testing/fixtures.ts. */
-import { type ComparedRun, type Preference, PreferenceSchema } from "@factorify/sdk/protocol";
+import { type ComparedRun, DEFAULT_REVIEW_SETTINGS, type Preference, PreferenceSchema } from "@factorify/sdk/protocol";
 import { compareProps, reviewProps, type TestReview } from "@factorify/sdk/testing";
 import { Effect, Layer, Schema } from "effect";
 import { Command, Router, UiSchema } from "effect/ui";
@@ -48,13 +48,15 @@ export const stubControlPlane = (runs: ReadonlyArray<RunToReview>) => {
       const other = review === a ? b : review === b ? a : undefined;
       return reviewProps({ ...review, compareWith: preferred === null ? (other?.run.id ?? null) : null, review: waiting.has(approvalId) ? { ...review?.review, approvalId } : null });
     }
-    if (path === "/v1/comparisons/cmp_1" && a && b) {
+    if (path.startsWith("/v1/comparisons/cmp_1") && a && b) {
       const outcome = preferred && { better: preferred, reviewer: "operator", answeredAt: "2026-12-22T09:00:00.000Z", a: comparedRun(a.run), b: comparedRun(b.run), differences: [], toJudge: 0 };
-      return { ...compareProps({ factoryId: a.run.factoryId, title: a.run.title, a: { show: a.show ?? null }, b: { show: b.show ?? null }, settings: a.settings ?? {} }), outcome };
+      const comparison = { ...compareProps({ factoryId: a.run.factoryId, title: a.run.title, a: { show: a.show ?? null }, b: { show: b.show ?? null }, settings: a.settings ?? {} }), outcome };
+      return path.endsWith("/answer") ? { ok: true, comparison } : comparison;
     }
+    if (path.endsWith("/review-settings")) return { ok: true, factoryId: "example-editorial", settings: DEFAULT_REVIEW_SETTINGS };
     switch (path) {
       case "/v1/comparisons":
-        return { comparisonId: "cmp_1", contests: [] };
+        return { ok: true, comparisonId: "cmp_1", created: true, contests: [] };
       case "/v1/runs": {
         const listed = bucket === "human-approval" ? [...waiting.values()].map(({ run }) => runRow({ id: run.id, title: run.title, factory_id: run.factoryId })) : [];
         return { runs: listed, totalCount: listed.length, hasMore: false, nextCursor: null };

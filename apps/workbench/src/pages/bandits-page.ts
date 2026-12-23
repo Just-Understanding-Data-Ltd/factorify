@@ -127,7 +127,7 @@ export const BanditsPage = Html.component({
         const targetFactoryId = h.props.factory ?? factories[0]?.id ?? null;
         const alignment = lastLoaded(h.queries.annotations)?.alignment;
         const agreement = alignment
-          ? `${(alignment.cohensKappa ?? 0).toFixed(2)} (${alignment.totalPairs ?? 0} paired annotations, ${Math.round((alignment.agreementRate ?? 0) * 100)}% agreement)`
+          ? `${alignment.cohensKappa.toFixed(2)} (${alignment.totalPairs} paired annotations, ${Math.round(alignment.agreementRate * 100)}% agreement)`
           : "-";
 
         const armColumns: ReadonlyArray<DataTableColumn<BanditArmRow, typeof BanditsMsg.Type>> = [

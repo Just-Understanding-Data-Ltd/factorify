@@ -1,7 +1,8 @@
 /** The control plane's answers for the tests; run entries are decoded with the protocol's own schema. */
 import { Schema } from "effect";
+import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
-import type { AnnotationsPageData, BanditArmRow, FactoryRow, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../domain/types";
+import type { BanditArmRow, FactoryRow, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../domain/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;
 const decodeEntry = Schema.decodeSync(RunEntrySchema);
@@ -88,7 +89,13 @@ export const runRow = (over: Partial<RunRow> = {}): RunRow => ({
 
 export const factoryRow = (id: string, over: Partial<FactoryRow> = {}): FactoryRow => ({ id, name: id, version: "1", output_type: "text/markdown", ...over });
 
-export const nobodySaidAnything: AnnotationsPageData = { annotations: [], total: 0, hasMore: false, nextCursor: null, alignment: {} };
+export const nobodySaidAnything: AnswerOf<typeof cp.annotations.listAnnotations> = {
+  annotations: [],
+  total: 0,
+  hasMore: false,
+  nextCursor: null,
+  alignment: { totalPairs: 0, agreementRate: 0, falsePositiveRate: 0, falseNegativeRate: 0, cohensKappa: 0 },
+};
 
 export const armRow = (over: Partial<BanditArmRow> = {}): BanditArmRow => ({
   id: "arm-1",

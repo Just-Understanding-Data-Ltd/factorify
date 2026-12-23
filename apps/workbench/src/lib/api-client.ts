@@ -6,13 +6,12 @@ import {
   makeControlPlaneClient,
   type UseCaseContract,
 } from "@factorify/application/control-plane/catalog";
-import { ComparisonSchema, ContestSchema, type Remarks, type ReviewSettings, ReviewSubjectSchema, type ReviewVerdictSchema, RunEntrySchema } from "@factorify/sdk/protocol";
+import { type Remarks, type ReviewVerdictSchema, RunEntrySchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import { pinnedWorkflow } from "@wb/domain/run-entries";
 import { attachmentUploadRequest } from "@wb/domain/upload";
 import {
   AlertRowSchema,
-  AnnotationsPageSchema,
   ApiAckResponseSchema,
   ApprovalRowSchema,
   AttachmentRefSchema,
@@ -72,25 +71,35 @@ const toWorkbenchError = (path: string) => (error: ControlPlaneClientError) =>
     path,
   });
 
+/** The fields of a call, without those that are undefined and, for a read, the empty filters. */
+const filled = (entry: UseCaseContract, input: object) =>
+  Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined && !(entry.http.method === "GET" && value === "")));
+
+/** Looked up per call: tests, and the browser's own instrumentation, replace the global fetch. */
+const controlPlane = () => makeControlPlaneClient({ baseUrl: "", fetch: (url, init) => fetch(url, init) });
+
 /**
- * Call a use case and decode its answer with `schema`. The route, method and input type come from
- * the control plane's own catalog, so a call the server would refuse does not compile. Fields that
- * are undefined, and empty filters of a read, are left out.
+ * Call a use case and give the answer that its contract declares. The route, method and input come from
+ * the control plane's own catalog too, so a call the server would refuse does not compile.
  */
+export const ask = <C extends UseCaseContract, A extends object>(
+  entry: C & { readonly output: Schema.Codec<A, object> },
+  input: Input<C> & object,
+): Effect.Effect<A, WorkbenchApiError> =>
+  controlPlane()
+    .ask<UseCaseContract, A>(entry, filled(entry, input))
+    .pipe(Effect.mapError(toWorkbenchError(entry.http.path)), Effect.map(({ value }) => value));
+
+/** The same for a contract that does not declare its answer yet: `schema` says what it is. */
 const call = <C extends UseCaseContract, A>(
   schema: Schema.Decoder<A>,
   entry: C,
   input: Input<C> & object,
   options?: ControlPlaneCallOptions,
 ): Effect.Effect<A, WorkbenchApiError> => {
-  const isRead = entry.http.method === "GET";
-  const sent = Object.fromEntries(
-    Object.entries(input).filter(([, value]) => value !== undefined && !(isRead && value === "")),
-  );
   const path = entry.http.path;
-  // Looked up per call: tests, and the browser's own instrumentation, replace the global fetch.
-  return makeControlPlaneClient({ baseUrl: "", fetch: (url, init) => fetch(url, init) })
-    .call<UseCaseContract>(entry, sent, options)
+  return controlPlane()
+    .call<UseCaseContract>(entry, filled(entry, input), options)
     .pipe(
       Effect.mapError(toWorkbenchError(path)),
       Effect.flatMap(({ status, body }) =>
@@ -235,12 +244,10 @@ export const drainWorker = (workerId: string) => call(ApiAckResponseSchema, cp.w
 export const ackAlert = (alertId: string) => call(ApiAckResponseSchema, cp.studio.acknowledgeAlert, { alertId });
 export const backupDb = () => call(ApiAckResponseSchema, cp.admin.backupDatabase, {});
 
-export const getReview = (runId: string) => call(ReviewSubjectSchema, cp.runs.reviewRun, { runId });
-export const listAnnotations = (p: Input<typeof cp.annotations.listAnnotations>) => call(AnnotationsPageSchema, cp.annotations.listAnnotations, p);
 /** A verdict answers the review that waits. A note does not, and without a review either is a remark on the run. */
 export const submitReview = ({ runId, factoryId, approvalId, verdict, to, ...remarks }: ReviewAnswer) => {
   if (verdict === "note" || (approvalId === null && verdict !== "rewind")) {
-    return call(ApiAckResponseSchema, cp.annotations.createAnnotation, { runId, factoryId, verdict, reviewer: REVIEWER, ...remarks });
+    return ask(cp.annotations.createAnnotation, { runId, factoryId, verdict, reviewer: REVIEWER, ...remarks });
   }
   const { resolveApproval } = cp.approvals;
   if (approvalId === null) {
@@ -248,14 +255,8 @@ export const submitReview = ({ runId, factoryId, approvalId, verdict, to, ...rem
   }
   return call(ApiAckResponseSchema, resolveApproval, { approvalId, decision: DECISIONS[verdict], reviewer: REVIEWER, rewindToStage: to, ...remarks });
 };
-/** Puts two results side by side, or finds where they are already. */
-export const openComparison = (runs: Input<typeof cp.comparisons.openComparison>) => call(Schema.Struct({ comparisonId: Schema.String }), cp.comparisons.openComparison, runs);
-export const getComparison = (comparisonId: string) => call(ComparisonSchema, cp.comparisons.getComparison, { comparisonId });
 export const answerComparison = (answer: Omit<Input<typeof cp.comparisons.answerComparison>, "reviewer">) =>
-  call(ApiAckResponseSchema, cp.comparisons.answerComparison, { ...answer, reviewer: REVIEWER });
-export const listContests = (factoryId?: string) => call(Schema.Struct({ contests: Schema.Array(ContestSchema) }), cp.comparisons.tallyComparisons, { factoryId }).pipe(Effect.map((r) => r.contests));
-export const saveReviewSettings = (factoryId: string, settings: ReviewSettings) => call(ApiAckResponseSchema, cp.factories.saveReviewSettings, { ...settings, factoryId });
-export const resetReviewSettings = (factoryId: string) => call(ApiAckResponseSchema, cp.factories.resetReviewSettings, { factoryId });
+  ask(cp.comparisons.answerComparison, { ...answer, reviewer: REVIEWER });
 
 export const listSchedules = () => call(SchedulesListDataSchema, cp.schedules.listSchedules, {});
 export const createSchedule = (p: Input<typeof cp.schedules.createSchedule>) => call(ApiAckResponseSchema, cp.schedules.createSchedule, p);

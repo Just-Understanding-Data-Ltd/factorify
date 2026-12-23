@@ -1,3 +1,4 @@
+import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { AgentProtocolSchema } from "@factorify/application/control-plane/schemas";
 import { PreferenceSchema, RemarksSchema, ReviewSettingsSchema, ReviewVerdictSchema } from "@factorify/sdk/protocol";
 import { Effect, Layer, Schema } from "effect";
@@ -264,17 +265,17 @@ export class SubmitReviewCommand extends Command.Service<SubmitReviewCommand>()(
 
 /** Puts two results side by side for the reviewer. */
 export class OpenComparisonCommand extends Command.Service<OpenComparisonCommand>()("workbench/OpenComparison", {
-  args: { runId: Schema.String, withRunId: Schema.String },
-  success: Schema.Struct({ comparisonId: Schema.String }),
+  args: cp.comparisons.openComparison.input.fields,
+  success: cp.comparisons.openComparison.output,
   error: WorkbenchApiError,
 }) {
-  static readonly layer = this.toLayer(api.openComparison);
+  static readonly layer = this.toLayer((runs) => api.ask(cp.comparisons.openComparison, runs));
 }
 
 /** Says which of two results is better, and what the reviewer thinks of each. */
 export class AnswerComparisonCommand extends Command.Service<AnswerComparisonCommand>()("workbench/AnswerComparison", {
   args: { comparisonId: Schema.String, better: PreferenceSchema, a: Schema.optional(RemarksSchema), b: Schema.optional(RemarksSchema) },
-  success: ApiAckResponseSchema,
+  success: cp.comparisons.answerComparison.output,
   error: WorkbenchApiError,
   invalidates: () => [AnnotateTag, RunDetailTag],
 }) {
@@ -295,20 +296,20 @@ export class DecideComparedCommand extends Command.Service<DecideComparedCommand
 
 export class SaveReviewSettingsCommand extends Command.Service<SaveReviewSettingsCommand>()("workbench/SaveReviewSettings", {
   args: { factoryId: Schema.String, settings: ReviewSettingsSchema },
-  success: ApiAckResponseSchema,
+  success: cp.factories.saveReviewSettings.output,
   error: WorkbenchApiError,
   invalidates: () => [AnnotateTag],
 }) {
-  static readonly layer = this.toLayer(({ factoryId, settings }) => api.saveReviewSettings(factoryId, settings));
+  static readonly layer = this.toLayer(({ factoryId, settings }) => api.ask(cp.factories.saveReviewSettings, { ...settings, factoryId }));
 }
 
 export class ResetReviewSettingsCommand extends Command.Service<ResetReviewSettingsCommand>()("workbench/ResetReviewSettings", {
-  args: { factoryId: Schema.String },
-  success: ApiAckResponseSchema,
+  args: cp.factories.resetReviewSettings.input.fields,
+  success: cp.factories.resetReviewSettings.output,
   error: WorkbenchApiError,
   invalidates: () => [AnnotateTag],
 }) {
-  static readonly layer = this.toLayer(({ factoryId }) => api.resetReviewSettings(factoryId));
+  static readonly layer = this.toLayer((factory) => api.ask(cp.factories.resetReviewSettings, factory));
 }
 
 export class SampleBanditCommand extends Command.Service<SampleBanditCommand>()("workbench/SampleBandit", {

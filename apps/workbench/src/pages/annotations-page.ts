@@ -1,3 +1,4 @@
+import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { type Annotation, AnnotationVerdictSchema } from "@factorify/sdk/protocol";
 import { Value } from "@factorify/sdk/review";
 import { Schema } from "effect";
@@ -14,7 +15,6 @@ import { Input } from "@wb/components/ui/input";
 import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { NullableString } from "@wb/domain/field-schemas";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/domain/table-url-state";
-import type { AnnotationsPageData } from "@wb/domain/types";
 import { fmtDateTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { SearchIcon, XIcon } from "@wb/lib/icons";
@@ -43,8 +43,8 @@ const Message = UiSchema.TaggedEnum({
 type Message = typeof Message.Type;
 
 /** How many there are, and how often the judge says what people say. */
-const summaryOf = ({ alignment, total }: AnnotationsPageData): string => {
-  const { agreementRate = 0, totalPairs = 0 } = alignment;
+const summaryOf = ({ alignment, total }: AnswerOf<typeof cp.annotations.listAnnotations>): string => {
+  const { agreementRate, totalPairs } = alignment;
   return `${total} ${total === 1 ? "annotation" : "annotations"}${totalPairs > 0 ? `. The judge agrees with ${Math.round(agreementRate * 100)}% of ${totalPairs} verdicts` : ""}.`;
 };
 

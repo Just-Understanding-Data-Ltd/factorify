@@ -1,9 +1,9 @@
-import { AnnotationVerdictSchema, ComparisonSchema, ContestSchema, ReviewSubjectSchema } from "@factorify/sdk/protocol";
-import { Layer, Schema } from "effect";
+import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
+import { AnnotationVerdictSchema, ContestSchema } from "@factorify/sdk/protocol";
+import { Effect, Layer, Schema } from "effect";
 import { Query } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import {
-  AnnotationsPageSchema,
   ApprovalRowSchema,
   AuditPageSchema,
   BanditsPageDataSchema,
@@ -114,24 +114,24 @@ export class WorkflowHierarchyQuery extends Query.Service<WorkflowHierarchyQuery
 
 /** Everything a person needs to judge a run. */
 export class ReviewQuery extends Query.Service<ReviewQuery>()("workbench/Review", {
-  args: { runId: Schema.String },
-  success: ReviewSubjectSchema,
+  args: cp.runs.reviewRun.input.fields,
+  success: cp.runs.reviewRun.output,
   error: WorkbenchApiError,
   staleTime: "10 seconds",
   tags: [RunDetailTag, AnnotateTag],
 }) {
-  static readonly layer = this.toLayer(({ runId }) => api.getReview(runId));
+  static readonly layer = this.toLayer((run) => api.ask(cp.runs.reviewRun, run));
 }
 
 /** Two results side by side. Which is which is in it once somebody has answered. */
 export class ComparisonQuery extends Query.Service<ComparisonQuery>()("workbench/Comparison", {
-  args: { comparisonId: Schema.String },
-  success: ComparisonSchema,
+  args: cp.comparisons.getComparison.input.fields,
+  success: cp.comparisons.getComparison.output,
   error: WorkbenchApiError,
   staleTime: "10 seconds",
   tags: [RunDetailTag, AnnotateTag],
 }) {
-  static readonly layer = this.toLayer(({ comparisonId }) => api.getComparison(comparisonId));
+  static readonly layer = this.toLayer((comparison) => api.ask(cp.comparisons.getComparison, comparison));
 }
 
 /** How often each arm and version was preferred over another. */
@@ -142,18 +142,18 @@ export class ContestsQuery extends Query.Service<ContestsQuery>()("workbench/Con
   staleTime: "10 seconds",
   tags: [AnnotateTag],
 }) {
-  static readonly layer = this.toLayer(({ factoryId }) => api.listContests(factoryId));
+  static readonly layer = this.toLayer((filter) => Effect.map(api.ask(cp.comparisons.tallyComparisons, filter), ({ contests }) => contests));
 }
 
 /** What people said about runs, of all factories unless one is picked. */
 export class AnnotationsQuery extends Query.Service<AnnotationsQuery>()("workbench/Annotations", {
   args: { factoryId: optStr, runId: optStr, verdict: Schema.optional(AnnotationVerdictSchema), tag: optStr, search: optStr, cursor: optStr, limit: optStr },
-  success: AnnotationsPageSchema,
+  success: cp.annotations.listAnnotations.output,
   error: WorkbenchApiError,
   staleTime: "10 seconds",
   tags: [AnnotateTag],
 }) {
-  static readonly layer = this.toLayer(api.listAnnotations);
+  static readonly layer = this.toLayer((filter) => api.ask(cp.annotations.listAnnotations, filter));
 }
 
 export class BanditsQuery extends Query.Service<BanditsQuery>()("workbench/Bandits", {
