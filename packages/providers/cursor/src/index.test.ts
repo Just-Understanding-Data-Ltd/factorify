@@ -27,4 +27,10 @@ describe("Cursor", { timeout: 30_000 }, () => {
     expect(readStatus("Not logged in")).toEqual({ oauthStatus: "unauthenticated", oauthAccount: null });
     expect(readStatus("Login successful!\nLogged in (unable to fetch user details)")).toEqual({ oauthStatus: "unknown", oauthAccount: null });
   });
+
+  it("does not take its key to an address other than its own", () => {
+    expect(cursorProvider.missingSetup({ apiKey: "k", baseUrl: "https://gateway.test" })).toMatch(/remove the base URL/);
+    expect(cursorProvider.missingSetup({ apiKey: "k" })).toBeUndefined();
+    expect(cursorProvider.missingSetup({ baseUrl: "https://gateway.test" })).toBeUndefined();
+  });
 });

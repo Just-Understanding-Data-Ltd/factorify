@@ -51,6 +51,12 @@ describe("Antigravity's command", () => {
     expect(turnProcess(antigravityAgent, request).env["HOME"]).toBe(isolatedHome);
     expect(["oauth_creds.json", "GEMINI.md", "notes.md"].map((file) => existsSync(join(isolatedHome, ".gemini", file)))).toEqual([true, false, false]);
   });
+
+  it("does not take its key to an address other than its own", () => {
+    expect(antigravityProvider.missingSetup({ apiKey: "k", baseUrl: "https://gateway.test" })).toMatch(/remove the base URL/);
+    expect(antigravityProvider.missingSetup({ apiKey: "k" })).toBeUndefined();
+    expect(antigravityProvider.missingSetup({ baseUrl: "https://gateway.test" })).toBeUndefined();
+  });
 });
 
 describe("Antigravity's output", () => {

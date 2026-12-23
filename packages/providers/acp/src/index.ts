@@ -30,6 +30,7 @@ import {
   isInstalled,
   type IsolatedHome,
   modelsFolder,
+  noOtherAddress,
   prepared,
   type ProcessEnd,
   type ProgramSignIn,
@@ -274,6 +275,6 @@ export const acpProvider = (agent: AcpAgent): AgentProvider => ({
   missingSetup: (setup) =>
     agent.keyVariable === undefined && configuredKey(setup) !== undefined
       ? `${agent.info.displayName} keeps its own keys: remove this one and run "${agent.signIn.command}" on the worker`
-      : undefined,
+      : noOtherAddress(agent.info.displayName, setup),
   runTurn: (request) => runTurn(agent, request),
 });

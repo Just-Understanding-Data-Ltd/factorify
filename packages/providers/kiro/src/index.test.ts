@@ -43,4 +43,10 @@ describe("Kiro", { timeout: 30_000 }, () => {
     expect(readStatus(1, '{"account":null}')).toEqual({ oauthStatus: "unauthenticated", oauthAccount: null });
     expect(readStatus(1, "")).toEqual({ oauthStatus: "unknown", oauthAccount: null });
   });
+
+  it("does not take its key to an address other than its own", () => {
+    expect(kiroProvider.missingSetup({ apiKey: "k", baseUrl: "https://gateway.test" })).toMatch(/remove the base URL/);
+    expect(kiroProvider.missingSetup({ apiKey: "k" })).toBeUndefined();
+    expect(kiroProvider.missingSetup({ baseUrl: "https://gateway.test" })).toBeUndefined();
+  });
 });

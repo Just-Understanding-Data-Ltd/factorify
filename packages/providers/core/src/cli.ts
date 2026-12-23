@@ -2,7 +2,7 @@
 import { Effect } from "effect";
 import type { AgentProcess, AgentProvider, ProviderCapabilities, ProviderInfo, ProviderInstance, TurnRequest, TurnResult } from "./contract";
 import { TurnFailure } from "./contract";
-import { type AgentVariables, agentEnvironment, configuredKey, type IsolatedHome, type ProgramSignIn, programSignIn } from "./environment";
+import { type AgentVariables, agentEnvironment, configuredKey, type IsolatedHome, noOtherAddress, type ProgramSignIn, programSignIn } from "./environment";
 import { imagesRefused, reasonOf, toolsRefused, turnFailure } from "./failure";
 import { isInstalled, modelsFolder } from "./files";
 import { modelsPerInstance } from "./instance";
@@ -21,8 +21,6 @@ export interface CliTurn {
   readonly nativeSessionId?: string | undefined;
   readonly fork?: boolean | undefined;
   readonly apiKey?: string | undefined;
-  /** Where the key is used, when that is not the vendor's own address. */
-  readonly baseUrl?: string | undefined;
   /** The agent's session folder inside an isolated home, when it keeps one. */
   readonly sessionDir?: string | undefined;
   /** The turn's tools, for an agent that can be lent some. The token is in its environment (TOOLS_TOKEN). */
@@ -72,15 +70,13 @@ export interface TalkingAgent extends AgentProgram {
 export const turnProcess = (agent: AgentProgram, request: TurnRequest, settings: TurnSettings = {}, tools?: ToolServer): AgentProcess => {
   const { setup, host, model, prompt, conversation } = request;
   const isolated = agent.isolateHome?.(host.home, host.isolatedHome);
-  const apiKey = configuredKey(setup);
   const command = agent.turn({
     model: agent.chosenModel(model),
     settings,
     prompt,
     nativeSessionId: conversation?.nativeSessionId,
     fork: conversation?.fork,
-    apiKey,
-    ...(apiKey && setup.baseUrl ? { baseUrl: setup.baseUrl } : {}),
+    apiKey: configuredKey(setup),
     sessionDir: isolated?.sessionDir,
     tools,
     toolConfig: isolated?.toolConfig,
@@ -199,7 +195,7 @@ export const cliProvider = (agent: CliAgent | TalkingAgent): AgentProvider => {
     info,
     capabilities: { ...agent.capabilities, images: false },
     signIn: programSignIn(agent.bin, agent.homeVariable, agent.signIn),
-    missingSetup: () => undefined,
+    missingSetup: (setup) => noOtherAddress(info.displayName, setup),
     isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || agent.bin, host.env)),
     models,
     fallbackOptions,
