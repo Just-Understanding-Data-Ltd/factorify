@@ -211,23 +211,6 @@ export const BanditArmStatusInputSchema = Schema.Struct({
 });
 export type BanditArmStatusInput = typeof BanditArmStatusInputSchema.Type;
 
-const FunnelStepDefinitionSchema = Schema.Struct({
-  stageId: Schema.String,
-  metricKey: Schema.String,
-  label: Schema.String,
-});
-
-export const FunnelEvalInputSchema = Schema.Struct({
-  funnel: Schema.Struct({
-    id: Schema.String,
-    name: Schema.String,
-    entryMetricKey: Schema.String,
-    steps: Schema.Array(FunnelStepDefinitionSchema),
-  }),
-  metrics: Schema.Record(Schema.String, Schema.Number),
-});
-export type FunnelEvalInput = typeof FunnelEvalInputSchema.Type;
-
 export const EnrichmentUpsertInputSchema = Schema.Struct({
   enricherId: Schema.String,
   schemaVersion: Schema.optional(Schema.String),

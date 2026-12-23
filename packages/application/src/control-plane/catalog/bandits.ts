@@ -3,7 +3,6 @@ import {
   BanditArmStatusInputSchema,
   BanditDecayInputSchema,
   BanditSelectInputSchema,
-  FunnelEvalInputSchema,
   GepaTriggerInputSchema,
 } from "../schemas";
 import { BanditArmCreateInputSchema } from "../schemas-execution";
@@ -15,23 +14,6 @@ export const listBandits = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/bandits" },
   input: Schema.Struct({ factoryId: Schema.optional(Schema.String) }),
-});
-
-export const listFunnelTemplates = contract({
-  id: "bandits.funnelTemplates",
-  summary: "List the built-in conversion funnel templates.",
-  auth: "tailscale-operator",
-  http: { method: "GET", path: "/v1/bandits/funnel-templates" },
-  input: Schema.Struct({}),
-});
-
-export const evaluateFunnel = contract({
-  id: "bandits.evaluateFunnel",
-  summary: "Attribute a funnel's drop-off to its stages and phrase the bottleneck as GEPA feedback.",
-  auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/bandits/funnel" },
-  input: FunnelEvalInputSchema,
-  effects: { readOnly: true, idempotent: true },
 });
 
 export const createBanditArm = contract({
@@ -77,4 +59,4 @@ export const triggerGepa = contract({
   input: GepaTriggerInputSchema,
 });
 
-export const banditContracts = [listBandits, listFunnelTemplates, evaluateFunnel, createBanditArm, selectBanditArm, decayBandits, setBanditArmStatus, triggerGepa] as const;
+export const banditContracts = [listBandits, createBanditArm, selectBanditArm, decayBandits, setBanditArmStatus, triggerGepa] as const;

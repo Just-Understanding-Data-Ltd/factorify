@@ -56,35 +56,6 @@ describe("Two-level bandit endpoints and runtime telemetry", () => {
     expect(rt.runtime.rssMb).toBeGreaterThan(0);
     expect(rt.runtime.sqliteDbBytes).toBeGreaterThan(0);
 
-    const tplRes = await readJson(
-      fetch(`${base}/v1/bandits/funnel-templates`),
-      Schema.Struct({ templates: Schema.Array(Schema.Struct({ id: Schema.String })) }),
-    );
-    expect(tplRes.templates.length).toBeGreaterThanOrEqual(3);
-
-    const funRes = await readJson(
-      postJson(`${base}/v1/bandits/funnel`, {
-        funnel: {
-          id: "custom-f",
-          name: "Custom Funnel",
-          entryMetricKey: "views",
-          steps: [
-            { stageId: "hook", metricKey: "held", label: "Hold" },
-            { stageId: "cta", metricKey: "clicks", label: "Click | Hold" },
-          ],
-        },
-        metrics: { views: 1000, held: 200, clicks: 100 },
-      }),
-      Schema.Struct({
-        ok: Schema.Boolean,
-        attribution: Schema.Struct({ bottleneckStageId: Schema.String }),
-        gepaFeedback: Schema.String,
-      }),
-    );
-    expect(funRes.ok).toBe(true);
-    expect(funRes.attribution.bottleneckStageId).toBe("hook");
-    expect(funRes.gepaFeedback).toContain("Bottleneck stage: hook");
-
     const bucketPage = await readJson(
       fetch(`${base}/v1/runs?bucket=human-approval&limit=10`),
       Schema.Struct({ runs: Schema.Array(Schema.JsonObject) }),

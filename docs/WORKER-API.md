@@ -38,8 +38,6 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `GET /health` | operator | Whether the control plane is up, and how many workers are online |
 | `POST /v1/sessions` | worker | Record a conversation of an agent |
 | `POST /v1/bandits/gepa/trigger` | operator | Ask an agent for better instructions for one of a factory's agents (GEPA) |
-| `GET /v1/bandits/funnel-templates` | operator | List the example funnel templates |
-| `POST /v1/bandits/funnel` | operator | Find where a funnel of your metrics loses most |
 | `POST /v1/bandits/select` | operator | Pick the next arm (Thompson Sampling; each arm keeps at least 10%) |
 | `POST /v1/bandits/decay` | operator | Make old results of the active arms count less (by 0.95 unless told otherwise) |
 | `POST /v1/bandits/{armId}/status` | operator | Make a candidate arm active, or retire an arm |

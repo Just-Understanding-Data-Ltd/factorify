@@ -5,8 +5,7 @@ import { reasoningOption } from "@factorify/provider-core/model";
 import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { registerVerticalPlugin } from "../plugins";
 import { addStagesFactory } from "../run-workflow/testing";
-import { decodeUseCaseInput } from "../use-case";
-import { createBanditArm, evaluateFunnel, listBandits, selectBanditArm, setBanditArmStatus } from "./bandits";
+import { createBanditArm, listBandits, selectBanditArm, setBanditArmStatus } from "./bandits";
 import { listFactories } from "./factories";
 import { listProviderQuotas, upsertProviderQuota } from "./quotas";
 import { fixedConfigStore, openUseCaseTestDeps } from "./testing";
@@ -157,24 +156,5 @@ describe("bandit use cases", () => {
     expect(listed.quotas.map((q) => q.provider_id)).toEqual(["claude"]);
     expect(listed.weights.map((w) => w.status)).toEqual(["paused_floor"]);
     db.raw.close();
-  });
-
-  it("names the funnel stage that loses the most and phrases it for GEPA", async () => {
-    const input = await run(
-      decodeUseCaseInput(evaluateFunnel.id, evaluateFunnel.input, {
-        funnel: {
-          id: "f",
-          name: "Funnel",
-          entryMetricKey: "impressions",
-          steps: [
-            { stageId: "hook", metricKey: "views", label: "Hook" },
-            { stageId: "cta", metricKey: "clicks", label: "CTA" },
-          ],
-        },
-        metrics: { impressions: 1000, views: 50, clicks: 40 },
-      }),
-    );
-    const out = await run(evaluateFunnel.run({}, input));
-    expect(out.gepaFeedback).toContain("Bottleneck stage: hook");
   });
 });

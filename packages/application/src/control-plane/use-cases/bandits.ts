@@ -6,11 +6,8 @@
 import { Effect } from "effect";
 import {
   computeBetaCredibleInterval95,
-  computeFunnelAttribution,
   computeParetoFrontier,
   evaluateKillAndSpawn,
-  formatStageAttributionForGepa,
-  FUNNEL_TEMPLATES,
   measureArms,
   selectArmWithProviderPacing,
   selectOuterLoopArm,
@@ -77,22 +74,6 @@ export const listBandits = useCase({
           return agents.length > 0 ? [{ factoryId: factory.id, agents, proposal: lastProposalFor(deps, factory.id) }] : [];
         });
       return { arms, killAndSpawn, metrics, gepa: { enabled, howToEnable: enabled ? null : HOW_TO_ENABLE_GEPA, factories } };
-    }),
-});
-
-export const listFunnelTemplates = useCase({
-  ...contract.listFunnelTemplates,
-  deps: [],
-  run: () => Effect.succeed({ templates: Object.values(FUNNEL_TEMPLATES) }),
-});
-
-export const evaluateFunnel = useCase({
-  ...contract.evaluateFunnel,
-  deps: [],
-  run: (_deps, { funnel, metrics }) =>
-    Effect.sync(() => {
-      const attribution = computeFunnelAttribution(funnel, metrics);
-      return { ok: true as const, attribution, gepaFeedback: formatStageAttributionForGepa(attribution) };
     }),
 });
 
@@ -259,8 +240,6 @@ export const triggerGepa = useCase({
 
 export const banditUseCases = [
   listBandits,
-  listFunnelTemplates,
-  evaluateFunnel,
   createBanditArm,
   selectBanditArm,
   decayBandits,
