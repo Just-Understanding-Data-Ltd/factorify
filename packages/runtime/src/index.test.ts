@@ -1,0 +1,82 @@
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-sqlite";
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
+import { failureOf, tempDir } from "@factorify/testing/testing";
+import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "./index";
+
+const jobs = sqliteTable("jobs", { id: text("id").primaryKey(), tries: integer("tries").notNull() });
+
+/** A database file with one job, and a second connection to it, as another process has. */
+const openTwice = () => {
+  const path = join(tempDir(), "jobs.db");
+  const [mine, theirs] = [new DatabaseSync(path), new DatabaseSync(path)];
+  mine.exec("PRAGMA journal_mode = WAL; CREATE TABLE jobs (id TEXT PRIMARY KEY, tries INTEGER NOT NULL); INSERT INTO jobs VALUES ('a', 0)");
+  return { db: drizzle({ client: mine }), theirs };
+};
+
+const triesOf = (db: ControlPlaneSqlite) => db.select().from(jobs).where(eq(jobs.id, "a")).get()?.tries;
+
+describe("database work as an Effect", () => {
+  it("fails with a conflict that names the column of a row that is there already", async () => {
+    const { db } = openTwice();
+    const failure = await failureOf(attempt("run", () => db.insert(jobs).values({ id: "a", tries: 1 }).run()));
+    expect(failure).toBeInstanceOf(ControlPlaneError);
+    expect(failure).toMatchObject({ code: "conflict", message: "Already exists (jobs.id)" });
+  });
+
+  it("names the work in the message of any other failure of the database", async () => {
+    const { db } = openTwice();
+    expect(await failureOf(attempt("all", () => db.run("SELECT * FROM nowhere")))).toMatchObject({
+      code: "db_error",
+      message: "SQLite all failed: no such table: nowhere",
+    });
+  });
+
+  it("answers what the transaction answers, and keeps what it wrote", async () => {
+    const { db } = openTwice();
+    const more: number = await Effect.runPromise(
+      inTransaction(db, (tx) => {
+        const changed = tx.update(jobs).set({ tries: 1 }).run();
+        return Number(changed.changes) === 1 ? 2 : refuse("not_found", "There is no such job");
+      }),
+    );
+    expect(more).toBe(2);
+    expect(triesOf(db)).toBe(1);
+  });
+
+  it("fails with a refusal that the transaction returned, and keeps what was written before it", async () => {
+    const { db } = openTwice();
+    const failure = await failureOf(
+      inTransaction(db, (tx) => {
+        tx.update(jobs).set({ tries: 1 }).run();
+        return refuse("conflict", "It has run already");
+      }),
+    );
+    expect(failure).toMatchObject({ code: "conflict", message: "It has run already" });
+    expect(triesOf(db)).toBe(1);
+  });
+
+  it("writes nothing when a query of the transaction fails", async () => {
+    const { db } = openTwice();
+    const failure = await failureOf(
+      inTransaction(db, (tx) => {
+        tx.update(jobs).set({ tries: 1 }).run();
+        tx.insert(jobs).values({ id: "a", tries: 1 }).run();
+      }),
+    );
+    expect(failure).toMatchObject({ code: "conflict", message: "Already exists (jobs.id)" });
+    expect(triesOf(db)).toBe(0);
+  });
+
+  it("takes the write lock at once, unless it only reads", async () => {
+    const { db, theirs } = openTwice();
+    theirs.exec("BEGIN IMMEDIATE");
+    expect(await failureOf(inTransaction(db, triesOf))).toMatchObject({ code: "db_error", message: "SQLite tx failed: database is locked" });
+    expect(await Effect.runPromise(inTransaction(db, triesOf, "deferred"))).toBe(0);
+    theirs.exec("ROLLBACK");
+  });
+});

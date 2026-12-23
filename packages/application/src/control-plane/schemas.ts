@@ -1,21 +1,11 @@
-import { Data, Schema } from "effect";
+import { Schema } from "effect";
 import { WorkerLoadSchema } from "@domains/hosts/api";
 import type { Improve, RewardFormula } from "@factorify/sdk/factory-settings";
 import { MEDIA_TYPE, RemarksSchema, type ReviewSettings, WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { AgentSchema } from "@factorify/sdk/settings";
 import { AgentProtocolSchema, ExecutionTimeoutSecSchema, RunPrioritySchema } from "./schemas-execution";
 
-export class ControlPlaneError extends Data.TaggedError("ControlPlaneError")<{
-  readonly code:
-    | "bad_request"
-    | "not_found"
-    | "conflict"
-    | "unauthorized"
-    | "payload_too_large"
-    | "db_error"
-    | "external_error";
-  readonly message: string;
-}> {}
+export { ControlPlaneError } from "@factorify/runtime";
 
 export {
   BenchmarkComparisonMatrix,

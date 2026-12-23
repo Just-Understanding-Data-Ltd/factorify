@@ -6,6 +6,7 @@ import type { RunArtifacts, RunComparisons, RunEnrichments, RunHierarchy, RunMet
 import type { Annotations, ReviewSettingsStore } from "@domains/annotations";
 import type { WorkerRegistry } from "@domains/hosts";
 import type { Alerts } from "@domains/audit";
+import { type ControlPlaneError, refuse } from "@factorify/runtime";
 import type { EventBus, R2S3Config } from "./adapters";
 import type { BackupRunner } from "./backup";
 import type { ConfigStore } from "./config-store";
@@ -17,7 +18,6 @@ import type { Instrumentation } from "./instrumentation";
 import type { QueueAndonService } from "./queues-andon";
 import type { RunWorkflow } from "./run-workflow";
 import type { RuntimeMetricsTracker } from "./runtime-metrics";
-import { ControlPlaneError } from "./schemas";
 import type { SqliteWorkflowOrchestrator } from "./workflow-engine";
 import {
   type ControlPlaneAuth,
@@ -142,7 +142,7 @@ export const decodeUseCaseInput = <I, E>(
   raw: object,
 ): Effect.Effect<I, ControlPlaneError> =>
   Schema.decodeUnknownEffect(schema)(raw).pipe(
-    Effect.mapError((error) => new ControlPlaneError({ code: "bad_request", message: `${id}: ${error.message}` })),
+    Effect.mapError((error) => refuse("bad_request", `${id}: ${error.message}`)),
   );
 
 /**
@@ -178,8 +178,7 @@ export const useCase = <K extends keyof ControlPlaneDeps, I, E, O extends S, S e
   };
 };
 
-/** A failure to yield, or to give `Effect.fail`. */
-export const refuse = (code: ControlPlaneError["code"], message: string): ControlPlaneError => new ControlPlaneError({ code, message });
+export { refuse };
 
 /** A domain service's failure as the control plane's error, keeping its code. */
 export const fromDomainError = ({ code, message }: Pick<ControlPlaneError, "code" | "message">): ControlPlaneError =>
