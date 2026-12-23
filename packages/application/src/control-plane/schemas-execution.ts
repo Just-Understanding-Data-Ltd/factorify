@@ -111,7 +111,6 @@ export const RunControlInputSchema = Schema.Struct({
   actor: Schema.optional(Schema.String),
   reason: Schema.optional(Schema.String),
 });
-export type RunControlInput = typeof RunControlInputSchema.Type;
 
 export const ProviderQuotaUpsertInputSchema = Schema.Struct({
   providerId: Schema.String,
