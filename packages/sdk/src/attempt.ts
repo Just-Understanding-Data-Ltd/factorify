@@ -189,18 +189,18 @@ export const makeAttempt = Effect.fnUntraced(function* (
   };
 
   /** Interruptible even inside a compensation, which otherwise is not: the attempt must be able to end here. */
-  const stayBlocked = (why: Blocked, until: Effect.Effect<EntryOutcome> = Effect.never): Effect.Effect<EntryOutcome> =>
+  const stayBlocked = (why: Blocked): Effect.Effect<EntryOutcome> =>
     Effect.acquireUseRelease(
       Effect.sync(() => {
         blocked.add(why);
         stirred.openUnsafe();
       }),
-      () => Effect.interruptible(until),
+      () => Effect.interruptible(Effect.never),
       () => Effect.sync(() => blocked.delete(why)),
     );
 
   /** The outcome kept under the name, or that of doing the work now. */
-  const answer = (name: string, work: Effect.Effect<Next, JournalError>, unblocked?: Effect.Effect<EntryOutcome>): Effect.Effect<EntryOutcome> =>
+  const answer = (name: string, work: Effect.Effect<Next, JournalError>): Effect.Effect<EntryOutcome> =>
     Effect.gen(function* () {
       const before = yield* recall(name);
       if (Option.isSome(before)) return before.value;
@@ -212,7 +212,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       yield* Effect.interruptible(caughtUp.await);
       if (broken) return yield* stayBlocked({ reason: "broken", error: broken });
       const next = yield* during(Effect.catchTag(work, "JournalError", onJournalError));
-      if ("blocked" in next) return yield* stayBlocked(next.blocked, unblocked);
+      if ("blocked" in next) return yield* stayBlocked(next.blocked);
       // What was reported before may have been kept although no answer came, so only a replay knows what came first.
       if (broken) return yield* stayBlocked({ reason: "broken", error: broken });
       keep(name, next.outcome);
@@ -221,7 +221,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
 
   // One save or wait at a time, so what the control plane kept first is also what the workflow sees first.
   const saving = yield* Semaphore.make(1);
-  /** Waits without an answer yet, each with what hands its branch one. */
+  /** Waits without an answer yet, each with what hands its branch one, also before the journal was asked. */
   const unanswered = new Set<{ readonly name: string; readonly told: Deferred.Deferred<EntryOutcome> }>();
   /**
    * A timer, a signal or a child run can end while this attempt holds the run, and only the journal knows.
@@ -444,11 +444,11 @@ export const makeAttempt = Effect.fnUntraced(function* (
           yield* tellEarlier(name);
           return { outcome: reply.outcome } satisfies Next;
         }
-        unanswered.add(mine);
         return { blocked: { reason: "waiting", name } } satisfies Next;
       });
+      unanswered.add(mine);
       return Effect.ensuring(
-        answer(name, saving.withPermit(ask), Deferred.await(mine.told)),
+        Effect.raceFirst(Effect.interruptible(Deferred.await(mine.told)), answer(name, saving.withPermit(ask))),
         Effect.sync(() => unanswered.delete(mine)),
       );
     });
