@@ -1,6 +1,5 @@
-import { RunEnrichmentSchema } from "@domains/factory-runs/api";
+import { EnrichmentUpsertInputSchema, RunEnrichmentSchema } from "@domains/factory-runs/api";
 import { Schema } from "effect";
-import { EnrichmentUpsertInputSchema } from "../schemas";
 import { contract, WRITE_IDEMPOTENT } from "./contract";
 import { RunIdInput } from "./runs";
 

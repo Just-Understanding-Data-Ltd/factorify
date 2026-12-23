@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { WorkerSchema } from "@domains/hosts/api";
+import { WorkerHeartbeatInputSchema, WorkerInstanceId, WorkerRegisterInputSchema, WorkerSchema } from "@domains/hosts/api";
 import { ClaimSpendLimitsSchema } from "@domains/spend/api";
 import {
   ArtifactSchema,
@@ -22,9 +22,6 @@ import {
   RunFields,
   WorkerClaimInputSchema,
   WorkerCompleteInputSchema,
-  WorkerHeartbeatInputSchema,
-  WorkerInstanceId,
-  WorkerRegisterInputSchema,
   WorkerRenewLeaseInputSchema,
 } from "../schemas";
 import { contract, SPENDS, WRITE } from "./contract";
@@ -208,7 +205,7 @@ export const recordFile = contract({
   summary: "Record a file that a step published where the control plane can read it: in the artifacts folder or in R2. Telling it again changes nothing.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/record-file", otherStatuses: NOT_HELD },
-  input: Schema.Struct({ runId: Schema.String, attempt: Schema.Number, ...ArtifactSchema.fields, ...WorkerIdInput.fields }),
+  input: Schema.Struct({ runId: Schema.String, attempt: Schema.Finite, ...ArtifactSchema.fields, ...WorkerIdInput.fields }),
   output: Schema.Struct({ ok: Schema.Literal(true) }),
   effects: WRITE,
 });

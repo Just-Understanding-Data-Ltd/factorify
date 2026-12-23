@@ -11,8 +11,9 @@ import { listRunAttachmentArtifacts, type RunArtifact } from "./run-artifacts";
 import { NEW_RUN_STAGE, countChildRuns, descendantRuns, runBreadcrumb, runStatus } from "./control-plane-runs";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import { findTwin, twinRefusal } from "./run-inputs";
+import type { ChildWorkflowSpawnInput } from "./run-requests";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
-import { isTerminalRunStatus, type ParentClosePolicy, type RunPriority } from "./run-status";
+import { isTerminalRunStatus, type ParentClosePolicy } from "./run-status";
 import type { ChildWorkflowNode, DescendantRun, RunBreadcrumbNode } from "./run-tree-schema";
 import { factoryRefusal, pinRunManifest } from "./run-version-pin";
 import { factoryRuns, runActivities } from "./schema";
@@ -73,21 +74,8 @@ const scheduleActivity = (db: ControlPlaneSqlite, activity: ScheduledActivity): 
   return id;
 };
 
-export interface ChildRunSpawn {
+export interface ChildRunSpawn extends ChildWorkflowSpawnInput {
   readonly parentRunId: string;
-  readonly parentStageId: string;
-  readonly factoryId: string;
-  /** The child's id; one is generated when absent. */
-  readonly runId?: string | undefined;
-  readonly queueId?: string | undefined;
-  readonly armId?: string | undefined;
-  readonly priority?: RunPriority | undefined;
-  readonly title: string;
-  readonly payloadJson: string;
-  /** What the child does when the parent closes before it; the configured default when absent. */
-  readonly parentClosePolicy?: ParentClosePolicy | undefined;
-  /** The child's own opt-in execution timeout in seconds; none when absent. */
-  readonly executionTimeoutSec?: number | undefined;
   readonly at: string;
 }
 

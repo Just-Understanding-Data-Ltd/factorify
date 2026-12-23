@@ -9,33 +9,15 @@ import { currentProtocol } from "@factorify/provider-registry/catalog";
 import { holdsRunLease } from "@domains/factory-runs";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
 import { agentSessions } from "./schema";
+import type { SessionUpsertInput, TranscriptWriter } from "./transcript-inputs";
 
 export type AgentSession = typeof agentSessions.$inferSelect;
-
-/** The attempt that a worker writes for. A worker of an earlier version does not say. */
-export interface TranscriptWriter {
-  readonly workerId?: string | undefined;
-  readonly attempt?: number | undefined;
-}
 
 /** Why the writer may not write to the run's conversations: it says who it is, and no longer holds the run. */
 export const refuseReplaced = (db: ControlPlaneSqlite, runId: string | undefined, { workerId, attempt }: TranscriptWriter): ControlPlaneError | undefined =>
   runId === undefined || workerId === undefined || attempt === undefined || holdsRunLease(db, { runId, workerId, attempt, at: new Date().toISOString() })
     ? undefined
     : refuse("conflict", `Worker ${workerId} does not hold attempt ${attempt} of run ${runId}`);
-
-export interface AgentSessionUpsert extends TranscriptWriter {
-  readonly sessionId: string;
-  readonly runId?: string | undefined;
-  readonly stageId?: string | undefined;
-  readonly protocol: string;
-  readonly providerId: string;
-  readonly nativeSessionId: string;
-  readonly workspacePath?: string | undefined;
-  readonly parentSessionId?: string | undefined;
-  readonly forkedFromTurn?: number | undefined;
-  readonly status?: string | undefined;
-}
 
 /** The most recent sessions listed when no run is named. */
 const RECENT_SESSION_LIMIT = 100;
@@ -114,7 +96,7 @@ export const makeAgentSessions = (db: ControlPlaneSqlite) => ({
    * Record a session a worker opened, or update it: a repeat refreshes its native id, status and
    * time, and its workspace path when this call names one. Its run, stage and lineage stay.
    */
-  upsert: (input: AgentSessionUpsert): Effect.Effect<void, ControlPlaneError> =>
+  upsert: (input: SessionUpsertInput): Effect.Effect<void, ControlPlaneError> =>
     inTransaction(db, (tx) => {
       const refused = refuseReplaced(tx, input.runId, input);
       if (refused) return refused;

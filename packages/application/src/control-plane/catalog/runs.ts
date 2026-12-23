@@ -4,6 +4,7 @@ import {
   ApprovalGateSchema,
   AttachmentRefSchema,
   ChildWorkflowNodeSchema,
+  ChildWorkflowSpawnInputSchema,
   FactoryEventRowSchema,
   JournalEntrySchema,
   RUN_STATUSES,
@@ -17,12 +18,7 @@ import {
 import { Schema } from "effect";
 import { ReviewSubjectSchema, RunEntrySchema } from "@factorify/sdk/protocol";
 import { RunDiagnosisSchema, WaitingReviewsSchema } from "../schemas-diagnosis";
-import {
-  ChildWorkflowSpawnInputSchema,
-  RunControlInputSchema,
-  RunFields,
-  RunResumeInputSchema,
-} from "../schemas-execution";
+import { RunControlInputSchema, RunFields, RunResumeInputSchema } from "../schemas-execution";
 import { contract, DELETE, QueryText, QueryWholeNumber, SPENDS } from "./contract";
 
 export const RunIdInput = Schema.Struct({ runId: Schema.String });

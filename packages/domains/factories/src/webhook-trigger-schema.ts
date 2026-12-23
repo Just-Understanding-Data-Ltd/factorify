@@ -5,7 +5,7 @@ export const WebhookFilterRuleSchema = Schema.Struct({
   path: Schema.String,
   op: Schema.Literals(["eq", "neq", "in", "contains", "exists"]),
   value: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Number, Schema.Boolean, Schema.Array(Schema.String)]),
+    Schema.Union([Schema.String, Schema.Finite, Schema.Boolean, Schema.Array(Schema.String)]),
   ),
 });
 
@@ -14,7 +14,7 @@ export type WebhookFilterRule = typeof WebhookFilterRuleSchema.Type;
 export const WebhookPayloadMapEntrySchema = Schema.Struct({
   targetField: Schema.String,
   sourcePath: Schema.String,
-  fallback: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
+  fallback: Schema.optionalKey(Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])),
 });
 
 export type WebhookPayloadMapEntry = typeof WebhookPayloadMapEntrySchema.Type;

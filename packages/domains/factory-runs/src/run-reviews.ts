@@ -6,13 +6,14 @@ import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { type Effect, Option, Schema } from "effect";
 import { insertAnnotation } from "@domains/annotations";
 import { type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
-import { answerIn, criteriaIn, isNote, type Remarks, type ReviewFile, type ReviewStep, type ReviewSubject, type RunEntry } from "@factorify/sdk/protocol";
+import { answerIn, criteriaIn, isNote, type ReviewFile, type ReviewStep, type ReviewSubject, type RunEntry } from "@factorify/sdk/protocol";
 import { rewindTargetOf } from "./approval-gates";
 import { runAiPassed } from "./control-plane-runs";
 import { artifactUrl } from "./published-file";
 import { entryWait, listRunEntries, liveEntries, placesToGoBack } from "./run-entries";
 import { MEDIA_PROBE_ENRICHER } from "./run-enrichments";
 import { findRunRow } from "./run-list";
+import type { RunRemark } from "./run-requests";
 import { isTerminalRunStatus } from "./run-status";
 import { runInput } from "./run-version-pin";
 import { approvalGates, artifacts, factoryRuns, runEnrichments } from "./schema";
@@ -159,16 +160,6 @@ export const findRunUnderReview = (db: ControlPlaneSqlite, runId: string): RunUn
     main: mainFiles(files, show, run.final_artifact_uri),
   };
 };
-
-/** What a person says about a run without answering a review of it. */
-export interface RunRemark extends Remarks {
-  readonly runId: string;
-  /** The run's factory. */
-  readonly factoryId: string;
-  /** `note` judges nothing. */
-  readonly verdict: "good" | "bad" | "note";
-  readonly reviewer: string;
-}
 
 /** Keep a remark. A verdict also becomes the run's own, but only once the run has ended: until then its review is what decides. */
 const annotateRun = (db: ControlPlaneSqlite, remark: RunRemark, at: string): { readonly id: string; readonly createdAt: string } | ControlPlaneError => {

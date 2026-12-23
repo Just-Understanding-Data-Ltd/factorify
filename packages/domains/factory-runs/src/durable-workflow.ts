@@ -26,11 +26,12 @@ import { attempt, ControlPlaneError, type ControlPlaneSqlite, decodeJson, inTran
 import { HUMAN_APPROVAL_SIGNAL, type RunEntry } from "@factorify/sdk/protocol";
 import { applyApprovalDecision, type ApprovalGate, checkDecision, withRewindTarget } from "./approval-gates";
 import { runStatus } from "./control-plane-runs";
-import { type ApprovalDecision, isHumanApprovalSignal, parseHumanApprovalSignalPayload } from "./human-approval";
+import { isHumanApprovalSignal, parseHumanApprovalSignalPayload } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { wakeForAnswer } from "./run-state-machine";
 import { TERMINAL_RUN_STATUSES } from "./run-status";
 import { listRunEntries } from "./run-entries";
+import type { ApprovalDecision, SendWorkflowSignalInput } from "./run-requests";
 import { insertSignal, oldestSignal } from "./run-scope";
 import { answerWait, answerWithSignal, dueTimers, misfit, openSignalWait } from "./run-waits";
 import { approvalGates, workflowJournal, workflowSignals } from "./schema";
@@ -54,16 +55,8 @@ const reservedNameError = (signalName: string): ControlPlaneError | undefined =>
     ? refuse("bad_request", `Signal "${signalName.trim()}" uses the reserved prefix "${RESERVED_SIGNAL_PREFIX}"`)
     : undefined;
 
-export interface SendSignalParams {
+export interface SendSignalParams extends SendWorkflowSignalInput {
   readonly runId: string;
-  readonly signalName: string;
-  readonly payloadJson?: string | undefined;
-  readonly sender?: string | undefined;
-  readonly note?: string | undefined;
-  readonly stageId?: string | undefined;
-  readonly wakeRun?: boolean | undefined;
-  /** The sender's id for this send: a repeat with the same id on the same run returns the first signal. */
-  readonly requestId?: string | undefined;
   readonly limits: SignalLimits;
 }
 

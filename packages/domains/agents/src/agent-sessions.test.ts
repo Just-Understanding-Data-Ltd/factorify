@@ -26,7 +26,7 @@ const upsert = {
   workspacePath: "/work/a",
   parentSessionId: "ses_0",
   forkedFromTurn: 3,
-};
+} as const;
 
 describe("agent sessions", () => {
   // An older worker or script still says "acp" for Antigravity.

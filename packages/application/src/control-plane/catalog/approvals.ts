@@ -1,6 +1,5 @@
-import { ApprovalGateSchema } from "@domains/factory-runs/api";
+import { ApprovalGateSchema, ApprovalResolveInputSchema } from "@domains/factory-runs/api";
 import { Schema } from "effect";
-import { ApprovalResolveInputSchema } from "../schemas";
 import { contract, SPENDS } from "./contract";
 
 export const listApprovals = contract({

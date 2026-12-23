@@ -1,6 +1,5 @@
-import { AgentSessionSchema } from "@domains/agents/api";
+import { AgentSessionSchema, SessionUpsertInputSchema } from "@domains/agents/api";
 import { Schema } from "effect";
-import { SessionUpsertInputSchema } from "../schemas";
 import { contract, QueryText, WRITE_IDEMPOTENT } from "./contract";
 
 export const listSessions = contract({

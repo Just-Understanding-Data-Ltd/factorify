@@ -1,7 +1,7 @@
 import { Schema } from "effect";
+import { AnnotationCreateInputSchema } from "@domains/factory-runs/api";
 import { JudgeAlignmentSchema } from "@domains/rubrics/api";
 import { AnnotationSchema, AnnotationVerdictSchema } from "@factorify/sdk/protocol";
-import { AnnotationCreateInputSchema } from "../schemas";
 import { contract, PageEndFields, QueryCursor, QueryText, QueryWholeNumber, WRITE } from "./contract";
 
 export const listAnnotations = contract({

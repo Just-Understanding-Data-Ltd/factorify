@@ -4,7 +4,7 @@ import { MEDIA_TYPE } from "./file-types";
 import { type ReviewSettings, WorkflowRefSchema } from "./protocol";
 import { AgentSchema } from "./settings";
 
-const Share = Schema.Number.pipe(Schema.check(Schema.isGreaterThan(0)));
+const Share = Schema.Finite.pipe(Schema.check(Schema.isGreaterThan(0)));
 
 /** The metric that is the run's own score, 0 to 100: recording it scores the run, whether or not a step did. */
 export const SCORE_METRIC = "score";
@@ -17,9 +17,9 @@ export const RewardTermSchema = Schema.Struct({
   /** The value that earns everything; half of it earns half. 1 by default, 100 for a metric in percent. */
   fullMarkAt: Schema.optionalKey(Share),
   /** Everything from this value on, and nothing below it. Used instead of `fullMarkAt`. */
-  hitAt: Schema.optionalKey(Schema.Number),
+  hitAt: Schema.optionalKey(Schema.Finite),
   /** Only measurements taken this many hours after the run, so that young and old runs compare. */
-  afterHours: Schema.optionalKey(Schema.Struct({ from: Schema.Number, to: Schema.Number })),
+  afterHours: Schema.optionalKey(Schema.Struct({ from: Schema.Finite, to: Schema.Finite })),
 }).pipe(
   Schema.check(
     Schema.makeFilter(({ metric, hitAt, fullMarkAt, afterHours }) => {
@@ -38,7 +38,7 @@ export type RewardTerm = typeof RewardTermSchema.Type;
  */
 export const RewardFormulaSchema = Schema.Struct({
   /** How much the run's own score counts. 0 leaves it out. */
-  scoreWeight: Schema.Number.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
+  scoreWeight: Schema.Finite.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
   metrics: Schema.Array(RewardTermSchema),
 }).pipe(
   Schema.check(

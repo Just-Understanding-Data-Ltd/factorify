@@ -1,6 +1,6 @@
-import { OtlpExportSchema, RunMetricSchema, RunSpanSchema } from "@domains/factory-runs/api";
+import { MetricIngestInputSchema, OtlpExportSchema, RunMetricSchema, RunSpanSchema } from "@domains/factory-runs/api";
 import { Schema } from "effect";
-import { MetricIngestInputSchema, RunFields } from "../schemas";
+import { RunFields } from "../schemas";
 import { contract, PageEndFields, QueryCursor, QueryFlag, QueryText, QueryWholeNumber, WRITE } from "./contract";
 import { RunIdInput } from "./runs";
 

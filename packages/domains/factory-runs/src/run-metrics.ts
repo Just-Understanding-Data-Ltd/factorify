@@ -5,19 +5,10 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId } from "@factorify/runtime";
+import type { RunMetricInput } from "./run-requests";
 import { runMetrics } from "./schema";
 
 export type RunMetric = typeof runMetrics.$inferSelect;
-
-export interface RunMetricInput {
-  readonly metricKey: string;
-  readonly value: number;
-  readonly unit: string;
-  readonly source: string;
-  readonly observedAt?: string | undefined;
-  readonly lagHours?: number | undefined;
-  readonly tagsJson?: string | undefined;
-}
 
 /** The most recent metrics of a factory that one listing returns. */
 const FACTORY_METRIC_LIMIT = 500;

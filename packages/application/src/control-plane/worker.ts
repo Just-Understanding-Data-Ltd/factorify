@@ -25,7 +25,7 @@ export {
   workerQueueText,
   type WorkerResource,
 } from "@domains/hosts/api";
-export type { WorkerOAuthReport } from "@domains/agents";
+export type { AgentMessageCreateInput, AgentStreamItemUpsertInput, SessionUpsertInput, WorkerOAuthReport } from "@domains/agents";
 export type { ClaimSpendLimits } from "@domains/spend/api";
 export {
   buildR2SignedRequest,
@@ -51,5 +51,3 @@ export {
   runFoldersOf,
 } from "./worker-runtime";
 export { importPluginFiles, type PluginFile } from "./plugin-files";
-export type { SessionUpsertInput } from "./schemas";
-export type { AgentMessageCreateInput, AgentStreamItemUpsertInput } from "./schemas-execution";

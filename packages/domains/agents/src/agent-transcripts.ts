@@ -8,46 +8,13 @@ import { type Effect, Option, Schema } from "effect";
 import { resolveRunAttachments } from "@domains/factory-runs";
 import { currentProtocol } from "@factorify/provider-registry/catalog";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newHexId, refuse } from "@factorify/runtime";
-import { findRunSession, refuseReplaced, type TranscriptWriter } from "./agent-sessions";
+import { findRunSession, refuseReplaced } from "./agent-sessions";
 import { agentMessages, agentStreamItems } from "./schema";
+import type { AgentMessageCreateInput, AgentStreamItemUpsertInput } from "./transcript-inputs";
 
 export type AgentMessage = typeof agentMessages.$inferSelect;
 export type NewAgentMessage = typeof agentMessages.$inferInsert;
 export type AgentStreamItem = typeof agentStreamItems.$inferSelect;
-
-export interface AgentMessageInput extends TranscriptWriter {
-  /** The sender's own id for the message, the same each time it is sent. */
-  readonly messageId?: string | undefined;
-  readonly sessionId: string;
-  readonly stageId: string;
-  readonly role: string;
-  readonly mode?: string | undefined;
-  readonly contentText: string;
-  /** Artifacts of the run to attach: images and clips, at most MAX_RUN_ATTACHMENTS. */
-  readonly attachmentIds?: ReadonlyArray<string> | undefined;
-  readonly metadataJson?: string | undefined;
-}
-
-/** A stream item to create, or to update when the run already has one with `itemId`. */
-export interface AgentStreamItemInput extends TranscriptWriter {
-  readonly itemId?: string | undefined;
-  readonly sessionId: string;
-  readonly stageId: string;
-  readonly protocol?: string | undefined;
-  readonly turnIndex?: number | undefined;
-  readonly itemType: string;
-  readonly status?: string | undefined;
-  readonly title?: string | undefined;
-  readonly detailText?: string | undefined;
-  /** Append `detailText` to the stored text instead of replacing it. */
-  readonly appendDelta?: boolean | undefined;
-  readonly payloadJson?: string | undefined;
-  readonly durationMs?: number | undefined;
-  readonly usedTokens?: number | undefined;
-  readonly maxTokens?: number | undefined;
-  readonly cachedTokens?: number | undefined;
-  readonly reasoningTokens?: number | undefined;
-}
 
 export interface TranscriptFilter {
   readonly sessionId?: string | undefined;
@@ -156,19 +123,11 @@ export const makeAgentTranscripts = (db: ControlPlaneSqlite) => ({
             .all(),
         );
       }
-      if (stageId) {
-        return tx
-          .select()
-          .from(agentMessages)
-          .where(and(eq(agentMessages.run_id, runId), eq(agentMessages.stage_id, stageId)))
-          .orderBy(asc(agentMessages.turn_index), asc(agentMessages.created_at))
-          .all();
-      }
       return tx
         .select()
         .from(agentMessages)
-        .where(eq(agentMessages.run_id, runId))
-        .orderBy(asc(agentMessages.created_at), asc(agentMessages.turn_index))
+        .where(and(eq(agentMessages.run_id, runId), stageId ? eq(agentMessages.stage_id, stageId) : undefined))
+        .orderBy(...(stageId ? [asc(agentMessages.turn_index), asc(agentMessages.created_at)] : [asc(agentMessages.created_at), asc(agentMessages.turn_index)]))
         .all();
     }, "deferred"),
 
@@ -176,7 +135,7 @@ export const makeAgentTranscripts = (db: ControlPlaneSqlite) => ({
    * Record the next turn of a session, with its attachments resolved against the run's artifacts. A
    * message that was sent before under the same id is answered as it was stored.
    */
-  recordMessage: (runId: string, input: AgentMessageInput): Effect.Effect<AgentMessage, ControlPlaneError> =>
+  recordMessage: (runId: string, input: AgentMessageCreateInput): Effect.Effect<AgentMessage, ControlPlaneError> =>
     inTransaction(db, (tx) => {
       const refused = refuseReplaced(tx, runId, input);
       if (refused) return refused;
@@ -226,7 +185,7 @@ export const makeAgentTranscripts = (db: ControlPlaneSqlite) => ({
    * Create a stream item, or update the run's item with `itemId`: a field left out keeps its
    * stored value. An item id another run already uses is a conflict.
    */
-  upsertStreamItem: (runId: string, input: AgentStreamItemInput): Effect.Effect<AgentStreamItem, ControlPlaneError> =>
+  upsertStreamItem: (runId: string, input: AgentStreamItemUpsertInput): Effect.Effect<AgentStreamItem, ControlPlaneError> =>
     inTransaction(db, (tx) => {
       const refused = refuseReplaced(tx, runId, input);
       if (refused) return refused;

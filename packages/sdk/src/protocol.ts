@@ -64,7 +64,7 @@ export const ArtifactSchema = Schema.Struct({
   uri: Schema.String,
   sha256: Schema.String,
   mimeType: Schema.String,
-  bytes: Schema.Number,
+  bytes: Schema.Finite,
 });
 export type Artifact = typeof ArtifactSchema.Type;
 
@@ -107,7 +107,7 @@ export const CriterionResultSchema = Schema.Struct({
   /** The criterion's id in the rubric. */
   id: Schema.String,
   /** 0 to 100. */
-  score: Schema.Number,
+  score: Schema.Finite,
   passed: Schema.Boolean,
   /** What the judge saw that decided it. */
   evidence: Schema.String,
@@ -177,7 +177,7 @@ export const OpenRunSchema = Schema.Struct({
   arm: Schema.JsonObject,
   /** The rubric's criteria, as the JSON text its factory gave. */
   rubric: Schema.optional(Schema.String),
-  passMark: Schema.Number,
+  passMark: Schema.Finite,
   /** Every finished entry, in the order they finished. */
   finished: Schema.Array(Schema.Struct({ name: Schema.String, kind: EntryKindSchema, outcome: EntryOutcomeSchema })),
   /** What the run was last sent back with. For workers that do not read it from the answer to a step's start. */
@@ -206,7 +206,7 @@ export const StartStepReplySchema = Schema.Union([
   Schema.Struct({
     next: Schema.Literal("run"),
     /** What the run has cost so far. */
-    runSpentMillicents: Schema.Number,
+    runSpentMillicents: Schema.Finite,
     /** An earlier attempt started this step and did not finish it. */
     startedBefore: Schema.optional(Schema.Boolean),
     /** What the step was sent back with, until it finishes well. */
@@ -267,8 +267,8 @@ export const FinishStepInputSchema = Schema.Struct({
   outcome: EntryOutcomeSchema,
   /** For a failure: whether the same step may succeed later (a provider outage, not bad input). */
   retryable: Schema.optional(Schema.Boolean),
-  durationMs: Schema.Number,
-  costMillicents: Schema.optional(Schema.Number),
+  durationMs: Schema.Finite,
+  costMillicents: Schema.optional(Schema.Finite),
   providerId: Schema.optional(Schema.String),
   sessionId: Schema.optional(Schema.String),
   /** Who the step asked, with the settings they were given: one for each question, in order. */
@@ -276,8 +276,8 @@ export const FinishStepInputSchema = Schema.Struct({
   /** The file the step published, if any. */
   artifact: Schema.optional(ArtifactSchema),
   /** For an eval step: its verdict on the run's work. */
-  score: Schema.optional(Schema.Number),
-  blockers: Schema.optional(Schema.Number),
+  score: Schema.optional(Schema.Finite),
+  blockers: Schema.optional(Schema.Finite),
 });
 export type FinishStepInput = typeof FinishStepInputSchema.Type;
 
@@ -296,7 +296,7 @@ export type FinishStepReply = typeof FinishStepReplySchema.Type;
 export const StopStepInputSchema = Schema.Struct({
   ...Lease,
   name: EntryNameSchema,
-  costMillicents: Schema.Number,
+  costMillicents: Schema.Finite,
   providerId: Schema.optional(Schema.String),
 });
 export type StopStepInput = typeof StopStepInputSchema.Type;
@@ -320,7 +320,7 @@ export const WaitSchema = Schema.Union([
     /** The page it is reviewed on; the factory's own when absent. */
     page: Schema.optional(PageNameSchema),
   }),
-  Schema.Struct({ kind: Schema.Literal("timer"), name: EntryNameSchema, durationMs: Schema.Number }),
+  Schema.Struct({ kind: Schema.Literal("timer"), name: EntryNameSchema, durationMs: Schema.Finite }),
   Schema.Struct({
     kind: Schema.Literal("signal"),
     name: EntryNameSchema,
@@ -401,10 +401,10 @@ export const RunEntrySchema = Schema.Struct({
   finishedAt: Schema.NullOr(Schema.String),
   attempt: Schema.Int,
   workerId: Schema.NullOr(Schema.String),
-  durationMs: Schema.NullOr(Schema.Number),
-  costMillicents: Schema.NullOr(Schema.Number),
-  score: Schema.NullOr(Schema.Number),
-  blockers: Schema.NullOr(Schema.Number),
+  durationMs: Schema.NullOr(Schema.Finite),
+  costMillicents: Schema.NullOr(Schema.Finite),
+  score: Schema.NullOr(Schema.Finite),
+  blockers: Schema.NullOr(Schema.Finite),
   outcome: Schema.NullOr(EntryOutcomeSchema),
   artifact: Schema.NullOr(ArtifactSchema),
   wakeAt: Schema.NullOr(Schema.String),
@@ -452,13 +452,13 @@ export const ReviewFileSchema = Schema.Struct({
   /** Where the workbench loads it from. */
   url: Schema.String,
   mimeType: Schema.String,
-  bytes: Schema.Number,
+  bytes: Schema.Finite,
   /** The step that published it; null for the run's own result. */
   step: Schema.NullOr(Schema.String),
   /** What the worker measured of a film, picture or sound. */
-  width: Schema.NullOr(Schema.Number),
-  height: Schema.NullOr(Schema.Number),
-  seconds: Schema.NullOr(Schema.Number),
+  width: Schema.NullOr(Schema.Finite),
+  height: Schema.NullOr(Schema.Finite),
+  seconds: Schema.NullOr(Schema.Finite),
 });
 export type ReviewFile = typeof ReviewFileSchema.Type;
 
@@ -469,8 +469,8 @@ export const ReviewStepSchema = Schema.Struct({
   /** What it made. An agent's is its answer alone. Null when it failed. */
   value: Schema.Json,
   error: Schema.NullOr(EntryErrorSchema),
-  score: Schema.NullOr(Schema.Number),
-  blockers: Schema.NullOr(Schema.Number),
+  score: Schema.NullOr(Schema.Finite),
+  blockers: Schema.NullOr(Schema.Finite),
   /** How each criterion of the rubric did, when it was judged by criterion. */
   criteria: Schema.Array(CriterionResultSchema),
 });
@@ -506,7 +506,7 @@ export const ReviewSubjectSchema = Schema.Struct({
     armId: Schema.String,
     input: Schema.Json,
     /** Its latest score, 0 to 100. */
-    score: Schema.NullOr(Schema.Number),
+    score: Schema.NullOr(Schema.Finite),
     createdAt: Schema.String,
   }),
   /** The page the workflow asks for; null for the factory's own. */
@@ -566,8 +566,8 @@ export const ComparedRunSchema = Schema.Struct({
   armId: Schema.String,
   /** The version of its factory; null for a run from before runs kept it. */
   version: Schema.NullOr(Schema.String),
-  score: Schema.NullOr(Schema.Number),
-  costMillicents: Schema.Number,
+  score: Schema.NullOr(Schema.Finite),
+  costMillicents: Schema.Finite,
   createdAt: Schema.String,
   /** The review that waits for an answer; null when none does. */
   approvalId: Schema.NullOr(Schema.String),
@@ -617,6 +617,6 @@ export const ContestSchema = Schema.Struct({
   otherBetter: Schema.Int,
   same: Schema.Int,
   /** How likely chance alone is to give a count this uneven: 1 when nothing sets them apart. */
-  chance: Schema.Number,
+  chance: Schema.Finite,
 });
 export type Contest = typeof ContestSchema.Type;

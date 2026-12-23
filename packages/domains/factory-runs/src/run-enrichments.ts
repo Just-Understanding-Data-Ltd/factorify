@@ -5,22 +5,13 @@
 import { and, desc, eq } from "drizzle-orm";
 import type { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId } from "@factorify/runtime";
+import type { RunEnrichmentInput } from "./run-requests";
 import { runEnrichments } from "./schema";
 
 /** What a worker keeps its measurements of published media under, and where a review page looks for them. */
 export const MEDIA_PROBE_ENRICHER = "core-media-probe";
 
 export type RunEnrichment = typeof runEnrichments.$inferSelect;
-
-export interface RunEnrichmentInput {
-  readonly enricherId: string;
-  readonly schemaVersion?: string | undefined;
-  readonly artifactSha256?: string | undefined;
-  readonly transcriptText?: string | undefined;
-  readonly tags?: ReadonlyArray<string> | undefined;
-  readonly itemsJson?: string | undefined;
-  readonly featuresJson?: string | undefined;
-}
 
 /** The run enrichments service on the control-plane database. */
 export const makeRunEnrichments = (db: ControlPlaneSqlite) => ({
