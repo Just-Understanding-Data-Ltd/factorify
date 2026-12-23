@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { boot, Claimed, postJson, readJson } from "./testing";
+import { articleWorker, boot, postJson, readJson } from "./testing";
 
 const ProposedTopics = Schema.Struct({
   accepted: Schema.Array(Schema.JsonObject),
@@ -64,38 +64,13 @@ describe("Enterprise Backend: keyset cursor pagination, audit immutability, W3C 
     expect(seenIds.length).toBe(6);
     expect(new Set(seenIds).size).toBe(6);
 
-    // Worker register -> heartbeat -> claim -> renew-lease -> complete (writes W3C span + analytics)
-    const auth = { Authorization: "Bearer ent-secret" };
-    await postJson(`${base}/v1/workers/register`, {
-      workerId: "w-ent",
-      hostSlug: "studio",
-      name: "Studio Ent",
-      capabilities: ["render"],
-      workflows: ["article@1"],
-    }, auth);
-    await postJson(`${base}/v1/workers/w-ent/heartbeat`, { inFlight: 1, cwnd: 3, ramFreeGb: 58.5, swapUsedMb: 0, diskFreeGb: 220 }, auth);
-    const claimed = await readJson(
-      postJson(`${base}/v1/workers/w-ent/claim`, { capabilities: ["render"] }, auth),
-      Claimed,
-    );
-    const runId = must(claimed.job, "a claimed job").id;
-
-    const renew = await readJson(
-      postJson(`${base}/v1/workers/w-ent/renew-lease`, { runId, attempt: must(claimed.job, "a claimed job").attempts, leaseTtlSec: 120 }, auth),
-      Schema.Struct({ ok: Schema.Boolean, renewed: Schema.Boolean }),
-    );
-    expect(renew.ok).toBe(true);
-    expect(renew.renewed).toBe(true);
-
-    await postJson(`${base}/v1/workers/w-ent/complete`, {
-      runId,
-      attempt: must(claimed.job, "a claimed job").attempts,
-      stageId: "render",
-      ok: true,
-      durationMs: 4200,
-      costMillicents: 900,
-      rubricScore0to100: 93,
-    }, auth);
+    // Worker register -> heartbeat -> claim -> renew-lease -> finish (writes W3C span + analytics)
+    const worker = articleWorker(base, "w-ent", "ent-secret");
+    await worker.register(["render"]);
+    await postJson(`${base}/v1/workers/w-ent/heartbeat`, { inFlight: 1, cwnd: 3, ramFreeGb: 58.5, swapUsedMb: 0, diskFreeGb: 220 }, { Authorization: "Bearer ent-secret" });
+    const { id: runId, attempts } = must(await worker.claim(), "a claimed job");
+    expect(await worker.call("renew-lease", runId, attempts, { leaseTtlSec: 120 })).toMatchObject({ ok: true, renewed: true });
+    expect(await worker.finish(runId, attempts, { score: 93, costMillicents: 900 })).toEqual({ status: "passed" });
 
     const spansRes = await readJson(
       fetch(`${base}/v1/runs/${runId}/spans`),

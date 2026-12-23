@@ -5,8 +5,8 @@ import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config"
 import { requestRunCancel } from "@domains/factory-runs";
 import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { proposeUniqueTopics } from "./propose-topics";
-import { parseCsvToItems } from "./queues-andon";
-import { QueuePushBodySchema, type WorkerCompleteInput } from "../platform/schemas";
+import { type AttemptCompletion, parseCsvToItems } from "./queues-andon";
+import { QueuePushBodySchema } from "../platform/schemas";
 import { addFactories, openFactoryTestDeps, pushRun, registerArticleWorker, T0 } from "./run-workflow/testing";
 import { addQueue, fixedConfigStore } from "../platform/testing";
 import { listQueues } from "../features/queues/use-cases";
@@ -70,7 +70,7 @@ const setup = async (config = defaultFactorifyConfig) => {
     if (!job) throw new Error("expected a job to claim");
     return job;
   };
-  const complete = (input: Omit<WorkerCompleteInput, "stageId" | "durationMs">) =>
+  const complete = (input: Omit<AttemptCompletion, "stageId" | "durationMs">) =>
     deps.queueAndon.completeWorkerRun("w1", { stageId: "publish", durationMs: 10, ...input });
   const row = (runId: string) => db.raw.prepare(`SELECT * FROM factory_runs WHERE id = ?`).get(runId);
   const spendOf = (runId: string) =>

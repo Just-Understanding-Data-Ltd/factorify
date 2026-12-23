@@ -127,7 +127,7 @@ describe("the lease renewal answer", () => {
 
     // Once the attempt completes the request is consumed, so the run no longer holds one.
     await run(
-      execute(deps, "workers.complete", { workerId: "w1", runId: "run_a", attempt: 1, stageId: "script", ok: true, durationMs: 5 }),
+      execute(deps, "workers.complete", { workerId: "w1", runId: "run_a", attempt: 1, stageId: "script", ok: false, durationMs: 5 }),
     );
     const after = await renew();
     expect(after.output).toMatchObject({ renewed: false, cancelRequested: false });

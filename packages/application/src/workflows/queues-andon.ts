@@ -29,7 +29,6 @@ import {
   pendingCancelRequest,
   currentAddress,
   recordStepOutput,
-  reportedResult,
   rewardForPassing,
   nextNotBefore,
   SAFE_RUN_ID_RULE,
@@ -40,6 +39,7 @@ import {
   transitionRun,
 } from "@domains/factory-runs";
 import { type ControlPlaneError, decodeJson, inTransaction, newId, parseJsonObject, refuse } from "@factorify/runtime";
+import type { Artifact } from "@factorify/sdk/protocol";
 import type { AlertNotifier, EventBus } from "../platform/adapters";
 import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { Instrumentation } from "../platform/instrumentation";
@@ -112,6 +112,18 @@ interface QueueAndonDeps {
   readonly notifier: AlertNotifier;
   /** The live config.toml. */
   readonly getConfig: () => FactorifyConfig;
+}
+
+/** How an attempt ended: its worker gave it back, or its workflow ended. Only the second can be `ok`, and has what is added here. */
+export interface AttemptCompletion extends Omit<WorkerCompleteInput, "ok"> {
+  readonly ok: boolean;
+  /** The run's result. */
+  readonly artifact?: Artifact | undefined;
+  /** What the run's workflow returned, for a parent workflow that waits on this run; absent when it did not finish. */
+  readonly value?: Schema.Json | undefined;
+  readonly signalsGivenUp?: ReadonlyArray<string> | undefined;
+  /** What failed the run's workflow, by its name. */
+  readonly errorStep?: string | undefined;
 }
 
 export const makeQueueAndonService = (deps: QueueAndonDeps) => {
@@ -303,20 +315,14 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
     completeWorkerRun: (
       workerId: string,
-      input: WorkerCompleteInput,
-      options?: {
-        /** What the run's workflow returned, for a parent workflow that waits on this run; absent when it did not finish. */
-        readonly value?: Schema.Json | undefined;
-        readonly signalsGivenUp?: ReadonlyArray<string> | undefined;
-        /** What failed the run's workflow, by its name. */
-        readonly errorStep?: string | undefined;
-      },
+      input: AttemptCompletion,
     ): Effect.Effect<{ readonly status: string; readonly andonTriggered: boolean }, ControlPlaneError> =>
       Effect.gen(function* () {
         // Read per completion, so the operator's config.toml (not the built-in defaults) applies.
         const { alerts, retry, adaptiveQueues } = config();
         const andonThreshold = Math.max(1, alerts.andonConsecutiveFailures);
         const ts = new Date().toISOString();
+        const { artifact } = input;
 
         const { status, event, relatedEvents, attemptClosed, andon } = yield* inTransaction(deps.db.orm, (tx) => {
           const run = findCompletingRun(tx, input.runId);
@@ -337,17 +343,12 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           // and a cancelled one was stopped from outside, as was one whose worker stopped or whose
           // spend was refused: each records the attempt's cost only.
           const failureKind = input.ok ? undefined : completionFailureKind(input.errorSignature);
-          const score = input.rubricScore0to100 ?? run.rubric_score;
           const armReward =
             nextStatus === "passed"
-              ? rewardForPassing(tx, { runId: input.runId, factoryId: run.factory_id, score, endedAt: ts })
+              ? rewardForPassing(tx, { runId: input.runId, factoryId: run.factory_id, score: run.rubric_score, endedAt: ts })
               : nextStatus === "failed" && failureKind === "stage"
                 ? 0
                 : null;
-          const artifactUri =
-            input.artifactUri && input.artifactSha256
-              ? currentAddress(tx, { uri: input.artifactUri, sha256: input.artifactSha256 })
-              : input.artifactUri;
           const transition = transitionRun(tx, {
             runId: input.runId,
             from: ["running"],
@@ -365,12 +366,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               ...CLEAR_RUN_LEASE,
               // A retried run stays at the step it reached.
               ...(nextStatus === "queued" ? {} : { current_stage: input.stageId }),
-              ...reportedResult({
-                rubricScore: input.rubricScore0to100,
-                blockerCount: input.blockerCount,
-                artifactUri,
-                artifactSha256: input.artifactSha256,
-              }),
+              ...(artifact ? { final_artifact_uri: currentAddress(tx, artifact), final_artifact_sha256: artifact.sha256 } : {}),
               ...(isReleased ? {} : { last_error: input.ok ? null : (input.errorMessage ?? input.errorSignature ?? "stage_failed") }),
               ...(nextStatus === "passed" ? { published_at: ts } : {}),
               arm_reward: armReward,
@@ -380,11 +376,11 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             // and the expiry instant belongs to expiry), and only for the claim's attempt.
             where: leaseFence({ workerId, attempt: input.attempt, at: ts }),
             at: ts,
-            signalsGivenUp: options?.signalsGivenUp,
+            signalsGivenUp: input.signalsGivenUp,
             // For a child run, what its parent's child_workflow activity records once the run ends.
             childResult: {
-              value: options?.value,
-              outputJson: JSON.stringify({ artifactUri: input.artifactUri ?? null, rubricScore: score }),
+              value: input.value,
+              outputJson: JSON.stringify({ artifactUri: artifact?.uri ?? null, rubricScore: run.rubric_score }),
               failureJson: JSON.stringify({
                 signature: input.errorSignature ?? "error",
                 message: input.errorMessage ?? "Child workflow failed",
@@ -399,7 +395,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
                 // A workflow's own end does not say how long its attempt took.
                 durationMs: input.durationMs || Date.parse(ts) - Date.parse(attemptStartedAt(tx, input.runId, input.attempt) ?? ts),
                 costMillicents: input.costMillicents ?? 0,
-                artifactSha256: input.artifactSha256 ?? null,
+                artifactSha256: artifact?.sha256 ?? null,
                 errorSignature: input.errorSignature ?? null,
                 ...(input.ok
                   ? {}
@@ -413,19 +409,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
           if (!transition.ok) return refuse("conflict", `Worker "${workerId}" does not hold an active lease on run "${input.runId}"`);
 
-          if (input.artifactUri && input.artifactSha256) {
-            recordStepOutput(
-              tx,
-              {
-                runId: input.runId,
-                uri: input.artifactUri,
-                sha256: input.artifactSha256,
-                mimeType: input.artifactMimeType,
-                bytes: input.artifactBytes,
-              },
-              ts,
-            );
-          }
+          if (artifact) recordStepOutput(tx, { runId: input.runId, ...artifact }, ts);
 
           const attemptClosed = closeAttempt(tx, {
             runId: input.runId,
@@ -437,13 +421,13 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             outcome: isReleased ? "released" : nextStatus === "queued" ? "retried" : nextStatus,
             failure:
               retryAt !== null || nextStatus === "failed"
-                ? { errorSignature: input.errorSignature, errorMessage: input.errorMessage, errorStep: options?.errorStep, ...(paid ? { paid } : {}) }
+                ? { errorSignature: input.errorSignature, errorMessage: input.errorMessage, errorStep: input.errorStep, ...(paid ? { paid } : {}) }
                 : undefined,
             actor: `worker:${workerId}`,
             at: ts,
           });
           // The workflow ran to its end, so no step will read what an operator wrote. One that failed may still, when it is resumed.
-          if (options?.value !== undefined) closeWaitingMessages(tx, input.runId, ts);
+          if (input.value !== undefined) closeWaitingMessages(tx, input.runId, ts);
           // After the attempt record, which closing the run's scope would otherwise cancel without its outcome.
           if (cancelRequest !== undefined) closeRunScope(tx, input.runId, ts);
 

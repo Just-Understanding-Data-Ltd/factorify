@@ -31,31 +31,26 @@ export const WorkerClaimInputSchema = Schema.Struct({
   instanceId: WorkerInstanceId,
 });
 
+/** A run that a worker gives back. */
 export const WorkerCompleteInputSchema = Schema.Struct({
   runId: Schema.String,
   /** The attempt number from claim: a stale attempt is refused with 409, and it is required. */
   attempt: Schema.Finite,
   stageId: Schema.String,
-  ok: Schema.Boolean,
+  ok: Schema.Literal(false).annotate({
+    message: "This call only gives a run back, so ok must be false. When its workflow has ended, end the run with finish-run",
+  }),
   durationMs: Schema.Finite,
-  outputJson: Schema.optional(Schema.String),
   errorSignature: Schema.optional(Schema.String),
   errorMessage: Schema.optional(Schema.String),
   /**
-   * For ok false: whether the failure may succeed on another attempt (a provider outage, not bad
+   * Whether the failure may succeed on another attempt (a provider outage, not bad
    * input). A retryable failure requeues the run after the [retry] backoff while it has attempts
    * left; absent means false, so the run fails at once.
    */
   retryable: Schema.optional(Schema.Boolean),
   costMillicents: Schema.optional(Schema.Finite),
   providerId: Schema.optional(Schema.String),
-  artifactUri: Schema.optional(Schema.String),
-  artifactSha256: Schema.optional(Schema.String),
-  artifactMimeType: Schema.optional(Schema.String),
-  artifactBytes: Schema.optional(Schema.Finite),
-  rubricScore0to100: Schema.optional(Schema.Finite),
-  blockerCount: Schema.optional(Schema.Finite),
-  sessionId: Schema.optional(Schema.String),
 });
 export type WorkerCompleteInput = typeof WorkerCompleteInputSchema.Type;
 

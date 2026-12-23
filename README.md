@@ -125,7 +125,7 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 ## How it fits together
 
 ```text
- CLI, MCP, web workbench ──▶ control plane (HTTP + SQLite) ◀── workers (claim, renew, complete)
+ CLI, MCP, web workbench ──▶ control plane (HTTP + SQLite) ◀── workers (claim, renew, finish)
                                    │
                     queues, runs, approvals, spend, bandits
 ```

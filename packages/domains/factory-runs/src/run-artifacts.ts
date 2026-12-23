@@ -6,6 +6,7 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId } from "@factorify/runtime";
+import type { Artifact } from "@factorify/sdk/protocol";
 import { artifactUrl, foldName, PLACE_SQL, placeOf, type PublishedFile, publishedFileAt, publishedPath } from "./published-file";
 import { ATTACHMENT_ENDINGS } from "./run-requests";
 import type { AttachmentRef } from "./run-row-schemas";
@@ -28,12 +29,8 @@ export interface RunArtifactInput {
 }
 
 /** A file a step made, as a worker reports it: where it was stored, and what it holds. */
-interface StepOutput {
+interface StepOutput extends Artifact {
   readonly runId: string;
-  readonly uri: string;
-  readonly sha256: string;
-  readonly mimeType?: string | undefined;
-  readonly bytes?: number | undefined;
 }
 
 /** How many attachments one resume or agent turn may carry. */
@@ -89,7 +86,7 @@ const recordInR2 = (db: ControlPlaneSqlite, file: PublishedFile, sha256?: string
   recordsOfPublished(db, file).named.find((record) => record.uri.startsWith("r2://") && (sha256 === undefined || record.sha256 === sha256));
 
 /** Where a file that a step returned is now. A run's journal keeps its `file://` address after it has moved to R2. */
-export const currentAddress = (db: ControlPlaneSqlite, { uri, sha256 }: Pick<StepOutput, "uri" | "sha256">): string => {
+export const currentAddress = (db: ControlPlaneSqlite, { uri, sha256 }: Pick<Artifact, "uri" | "sha256">): string => {
   const file = uri.startsWith("file://") ? publishedFileAt(uri) : undefined;
   return (file && recordInR2(db, file, sha256)?.uri) ?? uri;
 };
@@ -114,12 +111,12 @@ export const recordStepOutput = (db: ControlPlaneSqlite, output: StepOutput, at:
     {
       runId: output.runId,
       filename,
-      mimeType: output.mimeType ?? "application/octet-stream",
+      mimeType: output.mimeType,
       backend: inR2 ? "cloudflare-r2" : "local-fs",
       storageKey: inR2 ? uri.replace(/^r2:\/\/[^/]+\//, "") : filename,
       uri,
       sha256: output.sha256,
-      bytes: output.bytes ?? 0,
+      bytes: output.bytes,
       retentionClass: "final",
     },
     at,

@@ -8,9 +8,8 @@ export interface Spend {
   readonly providerId?: string | undefined;
 }
 
-/** How an attempt, or one agent's turn, ended. */
+/** Why an attempt gives its run back, or what one of its steps had spent. */
 export interface ExecutionOutcome {
-  readonly ok: boolean;
   readonly stageId: string;
   readonly durationMs: number;
   readonly costMillicents?: number;

@@ -76,7 +76,7 @@ export const heartbeatWorker = contract({
 export const renewWorkerLease = contract({
   id: "workers.renewLease",
   summary: "Extend a worker's lease on the run it is executing; a stale attempt does not renew.",
-  details: "Without `leaseTtlSec` the lease lasts `[workers] lease_reclaim_ttl_sec` seconds. When `renewed` is false, stop the work at once. When `cancelRequested` is true, stop the step and complete the attempt, which ends the run cancelled.",
+  details: "Without `leaseTtlSec` the lease lasts `[workers] lease_reclaim_ttl_sec` seconds. When `renewed` is false, stop the work at once. When `cancelRequested` is true, stop the step and give the run back with `complete`, which ends it cancelled.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/renew-lease" },
   input: Schema.Struct({ ...WorkerRenewLeaseInputSchema.fields, ...WorkerIdInput.fields }),
@@ -148,7 +148,7 @@ export const claimRun = contract({
 export const completeStage = contract({
   id: "workers.complete",
   summary: "Give a claimed run back outside its workflow: the worker stopped the attempt, or could not start it. Reports the failure and any money still owed, and records a span.",
-  details: "A retryable failure puts the run back on its queue while it has attempts left. After `[alerts] andon_consecutive_failures` failures in a row for the same reason an alert is raised, and the queue runs one at a time until a run passes. It never stops by itself.",
+  details: "`ok` is always false: a run whose workflow has ended is ended with `finish-run`. A retryable failure puts the run back on its queue while it has attempts left. After `[alerts] andon_consecutive_failures` failures in a row for the same reason an alert is raised, and the queue runs one at a time until a run passes. It never stops by itself.",
   auth: "worker-bearer",
   http: {
     method: "POST",

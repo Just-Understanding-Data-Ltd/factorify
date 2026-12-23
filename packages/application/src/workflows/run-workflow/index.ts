@@ -636,21 +636,17 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
               text: typeof value === "string" ? value : JSON.stringify(value),
               outputType: typeof value === "string" ? (run.output_type ?? "text/markdown") : "application/json",
             }));
-      const { status } = yield* deps.queueAndon.completeWorkerRun(
-        workerId,
-        {
-          runId,
-          attempt,
-          stageId: outcome.ok && verdict && down ? verdict.name : run.current_stage,
-          ok: failure === undefined,
-          durationMs: 0,
-          ...(artifact
-            ? { artifactUri: artifact.uri, artifactSha256: artifact.sha256, artifactMimeType: artifact.mimeType, artifactBytes: artifact.bytes }
-            : {}),
-          ...(failure ? { errorSignature: failure.signature, errorMessage: failure.message } : {}),
-        },
-        { signalsGivenUp: input.signalsGivenUp, ...(outcome.ok ? { value: outcome.value } : { errorStep: outcome.error.step }) },
-      );
+      const { status } = yield* deps.queueAndon.completeWorkerRun(workerId, {
+        runId,
+        attempt,
+        stageId: outcome.ok && verdict && down ? verdict.name : run.current_stage,
+        ok: failure === undefined,
+        durationMs: 0,
+        ...(failure ? { errorSignature: failure.signature, errorMessage: failure.message } : {}),
+        artifact,
+        signalsGivenUp: input.signalsGivenUp,
+        ...(outcome.ok ? { value: outcome.value } : { errorStep: outcome.error.step }),
+      });
       return { status };
     });
 

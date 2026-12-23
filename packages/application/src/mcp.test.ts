@@ -70,13 +70,13 @@ describe("MCP tools derived from the catalog", () => {
       expect(await codeOf("queues.create", { id: "q", maxConcurrency: value }), value).toBe("bad_request");
       expect(await codeOf("queues.create", { id: "q", spendCapMillicents: value }), value).toBe("bad_request");
       expect(
-        await codeOf("workers.complete", { workerId: "w", runId: "r", attempt: 1, stageId: "s", ok: true, durationMs: 1, costMillicents: value }),
+        await codeOf("workers.complete", { workerId: "w", runId: "r", attempt: 1, stageId: "s", ok: false, durationMs: 1, costMillicents: value }),
         value,
       ).toBe("bad_request");
     }
     expect(await codeOf("queues.create", { id: "q", maxConcurrency: 3, spendCapMillicents: 100 })).toBe("accepted");
     expect(
-      await codeOf("workers.complete", { workerId: "w", runId: "r", attempt: 1, stageId: "s", ok: true, durationMs: 1, costMillicents: 5 }),
+      await codeOf("workers.complete", { workerId: "w", runId: "r", attempt: 1, stageId: "s", ok: false, durationMs: 1, costMillicents: 5 }),
     ).toBe("accepted");
   });
 });

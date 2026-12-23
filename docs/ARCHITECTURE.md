@@ -3,7 +3,7 @@
 One control plane keeps the state. Workers connect out to it, so they can sit on any machine that can reach it.
 
 ```text
- CLI, MCP, workbench ──▶ control plane (HTTP + SQLite) ◀── workers (claim, renew, complete)
+ CLI, MCP, workbench ──▶ control plane (HTTP + SQLite) ◀── workers (claim, renew, finish)
 ```
 
 ## Where things live

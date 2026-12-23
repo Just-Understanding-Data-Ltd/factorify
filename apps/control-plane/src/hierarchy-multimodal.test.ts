@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { boot, Claimed, postJson, readJson } from "./testing";
+import { articleWorker, boot, postJson, readJson } from "./testing";
 
 const PNG_1X1 = Buffer.from(
   "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000000020001e221bc330000000049454e44ae426082",
@@ -60,10 +60,9 @@ describe("Sub-Workflows, Multimodal Agent Resume & config.toml", () => {
     expect(pushRes.status).toBe(200);
 
     // worker-1 claims the root, so it can finish it below.
-    const workerAuth = { Authorization: "Bearer test-worker-secret" };
-    await postJson(`${base}/v1/workers/register`, { workerId: "worker-1", hostSlug: "studio", name: "Studio", capabilities: [], workflows: ["article@1"] }, workerAuth);
-    const claimed = await readJson(postJson(`${base}/v1/workers/worker-1/claim`, {}, workerAuth), Claimed);
-    expect(claimed.job).toMatchObject({ id: "run_root_1", attempts: 1 });
+    const worker = articleWorker(base, "worker-1", "test-worker-secret");
+    await worker.register();
+    expect(await worker.claim()).toMatchObject({ id: "run_root_1", attempts: 1 });
 
     // Spawn child & grandchild sub-workflows
     const childRes = await postJson(`${base}/v1/runs/run_root_1/children`, {
@@ -87,9 +86,8 @@ describe("Sub-Workflows, Multimodal Agent Resume & config.toml", () => {
     });
     expect(grandRes.status).toBe(201);
 
-    // The attempt finishes, so the operator can resume the run below.
-    const done = await postJson(`${base}/v1/workers/worker-1/complete`, { runId: "run_root_1", attempt: 1, stageId: "generate", ok: true, durationMs: 1300 }, workerAuth);
-    expect(done.status).toBe(200);
+    // The run ends, so the operator can resume it below.
+    expect(await worker.finish("run_root_1", 1)).toEqual({ status: "passed" });
 
     // Upload valid PNG & MP4 attachments
     const pngUp = await fetch(`${base}/v1/runs/run_root_1/attachments?filename=ref.png`, {

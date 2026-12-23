@@ -6,7 +6,7 @@ import { signWebhookPayload } from "@domains/factories/testing";
 import { describe, expect, it } from "vitest";
 import { sweepControlPlane } from "@factorify/application/control-plane";
 import { fakeR2Config, interceptFetch, must, tempDir } from "@factorify/testing/testing";
-import { addFactories, boot as bootPlane, Claimed, Enqueued, postJson, readJson, Refused, WebhookCreated } from "./testing";
+import { addFactories, articleWorker, boot as bootPlane, Enqueued, postJson, readJson, Refused, WebhookCreated } from "./testing";
 
 const OPERATOR_TOKEN = "operator-token-for-tests";
 const TOKEN = "sweep-worker-token-0123456789abcdef";
@@ -28,14 +28,13 @@ describe("control plane security regressions", () => {
     return boot(dir);
   };
 
-  /** Register worker w1, push one example run and claim it, so the run is running on w1. */
-  const claimNext = (base: string) => readJson(postJson(`${base}/v1/workers/w1/claim`, {}, auth), Claimed);
-  const registerW1 = (base: string) =>
-    postJson(`${base}/v1/workers/register`, { workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], workflows: ["article@1"], maxConcurrency: 1 }, auth);
-  const claimRun = async (base: string, runId: string) => {
-    expect((await registerW1(base)).status).toBe(200);
-    expect((await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", items: [{ runId, title: runId, payloadJson: "{}" }] })).status).toBe(200);
-    return claimNext(base);
+  /** Register worker w1, push one example run and claim it, so the run is running on w1. `more` can name another factory, or an arm. */
+  const claimRun = async (base: string, runId: string, more: object = {}) => {
+    const worker = articleWorker(base, "w1", TOKEN);
+    expect((await worker.register()).status).toBe(200);
+    expect((await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", ...more, items: [{ runId, title: runId, payloadJson: "{}" }] })).status).toBe(200);
+    expect(await worker.claim()).toMatchObject({ id: runId, attempts: 1 });
+    return worker;
   };
 
   it("andon and spend use the operator's config.toml, not the built-in defaults", async () => {
@@ -50,31 +49,23 @@ describe("control plane security regressions", () => {
     expect(spend.caps.enforced).toBe(true);
     expect(spend.caps.dailyUtcMaxMillicents).toBe(5000);
 
-    const triggered: Array<boolean> = [];
+    const givenBack: Array<Schema.Json> = [];
     for (const runId of ["run_andon_cfg_1", "run_andon_cfg_2"]) {
-      const job = must((await claimRun(base, runId)).job, "a claimed job");
-      const done = await postJson(`${base}/v1/workers/w1/complete`, {
-        runId: job.id,
-        attempt: job.attempts,
-        stageId: "render",
-        ok: false,
-        durationMs: 10,
-        errorSignature: "chromium_oom",
-      }, auth);
-      triggered.push((await readJson(done, Schema.Struct({ andonTriggered: Schema.Boolean }))).andonTriggered);
+      const worker = await claimRun(base, runId);
+      givenBack.push(await worker.call("complete", runId, 1, { stageId: "render", ok: false, durationMs: 10, errorSignature: "chromium_oom" }));
     }
-    expect(triggered).toEqual([false, true]);
+    expect(givenBack).toMatchObject([{ andonTriggered: false }, { andonTriggered: true }]);
   });
 
   // A run whose workers keep dying must not be billed again without end.
   it("a run whose lease runs out again and again stops after the attempt limit", async () => {
     const { base, srv } = await bootWithoutBackoff();
-    await claimRun(base, "run_lost_loop");
+    const worker = await claimRun(base, "run_lost_loop");
     for (let i = 0; i < 6; i += 1) {
       srv.db.raw.prepare("UPDATE factory_runs SET lease_expires_at = '2000-01-01' WHERE status = 'running'").run();
       await Effect.runPromise(sweepControlPlane(srv, new Date()));
-      await registerW1(base);
-      await postJson(`${base}/v1/workers/w1/claim`, {}, auth);
+      await worker.register();
+      await worker.claim();
     }
     const run = Schema.decodeUnknownSync(
       Schema.Struct({ status: Schema.String, attempts: Schema.Number, last_error: Schema.NullOr(Schema.String) }),
@@ -84,7 +75,7 @@ describe("control plane security regressions", () => {
     expect(run.attempts).toBe(5);
   });
 
-  it("a completion's rubric score is bounded before it becomes arm reward", async () => {
+  it("a judge's score is bounded before it becomes arm reward", async () => {
     const { base, srv } = await boot();
     srv.db.raw
       .prepare(
@@ -92,19 +83,12 @@ describe("control plane security regressions", () => {
          VALUES ('arm-bounded', 'example-editorial', 'bounded', 'active', '{}', datetime('now'))`,
       )
       .run();
-    await registerW1(base);
-    await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", armId: "arm-bounded", items: [{ runId: "run_neg_score", title: "x", payloadJson: "{}" }] });
-    const job = must(
-      (await claimNext(base)).job,
-      "a claimed job",
-    );
-    const done = await postJson(`${base}/v1/workers/w1/complete`, { runId: job.id, attempt: job.attempts, stageId: "publish", ok: true, durationMs: 5, rubricScore0to100: -250 }, auth);
-    expect(done.status).toBe(200);
+    const worker = await claimRun(base, "run_high_score", { armId: "arm-bounded" });
+    expect(await worker.finish("run_high_score", 1, { score: 250 })).toEqual({ status: "passed" });
     const arm = Schema.decodeUnknownSync(Schema.Struct({ trials: Schema.Number, reward_sum: Schema.Number }))(
       srv.db.raw.prepare("SELECT trials, reward_sum FROM bandit_arms WHERE id = 'arm-bounded'").get(),
     );
-    expect(arm.trials).toBe(1);
-    expect(arm.reward_sum).toBe(0);
+    expect(arm).toEqual({ trials: 1, reward_sum: 1 });
   });
 
   it("a child run keeps its payload and does not credit another factory's arm", async () => {
@@ -131,16 +115,9 @@ describe("control plane security regressions", () => {
     expect(child.arm_id).toBe("default");
 
     // A run of another factory that names this arm id does not count toward it.
-    await registerW1(base);
     srv.db.raw.prepare("UPDATE factory_runs SET status = 'done_elsewhere' WHERE id IN ('run_parent_x', 'run_child_x')").run();
-    await postJson(`${base}/v1/queues/default/push`, { factoryId: "other-fac", armId: "arm-parent", items: [{ runId: "run_cross_x", title: "Cross", payloadJson: "{}" }] });
-    const job = must(
-      (await claimNext(base)).job,
-      "a claimed job",
-    );
-    expect(job.id).toBe("run_cross_x");
-    const done = await postJson(`${base}/v1/workers/w1/complete`, { runId: job.id, attempt: job.attempts, stageId: "publish", ok: true, durationMs: 5 }, auth);
-    expect(done.status).toBe(200);
+    const worker = await claimRun(base, "run_cross_x", { factoryId: "other-fac", armId: "arm-parent" });
+    expect(await worker.finish("run_cross_x", 1)).toEqual({ status: "passed" });
     const arm = Schema.decodeUnknownSync(Schema.Struct({ trials: Schema.Number }))(
       srv.db.raw.prepare("SELECT trials FROM bandit_arms WHERE id = 'arm-parent'").get(),
     );
@@ -197,19 +174,8 @@ describe("control plane security regressions", () => {
   // The daily figure and the spend cap count only 'billed' rows.
   it("counts a completed run's provider cost in today's spend", async () => {
     const { base } = await boot();
-    const claimed = await claimRun(base, "run_paid");
-    expect(claimed.job?.id).toBe("run_paid");
-    const complete = await postJson(`${base}/v1/workers/w1/complete`, {
-      runId: "run_paid",
-      attempt: claimed.job?.attempts,
-      stageId: "publish",
-      ok: true,
-      durationMs: 1000,
-      costMillicents: 1100,
-      providerId: "elevenlabs",
-      rubricScore0to100: 91,
-    }, auth);
-    expect(complete.status).toBe(200);
+    const worker = await claimRun(base, "run_paid");
+    expect(await worker.finish("run_paid", 1, { costMillicents: 1100, providerId: "elevenlabs" })).toEqual({ status: "passed" });
     const spend = await readJson(fetch(`${base}/v1/spend`), Spend);
     expect(spend.summary.dailyUtcMillicents).toBe(1100);
     expect(spend.summary.totalMillicents).toBe(1100);
@@ -217,18 +183,11 @@ describe("control plane security regressions", () => {
 
   it("a completion retried after it was accepted counts its spend once", async () => {
     const { base } = await boot();
-    const claimed = await claimRun(base, "run_retry");
-    const body = JSON.stringify({
-      runId: "run_retry",
-      attempt: claimed.job?.attempts,
-      stageId: "publish",
-      ok: true,
-      durationMs: 1000,
-      costMillicents: 700,
-      providerId: "elevenlabs",
-    });
-    expect((await fetch(`${base}/v1/workers/w1/complete`, { method: "POST", headers: auth, body })).status).toBe(200);
-    expect((await fetch(`${base}/v1/workers/w1/complete`, { method: "POST", headers: auth, body })).status).toBe(409);
+    await claimRun(base, "run_retry");
+    const body = { runId: "run_retry", attempt: 1, stageId: "publish", ok: false, durationMs: 1000, costMillicents: 700, providerId: "elevenlabs" };
+    const complete = () => postJson(`${base}/v1/workers/w1/complete`, body, auth);
+    expect((await complete()).status).toBe(200);
+    expect((await complete()).status).toBe(409);
     const spend = await readJson(fetch(`${base}/v1/spend`), Spend);
     expect(spend.summary.totalMillicents).toBe(700);
   });
@@ -237,20 +196,10 @@ describe("control plane security regressions", () => {
     const dir = tempDir();
     writeFileSync(join(dir, "config.toml"), "[spend]\nenforced = true\ndaily_utc_max_millicents = 1000\n");
     const { base } = await boot(dir);
-    const job = must((await claimRun(base, "run_cap_1")).job, "a claimed job");
-    const done = await postJson(`${base}/v1/workers/w1/complete`, {
-      runId: job.id,
-      attempt: job.attempts,
-      stageId: "publish",
-      ok: true,
-      durationMs: 10,
-      costMillicents: 1200,
-      providerId: "elevenlabs",
-    }, auth);
-    expect(done.status).toBe(200);
+    const worker = await claimRun(base, "run_cap_1");
+    expect(await worker.finish("run_cap_1", 1, { costMillicents: 1200, providerId: "elevenlabs" })).toEqual({ status: "passed" });
     await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", items: [{ runId: "run_cap_2", title: "run_cap_2", payloadJson: "{}" }] });
-    const next = await claimNext(base);
-    expect(next.job).toBeNull();
+    expect(await worker.claim()).toBeNull();
   });
 
   // Without a token every worker check is skipped.
@@ -315,9 +264,9 @@ describe("control plane security regressions", () => {
     expect(ingest.status).toBe(201);
     const { runId } = await readJson(ingest, Schema.Struct({ runId: Schema.String }));
 
-    await registerW1(base);
-    const claimed = await claimNext(base);
-    expect(claimed.job?.id).toBe(runId);
+    const worker = articleWorker(base, "w1", TOKEN);
+    await worker.register();
+    expect((await worker.claim())?.id).toBe(runId);
   });
 
   it("refuses a CSV push over the batch limit instead of dropping rows", async () => {

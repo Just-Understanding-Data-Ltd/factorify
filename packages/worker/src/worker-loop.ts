@@ -370,7 +370,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           return;
         }
 
-        yield* completeWithRetry({ runId: job.id, attempt: job.attempts, ...outcome }).pipe(Effect.ensuring(Effect.sync(stopRenewing)));
+        yield* completeWithRetry({ runId: job.id, attempt: job.attempts, ok: false, ...outcome }).pipe(Effect.ensuring(Effect.sync(stopRenewing)));
         yield* reportOwed("lease_lost", owed);
       }).pipe(
         // Whatever breaks outside the workflow is logged: it must never end the worker.

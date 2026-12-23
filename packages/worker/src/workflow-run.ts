@@ -47,7 +47,7 @@ export const runWorkflowAttempt = (job: {
     const { run, client, signal } = job;
     const startedAt = Date.now();
     const ref = pinnedWorkflow(run.manifest_json);
-    const at = (stageId: string) => ({ ok: false, stageId, durationMs: Date.now() - startedAt });
+    const at = (stageId: string) => ({ stageId, durationMs: Date.now() - startedAt });
     const failure = (errorSignature: string, errorMessage: string, retryable: boolean): ExecutionOutcome => ({
       ...at(run.current_stage),
       errorSignature,

@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeFactoryEventEnvelope } from "@factorify/application/control-plane/worker";
 import { must } from "@factorify/testing/testing";
-import { boot, Claimed, Enqueued, postJson, readJson } from "./testing";
+import { articleWorker, boot, Enqueued, postJson, readJson } from "./testing";
 
 describe("Hardening and instrumentation", () => {
   it("enforces lease fencing (409), approval double-resolve (409), runId allowlist (400), CSRF (401), bad cursor (400), and full immutable event telemetry", async () => {
@@ -51,28 +51,20 @@ describe("Hardening and instrumentation", () => {
     );
     expect(pushOut.enqueued).toEqual(["run_fence_1"]);
 
-    // 6. Register 2 workers, w1 claims run_fence_1, w2 tries to complete -> 409 conflict!
-    for (const wid of ["w1", "w2"]) {
-      await postJson(`${base}/v1/workers/register`, { workerId: wid, hostSlug: "h1", name: wid, capabilities: ["render"], workflows: ["article@1"] }, wAuth);
-    }
-    const claim = await readJson(
-      postJson(`${base}/v1/workers/w1/claim`, {}, wAuth),
-      Claimed,
-    );
-    expect(claim.job?.id).toBe("run_fence_1");
-
-    const stealComplete = await postJson(`${base}/v1/workers/w2/complete`, { runId: "run_fence_1", attempt: claim.job?.attempts, stageId: "publish", ok: true, durationMs: 100 }, wAuth);
-    expect(stealComplete.status).toBe(409);
+    // 6. Register 2 workers, w1 claims run_fence_1, w2 tries to finish it -> 409 conflict!
+    for (const wid of ["w1", "w2"]) await articleWorker(base, wid, "hard-tok").register();
+    expect(await articleWorker(base, "w1", "hard-tok").claim()).toMatchObject({ id: "run_fence_1", attempts: 1 });
+    const finishAs = (wid: string) =>
+      postJson(`${base}/v1/workers/${wid}/finish-run`, { runId: "run_fence_1", attempt: 1, outcome: { ok: true, value: null } }, wAuth);
+    expect((await finishAs("w2")).status).toBe(409);
 
     // 7. Operator drain works without worker bearer token (200)
     const drainOp = await fetch(`${base}/v1/workers/w2/drain`, { method: "POST" });
     expect(drainOp.status).toBe(200);
 
-    // 8. Owner w1 completes -> 200; duplicate complete -> 409 (zero double billing!)
-    const ownerComplete = await postJson(`${base}/v1/workers/w1/complete`, { runId: "run_fence_1", attempt: claim.job?.attempts, stageId: "publish", ok: true, durationMs: 500, costMillicents: 1000 }, wAuth);
-    expect(ownerComplete.status).toBe(200);
-    const dupComplete = await postJson(`${base}/v1/workers/w1/complete`, { runId: "run_fence_1", attempt: claim.job?.attempts, stageId: "publish", ok: true, durationMs: 500, costMillicents: 1000 }, wAuth);
-    expect(dupComplete.status).toBe(409);
+    // 8. Owner w1 finishes it -> 200; a second time -> 409
+    expect((await finishAs("w1")).status).toBe(200);
+    expect((await finishAs("w1")).status).toBe(409);
 
     // 9. Worker ingests standardized instrumentation event via POST /v1/events/ingest
     const workerEvt = makeFactoryEventEnvelope({

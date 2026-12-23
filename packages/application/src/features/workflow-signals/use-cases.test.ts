@@ -65,17 +65,7 @@ describe("workflow signal use cases", () => {
     await run(execute(deps, "workers.askWait", { workerId: "w1", runId: "run_root", attempt: 1, wait: { kind: "signal", name: "go" } }));
     expect(signalStatuses(testDeps)).toEqual([["go", "waiting"]]);
     await run(send(deps, { signalName: "note" }));
-    await run(
-      execute(deps, "workers.complete", {
-        workerId: "w1",
-        runId: "run_root",
-        stageId: "script",
-        attempt: 1,
-        ok: true,
-        durationMs: 5,
-        costMillicents: 0,
-      }),
-    );
+    await run(execute(deps, "workers.finishRun", { workerId: "w1", runId: "run_root", attempt: 1, outcome: { ok: true, value: null } }));
     expect(db.raw.prepare(`SELECT status FROM factory_runs WHERE id = 'run_root'`).get()?.["status"]).toBe("passed");
     expect(signalStatuses(testDeps)).toEqual([
       ["go", "timed_out"],

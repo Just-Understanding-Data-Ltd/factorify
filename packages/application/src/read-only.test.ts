@@ -133,23 +133,21 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
     cronExpr: "0 9 * * *",
   });
   await seed(deps, "schedules.trigger", { scheduleId: IDS.scheduleId });
-  await seed(deps, "workers.complete", {
-    workerId: "w-read",
-    caller: "worker",
-    runId: IDS.runId,
-    attempt: 1,
-    stageId: "script",
-    ok: true,
+  const held = { workerId: "w-read", runId: IDS.runId, attempt: 1 };
+  await seed(deps, "workers.startStep", { ...held, name: "script", kind: "eval" });
+  await seed(deps, "workers.finishStep", {
+    ...held,
+    name: "script",
+    kind: "eval",
+    outcome: { ok: true, value: "text" },
+    score: 90,
     durationMs: 1200,
     costMillicents: 40,
     providerId: "claude",
-    artifactUri: "file:///tmp/read.mp4",
-    artifactSha256: "abc",
-    artifactMimeType: "video/mp4",
-    artifactBytes: 10,
-    rubricScore0to100: 90,
+    artifact: { uri: "file:///tmp/read.mp4", sha256: "abc", mimeType: "video/mp4", bytes: 10 },
     sessionId: IDS.sessionId,
   });
+  await seed(deps, "workers.finishRun", { ...held, outcome: { ok: true, value: null } });
   db.raw
     .prepare(
       `INSERT INTO approval_gates (id, run_id, factory_id, gate_id, mode, status, deferred_token, created_at)

@@ -16,6 +16,7 @@ import { thisHost } from "./oauth-driver";
 
 /** How a turn ended for the run, with what the agent answered. */
 export interface AgentTurnOutcome extends Omit<ExecutionOutcome, "stageId" | "durationMs"> {
+  readonly ok: boolean;
   /** What the agent said, and its place in the session. Only a turn that is `ok` has one. */
   readonly answer?: { readonly text: string; readonly turn: number };
   /** The model that was asked for it. */

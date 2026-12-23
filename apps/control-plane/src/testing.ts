@@ -73,7 +73,16 @@ export const articleWorker = (base: string, workerId: string, token = "") => {
   /** One of the calls about a run this worker claimed, such as `start-step`. */
   const call = (path: string, runId: string, attempt: number, body: object = {}) =>
     readJson(post(`${workerId}/${path}`, { runId, attempt, ...body }), Schema.Json);
-  return { register, claim, call };
+  /** Ends a run as its workflow does, after this step if one is given: an eval when it has a score. */
+  const finish = async (runId: string, attempt: number, step?: { readonly score?: number; readonly costMillicents?: number; readonly providerId?: string }) => {
+    if (step) {
+      const named = { name: "draft", kind: step.score === undefined ? "step" : "eval" };
+      await call("start-step", runId, attempt, named);
+      await call("finish-step", runId, attempt, { ...named, outcome: { ok: true, value: "The draft" }, durationMs: 5, ...step });
+    }
+    return call("finish-run", runId, attempt, { outcome: { ok: true, value: null } });
+  };
+  return { register, claim, call, finish };
 };
 
 /** A folder of verticals holding one factory of the workflow `article@1`, `example-editorial`, with more settings when it is given any. */

@@ -6,6 +6,7 @@ import { sweepControlPlane } from "../maintenance";
 import { registerVerticalPlugin } from "../plugins";
 import { factory, failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
 import type { ControlPlaneError } from "../../platform/schemas";
+import { execute } from "../../platform/testing";
 import { cancelRun, terminateRun } from "../../features/runs/run-control";
 import { listRunEntries, resumeRun } from "../../features/runs/use-cases";
 import { claimRun, completeStage, deregisterWorker, listWorkers } from "../../features/workers/use-cases";
@@ -716,7 +717,7 @@ describe("finishing", () => {
     expect(took.map((row) => ({ ...row }))).toEqual([{ activity_kind: "attempt", duration_ms: 0 }, { activity_kind: "child_workflow", duration_ms: 0 }]);
   })));
 
-  it("keeps a value as the run's file: text as text, anything else as JSON", () => Effect.runPromise(Effect.gen(function* () {
+  it("keeps a value as the run's file, text as text and anything else as JSON, until the run ends with another", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     yield* (yield* t.take("r1")).finish(ok("# Tides"));
     expect(t.runRow("r1").status).toBe("passed");
@@ -729,6 +730,11 @@ describe("finishing", () => {
     yield* t.push("r3");
     yield* (yield* t.take("r3")).finish(ok(null));
     expect(t.runRow("r3")).toMatchObject({ status: "passed", final_artifact_uri: null });
+    // One that ends again with nothing to keep has the file of the time before.
+    const { final_artifact_uri: kept } = t.runRow("r1");
+    yield* t.resume("r1");
+    yield* (yield* t.take("r1")).finish(failed("no_source"));
+    expect(t.runRow("r1")).toMatchObject({ status: "failed", final_artifact_uri: kept });
   })));
 
   it("keeps the text of a factory that makes tables, pages or drawings as a file of that kind", () => Effect.runPromise(Effect.gen(function* () {
@@ -761,6 +767,19 @@ describe("finishing", () => {
     yield* run.judge("judge-1", 10, 3);
     yield* run.judge("judge-2", 80);
     expect(yield* run.finish()).toBe("passed");
+  })));
+
+  // @spec INV-WF-027
+  it("lets no worker end a run as passed by giving it back, and names the call that asks its judge", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.judge("check", 10, 3);
+    const givenBack = { workerId: "w1", runId: "r1", attempt: run.attempt, stageId: "check", durationMs: 1 };
+    const refused = yield* Effect.flip(execute(t.deps, "workers.complete", { ...givenBack, ok: true, rubricScore0to100: 100, blockerCount: 0 }));
+    expect(refused.code).toBe("bad_request");
+    expect(refused.message).toContain("finish-run");
+    expect(yield* run.finish()).toBe("failed");
+    expect(t.runRow("r1")).toMatchObject({ rubric_score: 10, blocker_count: 3 });
+    expect(t.arm()).toEqual({ trials: 1, successes: 0, reward_sum: 0 });
   })));
 });
 

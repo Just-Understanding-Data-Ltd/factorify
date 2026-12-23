@@ -206,14 +206,12 @@ export const completeStage = useCase({
         runId: input.runId,
         stageId: input.stageId,
         stageKind: "attempt",
-        status: input.ok ? "ok" : "error",
+        status: "error",
         workerId,
-        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
         durationMs: input.durationMs,
         ...(input.costMillicents !== undefined ? { costMillicents: input.costMillicents } : {}),
         metadata: {
           ...(input.providerId ? { providerId: input.providerId } : {}),
-          ...(input.rubricScore0to100 !== undefined ? { rubricScore0to100: input.rubricScore0to100 } : {}),
           ...(input.errorSignature ? { errorSignature: input.errorSignature } : {}),
         },
       });

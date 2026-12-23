@@ -172,7 +172,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     // Security: unauthenticated worker mutation must return 401
     const unauthComplete = await fetch(`${base}/v1/workers/w-beta/complete`, {
       method: "POST",
-      body: JSON.stringify({ runId: "race-1", stageId: "x", ok: true, durationMs: 1 }),
+      body: JSON.stringify({ runId: "race-1", stageId: "x", ok: false, durationMs: 1 }),
     });
     expect(unauthComplete.status).toBe(401);
 
