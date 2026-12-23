@@ -71,7 +71,10 @@ export const webhookDeliveries = sqliteTable(
     /** The hash of the text its signature covers, which counts once; null for an operator's test. */
     signed_sha256: text("signed_sha256"),
   },
-  (t) => [uniqueIndex("idx_webhook_deliveries_dedupe").on(t.trigger_id, t.delivery_key)],
+  (t) => [
+    uniqueIndex("idx_webhook_deliveries_dedupe").on(t.trigger_id, t.delivery_key),
+    index("idx_webhook_deliveries_signed").on(t.trigger_id, t.signed_sha256),
+  ],
 );
 
 /** A named set of frozen past runs of one factory, replayed offline against bandit arms. */

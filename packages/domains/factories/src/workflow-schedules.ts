@@ -217,7 +217,7 @@ const triggerInTx = (
       ? `sched:${row.id}:manual:${randomUUID().slice(0, 8)}:${i}`
       : `sched:${row.id}:${scheduledKey}:${i}`;
     const inputHash = createHash("sha256").update(idemKey).digest("hex").slice(0, 24);
-    if (runExistsForInput(tx, inputHash)) continue;
+    if (runExistsForInput(tx, row.factory_id, inputHash)) continue;
 
     const arm = resolveRunArm(tx, row.factory_id, row.arm_id, seedFromKey(idemKey));
 

@@ -8,7 +8,7 @@
  * inside the same BEGIN IMMEDIATE transaction.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { resolveRunArm, seedFromKey } from "@domains/bandit-arms";
 import { factoryRefusal, insertQueuedRootRun } from "@domains/factory-runs";
@@ -162,16 +162,16 @@ const ingestInTx = (
   const deliveryKey = deliveryId || `sha_${sha256(params.rawBody).slice(0, 24)}`;
   const signedSha256 = signedText === undefined ? null : sha256(signedText);
 
-  const earlier = tx
-    .select({ enqueued_run_id: webhookDeliveries.enqueued_run_id })
-    .from(webhookDeliveries)
-    .where(
-      and(
-        eq(webhookDeliveries.trigger_id, trigger.id),
-        or(eq(webhookDeliveries.delivery_key, deliveryKey), signedSha256 === null ? undefined : eq(webhookDeliveries.signed_sha256, signedSha256)),
-      ),
-    )
-    .get();
+  // Two lookups, each with its own index: SQLite reads every delivery of the trigger for one that asks for either.
+  const deliveryWith = (condition: SQL) =>
+    tx
+      .select({ enqueued_run_id: webhookDeliveries.enqueued_run_id })
+      .from(webhookDeliveries)
+      .where(and(eq(webhookDeliveries.trigger_id, trigger.id), condition))
+      .get();
+  const earlier =
+    deliveryWith(eq(webhookDeliveries.delivery_key, deliveryKey)) ??
+    (signedSha256 === null ? undefined : deliveryWith(eq(webhookDeliveries.signed_sha256, signedSha256)));
   if (earlier) {
     return {
       status: "duplicate",

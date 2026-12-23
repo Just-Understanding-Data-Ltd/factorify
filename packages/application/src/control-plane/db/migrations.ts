@@ -742,6 +742,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_signals_request
   ON workflow_signals(run_id, request_id) WHERE request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_annotations_factory ON annotations(factory_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_annotations_created ON annotations(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_signed ON webhook_deliveries(trigger_id, signed_sha256);
 `;
 
 const decodeTableColumns = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
