@@ -10,8 +10,9 @@ import { optStr } from "./field-schemas";
 export const todayIn = (now: number, timeZone: string): string => DateTime.formatIsoDate(DateTime.makeZonedUnsafe(now, { timeZone }));
 
 const RANGE_NAMES = ["today", "yesterday", "this-week", "last-7-days", "last-week", "last-14-days", "this-month", "last-30-days", "last-month", "all-time"] as const;
-export type RangeName = (typeof RANGE_NAMES)[number];
-const isRangeName = Schema.is(Schema.Literals(RANGE_NAMES));
+const RangeNameSchema = Schema.Literals(RANGE_NAMES);
+export type RangeName = typeof RangeNameSchema.Type;
+const isRangeName = Schema.is(RangeNameSchema);
 
 const TITLES: Readonly<Record<RangeName, string>> = {
   today: "Today",
@@ -56,16 +57,18 @@ const daysOf = (name: Exclude<RangeName, "all-time">, today: string): CalendarDa
 };
 
 /** What a range is held against: as many days `before` it, the same days a `year` ago, or nothing. */
-export type Comparison = "before" | "year" | "none";
+const ComparisonSchema = Schema.Literals(["before", "year", "none"]);
+export type Comparison = typeof ComparisonSchema.Type;
 
-export interface DateRange {
+export const DateRange = Schema.Struct({
   /** The usual range it is, or null for days of one's own. */
-  readonly name: RangeName | null;
+  name: Schema.NullOr(RangeNameSchema),
   /** Null for all time, which begins with the first run: only the control plane knows when that was. */
-  readonly from: string | null;
-  readonly to: string;
-  readonly compare: Comparison;
-}
+  from: Schema.NullOr(Schema.String),
+  to: Schema.String,
+  compare: ComparisonSchema,
+});
+export type DateRange = typeof DateRange.Type;
 
 /** What a page with a range keeps in its address. */
 export const RANGE_URL_SEARCH_FIELDS = { range: optStr, from: optStr, to: optStr, compare: optStr } as const;
@@ -82,15 +85,16 @@ export const EARLIEST_DAY = "2000-01-01";
 
 const isDay = Schema.is(CalendarDaySchema);
 const earlier = (a: string, b: string): string => (a < b ? a : b);
+const later = (a: string, b: string): string => (a > b ? a : b);
 
-const named = (name: RangeName, compare: Comparison, today: string): DateRange =>
+export const usualRange = (name: RangeName, compare: Comparison, today: string): DateRange =>
   name === "all-time" ? { name, from: null, to: today, compare } : { name, ...daysOf(name, today), compare };
 
 /** The range that an address asks for. One that makes no sense opens today. */
 export const readDateRange = ({ range, from, to, compare }: RangeSearch, today: string): DateRange => {
   const against = compare === "year" || compare === "none" ? compare : "before";
-  if (isRangeName(range)) return named(range, against, today);
-  if (!isDay(from) || !isDay(to) || from > to || from > today || from < EARLIEST_DAY) return named("today", against, today);
+  if (isRangeName(range)) return usualRange(range, against, today);
+  if (!isDay(from) || !isDay(to) || from > to || from > today || from < EARLIEST_DAY) return usualRange("today", against, today);
   return { name: null, from, to: earlier(to, today), compare: against };
 };
 
@@ -133,7 +137,7 @@ export const comparedDays = ({ from, to, compare }: DateRange): CalendarDays | n
 /** A range by the name that a usual one of the same days has, so that it moves with the days again. */
 const found = (days: CalendarDays, compare: Comparison, today: string): DateRange => {
   const name = RANGE_NAMES.find((candidate) => {
-    const usual = named(candidate, compare, today);
+    const usual = usualRange(candidate, compare, today);
     return usual.from === days.from && usual.to === days.to;
   });
   return { name: name ?? null, ...days, compare };
@@ -158,6 +162,13 @@ export const isUnderWay = ({ to }: DateRange, today: string): boolean => to >= t
 
 /** The last day of a range that has begun. */
 export const lastDayShown = ({ to }: DateRange, today: string): string => earlier(to, today);
+
+/** The range with another first or last day, where there is one to choose. The other end moves along when the two would be the wrong way round. */
+export const withDay = (range: DateRange, end: "from" | "to", day: string, today: string): DateRange => {
+  const chosen = later(earlier(day, today), EARLIEST_DAY);
+  const days = end === "from" ? { from: chosen, to: later(chosen, lastDayShown(range, today)) } : { from: earlier(range.from ?? chosen, chosen), to: chosen };
+  return { name: null, ...days, compare: range.compare };
+};
 
 const inWords = (options: Intl.DateTimeFormatOptions) => {
   // Its parts are put together here, because their order and commas are not the same everywhere.

@@ -13,6 +13,7 @@ import {
   readDateRange,
   todayIn,
   USUAL_RANGES,
+  withDay,
 } from "./date-range";
 
 const WEDNESDAY = "2026-12-23";
@@ -166,6 +167,30 @@ describe("one range back and forward", () => {
     expect([usual("today"), usual("this-week"), usual("last-7-days"), usual("this-month"), own("2026-12-11", "2026-12-18"), usual("all-time")].map(forward)).toEqual([null, null, null, null, null, null]);
     expect(back(usual("all-time"))).toBeNull();
     expect(told(rangeBefore(own("2000-01-02", "2000-01-03"), WEDNESDAY))).toBeNull();
+  });
+});
+
+describe("a day that is put in as the first or the last", () => {
+  const put = (range: DateRange, end: "from" | "to", day: string) => ends(withDay(range, end, day, WEDNESDAY));
+  const december = own("2026-12-01", "2026-12-15");
+
+  it("moves that end, and the other one along when they would be the wrong way round", () => {
+    expect(put(december, "from", "2026-12-10")).toEqual(["2026-12-10", "2026-12-15"]);
+    expect(put(december, "from", "2026-12-18")).toEqual(["2026-12-18", "2026-12-18"]);
+    expect(put(december, "to", "2026-12-20")).toEqual(["2026-12-01", "2026-12-20"]);
+    expect(put(december, "to", "2026-11-20")).toEqual(["2026-11-20", "2026-11-20"]);
+  });
+
+  it("is today at the latest, and no earlier than a control plane can have been there", () => {
+    expect(put(december, "to", "2027-01-05")).toEqual(["2026-12-01", WEDNESDAY]);
+    expect(put(december, "from", "2027-01-05")).toEqual([WEDNESDAY, WEDNESDAY]);
+    expect(put(december, "from", "0026-12-01")).toEqual(["2000-01-01", "2026-12-15"]);
+  });
+
+  it("makes days of one's own of a usual range, without the days to come", () => {
+    expect(withDay(usual("this-month"), "from", "2026-12-05", WEDNESDAY)).toEqual({ name: null, from: "2026-12-05", to: WEDNESDAY, compare: "before" });
+    expect(put(usual("all-time"), "from", "2026-12-05")).toEqual(["2026-12-05", WEDNESDAY]);
+    expect(put(usual("all-time"), "to", "2026-12-05")).toEqual(["2026-12-05", "2026-12-05"]);
   });
 });
 
