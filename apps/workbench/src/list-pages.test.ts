@@ -1,5 +1,5 @@
 /** The pages that list things: what a row says, and that search, order and page live in the address. */
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Contest } from "@factorify/sdk/protocol";
 import { Command } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
@@ -56,7 +56,7 @@ describe("the queue", () => {
     const { factory: _, ...anyFactory } = ordered;
     open(later).change(choice("clips"), "").expectHas(navigatePush(Queue({ search: anyFactory })));
     open().change(choice("clips"), "clips").expectHas(navigatePush(Queue({ search: { bucket: "human-approval", factory: "clips" } })));
-    open(later).type(placeholder("Filter by Run ID, title, or step..."), " moon ").expectHas(navigateReplace(Queue({ search: { ...ordered, q: "moon" } })));
+    open(later).type(placeholder("Filter by Run ID, title, or step..."), " moon ").expectHas(navigateReplace(Queue({ search: { ...ordered, q: " moon " } })));
   });
 
   it("goes on by cursor and back the way it came, and orders by a column", () => {
@@ -106,7 +106,7 @@ describe("the workflows", () => {
   it("keeps the other filters and the order when one changes, and starts again at the first page", () => {
     open(later).change(choice("clips"), "clips").expectHas(navigatePush(Workflows({ search: { ...ordered, factory: "clips" } })));
     open(later).change(choice("passed"), "passed").expectHas(navigatePush(Workflows({ search: { ...ordered, status: "passed" } })));
-    open(later).type(placeholder("Search Run ID, title, or step..."), " moon ").expectHas(navigateReplace(Workflows({ search: { ...ordered, q: "moon" } })));
+    open(later).type(placeholder("Search Run ID, title, or step..."), " moon ").expectHas(navigateReplace(Workflows({ search: { ...ordered, q: " moon " } })));
     const { rootsOnly: _, ...withChildren } = ordered;
     open(later).click(button("Without Child Runs")).expectHas(navigatePush(Workflows({ search: withChildren })));
     open(withChildren).click(button("With Child Runs")).expectHas(navigatePush(Workflows({ search: ordered })));
@@ -158,7 +158,7 @@ describe("what people said about runs", () => {
     open(later).change(choice("rewind"), "rewind").expectHas(navigatePush(Annotations({ search: { ...ordered, verdict: "rewind" } })));
     open(later).click(button("Show only Moons")).expectHas(navigatePush(Annotations({ search: { ...ordered, run: "run_2" } })));
     open(later).click(button("great")).expectHas(navigatePush(Annotations({ search: { ...ordered, tag: "great" } })));
-    open(later).type(HtmlLocator.label("Search annotations"), " moon ").expectHas(navigateReplace(Annotations({ search: { ...ordered, q: "moon" } })));
+    open(later).type(HtmlLocator.label("Search annotations"), " moon ").expectHas(navigateReplace(Annotations({ search: { ...ordered, q: " moon " } })));
   });
 
   it("leads back to the comparison that something was said in", () => {
@@ -190,6 +190,12 @@ describe("what people said about runs", () => {
     open({}, []).expect(text("Nobody has said anything yet")).toExist();
     open({ tag: "great" }, []).expect(text("No annotation matches")).toExist();
   });
+});
+
+it("the lists are searched for the words, without the spaces around them", () => {
+  const spaced = { q: " moon " };
+  const pages = [HtmlScene.start(QueuePage, spaced), HtmlScene.start(WorkflowsPage, spaced), HtmlScene.start(AnnotationsPage, spaced)];
+  for (const { queryInfo } of pages) expect(queryInfo.map(({ args }) => args)).toContainEqual(expect.objectContaining({ search: "moon" }));
 });
 
 describe("the logs", () => {

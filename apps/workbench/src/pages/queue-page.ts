@@ -56,7 +56,6 @@ export const QueuePage = Html.component({
     stage: Schema.optional(Schema.String),
   }),
   model: Schema.Struct({
-    searchDraft: Schema.String,
     cursorHistory: Schema.Array(Schema.String),
     showCsv: Schema.Boolean,
     csvDraft: Schema.String,
@@ -69,19 +68,19 @@ export const QueuePage = Html.component({
     factories: { query: FactoriesQuery, args: () => ({}) },
     runs: {
       query: RunsListQuery,
+      debounce: "250 millis",
       args: ({ props }) => ({
         bucket: props.bucket ?? WAITING_FOR_A_PERSON,
         ...(props.factory ? { factoryId: props.factory } : {}),
         ...(props.stage ? { stage: props.stage } : {}),
-        ...(props.q ? { search: props.q } : {}),
+        ...(props.q?.trim() ? { search: props.q.trim() } : {}),
         ...(props.cursor ? { cursor: props.cursor } : {}),
         limit: 30,
       }),
     },
   },
 }).make({
-  init: ($) => ({
-    searchDraft: $.props.q ?? "",
+  init: () => ({
     cursorHistory: [],
     showCsv: false,
     csvDraft: 'title,payload\nSample Run 1,{"topic":"intro"}',
@@ -99,7 +98,7 @@ export const QueuePage = Html.component({
       Refresh: () => $.run(refresh("queue")),
       SetBucket: ({ bucket }) => $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ bucket }))),
       SetFactory: ({ factory }) => $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ factory }))),
-      SearchChanged: ({ value }) => $.evolve({ searchDraft: value, cursorHistory: [] }).run(navigateReplace(filtered({ q: value.trim() }))),
+      SearchChanged: ({ value }) => $.evolve({ cursorHistory: [] }).run(navigateReplace(filtered({ q: value }))),
       PageTurned: ({ next }) => {
         const { history, cursor } = turnPage($.model.cursorHistory, $.props.cursor, next);
         return $.evolve({ cursorHistory: history }).run(navigatePush(filtered({ cursor })));
@@ -180,7 +179,7 @@ export const QueuePage = Html.component({
       h.div.class("flex flex-wrap items-center gap-2").children(
         Input(h, {
           class: "h-8 flex-1 min-w-[180px] text-xs",
-          props: { value: model.searchDraft },
+          props: { value: h.props.q ?? "" },
           onUpdate: ({ value }) => QueueMsg.SearchChanged({ value }),
         }).attr("placeholder", "Filter by Run ID, title, or step..."),
         FactoryFilter(h, factories, h.props.factory, ({ value }) => QueueMsg.SetFactory({ factory: value })),

@@ -48,10 +48,11 @@ export const WorkflowsPage = Html.component({
     factories: { query: FactoriesQuery, args: () => ({}) },
     runs: {
       query: RunsListQuery,
+      debounce: "250 millis",
       args: ({ props }) => ({
         ...(props.factory ? { factoryId: props.factory } : {}),
         ...(props.status ? { status: props.status } : {}),
-        ...(props.q ? { search: props.q } : {}),
+        ...(props.q?.trim() ? { search: props.q.trim() } : {}),
         ...(props.cursor ? { cursor: props.cursor } : {}),
         ...(props.rootsOnly === "true" ? { rootsOnly: true } : {}),
         limit: 30,
@@ -83,7 +84,7 @@ export const WorkflowsPage = Html.component({
       Refresh: () => $.run(refresh("workflows")),
       FilterFactory: ({ value }) => $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ factory: value }))),
       FilterStatus: ({ value }) => $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ status: value }))),
-      SearchInput: ({ value }) => $.evolve({ cursorHistory: [] }).run(navigateReplace(filtered({ q: value.trim() }))),
+      SearchInput: ({ value }) => $.evolve({ cursorHistory: [] }).run(navigateReplace(filtered({ q: value }))),
       ToggleRootsOnly: () =>
         $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ rootsOnly: $.props.rootsOnly === "true" ? undefined : "true" }))),
       PageTurned: ({ next }) => {
