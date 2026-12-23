@@ -17,20 +17,16 @@ const quoteToml = (value: string): string =>
 const formatStringArray = (items: ReadonlyArray<string>): string =>
   `[${items.map(quoteToml).join(", ")}]`;
 
-const renderQueueBlock = (q: FactorifyQueueConfig): string => {
-  const lines = [
+const NO_SPEND_CAP = "# spend_cap_millicents = 2500000  # no spend cap unless set: billed spend per UTC day ($25.00) after which its runs wait";
+
+const renderQueueBlock = (q: FactorifyQueueConfig): string =>
+  [
     "[[queues]]",
     `id = ${quoteToml(q.id)}`,
     `kind = ${quoteToml(q.kind)}`,
     `max_concurrency = ${q.maxConcurrency}`,
-  ];
-  if (q.spendCapMillicents !== null) {
-    lines.push(`spend_cap_millicents = ${q.spendCapMillicents}`);
-  } else {
-    lines.push("# spend_cap_millicents = 2500000  # no spend cap unless set: billed spend per UTC day ($25.00) after which its runs wait");
-  }
-  return lines.join("\n");
-};
+    q.spendCapMillicents === null ? NO_SPEND_CAP : `spend_cap_millicents = ${q.spendCapMillicents}`,
+  ].join("\n");
 
 const renderMachineBlock = ({ name, ssh, folder, verticals }: FactorifyMachine): string =>
   [
@@ -313,8 +309,7 @@ export const readFactorifyConfigToml = (tomlText: string, base: FactorifyConfig 
 };
 
 /** Only the settings, for who has nobody to warn. */
-export const parseFactorifyConfigToml = (tomlText: string, base: FactorifyConfig = defaultFactorifyConfig): FactorifyConfig =>
-  readFactorifyConfigToml(tomlText, base).config;
+export const parseFactorifyConfigToml = (tomlText: string): FactorifyConfig => readFactorifyConfigToml(tomlText).config;
 
 const queueIdOf = ({ settings }: TomlTable): string | undefined => {
   const id = settings.filter(({ key }) => key === "id").at(-1)?.value;
@@ -336,7 +331,10 @@ export const upsertQueueInConfigToml = (
   let toml: string;
   if (match) {
     const lines = existingToml.split(/\r?\n/);
-    toml = [...lines.slice(0, match.line - 1), renderBlock(queue), ...lines.slice(match.lastLine)].join(eol);
+    const rest = lines.slice(match.lastLine);
+    // Below its last setting, so not one of its lines, but written with them.
+    while (rest[0] === NO_SPEND_CAP) rest.shift();
+    toml = [...lines.slice(0, match.line - 1), renderBlock(queue), ...rest].join(eol);
   } else {
     // With no [[queues]] block the parser falls back to the default queues; write them out
     // so adding a queue does not silently drop them.

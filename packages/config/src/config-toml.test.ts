@@ -173,6 +173,17 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     ]);
     expect(replaced.config).toEqual(parseFactorifyConfigToml(replaced.toml));
   });
+
+  it("writes the same file again when a queue without a cap is saved again, and takes its comment away with the cap", () => {
+    const queue = { id: "night", kind: "intake", maxConcurrency: 1, spendCapMillicents: null } as const;
+    const once = upsertQueueInConfigToml("# my notes\n", queue).toml;
+    expect(upsertQueueInConfigToml(once, queue).toml).toBe(once);
+    // As an earlier version left it, which wrote one more each time.
+    const comment = once.trimEnd().split("\n").at(-1) ?? "";
+    expect(comment).toContain("# spend_cap_millicents");
+    expect(upsertQueueInConfigToml(`${once}${comment}\n${comment}\n`, queue).toml).toBe(once);
+    expect(upsertQueueInConfigToml(once, { ...queue, spendCapMillicents: 5 }).toml).toMatch(/max_concurrency = 1\nspend_cap_millicents = 5\n$/);
+  });
   it("writes out the implicit default queue when the file had no [[queues]] block", () => {
     const { toml, config } = upsertQueueInConfigToml("[spend]\nenforced = false\n", {
       id: "gpu",
