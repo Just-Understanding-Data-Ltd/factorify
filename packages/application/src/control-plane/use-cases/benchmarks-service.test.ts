@@ -55,7 +55,7 @@ describe("benchmarks service", () => {
     db.raw.close();
   });
 
-  it("reads a suite with its cases and its 15 latest replays decoded", async () => {
+  it("reads a suite with its cases and its 15 latest comparisons decoded", async () => {
     const { db, benchmarks } = await setup();
     const suite = createBenchmarkSuitesFactory({ factory_id: "fac-a" });
     db.orm.insert(benchmarkSuites).values(suite).run();
@@ -130,7 +130,7 @@ describe("benchmarks service", () => {
     db.raw.close();
   });
 
-  it("replays the factory's first four arms by default without touching the live bandit", async () => {
+  it("compares the factory's first four arms by default without touching the live bandit", async () => {
     const { db, benchmarks } = await setup();
     const added = await Effect.runPromise(benchmarks.addRunToBenchmark({ suiteId: "auto", runId: "run-a" }));
     const suiteId = added?.suite.id ?? "";
@@ -146,6 +146,38 @@ describe("benchmarks service", () => {
     const detail = await Effect.runPromise(benchmarks.getSuiteDetail(suiteId));
     expect(detail?.runs.map((r) => r.armIds)).toContainEqual(["arm-a3", "arm-a1", "arm-a5", "arm-a2"]);
     expect(await Effect.runPromise(benchmarks.runSuiteReplay({ suiteId: "missing" }))).toBeNull();
+    db.raw.close();
+  });
+
+  it("gives an arm without results no score, lists it as untried and never makes it the winner", async () => {
+    const { db, benchmarks } = await setup();
+    db.raw.exec(`INSERT INTO bandit_arms (id, factory_id, slug, status, trials, reward_sum, config_json, updated_at)
+      VALUES ('arm-b2', 'fac-b', 'b2', 'active', 4, 1, '{}', 't0')`);
+    const added = await Effect.runPromise(benchmarks.addRunToBenchmark({ suiteId: "auto", runId: "run-b" }));
+    const suiteId = added?.suite.id ?? "";
+    const compared = await Effect.runPromise(benchmarks.runSuiteReplay({ suiteId }));
+    expect(compared?.matrix).toMatchObject({ winnerArmId: "arm-b2", untriedArms: ["b"], armSummaries: [{ armId: "arm-b2", avgScore: 25 }] });
+
+    const untried = await Effect.runPromise(benchmarks.runSuiteReplay({ suiteId, armIds: ["arm-b"] }));
+    expect(untried?.matrix).toEqual({ baselineArmId: null, winnerArmId: null, armSummaries: [], cells: [], untriedArms: ["b"] });
+    db.raw.close();
+  });
+
+  it("still reads a comparison stored with costs and durations", async () => {
+    const { db, benchmarks } = await setup();
+    const suite = createBenchmarkSuitesFactory({ factory_id: "fac-a" });
+    db.orm.insert(benchmarkSuites).values(suite).run();
+    const summary = { armId: "arm-a1", armSlug: "a1", caseCount: 1, avgScore: 80, deltaVsBaseline: 0, passRate: 1, isBaseline: true, isWinner: true };
+    const cell = { caseId: "c", caseTitle: "C", armId: "arm-a1", armSlug: "a1", rubricScore: 80, passed: true };
+    const matrix = {
+      baselineArmId: "arm-a1",
+      winnerArmId: "arm-a1",
+      armSummaries: [{ ...summary, totalCostMillicents: 4000, avgDurationMs: 2000 }],
+      cells: [{ ...cell, costMillicents: 4000, durationMs: 2000 }],
+    };
+    db.orm.insert(benchmarkRuns).values(createBenchmarkRunsFactory({ suite_id: suite.id, arm_ids_json: "[]", results_json: JSON.stringify(matrix) })).run();
+    const detail = await Effect.runPromise(benchmarks.getSuiteDetail(suite.id));
+    expect(detail?.runs[0]?.matrix).toEqual({ ...matrix, armSummaries: [summary], cells: [cell] });
     db.raw.close();
   });
 
@@ -166,7 +198,7 @@ describe("benchmarks service", () => {
     db.raw.close();
   });
 
-  it("deletes a suite with its cases and replays, and removes one case", async () => {
+  it("deletes a suite with its cases and comparisons, and removes one case", async () => {
     const { db, benchmarks } = await setup();
     const added = await Effect.runPromise(benchmarks.addRunToBenchmark({ suiteId: "auto", runId: "run-a" }));
     const suiteId = added?.suite.id ?? "";

@@ -5,11 +5,11 @@ import { postJson, readJson, testServers, WebhookCreated } from "./test-http";
 
 const Delivery = Schema.Struct({ status: Schema.String });
 
-describe("Signed Inbound Webhook Triggers & Offline Replay Benchmarks", () => {
+describe("Signed Inbound Webhook Triggers & Benchmarks", () => {
   const servers = testServers();
   const boot = () => servers.boot({ dbPath: ":memory:" });
 
-  it("verifies HMAC-SHA256 signatures, enforces idempotency & filters, and replays frozen runs offline without mutating live bandit trials", async () => {
+  it("verifies HMAC-SHA256 signatures, enforces idempotency & filters, and compares arms on frozen runs without mutating live bandit trials", async () => {
     const { srv, base } = await boot();
 
     // Seed a factory + 2 bandit arms + 1 completed run
@@ -76,7 +76,7 @@ describe("Signed Inbound Webhook Triggers & Offline Replay Benchmarks", () => {
     expect(filtRes.status).toBe(200);
     expect((await readJson(filtRes, Delivery)).status).toBe("filtered");
 
-    // 6. 1-Click Add Run to Benchmark (auto-creates factory suite) + Offline Replay across both arms
+    // 6. 1-Click Add Run to Benchmark (auto-creates factory suite) + estimate for both arms
     const addCaseRes = await postJson(`${base}/v1/benchmarks/auto/cases`, { runId: goodData.runId });
     expect(addCaseRes.status).toBe(201);
     const { suite } = await readJson(addCaseRes, Schema.Struct({ suite: Schema.Struct({ id: Schema.String }) }));
@@ -90,7 +90,7 @@ describe("Signed Inbound Webhook Triggers & Offline Replay Benchmarks", () => {
     expect(replayData.matrix.armSummaries).toHaveLength(2);
     expect(replayData.matrix.winnerArmId).toBe("arm-cand");
 
-    // Verify offline replay did NOT mutate live bandit trials!
+    // The live bandit's trials stay as they were.
     const trialsAfter = Schema.decodeUnknownSync(Schema.Struct({ trials: Schema.Number }))(
       srv.db.raw.prepare("SELECT trials FROM bandit_arms WHERE id = 'arm-cand'").get(),
     );

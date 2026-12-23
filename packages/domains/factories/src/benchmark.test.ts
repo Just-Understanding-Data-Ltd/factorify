@@ -1,56 +1,47 @@
 import { describe, expect, it } from "vitest";
-import { estimateReplayCellFromLiveArmMean, type ReplayArm, type ReplayCase } from "./benchmark";
+import { computeBenchmarkComparison, estimateCell, type EstimatedArm, type EstimatedCase } from "./benchmark";
 
-const quadratics: ReplayCase = { id: "case-1", title: "Quadratics", input_sha256: "sha", baseline_score: null };
-const baselineArm: ReplayArm = {
-  id: "arm-base",
-  slug: "baseline",
-  status: "active",
-  trials: 10,
-  reward_sum: 7.5,
-  config_json: '{"prompt":"v1"}',
-};
-const untriedArm: ReplayArm = {
-  id: "arm-new",
-  slug: "fresh",
-  status: "candidate",
-  trials: 0,
-  reward_sum: 0,
-  config_json: "{}",
-};
+const quadratics: EstimatedCase = { id: "case-1", title: "Quadratics", baseline_score: null };
+const arm: EstimatedArm = { id: "arm-base", slug: "baseline", trials: 10, reward_sum: 7.5 };
 
-describe("estimateReplayCellFromLiveArmMean", () => {
-  // Pinned values: the estimate must not drift while it stands in for a real replay.
-  it("blends the case baseline with the arm's live mean plus a hash jitter", () => {
-    expect(estimateReplayCellFromLiveArmMean(quadratics, baselineArm, 75)).toEqual({
+describe("an arm's estimated score on a case", () => {
+  it("is its mean live reward when the case's run was never scored", () => {
+    expect(estimateCell(quadratics, arm, 75)).toEqual({
       caseId: "case-1",
       caseTitle: "Quadratics",
       armId: "arm-base",
       armSlug: "baseline",
-      rubricScore: 81,
+      rubricScore: 75,
       passed: true,
-      costMillicents: 4958,
-      durationMs: 2555,
-      notes: "Offline replay",
+      notes: "Estimate from past results, no arm was run",
     });
   });
 
-  it("gives an arm with no trials a made-up mean of 82", () => {
-    const cell = estimateReplayCellFromLiveArmMean(quadratics, untriedArm, 75);
-    expect(cell).toMatchObject({ rubricScore: 82.5, costMillicents: 6588, durationMs: 3709 });
-    expect(cell.notes).toBe("Offline candidate replay (isolated from live bandit)");
-    // 80 * 0.45 + 82 * 0.55 = 81.1, and the jitter is at most 4 points either way.
-    expect(Math.abs(cell.rubricScore - 81.1)).toBeLessThanOrEqual(4);
+  it("also counts what the case's own run scored, and passes by the factory's mark", () => {
+    // 60 * 0.45 + 75 * 0.55
+    expect(estimateCell({ ...quadratics, baseline_score: 60 }, arm, 75)).toMatchObject({ rubricScore: 68.3, passed: false });
+    expect(estimateCell({ ...quadratics, baseline_score: 0 }, { ...arm, reward_sum: 0 }, 75).rubricScore).toBe(0);
+    expect(estimateCell({ ...quadratics, baseline_score: 100 }, { ...arm, reward_sum: 10 }, 75).rubricScore).toBe(100);
+  });
+});
+
+describe("arms compared by their estimates", () => {
+  const compare = (arms: ReadonlyArray<EstimatedArm>, baselineArmId: string | null = null) =>
+    computeBenchmarkComparison(arms.map((one) => estimateCell(quadratics, one, 75)), baselineArmId, []);
+
+  it("rank by score, with their distance from the baseline", () => {
+    const matrix = compare([arm, { ...arm, id: "arm-new", slug: "new", reward_sum: 9 }], "arm-base");
+    expect(matrix.winnerArmId).toBe("arm-new");
+    expect(matrix.armSummaries).toMatchObject([
+      { armId: "arm-new", avgScore: 90, deltaVsBaseline: 15, isWinner: true, isBaseline: false },
+      { armId: "arm-base", avgScore: 75, deltaVsBaseline: 0, isWinner: false, isBaseline: true },
+    ]);
   });
 
-  it("is deterministic and keeps the score between 40 and 99.5", () => {
-    expect(estimateReplayCellFromLiveArmMean(quadratics, baselineArm, 75)).toEqual(
-      estimateReplayCellFromLiveArmMean(quadratics, baselineArm, 75),
-    );
-    const failing = { ...baselineArm, trials: 10, reward_sum: 0 };
-    expect(estimateReplayCellFromLiveArmMean({ ...quadratics, baseline_score: 0 }, failing, 75).rubricScore).toBe(40);
-    const perfect = { ...baselineArm, trials: 1, reward_sum: 5 };
-    const best = estimateReplayCellFromLiveArmMean({ ...quadratics, baseline_score: 100 }, perfect, 75);
-    expect(best).toMatchObject({ rubricScore: 99.5, passed: true });
+  it("have the same score when their means are the same, whatever their ids, and the first one wins", () => {
+    const twins = ["arm-1", "arm-2", "arm-3"].map((id) => ({ ...arm, id, slug: id }));
+    expect(new Set(compare(twins).armSummaries.map(({ avgScore }) => avgScore))).toEqual(new Set([75]));
+    expect(compare(twins).winnerArmId).toBe("arm-1");
+    expect(compare([...twins].reverse()).winnerArmId).toBe("arm-3");
   });
 });

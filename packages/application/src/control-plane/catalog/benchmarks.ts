@@ -54,7 +54,7 @@ export const addBenchmarkCase = contract({
 export const replayBenchmark = contract({
   id: "benchmarks.replay",
   summary:
-    "Replay every case of a suite offline against the given arms (default: up to four of the factory's arms) and rank them.",
+    "Rank the given arms (default: up to four of the factory's arms) on a suite by an estimate from past results. No arm is run, and an arm without results gets no score.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/benchmarks/:suiteId/run" },
   input: Schema.Struct({ ...SuiteIdInput.fields, armIds: Schema.optionalKey(Schema.Array(Schema.String)) }),
@@ -62,7 +62,7 @@ export const replayBenchmark = contract({
 
 export const promoteBenchmarkArm = contract({
   id: "benchmarks.promote",
-  summary: "Make an arm of the suite's factory active in the live rotation, after it won a replay.",
+  summary: "Make an arm of the suite's factory active in the live rotation, after it came out best in an estimate.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/benchmarks/:suiteId/promote" },
   input: Schema.Struct({ ...SuiteIdInput.fields, armId: Schema.String }),
@@ -70,7 +70,7 @@ export const promoteBenchmarkArm = contract({
 
 export const getBenchmark = contract({
   id: "benchmarks.get",
-  summary: "Read a suite with its cases and every replay's comparison matrix.",
+  summary: "Read a suite with its cases and its latest comparisons of arms, which are estimates from past results.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/benchmarks/:suiteId" },
   input: SuiteIdInput,

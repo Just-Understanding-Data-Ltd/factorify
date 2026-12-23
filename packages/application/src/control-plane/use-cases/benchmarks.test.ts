@@ -33,7 +33,7 @@ const setup = async () => {
 };
 
 describe("benchmark use cases", () => {
-  it("freezes a run into its factory's suite, replays it offline and promotes the winner", async () => {
+  it("freezes a run into its factory's suite, estimates its arms' scores and promotes the winner", async () => {
     const { db, deps, events, auditFor } = await setup();
     const added = await Effect.runPromise(addBenchmarkCase.run(deps, { suiteId: "auto", runId: "run-1" }));
     expect(added.createdNew).toBe(true);

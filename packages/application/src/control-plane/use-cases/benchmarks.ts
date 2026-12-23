@@ -1,6 +1,6 @@
 /**
- * Benchmarks: suites of frozen past runs replayed offline against bandit arms, so a candidate arm
- * can be compared and promoted without touching the live bandit's trials.
+ * Benchmarks: suites of frozen past runs, on which bandit arms are compared by an estimate from past
+ * results. No arm is run, and the live bandit's trials do not change.
  */
 import { Effect } from "effect";
 import { ControlPlaneError } from "../schemas";
