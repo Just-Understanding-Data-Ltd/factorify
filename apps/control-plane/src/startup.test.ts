@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import { tempDir } from "@factorify/testing/testing";
 import { boot, readJson } from "./testing";
 
-
 const Config = Schema.Struct({
   config: Schema.Struct({ workers: Schema.Struct({ leaseReclaimTtlSec: Schema.Number }) }),
   warnings: Schema.Array(Schema.Struct({ line: Schema.Number, setting: Schema.String, message: Schema.String })),

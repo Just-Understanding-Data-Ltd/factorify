@@ -505,9 +505,7 @@ describe("control plane security regressions", () => {
   });
   // A player recovers from a 416 after a seek past the end, and an R2 outage is not a missing file.
   it("artifact playback passes through R2's 416 and reports R2 failures as server errors", async () => {
-    const { srv, base } = await bootPlane({
-      r2Config: fakeR2Config,
-    });
+    const { srv, base } = await bootPlane({ r2Config: fakeR2Config });
     srv.db.raw
       .prepare(
         `INSERT INTO artifacts (id, run_id, filename, mime_type, backend, storage_key, uri, sha256, bytes, created_at)

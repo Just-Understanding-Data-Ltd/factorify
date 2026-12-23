@@ -5,7 +5,6 @@ import { makeControlPlaneClient } from "./client";
 import { makeRunJournal } from "./run-journal";
 import { type FakeAnswer, fakeControlPlane } from "./testing";
 
-
 /** Asks to start a step while the control plane gives these answers in turn, the last one over and over. */
 const starting = async (...answers: ReadonlyArray<FakeAnswer>) => {
   let asked = 0;

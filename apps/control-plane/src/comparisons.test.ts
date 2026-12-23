@@ -6,7 +6,6 @@ import { Effect, Schema } from "effect";
 import { expect, it } from "vitest";
 import { boot, postJson, readJson } from "./testing";
 
-
 /** Two films of one title that wait for a person, put side by side. Each file holds the name of its run. */
 const compared = async () => {
   const { srv, base, dir } = await boot();

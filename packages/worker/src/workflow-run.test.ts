@@ -9,7 +9,6 @@ import { makeOwedSpendStore } from "./owed-spend";
 import { claimedRun, type FakeAnswer, fakeControlPlane, tea } from "./testing";
 import { runWorkflowAttempt } from "./workflow-run";
 
-
 const attempt = async (
   engine: typeof runWorkflow,
   answers: (operation: string) => FakeAnswer | undefined = () => undefined,
