@@ -714,7 +714,11 @@ importers:
         specifier: 'catalog:'
         version: 5.9.3
 
-  packages/tooling/worktree: {}
+  packages/tooling/worktree:
+    devDependencies:
+      '@factorify/testing':
+        specifier: workspace:*
+        version: link:../../testing
 
   packages/worker:
     dependencies:

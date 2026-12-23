@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { write } from "./testing.ts";
+import { writeFiles } from "@factorify/testing/testing";
 import { isAlive } from "./together.ts";
 
 const TOGETHER = new URL("./together.ts", import.meta.url).href;
@@ -25,7 +25,7 @@ console.log("ended:", await runTogether([server("first"), server("second")], 1_0
 const start = async () => {
   const folder = mkdtempSync(join(tmpdir(), "factorify-together-"));
   onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
-  write(folder, { "server.mjs": SERVER, "main.mjs": MAIN, pnpm: '#!/bin/sh\n"$NODE" main.mjs & echo $! > main\nwait\n' });
+  writeFiles(folder, { "server.mjs": SERVER, "main.mjs": MAIN, pnpm: '#!/bin/sh\n"$NODE" main.mjs & echo $! > main\nwait\n' });
   chmodSync(join(folder, "pnpm"), 0o755);
   const pnpm = spawn(join(folder, "pnpm"), [], { cwd: folder, env: { ...process.env, NODE: process.execPath }, stdio: ["ignore", "pipe", "inherit"] });
   let said = "";
