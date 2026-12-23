@@ -175,13 +175,13 @@ describe("vertical plugin loading", () => {
       name: "V",
       version: "1",
       rubrics: [{ id: "rb", name: "Rubric", version: "1", passThreshold: 80, criteriaJson: "[]" }],
-      factories: [factory("f", { autoApproveMinScore: 90 })],
+      factories: [factory("f", { autoApproveMinScore: 90, unit: { name: "article" } })],
       arms: [{ id: "a", factoryId: "f", slug: "a", status: "active", configJson: "{}" }],
     } as const;
     const db = await Effect.runPromise(openTestDb());
     const row = (table: string) => db.raw.prepare(`SELECT * FROM ${table}`).get();
     await Effect.runPromise(registerVerticalPlugin(db, plugin));
-    expect(row("factories")).toMatchObject({ version: "1.0.0", auto_approve_min_score: 90, reward_json: null, improve_json: null, agents_json: "[]" });
+    expect(row("factories")).toMatchObject({ version: "1.0.0", auto_approve_min_score: 90, reward_json: null, improve_json: null, unit_name: "article", agents_json: "[]" });
 
     db.raw.exec(`UPDATE bandit_arms SET status = 'retired', config_json = '{"tone":"dry"}', trials = 7`);
     const arm = row("bandit_arms");
@@ -198,6 +198,7 @@ describe("vertical plugin loading", () => {
       version: "2",
       auto_approve_min_score: null,
       improve_json: '{"agents":["writer"]}',
+      unit_name: null,
       agents_json: '[{"name":"writer"}]',
     });
   });
@@ -329,6 +330,21 @@ describe("vertical plugin loading", () => {
       const { plugin, warnings } = checked(reward);
       expect(plugin?.factories).toEqual([factory]);
       expect(warnings).toEqual([expect.stringMatching(/^news: factory news has an invalid reward \(.*; its arms earn by score alone$/s)]);
+      expect(warnings[0]).toContain(why);
+    }
+  });
+
+  it("keeps what a factory calls one piece of its work, and leaves out a name that makes no sense, with the reason", () => {
+    const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const checked = (unit: object) => checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [{ ...factory, unit }] });
+    expect(checked({ name: "article" })).toMatchObject({ plugin: { factories: [{ ...factory, unit: { name: "article" } }] }, warnings: [] });
+    for (const [unit, why] of [
+      [{ name: "" }, "name"],
+      [{ name: "article", each: 3 }, "each"],
+    ] as const) {
+      const { plugin, warnings } = checked(unit);
+      expect(plugin?.factories).toEqual([factory]);
+      expect(warnings).toEqual([expect.stringMatching(/^news: factory news has an invalid unit \(.*; its costs are not told for each piece of work$/s)]);
       expect(warnings[0]).toContain(why);
     }
   });

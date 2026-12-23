@@ -151,6 +151,8 @@ export const factories = sqliteTable("factories", {
   agents_json: text("agents_json").notNull().default("[]"),
   reward_json: text("reward_json"),
   improve_json: text("improve_json"),
+  /** What one good run makes, as its vertical calls it; null while it does not say. */
+  unit_name: text("unit_name"),
 });
 
 export const controlPlaneTables = {

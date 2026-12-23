@@ -2,7 +2,7 @@
 import type { ReasoningLevel } from "@factorify/provider-core/model";
 import { Effect, Schema } from "effect";
 import type { Agent } from "./agent";
-import { type ApprovalMode, type ArmStatus, type Improve, inWords, type RewardFormula } from "./factory-settings";
+import { type ApprovalMode, type ArmStatus, type Improve, inWords, type RewardFormula, type Unit } from "./factory-settings";
 import type { CommonFileType } from "./file-types";
 import { typesNamedBy } from "./output";
 import type { ReviewSettings } from "./protocol";
@@ -117,6 +117,8 @@ interface FactoryItself<I, O, S extends object, AgentName extends string> extend
   readonly improve?: Omit<Improve, "agents"> & { readonly agents: ReadonlyArray<NoInfer<AgentName>> };
   /** Settings of its review page, which people can change in the workbench. The page itself, when it has one of its own, is `review/<id>.ts`. */
   readonly review?: Partial<ReviewSettings>;
+  /** What one good run makes, such as `{ name: "article" }`. The costs of the work are told for each. Without it they are only told in all. */
+  readonly unit?: Unit;
 }
 interface HasArms<S, AgentName extends string, ArmName extends string> {
   /**
@@ -148,6 +150,7 @@ export interface AnyFactory {
   readonly reward?: RewardFormula;
   readonly improve?: Improve;
   readonly review?: Partial<ReviewSettings>;
+  readonly unit?: Unit;
 }
 /** A factory, known by what a run of it takes, what it answers with, and its arms. `runChild`, `testFactory` and `definePlugin` take it. */
 export interface Factory<Input, Output, ArmName extends string> extends AnyFactory {
@@ -178,7 +181,7 @@ interface GivenArm extends ArmItself {
 }
 type GivenArms = { readonly [name: string]: GivenArm } | AnyFactory["arms"];
 /** Either form, once its types have been checked. */
-interface Given extends OldFields<string>, Pick<FactoryItself<never, never, never, string>, "id" | "name" | "version" | "approval" | "rubric" | "previousWorkflows" | "reward" | "review"> {
+interface Given extends OldFields<string>, Pick<FactoryItself<never, never, never, string>, "id" | "name" | "version" | "approval" | "rubric" | "previousWorkflows" | "reward" | "review" | "unit"> {
   readonly improve?: Improve;
   readonly arms?: GivenArms;
 }
@@ -238,6 +241,7 @@ export const complete = <W extends AnyWorkflow>({ workflow, ...given }: Given & 
     ...(given.reward ? { reward: given.reward } : {}),
     ...(given.improve ? { improve: given.improve } : {}),
     ...(given.review ? { review: given.review } : {}),
+    ...(given.unit ? { unit: given.unit } : {}),
   };
 };
 

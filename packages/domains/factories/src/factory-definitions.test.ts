@@ -22,6 +22,7 @@ const declared = {
   payload_schema_json: `{"input":{}}`,
   reward_json: "{}",
   improve_json: "{}",
+  unit_name: "article",
   updated_at: "then",
 };
 
@@ -48,7 +49,7 @@ describe("a factory that a vertical declares", () => {
     expect(chooseApproval(db, "news", { mode: "auto_approve", minScore: 70 })).toBe(true);
     const next = {
       id: "news", name: "Nieuws", version: "2", output_type: "page", default_rubric_id: "short", approval_mode: "needs_human_approve", auto_approve_min_score: null,
-      plugin_id: "desk", workflow_name: null, workflow_version: null, agents_json: "[]", payload_schema_json: "{}", reward_json: null, improve_json: null, updated_at: "later",
+      plugin_id: "desk", workflow_name: null, workflow_version: null, agents_json: "[]", payload_schema_json: "{}", reward_json: null, improve_json: null, unit_name: null, updated_at: "later",
     };
     upsertFactory(db, next);
     expect(await run(definitions.find("news"))).toEqual({ ...next, chosen_approval_mode: "auto_approve", chosen_auto_approve_min_score: 70 });

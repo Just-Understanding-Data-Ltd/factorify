@@ -12,6 +12,7 @@ import {
   type RewardFormula,
   RewardFormulaSchema,
   sharedId,
+  UnitSchema,
   VerticalArmSpecSchema,
   VerticalFactoryCoreSchema,
   type VerticalFactorySpec,
@@ -42,6 +43,7 @@ const decodeFactory = Schema.decodeUnknownResult(VerticalFactoryCoreSchema);
 const decodeReview = Schema.decodeUnknownResult(ReviewSettingsSchema.mapFields(Struct.map(Schema.toType)).mapFields(Struct.map(Schema.optionalKey)), { onExcessProperty: "error" });
 const decodeReward = Schema.decodeUnknownResult(RewardFormulaSchema);
 const decodeSchemas = Schema.decodeUnknownResult(WorkflowSchemasSchema);
+const decodeUnit = Schema.decodeUnknownResult(UnitSchema, { onExcessProperty: "error" });
 const decodeRubric = Schema.decodeUnknownResult(VerticalRubricSpecSchema);
 const decodeArm = Schema.decodeUnknownResult(VerticalArmSpecSchema);
 
@@ -168,7 +170,8 @@ export const checkVerticalPlugin = (source: string, candidate: object | undefine
         const improve = optIn("improve", (given) => readImprove(given, core.agents, reward), "nothing will propose improvements to it");
         const schemas = optIn("schemas", (given) => Result.mapError(decodeSchemas(given), ({ message }) => `has schemas that cannot be read (${oneLine(message)})`), "what its runs and arms are given is not checked");
         const review = optIn("review", (given) => Result.mapError(decodeReview(given), ({ message }) => `has an invalid review (${message})`), "its review page has the default settings");
-        return { ...core, ...(schemas ? { schemas } : {}), ...(improve ? { improve } : {}), ...(reward ? { reward } : {}), ...(review ? { review } : {}) };
+        const unit = optIn("unit", (given) => Result.mapError(decodeUnit(given), ({ message }) => `has an invalid unit (${message})`), "its costs are not told for each piece of work");
+        return { ...core, ...(schemas ? { schemas } : {}), ...(improve ? { improve } : {}), ...(reward ? { reward } : {}), ...(review ? { review } : {}), ...(unit ? { unit } : {}) };
       }),
     (item, index, why) =>
       jsonField(item, "workflow") === undefined
@@ -223,6 +226,7 @@ export const writeVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugi
       payload_schema_json: JSON.stringify(f.schemas ?? {}),
       reward_json: f.reward ? JSON.stringify(f.reward) : null,
       improve_json: f.improve ? JSON.stringify(f.improve) : null,
+      unit_name: f.unit?.name ?? null,
       updated_at: at,
     });
     applyVerticalReviewSettings(db.orm, { factoryId: f.id, settings: f.review, at });

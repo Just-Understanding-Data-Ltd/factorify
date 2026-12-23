@@ -110,6 +110,10 @@ export const measuredLearning = ({ learnFrom }: Improve, reward: RewardFormula |
   return Result.succeed({ formula: reward, minRuns, worst, best });
 };
 
+/** What one good run of a factory makes. Its costs are told for each. */
+export const UnitSchema = Schema.Struct({ name: Schema.NonEmptyString });
+export type Unit = typeof UnitSchema.Type;
+
 /** Whether reviews wait for a person, pass by themselves when the work is good enough, or never hold a run, whose work a person then judges once it is done. */
 export const ApprovalModeSchema = Schema.Literals(["needs_human_approve", "auto_approve", "review_after"]);
 export type ApprovalMode = typeof ApprovalModeSchema.Type;
@@ -117,7 +121,7 @@ export type ApprovalMode = typeof ApprovalModeSchema.Type;
 export const ArmStatusSchema = Schema.Literals(["active", "candidate", "retired"]);
 export type ArmStatus = typeof ArmStatusSchema.Type;
 
-/** A vertical factory without its schemas, review settings, reward and improve, which are checked on their own. */
+/** A vertical factory without its schemas, review settings, reward, improve and unit, which are checked on their own. */
 export const VerticalFactoryCoreSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -140,6 +144,7 @@ export type VerticalFactorySpec = typeof VerticalFactoryCoreSchema.Type & {
   /** Opt-in: what a run earns its arm, from its score and from metrics. */
   readonly reward?: RewardFormula;
   readonly improve?: Improve;
+  readonly unit?: Unit;
 };
 
 export const VerticalRubricSpecSchema = Schema.Struct({
