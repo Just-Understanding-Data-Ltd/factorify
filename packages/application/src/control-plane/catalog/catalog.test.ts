@@ -104,7 +104,6 @@ describe("control-plane catalog", () => {
       workers: 16,
       queues: 8,
       approvals: 2,
-      providers: 12,
       webhooks: 7,
       benchmarks: 8,
     });

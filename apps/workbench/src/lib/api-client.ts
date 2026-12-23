@@ -29,9 +29,6 @@ import {
   EventsPageSchema,
   FactoryRowSchema,
   GepaAskedSchema,
-  ProviderCredentialViewSchema,
-  ProviderOAuthFlowResponseSchema,
-  ProviderResponseSchema,
   QueueRowSchema,
   ResumeRunResponseSchema,
   RunHierarchyResponseSchema,
@@ -275,21 +272,6 @@ export const decayBandits = (factoryId?: string) => call(ApiAckResponseSchema, c
 export const createBanditArm = (p: Input<typeof cp.bandits.createBanditArm>) => call(CreateBanditArmResponseSchema, cp.bandits.createBanditArm, p);
 export const setBanditArmStatus = (p: Input<typeof cp.bandits.setBanditArmStatus>) => call(ApiAckResponseSchema, cp.bandits.setBanditArmStatus, p);
 export const triggerGepa = (factoryId: string) => call(GepaAskedSchema, cp.bandits.triggerGepa, { factoryId });
-
-export const listProviders = () =>
-  call(Schema.Struct({ providers: Schema.Array(ProviderCredentialViewSchema) }), cp.providers.listProviders, {}).pipe(
-    Effect.map((r) => r.providers),
-  );
-export const createProvider = (p: Input<typeof cp.providers.createProvider>) => call(ProviderResponseSchema, cp.providers.createProvider, p);
-export const updateProvider = (providerId: string, p: Omit<Input<typeof cp.providers.updateProvider>, "providerId">) =>
-  call(ProviderResponseSchema, cp.providers.updateProvider, { ...p, providerId });
-export const clearProviderApiKey = (providerId: string) => call(ProviderResponseSchema, cp.providers.clearProviderApiKey, { providerId });
-export const deleteCustomProvider = (providerId: string) => call(ApiAckResponseSchema, cp.providers.deleteProvider, { providerId });
-export const startProviderOAuth = (providerId: string) => call(ProviderOAuthFlowResponseSchema, cp.providers.startProviderOAuth, { providerId });
-export const submitProviderOAuthCode = (providerId: string, flowId: string, code: string) =>
-  call(ProviderOAuthFlowResponseSchema, cp.providers.submitProviderOAuthCode, { providerId, flowId, code });
-export const cancelProviderOAuth = (providerId: string, flowId: string) =>
-  call(ProviderOAuthFlowResponseSchema, cp.providers.cancelProviderOAuth, { providerId, flowId });
 
 export const listWebhooks = () =>
   call(Schema.Struct({ triggers: Schema.Array(WebhookTriggerViewSchema) }), cp.webhooks.listWebhooks, {}).pipe(Effect.map((r) => r.triggers));

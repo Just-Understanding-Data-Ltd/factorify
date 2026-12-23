@@ -1,13 +1,23 @@
-import { OptionDescriptorSchema, ProviderModelSchema } from "@factorify/provider-core/model";
+import {
+  CreateProviderInputSchema,
+  PublicOAuthFlowViewSchema,
+  PublicProviderViewSchema,
+  UpdateProviderInputSchema,
+  WorkerCredentialsSchema,
+  WorkerOAuthPollSchema,
+  WorkerOAuthReportSchema,
+} from "@domains/agents/api";
 import { Schema } from "effect";
 import { contract, DELETE, READ, WRITE, WRITE_IDEMPOTENT } from "./contract";
-
-const AuthMode = Schema.Literals(["oauth", "api_key"]);
 
 const ProviderIdInput = Schema.Struct({ providerId: Schema.String });
 
 /** A sign-in flow, under its provider as its route names it. */
 const ProviderFlowInput = Schema.Struct({ ...ProviderIdInput.fields, flowId: Schema.String });
+
+const ProviderOutput = Schema.Struct({ provider: PublicProviderViewSchema });
+const FlowOutput = Schema.Struct({ flow: PublicOAuthFlowViewSchema });
+const Done = Schema.Struct({ ok: Schema.Literal(true) });
 
 export const resolveWorkerCredentials = contract({
   id: "providers.resolveCredentials",
@@ -15,6 +25,7 @@ export const resolveWorkerCredentials = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/credentials/resolve" },
   input: ProviderIdInput,
+  output: WorkerCredentialsSchema,
   effects: READ,
 });
 
@@ -24,6 +35,7 @@ export const pollOAuthFlows = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/oauth/poll" },
   input: Schema.Struct({ workerId: Schema.String }),
+  output: WorkerOAuthPollSchema,
   effects: WRITE,
 });
 
@@ -32,34 +44,8 @@ export const reportOAuthProgress = contract({
   summary: "Record a worker's progress on a sign-in flow and the sign-in state and models it found for each provider.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/oauth/update" },
-  input: Schema.Struct({
-    flowId: Schema.optionalKey(Schema.String),
-    status: Schema.optionalKey(
-      Schema.Literals(["pending", "awaiting_url", "awaiting_code", "authenticated", "failed", "cancelled"]),
-    ),
-    signInUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    userCode: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    detailMessage: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    providerStatuses: Schema.optionalKey(
-      Schema.Array(
-        Schema.Struct({
-          providerId: Schema.String,
-          oauthStatus: Schema.Literals(["unknown", "authenticated", "unauthenticated", "pending"]),
-          oauthAccount: Schema.optionalKey(Schema.NullOr(Schema.String)),
-        }),
-      ),
-    ),
-    workerId: Schema.optionalKey(Schema.String),
-    providerModels: Schema.optionalKey(
-      Schema.Array(
-        Schema.Struct({
-          providerId: Schema.String,
-          models: Schema.Array(ProviderModelSchema),
-          fallbackOptions: Schema.Array(OptionDescriptorSchema),
-        }),
-      ),
-    ),
-  }),
+  input: WorkerOAuthReportSchema,
+  output: Done,
   effects: WRITE,
 });
 
@@ -70,6 +56,7 @@ export const listProviders = contract({
   alsoFor: "workers",
   http: { method: "GET", path: "/v1/providers" },
   input: Schema.Struct({}),
+  output: Schema.Struct({ providers: Schema.Array(PublicProviderViewSchema) }),
 });
 
 export const createProvider = contract({
@@ -77,17 +64,8 @@ export const createProvider = contract({
   summary: "Add a custom provider, optionally with an API key stored encrypted.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/providers", successStatus: 201 },
-  input: Schema.Struct({
-    providerId: Schema.String,
-    displayName: Schema.String,
-    protocol: Schema.String,
-    authMode: Schema.optionalKey(AuthMode),
-    apiKey: Schema.optionalKey(Schema.String),
-    binaryPath: Schema.optionalKey(Schema.String),
-    homePath: Schema.optionalKey(Schema.String),
-    baseUrl: Schema.optionalKey(Schema.String),
-    defaultModel: Schema.optionalKey(Schema.String),
-  }),
+  input: CreateProviderInputSchema,
+  output: ProviderOutput,
   effects: WRITE,
 });
 
@@ -97,6 +75,7 @@ export const startProviderOAuth = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/providers/:providerId/oauth/start", successStatus: 201 },
   input: Schema.Struct({ ...ProviderIdInput.fields, authMethod: Schema.optionalKey(Schema.String) }),
+  output: FlowOutput,
   effects: WRITE,
 });
 
@@ -106,6 +85,7 @@ export const getProviderOAuthFlow = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/providers/:providerId/oauth/flows/:flowId" },
   input: ProviderFlowInput,
+  output: FlowOutput,
 });
 
 export const submitProviderOAuthCode = contract({
@@ -114,6 +94,7 @@ export const submitProviderOAuthCode = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/providers/:providerId/oauth/flows/:flowId/code" },
   input: Schema.Struct({ ...ProviderFlowInput.fields, code: Schema.String }),
+  output: FlowOutput,
   effects: WRITE,
 });
 
@@ -123,6 +104,7 @@ export const cancelProviderOAuth = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/providers/:providerId/oauth/flows/:flowId/cancel" },
   input: ProviderFlowInput,
+  output: FlowOutput,
   effects: WRITE_IDEMPOTENT,
 });
 
@@ -132,6 +114,7 @@ export const clearProviderApiKey = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/providers/:providerId/key" },
   input: ProviderIdInput,
+  output: ProviderOutput,
   effects: DELETE,
 });
 
@@ -140,17 +123,8 @@ export const updateProvider = contract({
   summary: "Change a provider's name, auth mode, key, paths, base URL or default model, or turn it off.",
   auth: "tailscale-operator",
   http: { method: "PUT", path: "/v1/providers/:providerId" },
-  input: Schema.Struct({
-    ...ProviderIdInput.fields,
-    displayName: Schema.optionalKey(Schema.String),
-    enabled: Schema.optionalKey(Schema.Boolean),
-    authMode: Schema.optionalKey(AuthMode),
-    apiKey: Schema.optionalKey(Schema.String),
-    binaryPath: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    homePath: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    baseUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    defaultModel: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  }),
+  input: Schema.Struct({ ...ProviderIdInput.fields, ...UpdateProviderInputSchema.fields }),
+  output: ProviderOutput,
   effects: WRITE_IDEMPOTENT,
 });
 
@@ -160,6 +134,7 @@ export const deleteProvider = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/providers/:providerId" },
   input: ProviderIdInput,
+  output: Done,
   effects: DELETE,
 });
 

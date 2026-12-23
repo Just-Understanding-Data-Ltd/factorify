@@ -9,5 +9,5 @@ export const ServiceAccountSchema = Schema.Struct({
   /** It moves at most once a minute. */
   last_used_at: Schema.NullOr(Schema.String),
   revoked_at: Schema.NullOr(Schema.String),
-});
+}).annotate({ identifier: "ServiceAccount" });
 export type ServiceAccount = typeof ServiceAccountSchema.Type;

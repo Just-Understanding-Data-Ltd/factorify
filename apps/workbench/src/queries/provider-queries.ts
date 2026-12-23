@@ -1,120 +1,81 @@
-import { Layer, Schema } from "effect";
+import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
+import { Effect, Layer } from "effect";
 import { Command, Query } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
-import {
-  ApiAckResponseSchema,
-  ProviderCredentialViewSchema,
-  ProviderOAuthFlowResponseSchema,
-  ProviderResponseSchema,
-} from "@wb/domain/types";
 import * as api from "@wb/lib/api-client";
 import { ProvidersTag } from "./tags";
-import { optStr } from "@wb/domain/field-schemas";
 
 export class ProvidersListQuery extends Query.Service<ProvidersListQuery>()("workbench/ProvidersList", {
   args: {},
-  success: Schema.Array(ProviderCredentialViewSchema),
+  success: cp.providers.listProviders.output.fields.providers,
   error: WorkbenchApiError,
   staleTime: "3 seconds",
   tags: [ProvidersTag],
 }) {
-  static readonly layer = this.toLayer(api.listProviders);
+  static readonly layer = this.toLayer(() => Effect.map(api.ask(cp.providers.listProviders, {}), ({ providers }) => providers));
 }
 
 export class CreateProviderCommand extends Command.Service<CreateProviderCommand>()("workbench/CreateProvider", {
-  args: {
-    providerId: Schema.String,
-    displayName: Schema.String,
-    protocol: Schema.String,
-    authMode: Schema.Literals(["oauth", "api_key"]),
-    apiKey: optStr,
-    homePath: optStr,
-    baseUrl: optStr,
-    defaultModel: optStr,
-  },
-  success: ProviderResponseSchema,
+  args: cp.providers.createProvider.input.fields,
+  success: cp.providers.createProvider.output,
   error: WorkbenchApiError,
   invalidates: () => [ProvidersTag],
 }) {
-  static readonly layer = this.toLayer(api.createProvider);
+  static readonly layer = this.toLayer((provider) => api.ask(cp.providers.createProvider, provider));
 }
 
 export class UpdateProviderCommand extends Command.Service<UpdateProviderCommand>()("workbench/UpdateProvider", {
-  args: {
-    providerId: Schema.String,
-    authMode: Schema.Literals(["oauth", "api_key"]),
-    /** Only sent to replace the key: one that is set is never shown again. */
-    apiKey: optStr,
-    homePath: Schema.String,
-    baseUrl: Schema.String,
-    defaultModel: Schema.String,
-  },
-  success: ProviderResponseSchema,
+  args: cp.providers.updateProvider.input.fields,
+  success: cp.providers.updateProvider.output,
   error: WorkbenchApiError,
   invalidates: () => [ProvidersTag],
 }) {
-  static readonly layer = this.toLayer(({ providerId, authMode, apiKey, homePath, baseUrl, defaultModel }) =>
-    api.updateProvider(providerId, {
-      authMode,
-      apiKey,
-      homePath: homePath.trim() || null,
-      baseUrl: baseUrl.trim() || null,
-      defaultModel: defaultModel.trim() || null,
-    }));
+  static readonly layer = this.toLayer((changes) => api.ask(cp.providers.updateProvider, changes));
 }
 
 export class ClearProviderKeyCommand extends Command.Service<ClearProviderKeyCommand>()("workbench/ClearProviderKey", {
-  args: { providerId: Schema.String },
-  success: ProviderResponseSchema,
+  args: cp.providers.clearProviderApiKey.input.fields,
+  success: cp.providers.clearProviderApiKey.output,
   error: WorkbenchApiError,
   invalidates: () => [ProvidersTag],
 }) {
-  static readonly layer = this.toLayer(({ providerId }) => api.clearProviderApiKey(providerId));
+  static readonly layer = this.toLayer((provider) => api.ask(cp.providers.clearProviderApiKey, provider));
 }
 
 export class DeleteProviderCommand extends Command.Service<DeleteProviderCommand>()("workbench/DeleteProvider", {
-  args: { providerId: Schema.String },
-  success: ApiAckResponseSchema,
+  args: cp.providers.deleteProvider.input.fields,
+  success: cp.providers.deleteProvider.output,
   error: WorkbenchApiError,
   invalidates: () => [ProvidersTag],
 }) {
-  static readonly layer = this.toLayer(({ providerId }) => api.deleteCustomProvider(providerId));
+  static readonly layer = this.toLayer((provider) => api.ask(cp.providers.deleteProvider, provider));
 }
 
-export class StartProviderOAuthCommand extends Command.Service<StartProviderOAuthCommand>()(
-  "workbench/StartProviderOAuth",
-  {
-    args: { providerId: Schema.String },
-    success: ProviderOAuthFlowResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [ProvidersTag],
-  },
-) {
-  static readonly layer = this.toLayer(({ providerId }) => api.startProviderOAuth(providerId));
+export class StartProviderOAuthCommand extends Command.Service<StartProviderOAuthCommand>()("workbench/StartProviderOAuth", {
+  args: cp.providers.startProviderOAuth.input.fields,
+  success: cp.providers.startProviderOAuth.output,
+  error: WorkbenchApiError,
+  invalidates: () => [ProvidersTag],
+}) {
+  static readonly layer = this.toLayer((provider) => api.ask(cp.providers.startProviderOAuth, provider));
 }
 
-export class SubmitProviderOAuthCodeCommand extends Command.Service<SubmitProviderOAuthCodeCommand>()(
-  "workbench/SubmitProviderOAuthCode",
-  {
-    args: { providerId: Schema.String, flowId: Schema.String, code: Schema.String },
-    success: ProviderOAuthFlowResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [ProvidersTag],
-  },
-) {
-  static readonly layer = this.toLayer(({ providerId, flowId, code }) => api.submitProviderOAuthCode(providerId, flowId, code));
+export class SubmitProviderOAuthCodeCommand extends Command.Service<SubmitProviderOAuthCodeCommand>()("workbench/SubmitProviderOAuthCode", {
+  args: cp.providers.submitProviderOAuthCode.input.fields,
+  success: cp.providers.submitProviderOAuthCode.output,
+  error: WorkbenchApiError,
+  invalidates: () => [ProvidersTag],
+}) {
+  static readonly layer = this.toLayer((code) => api.ask(cp.providers.submitProviderOAuthCode, code));
 }
 
-export class CancelProviderOAuthCommand extends Command.Service<CancelProviderOAuthCommand>()(
-  "workbench/CancelProviderOAuth",
-  {
-    args: { providerId: Schema.String, flowId: Schema.String },
-    success: ProviderOAuthFlowResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [ProvidersTag],
-  },
-) {
-  static readonly layer = this.toLayer(({ providerId, flowId }) => api.cancelProviderOAuth(providerId, flowId));
+export class CancelProviderOAuthCommand extends Command.Service<CancelProviderOAuthCommand>()("workbench/CancelProviderOAuth", {
+  args: cp.providers.cancelProviderOAuth.input.fields,
+  success: cp.providers.cancelProviderOAuth.output,
+  error: WorkbenchApiError,
+  invalidates: () => [ProvidersTag],
+}) {
+  static readonly layer = this.toLayer((flow) => api.ask(cp.providers.cancelProviderOAuth, flow));
 }
 
 export const ProviderQueriesLayer = Layer.mergeAll(

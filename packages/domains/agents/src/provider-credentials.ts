@@ -6,142 +6,30 @@
  */
 import { and, asc, desc, eq, inArray, lt, ne, notExists } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { type OptionDescriptor, OptionDescriptorSchema, type ProviderModel, ProviderModelSchema } from "@factorify/provider-core/model";
 import { currentProtocol, PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
 import { newId, sqliteAttempt, type ControlPlaneSqlite, type SecretsCipher } from "@factorify/runtime";
+import {
+  type CreateProviderInput,
+  type OAuthFlowStatus,
+  type PublicOAuthFlowView,
+  type PublicProviderView,
+  ReportedModelsSchema,
+  type UpdateProviderInput,
+  type WorkerCredentials,
+  type WorkerOAuthPoll,
+  type WorkerOAuthReport,
+} from "./provider-schemas";
 import { providerCredentials, providerOAuthFlows } from "./schema";
 
 type ProviderCredentialRow = typeof providerCredentials.$inferSelect;
 type ProviderOAuthFlowRow = typeof providerOAuthFlows.$inferSelect;
-
-export type ProviderAuthMode = ProviderCredentialRow["auth_mode"];
-export type ProviderOAuthStatus = ProviderCredentialRow["oauth_status"];
-export type OAuthFlowStatus = ProviderOAuthFlowRow["status"];
 
 export class ProviderCredentialsError extends Data.TaggedError("ProviderCredentialsError")<{
   readonly code: "bad_request" | "not_found" | "conflict" | "db_error";
   readonly message: string;
 }> {}
 
-export interface PublicOAuthFlowView {
-  readonly flowId: string;
-  readonly providerId: string;
-  readonly status: OAuthFlowStatus;
-  readonly authMethod: string;
-  readonly signInUrl: string | null;
-  readonly userCode: string | null;
-  readonly hasSubmittedCode: boolean;
-  readonly workerId: string | null;
-  readonly detailMessage: string | null;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
-
-/** The models an instance offers, each with its own settings. */
-const ReportedModels = Schema.Struct({
-  models: Schema.Array(ProviderModelSchema),
-  /** What a model that is not listed, or does not name its settings, takes. */
-  fallbackOptions: Schema.Array(OptionDescriptorSchema),
-});
-const decodeReportedModels = Schema.decodeUnknownOption(Schema.fromJsonString(ReportedModels));
-
-export interface PublicProviderModels {
-  readonly models: ReadonlyArray<ProviderModel>;
-  readonly fallbackOptions: ReadonlyArray<OptionDescriptor>;
-  readonly reportedAt: string;
-  readonly workerId: string | null;
-}
-
-export interface PublicProviderView {
-  readonly providerId: string;
-  readonly displayName: string;
-  readonly protocol: string;
-  readonly enabled: boolean;
-  readonly authMode: ProviderAuthMode;
-  readonly hasApiKey: boolean;
-  readonly keyHint: string | null;
-  readonly binaryPath: string | null;
-  readonly homePath: string | null;
-  readonly baseUrl: string | null;
-  readonly defaultModel: string | null;
-  readonly isBuiltin: boolean;
-  readonly oauthStatus: ProviderOAuthStatus;
-  readonly oauthAccount: string | null;
-  readonly updatedAt: string;
-  readonly activeOAuthFlow: PublicOAuthFlowView | null;
-  /** As last reported by a worker that has the agent; null until one has. */
-  readonly offered: PublicProviderModels | null;
-}
-
-export interface CreateProviderInput {
-  readonly providerId: string;
-  readonly displayName: string;
-  readonly protocol: string;
-  readonly authMode?: ProviderAuthMode;
-  readonly apiKey?: string;
-  readonly binaryPath?: string;
-  readonly homePath?: string;
-  readonly baseUrl?: string;
-  readonly defaultModel?: string;
-}
-
-/** An absent field keeps its value; null clears a nullable one. */
-export interface UpdateProviderInput {
-  readonly displayName?: string;
-  readonly enabled?: boolean;
-  readonly authMode?: ProviderAuthMode;
-  readonly apiKey?: string;
-  readonly binaryPath?: string | null;
-  readonly homePath?: string | null;
-  readonly baseUrl?: string | null;
-  readonly defaultModel?: string | null;
-}
-
-export interface WorkerCredentials {
-  readonly providerId: string;
-  /** Which agent it is an instance of; absent for a provider nobody added. */
-  readonly protocol?: string;
-  readonly authMode: ProviderAuthMode;
-  readonly apiKey?: string;
-  readonly baseUrl?: string;
-  readonly defaultModel?: string;
-  readonly homePath?: string;
-  readonly binaryPath?: string;
-}
-
-export interface WorkerOAuthPoll {
-  readonly pendingFlows: ReadonlyArray<{
-    readonly flowId: string;
-    readonly providerId: string;
-    readonly protocol: string;
-    readonly authMethod: string;
-    readonly binaryPath: string | null;
-    readonly homePath: string | null;
-  }>;
-  readonly submittedCodes: ReadonlyArray<{ readonly flowId: string; readonly code: string }>;
-  readonly cancelledFlowIds: ReadonlyArray<string>;
-  /** Every enabled provider, for the worker to say which models it finds for it. `revision` changes with its settings. */
-  readonly instances: ReadonlyArray<{ readonly providerId: string; readonly protocol: string; readonly revision: string }>;
-}
-
-export interface WorkerOAuthReport {
-  readonly flowId?: string;
-  readonly status?: OAuthFlowStatus;
-  readonly signInUrl?: string | null;
-  readonly userCode?: string | null;
-  readonly detailMessage?: string | null;
-  readonly providerStatuses?: ReadonlyArray<{
-    readonly providerId: string;
-    readonly oauthStatus: ProviderOAuthStatus;
-    readonly oauthAccount?: string | null;
-  }>;
-  readonly workerId?: string;
-  readonly providerModels?: ReadonlyArray<{
-    readonly providerId: string;
-    readonly models: ReadonlyArray<ProviderModel>;
-    readonly fallbackOptions: ReadonlyArray<OptionDescriptor>;
-  }>;
-}
+const decodeReportedModels = Schema.decodeUnknownOption(Schema.fromJsonString(ReportedModelsSchema));
 
 const DEFAULT_PROVIDERS = PROVIDER_CATALOG.map((provider) => ({
   provider_id: provider.id,
@@ -173,7 +61,7 @@ const toFlowView = (row: ProviderOAuthFlowRow): PublicOAuthFlowView => ({
   updatedAt: row.updated_at,
 });
 
-const toModels = (row: ProviderCredentialRow): PublicProviderModels | null => {
+const toModels = (row: ProviderCredentialRow): NonNullable<PublicProviderView["offered"]> | null => {
   const reported = Option.getOrUndefined(decodeReportedModels(row.models_json));
   return reported && row.models_reported_at ? { ...reported, reportedAt: row.models_reported_at, workerId: row.models_worker_id } : null;
 };

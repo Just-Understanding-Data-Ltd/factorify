@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import {
   AttachmentRefSchema,
   BenchmarkComparisonMatrix,
@@ -11,7 +12,6 @@ import {
   type WorkflowViewSectionId,
   type WorkflowViewTabId,
 } from "@factorify/application/control-plane/schemas";
-import { OptionDescriptorSchema, ProviderModelSchema } from "@factorify/provider-core/model";
 import { RunEntrySchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { FactoryRowSchema, QueueRowSchema, RunRowSchema, WorkerRowSchema } from "./rows";
 import { NullableNumber, NullableString } from "./field-schemas";
@@ -476,50 +476,7 @@ export const SchedulesListDataSchema = Schema.Struct({
   schedules: Schema.Array(WorkflowScheduleRowSchema),
   presets: Schema.Array(CronPresetSchema),
 });
-const ProviderOAuthFlowViewSchema = Schema.Struct({
-  flowId: Schema.String,
-  providerId: Schema.String,
-  status: Schema.Literals(["pending", "awaiting_url", "awaiting_code", "authenticated", "failed", "cancelled"]),
-  authMethod: Schema.String,
-  signInUrl: NullableString,
-  userCode: NullableString,
-  hasSubmittedCode: Schema.Boolean,
-  workerId: NullableString,
-  detailMessage: NullableString,
-  createdAt: Schema.String,
-  updatedAt: Schema.String,
-});
-
-export const ProviderCredentialViewSchema = Schema.Struct({
-  providerId: Schema.String,
-  displayName: Schema.String,
-  protocol: Schema.String,
-  enabled: Schema.Boolean,
-  authMode: Schema.Literals(["oauth", "api_key"]),
-  hasApiKey: Schema.Boolean,
-  keyHint: NullableString,
-  binaryPath: NullableString,
-  homePath: NullableString,
-  baseUrl: NullableString,
-  defaultModel: NullableString,
-  isBuiltin: Schema.Boolean,
-  oauthStatus: Schema.Literals(["unknown", "authenticated", "unauthenticated", "pending"]),
-  oauthAccount: NullableString,
-  updatedAt: Schema.String,
-  activeOAuthFlow: Schema.NullOr(ProviderOAuthFlowViewSchema),
-  /** The models a worker last found, each with the settings it takes. Absent from an older control plane. */
-  offered: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Struct({
-        models: Schema.Array(ProviderModelSchema),
-        fallbackOptions: Schema.Array(OptionDescriptorSchema),
-        reportedAt: Schema.String,
-        workerId: NullableString,
-      }),
-    ),
-  ),
-});
-export type ProviderCredentialView = typeof ProviderCredentialViewSchema.Type;
+export type ProviderCredentialView = AnswerOf<typeof cp.providers.listProviders>["providers"][number];
 
 export const WebhookTriggerViewSchema = Schema.Struct({
   id: Schema.String,
@@ -600,8 +557,6 @@ export const AuditPageSchema = Schema.Struct({
 });
 export type AuditPage = typeof AuditPageSchema.Type;
 
-export const ProviderResponseSchema = Schema.Struct({ provider: ProviderCredentialViewSchema });
-export const ProviderOAuthFlowResponseSchema = Schema.Struct({ flow: ProviderOAuthFlowViewSchema });
 export const WebhookResponseSchema = Schema.Struct({ trigger: WebhookTriggerViewSchema });
 /** POST /v1/webhooks: the signing secret is shown once, here, and never again. */
 export const WebhookCreatedSchema = Schema.Struct({ trigger: WebhookTriggerViewSchema, signingSecretOnce: Schema.String });

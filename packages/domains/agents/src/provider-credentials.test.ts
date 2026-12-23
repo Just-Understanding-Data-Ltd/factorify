@@ -69,7 +69,7 @@ describe("provider credentials service", () => {
     await run(service.ensureDefaults());
     await run(service.createProvider({ providerId: "claude-b", displayName: "Claude B", protocol: "claude-agent-rpc", homePath: "/srv/b" }));
     await run(service.updateProvider("pi", { enabled: false }));
-    const instances = () => run(service.pollOAuthFlowsForWorker("w1")).then((poll) => poll.instances);
+    const instances = () => run(service.pollOAuthFlowsForWorker("w1")).then((poll) => poll.instances ?? []);
     const before = await instances();
     expect(before.find(({ providerId }) => providerId === "claude-b")?.protocol).toBe("claude-agent-rpc");
     expect(before.map(({ providerId }) => providerId)).not.toContain("pi");

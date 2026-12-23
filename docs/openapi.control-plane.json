@@ -5301,6 +5301,44 @@
           "providerId"
         ]
       },
+      "ProvidersResolveCredentialsOutput": {
+        "type": "object",
+        "properties": {
+          "providerId": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "authMode": {
+            "type": "string",
+            "enum": [
+              "oauth",
+              "api_key"
+            ]
+          },
+          "apiKey": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "defaultModel": {
+            "type": "string"
+          },
+          "homePath": {
+            "type": "string"
+          },
+          "binaryPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "providerId",
+          "authMode"
+        ],
+        "additionalProperties": true
+      },
       "ProvidersPollOAuthInput": {
         "type": "object",
         "properties": {
@@ -5311,6 +5349,114 @@
         "required": [
           "workerId"
         ]
+      },
+      "ProvidersPollOAuthOutput": {
+        "type": "object",
+        "properties": {
+          "pendingFlows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "flowId": {
+                  "type": "string"
+                },
+                "providerId": {
+                  "type": "string"
+                },
+                "protocol": {
+                  "type": "string"
+                },
+                "authMethod": {
+                  "type": "string"
+                },
+                "binaryPath": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "homePath": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "flowId",
+                "providerId",
+                "protocol",
+                "authMethod",
+                "binaryPath",
+                "homePath"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "submittedCodes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "flowId": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "flowId",
+                "code"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "cancelledFlowIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "instances": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "providerId": {
+                  "type": "string"
+                },
+                "protocol": {
+                  "type": "string"
+                },
+                "revision": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "providerId",
+                "protocol",
+                "revision"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "pendingFlows",
+          "submittedCodes",
+          "cancelledFlowIds"
+        ],
+        "additionalProperties": true
       },
       "ProvidersReportOAuthInput": {
         "type": "object",
@@ -5633,6 +5779,503 @@
         },
         "required": []
       },
+      "ProvidersReportOAuthOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
+      "ProviderSignIn": {
+        "type": "object",
+        "properties": {
+          "flowId": {
+            "type": "string"
+          },
+          "providerId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "awaiting_url",
+              "awaiting_code",
+              "authenticated",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "authMethod": {
+            "type": "string"
+          },
+          "signInUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "userCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hasSubmittedCode": {
+            "type": "boolean"
+          },
+          "workerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detailMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "flowId",
+          "providerId",
+          "status",
+          "authMethod",
+          "signInUrl",
+          "userCode",
+          "hasSubmittedCode",
+          "workerId",
+          "detailMessage",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": true
+      },
+      "Provider": {
+        "type": "object",
+        "properties": {
+          "providerId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "authMode": {
+            "type": "string",
+            "enum": [
+              "oauth",
+              "api_key"
+            ]
+          },
+          "hasApiKey": {
+            "type": "boolean"
+          },
+          "keyHint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "binaryPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "homePath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "defaultModel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isBuiltin": {
+            "type": "boolean"
+          },
+          "oauthStatus": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "authenticated",
+              "unauthenticated",
+              "pending"
+            ]
+          },
+          "oauthAccount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "activeOAuthFlow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderSignIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offered": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "models": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "aliases": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "isDefault": {
+                          "type": "boolean"
+                        },
+                        "options": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "select"
+                                    ]
+                                  },
+                                  "options": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "label": {
+                                          "type": "string"
+                                        },
+                                        "description": {
+                                          "type": "string"
+                                        },
+                                        "isDefault": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "label"
+                                      ],
+                                      "additionalProperties": true
+                                    }
+                                  },
+                                  "role": {
+                                    "type": "string",
+                                    "enum": [
+                                      "reasoning"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "type",
+                                  "options"
+                                ],
+                                "additionalProperties": true
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "boolean"
+                                    ]
+                                  },
+                                  "currentValue": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "type"
+                                ],
+                                "additionalProperties": true
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "fallbackOptions": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "description": {
+                              "type": "string"
+                            },
+                            "type": {
+                              "type": "string",
+                              "enum": [
+                                "select"
+                              ]
+                            },
+                            "options": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "isDefault": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ],
+                                "additionalProperties": true
+                              }
+                            },
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "reasoning"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "label",
+                            "type",
+                            "options"
+                          ],
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "description": {
+                              "type": "string"
+                            },
+                            "type": {
+                              "type": "string",
+                              "enum": [
+                                "boolean"
+                              ]
+                            },
+                            "currentValue": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "label",
+                            "type"
+                          ],
+                          "additionalProperties": true
+                        }
+                      ]
+                    }
+                  },
+                  "reportedAt": {
+                    "type": "string"
+                  },
+                  "workerId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "models",
+                  "fallbackOptions",
+                  "reportedAt",
+                  "workerId"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "providerId",
+          "displayName",
+          "protocol",
+          "enabled",
+          "authMode",
+          "hasApiKey",
+          "keyHint",
+          "binaryPath",
+          "homePath",
+          "baseUrl",
+          "defaultModel",
+          "isBuiltin",
+          "oauthStatus",
+          "oauthAccount",
+          "updatedAt",
+          "activeOAuthFlow"
+        ],
+        "additionalProperties": true
+      },
+      "ProvidersListOutput": {
+        "type": "object",
+        "properties": {
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            }
+          }
+        },
+        "required": [
+          "providers"
+        ],
+        "additionalProperties": true
+      },
       "ProvidersCreateInput": {
         "type": "object",
         "properties": {
@@ -5674,6 +6317,18 @@
           "protocol"
         ]
       },
+      "ProvidersCreateOutput": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "additionalProperties": true
+      },
       "ProvidersStartOAuthInput": {
         "type": "object",
         "properties": {
@@ -5682,6 +6337,30 @@
           }
         },
         "required": []
+      },
+      "ProvidersStartOAuthOutput": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "$ref": "#/components/schemas/ProviderSignIn"
+          }
+        },
+        "required": [
+          "flow"
+        ],
+        "additionalProperties": true
+      },
+      "ProvidersGetOAuthFlowOutput": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "$ref": "#/components/schemas/ProviderSignIn"
+          }
+        },
+        "required": [
+          "flow"
+        ],
+        "additionalProperties": true
       },
       "ProvidersSubmitOAuthCodeInput": {
         "type": "object",
@@ -5693,6 +6372,42 @@
         "required": [
           "code"
         ]
+      },
+      "ProvidersSubmitOAuthCodeOutput": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "$ref": "#/components/schemas/ProviderSignIn"
+          }
+        },
+        "required": [
+          "flow"
+        ],
+        "additionalProperties": true
+      },
+      "ProvidersCancelOAuthOutput": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "$ref": "#/components/schemas/ProviderSignIn"
+          }
+        },
+        "required": [
+          "flow"
+        ],
+        "additionalProperties": true
+      },
+      "ProvidersClearApiKeyOutput": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "additionalProperties": true
       },
       "ProvidersUpdateInput": {
         "type": "object",
@@ -5755,6 +6470,33 @@
           }
         },
         "required": []
+      },
+      "ProvidersUpdateOutput": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "additionalProperties": true
+      },
+      "ProvidersDeleteOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
       },
       "WebhooksCreateInput": {
         "type": "object",
@@ -6203,60 +6945,63 @@
           "factoryId"
         ]
       },
+      "ServiceAccount": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "operator",
+              "worker"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "created_at",
+          "last_used_at",
+          "revoked_at"
+        ],
+        "additionalProperties": true
+      },
       "ServiceAccountsListOutput": {
         "type": "object",
         "properties": {
           "accounts": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "role": {
-                  "type": "string",
-                  "enum": [
-                    "operator",
-                    "worker"
-                  ]
-                },
-                "created_at": {
-                  "type": "string"
-                },
-                "last_used_at": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "revoked_at": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "id",
-                "name",
-                "role",
-                "created_at",
-                "last_used_at",
-                "revoked_at"
-              ],
-              "additionalProperties": true
+              "$ref": "#/components/schemas/ServiceAccount"
             }
           }
         },
@@ -6294,54 +7039,7 @@
             ]
           },
           "account": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "role": {
-                "type": "string",
-                "enum": [
-                  "operator",
-                  "worker"
-                ]
-              },
-              "created_at": {
-                "type": "string"
-              },
-              "last_used_at": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "revoked_at": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "role",
-              "created_at",
-              "last_used_at",
-              "revoked_at"
-            ],
-            "additionalProperties": true
+            "$ref": "#/components/schemas/ServiceAccount"
           },
           "tokenOnce": {
             "type": "string"
@@ -6364,54 +7062,7 @@
             ]
           },
           "account": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "role": {
-                "type": "string",
-                "enum": [
-                  "operator",
-                  "worker"
-                ]
-              },
-              "created_at": {
-                "type": "string"
-              },
-              "last_used_at": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "revoked_at": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "role",
-              "created_at",
-              "last_used_at",
-              "revoked_at"
-            ],
-            "additionalProperties": true
+            "$ref": "#/components/schemas/ServiceAccount"
           }
         },
         "required": [
@@ -10589,7 +11240,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersResolveCredentialsOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -10627,7 +11285,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersPollOAuthOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -10665,7 +11330,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersReportOAuthOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -10700,7 +11372,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersListOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -10740,7 +11419,14 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersCreateOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -10792,7 +11478,14 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersStartOAuthOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -10842,7 +11535,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersGetOAuthFlowOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -10902,7 +11602,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersSubmitOAuthCodeOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -10952,7 +11659,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersCancelOAuthOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -10994,7 +11708,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersClearApiKeyOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -11046,7 +11767,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersUpdateOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -11086,7 +11814,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersDeleteOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"

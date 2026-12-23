@@ -19,6 +19,7 @@ import {
 } from "@factorify/sdk/protocol";
 import { Data, Effect, Option, Schedule, Schema } from "effect";
 import {
+  type AnswerOf,
   type ControlPlaneClientError,
   controlPlaneContracts,
   makeControlPlaneClient as makeCatalogClient,
@@ -129,49 +130,10 @@ export type Conversations = typeof SessionsSchema.Type & typeof MessagesSchema.T
 export type AgentMessage = Conversations["messages"][number];
 export type AgentSession = Conversations["sessions"][number];
 
-const ProviderCredentialSchema = Schema.Struct({
-  providerId: Schema.String,
-  protocol: Schema.optionalKey(Schema.String),
-  authMode: Schema.Literals(["oauth", "api_key"]),
-  apiKey: Schema.optionalKey(Schema.String),
-  baseUrl: Schema.optionalKey(Schema.String),
-  defaultModel: Schema.optionalKey(Schema.String),
-  homePath: Schema.optionalKey(Schema.String),
-  binaryPath: Schema.optionalKey(Schema.String),
-});
-export type ProviderCredential = typeof ProviderCredentialSchema.Type;
-
-/** The parts of GET /v1/providers a worker reads. */
-const ProvidersSchema = Schema.Struct({
-  providers: Schema.Array(
-    Schema.Struct({
-      providerId: Schema.String,
-      protocol: Schema.String,
-      enabled: Schema.Boolean,
-      binaryPath: Schema.NullOr(Schema.String),
-      updatedAt: Schema.String,
-    }),
-  ),
-});
-export type ProviderInstance = (typeof ProvidersSchema.Type)["providers"][number];
-
-const OAuthPollSchema = Schema.Struct({
-  pendingFlows: Schema.Array(
-    Schema.Struct({
-      flowId: Schema.String,
-      providerId: Schema.String,
-      protocol: Schema.String,
-      authMethod: Schema.String,
-      binaryPath: Schema.NullOr(Schema.String),
-      homePath: Schema.NullOr(Schema.String),
-    }),
-  ),
-  submittedCodes: Schema.Array(Schema.Struct({ flowId: Schema.String, code: Schema.String })),
-  cancelledFlowIds: Schema.Array(Schema.String),
-  /** Absent from a control plane older than this. */
-  instances: Schema.optionalKey(Schema.Array(Schema.Struct({ providerId: Schema.String, protocol: Schema.String, revision: Schema.String }))),
-});
-export type ProviderInstanceRef = NonNullable<(typeof OAuthPollSchema.Type)["instances"]>[number];
+export type ProviderCredential = AnswerOf<typeof providers.resolveWorkerCredentials>;
+/** The parts of a provider that a worker reads. */
+export type ProviderInstance = Pick<AnswerOf<typeof providers.listProviders>["providers"][number], "providerId" | "protocol" | "enabled" | "binaryPath" | "updatedAt">;
+export type ProviderInstanceRef = NonNullable<AnswerOf<typeof providers.pollOAuthFlows>["instances"]>[number];
 
 const RefusalSchema = Schema.fromJsonString(Schema.Struct({ error: Schema.String }));
 
@@ -210,6 +172,10 @@ export const makeControlPlaneClient = (cfg: {
   const call = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], timeoutMs = 15_000) =>
     // The clock of the timeout starts anew when the call is tried again.
     Effect.suspend(() => catalog.call(entry, input, { signal: AbortSignal.timeout(timeoutMs) })).pipe(Effect.mapError(asWorkerError));
+
+  /** For a contract that declares its answer. */
+  const ask = <C extends UseCaseContract, A extends object>(entry: C & { readonly output: Schema.Codec<A, object> }, input: C["input"]["Encoded"]): Effect.Effect<A, WorkerClientError> =>
+    Effect.suspend(() => catalog.ask<C, A>(entry, input, { signal: AbortSignal.timeout(15_000) })).pipe(Effect.mapError(asWorkerError), Effect.map(({ value }) => value));
 
   /** For an answer that the worker does not read. */
   const send = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], timeoutMs?: number): Effect.Effect<void, WorkerClientError> =>
@@ -310,11 +276,11 @@ export const makeControlPlaneClient = (cfg: {
     upsertEnrichment: (runId: string, enrichment: InputOf<typeof enrichments.upsertRunEnrichment, "runId">) =>
       send(enrichments.upsertRunEnrichment, { ...enrichment, runId }),
 
-    resolveProviderCredential: (providerId: string) => read(ProviderCredentialSchema, providers.resolveWorkerCredentials, { providerId }),
+    resolveProviderCredential: (providerId: string) => ask(providers.resolveWorkerCredentials, { providerId }),
 
-    listProviders: () => Effect.map(read(ProvidersSchema, providers.listProviders, {}), ({ providers }) => providers),
+    listProviders: (): Effect.Effect<ReadonlyArray<ProviderInstance>, WorkerClientError> => Effect.map(ask(providers.listProviders, {}), (answer) => answer.providers),
 
-    pollOAuthFlows: () => read(OAuthPollSchema, providers.pollOAuthFlows, { workerId }),
+    pollOAuthFlows: () => ask(providers.pollOAuthFlows, { workerId }),
 
     updateOAuthFlow: (report: WorkerOAuthReport) => send(providers.reportOAuthProgress, report),
 
