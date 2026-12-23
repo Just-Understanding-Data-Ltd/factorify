@@ -25,6 +25,12 @@ describe("guards on event ingest, enrichments and run filters", () => {
     const r1 = await postJson(`${base}/v1/events/ingest`, mkEvt("control-plane", "run_passed"), { Authorization: `Bearer ${token}` });
     expect(r1.status).toBe(401);
 
+    // What the control plane reads back to decide on proposals is its own to say, whoever holds the token.
+    for (const eventType of ["gepa_candidate_created", "gepa_candidate_refused", "gepa_proposal_skipped"]) {
+      const own = await postJson(`${base}/v1/events/ingest`, mkEvt("studio-worker", eventType), { Authorization: `Bearer ${token}` });
+      expect(own.status, eventType).toBe(401);
+    }
+
     // cli source rejected without bearer token, also from a caller that says in the body it is a worker
     for (const claimed of [{}, { caller: "worker" }]) {
       const r2 = await postJson(`${base}/v1/events/ingest`, { ...mkEvt("cli", "run_created"), ...claimed });
