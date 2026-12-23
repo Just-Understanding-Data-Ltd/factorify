@@ -83,21 +83,19 @@ export type CliRecordings = Readonly<Record<"answers" | "fails" | "is rate limit
 
 const GARBAGE = ["\u0000\u0007not json", '{"type":"assistant","message":', "null", "42", '{"type":7,"message":[{}],"result":[],"error":3}', "{}"];
 
-/** Stand in for a program that runs once per turn. `listing` is what it prints about its models when started with `argument`. */
+/** Stand in for a program that runs once per turn. */
 export const cliStandIn =
-  (recordings: CliRecordings, listing?: { readonly argument: string; readonly lines: ReadonlyArray<object> }) =>
+  (recordings: CliRecordings) =>
   (scene: Scene, dir: string): StandIn => {
     const recording: Recording =
       scene === "says nothing" ? { lines: [] } : scene === "hangs" || scene === "answers among garbage" ? recordings.answers : (recordings[scene] ?? { lines: [] });
     const printed = recording.lines.map((line) => JSON.stringify(line));
-    const text = (lines: ReadonlyArray<string>) => lines.map((line) => `${line}\n`).join("");
     return program(dir, "fake-cli.ts", {
-      lines: text(scene === "answers among garbage" ? printed.flatMap((line) => [...GARBAGE, line]) : printed),
+      lines: (scene === "answers among garbage" ? printed.flatMap((line) => [...GARBAGE, line]) : printed).map((line) => `${line}\n`).join(""),
       stderr: recording.stderr ?? "",
       exitCode: String(recording.exitCode ?? 0),
       ...(scene === "hangs" ? { hangs: "" } : {}),
       ...(scene === "uses a tool" ? { tool: JSON.stringify(GIVEN_TOOL) } : {}),
-      ...(listing ? { listingArgument: listing.argument, listing: text(listing.lines.map((line) => JSON.stringify(line))) } : {}),
     });
   };
 
