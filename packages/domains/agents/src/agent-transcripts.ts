@@ -203,7 +203,7 @@ export const makeAgentTranscripts = (db: ControlPlaneSqlite) => ({
           .where(eq(agentMessages.run_id, runId))
           .orderBy(asc(agentMessages.created_at), asc(agentMessages.turn_index))
           .all();
-      }, IMMEDIATE),
+      }),
     ),
 
   /** Record the next turn of a session, with its attachments resolved against the run's artifacts. */

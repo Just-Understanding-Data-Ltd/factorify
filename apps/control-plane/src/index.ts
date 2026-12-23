@@ -184,8 +184,9 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       accountRole: (token) => Option.getOrUndefined(runSync(Effect.option(useCaseDeps.serviceAccounts.authenticate(token))))?.role,
     };
     const { runtimeMetrics, backup: runBackup } = useCaseDeps;
-    // Seeds the built-in providers too.
-    const providers = yield* useCaseDeps.providerCredentials.listProviders().pipe(
+    // Seeds the built-in providers.
+    const providers = yield* useCaseDeps.providerCredentials.ensureDefaults().pipe(
+      Effect.andThen(useCaseDeps.providerCredentials.listProviders()),
       Effect.mapError(({ code, message }) => refuse(code, message)),
     );
     const activeSseResponses = new Set<ServerResponse>();

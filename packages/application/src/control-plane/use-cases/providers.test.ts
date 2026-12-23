@@ -27,6 +27,7 @@ const setup = async () => {
     enterpriseRepo: makeEnterpriseRepo(testDb.db),
     bus: testDb.bus,
   };
+  await Effect.runPromise(deps.providerCredentials.ensureDefaults());
   return { ...testDb, deps };
 };
 

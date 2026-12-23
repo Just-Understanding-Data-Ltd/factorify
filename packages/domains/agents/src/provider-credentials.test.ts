@@ -21,6 +21,12 @@ const setup = () => {
 };
 
 describe("provider credentials service", () => {
+  it("writes nothing when it lists the providers of a database without any", async () => {
+    const { db, service } = setup();
+    expect(await run(service.listProviders())).toEqual([]);
+    expect(db.select().from(providerCredentials).all()).toEqual([]);
+  });
+
   it("seeds the built-in providers once and keeps an operator's changes on reseed", async () => {
     const { service } = setup();
     await run(service.ensureDefaults());
@@ -60,6 +66,7 @@ describe("provider credentials service", () => {
 
   it("serves the models a worker last found for each instance, and tells workers which instances there are", async () => {
     const { db, service } = setup();
+    await run(service.ensureDefaults());
     await run(service.createProvider({ providerId: "claude-b", displayName: "Claude B", protocol: "claude-agent-rpc", homePath: "/srv/b" }));
     await run(service.updateProvider("pi", { enabled: false }));
     const instances = () => run(service.pollOAuthFlowsForWorker("w1")).then((poll) => poll.instances);
@@ -129,6 +136,7 @@ describe("provider credentials service", () => {
 
   it("cancels the provider's earlier flow when a new one starts, and refuses an unknown provider", async () => {
     const { service } = setup();
+    await run(service.ensureDefaults());
     const first = await run(service.startOAuthFlow("claude", "oauth"));
     const second = await run(service.startOAuthFlow("claude", "device"));
     expect(await run(service.getOAuthFlow(first.flowId))).toMatchObject({ status: "cancelled" });
@@ -140,6 +148,7 @@ describe("provider credentials service", () => {
 
   it("hands a worker at most four pending flows, each code once, and the flows it must stop", async () => {
     const { service } = setup();
+    await run(service.ensureDefaults());
     const providerIds = ["claude", "codex", "agy", "pi", "openai-compat"];
     for (const providerId of providerIds) await run(service.startOAuthFlow(providerId, "oauth"));
     const claimed = await run(service.pollOAuthFlowsForWorker("w1"));
@@ -169,6 +178,7 @@ describe("provider credentials service", () => {
 
   it("keeps an ended flow's final state and a completed sign-in against later reports", async () => {
     const { service } = setup();
+    await run(service.ensureDefaults());
     const flow = await run(service.startOAuthFlow("claude", "oauth"));
     await run(service.updateOAuthFlowFromWorker({ flowId: flow.flowId, status: "authenticated" }));
     await run(service.updateOAuthFlowFromWorker({ flowId: flow.flowId, status: "failed", detailMessage: "killed" }));

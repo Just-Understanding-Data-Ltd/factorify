@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog } from "../catalog";
@@ -57,9 +61,7 @@ const runEveryGet = async (deps: ControlPlaneDeps, ids: Readonly<Record<string, 
 
 /** What the server does at boot before it serves anything. */
 const boot = (deps: ControlPlaneDeps) =>
-  Effect.runPromise(
-    Effect.all([deps.execRepo.ensureQueue("default", 4), deps.providerCredentials.ensureDefaults()]),
-  );
+  Effect.runPromise(deps.execRepo.ensureQueue("default", 4));
 
 const BASE_IDS = {
   factoryId: "f-read",
@@ -228,5 +230,23 @@ describe("GET use cases are read-only", () => {
     expect(results.filter((r) => r.outcome !== "ok").map((r) => `${r.id}: ${r.outcome}`)).toEqual([]);
     expect(results).toHaveLength(getEntries.length);
     await Effect.runPromise(db.close());
+  });
+  // @spec INV-DISPATCH-023
+  it("answers every GET while another connection is writing", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "factorify-read-only-"));
+    const dbPath = join(folder, "factorify.sqlite");
+    const { db, deps } = await Effect.runPromise(openUseCaseTestDeps(undefined, { dbPath }));
+    await boot(deps);
+    const ids = await seedDatabase(deps, db);
+    db.raw.exec("PRAGMA busy_timeout = 0");
+    const writer = new DatabaseSync(dbPath);
+    writer.exec("BEGIN IMMEDIATE");
+
+    const results = await runEveryGet(deps, ids);
+
+    expect(results.filter((r) => r.outcome !== "ok").map((r) => `${r.id}: ${r.outcome}`)).toEqual([]);
+    writer.close();
+    await Effect.runPromise(db.close());
+    rmSync(folder, { recursive: true });
   });
 });

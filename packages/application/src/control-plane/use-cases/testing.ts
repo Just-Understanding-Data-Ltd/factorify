@@ -64,6 +64,8 @@ export const openUseCaseTestDeps = Effect.fnUntraced(function* (
     artifactsRoot,
     build,
   });
+  // The server does this when it starts.
+  yield* deps.providerCredentials.ensureDefaults();
   return { ...testDb, deps };
 });
 
