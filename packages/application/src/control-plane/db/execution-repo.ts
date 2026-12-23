@@ -1,4 +1,4 @@
-import { Effect, Option } from "effect";
+import { Effect, Option, Predicate } from "effect";
 import {
   findQueue,
   listQueues,
@@ -77,6 +77,9 @@ const needsOf = (requiredCapabilities: string | null): ReadonlyArray<string> =>
 
 export const makeExecutionRepo = (db: SqliteDb) => {
   const nowIso = () => new Date().toISOString();
+
+  /** A run with its factory's pass mark, so a reader can tell whether its score passes. */
+  const getRun = (id: string) => attempt("get", () => findRun(db.orm, id));
 
   /** The runs in line at `at`, in the order they are claimed, with what each asks of a worker. */
   function* inLine(at: string): Generator<QueuedRun> {
@@ -330,8 +333,11 @@ export const makeExecutionRepo = (db: SqliteDb) => {
     ): Effect.Effect<LeaseRenewal, ControlPlaneError> =>
       db.withImmediateTx(() => renewRunLease(db.orm, workerId, params)),
 
-    /** A run with its factory's pass mark, so a reader can tell whether its score passes. */
-    getRun: (id: string) => attempt("get", () => findRun(db.orm, id)),
+    getRun,
+
+    /** The run, or not_found: every call about one run answers 404 when there is none. */
+    requireRun: (id: string) =>
+      Effect.filterOrFail(getRun(id), Predicate.isNotUndefined, () => refuse("not_found", `Run "${id}" not found`)),
   };
 };
 

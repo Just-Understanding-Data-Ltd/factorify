@@ -1,9 +1,7 @@
 import { Schema } from "effect";
-import { FactoryEventEnvelopeSchema, FactoryEventRowSchema } from "@domains/factory-runs/api";
+import { EventCountsSchema, FactoryEventEnvelopeSchema, FactoryEventRowSchema } from "@domains/factory-runs/api";
 import { contract, PageEndFields, QueryCursor, QueryText, QueryPageSize, WRITE } from "./contract";
 
-/** How many events of each type the log holds. */
-export const EventCountsSchema = Schema.Array(Schema.Struct({ event_type: Schema.String, cnt: Schema.Finite }));
 
 export const eventSchema = contract({
   id: "events.schema",

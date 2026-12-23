@@ -1,7 +1,6 @@
 import { EnrichmentUpsertInputSchema, RunEnrichmentSchema } from "@domains/factory-runs/api";
 import { Schema } from "effect";
-import { contract, WRITE_IDEMPOTENT } from "./contract";
-import { RunIdInput } from "./runs";
+import { contract, RunIdInput, WRITE_IDEMPOTENT } from "./contract";
 
 export const listRunEnrichments = contract({
   id: "enrichments.list",

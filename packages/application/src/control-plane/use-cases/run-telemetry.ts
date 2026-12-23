@@ -9,7 +9,6 @@ import { SCORE_METRIC } from "@factorify/sdk/factory-settings";
 import { keysetPage, readKeysetCursor } from "../db/keyset";
 import { refuse, useCase } from "../use-case";
 import * as contract from "../catalog/run-telemetry";
-import { requireRun } from "./runs";
 
 export const listRuns = useCase({
   ...contract.listRuns,
@@ -44,7 +43,7 @@ export const recordRunMetric = useCase({
   deps: ["db", "execRepo", "instrumentation", "bus"],
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
-      const run = yield* requireRun(deps.execRepo, runId);
+      const run = yield* deps.execRepo.requireRun(runId);
       const isScore = input.metricKey === SCORE_METRIC;
       if (isScore && !(input.value >= 0 && input.value <= 100)) {
         return yield* refuse("bad_request", "A run's score is a number from 0 to 100");

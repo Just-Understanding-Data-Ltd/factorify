@@ -6,7 +6,6 @@
 import { Effect } from "effect";
 import { useCase } from "../use-case";
 import * as contract from "../catalog/workflow-signals";
-import { requireRun } from "./runs";
 
 export const listRunSignals = useCase({
   ...contract.listRunSignals,
@@ -19,7 +18,7 @@ export const sendRunSignal = useCase({
   deps: ["execRepo", "configStore", "workflow", "auditLog", "instrumentation", "bus"],
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
-      const run = yield* requireRun(deps.execRepo, runId);
+      const run = yield* deps.execRepo.requireRun(runId);
       const { events, ...out } = yield* deps.workflow.sendSignal({ runId, ...input, limits: deps.configStore.getConfig().runs });
       if (out.duplicate) return { ok: true as const, ...out };
       // A decision or wake the signal caused committed with it; announce it to live subscribers.

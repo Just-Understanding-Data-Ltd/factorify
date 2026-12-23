@@ -5,13 +5,12 @@
 import { Effect } from "effect";
 import { useCase } from "../use-case";
 import * as contract from "../catalog/run-transcripts";
-import { requireRun, transcriptFilter } from "./runs";
 
 export const listRunMessages = useCase({
   ...contract.listRunMessages,
   deps: ["agentTranscripts"],
   run: (deps, { runId, ...filter }) =>
-    deps.agentTranscripts.listMessages(runId, transcriptFilter(filter)).pipe(Effect.map((messages) => ({ runId, messages }))),
+    deps.agentTranscripts.listMessages(runId, filter).pipe(Effect.map((messages) => ({ runId, messages }))),
 });
 
 export const recordRunMessage = useCase({
@@ -19,7 +18,7 @@ export const recordRunMessage = useCase({
   deps: ["execRepo", "agentTranscripts", "instrumentation", "bus"],
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
-      const run = yield* requireRun(deps.execRepo, runId);
+      const run = yield* deps.execRepo.requireRun(runId);
       const message = yield* deps.agentTranscripts.recordMessage(runId, input);
       yield* deps.instrumentation.emit({
         // One event, however often the worker sends the message.
@@ -41,7 +40,7 @@ export const listRunStreamItems = useCase({
   ...contract.listRunStreamItems,
   deps: ["agentTranscripts"],
   run: (deps, { runId, ...filter }) =>
-    deps.agentTranscripts.listStreamItems(runId, transcriptFilter(filter)).pipe(Effect.map((items) => ({ runId, items }))),
+    deps.agentTranscripts.listStreamItems(runId, filter).pipe(Effect.map((items) => ({ runId, items }))),
 });
 
 export const recordRunStreamItem = useCase({
@@ -49,7 +48,7 @@ export const recordRunStreamItem = useCase({
   deps: ["execRepo", "agentTranscripts", "instrumentation", "bus"],
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
-      const run = yield* requireRun(deps.execRepo, runId);
+      const run = yield* deps.execRepo.requireRun(runId);
       const item = yield* deps.agentTranscripts.upsertStreamItem(runId, input);
       yield* deps.instrumentation.emit({
         eventType: "agent_stream_item",

@@ -6,8 +6,6 @@ import { Effect } from "effect";
 import type { AuditLog } from "@domains/audit";
 import { deleteR2Object, listR2Objects, putR2File, type R2S3Config, sha256OfFile } from "@domains/factory-runs";
 import { selectExpiredSqliteBackups } from "./backup-retention";
-import type { backupDatabase } from "./catalog/admin";
-import type { AnswerOf } from "./catalog/contract";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
 import { type ControlPlaneError, refuse } from "@factorify/runtime";
@@ -33,8 +31,6 @@ const keepLocalSnapshot = (snapshot: string, backupsDir: string, name: string): 
   });
 
 /** Snapshot the SQLite database (one at a time), keep it in R2 or locally, prune old copies, and audit it. */
-export type BackupRunner = (actor: string) => Effect.Effect<AnswerOf<typeof backupDatabase>, ControlPlaneError>;
-
 export const makeBackupRunner = (deps: {
   readonly db: SqliteDb;
   readonly r2Config?: R2S3Config;
@@ -42,10 +38,10 @@ export const makeBackupRunner = (deps: {
   readonly localBackupsDir?: string;
   readonly auditLog: AuditLog;
   readonly instrumentation: Instrumentation;
-}): BackupRunner => {
+}) => {
   let inFlight = false;
 
-  return (actor) =>
+  return (actor: string) =>
     Effect.gen(function* () {
       if (inFlight) {
         return yield* refuse("conflict", "SQLite backup already in progress");
@@ -120,3 +116,5 @@ export const makeBackupRunner = (deps: {
       );
     });
 };
+
+export type BackupRunner = ReturnType<typeof makeBackupRunner>;

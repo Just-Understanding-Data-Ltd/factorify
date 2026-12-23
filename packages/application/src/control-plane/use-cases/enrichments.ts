@@ -5,7 +5,6 @@ import { Effect, Option } from "effect";
 import { decodeJson, isJsonObject } from "@factorify/runtime";
 import { refuse, useCase } from "../use-case";
 import * as contract from "../catalog/enrichments";
-import { requireRun } from "./runs";
 
 const MAX_TAGS = 100;
 
@@ -20,7 +19,7 @@ export const upsertRunEnrichment = useCase({
   deps: ["execRepo", "enrichmentRepo", "instrumentation"],
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
-      const run = yield* requireRun(deps.execRepo, runId);
+      const run = yield* deps.execRepo.requireRun(runId);
       if (input.tags && input.tags.length > MAX_TAGS) return yield* refuse("bad_request", `tags exceeds maximum of ${MAX_TAGS} items`);
       if (input.itemsJson !== undefined && !Option.exists(decodeJson(input.itemsJson), Array.isArray)) {
         return yield* refuse("bad_request", "itemsJson must be a valid JSON array");

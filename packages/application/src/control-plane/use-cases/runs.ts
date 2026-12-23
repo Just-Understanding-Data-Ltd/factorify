@@ -8,28 +8,12 @@ import { artifactUrl, type RunActivity } from "@domains/factory-runs";
 import { newHexId } from "@factorify/runtime";
 import type { ReviewSubject } from "@factorify/sdk/protocol";
 import { storeRunBytes } from "../artifacts";
-import type { ExecutionRepo } from "../db/execution-repo";
 import { diagnoseRun as diagnose } from "../diagnosis/run-diagnosis";
 import { waitingReviews } from "../diagnosis/waiting-reviews";
 import type { ControlPlaneError } from "../schemas";
 import { type ControlPlaneDeps, refuse, useCase } from "../use-case";
 import { resumeRunFromStage } from "../workflow-engine";
 import * as contract from "../catalog/runs";
-
-const noSuchRun = (runId: string): ControlPlaneError => refuse("not_found", `Run "${runId}" not found`);
-
-/** The run, or not_found: every run route answers 404 for a run that does not exist. */
-export const requireRun = (execRepo: ExecutionRepo, runId: string) =>
-  execRepo.getRun(runId).pipe(Effect.flatMap((run) => (run ? Effect.succeed(run) : Effect.fail(noSuchRun(runId)))));
-
-/** A transcript filter from optional query values; an empty value filters nothing. */
-export const transcriptFilter = (input: {
-  readonly sessionId?: string | undefined;
-  readonly stageId?: string | undefined;
-}): { readonly sessionId?: string; readonly stageId?: string } => ({
-  ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-  ...(input.stageId ? { stageId: input.stageId } : {}),
-});
 
 const groupActivitiesByStage = (
   activities: ReadonlyArray<RunActivity>,
@@ -53,7 +37,7 @@ export const getRun = useCase({
   ],
   run: (deps, { runId }) =>
     Effect.gen(function* () {
-      const run = yield* requireRun(deps.execRepo, runId);
+      const run = yield* deps.execRepo.requireRun(runId);
       const artifacts = yield* deps.runArtifacts.listForRun(runId);
       const metrics = yield* deps.runMetrics.listForRun(runId);
       const sessions = yield* deps.agentSessions.list(runId);
@@ -80,9 +64,9 @@ export const getRunHierarchy = useCase({
   ],
   run: (deps, { runId, eventLimit, sessionId }) =>
     Effect.gen(function* () {
-      const run = yield* requireRun(deps.execRepo, runId);
+      const run = yield* deps.execRepo.requireRun(runId);
       const limit = Math.max(10, Math.min(1000, eventLimit));
-      const filter = transcriptFilter({ sessionId });
+      const filter = { sessionId };
       const breadcrumb = yield* deps.runHierarchy.breadcrumb(runId);
       const childrenTree = yield* deps.runHierarchy.childrenTree(runId);
       const activities = yield* deps.runHierarchy.listActivities(runId);
@@ -121,7 +105,7 @@ export const listRunEntries = useCase({
   ...contract.listRunEntries,
   deps: ["execRepo", "workflow"],
   run: (deps, { runId }) =>
-    requireRun(deps.execRepo, runId).pipe(
+    deps.execRepo.requireRun(runId).pipe(
       Effect.andThen(deps.workflow.listEntriesForRun(runId)),
       Effect.map((entries) => ({ entries })),
     ),
@@ -136,7 +120,7 @@ export const reviewRun = useCase({
   run: (deps, { runId }): Effect.Effect<ReviewSubject, ControlPlaneError> =>
     Effect.gen(function* () {
       const subject = yield* deps.runReviews.subject(runId);
-      if (!subject) return yield* noSuchRun(runId);
+      if (!subject) return yield* refuse("not_found", `Run "${runId}" not found`);
       const { annotations } = yield* deps.annotations.list({ runId }, { limit: MOST_ANNOTATIONS });
       return { ...subject, ...(yield* deps.runComparisons.others(runId)), annotations, settings: yield* deps.reviewSettings.get(subject.run.factoryId) };
     }),
@@ -145,7 +129,7 @@ export const reviewRun = useCase({
 export const diagnoseRun = useCase({
   ...contract.diagnoseRun,
   deps: ["db", "configStore", "execRepo", "workerRegistry", "instrumentation"],
-  run: (deps, { runId }) => requireRun(deps.execRepo, runId).pipe(Effect.flatMap((run) => diagnose(deps, run))),
+  run: (deps, { runId }) => deps.execRepo.requireRun(runId).pipe(Effect.flatMap((run) => diagnose(deps, run))),
 });
 
 export const listWaitingReviews = useCase({
@@ -175,7 +159,7 @@ export const listRunAttachments = useCase({
   deps: ["execRepo", "runHierarchy"],
   run: (deps, { runId }) =>
     Effect.gen(function* () {
-      yield* requireRun(deps.execRepo, runId);
+      yield* deps.execRepo.requireRun(runId);
       const rows = yield* deps.runHierarchy.listAttachments(runId);
       return {
         runId,
@@ -204,7 +188,7 @@ export const uploadRunAttachment = (
   read: Effect.Effect<{ readonly originalFilename: string; readonly mimeType: string; readonly body: Buffer }, ControlPlaneError>,
 ) =>
   Effect.gen(function* () {
-    const run = yield* requireRun(deps.execRepo, runId);
+    const run = yield* deps.execRepo.requireRun(runId);
     const { originalFilename, mimeType, body } = yield* read;
     const artifactId = newHexId("art");
     const filename = `${newHexId("att")}-${originalFilename}`;

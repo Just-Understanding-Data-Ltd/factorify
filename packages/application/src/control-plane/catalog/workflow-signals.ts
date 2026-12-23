@@ -1,7 +1,6 @@
 import { SendWorkflowSignalInputSchema, WorkflowSignalSchema } from "@domains/factory-runs/api";
 import { Schema } from "effect";
-import { contract, SPENDS } from "./contract";
-import { RunIdInput } from "./runs";
+import { contract, RunIdInput, SPENDS } from "./contract";
 
 export const listRunSignals = contract({
   id: "signals.list",

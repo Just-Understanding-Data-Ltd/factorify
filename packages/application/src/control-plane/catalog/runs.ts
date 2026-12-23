@@ -19,9 +19,7 @@ import { Schema } from "effect";
 import { ReviewSubjectSchema, RunEntrySchema } from "@factorify/sdk/protocol";
 import { RunDiagnosisSchema, WaitingReviewsSchema } from "../schemas-diagnosis";
 import { RunControlInputSchema, RunFields, RunResumeInputSchema } from "../schemas-execution";
-import { contract, DELETE, QueryText, QueryWholeNumber, SPENDS } from "./contract";
-
-export const RunIdInput = Schema.Struct({ runId: Schema.String });
+import { contract, DELETE, QueryText, QueryWholeNumber, RunIdInput, SPENDS } from "./contract";
 
 const RunWithPassMarkSchema = Schema.Struct({ ...RunFields, pass_threshold: Schema.Finite }).annotate({ identifier: "RunWithPassMark" });
 const Activities = Schema.Array(RunActivitySchema);

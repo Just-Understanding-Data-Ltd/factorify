@@ -2,8 +2,8 @@
 import { Effect } from "effect";
 import { computeJudgeAlignment } from "@domains/rubrics";
 import { encodeKeysetCursor, readKeysetCursor } from "../db/keyset";
-import type { AnnotationVerdict } from "@factorify/sdk/protocol";
-import { type ControlPlaneDeps, useCase } from "../use-case";
+import { announceAnnotation } from "../announce-annotation";
+import { useCase } from "../use-case";
 import * as contract from "../catalog/annotations";
 
 export const listAnnotations = useCase({
@@ -25,18 +25,6 @@ export const listAnnotations = useCase({
       };
     }),
 });
-
-/** Tell whoever audits or follows a run that something was said about it. */
-export const announceAnnotation = (
-  deps: Pick<ControlPlaneDeps, "auditLog" | "instrumentation" | "bus">,
-  said: { readonly runId: string; readonly factoryId: string; readonly verdict: AnnotationVerdict; readonly reviewer: string; readonly tags?: ReadonlyArray<string> | undefined },
-) =>
-  Effect.gen(function* () {
-    const { runId, factoryId, verdict, reviewer, tags = [] } = said;
-    yield* deps.auditLog.record({ actor: reviewer, action: "annotation.created", resourceType: "run", resourceId: runId, detail: { verdict } });
-    yield* deps.instrumentation.emit({ eventType: "annotation_recorded", actor: reviewer, runId, factoryId, payload: { verdict, tagCount: tags.length } });
-    deps.bus.emit("annotation.created", { runId, verdict });
-  });
 
 export const createAnnotation = useCase({
   ...contract.createAnnotation,

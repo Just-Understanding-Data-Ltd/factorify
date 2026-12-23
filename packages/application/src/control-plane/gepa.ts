@@ -32,8 +32,6 @@ import { agentCapability, choose, type NamedAgent } from "@factorify/sdk/setting
 import { Effect, Option, Result, Schema } from "effect";
 import { newHexId, parseJsonObject, utcDayStart } from "@factorify/runtime";
 import { checkArmAgents, declaredAgents } from "./arm-agents";
-import type { triggerGepa } from "./catalog/bandits";
-import type { AnswerOf } from "./catalog/contract";
 import { writeVerticalPlugin } from "./plugins";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, refuse } from "./use-case";
@@ -64,8 +62,6 @@ interface ProposalRequest {
   /** Nobody asked for it: it waits until enough runs have finished, and while candidates are undecided. */
   readonly automatic?: boolean;
 }
-
-type AskedProposal = Omit<AnswerOf<typeof triggerGepa>, "ok">;
 
 const noticeOf = (db: ProposalDeps["db"], instanceId: string): string | null =>
   someWorkerOffers(db.orm, { workflow: workflowKey(improveInstructions), capability: agentCapability(instanceId) })
@@ -191,7 +187,7 @@ const insertProposalRun = ({ db }: ProposalDeps, input: ProposalInput, now: Date
 };
 
 /** Make a proposal, or say why there is none. The limits are checked in the transaction that creates the run. */
-const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<ControlPlaneError | AskedProposal, ControlPlaneError> =>
+const propose = (deps: ProposalDeps, request: ProposalRequest) =>
   Effect.gen(function* () {
     const { enabled, provider, model, reasoning } = deps.configStore.getConfig().gepa;
     if (!enabled) return refuse("bad_request", HOW_TO_ENABLE_GEPA);
@@ -232,7 +228,7 @@ const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<Co
   });
 
 /** Ask for a proposal now. Fails with what to switch on, or with why there can be none at the moment. */
-export const requestProposal = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<AskedProposal, ControlPlaneError> =>
+export const requestProposal = (deps: ProposalDeps, request: ProposalRequest) =>
   Effect.flatMap(propose(deps, request), (made) => (made instanceof ControlPlaneError ? Effect.fail(made) : Effect.succeed(made)));
 
 /** The arm that a proposal run asks for, or why it gets none. */

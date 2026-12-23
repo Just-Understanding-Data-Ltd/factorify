@@ -1,7 +1,6 @@
 import { AgentMessageCreateInputSchema, AgentMessageSchema, AgentStreamItemSchema, AgentStreamItemUpsertInputSchema } from "@domains/agents/api";
 import { Schema } from "effect";
-import { contract, QueryText, WRITE } from "./contract";
-import { RunIdInput } from "./runs";
+import { contract, QueryText, RunIdInput, WRITE } from "./contract";
 
 const TranscriptQueryInput = Schema.Struct({
   runId: Schema.String,

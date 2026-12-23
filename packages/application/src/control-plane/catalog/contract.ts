@@ -103,6 +103,9 @@ export type AnswerOf<C extends Pick<UseCaseContract, "output">> = C["output"]["T
 /** The area of an id: `schedules` for `schedules.create`. */
 export const useCaseArea = (id: string): string => id.split(".")[0] ?? id;
 
+/** What a call about one run has to name. */
+export const RunIdInput = Schema.Struct({ runId: Schema.String });
+
 /** An optional text field of a query, and what it does. */
 export const QueryText = (description: string) => Schema.optional(Schema.String).annotate({ description });
 

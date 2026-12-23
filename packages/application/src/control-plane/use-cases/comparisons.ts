@@ -4,7 +4,7 @@ import type { Comparison } from "@factorify/sdk/protocol";
 import type { ControlPlaneError } from "../schemas";
 import { type ControlPlaneDeps, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/comparisons";
-import { announceAnnotation } from "./annotations";
+import { announceAnnotation } from "../announce-annotation";
 
 export const openComparison = useCase({
   ...contract.openComparison,

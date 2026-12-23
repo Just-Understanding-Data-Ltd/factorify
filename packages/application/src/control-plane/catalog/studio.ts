@@ -1,10 +1,10 @@
 import { Schema, Struct } from "effect";
 import { AlertSchema, AuditLogRowSchema } from "@domains/audit/api";
+import { EventCountsSchema } from "@domains/factory-runs/api";
 import { WorkerHeartbeatSchema } from "@domains/hosts/api";
 import { SpendSummarySchema } from "@domains/spend/api";
 import { ConfigWarningSchema, FactorifyConfigSchema } from "@factorify/config/schema";
 import { contract, PageEndFields, QueryCursor, QueryPageSize, WRITE_IDEMPOTENT } from "./contract";
-import { EventCountsSchema } from "./events";
 
 export const getConfig = contract({
   id: "config.get",
