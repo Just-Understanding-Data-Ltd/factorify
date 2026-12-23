@@ -1,8 +1,8 @@
 /** The size and length of a published picture, video or sound, which the workbench shows beside it. */
 import { resolve } from "node:path";
-import { probeSingleMediaFile, summarizeProbedItems } from "@factorify/application/control-plane/worker";
 import type { Artifact } from "@factorify/sdk/protocol";
 import { Effect } from "effect";
+import { probeSingleMediaFile, summarizeProbedItems } from "./media-probe";
 import type { WorkSite } from "./step-work";
 
 /** Labels are extra: a slow probe or control plane may not hold a step up for longer. */

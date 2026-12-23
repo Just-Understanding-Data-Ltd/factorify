@@ -1,6 +1,6 @@
 import { run } from "@factorify/testing/testing";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { buildR2SignedRequest, putR2Buffer } from "./r2-s3";
+import { buildR2SignedRequest, parseListObjectsV2Page, putR2Buffer } from "./r2-s3";
 
 const cfg = { accountId: "acct", bucket: "media", accessKeyId: "AK", secretAccessKey: "SK" };
 
@@ -28,4 +28,13 @@ it("gives a body that is in memory more time the larger it is", async () => {
   onTestFinished(() => timeouts.mockRestore());
   await run(putR2Buffer({ cfg, key: "film.mp4", body: Buffer.alloc(5_000_000), contentType: "video/mp4" }));
   expect(timeouts.mock.calls).toEqual([[70_000]]);
+});
+
+it("reads the objects of a listing, and where a listing that was cut off goes on", () => {
+  const contents = "<Contents><Key>backups/sqlite/a.db</Key><LastModified>2026-12-20T01:00:00.000Z</LastModified><Size>1234</Size></Contents>";
+  const objects = [{ key: "backups/sqlite/a.db", lastModifiedIso: "2026-12-20T01:00:00.000Z", size: 1234 }];
+  expect(parseListObjectsV2Page(`<ListBucketResult>${contents}</ListBucketResult>`).objects).toEqual(objects);
+  expect(
+    parseListObjectsV2Page(`<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>tok&amp;2</NextContinuationToken>${contents}</ListBucketResult>`),
+  ).toMatchObject({ isTruncated: true, nextContinuationToken: "tok&2", objects });
 });

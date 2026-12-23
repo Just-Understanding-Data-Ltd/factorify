@@ -3,7 +3,8 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, s
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { deleteR2Object, listR2Objects, putR2File, type R2S3Config, selectExpiredSqliteBackups, sha256OfFile } from "@domains/factory-runs";
+import { deleteR2Object, listR2Objects, putR2File, type R2S3Config, sha256OfFile } from "@domains/factory-runs";
+import { selectExpiredSqliteBackups } from "./backup-retention";
 import type { EnterpriseRepo } from "./db/enterprise-repo";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
