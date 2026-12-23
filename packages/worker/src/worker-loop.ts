@@ -28,9 +28,8 @@ import { runWorkflowAttempt } from "./workflow-run";
 const PLACING_TIMEOUT_MS = 1_000;
 
 /** What it takes to give back a run, from a claim's answer that cannot be read as a whole. */
-const decodeGiven = Schema.decodeUnknownOption(
-  Schema.Struct({ job: Schema.Struct({ id: Schema.String, attempts: Schema.Number, current_stage: Schema.String }) }),
-);
+const GivenRun = Schema.Struct({ id: Schema.String, attempts: Schema.Number, current_stage: Schema.String });
+const decodeGiven = Schema.decodeUnknownOption(Schema.Struct({ job: GivenRun }));
 
 export interface WorkerLoopOptions {
   readonly client: ControlPlaneClient;
@@ -204,21 +203,17 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           Effect.andThen(Deferred.succeed(outdated, `${why}. Update this worker`)),
         );
       });
-    /** Give back at once the run that such an answer to a claim hands out, without using up one of its tries. */
-    const giveBack = ({ answer }: WorkerClientError) =>
-      Option.match(decodeGiven(answer), {
-        onNone: () => Effect.void,
-        onSome: ({ job }) =>
-          completeWithRetry({
-            runId: job.id,
-            attempt: job.attempts,
-            stageId: job.current_stage,
-            ok: false,
-            retryable: true,
-            durationMs: 0,
-            errorSignature: SHUTDOWN_SIGNATURE,
-            errorMessage: "This worker could not read what the claim gave it",
-          }),
+    /** Give back at once a run that was not started, without using up one of its tries. */
+    const giveBack = ({ id, attempts, current_stage }: typeof GivenRun.Type) =>
+      completeWithRetry({
+        runId: id,
+        attempt: attempts,
+        stageId: current_stage,
+        ok: false,
+        retryable: true,
+        durationMs: 0,
+        errorSignature: SHUTDOWN_SIGNATURE,
+        errorMessage: "This worker takes no more runs",
       });
 
     const pollOnce = (): Effect.Effect<void> => {
@@ -256,10 +251,15 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         });
         if ("error" in claimed && claimed.error.answer !== undefined) {
           yield* retire(claimed.error);
-          yield* giveBack(claimed.error);
+          const given = decodeGiven(claimed.error.answer);
+          if (Option.isSome(given)) yield* giveBack(given.value.job);
         }
-        // A claim answered after stop() began starts nothing; deregister releases its lease.
-        if (!claimed.job || draining) return;
+        if (!claimed.job) return;
+        // A claim answered after the worker stopped taking runs starts nothing.
+        if (draining) {
+          yield* giveBack(claimed.job);
+          return;
+        }
         gotWork = true;
         awake.hold();
 

@@ -373,7 +373,7 @@ invariants:
     subsystem: queues
     test_ref: packages/domains/queues/src/queued-runs.test.ts
   - id: INV-DISPATCH-075
-    rule: "When a worker cannot read the control plane's answer to a claim, it shall take no more runs, shall say once that the control plane is newer than it and that it has to be updated, shall finish the runs it holds and then end as one that is stopped does. If the answer says which run it gives, the worker shall give that run back at once, without using up a try. An answer that is not JSON does not come from a control plane, and counts as no answer."
+    rule: "When a worker cannot read the control plane's answer to a claim, it shall take no more runs, shall say once that the control plane is newer than it and that it has to be updated, shall finish the runs it holds and then end as one that is stopped does. If the answer says which run it gives, the worker shall give that run back at once, without using up a try, and so it shall with a run that a claim gives it after that. An answer that is not JSON does not come from a control plane, and counts as no answer."
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/worker/src/worker-loop.test.ts

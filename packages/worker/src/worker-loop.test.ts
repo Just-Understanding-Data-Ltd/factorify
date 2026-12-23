@@ -450,6 +450,29 @@ describe("an answer that the worker cannot read", () => {
     expect(cp.sent("complete")).toMatchObject([{ runId: "run_a", ...givenBack }]);
     expect(cp.sent("claim")).toHaveLength(1);
   }, 30_000);
+
+  // @spec INV-DISPATCH-075
+  it("has the worker give back the run of a claim that is answered after it, however long the others go on", async () => {
+    let answerSecond: (given: FakeAnswer) => void = () => undefined;
+    let claims = 0;
+    const { cp, over } = await shift({
+      jobs: [],
+      engine: (flow, machine) =>
+        machine.journal.runId === "run_long" ? Effect.never : Effect.andThen(Effect.sleep("1500 millis"), runWorkflow(flow, machine)),
+      answers: (operation) => {
+        if (operation === "open-run") return { body: { ...opened, finished: "none" } };
+        if (operation !== "claim") return undefined;
+        claims += 1;
+        return claims > 2 ? new Promise((resolve) => (answerSecond = resolve)) : { body: { job: claimedRun(claims === 1 ? "run_long" : "run_a") } };
+      },
+      options: { queues: [workerQueue("agent", 3)], pollIntervalMs: 10 },
+    });
+    await until(() => expect(cp.sent("complete")).toMatchObject([{ runId: "run_a", ...givenBack }]));
+    expect(claims).toBe(3);
+    answerSecond({ body: { job: claimedRun("run_b") } });
+    await until(() => expect(cp.sent("complete")).toMatchObject([{ runId: "run_a" }, { runId: "run_b", ...givenBack }]));
+    expect(over()).toBeUndefined();
+  }, 30_000);
 });
 
 describe("the machine of a worker", () => {
