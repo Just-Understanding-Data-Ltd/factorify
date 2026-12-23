@@ -48,6 +48,15 @@ describe("the dashboard", () => {
     listed([]).expect(text("No runs yet")).toExist();
   });
 
+  it("says of each bar which hour it is, and of the first of each day which day", () => {
+    const local = (day: number, hour: number) => new Date(2026, 11, day, hour);
+    const hourOf = (instant: Date) => instant.toISOString().slice(0, 16);
+    const hourlyThroughput = [local(20, 22), local(20, 23), local(22, 9)].map((instant) => ({ hour: hourOf(instant), passed: 1, failed: 0, total: 2 }));
+    HtmlScene.start(DashboardPage, {})
+      .loaded("snapshot", { ...snapshot, analytics: { ...snapshot.analytics, hourlyThroughput } })
+      .expect(role("img", { name: "Runs of each hour" })).toHaveText(/^22Dec 20\s*23\s*09Dec 22$/);
+  });
+
   it("lists the last runs, and opens the one that is clicked", () => {
     const run = Locator.tag("tr").pipe(Locator.inside(Locator.tag("tbody")));
     open().expect(run).toHaveText(/run_1.*Tides/).click(run).expectHas(openRun("run_1"));

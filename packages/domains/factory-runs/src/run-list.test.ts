@@ -186,9 +186,9 @@ describe("the analytics", () => {
       { current_stage: "", cnt: 1 },
     ]);
     expect(analytics.scoreBuckets).toEqual([
-      { bucket: "<70", cnt: 1 },
       { bucket: "90-100", cnt: 2 },
       { bucket: "70-79", cnt: 1 },
+      { bucket: "<70", cnt: 1 },
     ]);
     // The last 24 hours, the oldest first.
     expect(analytics.hourlyThroughput).toHaveLength(24);

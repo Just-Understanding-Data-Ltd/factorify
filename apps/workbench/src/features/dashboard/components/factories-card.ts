@@ -39,7 +39,7 @@ export const FactoryShape = Html.component({
     if (shape._tag === "Failure") return line.children("Its latest run could not be loaded.");
     if (shape._tag !== "Success") return line.children("Loading its latest run...");
     const { latest } = shape.value;
-    if (latest === null) return line.children("No runs yet. The first one will show its shape.");
+    if (latest === null) return line.children("No run of its workflow yet. The first one will show its shape.");
     const { run, entries } = latest;
     return h.div.class("space-y-1.5").children(
       h.div.class("flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground").children(

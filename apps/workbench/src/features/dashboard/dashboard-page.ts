@@ -20,7 +20,7 @@ import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { queueRoomText, slowedText } from "@wb/features/dashboard/queue-room";
 import { runDurationMs } from "@wb/lib/run-status";
 import type { DashboardSnapshotData, WorkerRow } from "@wb/lib/types";
-import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
+import { fmtDay, fmtDuration, fmtHour, fmtShortTime, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { AlertCircleIcon, ArrowRightIcon, GitBranchIcon, PlusIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
@@ -51,27 +51,31 @@ const DashboardMsg = UiSchema.TaggedEnum({
 const ends = answeredBy((message) => DashboardMsg.ActionFailed({ message }));
 const did = (message: string) => DashboardMsg.ActionSucceeded({ message });
 
+/** A bar for each hour that had a run, in the reader's own time, with the day under the first of each day. */
 const renderHourlyBars = <Msg>(
   h: Html.H<Msg>,
   series: DashboardSnapshotData["analytics"]["hourlyThroughput"],
 ) => {
   const maxVal = Math.max(1, ...series.map((s) => s.total));
-  return h.div.class("flex items-end gap-0.5 h-28 pt-2").children(
+  const days = series.map(({ hour }) => fmtDay(`${hour}Z`));
+  return h.div.class("flex items-end gap-0.5 h-32 pt-2").attrs({ role: "img", "aria-label": "Runs of each hour" }).children(
     series.length === 0
       ? h.div.class("text-xs text-muted-foreground m-auto").children("No hourly run series yet")
-      : series.map((pt) => {
+      : series.map((pt, i) => {
+          const hour = fmtHour(`${pt.hour}Z`);
           const pct = Math.max(8, Math.round((pt.total / maxVal) * 100));
           const passPct = pt.total > 0 ? Math.round((pt.passed / pt.total) * 100) : 0;
           return h.div
             .key(pt.hour)
-            .attr("title", `${pt.hour}: ${pt.total} runs (${pt.passed} passed, ${pt.failed} failed)`)
+            .attr("title", `${days[i]}, ${hour}:00: ${pt.total} runs (${pt.passed} passed, ${pt.failed} failed)`)
             .class("flex-1 flex flex-col items-center justify-end gap-1 h-full")
             .children(
               h.div
                 .class("w-full rounded-t bg-zinc-800 overflow-hidden flex flex-col justify-end")
                 .style({ height: `${pct}%` })
                 .children(h.div.class("w-full bg-emerald-500/80").style({ height: `${passPct}%` })),
-              h.span.class("text-[9px] font-mono text-muted-foreground").children(pt.hour.slice(11, 13)),
+              h.span.class("text-[9px] font-mono text-muted-foreground").children(hour),
+              h.span.class("h-3 text-[9px] text-muted-foreground whitespace-nowrap").children(days[i] === days[i - 1] ? null : days[i]),
             );
         }),
   );

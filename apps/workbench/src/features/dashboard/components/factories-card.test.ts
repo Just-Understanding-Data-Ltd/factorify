@@ -36,6 +36,6 @@ describe("the factories card", () => {
       .loaded("shape", { latest: { run: runRow(waitingRun.run), entries: article } })
       .expect(attr("data-graph-node")).toHaveCount(5)
       .expect(button("How tides work")).toExist();
-    shape().loaded("shape", { latest: null }).expect(text("No runs yet. The first one will show its shape.")).toExist();
+    shape().loaded("shape", { latest: null }).expect(text("No run of its workflow yet. The first one will show its shape.")).toExist();
   });
 });

@@ -1,5 +1,5 @@
 /** Runs as the pages show them: one run, the filtered list, and the counts behind the dashboard. */
-import { and, count, desc, eq, getColumns, inArray, isNotNull, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, getColumns, inArray, isNotNull, isNull, max, ne, not, or, type SQL, sql } from "drizzle-orm";
 import { type Effect, Record, Schema, Struct } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { RUN_AI_PASSED_SQL, RUN_HAS_PENDING_APPROVAL_SQL, RUN_MANIFEST_IN_LIST_SQL, RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
@@ -142,7 +142,7 @@ export const makeRunList = (db: ControlPlaneSqlite, proposalFactoryId: string) =
             .from(factoryRuns)
             .where(and(isNotNull(factoryRuns.rubric_score), notAProposal))
             .groupBy(scoreBucket)
-            .orderBy(desc(scoreBucket))
+            .orderBy(desc(max(factoryRuns.rubric_score)))
             .all(),
           /** The last 24 hours in which a run was created, the oldest first. */
           hourlyThroughput: db

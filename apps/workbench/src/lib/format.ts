@@ -29,8 +29,12 @@ const fmtInstant = (inWords: (instant: Date) => string) => (iso: string | null |
 };
 const timeOf = (instant: Date): string => instant.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
+const dayOf = (instant: Date): string => instant.toLocaleDateString([], { month: "short", day: "numeric" });
+
 export const fmtShortTime = fmtInstant(timeOf);
-export const fmtDateTime = fmtInstant((instant) => `${instant.toLocaleDateString([], { month: "short", day: "numeric" })} ${timeOf(instant)}`);
+export const fmtDay = fmtInstant(dayOf);
+export const fmtHour = fmtInstant((instant) => String(instant.getHours()).padStart(2, "0"));
+export const fmtDateTime = fmtInstant((instant) => `${dayOf(instant)} ${timeOf(instant)}`);
 
 /** Decode a JSON string with `schema`, or `fallback` when it is empty, malformed or another shape. */
 export const parseJsonSafe = <A>(schema: Schema.Decoder<A>, raw: string | null | undefined, fallback: NoInfer<A>): A =>
