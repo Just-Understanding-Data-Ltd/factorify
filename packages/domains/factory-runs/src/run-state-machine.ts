@@ -467,12 +467,12 @@ export const transitionRun = (db: ControlPlaneSqlite, transition: RunTransition)
  */
 export const wakeForAnswer = (
   db: ControlPlaneSqlite,
-  wake: { readonly runId: string; readonly actor: string; readonly reason: string; readonly at: string },
+  wake: Pick<RunTransition, "runId" | "actor" | "reason" | "at"> & { readonly from?: RunTransition["from"] },
 ): ReadonlyArray<FactoryEventEnvelope> =>
   transitionEvents(
     transitionRun(db, {
-      ...wake,
       from: ["sleeping", "waiting-human-review"],
+      ...wake,
       to: "queued",
       kind: "wake",
       set: CLEAR_RUN_LEASE,

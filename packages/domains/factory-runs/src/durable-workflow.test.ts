@@ -14,6 +14,7 @@ import {
   runState,
   seedRun,
   signalLimits,
+  signalsOf,
 } from "./testing";
 
 const AnnotationRows = Schema.Array(
@@ -122,6 +123,21 @@ describe("durable workflow signals", () => {
     expect(runState(raw, "paused")).toMatchObject({ status: "queued", leased_by_worker: null });
     expect((await run(workflow.sendSignal({ limits: signalLimits, runId: "busy", signalName: "go", wakeRun: true }))).nextRunStatus).toBeNull();
     expect(runState(raw, "busy").status).toBe("running");
+  });
+
+  // @spec INV-DUR-017
+  it("takes back the review of a run that it wakes: the run asks again when it gets there", async () => {
+    const { raw, db } = openDb();
+    const workflow = makeDurableWorkflow(db);
+    seedRun(raw, { id: "r1" });
+    holdAtReview(db, { runId: "r1", gateId: "final" });
+    const sent = await run(workflow.sendSignal({ limits: signalLimits, runId: "r1", signalName: "go", sender: "ann", wakeRun: true }));
+    expect(sent).toMatchObject({ nextRunStatus: "queued", events: [{ actor: "ann", payload: { kind: "wake", reason: "signal_received" } }] });
+    expect(await run(workflow.listPendingApprovals())).toEqual([]);
+    expect(signalsOf(raw, "r1")).toMatchObject([
+      { signal_name: "human_approval:final", status: "timed_out" },
+      { signal_name: "go", status: "delivered" },
+    ]);
   });
 });
 

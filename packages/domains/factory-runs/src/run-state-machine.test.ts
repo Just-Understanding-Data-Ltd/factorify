@@ -3,10 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   holdRunForReview,
   settleRunVerdict,
-  wakeHeldRun,
 } from "./control-plane-runs";
 import { cancelRunInTransaction } from "./run-cancellation";
-import { isLegalRunTransition, transitionRun } from "./run-state-machine";
+import { isLegalRunTransition, transitionRun, wakeForAnswer } from "./run-state-machine";
 import { RUN_STATUSES, TERMINAL_RUN_STATUSES, type RunStatus } from "./run-status";
 import { eventsOf, openDurableWorkflowDb, runState, seedRun } from "./testing";
 
@@ -105,11 +104,11 @@ describe("run state machine", () => {
       );
       const passed = transitionRun(db, { runId: "r", from: ["running"], to: "passed", kind: "complete", actor: "worker:w1", at: AT });
       const held = holdRunForReview(db, "r", "review", AT);
-      const wokeHeld = wakeHeldRun(db, "r", AT);
+      expect(wakeForAnswer(db, { runId: "r", actor: "ann", reason: "signal_received", at: AT, from: RUN_STATUSES }), terminal).toEqual([]);
       cancelRunInTransaction(db, { runId: "r", actor: "system:scheduler", reason: "schedule_overlap", at: AT });
       expect(runState(raw, "r"), terminal).toEqual(before);
       const conflict = { ok: false, currentStatus: terminal };
-      expect([...verdicts, passed, held, wokeHeld], terminal).toEqual([conflict, conflict, conflict, conflict, conflict]);
+      expect([...verdicts, passed, held], terminal).toEqual([conflict, conflict, conflict, conflict]);
       expect(eventsOf(raw, "r")).toEqual([]);
       raw.close();
     }

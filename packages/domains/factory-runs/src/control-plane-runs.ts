@@ -252,15 +252,3 @@ export const holdRunForReview = (db: ControlPlaneSqlite, runId: string, stageId:
     set: { ...CLEAR_RUN_LEASE, current_stage: stageId },
     at,
   });
-
-/** Re-queue a paused or review-held run. Refused (ok false) when the run is in no such state. */
-export const wakeHeldRun = (db: ControlPlaneSqlite, runId: string, at: string): RunTransitionResult =>
-  transitionRun(db, {
-    runId,
-    from: ["paused", "waiting-human-review"],
-    to: "queued",
-    kind: "wake",
-    actor: "workflow",
-    set: CLEAR_RUN_LEASE,
-    at,
-  });

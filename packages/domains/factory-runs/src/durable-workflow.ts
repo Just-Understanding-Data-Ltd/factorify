@@ -25,10 +25,10 @@ import { Effect, Option } from "effect";
 import { attempt, ControlPlaneError, type ControlPlaneSqlite, decodeJson, inTransaction, refuse } from "@factorify/runtime";
 import type { RunEntry } from "@factorify/sdk/protocol";
 import { applyApprovalDecision, type ApprovalGate, checkDecision, withRewindTarget } from "./approval-gates";
-import { runStatus, wakeHeldRun } from "./control-plane-runs";
+import { runStatus } from "./control-plane-runs";
 import { type ApprovalDecision, HUMAN_APPROVAL_SIGNAL, isHumanApprovalSignal, parseHumanApprovalSignalPayload } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
-import { transitionEvents } from "./run-state-machine";
+import { wakeForAnswer } from "./run-state-machine";
 import { TERMINAL_RUN_STATUSES } from "./run-status";
 import { listRunEntries } from "./run-entries";
 import { insertSignal, oldestSignal } from "./run-scope";
@@ -179,7 +179,7 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
    * Send a durable signal to a run: fulfil the oldest matching waiter, or buffer it as delivered.
    * A human-approval signal (or one answering an approval waiter) with a valid decision resolves
    * the matching pending gate in the same transaction. `wakeRun` re-queues a paused or
-   * review-held run when no gate was resolved. A request id the run already holds returns that
+   * review-held run when no gate was resolved, and takes its pending review back. A request id the run already holds returns that
    * signal and writes nothing. `payload_too_large` when the payload exceeds the limit, or when the
    * send would buffer a new signal on a run already holding the maximum open (waiting or delivered).
    * `conflict`, storing nothing, when the run is finished, when no review waits for the decision,
@@ -275,14 +275,17 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
           };
         }
 
-        const woke = params.wakeRun === true ? wakeHeldRun(tx, params.runId, at) : undefined;
+        const events =
+          params.wakeRun === true
+            ? wakeForAnswer(tx, { runId: params.runId, actor: sender, reason: "signal_received", at, from: ["paused", "waiting-human-review"] })
+            : [];
         return {
           signal,
           matchedWaiter: waiting !== undefined,
           resolvedApprovalId: null,
-          nextRunStatus: woke?.ok === true ? "queued" : null,
+          nextRunStatus: events.length > 0 ? "queued" : null,
           duplicate: false,
-          events: woke === undefined ? [] : transitionEvents(woke),
+          events,
         };
       });
     }),

@@ -74,7 +74,7 @@ invariants:
     subsystem: run-lifecycle
     test_ref: packages/domains/factory-runs/src/run-state-machine.test.ts
   - id: INV-DUR-002
-    rule: "While a run is in a terminal status (passed, failed, rejected, cancelled, terminated, timed_out), the control plane shall refuse every run-row write other than a reset: settleRunVerdict, holdRunForReview and wakeHeldRun change nothing and report a conflict."
+    rule: "While a run is in a terminal status (passed, failed, rejected, cancelled, terminated, timed_out), the control plane shall refuse every run-row write other than a reset: a reviewer's verdict, holdRunForReview and wakeForAnswer change nothing."
     enforcement: integration_test
     subsystem: run-lifecycle
     test_ref: packages/domains/factory-runs/src/run-state-machine.test.ts
@@ -144,7 +144,7 @@ invariants:
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/durable-approvals.test.ts
   - id: INV-DUR-017
-    rule: "When a reviewer decides a pending gate whose run is no longer waiting-human-review, the control plane shall mark the gate superseded, refuse the decision with conflict, and leave the run and annotations unchanged; when a run that waits for several things moves on because one was answered, its other pending gates shall be superseded in the same transaction, and a review the workflow still needs shall get a new gate."
+    rule: "When a reviewer decides a pending gate whose run is no longer waiting-human-review, the control plane shall mark the gate superseded, refuse the decision with conflict, and leave the run and annotations unchanged; when a run that waits for several things moves on because one was answered, or because a signal was sent to wake it, its other pending gates shall be superseded in the same transaction, and a review the workflow still needs shall get a new gate."
     enforcement: integration_test
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/durable-approvals.test.ts
