@@ -155,16 +155,15 @@ export const SendSignalModal = <Msg>(
               : null,
           ),
 
-          h.div.class("space-y-1").children(
-            h.div.class("flex items-center justify-between").children(
-              h.label.class("text-[11px] text-muted-foreground font-medium").children("JSON Payload"),
-              jsonError ? h.span.class("text-[11px] text-rose-400").children(jsonError) : null,
-            ),
+          Field(
+            h,
+            "JSON Payload",
             Textarea(h, {
               class: "min-h-[96px] font-mono text-xs bg-zinc-950",
               props: { value: opts.state.payloadJson },
               onUpdate: ({ value }) => redraft({ payloadJson: value }),
             }).attr("placeholder", '{"decision": "approved", "reviewer": "operator"}'),
+            jsonError,
           ),
 
           Field(

@@ -46,11 +46,6 @@ const factories = [
   factoryRow("articles", { name: "Articles", payloadFields: [{ key: "topic", label: "Topic", type: "string" }, { key: "count", label: "Count", type: "number", defaultValue: 3 }, { key: "effort", label: "Effort", type: "enum", options: ["low", "high"] }] }),
   factoryRow("clips", { name: "Clips" }),
 ];
-/** What a select shows, by the label above it. */
-const under = (label: string) =>
-  Locator.make(`the select under ${label}`, (root) =>
-    Locator.all(root, Locator.tag("div")).filter((div) => Locator.textOf(div).startsWith(label)).slice(-1).flatMap((div) => Locator.all(div, Locator.tag("select"))),
-  );
 const bandits: BanditsPageData = {
   arms: [armRow(), armRow({ id: "arm-2", slug: "warm" })],
   gepa: { enabled: false, howToEnable: null, factories: [] },
@@ -103,12 +98,12 @@ describe("the schedules", () => {
       .fail(CreateScheduleCommand, busy)
       .sent(ToastProvider, toast.error({ id: "sched-err", title: "Schedule action failed", description: "Busy" }))
       .expect(placeholder("e.g. Daily Morning Batch")).toHaveValue(" Nightly ");
-    form().type(placeholder('{"topicSource": "generator"}'), "{").expect(text("Invalid JSON")).toExist().expect(button("Create Schedule")).toBeDisabled();
+    form().type(role("textbox", { name: "Brief / Template Payload JSON" }), "{").expect(role("textbox", { name: "Brief / Template Payload JSON Invalid JSON" })).toExist().expect(button("Create Schedule")).toBeDisabled();
   });
 
   it("are for the first factory while none is picked, also when the factories could not be read again", () => {
     const form = open().click(button("New Schedule")).type(placeholder("e.g. Daily Morning Batch"), "Nightly").loadFailed("factories", busy);
-    form.expect(under("Factory")).toHaveValue("articles").click(button("Create Schedule")).expectHas(
+    form.expect(role("combobox", { name: "Factory" })).toHaveValue("articles").click(button("Create Schedule")).expectHas(
       CreateScheduleCommand.make({ name: "Nightly", factoryId: "articles", queueId: "default", armId: "auto", cronExpr: "0 7 * * *", timezone: "Europe/London", overlapPolicy: "skip", batchSize: 1, payloadJson: "{}" }).pipe(anyAnswer),
     );
     open().click(button("New Schedule")).type(placeholder("e.g. Daily Morning Batch"), "Nightly").loaded("factories", []).expect(button("Create Schedule")).toBeDisabled();
@@ -118,9 +113,9 @@ describe("the schedules", () => {
     open()
       .click(button("New Schedule"))
       .click(button("New Arm from Typed Payload"))
-      .type(placeholder("e.g. claude-bold-v2"), "sea")
-      .type(placeholder("topic"), "Tides")
-      .change(choice("mipro"), "mipro")
+      .type(role("textbox", { name: "Arm Slug" }), "sea")
+      .type(role("textbox", { name: "Topic" }), "Tides")
+      .change(role("combobox", { name: "Bandit Role" }), "mipro")
       .click(button("Create Arm & Select"))
       .expectHas(CreateBanditArmCommand.make({ factoryId: "articles", slug: "sea", role: "mipro", status: "active", configJson: '{"topic":"Tides","count":3}' }).pipe(anyAnswer));
   });
@@ -189,7 +184,7 @@ describe("the signed webhooks", () => {
       .type(placeholder("e.g. CMS Publish or Sentry Fatal"), "Alerts")
       .expect(button("Create Webhook")).toBeDisabled()
       .loaded("factories", factories);
-    form.expect(under("Target Factory")).toHaveValue("articles").click(button("Create Webhook"))
+    form.expect(role("combobox", { name: "Target Factory" })).toHaveValue("articles").click(button("Create Webhook"))
       .expectHas(CreateWebhookCommand.make({ name: "Alerts", factoryId: "articles", queueId: "default", armId: "auto" }).pipe(anyAnswer));
   });
 

@@ -2,7 +2,7 @@ import { defaultWorkflowDetailViewConfig } from "@factorify/application/control-
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
-import { CheckboxField } from "@wb/components/ui/form-field";
+import { CheckboxField, Field } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
@@ -125,8 +125,9 @@ export const CustomizeWorkflowViewModal = <Msg>(
         "Persisted per factory in SQLite and exposed headlessly via REST API. Any consumer or vertical plugin can override the default view.",
       ),
 
-      h.div.class("space-y-1.5").children(
-        h.label.class("text-[11px] font-medium text-muted-foreground").children("Default Tab"),
+      Field(
+        h,
+        "Default Tab",
         NativeSelect(h, {
           size: "sm",
           class: "h-8 w-full text-xs font-mono bg-zinc-900",
@@ -159,10 +160,9 @@ export const CustomizeWorkflowViewModal = <Msg>(
         ),
       ),
 
-      h.div.class("space-y-1").children(
-        h.label.class("text-[11px] font-medium text-muted-foreground").children(
-          "Custom Summary Metadata Fields (one Label=manifest.dot.path per line)",
-        ),
+      Field(
+        h,
+        "Custom Summary Metadata Fields (one Label=manifest.dot.path per line)",
         Textarea(h, {
           class: "min-h-[72px] font-mono text-xs bg-zinc-900",
           props: { value: opts.state.metaFieldsText },

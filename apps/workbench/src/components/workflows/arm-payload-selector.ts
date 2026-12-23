@@ -1,9 +1,9 @@
 import { ARM_MARK_KEYS } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
-import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
+import { Field } from "@wb/components/ui/form-field";
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ARM_ROLES, armBelief } from "@wb/domain/arm-agents";
@@ -64,8 +64,6 @@ export const ArmPayloadSelector = <Msg>(
   /** Opening it starts from the factory's own values. */
   const toggle = change({ open: !builder.open, ...(builder.open ? {} : { values: Object.fromEntries(payloadFields.map((field) => [field.key, initialDraftValue(field)])) }) });
   const setField = (key: string, value: string) => change({ values: { ...builder.values, [key]: value } });
-  const about = (label: string, control: View.Content<Msg>) =>
-    h.div.class("space-y-1").children(h.label.class("text-[10px] uppercase tracking-wider text-muted-foreground").children(label), control);
   const factoryArms = opts.arms.filter((a) => a.factory_id === opts.factoryId && a.status !== "retired");
   const activeCount = factoryArms.filter((a) => a.status === "active").length;
   const selectedArm = factoryArms.find((a) => a.id === opts.selectedArmId) ?? null;
@@ -74,7 +72,7 @@ export const ArmPayloadSelector = <Msg>(
   return h.div.class("space-y-2.5").children(
     h.div.class("space-y-1").children(
       h.div.class("flex items-center justify-between gap-2").children(
-        h.label.class("text-[11px] text-muted-foreground font-medium").children("Bandit Arm Selection"),
+        h.span.class("text-[11px] text-muted-foreground font-medium").children("Bandit Arm Selection"),
         h.button
           .attr("type", "button")
           .class("inline-flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300 font-medium")
@@ -89,7 +87,7 @@ export const ArmPayloadSelector = <Msg>(
         class: "h-8 w-full text-xs font-mono bg-zinc-900",
         value: opts.selectedArmId,
         onChange: ({ value }) => opts.onSelectArm(value),
-      }).children(
+      }).attr("aria-label", "Bandit Arm Selection").children(
         nativeSelectOptions(h, [
           { value: "auto", label: `auto · Thompson Sampling Bandit (${activeCount} active arm${activeCount === 1 ? "" : "s"})` },
           ...factoryArms.map((arm) => ({ value: arm.id, label: formatArmOptionLabel(arm) })),
@@ -131,11 +129,13 @@ export const ArmPayloadSelector = <Msg>(
           ),
 
           h.div.class("grid grid-cols-1 sm:grid-cols-3 gap-2.5").children(
-            about(
+            Field(
+              h,
               "Arm Slug",
               Input(h, { class: "h-7 font-mono text-xs bg-zinc-950", props: { value: builder.slug }, onUpdate: ({ value }) => change({ slug: value }) }).attr("placeholder", "e.g. claude-bold-v2"),
             ),
-            about(
+            Field(
+              h,
               "Bandit Role",
               NativeSelect(h, {
                 size: "sm",
@@ -144,7 +144,8 @@ export const ArmPayloadSelector = <Msg>(
                 onChange: ({ value }) => change({ role: ARM_ROLES.find((role) => role === value) ?? "explore" }),
               }).children(nativeSelectOptions(h, ["explore", "baseline", "gepa", "mipro", "custom"])),
             ),
-            about(
+            Field(
+              h,
               "Initial Status",
               NativeSelect(h, {
                 size: "sm",
@@ -164,8 +165,9 @@ export const ArmPayloadSelector = <Msg>(
             payloadFields.map((field) => {
               const currentVal = builder.values[field.key] ?? initialDraftValue(field);
               if (field.type === "enum" && field.options) {
-                return h.div.key(field.key).class("space-y-1").children(
-                  h.label.class("text-[11px] text-muted-foreground font-medium").children(field.label),
+                return Field(
+                  h,
+                  field.label,
                   NativeSelect(h, {
                     size: "sm",
                     class: "h-7 w-full text-xs font-mono bg-zinc-950",
@@ -174,7 +176,7 @@ export const ArmPayloadSelector = <Msg>(
                   }).children(
                     nativeSelectOptions(h, [{ value: "", label: "not set" }, ...field.options]),
                   ),
-                );
+                ).key(field.key);
               }
 
               if (field.type === "boolean") {
@@ -192,8 +194,9 @@ export const ArmPayloadSelector = <Msg>(
                   );
               }
 
-              return h.div.key(field.key).class("space-y-1").children(
-                h.label.class("text-[11px] text-muted-foreground font-medium").children(field.label),
+              return Field(
+                h,
+                field.label,
                 Input(h, {
                   class: "h-7 text-xs font-mono bg-zinc-950",
                   props: { value: currentVal },
@@ -203,7 +206,7 @@ export const ArmPayloadSelector = <Msg>(
                   step: field.type === "number" ? "any" : "",
                   placeholder: field.description ?? field.key,
                 }),
-              );
+              ).key(field.key);
             }),
           ),
 

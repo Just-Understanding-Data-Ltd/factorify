@@ -5,9 +5,15 @@ import { Input } from "@wb/components/ui/input";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { cn } from "@wb/lib/utils";
 
-/** A form control under its label. */
-export const Field = <Msg>(h: Html.H<Msg>, label: string, control: View.Content<Msg>) =>
-  h.div.class("space-y-1").children(h.label.class("text-[11px] font-medium text-muted-foreground").children(label), control);
+/** One form control, named by the label around it, with what is `wrong` with its value beside the name. */
+export const Field = <Msg>(h: Html.H<Msg>, label: string, control: View.Content<Msg>, wrong?: string | null) =>
+  h.label.class("block space-y-1").children(
+    h.span.class("flex items-center justify-between text-[11px] font-medium text-muted-foreground").children(
+      `${label} `,
+      wrong ? h.span.class("text-rose-400").children(wrong) : null,
+    ),
+    control,
+  );
 
 interface FieldOptions<Msg> {
   readonly label: string;

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { FormActions, SelectField, TextField } from "@wb/components/ui/form-field";
+import { Field, FormActions, SelectField, TextField } from "@wb/components/ui/form-field";
 import { QueryView } from "@wb/components/shell/query-view";
 import { WebhooksSection } from "@wb/pages/webhooks-section";
 import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
@@ -298,16 +298,15 @@ export const SchedulesPage = Html.component({
                       onChange: ({ value }) => SchedMsg.OverlapChanged({ value: OVERLAP_POLICIES.find((policy) => policy.value === value)?.value ?? "skip" }),
                       options: OVERLAP_POLICIES,
                     }),
-                    h.div.class("space-y-1").children(
-                      h.div.class("flex items-center justify-between").children(
-                        h.label.class("text-[11px] text-muted-foreground font-medium").children("Brief / Template Payload JSON"),
-                        !payloadValid ? h.span.class("text-[11px] text-rose-400").children("Invalid JSON") : null,
-                      ),
+                    Field(
+                      h,
+                      "Brief / Template Payload JSON",
                       Textarea(h, {
                         class: "min-h-[60px] font-mono text-xs bg-zinc-900",
                         props: { value: model.payloadJson },
                         onUpdate: ({ value }) => SchedMsg.PayloadChanged({ value }),
                       }).attr("placeholder", '{"topicSource": "generator"}'),
+                      payloadValid ? null : "Invalid JSON",
                     ),
                   ),
 
