@@ -64,6 +64,8 @@ The limits are in the [runs] section of config.toml.
 |--------------|--------|---------|
 | workflow_signals.request_id | the sender's own id, or NULL | Unique for each run, so a signal sent twice is kept once (INV-DUR-013) |
 | workflow_signals.signal_name | `__cancel` | A cancel request on a running run: delivered while it is open, consumed once the run is cancelled (INV-DUR-007) |
+| workflow_signals.status | refused | Sent before the workflow asked, and not what it then asked for (INV-DUR-052) |
+| workflow_journal.wait_json | accepts | The JSON Schema of the value that a signal's wait takes (INV-DUR-052) |
 | workflow_journal.status | invalidated | A forgotten result kept for history (INV-DUR-020) |
 | factory_runs.manifest_json | factoryVersion, workflow { name, version } | Written when the run is created (INV-DUR-006) |
 | factory_runs.parent_close_policy | terminate, request_cancel, abandon | What a child does when its parent ends (INV-DUR-026) |
@@ -112,6 +114,8 @@ A reset writes run_reset with { fromStatus, fromStage, toStage, mode, invalidate
 | INV-DUR-042 | An import shall never write to the database file or the files of the control plane that it takes from. It shall read a copy of the database with its write-ahead log, and shall refuse one that is damaged, that no control plane made, or that a newer version made. (import) | integration_test | packages/application/src/control-plane/import/import.test.ts |
 | INV-DUR-043 | The same import a second time shall take nothing, write nothing and add nothing to what an arm has earned. (import) | integration_test | packages/application/src/control-plane/import/import.test.ts |
 | INV-DUR-044 | A run that was brought in shall go on from its last finished step: a decision, a due timer or the end of a lost lease moves it as it does any run, and the files that its journal names under the other control plane's folder shall be found under this one's. (import) | integration_test | packages/application/src/control-plane/import/import.test.ts |
+| INV-DUR-052 | When a workflow waits for a signal and says what value it accepts, the control plane shall refuse a value that does not fit with bad_request and the reason, and leave the run waiting; one that was sent before the wait began shall be set aside with an event, and the next one that fits shall be taken. Where the control plane cannot tell, it shall let the value through, because the workflow reads it with its own schema. (signals) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
+| INV-DUR-053 | When a run failed because its workflow could not read the value of a signal, a resume shall forget that signal with the entries that failed, so that the workflow waits for it again, and the run's diagnosis shall name the signal to send. (signals) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
 
 ## Failure Modes
 
@@ -124,6 +128,7 @@ A reset writes run_reset with { fromStatus, fromStage, toStage, mode, invalidate
 | - | A factory edit while runs are in flight changes the workflow they carry out. Prevented by INV-DUR-006. | - |
 | - | An operator cancels a running run but the worker is gone: the lease expires and task-dispatch INV-DISPATCH-004 ends it cancelled instead of requeueing it. | - |
 | - | A client retries a signal after a timeout and the run receives it twice. Prevented by INV-DUR-013. | - |
+| - | A person sends a signal with a typing mistake: the run would fail, and fail again with the same value when it is resumed. Prevented by INV-DUR-052 and INV-DUR-053. | - |
 | - | A child dead-letters and its parent waits on the child activity forever. Prevented by INV-DUR-025. | - |
 | - | A runaway parent spawns unbounded children or a client floods a run with signals. Prevented by INV-DUR-015 and INV-DUR-022. | - |
 | - | The power goes after a paid step was answered as stored, and the step is paid for again. Prevented by INV-DUR-034. | - |

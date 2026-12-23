@@ -17,13 +17,16 @@ export class WorkflowMistake extends Schema.TaggedError<WorkflowMistake>()("Work
 
 /** The most characters of a failure that are kept. */
 export const MAX_MESSAGE_CHARS = 10_000;
-const isSigned = Schema.is(Schema.Struct({ signature: Schema.String, message: Schema.String }));
+const isSigned = Schema.is(Schema.Struct({ signature: Schema.String, message: Schema.String }))
+const isStepFailed = Schema.is(StepFailed);
 
 export const describeFailure = <E>(cause: Cause.Cause<E>): EntryError => {
   const reason = cause.reasons.find((each) => !Cause.isInterruptReason(each));
   if (reason === undefined) return { signature: "interrupted", message: "It was interrupted, and not by the engine" };
   const error = Cause.isFailReason(reason) ? reason.error : Cause.isDieReason(reason) ? reason.defect : undefined;
-  if (isSigned(error)) return { signature: error.signature, message: error.message.slice(0, MAX_MESSAGE_CHARS) };
+  if (isSigned(error)) {
+    return { signature: error.signature, message: error.message.slice(0, MAX_MESSAGE_CHARS), ...(isStepFailed(error) ? { step: error.step } : {}) };
+  }
   const { name, message } = Cause.prettyErrors(Cause.fromReasons([reason]))[0] ?? { name: "Error", message: "" };
   return {
     signature: Cause.isDieReason(reason) ? "defect" : name === "Error" ? "failed" : name,

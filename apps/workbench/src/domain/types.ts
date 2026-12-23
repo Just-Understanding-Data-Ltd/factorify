@@ -130,7 +130,7 @@ const WorkflowSignalRowSchema = Schema.Struct({
   stage_id: NullableString,
   signal_name: Schema.String,
   deferred_token: Schema.String,
-  status: Schema.Literals(["waiting", "delivered", "consumed", "timed_out"]),
+  status: Schema.Literals(["waiting", "delivered", "consumed", "refused", "timed_out"]),
   payload_json: Schema.String,
   sender: Schema.String,
   note: NullableString,

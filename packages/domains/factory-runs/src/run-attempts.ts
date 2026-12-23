@@ -74,7 +74,12 @@ export const attemptStartedAt = (db: ControlPlaneSqlite, runId: string, attempt:
     .get()?.startedAt ?? undefined;
 
 /** The failure a worker reported. */
-const FailureSchema = Schema.Struct({ errorSignature: Schema.optional(Schema.String), errorMessage: Schema.optional(Schema.String) });
+const FailureSchema = Schema.Struct({
+  errorSignature: Schema.optional(Schema.String),
+  errorMessage: Schema.optional(Schema.String),
+  /** What failed the workflow, by its name. */
+  errorStep: Schema.optional(Schema.String),
+});
 type AttemptFailure = typeof FailureSchema.Type;
 
 const decodeFailure = Schema.decodeUnknownOption(Schema.fromJsonString(FailureSchema));

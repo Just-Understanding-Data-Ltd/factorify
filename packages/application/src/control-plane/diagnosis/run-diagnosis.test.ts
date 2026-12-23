@@ -464,6 +464,21 @@ describe("a run that ended", () => {
     ]);
   }));
 
+  // @spec INV-DUR-053
+  test("failed because a signal could not be read, and waits for it again when it is resumed", () => Effect.gen(function* () {
+    const attempt = yield* t.begin("r1");
+    yield* attempt.ask({ kind: "signal", name: "reply" });
+    yield* t.send("r1", "reply", 42);
+    yield* attempt.finish({ ok: false, error: { signature: "value_unreadable", message: '"reply" holds a value that does not fit its schema', step: "reply" } });
+    expect(yield* said("r1")).toEqual([
+      {
+        code: "failed",
+        text: 'It failed a moment ago, because of the signal "reply": "reply" holds a value that does not fit its schema (value_unreadable).',
+        todo: "Have it wait for that signal again: pnpm factorify cp runs.resume --runId r1. Then send one that fits: pnpm factorify cp signals.send --runId r1 --signalName reply --payloadJson <value>",
+      },
+    ]);
+  }));
+
   test("scored too low, and can have its work done again", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.judge("judge", 60);

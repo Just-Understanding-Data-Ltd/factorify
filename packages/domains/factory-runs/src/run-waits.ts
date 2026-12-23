@@ -6,11 +6,11 @@
 import { and, eq, lte } from "drizzle-orm";
 import { Option } from "effect";
 import { type ControlPlaneSqlite, decodeJson } from "@factorify/runtime";
-import type { EntryOutcome } from "@factorify/sdk/protocol";
+import { type EntryOutcome, whyItDoesNotFit } from "@factorify/sdk/protocol";
 import type { WorkflowSignal } from "./durable-workflow";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
-import { asEntryRow, findEntry, finishEntry, type RunEntryRow } from "./run-entries";
-import { consumeSignal, insertSignal, oldestSignal } from "./run-scope";
+import { asEntryRow, entryWait, findEntry, finishEntry, type RunEntryRow } from "./run-entries";
+import { consumeSignal, insertSignal, oldestSignal, refuseSignal } from "./run-scope";
 import { wakeForAnswer } from "./run-state-machine";
 import { workflowJournal, workflowSignals } from "./schema";
 
@@ -37,17 +37,41 @@ export const dueTimers = (db: ControlPlaneSqlite, now: string): ReadonlyArray<Ru
     .all()
     .flatMap((row) => asEntryRow(row) ?? []);
 
-const signalOutcome = (payloadJson: string): EntryOutcome => ({
-  ok: true,
-  value: Option.getOrElse(decodeJson(payloadJson), () => null),
-});
+const valueOf = (payloadJson: string) => Option.getOrElse(decodeJson(payloadJson), () => null);
+const signalOutcome = (payloadJson: string): EntryOutcome => ({ ok: true, value: valueOf(payloadJson) });
 
-/** Answer a signal wait with the oldest signal of its name that nobody has taken. False when there is none. */
-export const takeBufferedSignal = (db: ControlPlaneSqlite, row: RunEntryRow, at: string): boolean => {
-  const sent = oldestSignal(db, row.run_id, eq(workflowSignals.signal_name, row.activity_name), "delivered");
-  if (!sent || !finishEntry(db, row, { outcome: signalOutcome(sent.payload_json), at })) return false;
-  consumeSignal(db, sent.id, at);
-  return true;
+/** The entry of a workflow that waits for a signal of this name, if one does. */
+export const openSignalWait = (db: ControlPlaneSqlite, runId: string, signalName: string): RunEntryRow | undefined => {
+  const row = findEntry(db, runId, signalName);
+  return row?.kind === "signal" && row.finished_seq === null ? row : undefined;
+};
+
+/** Why a signal's payload does not fit what its wait accepts, or undefined when it does. */
+export const misfit = (row: RunEntryRow, payloadJson: string): string | undefined => {
+  const wait = entryWait(row);
+  return wait?.kind === "signal" && wait.accepts ? whyItDoesNotFit(wait.accepts, valueOf(payloadJson)) : undefined;
+};
+
+/**
+ * Answer a signal wait with the oldest signal of its name that nobody has taken and that fits. Those before
+ * it that do not fit are set aside. Returns whether there was one, and the events recorded.
+ */
+export const takeBufferedSignal = (
+  db: ControlPlaneSqlite,
+  row: RunEntryRow,
+  at: string,
+): { readonly taken: boolean; readonly events: ReadonlyArray<FactoryEventEnvelope> } => {
+  const events: Array<FactoryEventEnvelope> = [];
+  while (true) {
+    const sent = oldestSignal(db, row.run_id, eq(workflowSignals.signal_name, row.activity_name), "delivered");
+    if (!sent) return { taken: false, events };
+    const why = misfit(row, sent.payload_json);
+    if (why === undefined) {
+      consumeSignal(db, sent.id, at);
+      return { taken: finishEntry(db, row, { outcome: signalOutcome(sent.payload_json), at }), events };
+    }
+    events.push(refuseSignal(db, sent, why, at));
+  }
 };
 
 /** Show that a run waits for a signal, so an operator sees what to send. */
@@ -62,14 +86,13 @@ export const registerSignalWaiter = (db: ControlPlaneSqlite, row: RunEntryRow, a
   });
 };
 
-/** Hand a signal that was just delivered to the workflow entry that waits for it, or undefined when none does. */
+/** Hand a signal that was just delivered to the workflow entry that waits for it. */
 export const answerWithSignal = (
   db: ControlPlaneSqlite,
+  row: RunEntryRow,
   signal: WorkflowSignal,
   at: string,
-): { readonly signal: WorkflowSignal; readonly events: ReadonlyArray<FactoryEventEnvelope> } | undefined => {
-  const row = findEntry(db, signal.run_id, signal.signal_name);
-  if (!row || row.kind !== "signal" || row.finished_seq !== null) return undefined;
+): { readonly signal: WorkflowSignal; readonly events: ReadonlyArray<FactoryEventEnvelope> } => {
   consumeSignal(db, signal.id, at);
   return {
     signal: { ...signal, status: "consumed", consumed_at: at },

@@ -1,4 +1,4 @@
-import { Effect, Exit, Schema } from "effect";
+import { Cause, Effect, Exit, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { agent, ArtifactSchema, askAgent, command, humanReview, isWorkflow, judge, publishFile, runChild, sleep, step, StepContext, StepError, StepFailed, waitForSignal, workflow, type WorkflowRun } from "./index";
 import { testWorkflow } from "./testing";
@@ -203,8 +203,27 @@ describe("an author's workflow", () => {
         const failed = yield* testWorkflow(parent, { input });
         expect(yield* failed.failChild("child", { signature: "x", message: "no luck" })).toEqual({ status: "finished", value: "child: no luck" });
 
-        const signalled = yield* testWorkflow(workflow("signalled", { version: 1, input: Topic }, () => waitForSignal("reply", Schema.Number)), { input });
-        expect(yield* signalled.signal("reply", "seven")).toMatchObject({ status: "failed", error: { signature: "value_unreadable" } });
+        // What a workflow checks besides cannot be said to whoever sends the signal.
+        const even = Schema.Number.pipe(Schema.check(Schema.makeFilter((n: number) => n % 2 === 0)));
+        const signalled = yield* testWorkflow(workflow("signalled", { version: 1, input: Topic }, () => waitForSignal("reply", even)), { input });
+        expect(yield* signalled.signal("reply", 7)).toMatchObject({ status: "failed", error: { signature: "value_unreadable", step: "reply" } });
+        // Run again, it waits for another one.
+        expect(yield* signalled.rerun).toEqual({ status: "waiting", waitingFor: ["reply"] });
+        expect(yield* signalled.signal("reply", 8)).toEqual({ status: "finished", value: 8 });
+      }),
+    ));
+
+  // @spec INV-DUR-052
+  it("says what value a signal takes, and ends a test that sends another", () =>
+    run(
+      Effect.gen(function* () {
+        const counted = workflow("counted", { version: 1, input: Topic }, () => waitForSignal("reply", Schema.Struct({ pages: Schema.Int })));
+        const test = yield* testWorkflow(counted, { input });
+        expect(test.entries()).toMatchObject([{ wait: { accepts: { schema: { type: "object", properties: { pages: { type: "integer" } } } } } }]);
+        const refused = yield* Effect.flip(Effect.sandbox(test.signal("reply", { pages: "ten" })));
+        expect(Cause.pretty(refused)).toContain('The signal "reply" was refused');
+        expect(test.state()).toEqual({ status: "waiting", waitingFor: ["reply"] });
+        expect(yield* test.signal("reply", { pages: 10 })).toEqual({ status: "finished", value: { pages: 10 } });
       }),
     ));
 

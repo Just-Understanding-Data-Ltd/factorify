@@ -301,8 +301,12 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
     completeWorkerRun: (
       workerId: string,
       input: WorkerCompleteInput,
-      /** What the run's workflow returned, for a parent workflow that waits on this run; absent when it did not finish. */
-      options?: { readonly value?: Schema.Json | undefined },
+      options?: {
+        /** What the run's workflow returned, for a parent workflow that waits on this run; absent when it did not finish. */
+        readonly value?: Schema.Json | undefined;
+        /** What failed the run's workflow, by its name. */
+        readonly errorStep?: string | undefined;
+      },
     ): Effect.Effect<{ readonly status: string; readonly andonTriggered: boolean }, ControlPlaneError> =>
       Effect.gen(function* () {
         // Read per completion, so the operator's config.toml (not the built-in defaults) applies.
@@ -425,7 +429,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             outcome: nextStatus === "queued" ? "retried" : nextStatus,
             failure:
               nextStatus === "queued" || nextStatus === "failed"
-                ? { errorSignature: input.errorSignature, errorMessage: input.errorMessage }
+                ? { errorSignature: input.errorSignature, errorMessage: input.errorMessage, errorStep: options?.errorStep }
                 : undefined,
             actor: `worker:${workerId}`,
             at: ts,

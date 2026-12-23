@@ -97,7 +97,11 @@ export const openTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial> =>
       claim: Effect.orDie(claim),
       status: statusOf("r1"),
       passTime,
-      signal: (name, value) => happens(t.send("r1", name, value)),
+      signal: (name, value) =>
+        t.send("r1", name, value).pipe(
+          Effect.as(true),
+          Effect.catch((error) => (error.code === "bad_request" ? Effect.succeed(false) : Effect.die(error))),
+        ),
       finishChild: (name, value) => happens(finishChild(name, value)),
       approve: (review) => happens(approve(review)),
       sendBack: (review, to, note) => happens(t.decide("r1", review, "rewind", { rewindToStage: to, note })),

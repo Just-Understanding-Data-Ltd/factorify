@@ -11,7 +11,9 @@
  */
 import { ReasoningLevelSchema, TurnSettingsSchema } from "@factorify/provider-core/model";
 import { Effect, Option, Schema } from "effect";
+import { AcceptedValueSchema } from "./accepted-value";
 
+export { type AcceptedValue, acceptedBy, whyItDoesNotFit } from "./accepted-value";
 export { MEDIA_TYPE, mimeTypeOf, textFileOf } from "./file-types";
 
 /** The most characters one entry's value may hold as JSON. Larger output belongs in a file. */
@@ -58,8 +60,15 @@ export const ArtifactSchema = Schema.Struct({
 export type Artifact = typeof ArtifactSchema.Type;
 
 /** Why an entry failed. `signature` is short and stable, for grouping; `message` is for a person. */
-export const EntryErrorSchema = Schema.Struct({ signature: Schema.String, message: Schema.String });
+export const EntryErrorSchema = Schema.Struct({
+  signature: Schema.String,
+  message: Schema.String,
+  /** What failed the workflow, by its name: a step, or anything it waited for. Absent when it was the workflow's own code. */
+  step: Schema.optional(Schema.String),
+});
 export type EntryError = typeof EntryErrorSchema.Type;
+/** The signature of a value that came, but does not fit what the workflow wanted. */
+export const VALUE_UNREADABLE = "value_unreadable";
 
 /** How a finished entry ended, as the journal keeps it and a replay reads it. */
 export const EntryOutcomeSchema = Schema.Union([
@@ -287,7 +296,12 @@ export const WaitSchema = Schema.Union([
     page: Schema.optional(PageNameSchema),
   }),
   Schema.Struct({ kind: Schema.Literal("timer"), name: EntryNameSchema, durationMs: Schema.Number }),
-  Schema.Struct({ kind: Schema.Literal("signal"), name: EntryNameSchema }),
+  Schema.Struct({
+    kind: Schema.Literal("signal"),
+    name: EntryNameSchema,
+    /** What value the workflow can read. Any is taken when absent. */
+    accepts: Schema.optional(AcceptedValueSchema),
+  }),
   Schema.Struct({
     kind: Schema.Literal("child"),
     name: EntryNameSchema,

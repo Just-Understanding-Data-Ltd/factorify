@@ -7,7 +7,8 @@
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
-import { isNote } from "@factorify/sdk/protocol";
+import { isNote, VALUE_UNREADABLE } from "@factorify/sdk/protocol";
+import { endedAttempts } from "./run-attempts";
 import { cancelRunInTransaction } from "./run-cancellation";
 import { entriesFrom, forgetEntries, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
 import { supersedePendingApprovals } from "./run-scope";
@@ -51,10 +52,18 @@ const RunRows = Schema.Array(
   }),
 );
 
+/** The signal that a run failed with because its value could not be read, if that is how its last attempt ended. */
+export const unreadSignal = (db: ControlPlaneSqlite, runId: string, live: ReadonlyArray<RunEntryRow>): RunEntryRow | undefined => {
+  const failure = endedAttempts(db, runId).at(-1)?.failure;
+  return failure?.errorSignature === VALUE_UNREADABLE
+    ? live.find(({ kind, activity_name }) => kind === "signal" && activity_name === failure.errorStep)
+    : undefined;
+};
+
 /**
  * What a run does again. Going back to an entry forgets it and every entry that started
- * after it finished. A run that ended without passing also forgets the entries that failed, so
- * resuming it with no target tries those again and keeps everything else.
+ * after it finished. A run that ended without passing also forgets the entries that failed, and a signal that
+ * failed it because it could not be read, so resuming it with no target tries those again and keeps everything else.
  */
 const planAgain = (
   db: ControlPlaneSqlite,
@@ -68,7 +77,8 @@ const planAgain = (
   const target = live.find((entry) => entry.activity_name === toStage);
   // A step the run was already sent back past, and has not done again yet, may be named once more.
   if (toStage !== undefined && !target && !listRunEntries(db, run.runId).some((entry) => entry.name === toStage)) return undefined;
-  const failed = isTerminalRunStatus(run.status) && run.status !== "passed" ? live.filter((entry) => entry.status === "failed") : [];
+  const unread = run.status === "failed" ? unreadSignal(db, run.runId, live) : undefined;
+  const failed = isTerminalRunStatus(run.status) && run.status !== "passed" ? live.filter((entry) => entry.status === "failed" || entry === unread) : [];
   const again = new Set([...failed, ...(target ? (params.invalidateDownstream ? entriesFrom(live, target) : [target]) : [])]);
   const sentBackTo = toStage ?? failed[0]?.activity_name;
   return { toStage: sentBackTo ?? run.currentStage, entries: live.filter((entry) => again.has(entry)), sentBackTo };

@@ -291,6 +291,8 @@ A waiting run holds no worker, and a restart does not lose the time that has pas
 pnpm factorify cp signals.send --runId <runId> --signalName reply --payloadJson '{"ok":true}'
 ```
 
+A value that does not fit the schema is refused, and the run waits on. One that was sent early is set aside when the run gets there. A check of your own, such as `Schema.makeFilter`, runs only in the workflow, so a value can still fail the run with `value_unreadable`. Resume it, and it waits for the signal again.
+
 ## Running on a schedule
 
 The workbench's Schedules page queues runs of a factory by a cron expression, in a time zone of your choice. Its overlap policy says what happens when the last run is still open:

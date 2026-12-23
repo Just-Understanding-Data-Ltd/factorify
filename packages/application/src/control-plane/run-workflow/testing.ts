@@ -163,7 +163,7 @@ export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyCo
   });
 
   const resume = (runId: string, fromStage?: string) => resumeRun.run(deps, { runId, ...(fromStage ? { fromStage } : {}) });
-  const send = (runId: string, signalName: string, payload: string) =>
+  const send = (runId: string, signalName: string, payload: Schema.Json) =>
     sendRunSignal.run(deps, { runId, signalName, payloadJson: JSON.stringify(payload) });
 
   const runRow = (runId: string) =>

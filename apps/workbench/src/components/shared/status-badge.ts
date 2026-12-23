@@ -32,6 +32,7 @@ const STATUS_STYLE: Readonly<Record<string, string>> = {
   bad: BAD,
   offline: BAD,
   timed_out: BAD,
+  refused: BAD,
 };
 
 export const StatusBadge = <Msg>(

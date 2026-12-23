@@ -2,7 +2,7 @@
 import { Effect, Option, Schema } from "effect";
 import { StepFailed } from "./failure";
 import { StepError } from "./journal";
-import { type EntryError, type EntryOutcome, MAX_ENTRY_VALUE_CHARS } from "./protocol";
+import { type EntryError, type EntryOutcome, MAX_ENTRY_VALUE_CHARS, VALUE_UNREADABLE } from "./protocol";
 
 export const isJson = Schema.is(Schema.Json);
 
@@ -24,7 +24,7 @@ export const savedWith = <A, I>(schema: Schema.Codec<A, I>): SavedAs<A> => {
     decode: (saved, name) =>
       Effect.mapError(
         decode(saved),
-        (error) => new StepFailed({ step: name, signature: "value_unreadable", message: `"${name}" holds a value that does not fit its schema: ${error.message}` }),
+        (error) => new StepFailed({ step: name, signature: VALUE_UNREADABLE, message: `"${name}" holds a value that does not fit its schema: ${error.message}` }),
       ),
   };
 };

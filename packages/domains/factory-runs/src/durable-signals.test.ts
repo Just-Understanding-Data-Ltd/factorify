@@ -44,14 +44,14 @@ describe("durable signal order", () => {
     }
     const taken: Array<string | null | undefined> = [];
     for (let i = 0; i < 5; i += 1) {
-      expect(takeBufferedSignal(db, waitFor(db, "step"), AT)).toBe(true);
+      expect(takeBufferedSignal(db, waitFor(db, "step"), AT).taken).toBe(true);
       const entry = findEntry(db, "r1", "step");
       taken.push(entry?.result_json);
       // The run is sent back, so its workflow waits for the signal again.
       forgetEntries(db, entry ? [entry] : [], AT);
     }
     expect(taken).toEqual([1, 2, 3, 4, 5].map((n) => JSON.stringify({ ok: true, value: { n } })));
-    expect(takeBufferedSignal(db, waitFor(db, "step"), AT)).toBe(false);
+    expect(takeBufferedSignal(db, waitFor(db, "step"), AT).taken).toBe(false);
     expect((await run(workflow.listSignalsForRun("r1"))).map((signal) => signal.payload_json)).toEqual(
       [5, 4, 3, 2, 1].map(payloadOf),
     );
@@ -71,7 +71,7 @@ describe("durable signal request ids", () => {
     expect(first.duplicate).toBe(false);
     expect(first.signal.request_id).toBe("req-1");
 
-    expect(takeBufferedSignal(db, waitFor(db, "tweak"), AT)).toBe(true);
+    expect(takeBufferedSignal(db, waitFor(db, "tweak"), AT).taken).toBe(true);
 
     for (const payload of ['{"v":1}', '{"v":2}', '{"v":3}']) {
       const again = await send(payload);

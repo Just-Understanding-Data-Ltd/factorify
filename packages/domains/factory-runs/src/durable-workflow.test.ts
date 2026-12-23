@@ -95,9 +95,9 @@ describe("durable workflow signals", () => {
     expect(sent.signal.delivered_at).toBe(sent.signal.created_at);
 
     const wait = waitFor(db, "feedback");
-    expect(takeBufferedSignal(db, wait, "2026-12-21T00:00:01.000Z")).toBe(true);
+    expect(takeBufferedSignal(db, wait, "2026-12-21T00:00:01.000Z").taken).toBe(true);
     expect(await run(workflow.listSignalsForRun("r1"))).toEqual([{ ...sent.signal, status: "consumed", consumed_at: "2026-12-21T00:00:01.000Z" }]);
-    expect(takeBufferedSignal(db, wait, "2026-12-21T00:00:02.000Z")).toBe(false);
+    expect(takeBufferedSignal(db, wait, "2026-12-21T00:00:02.000Z").taken).toBe(false);
   });
 
   it("refuses a blank signal name and a payload that is not JSON, writing nothing", async () => {

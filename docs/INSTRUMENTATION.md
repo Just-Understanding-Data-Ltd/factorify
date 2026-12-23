@@ -98,6 +98,7 @@
         "workflow_signal_waiting",
         "workflow_signal_sent",
         "workflow_signal_consumed",
+        "workflow_signal_refused",
         "schedule_created",
         "schedule_updated",
         "schedule_triggered",

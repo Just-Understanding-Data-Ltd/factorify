@@ -60,6 +60,8 @@ data_model: |
   |--------------|--------|---------|
   | workflow_signals.request_id | the sender's own id, or NULL | Unique for each run, so a signal sent twice is kept once (INV-DUR-013) |
   | workflow_signals.signal_name | `__cancel` | A cancel request on a running run: delivered while it is open, consumed once the run is cancelled (INV-DUR-007) |
+  | workflow_signals.status | refused | Sent before the workflow asked, and not what it then asked for (INV-DUR-052) |
+  | workflow_journal.wait_json | accepts | The JSON Schema of the value that a signal's wait takes (INV-DUR-052) |
   | workflow_journal.status | invalidated | A forgotten result kept for history (INV-DUR-020) |
   | factory_runs.manifest_json | factoryVersion, workflow { name, version } | Written when the run is created (INV-DUR-006) |
   | factory_runs.parent_close_policy | terminate, request_cancel, abandon | What a child does when its parent ends (INV-DUR-026) |
@@ -253,6 +255,16 @@ invariants:
     enforcement: integration_test
     subsystem: import
     test_ref: packages/application/src/control-plane/import/import.test.ts
+  - id: INV-DUR-052
+    rule: "When a workflow waits for a signal and says what value it accepts, the control plane shall refuse a value that does not fit with bad_request and the reason, and leave the run waiting; one that was sent before the wait began shall be set aside with an event, and the next one that fits shall be taken. Where the control plane cannot tell, it shall let the value through, because the workflow reads it with its own schema."
+    enforcement: integration_test
+    subsystem: signals
+    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+  - id: INV-DUR-053
+    rule: "When a run failed because its workflow could not read the value of a signal, a resume shall forget that signal with the entries that failed, so that the workflow waits for it again, and the run's diagnosis shall name the signal to send."
+    enforcement: integration_test
+    subsystem: signals
+    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
 
 failure_modes:
   - "A late reviewer decision revives a cancelled or timed-out run. Prevented by INV-DUR-002 and INV-DUR-017."
@@ -262,6 +274,7 @@ failure_modes:
   - "A factory edit while runs are in flight changes the workflow they carry out. Prevented by INV-DUR-006."
   - "An operator cancels a running run but the worker is gone: the lease expires and task-dispatch INV-DISPATCH-004 ends it cancelled instead of requeueing it."
   - "A client retries a signal after a timeout and the run receives it twice. Prevented by INV-DUR-013."
+  - "A person sends a signal with a typing mistake: the run would fail, and fail again with the same value when it is resumed. Prevented by INV-DUR-052 and INV-DUR-053."
   - "A child dead-letters and its parent waits on the child activity forever. Prevented by INV-DUR-025."
   - "A runaway parent spawns unbounded children or a client floods a run with signals. Prevented by INV-DUR-015 and INV-DUR-022."
   - "The power goes after a paid step was answered as stored, and the step is paid for again. Prevented by INV-DUR-034."

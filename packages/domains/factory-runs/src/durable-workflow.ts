@@ -32,7 +32,7 @@ import { wakeForAnswer } from "./run-state-machine";
 import { TERMINAL_RUN_STATUSES } from "./run-status";
 import { listRunEntries } from "./run-entries";
 import { insertSignal, oldestSignal } from "./run-scope";
-import { answerWait, answerWithSignal, dueTimers } from "./run-waits";
+import { answerWait, answerWithSignal, dueTimers, misfit, openSignalWait } from "./run-waits";
 import { approvalGates, workflowJournal, workflowSignals } from "./schema";
 
 export type WorkflowSignal = typeof workflowSignals.$inferSelect;
@@ -206,7 +206,7 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
    * send would buffer a new signal on a run already holding the maximum open (waiting or delivered).
    * `conflict`, storing nothing, when the run is finished, when no review waits for the decision,
    * or when the decision's run no longer waits for review (the gate is superseded); `bad_request` for a
-   * payload that is no decision, and for a rewind to a step the run lacks.
+   * payload that is no decision, for one that does not fit what the workflow waits for, and for a rewind to a step the run lacks.
    */
   sendSignal: (params: SendSignalParams): Effect.Effect<SendSignalResult, ControlPlaneError> =>
     Effect.gen(function* () {
@@ -257,6 +257,9 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
           ? readDecision(tx, { runId: params.runId, signalName, payloadJson, sender, note, linkedApprovalId: waiting?.approval_id ?? null, at })
           : undefined;
         if (answer instanceof ControlPlaneError) return answer;
+        const wait = openSignalWait(tx, params.runId, signalName);
+        const why = wait && misfit(wait, payloadJson);
+        if (why !== undefined) return refuse("bad_request", `The payload does not fit what run "${params.runId}" waits for at "${signalName}": ${why}`);
 
         const signal = deliverSignal(
           tx,
@@ -278,8 +281,8 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
           };
         }
 
-        const answered = answerWithSignal(tx, signal, at);
-        if (answered) {
+        if (wait) {
+          const answered = answerWithSignal(tx, wait, signal, at);
           return {
             signal: answered.signal,
             matchedWaiter: true,

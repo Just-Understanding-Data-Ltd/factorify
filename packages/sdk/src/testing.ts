@@ -132,7 +132,7 @@ export interface WorkflowTest<O> {
   readonly approve: (review: string, options?: Remarks & { readonly by?: string }) => Effect.Effect<TestState<O>>;
   /** Send the run back to a step, which is given the note, the review page's tags and fields, and what it made before. */
   readonly sendBack: (to: string, note: string, more?: Omit<Remarks, "note">) => Effect.Effect<TestState<O>>;
-  /** Send a signal, even before the workflow waits for it. */
+  /** Send a signal, even before the workflow waits for it. One that the workflow waits for and that does not fit its schema ends the test. */
   readonly signal: (name: string, value: Schema.Json) => Effect.Effect<TestState<O>>;
   /** End a child run with what it produced. */
   readonly finishChild: (name: string, value: Schema.Json) => Effect.Effect<TestState<O>>;
@@ -197,7 +197,11 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
         memory.entries().some((entry) => entry.name === to && entry.outcome)
           ? after(() => memory.rewind(to, note, more))
           : Effect.die(`The run cannot go back to "${to}", which has not finished`),
-      signal: (name, value) => after(() => memory.signal(name, value)),
+      signal: (name, value) =>
+        Effect.suspend(() => {
+          const refused = memory.signal(name, value);
+          return refused === undefined ? after(() => undefined) : Effect.die(`The signal "${name}" was refused: ${refused}`);
+        }),
       finishChild: (name, value) => answer(name, { ok: true, value }),
       failChild: (name, error) => answer(name, { ok: false, error }),
       passTime: (duration) => after(() => memory.passTime(duration)),

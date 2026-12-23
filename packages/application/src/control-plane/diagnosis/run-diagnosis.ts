@@ -10,6 +10,7 @@ import {
   liveEntries,
   pendingCancelRequest,
   pinnedWorkflow,
+  unreadSignal,
   usualStepMs,
 } from "@domains/factory-runs";
 import type { Worker } from "@domains/hosts";
@@ -28,6 +29,8 @@ type Deps = Pick<ControlPlaneDeps, "db" | "configStore" | "execRepo" | "workerRe
 type Run = RunRow & { readonly pass_threshold: number };
 
 const attempt = sqliteAttempt((failure) => new ControlPlaneError(failure));
+
+const sendCommand = (runId: string, signal: string): string => `pnpm factorify cp signals.send --runId ${runId} --signalName ${signal}`;
 
 /** A worker that has missed this many heartbeats is not just late. */
 const MISSED_HEARTBEATS = 3;
@@ -126,7 +129,7 @@ const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: numbe
           return { code: "waits_for_review", text: `${waited} a person to decide "${name}".${scored(run)}`, todo, since } satisfies Finding;
         }
         case "signal": {
-          const todo = `Send it, with --payloadJson when the workflow expects a value: pnpm factorify cp signals.send --runId ${run.id} --signalName ${name}`;
+          const todo = `Send it, with --payloadJson when the workflow expects a value: ${sendCommand(run.id, name)}`;
           return { code: "waits_for_signal", text: `${waited} the signal "${name}".`, todo, since } satisfies Finding;
         }
         case "child": {
@@ -186,6 +189,15 @@ const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
         code: "failed",
         text: `It failed ${when}, with its child run ${cause.child_run_id}: ${sentence(error)}`,
         todo: `See what that one ran into: pnpm factorify diagnose ${cause.child_run_id}. Then ${again}`,
+        since: at,
+      };
+    }
+    const unread = unreadSignal(orm, run.id, entries)?.activity_name;
+    if (unread !== undefined) {
+      return {
+        code: "failed",
+        text: `It failed ${when}, because of the signal "${unread}": ${sentence(error)}`,
+        todo: `Have it wait for that signal again: ${resumeCommand(run.id)}. Then send one that fits: ${sendCommand(run.id, unread)} --payloadJson <value>`,
         since: at,
       };
     }

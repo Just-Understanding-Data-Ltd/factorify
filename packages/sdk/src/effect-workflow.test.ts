@@ -232,7 +232,7 @@ describe("compensation", () => {
         yield* again;
         expect(undone).toEqual(["seat"]);
         expect(memory.entries().at(-1)).toMatchObject({ name: "release", outcome: { ok: true } });
-        expect(memory.outcome()).toEqual({ ok: false, error: { signature: "declined", message: "no" } });
+        expect(memory.outcome()).toEqual({ ok: false, error: { signature: "declined", message: "no", step: "pay" } });
       }),
     ));
 

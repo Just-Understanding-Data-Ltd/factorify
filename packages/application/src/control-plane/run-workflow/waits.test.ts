@@ -248,6 +248,91 @@ describe("signals", () => {
   })));
 });
 
+describe("the value of a signal", () => {
+  const text = { kind: "signal", name: "reply", accepts: { schema: { type: "string" }, definitions: {} } } as const;
+  const send = (payloadJson: string) => sendRunSignal.run(t.deps, { runId: "r1", signalName: "reply", payloadJson, sender: "ann" });
+
+  // @spec INV-DUR-052
+  it("is refused with the reason when it does not fit, and the run waits on", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(text);
+    yield* run.waitFor("reply");
+    const refused = yield* Effect.flip(send("42"));
+    expect(refused.code).toBe("bad_request");
+    expect(refused.message).toContain("Expected string");
+    expect(yield* t.deps.workflow.listSignalsForRun("r1")).toMatchObject([{ signal_name: "reply", status: "waiting" }]);
+    expect(t.runRow("r1").status).toBe("sleeping");
+    expect(yield* send('"yes"')).toMatchObject({ matchedWaiter: true, nextRunStatus: "queued" });
+    expect(yield* (yield* t.take("r1")).ask(text)).toEqual({ state: "ready", outcome: ok("yes") });
+  })));
+
+  // @spec INV-DUR-052
+  it("is set aside with an event when it was sent early and does not fit, and the next one is taken", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* send("42");
+    yield* send('"yes"');
+    expect(yield* run.ask(text)).toEqual({ state: "ready", outcome: ok("yes") });
+    expect(t.eventsOf("r1", "workflow_signal_refused")).toMatchObject([{ stageId: "reply", signalName: "reply", reason: "Expected string" }]);
+    const signals = yield* t.deps.workflow.listSignalsForRun("r1");
+    expect(signals.map(({ payload_json, status }) => [payload_json, status])).toEqual([['"yes"', "consumed"], ["42", "refused"]]);
+
+    const other = yield* t.begin("r2");
+    yield* t.send("r2", "reply", 42);
+    expect(yield* other.ask(text)).toEqual({ state: "waiting" });
+    expect(yield* other.waitFor("reply")).toBe("sleeping");
+    yield* t.send("r2", "reply", "yes");
+    expect(t.runRow("r2").status).toBe("queued");
+  })));
+
+  // @spec INV-DUR-052
+  it("is taken whatever it is when the wait does not say what it accepts, or says what cannot be checked", () => Effect.runPromise(Effect.gen(function* () {
+    for (const [runId, wait] of [
+      ["old", signal("reply")],
+      ["odd", { ...signal("reply"), accepts: { schema: { not: { type: "number" } }, definitions: {} } }],
+      ["lost", { ...signal("reply"), accepts: { schema: { $ref: "#/$defs/Gone" }, definitions: {} } }],
+    ] as const) {
+      const run = yield* t.begin(runId);
+      yield* run.ask(wait);
+      yield* t.send(runId, "reply", 42);
+      expect(yield* run.ask(wait), runId).toEqual({ state: "ready", outcome: ok(42) });
+      yield* run.finish();
+    }
+  })));
+
+  const unread = { ok: false, error: { signature: "value_unreadable", message: '"reply" holds a value that does not fit its schema', step: "reply" } } as const;
+
+  // @spec INV-DUR-053
+  it("is forgotten by a resume when the run failed because it could not be read", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(signal("reply"));
+    yield* t.send("r1", "reply", 42);
+    expect(yield* run.finish(unread)).toBe("failed");
+    yield* t.resume("r1");
+    expect(yield* t.journal("r1")).toEqual(["write:completed", "reply:forgotten"]);
+    // One that comes before a worker takes the run is taken too.
+    yield* t.send("r1", "reply", "yes");
+    expect(yield* (yield* t.take("r1")).ask(signal("reply"))).toEqual({ state: "ready", outcome: ok("yes") });
+  })));
+
+  // @spec INV-DUR-053
+  it("is kept by a resume of a run that failed for another reason", () => Effect.runPromise(Effect.gen(function* () {
+    for (const [runId, outcome] of [
+      ["other", failed("no_source")],
+      ["nameless", failed("value_unreadable")],
+      ["elsewhere", { ok: false, error: { ...unread.error, step: "write" } }],
+    ] as const) {
+      const run = yield* t.begin(runId);
+      yield* run.ask(signal("reply"));
+      yield* t.send(runId, "reply", 42);
+      yield* run.finish(outcome);
+      yield* t.resume(runId);
+      expect(yield* t.journal(runId), runId).toEqual(["write:completed", "reply:completed"]);
+      yield* (yield* t.take(runId)).finish();
+      later(1000);
+    }
+  })));
+});
+
 describe("child runs", () => {
   it("counts against the most children a run may have, as any child does", () => Effect.runPromise(Effect.gen(function* () {
     yield* reopen(mergeFactorifyConfig({ runs: { ...defaultFactorifyConfig.runs, maxChildrenPerRun: 1 } }));

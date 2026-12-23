@@ -756,6 +756,16 @@
                       },
                       "message": {
                         "type": "string"
+                      },
+                      "step": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -1137,6 +1147,32 @@
                   },
                   "name": {
                     "type": "string"
+                  },
+                  "accepts": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "schema": {
+                            "type": "object"
+                          },
+                          "definitions": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "object"
+                            }
+                          }
+                        },
+                        "required": [
+                          "schema",
+                          "definitions"
+                        ],
+                        "additionalProperties": true
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -1274,6 +1310,16 @@
                       },
                       "message": {
                         "type": "string"
+                      },
+                      "step": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -1346,6 +1392,16 @@
                       },
                       "message": {
                         "type": "string"
+                      },
+                      "step": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -3204,6 +3260,7 @@
               "workflow_signal_waiting",
               "workflow_signal_sent",
               "workflow_signal_consumed",
+              "workflow_signal_refused",
               "schedule_created",
               "schedule_updated",
               "schedule_triggered",

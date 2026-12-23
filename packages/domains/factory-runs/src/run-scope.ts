@@ -92,6 +92,25 @@ export const consumeSignal = (db: ControlPlaneSqlite, signalId: string, at: stri
   db.update(workflowSignals).set({ status: "consumed", consumed_at: at }).where(eq(workflowSignals.id, signalId)).run();
 };
 
+/** Set aside a signal that does not fit what the workflow waits for, which nothing gets then. Returns the event of it. */
+export const refuseSignal = (db: ControlPlaneSqlite, signal: WorkflowSignal, reason: string, at: string): FactoryEventEnvelope => {
+  const { id, run_id: runId, signal_name: signalName, sender } = signal;
+  db.update(workflowSignals).set({ status: "refused" }).where(eq(workflowSignals.id, id)).run();
+  const run = runHead(db, runId);
+  return appendFactoryEvent(
+    db,
+    makeFactoryEventEnvelope({
+      eventType: "workflow_signal_refused",
+      actor: sender,
+      runId,
+      ...(run ? { factoryId: run.factory_id, queueId: run.queue_id } : {}),
+      stageId: signalName,
+      occurredAt: at,
+      payload: { signalId: id, signalName, reason },
+    }),
+  ).event;
+};
+
 type NewSignal = typeof workflowSignals.$inferInsert;
 
 /** Record a signal, or a waiter for one, and return its row. */

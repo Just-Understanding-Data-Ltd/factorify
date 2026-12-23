@@ -111,6 +111,7 @@ const OF_A_RUN: Readonly<Record<string, Line>> = {
   workflow_signal_sent: (event) =>
     // It woke the run, and that event says so.
     event.payload["matchedWaiter"] === true && textIn(event, "nextRunStatus") === "queued" ? undefined : `${event.actor} sent it the signal "${textIn(event, "signalName")}"`,
+  workflow_signal_refused: (event) => `sets aside the signal "${textIn(event, "signalName")}" that ${event.actor} sent early, which does not fit: ${oneLine(textIn(event, "reason") ?? "")}`,
   run_transitioned: moved,
   run_cancel_requested: (event) => `${event.actor} asked to cancel it${because(textIn(event, "reason"))}`,
   run_passed: () => "passed",

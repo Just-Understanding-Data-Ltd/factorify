@@ -6,7 +6,7 @@ import { Deferred, Effect, Schema } from "effect";
 import { runWorkflow } from "../engine";
 import { type JournalError, type RunJournal, StepError } from "../journal";
 import { type MemoryRun, memoryRun, type MemoryRunOptions, type MemoryRunStatus } from "../memory-run";
-import { type EntryOutcome, MAX_ENTRY_VALUE_CHARS, MAX_TIMER_MS, noteName, type OpenRun } from "../protocol";
+import { acceptedBy, type EntryOutcome, MAX_ENTRY_VALUE_CHARS, MAX_TIMER_MS, noteName, type OpenRun, VALUE_UNREADABLE } from "../protocol";
 import { judge, step } from "../step";
 import { testHost } from "../testing";
 import { humanReview } from "../wait";
@@ -18,7 +18,8 @@ export interface JournalTrial {
   readonly claim: Effect.Effect<RunJournal>;
   readonly status: Effect.Effect<MemoryRunStatus>;
   readonly passTime: (ms: number) => Effect.Effect<void>;
-  readonly signal: (name: string, value: string) => Effect.Effect<void>;
+  /** Send a signal. False when it was refused, because it does not fit what the run waits for. */
+  readonly signal: (name: string, value: Schema.Json) => Effect.Effect<boolean>;
   /** End a child run that the workflow asked for, with what it produced. */
   readonly finishChild: (name: string, value: string) => Effect.Effect<void>;
   /** Approve a review that the run was put down for, as "ann". */
@@ -46,7 +47,7 @@ export const openMemoryTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial
       claim: Effect.sync(memory.claim),
       status: Effect.sync(memory.status),
       passTime: (ms) => Effect.sync(() => memory.passTime(ms)),
-      signal: (name, value) => Effect.sync(() => memory.signal(name, value)),
+      signal: (name, value) => Effect.sync(() => memory.signal(name, value) === undefined),
       finishChild: answer,
       approve: (review) => answer(review, { by: "ann", automatic: false }),
       sendBack: (_, to, note) => Effect.sync(() => memory.rewind(to, note)),
@@ -330,6 +331,42 @@ export const journalRules: ReadonlyArray<JournalRule> = [
         yield* done(run, "write");
       }
       same(yield* run.askWait(signal("go")), { state: "waiting" });
+    }),
+  },
+  {
+    rule: "a signal that does not fit what its wait accepts is refused, or set aside when it came early",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const run = yield* trial.claim;
+      const accepts = acceptedBy(Schema.Struct({ pages: Schema.Number }));
+      same(yield* trial.signal("early", { pages: "ten" }), true);
+      same(yield* trial.signal("early", { pages: 10 }), true);
+      same(yield* run.askWait({ ...signal("early"), accepts }), { state: "ready", outcome: ok({ pages: 10 }) });
+      yield* trial.signal("early-too", {});
+      for (const name of ["early-too", "go"]) same(yield* run.askWait({ ...signal(name), accepts }), { state: "waiting" }, name);
+      yield* waitFor(run, "go");
+      same(yield* trial.signal("go", { pages: null }), false);
+      same(yield* trial.status, "waiting");
+      same(yield* trial.signal("go", { pages: 3, more: true }), true);
+      same(yield* trial.status, "queued");
+      same(yield* (yield* trial.claim).askWait({ ...signal("go"), accepts }), { state: "ready", outcome: ok({ pages: 3, more: true }) });
+    }),
+  },
+  {
+    rule: "a run that failed because a signal could not be read waits for that signal again when it is run again",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const run = yield* trial.claim;
+      yield* done(run, "write");
+      for (const name of ["first", "go"]) {
+        yield* trial.signal(name, 7);
+        yield* run.askWait(signal(name));
+      }
+      yield* run.finish({ outcome: { ok: false, error: { signature: VALUE_UNREADABLE, message: "It is no text", step: "go" } } });
+      yield* trial.rerun;
+      const again = yield* trial.claim;
+      same(namesIn(yield* again.open), ["write", "first"]);
+      same(yield* again.askWait(signal("go")), { state: "waiting" });
     }),
   },
   {
