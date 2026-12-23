@@ -45,22 +45,21 @@ export const makeProgram = (dice: Dice): Part => {
   let ids = 0;
   const next = () => String((ids += 1));
   const tries = () => dice.pick([0, 0, 0, 1, 1, 2]);
-  const leaf = (): Part =>
+  const wait = (): Part =>
     dice.pick([
-      () => work(dice, next(), tries()),
-      () => work(dice, next(), tries()),
-      () => work(dice, next(), tries()),
-      () => work(dice, next(), tries()),
       (): Part => ({ kind: "sleep", id: `t${next()}`, ms: dice.pick([0, 300, 60_000, 86_400_000]) }),
       (): Part => ({ kind: "review", id: `r${next()}` }),
       (): Part => ({ kind: "signal", id: `g${next()}` }),
       (): Part => ({ kind: "child", id: `c${next()}` }),
     ])();
+  const leaf = (): Part => (dice.chance(0.5) ? work(dice, next(), tries()) : wait());
   const failing = (): Part => work(dice, next(), dice.pick(["broken", "always"]));
   const sequence = (most: number, depth: number, more: ReadonlyArray<Part> = []): Part => ({
     kind: "sequence",
     parts: [...Array.from({ length: 1 + dice.below(most) }, () => part(depth)), ...more],
   });
+  // Most races are between work and a wait: the order in which two of those end is the hardest to keep.
+  const race = (): Part => ({ kind: "race", id: `x${next()}`, parts: [sequence(2, 0), dice.chance(0.6) ? wait() : sequence(2, 0)] });
   const part = (depth: number): Part => {
     if (depth === 0 || dice.chance(0.55)) return leaf();
     return dice.pick([
@@ -70,7 +69,8 @@ export const makeProgram = (dice: Dice): Part => {
         limit: dice.pick<number | "unbounded">(["unbounded", 1, 2]),
         parts: Array.from({ length: 2 + dice.below(3) }, () => (dice.chance(0.3) ? sequence(2, 0) : part(depth - 1))),
       }),
-      (): Part => ({ kind: "race", id: `x${next()}`, parts: [sequence(2, 0), sequence(2, 0)] }),
+      race,
+      race,
       (): Part => ({
         kind: "catch",
         id: `f${next()}`,

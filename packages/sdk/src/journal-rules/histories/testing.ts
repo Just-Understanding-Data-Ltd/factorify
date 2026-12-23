@@ -60,7 +60,7 @@ const TROUBLES = [
   { what: "the control plane cannot be reached for the answer", places: ["call"], often: 2 },
   { what: "there is no room on the worker", places: ["room"], often: 2 },
   { what: "time passes", places: ["call", "work", "queued", "waiting", "ended"], often: 3 },
-  { what: "an answer comes", places: ["call", "work", "queued", "waiting"], often: 5 },
+  { what: "an answer comes", places: ["call", "work", "queued", "waiting"], often: 10 },
   { what: "something comes too late", places: ["call", "queued", "waiting", "ended"], often: 2 },
   { what: "the run is sent back", places: ["waiting"], often: 14 },
   { what: "the run is resumed", places: ["ended"], often: 5 },
@@ -191,6 +191,9 @@ const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, troubles }
       /** The run was resumed after that, so a step may come to something else than what its followers were made from. */
       let tainted = false;
       const asked = new Map<string, Wait>();
+      /** How often each signal was sent, and how often one was taken. */
+      const sent = new Map<string, number>();
+      const taken = new Map<string, number>();
       const failed = new Map<string, number>();
       const behaviour = new Map<string, Fails>();
       const forgottenValues = new Map<string, Schema.Json>();
@@ -221,6 +224,11 @@ const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, troubles }
           if (!kept(entry) && same(found, entry)) complain(`${about}: "${entry.name}" should have been forgotten`);
         }
         if (new Set(after.pendingReviews).size !== after.pendingReviews.length) complain(`${about}: a review is pending twice: ${after.pendingReviews.join()}`);
+        for (const { name, kind, finishedSeq } of after.entries) {
+          if (kind !== "signal" || finishedSeq === undefined || before.entries.some((entry) => entry.finishedSeq === finishedSeq)) continue;
+          taken.set(name, (taken.get(name) ?? 0) + 1);
+          if ((taken.get(name) ?? 0) > (sent.get(name) ?? 0)) complain(`${about}: "${name}" was answered more often than it was sent`);
+        }
         const ended = ENDED.includes(after.status);
         if (after.status !== "waiting" && after.pendingReviews.length > 0) complain(`${about}: ${after.pendingReviews.join()} is pending in a run that is ${after.status}`);
         if (ended && after.entries.some((entry) => !entry.outcome)) complain(`${about}: something is left open in a run that is ${after.status}`);
@@ -266,6 +274,7 @@ const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, troubles }
       const signals = everyPart(program).flatMap((part) => (part.kind === "signal" && !inLoop(program, part) ? [part.id] : []));
       const send = (name: string) => {
         say(`signal ${name}`);
+        sent.set(name, (sent.get(name) ?? 0) + 1);
         return alone(`signal ${name}`, trial.signal(name, signalValue(name)), nothing);
       };
       const endChild = (name: string) => {
