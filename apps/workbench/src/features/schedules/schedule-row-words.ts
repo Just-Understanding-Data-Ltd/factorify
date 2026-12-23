@@ -1,7 +1,8 @@
 /** What the list says of a schedule: when it runs next, and how it went the last time. */
 import { Array as Arr } from "effect";
-import { capitalised, fmtDayAndTime, fmtFromNow } from "@wb/lib/format";
+import { fmtDayAndTime, fmtFromNow } from "@wb/lib/format";
 import type { WorkflowScheduleRow } from "@wb/lib/types";
+import { sentence } from "@wb/lib/utils";
 
 /** A line, and a smaller one under it. */
 interface Said {
@@ -24,7 +25,7 @@ export const nextOf = (schedule: WorkflowScheduleRow, now: number): Said => {
   if (isDue(schedule, now)) return { text: "Next run any moment now" };
   const here = fmtDayAndTime(schedule.next_run_at, now);
   const elsewhere = here !== fmtDayAndTime(schedule.next_run_at, now, schedule.timezone);
-  return { text: `Next run ${fmtFromNow(schedule.next_run_at, now)}`, detail: `${capitalised(here)}${elsewhere ? ", your time" : ""}` };
+  return { text: `Next run ${fmtFromNow(schedule.next_run_at, now)}`, detail: `${sentence(here)}${elsewhere ? ", your time" : ""}` };
 };
 
 /** How something went. The first is what a person looks at first. */

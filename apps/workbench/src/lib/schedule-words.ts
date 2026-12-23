@@ -5,7 +5,8 @@
  */
 import { parseCronExpression, takesEitherDay } from "@factorify/application/control-plane/schemas";
 import { DateTime, Option } from "effect";
-import { capitalised, clockTime, MONTHS, WEEKDAYS } from "./format";
+import { clockTime, MONTHS, WEEKDAYS } from "./format";
+import { sentence } from "./utils";
 
 const listed = new Intl.ListFormat("en-GB");
 const list = (words: Iterable<string>): string => listed.format(words);
@@ -115,8 +116,8 @@ const daysInWords = (
   }
   const monthly = monthDaysInWords(days, months);
   if (monthly === undefined) return undefined;
-  if (weekdays.length === 0) return { start: days.length === 1 && months.length === 1 ? `Every year ${monthly}` : capitalised(monthly), on: monthly };
-  return months.length === 0 ? { start: `${capitalised(monthly)} and every ${weekly.every}`, on: `${monthly} and ${weekly.on}` } : undefined;
+  if (weekdays.length === 0) return { start: days.length === 1 && months.length === 1 ? `Every year ${monthly}` : sentence(monthly), on: monthly };
+  return months.length === 0 ? { start: `${sentence(monthly)} and every ${weekly.every}`, on: `${monthly} and ${weekly.on}` } : undefined;
 };
 
 /**
@@ -144,6 +145,6 @@ export const timingInWords = (cronExpr: string, timezone?: string): string | und
 
   const zone = timezone === undefined ? "" : `, ${zoneInWords(timezone)}`;
   if ("at" in within) return `${days.start} ${within.at}${zone}`;
-  const sentence = days.on === "" ? within.over : `${within.over} ${days.on}`;
-  return within.names || days.on !== "" ? `${sentence}${zone}` : sentence;
+  const words = days.on === "" ? within.over : `${within.over} ${days.on}`;
+  return within.names || days.on !== "" ? `${words}${zone}` : words;
 };

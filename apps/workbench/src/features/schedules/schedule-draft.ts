@@ -1,8 +1,8 @@
 /** What the form of a schedule holds: what a saved one fills it in with, what has to be put right in it, and what is sent. */
 import { counted, MAX_BATCH_SIZE, parseCronExpression } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
-import { capitalised } from "@wb/lib/format";
 import type { FactoryRow, WorkflowScheduleRow } from "@wb/lib/types";
+import { sentence } from "@wb/lib/utils";
 import { ANY_ARM, DEFAULT_QUEUE } from "./run-target";
 import { fieldLabel, type StartValues, startOf, StartValuesSchema, valuesIn, wrongIn } from "./start-values";
 import { cronOf, type TimingChoice, TimingChoiceSchema, timingOf, whatTimingLacks } from "./timing-choice";
@@ -138,7 +138,7 @@ export const restInWords = (draft: ScheduleDraft, armName: string | undefined): 
   const batch = batchOf(draft.batchSize);
   const [last, are] = (batch ?? 1) > 1 ? ["the last ones", "are"] : ["the last one", "is"];
   const values = Object.keys(valuesIn(draft.start.text) ?? {}).length;
-  return capitalised([
+  return sentence([
     batch === undefined ? [] : `${counted(batch, "run")} each time`,
     WHILE_GOING[draft.overlapPolicy](last, are),
     draft.queueId === DEFAULT_QUEUE ? [] : `in the queue "${draft.queueId}"`,

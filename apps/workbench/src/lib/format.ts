@@ -97,9 +97,6 @@ export const fmtDayAndTime = (iso: string, now: number, timezone?: string): stri
     return `${day} at ${clockTime(then.hour, then.minute)}`;
   })(iso);
 
-/** As a sentence starts. */
-export const capitalised = (text: string): string => `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
-
 /** Decode a JSON string with `schema`, or `fallback` when it is empty, malformed or another shape. */
 export const parseJsonSafe = <A>(schema: Schema.Decoder<A>, raw: string | null | undefined, fallback: NoInfer<A>): A =>
   raw ? Option.getOrElse(Schema.decodeUnknownOption(Schema.fromJsonString(schema))(raw), () => fallback) : fallback;

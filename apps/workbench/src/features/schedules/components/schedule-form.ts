@@ -22,10 +22,10 @@ import { nextInWords } from "@wb/features/schedules/schedule-row-words";
 import { ownZone } from "@wb/features/schedules/time-zones";
 import { TimingChoiceSchema } from "@wb/features/schedules/timing-choice";
 import { chosenFactory } from "@wb/lib/factory-choice";
-import { capitalised } from "@wb/lib/format";
 import { FactoriesQuery } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
 import type { FactoryRow, WorkflowScheduleRow } from "@wb/lib/types";
+import { sentence } from "@wb/lib/utils";
 
 const ScheduleSchema = cp.schedules.listSchedules.output.fields.schedules.value;
 
@@ -165,7 +165,7 @@ export const ScheduleForm = Html.component({
             h.div.class("grid gap-4 sm:grid-cols-2").children(
               LabelledField(
                 h,
-                { label: "Runs each time", wrong: ((why) => why && capitalised(why))(whatBatchLacks(draft.batchSize)) },
+                { label: "Runs each time", wrong: ((why) => why && sentence(why))(whatBatchLacks(draft.batchSize)) },
                 Input(h, { class: controlClass, props: { value: draft.batchSize }, onUpdate: ({ value }) => change({ batchSize: value }) }).attr("inputmode", "numeric"),
               ),
               LabelledField(

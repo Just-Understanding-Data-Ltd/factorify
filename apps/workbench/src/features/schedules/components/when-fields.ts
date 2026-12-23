@@ -7,8 +7,9 @@ import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-sele
 import { Segmented, Toggles } from "@wb/components/ui/toggle-group";
 import { TimeZoneSelect } from "@wb/features/schedules/components/time-zone-select";
 import { cronOf, type Repeat, repeating, type TimingChoice, whatTimingLacks } from "@wb/features/schedules/timing-choice";
-import { capitalised, fmtDayAndTime, WEEKDAYS } from "@wb/lib/format";
+import { fmtDayAndTime, WEEKDAYS } from "@wb/lib/format";
 import { inOrdinal, timingInWords } from "@wb/lib/schedule-words";
+import { sentence } from "@wb/lib/utils";
 
 const REPEATS: ReadonlyArray<{ readonly value: Repeat; readonly label: string }> = [
   { value: "hourly", label: "Hourly" },
@@ -33,7 +34,7 @@ const NextTimes = <Msg>(h: Html.H<Msg>, cronExpr: string, timezone: string, now:
       times.map((iso) => {
         const there = fmtDayAndTime(iso, now, timezone);
         const here = fmtDayAndTime(iso, now);
-        return h.li.key(iso).children(capitalised(there), here === there ? null : h.span.class("block text-xs").children(`${capitalised(here)}, your time`));
+        return h.li.key(iso).children(sentence(there), here === there ? null : h.span.class("block text-xs").children(`${sentence(here)}, your time`));
       }),
     ),
   );
