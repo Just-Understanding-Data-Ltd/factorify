@@ -181,6 +181,13 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
 
   yield* restartAll(restarts, context, ({ running }) => running?.role === "worker" && draining.wasRestarted(running)).pipe(
     Effect.onError(() => draining.undo),
+    Effect.onInterrupt(() =>
+      Effect.sync(() =>
+        print(
+          ["Stopped while the services were restarting, so some may still run the version before. To go on: pnpm factorify update", ...(isNew ? wayBack("--now") : [])].join("\n"),
+        ),
+      ),
+    ),
     Effect.mapError(({ message }) => refuse(isNew ? [message, "", ...wayBack("--now")].join("\n") : message)),
   );
   yield* forgetVerticals(machine);

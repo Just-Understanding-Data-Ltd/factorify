@@ -7,7 +7,7 @@ import type { CommandLine } from "../flags";
 import { lastWords, type Machine, type Ran } from "../machine/machine";
 import { type CommandContext, misuse, printed, refuse } from "./command";
 import { table } from "./table";
-import { Check, checkOf, decodeCheck, hasVertical, look, shortName } from "./update-check";
+import { CHANGED_VERTICALS, Check, checkOf, decodeCheck, hasVertical, look, shortName } from "./update-check";
 import { askVerticals, readVerticals } from "./verticals";
 
 /** It asks for no password that nobody is there to type, and notices when the other machine is gone. */
@@ -82,11 +82,16 @@ const sendVerticals = Effect.fnUntraced(function* ({ machine, print }: CommandCo
     differ.push({ vertical, files: files.length });
   }
   if (edited.length > 0) return yield* refuse(["These files were edited there after they were copied. Bring the changes here, or remove them there:", ...edited].join("\n"));
+  if (differ.length === 0) return [];
+  const names = differ.map(({ vertical }) => vertical);
+  // First, as the update there may never begin, and once the files are the same nothing else tells that its services lack them.
+  const noted = yield* machine.run("ssh", [...SSH, ssh, `mkdir -p ${folder}/.factorify && printf ',%s' ${names.join(",")} >> ${folder}/${CHANGED_VERTICALS}`]);
+  if (noted.exitCode !== 0) return yield* refuse(`Nothing can be written in ${folder} there:\n${lastWords(noted)}`);
   for (const { vertical, files } of differ) {
     yield* rsync(vertical, "--update");
     print(`${name}: copied ${counted(files, "file")} of verticals/${vertical}`);
   }
-  return differ.map(({ vertical }) => vertical);
+  return names;
 });
 
 const updateOne = Effect.fnUntraced(function* (context: CommandContext, other: FactorifyMachine, to: ReadonlyArray<string>, options: ReadonlyArray<string>) {

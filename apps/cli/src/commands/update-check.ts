@@ -30,8 +30,9 @@ export const namesIn = (text: string | undefined): ReadonlyArray<string> => (tex
 
 export const isCurrent = ({ runs, next }: Part): boolean => Result.isSuccess(runs) && runs.success === next;
 
-/** Keeps which verticals were changed since the services were started, as no version tells that. Git ignores it. */
-const noteIn = (machine: Machine): string => join(machine.checkout, ".factorify/changed-verticals");
+/** In a checkout: keeps which verticals were changed since the services were started, as no version tells that. Git ignores it. */
+export const CHANGED_VERTICALS = ".factorify/changed-verticals";
+const noteIn = (machine: Machine): string => join(machine.checkout, CHANGED_VERTICALS);
 
 export const hasVertical = ({ checkout }: Machine, name: string) => isThere(join(checkout, "verticals", name));
 

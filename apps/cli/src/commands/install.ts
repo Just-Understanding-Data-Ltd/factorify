@@ -185,6 +185,11 @@ export const install: Command = {
           ),
         ),
       ),
+      Effect.onInterrupt(() =>
+        Effect.map(isThere(manager.fileOf(id)), (stays) => {
+          if (stays) print(`${id} stays installed, and is started again whenever it ends. To remove it: ${uninstallCommand(role, name)}`);
+        }),
+      ),
     );
 
     const lingers = machine.platform !== "linux" || (yield* machine.run("loginctl", ["show-user", String(machine.uid), "--property=Linger", "--value"])).stdout.trim() !== "no";

@@ -398,6 +398,20 @@ describe("factorify update", { timeout: 30_000 }, () => {
     expect(head()).toBe(newest);
   });
 
+  it("says what stands, and how to go on or back, when it is stopped while a service restarts", async () => {
+    const { first, publish, updating } = await setup({ programs: { systemctl: ([, verb]) => said(verb === "show" ? `Id=${PLANE}\nMainPID=11` : "") } });
+    publish("second", { "a.ts": "2" });
+    const under = updating();
+    await vi.waitFor(() => expect(under.lines.at(-1)).toBe(`Restarting ${PLANE}`), 20_000);
+    under.stop();
+    expect((await under.done).exitCode).toBe(130);
+    expect(under.lines.at(-1)?.split("\n")).toEqual([
+      "Stopped while the services were restarting, so some may still run the version before. To go on: pnpm factorify update",
+      `To go back: pnpm factorify update --to ${first.slice(0, 12)} --now`,
+      `That keeps the database as it is. The copy from before this update: ${copyIn(under.lines)}`,
+    ]);
+  });
+
   // @spec INV-DISPATCH-058
   it("lets a worker take runs again when the control plane before it did not come back", async () => {
     const { publish, update, statusOf } = await setup({

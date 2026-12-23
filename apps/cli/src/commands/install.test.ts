@@ -251,6 +251,15 @@ describe("factorify install", () => {
     expect(files().sort()).toEqual(["control-plane.env", PLANE]);
   });
 
+  it("says that the service stays when it is stopped while that comes up", async () => {
+    const { port, running, files } = await setup({ programs: { systemctl: ([, verb]) => said(verb === "show" ? `Id=${PLANE}\nMainPID=11` : "") } });
+    const under = running("install", "control-plane", "--port", String(port));
+    await vi.waitFor(() => expect(files().sort()).toEqual(["control-plane.env", PLANE]), 10_000);
+    under.stop();
+    expect((await under.done).exitCode).toBe(130);
+    expect(under.lines.at(-1)).toBe(`${PLANE} stays installed, and is started again whenever it ends. To remove it: pnpm factorify uninstall control-plane`);
+  });
+
   it("says that a service ends when its user logs out, where that is so", async () => {
     const { port, cli } = await setup({ programs: { loginctl: () => said("no") } });
     expect((await cli("install", "control-plane", "--port", String(port))).stdout).toContain("It stops when you log out. To keep it running: loginctl enable-linger\n");

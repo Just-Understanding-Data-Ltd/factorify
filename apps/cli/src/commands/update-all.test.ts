@@ -36,13 +36,17 @@ const setup = (settings = "") => {
   };
   const [studio, attic] = [other(), other()];
   const reached = new Map([["me@studio", studio], ["attic", attic]]);
+  /** While this is so, a connection for the update itself is not there yet. */
+  const line = { isSlow: false };
   const ssh: StandInProgram = (args, { onLine }: RunOptions) => {
     const [host = "", command = ""] = args.slice(-2);
     const at = reached.get(host);
     if (at === undefined) return said("", 255, `ssh: connect to host ${host} port 22: Connection refused`);
     expect(args.slice(0, -2)).toEqual(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]);
+    if (command.startsWith("mkdir")) return runProgram("sh", ["-c", command], { env: { HOME: at.machine.home, PATH: "/usr/bin:/bin" } });
     const typed = /^exec "\$SHELL" -lc 'cd (\S+) && exec node --import tsx apps\/cli\/src\/factorify-cli\.ts (.+)'$/.exec(command);
     expect(typed?.[1]).toBe("~/factorify");
+    if (line.isSlow && !command.includes("--check")) return Effect.never;
     return Effect.promise(async () => {
       const { exitCode, stdout, stderr } = await runFactorifyCli(typed?.[2]?.split(" ") ?? [], { machine: at.machine, env: {}, print: (line) => onLine?.(line) });
       for (const line of `${stdout}${stderr}`.trimEnd().split("\n")) onLine?.(line);
@@ -68,12 +72,18 @@ const setup = (settings = "") => {
     ".config/factorify/config.toml":
       settings || ['[[machines]]\nname = "studio"\nssh = "me@studio"\nfolder = "~/factorify"\nverticals = ["my-work"]', '[[machines]]\nname = "attic"\nssh = "attic"\nfolder = "~/factorify/"'].join("\n\n"),
   });
-  const update = async (...args: ReadonlyArray<string>) => {
+  /** The command under way: what it printed so far, and how it ends. */
+  const updating = (...args: ReadonlyArray<string>) => {
+    const stopping = new AbortController();
     const lines: Array<string> = [];
-    const answer = await runFactorifyCli(["update", "--all", ...args], { machine, env: {}, print: (line) => void lines.push(line) });
-    return { ...answer, lines };
+    const done = runFactorifyCli(["update", "--all", ...args], { machine, env: {}, print: (text) => void lines.push(text), stop: stopping.signal });
+    return { lines, done, stop: () => stopping.abort() };
   };
-  return { ...remote, machine, ran, update, studio, attic, reached, verticals };
+  const update = async (...args: ReadonlyArray<string>) => {
+    const { lines, done } = updating(...args);
+    return { ...(await done), lines };
+  };
+  return { ...remote, machine, ran, updating, update, studio, attic, reached, verticals, line };
 };
 
 const version = (commit: string) => `1.4.0+${commit.slice(0, 7)}`;
@@ -150,6 +160,22 @@ describe("factorify update --all", { timeout: 30_000 }, () => {
     expect(gone.exitCode).toBe(1);
     expect(gone.stdout).toContain("!!  studio: It does not answer over ssh:\n      ssh: connect to host me@studio port 22: Connection refused\n");
     expect(gone.lines).toEqual(["studio: It does not answer over ssh:\n      ssh: connect to host me@studio port 22: Connection refused", "attic: nothing is new"]);
+  });
+
+  // The next one found the same files on both machines, and said that nothing was new.
+  it("remembers there that a vertical was copied, also when it is stopped before the update there begins", async () => {
+    const { machine, updating, update, studio, line } = setup();
+    writeFiles(machine.checkout, { "verticals/my-work/index.ts": "mine" });
+    line.isSlow = true;
+    const under = updating();
+    await vi.waitFor(() => expect(under.lines).toEqual(["studio: copied 1 file of verticals/my-work"]), 10_000);
+    under.stop();
+    expect((await under.done).exitCode).toBe(130);
+    line.isSlow = false;
+    const changedThere = async () => parseJson((await update("--check", "--json")).stdout);
+    expect(await changedThere()).toMatchObject({ machines: [{ name: "this machine" }, { name: "studio", check: { changedVerticals: ["my-work"], isCurrent: false } }, { name: "attic" }] });
+    expect((await update()).lines).toEqual([`studio: Nothing is new: this is ${version(studio.head())}.`, "attic: nothing is new"]);
+    expect(await changedThere()).toMatchObject({ machines: [{ name: "this machine" }, { name: "studio", check: { changedVerticals: [], isCurrent: true } }, { name: "attic" }] });
   });
 
   it("only looks with --check, and tells a script the same", async () => {
