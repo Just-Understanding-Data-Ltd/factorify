@@ -89,7 +89,10 @@ export const reviewRun = contract({
   summary: "Read everything a person needs to judge a run: its input, files, steps and scores, the review that waits, what was said before, a result to compare it with, and the review page's settings.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/review" },
-  input: RunIdInput,
+  input: Schema.Struct({
+    ...RunIdInput.fields,
+    entry: QueryText("The review to read, by the name of its entry, also when it no longer waits. By default the one that has waited longest."),
+  }),
   output: Schema.toType(ReviewSubjectSchema),
 });
 

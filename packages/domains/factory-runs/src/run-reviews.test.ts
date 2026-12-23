@@ -4,6 +4,7 @@ import { makeAnnotations } from "@domains/annotations";
 import { inTransaction } from "@factorify/runtime";
 import type { EntryKind, EntryOutcome, ReviewFile, Wait } from "@factorify/sdk/protocol";
 import { run } from "@factorify/testing/testing";
+import { openReviewGate } from "./approval-gates";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { recordArtifact } from "./run-artifacts";
 import { findEntry, finishEntry, restartEntry, startEntry } from "./run-entries";
@@ -45,8 +46,8 @@ const setup = () => {
     const label = { run_id: "r1", factory_id: "films", enricher_id: "core-media-probe", artifact_sha256: `sha-${filename}`, items_json: JSON.stringify([item]), created_at: at, updated_at: at };
     db.insert(runEnrichments).values(createRunEnrichmentsFactory(label)).run();
   };
-  const subject = async () => {
-    const found = await run(reviews.subject("r1"));
+  const subject = async (entry?: string) => {
+    const found = await run(reviews.subject("r1", entry));
     if (!found) throw new Error("There is no such run");
     return found;
   };
@@ -102,6 +103,33 @@ describe("what a person is shown of a run", () => {
     done("layout", { ok: true, value: "v1" });
     holdAtReview(db, { runId: "r1", gateId: "look" });
     expect(await subject()).toMatchObject({ show: null, review: { name: "look", steps: ["draft", "layout"], sendsBackTo: "layout" } });
+  });
+
+  it("is of the review that is asked for, where the run waits for several", async () => {
+    const { db, start, record, subject, now } = setup();
+    for (const name of ["cover.png", "film.mp4"]) record(name);
+    const shown = (name: string) => ({ uri: `file:///elsewhere/${name}` });
+    start("cover", "review", { kind: "review", name: "cover", show: shown("cover.png"), page: "poster" });
+    start("cut", "review", { kind: "review", name: "cut", show: shown("film.mp4") });
+    const cover = holdAtReview(db, { runId: "r1", gateId: "cover", at: now() });
+    const cut = openReviewGate(db, { runId: "r1", factoryId: "films", gateId: "cut", reason: "Look at it", at: now() }).approvalId;
+
+    const first = { page: "poster", show: shown("cover.png"), review: { approvalId: cover, name: "cover" }, main: [{ name: "cover.png" }] };
+    expect(await subject()).toMatchObject(first);
+    expect(await subject("cover")).toMatchObject(first);
+    expect(await subject("cut")).toMatchObject({ page: null, show: shown("film.mp4"), review: { approvalId: cut, name: "cut" }, main: [{ name: "film.mp4" }] });
+  });
+
+  // The page would have asked for an answer to another review than the one it was opened for.
+  it("holds what a review showed that no longer waits, and not one that still does", async () => {
+    const { db, start, finish, subject } = setup();
+    start("cover", "review", { kind: "review", name: "cover", show: "A lighthouse" });
+    finish("cover", { ok: true, value: { decision: "approved" } });
+    start("cut", "review", { kind: "review", name: "cut", show: "v1" });
+    holdAtReview(db, { runId: "r1", gateId: "cut" });
+    expect(await subject()).toMatchObject({ show: "v1", review: { name: "cut" } });
+    expect(await subject("cover")).toMatchObject({ show: "A lighthouse", review: null });
+    expect(await subject("gone")).toMatchObject({ show: null, review: null });
   });
 
   it("is nothing for a run that does not exist", async () => {

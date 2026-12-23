@@ -110,6 +110,17 @@ it("gives a review page the run, what was said about it and the factory's settin
   expect(yield* failureCode(execute(t.deps, "runs.review", { runId: "nobody" }))).toBe("not_found");
 })));
 
+it("gives a review page the one review it was opened for, where a run waits for several", () => Effect.runPromise(Effect.gen(function* () {
+  const attempt = yield* t.begin("r1", "fac");
+  yield* attempt.ask({ kind: "review", name: "cover", show: "A lighthouse" });
+  yield* attempt.ask({ kind: "review", name: "cut", show: "Boats at night" });
+  yield* attempt.waitFor("cover", "cut");
+  const opened = (input: object) =>
+    execute(t.deps, "runs.review", { runId: "r1", ...input }).pipe(Effect.flatMap(({ output }) => Schema.decodeUnknownEffect(ReviewSubjectSchema)(output)));
+  expect(yield* opened({})).toMatchObject({ show: "A lighthouse", review: { name: "cover" } });
+  expect(yield* opened({ entry: "cut" })).toMatchObject({ show: "Boats at night", review: { approvalId: yield* t.gate("r1", "cut"), name: "cut" } });
+})));
+
 it("changes a factory's review settings, puts them back, and tells who watches", () => Effect.runPromise(Effect.gen(function* () {
   const changed = { mode: "blind-comparison", quickTags: ["hands"], autoPlay: false, autoAdvance: false };
   const read = () => execute(t.deps, "factories.getReviewSettings", { factoryId: "fac" }).pipe(Effect.map(({ output }) => output));

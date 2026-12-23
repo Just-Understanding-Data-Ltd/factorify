@@ -21,12 +21,12 @@ import { approvalGates, artifacts, factoryRuns, runEnrichments } from "./schema"
 /** What a run that is judged has to show. */
 export type RunUnderReview = Omit<ReviewSubject, "annotations" | "settings" | "compareWith" | "stillMaking">;
 
-/** The review of the run that has waited longest. */
-export const waitingGate = (db: ControlPlaneSqlite, runId: string) =>
+/** The review that the run waits for: that of `entry`, or the one that has waited longest. */
+export const waitingGate = (db: ControlPlaneSqlite, runId: string, entry?: string) =>
   db
     .select()
     .from(approvalGates)
-    .where(and(eq(approvalGates.run_id, runId), eq(approvalGates.status, "pending")))
+    .where(and(eq(approvalGates.run_id, runId), eq(approvalGates.status, "pending"), entry === undefined ? undefined : eq(approvalGates.gate_id, entry)))
     .orderBy(asc(approvalGates.created_at), asc(sql`rowid`))
     .limit(1)
     .get();
@@ -121,16 +121,22 @@ const mainFiles = (files: ReadonlyArray<ReviewFile>, show: Schema.Json, finalUri
   return [final, films.slice(-1), sounds.slice(-1), pictures].find((found) => found.length > 0) ?? [];
 };
 
-/** Everything there is to see of a run, or undefined when there is no such run. */
-export const findRunUnderReview = (db: ControlPlaneSqlite, runId: string): RunUnderReview | undefined => {
+/**
+ * Everything there is to see of a run, or undefined when there is no such run. Of its reviews that is the
+ * one named `entry`, whether or not it still waits. Without a name it is the one that has waited longest,
+ * else the last.
+ */
+export const findRunUnderReview = (db: ControlPlaneSqlite, runId: string, entry?: string): RunUnderReview | undefined => {
   const run = findRunRow(db, runId);
   if (!run) return undefined;
   const entries = listRunEntries(db, runId);
   const live = entries.filter(({ status }) => status !== "forgotten");
   const files = reviewFiles(db, runId, entries);
-  const gate = waitingGate(db, runId);
+  const gate = waitingGate(db, runId, entry);
   const rows = liveEntries(db, runId);
-  const asked = gate ? rows.find(({ activity_name }) => activity_name === gate.gate_id) : rows.filter(({ kind }) => kind === "review").at(-1);
+  const reviews = rows.filter(({ kind }) => kind === "review");
+  const name = entry ?? gate?.gate_id;
+  const asked = name === undefined ? reviews.at(-1) : reviews.find(({ activity_name }) => activity_name === name);
   const wait = asked && entryWait(asked);
   const { show = null, page = null } = wait?.kind === "review" ? wait : {};
   return {
@@ -182,8 +188,9 @@ export const annotateRun = (db: ControlPlaneSqlite, remark: RunRemark, at: strin
 
 /** The service behind judging runs, on the control-plane database. */
 export const makeRunReviews = (db: ControlPlaneSqlite) => ({
-  /** Everything a person needs to judge a run, or undefined when there is no such run. */
-  subject: (runId: string): Effect.Effect<RunUnderReview | undefined, ControlPlaneError> => inTransaction(db, (tx) => findRunUnderReview(tx, runId), "deferred"),
+  /** Everything a person needs to judge a run, by the review of that name when one is given, or undefined when there is no such run. */
+  subject: (runId: string, entry?: string): Effect.Effect<RunUnderReview | undefined, ControlPlaneError> =>
+    inTransaction(db, (tx) => findRunUnderReview(tx, runId, entry), "deferred"),
 });
 
 export type RunReviews = ReturnType<typeof makeRunReviews>;
