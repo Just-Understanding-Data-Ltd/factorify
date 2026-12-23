@@ -1,3 +1,4 @@
+import { type WorkflowViewTabId, WorkflowViewTabIdSchema } from "@factorify/application/control-plane/schemas";
 import { Schedule, Schema, Stream } from "effect";
 import { Head, Subscription } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -39,7 +40,7 @@ import { WorkflowRelationshipsPanel } from "@wb/components/workflows/workflow-re
 import { WorkflowSummaryHeader } from "@wb/components/workflows/workflow-summary-header";
 import { entrySignals, entryTimelineItems } from "@wb/domain/run-entries";
 import { describeWaits } from "@wb/domain/run-waiting";
-import { type WorkflowHierarchyData, type WorkflowViewTabId, WorkflowViewTabIdSchema } from "@wb/domain/types";
+import type { WorkflowHierarchyData } from "@wb/domain/types";
 import { turnProtocolField } from "@wb/domain/agent-turn";
 import { buildCompactGroups } from "@wb/domain/workflow-history";
 import { toggled } from "@wb/lib/utils";

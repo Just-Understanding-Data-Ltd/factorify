@@ -1,3 +1,9 @@
+import {
+  type WorkflowDetailViewConfig,
+  WorkflowDetailViewConfigSchema,
+  type WorkflowViewSectionId,
+  type WorkflowViewTabId,
+} from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
@@ -5,12 +11,6 @@ import { CheckboxField, Field } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
-import {
-  WorkflowDetailViewConfigSchema,
-  type WorkflowDetailViewConfig,
-  type WorkflowViewSectionId,
-  type WorkflowViewTabId,
-} from "@wb/domain/types";
 import { Settings2Icon } from "@wb/lib/icons";
 
 const ALL_TABS: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: string }> = [

@@ -1,4 +1,4 @@
-import type { FactoryPayloadField } from "./types";
+import type { FactoryPayloadField } from "@factorify/application/control-plane/schemas";
 
 /** What a field starts with: its default as text, else blank. */
 export const initialDraftValue = (field: FactoryPayloadField): string =>

@@ -1,6 +1,6 @@
 /** How busy a worker's machine is, and what runs and waits on each of its queues. */
 import type { Html } from "effect/ui/html";
-import type { WorkerRow } from "@wb/domain/rows";
+import type { WorkerRow } from "@wb/domain/types";
 
 type WorkerQueueLoad = NonNullable<WorkerRow["load"]>["queues"][number];
 

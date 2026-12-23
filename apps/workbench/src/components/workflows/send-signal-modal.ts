@@ -54,7 +54,7 @@ export const initialSignalModalState: SignalModalState = {
 };
 
 /** What a run can be sent: each signal it waits for, and an approval when it waits for a review. */
-export const entrySignalPresets = ({ awaited, awaitsReview }: EntrySignals): ReadonlyArray<SignalPreset> => [
+const entrySignalPresets = ({ awaited, awaitsReview }: EntrySignals): ReadonlyArray<SignalPreset> => [
   ...awaited.map((name) => ({ id: `signal:${name}`, label: name, signalName: name, payloadJson: "{}", wakeRun: true })),
   ...(awaitsReview ? [APPROVE] : []),
 ];

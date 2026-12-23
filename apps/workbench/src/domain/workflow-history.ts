@@ -36,7 +36,7 @@ export interface TimelineItem {
   readonly childRunId: string | null;
 }
 
-export interface TimelineBar {
+interface TimelineBar {
   readonly item: TimelineItem;
   readonly label: string;
   readonly leftPct: number;

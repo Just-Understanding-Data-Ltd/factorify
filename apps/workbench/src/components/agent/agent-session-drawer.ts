@@ -1,3 +1,4 @@
+import { AttachmentRefSchema } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { CopyableId } from "@wb/components/shared/copyable-id";
@@ -5,13 +6,7 @@ import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { computeContextUsage } from "@wb/domain/context-usage";
-import {
-  AttachmentRefSchema,
-  type AgentMessageRow,
-  type AgentStreamItemRow,
-  type ApprovalRow,
-  type SessionRow,
-} from "@wb/domain/types";
+import type { AgentMessageRow, AgentStreamItemRow, ApprovalRow, SessionRow } from "@wb/domain/types";
 import { fmtBytes, fmtShortTime, parseJsonSafe } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { BotIcon, CopyIcon, GitBranchIcon, XIcon } from "@wb/lib/icons";

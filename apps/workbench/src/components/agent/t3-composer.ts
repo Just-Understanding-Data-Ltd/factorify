@@ -1,9 +1,9 @@
+import type { AttachmentRef } from "@factorify/application/control-plane/schemas";
 import { AGENT_PROTOCOLS } from "@factorify/provider-registry/catalog";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
-import type { AttachmentRef } from "@wb/domain/types";
 import { fmtBytes } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { GitBranchIcon, PaperclipIcon, SendIcon, VideoIcon, XIcon } from "@wb/lib/icons";

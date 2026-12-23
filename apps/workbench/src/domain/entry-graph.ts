@@ -6,7 +6,7 @@
 import type { RunEntry } from "@factorify/sdk/protocol";
 import { currentEntries } from "./run-entries";
 
-export interface EntryNode {
+interface EntryNode {
   readonly entry: RunEntry;
   readonly x: number;
   readonly y: number;
@@ -15,7 +15,7 @@ export interface EntryNode {
 }
 
 /** Drawn around a column of so many entries that lines go to the whole of it. */
-export interface EntryFrame {
+interface EntryFrame {
   readonly x: number;
   readonly y: number;
   readonly w: number;

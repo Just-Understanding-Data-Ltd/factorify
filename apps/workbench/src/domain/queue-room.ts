@@ -1,6 +1,6 @@
 /** How full a queue is, in words. */
 import { loweredBy } from "@factorify/application/control-plane/schemas";
-import type { QueueRow } from "./rows";
+import type { QueueRow } from "./types";
 
 export const queueRoomText = ({
   running,

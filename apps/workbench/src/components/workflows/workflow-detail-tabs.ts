@@ -1,8 +1,8 @@
+import type { WorkflowViewTabId } from "@factorify/application/control-plane/schemas";
 import type { Html } from "effect/ui/html";
 import { Badge } from "@wb/components/ui/badge";
-import type { WorkflowViewTabId } from "@wb/domain/types";
 
-export interface WorkflowTabItem {
+interface WorkflowTabItem {
   readonly id: WorkflowViewTabId;
   readonly label: string;
   readonly count?: number;

@@ -1,4 +1,4 @@
-import { readJsonPath } from "@factorify/application/control-plane/schemas";
+import { readJsonPath, type WorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
 import { passes, workflowKey } from "@factorify/sdk/protocol";
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
@@ -6,7 +6,7 @@ import { CopyableId } from "@wb/components/shared/copyable-id";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
-import type { WorkflowDetailViewConfig, WorkflowHierarchyData } from "@wb/domain/types";
+import type { WorkflowHierarchyData } from "@wb/domain/types";
 import { runDurationMs } from "@wb/domain/run-status";
 import { fmtDateTime, fmtDuration, fmtUsd, parseJsonSafe } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";

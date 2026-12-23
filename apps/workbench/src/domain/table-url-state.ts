@@ -12,7 +12,7 @@ export const TABLE_URL_SEARCH_FIELDS = {
   cursor: optStr,
 } as const;
 
-export interface TableUrlProps {
+interface TableUrlProps {
   readonly q?: string | undefined;
   readonly sort?: string | undefined;
   readonly dir?: string | undefined;
