@@ -16613,6 +16613,1875 @@
         ],
         "additionalProperties": true
       },
+      "EconomicsGetOutput": {
+        "type": "object",
+        "properties": {
+          "factoryId": {
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runs": {
+            "type": "object",
+            "properties": {
+              "good": {
+                "type": "number"
+              },
+              "replaced": {
+                "type": "number"
+              },
+              "scrap": {
+                "type": "number"
+              },
+              "stopped": {
+                "type": "number"
+              },
+              "open": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "good",
+              "replaced",
+              "scrap",
+              "stopped",
+              "open"
+            ],
+            "additionalProperties": true
+          },
+          "making": {
+            "type": "object",
+            "properties": {
+              "billed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "listPrice": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "machine": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tries": {
+                "type": "number"
+              },
+              "unpriced": {
+                "type": "object",
+                "properties": {
+                  "billed": {
+                    "type": "number"
+                  },
+                  "listPrice": {
+                    "type": "number"
+                  },
+                  "machine": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "billed",
+                  "listPrice",
+                  "machine"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "billed",
+              "listPrice",
+              "machine",
+              "tries",
+              "unpriced"
+            ],
+            "additionalProperties": true
+          },
+          "rework": {
+            "type": "object",
+            "properties": {
+              "billed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "listPrice": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "machine": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tries": {
+                "type": "number"
+              },
+              "unpriced": {
+                "type": "object",
+                "properties": {
+                  "billed": {
+                    "type": "number"
+                  },
+                  "listPrice": {
+                    "type": "number"
+                  },
+                  "machine": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "billed",
+                  "listPrice",
+                  "machine"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "billed",
+              "listPrice",
+              "machine",
+              "tries",
+              "unpriced"
+            ],
+            "additionalProperties": true
+          },
+          "scrap": {
+            "type": "object",
+            "properties": {
+              "billed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "listPrice": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "machine": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tries": {
+                "type": "number"
+              },
+              "unpriced": {
+                "type": "object",
+                "properties": {
+                  "billed": {
+                    "type": "number"
+                  },
+                  "listPrice": {
+                    "type": "number"
+                  },
+                  "machine": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "billed",
+                  "listPrice",
+                  "machine"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "billed",
+              "listPrice",
+              "machine",
+              "tries",
+              "unpriced"
+            ],
+            "additionalProperties": true
+          },
+          "stopped": {
+            "type": "object",
+            "properties": {
+              "billed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "listPrice": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "machine": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tries": {
+                "type": "number"
+              },
+              "unpriced": {
+                "type": "object",
+                "properties": {
+                  "billed": {
+                    "type": "number"
+                  },
+                  "listPrice": {
+                    "type": "number"
+                  },
+                  "machine": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "billed",
+                  "listPrice",
+                  "machine"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "billed",
+              "listPrice",
+              "machine",
+              "tries",
+              "unpriced"
+            ],
+            "additionalProperties": true
+          },
+          "total": {
+            "type": "object",
+            "properties": {
+              "billed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "listPrice": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "machine": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tries": {
+                "type": "number"
+              },
+              "unpriced": {
+                "type": "object",
+                "properties": {
+                  "billed": {
+                    "type": "number"
+                  },
+                  "listPrice": {
+                    "type": "number"
+                  },
+                  "machine": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "billed",
+                  "listPrice",
+                  "machine"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "billed",
+              "listPrice",
+              "machine",
+              "tries",
+              "unpriced"
+            ],
+            "additionalProperties": true
+          },
+          "open": {
+            "type": "object",
+            "properties": {
+              "billed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "listPrice": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "machine": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tries": {
+                "type": "number"
+              },
+              "unpriced": {
+                "type": "object",
+                "properties": {
+                  "billed": {
+                    "type": "number"
+                  },
+                  "listPrice": {
+                    "type": "number"
+                  },
+                  "machine": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "billed",
+                  "listPrice",
+                  "machine"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "billed",
+              "listPrice",
+              "machine",
+              "tries",
+              "unpriced"
+            ],
+            "additionalProperties": true
+          },
+          "units": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "made": {
+                    "type": "number"
+                  },
+                  "approvedByPerson": {
+                    "type": "number"
+                  },
+                  "approvedByRule": {
+                    "type": "number"
+                  },
+                  "notJudgedYet": {
+                    "type": "number"
+                  },
+                  "noReview": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "made",
+                  "approvedByPerson",
+                  "approvedByRule",
+                  "notJudgedYet",
+                  "noReview"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "perUnit": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "making": {
+                    "type": "object",
+                    "properties": {
+                      "billed": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "listPrice": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "machine": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "billed",
+                      "listPrice",
+                      "machine"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "rework": {
+                    "type": "object",
+                    "properties": {
+                      "billed": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "listPrice": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "machine": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "billed",
+                      "listPrice",
+                      "machine"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "scrap": {
+                    "type": "object",
+                    "properties": {
+                      "billed": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "listPrice": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "machine": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "billed",
+                      "listPrice",
+                      "machine"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "stopped": {
+                    "type": "object",
+                    "properties": {
+                      "billed": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "listPrice": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "machine": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "billed",
+                      "listPrice",
+                      "machine"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "total": {
+                    "type": "object",
+                    "properties": {
+                      "billed": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "listPrice": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "machine": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "billed",
+                      "listPrice",
+                      "machine"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "making",
+                  "rework",
+                  "scrap",
+                  "stopped",
+                  "total"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "arms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "armId": {
+                  "type": "string"
+                },
+                "runs": {
+                  "type": "object",
+                  "properties": {
+                    "good": {
+                      "type": "number"
+                    },
+                    "replaced": {
+                      "type": "number"
+                    },
+                    "scrap": {
+                      "type": "number"
+                    },
+                    "stopped": {
+                      "type": "number"
+                    },
+                    "open": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "good",
+                    "replaced",
+                    "scrap",
+                    "stopped",
+                    "open"
+                  ],
+                  "additionalProperties": true
+                },
+                "making": {
+                  "type": "object",
+                  "properties": {
+                    "billed": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "listPrice": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "machine": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tries": {
+                      "type": "number"
+                    },
+                    "unpriced": {
+                      "type": "object",
+                      "properties": {
+                        "billed": {
+                          "type": "number"
+                        },
+                        "listPrice": {
+                          "type": "number"
+                        },
+                        "machine": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "billed",
+                        "listPrice",
+                        "machine"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "billed",
+                    "listPrice",
+                    "machine",
+                    "tries",
+                    "unpriced"
+                  ],
+                  "additionalProperties": true
+                },
+                "rework": {
+                  "type": "object",
+                  "properties": {
+                    "billed": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "listPrice": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "machine": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tries": {
+                      "type": "number"
+                    },
+                    "unpriced": {
+                      "type": "object",
+                      "properties": {
+                        "billed": {
+                          "type": "number"
+                        },
+                        "listPrice": {
+                          "type": "number"
+                        },
+                        "machine": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "billed",
+                        "listPrice",
+                        "machine"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "billed",
+                    "listPrice",
+                    "machine",
+                    "tries",
+                    "unpriced"
+                  ],
+                  "additionalProperties": true
+                },
+                "scrap": {
+                  "type": "object",
+                  "properties": {
+                    "billed": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "listPrice": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "machine": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tries": {
+                      "type": "number"
+                    },
+                    "unpriced": {
+                      "type": "object",
+                      "properties": {
+                        "billed": {
+                          "type": "number"
+                        },
+                        "listPrice": {
+                          "type": "number"
+                        },
+                        "machine": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "billed",
+                        "listPrice",
+                        "machine"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "billed",
+                    "listPrice",
+                    "machine",
+                    "tries",
+                    "unpriced"
+                  ],
+                  "additionalProperties": true
+                },
+                "stopped": {
+                  "type": "object",
+                  "properties": {
+                    "billed": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "listPrice": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "machine": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tries": {
+                      "type": "number"
+                    },
+                    "unpriced": {
+                      "type": "object",
+                      "properties": {
+                        "billed": {
+                          "type": "number"
+                        },
+                        "listPrice": {
+                          "type": "number"
+                        },
+                        "machine": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "billed",
+                        "listPrice",
+                        "machine"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "billed",
+                    "listPrice",
+                    "machine",
+                    "tries",
+                    "unpriced"
+                  ],
+                  "additionalProperties": true
+                },
+                "total": {
+                  "type": "object",
+                  "properties": {
+                    "billed": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "listPrice": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "machine": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tries": {
+                      "type": "number"
+                    },
+                    "unpriced": {
+                      "type": "object",
+                      "properties": {
+                        "billed": {
+                          "type": "number"
+                        },
+                        "listPrice": {
+                          "type": "number"
+                        },
+                        "machine": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "billed",
+                        "listPrice",
+                        "machine"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "billed",
+                    "listPrice",
+                    "machine",
+                    "tries",
+                    "unpriced"
+                  ],
+                  "additionalProperties": true
+                },
+                "open": {
+                  "type": "object",
+                  "properties": {
+                    "billed": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "listPrice": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "machine": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tries": {
+                      "type": "number"
+                    },
+                    "unpriced": {
+                      "type": "object",
+                      "properties": {
+                        "billed": {
+                          "type": "number"
+                        },
+                        "listPrice": {
+                          "type": "number"
+                        },
+                        "machine": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "billed",
+                        "listPrice",
+                        "machine"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "billed",
+                    "listPrice",
+                    "machine",
+                    "tries",
+                    "unpriced"
+                  ],
+                  "additionalProperties": true
+                },
+                "units": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "made": {
+                          "type": "number"
+                        },
+                        "approvedByPerson": {
+                          "type": "number"
+                        },
+                        "approvedByRule": {
+                          "type": "number"
+                        },
+                        "notJudgedYet": {
+                          "type": "number"
+                        },
+                        "noReview": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "made",
+                        "approvedByPerson",
+                        "approvedByRule",
+                        "notJudgedYet",
+                        "noReview"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "perUnit": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "making": {
+                          "type": "object",
+                          "properties": {
+                            "billed": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "listPrice": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "machine": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "billed",
+                            "listPrice",
+                            "machine"
+                          ],
+                          "additionalProperties": true
+                        },
+                        "rework": {
+                          "type": "object",
+                          "properties": {
+                            "billed": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "listPrice": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "machine": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "billed",
+                            "listPrice",
+                            "machine"
+                          ],
+                          "additionalProperties": true
+                        },
+                        "scrap": {
+                          "type": "object",
+                          "properties": {
+                            "billed": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "listPrice": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "machine": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "billed",
+                            "listPrice",
+                            "machine"
+                          ],
+                          "additionalProperties": true
+                        },
+                        "stopped": {
+                          "type": "object",
+                          "properties": {
+                            "billed": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "listPrice": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "machine": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "billed",
+                            "listPrice",
+                            "machine"
+                          ],
+                          "additionalProperties": true
+                        },
+                        "total": {
+                          "type": "object",
+                          "properties": {
+                            "billed": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "listPrice": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "machine": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "billed",
+                            "listPrice",
+                            "machine"
+                          ],
+                          "additionalProperties": true
+                        }
+                      },
+                      "required": [
+                        "making",
+                        "rework",
+                        "scrap",
+                        "stopped",
+                        "total"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "armId",
+                "runs",
+                "making",
+                "rework",
+                "scrap",
+                "stopped",
+                "total",
+                "open",
+                "units",
+                "perUnit"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "own": {
+            "type": "object",
+            "properties": {
+              "runs": {
+                "type": "object",
+                "properties": {
+                  "good": {
+                    "type": "number"
+                  },
+                  "replaced": {
+                    "type": "number"
+                  },
+                  "scrap": {
+                    "type": "number"
+                  },
+                  "stopped": {
+                    "type": "number"
+                  },
+                  "open": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "good",
+                  "replaced",
+                  "scrap",
+                  "stopped",
+                  "open"
+                ],
+                "additionalProperties": true
+              },
+              "making": {
+                "type": "object",
+                "properties": {
+                  "billed": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "listPrice": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "machine": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tries": {
+                    "type": "number"
+                  },
+                  "unpriced": {
+                    "type": "object",
+                    "properties": {
+                      "billed": {
+                        "type": "number"
+                      },
+                      "listPrice": {
+                        "type": "number"
+                      },
+                      "machine": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "billed",
+                      "listPrice",
+                      "machine"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "billed",
+                  "listPrice",
+                  "machine",
+                  "tries",
+                  "unpriced"
+                ],
+                "additionalProperties": true
+              },
+              "rework": {
+                "type": "object",
+                "properties": {
+                  "billed": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "listPrice": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "machine": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tries": {
+                    "type": "number"
+                  },
+                  "unpriced": {
+                    "type": "object",
+                    "properties": {
+                      "billed": {
+                        "type": "number"
+                      },
+                      "listPrice": {
+                        "type": "number"
+                      },
+                      "machine": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "billed",
+                      "listPrice",
+                      "machine"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "billed",
+                  "listPrice",
+                  "machine",
+                  "tries",
+                  "unpriced"
+                ],
+                "additionalProperties": true
+              },
+              "scrap": {
+                "type": "object",
+                "properties": {
+                  "billed": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "listPrice": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "machine": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tries": {
+                    "type": "number"
+                  },
+                  "unpriced": {
+                    "type": "object",
+                    "properties": {
+                      "billed": {
+                        "type": "number"
+                      },
+                      "listPrice": {
+                        "type": "number"
+                      },
+                      "machine": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "billed",
+                      "listPrice",
+                      "machine"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "billed",
+                  "listPrice",
+                  "machine",
+                  "tries",
+                  "unpriced"
+                ],
+                "additionalProperties": true
+              },
+              "stopped": {
+                "type": "object",
+                "properties": {
+                  "billed": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "listPrice": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "machine": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tries": {
+                    "type": "number"
+                  },
+                  "unpriced": {
+                    "type": "object",
+                    "properties": {
+                      "billed": {
+                        "type": "number"
+                      },
+                      "listPrice": {
+                        "type": "number"
+                      },
+                      "machine": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "billed",
+                      "listPrice",
+                      "machine"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "billed",
+                  "listPrice",
+                  "machine",
+                  "tries",
+                  "unpriced"
+                ],
+                "additionalProperties": true
+              },
+              "total": {
+                "type": "object",
+                "properties": {
+                  "billed": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "listPrice": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "machine": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tries": {
+                    "type": "number"
+                  },
+                  "unpriced": {
+                    "type": "object",
+                    "properties": {
+                      "billed": {
+                        "type": "number"
+                      },
+                      "listPrice": {
+                        "type": "number"
+                      },
+                      "machine": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "billed",
+                      "listPrice",
+                      "machine"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "billed",
+                  "listPrice",
+                  "machine",
+                  "tries",
+                  "unpriced"
+                ],
+                "additionalProperties": true
+              },
+              "open": {
+                "type": "object",
+                "properties": {
+                  "billed": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "listPrice": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "machine": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tries": {
+                    "type": "number"
+                  },
+                  "unpriced": {
+                    "type": "object",
+                    "properties": {
+                      "billed": {
+                        "type": "number"
+                      },
+                      "listPrice": {
+                        "type": "number"
+                      },
+                      "machine": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "billed",
+                      "listPrice",
+                      "machine"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "billed",
+                  "listPrice",
+                  "machine",
+                  "tries",
+                  "unpriced"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "runs",
+              "making",
+              "rework",
+              "scrap",
+              "stopped",
+              "total",
+              "open"
+            ],
+            "additionalProperties": true
+          },
+          "spentMillicents": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "factoryId",
+          "unit",
+          "runs",
+          "making",
+          "rework",
+          "scrap",
+          "stopped",
+          "total",
+          "open",
+          "units",
+          "perUnit",
+          "arms",
+          "own",
+          "spentMillicents"
+        ],
+        "additionalProperties": true
+      },
       "BanditsListOutput": {
         "type": "object",
         "properties": {
@@ -25809,6 +27678,91 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AlertsAcknowledgeOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/factories/{factoryId}/economics": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Read what the work of a factory cost, split into making, rework, scrap and stopped runs, and what one good unit of it did.",
+        "description": "Amounts are whole millicents, of which 100,000 make a dollar. `billed` is what was paid, and `listPrice` what the same work comes to at the providers' own prices, whoever paid: never add the two. `machine` has no rate yet. Null means that nobody knows, not that it was free, and `unpriced` counts the `tries` of a step whose cost an amount leaves out for that reason. `making` is the work that counts in runs that passed, `rework` what was done again in them, `scrap` the runs that failed, were rejected or were called bad afterwards, and `stopped` those that somebody called off. `total` is these four, and `open` the runs that have not ended. `perUnit` divides the four by what was made, and `units` says who approved that: `notJudgedYet` passed, and nobody has looked at it. Both are null while the factory does not say in `unit` what one good run makes. A run counts on the day it started, together with every run that it started. `own` has each run by itself: add that up over factories. `spentMillicents` is what was paid on those days, whichever run it was for. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "armId",
+            "in": "query",
+            "required": false,
+            "description": "Only runs made with this arm, by its id or its slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "The first day on which the runs started, such as 2026-12-01. By default the day of the first run.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "The last of these days. By default today.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "in": "query",
+            "required": false,
+            "description": "Where the days begin and end, such as Europe/London. By default UTC.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomicsGetOutput"
                 }
               }
             }
