@@ -8,7 +8,7 @@ import { holdRunForReview } from "./control-plane-runs";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { entryOutcome, findEntry, finishEntry, startEntry } from "./run-entries";
 import { lastSentBack } from "./run-progress";
-import { RUN_STATUSES } from "./run-state-machine";
+import { RUN_STATUSES } from "./run-status";
 import { failureCode, holdAtReview, openDurableWorkflowDb, runState, seedRun, signalLimits, signalsOf } from "./testing";
 
 const AT = "2026-12-21T00:00:00.000Z";

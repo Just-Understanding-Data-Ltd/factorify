@@ -1,6 +1,6 @@
 /** Runs, as a person names them and as a command speaks of them. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { type RunDiagnosis, RunDiagnosisSchema } from "@factorify/application/control-plane/schemas";
+import { isTerminalRunStatus, type RunDiagnosis, RunDiagnosisSchema } from "@factorify/application/control-plane/schemas";
 import { Effect, Option, Schema } from "effect";
 import type { ControlPlane } from "../control-plane";
 import { refuse } from "./command";
@@ -38,7 +38,7 @@ export const findRun = Effect.fnUntraced(function* (plane: ControlPlane, typed: 
   return yield* refuse([`Several runs begin with "${typed}". Type more of one of these:`, ...some, ...(found.length > SHOWN ? ["  and more"] : [])].join("\n"));
 });
 
-const OPEN: Readonly<Record<string, string>> = {
+const DOING: Readonly<Record<string, string>> = {
   queued: "It is queued",
   running: "It is running",
   sleeping: "It sleeps",
@@ -46,9 +46,9 @@ const OPEN: Readonly<Record<string, string>> = {
   "waiting-human-review": "It waits for a person",
 };
 
-export const isOver = ({ status }: Pick<Run, "status">): boolean => OPEN[status] === undefined;
+export const isOver = ({ status }: Pick<Run, "status">): boolean => isTerminalRunStatus(status);
 
 /** What an open run is doing, as a sentence. */
-export const doing = ({ status, step }: Pick<Run, "status" | "step">): string => `${OPEN[status] ?? `It is ${status}`}${step === "" ? "" : `, at "${step}"`}.`;
+export const doing = ({ status, step }: Pick<Run, "status" | "step">): string => `${DOING[status] ?? `It is ${status}`}${step === "" ? "" : `, at "${step}"`}.`;
 
 export const nameOf = ({ id, title }: Pick<Run, "id" | "title">): string => `${id} "${title}"`;

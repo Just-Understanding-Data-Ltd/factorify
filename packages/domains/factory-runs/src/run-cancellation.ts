@@ -19,14 +19,8 @@ import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import type { WorkflowSignal } from "./durable-workflow";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { closeRunScope, pendingCancelRequest, type RunControlRequest } from "./run-scope";
-import {
-  cancelRun,
-  CLEAR_RUN_LEASE,
-  OPEN_RUN_STATUSES,
-  transitionEvents,
-  transitionRun,
-  type RunStatus,
-} from "./run-state-machine";
+import { cancelRun, CLEAR_RUN_LEASE, transitionEvents, transitionRun } from "./run-state-machine";
+import { OPEN_RUN_STATUSES, type RunStatus } from "./run-status";
 
 export class RunCancellationError extends Data.TaggedError("RunCancellationError")<{
   readonly code: "not_found" | "conflict" | "db_error";

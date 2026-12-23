@@ -23,7 +23,7 @@ import {
 import { runAiPassed } from "./control-plane-runs";
 import { DurableWorkflowError } from "./durable-workflow-error";
 import { findRunUnderReview, type RunUnderReview, waitingGate } from "./run-reviews";
-import { isTerminalRunStatus, TERMINAL_RUN_STATUSES } from "./run-state-machine";
+import { isTerminalRunStatus, TERMINAL_RUN_STATUSES } from "./run-status";
 import { approvalGates, runComparisons } from "./schema";
 
 type ComparisonRow = typeof runComparisons.$inferSelect;

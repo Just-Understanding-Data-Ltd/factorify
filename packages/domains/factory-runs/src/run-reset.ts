@@ -11,15 +11,8 @@ import { isNote } from "@factorify/sdk/protocol";
 import { cancelRunInTransaction, RunCancellationError } from "./run-cancellation";
 import { entriesFrom, forgetEntries, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
 import { supersedePendingApprovals } from "./stale-run-work";
-import {
-  CLEAR_RUN_LEASE,
-  isLegalRunTransition,
-  isRunStatus,
-  isTerminalRunStatus,
-  transitionRun,
-  type RunColumnPatch,
-  type RunStatus,
-} from "./run-state-machine";
+import { CLEAR_RUN_LEASE, isLegalRunTransition, transitionRun, type RunColumnPatch } from "./run-state-machine";
+import { isRunStatus, isTerminalRunStatus, type RunStatus } from "./run-status";
 import { pinnedWorkflow } from "./run-version-pin";
 import { recordDecidedGate, recordRunScore } from "./run-progress";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";

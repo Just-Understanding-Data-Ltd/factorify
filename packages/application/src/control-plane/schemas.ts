@@ -5,6 +5,7 @@ import { MEDIA_TYPE, RemarksSchema, type ReviewSettings, WorkflowRefSchema } fro
 import { AgentSchema } from "@factorify/sdk/settings";
 import { AgentProtocolSchema, ExecutionTimeoutSecSchema, RunPrioritySchema } from "./schemas-execution";
 
+export { CLOSING_EVENTS, isTerminalRunStatus, RUN_STATUSES } from "@domains/factory-runs/api";
 export { ControlPlaneError } from "@factorify/runtime";
 
 export {

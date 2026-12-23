@@ -7,13 +7,8 @@ import {
   wakeSleepingRun,
 } from "./control-plane-runs";
 import { cancelRunInTransaction } from "./run-cancellation";
-import {
-  isLegalRunTransition,
-  RUN_STATUSES,
-  TERMINAL_RUN_STATUSES,
-  transitionRun,
-  type RunStatus,
-} from "./run-state-machine";
+import { isLegalRunTransition, transitionRun } from "./run-state-machine";
+import { RUN_STATUSES, TERMINAL_RUN_STATUSES, type RunStatus } from "./run-status";
 import { eventsOf, openDurableWorkflowDb, runState, seedRun } from "./testing";
 
 const AT = "2026-12-21T10:00:00.000Z";

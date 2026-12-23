@@ -11,7 +11,7 @@ import { rewindTargetOf } from "./approval-gates";
 import { runAiPassed } from "./control-plane-runs";
 import { DurableWorkflowError } from "./durable-workflow-error";
 import { entryWait, findEntry, listRunEntries, liveEntries, placesToGoBack } from "./run-entries";
-import { isTerminalRunStatus } from "./run-state-machine";
+import { isTerminalRunStatus } from "./run-status";
 import { runInput } from "./run-version-pin";
 import { approvalGates, artifacts, runEnrichments } from "./schema";
 

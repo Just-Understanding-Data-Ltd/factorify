@@ -15,7 +15,7 @@ import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import type { WorkflowSignal } from "./durable-workflow";
-import type { TerminalRunStatus } from "./run-state-machine";
+import type { TerminalRunStatus } from "./run-status";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import { runActivities, workflowSignals } from "./schema";
 import { supersedePendingApprovals } from "./stale-run-work";

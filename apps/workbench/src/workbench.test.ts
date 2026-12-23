@@ -17,7 +17,7 @@ import { buildCompactGroups, buildTimelineBars, flattenChildWorkflows } from "./
 import { computeContextUsage } from "./domain/context-usage";
 import { paginateOffsetRows, sortDataTableRows } from "./domain/data-table-utils";
 import type { AgentStreamItemRow, RunActivityRow } from "./domain/types";
-import { floorCounts, RUN_STATUSES, spanStatus } from "./domain/run-status";
+import { floorCounts, spanStatus } from "./domain/run-status";
 import workflowsPageSource from "./pages/workflows-page.ts?raw";
 import factoryFloorSource from "./components/shared/factory-floor-grid.ts?raw";
 import { olderRunData, runRow } from "./testing/fixtures";
@@ -318,7 +318,6 @@ describe("typed payload draft", () => {
     expect(
       floorCounts([{ status: "waiting-human-review" }, { status: "queued" }, { status: "passed" }]),
     ).toEqual({ queued: 1, running: 0, waiting: 1, shipped: 1, failed: 0 });
-    expect(RUN_STATUSES).toContain("waiting-human-review");
     expect(workflowsPageSource).toContain("RUN_STATUSES");
     for (const source of [workflowsPageSource, factoryFloorSource]) expect(source).not.toContain("awaiting_approval");
   });

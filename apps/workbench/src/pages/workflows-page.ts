@@ -1,5 +1,6 @@
 import { Schedule, Schema, Stream } from "effect";
-import { RUN_STATUSES, runDurationMs } from "@wb/domain/run-status";
+import { RUN_STATUSES } from "@factorify/application/control-plane/schemas";
+import { runDurationMs } from "@wb/domain/run-status";
 import { Head, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shell/query-view";

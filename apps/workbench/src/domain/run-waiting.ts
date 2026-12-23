@@ -1,9 +1,9 @@
 /** What a run of a typed workflow waits for, in words. */
 import { Schema } from "effect";
+import { isTerminalRunStatus } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, workflowKey } from "@factorify/sdk/protocol";
 import { fmtDateTime, parseJsonSafe } from "../lib/format";
 import { currentEntries, valueText } from "./run-entries";
-import { isRunOver } from "./run-status";
 import type { RunRow, WorkerRow, WorkflowRun } from "./types";
 
 export interface RunWait {
@@ -57,7 +57,7 @@ export const describeWaits = (
   run: Pick<RunRow, "status" | "required_capabilities">,
   { workflow, entries, workers }: WorkflowRun,
 ): ReadonlyArray<RunWait> => {
-  if (isRunOver(run.status)) return [];
+  if (isTerminalRunStatus(run.status)) return [];
   const waits: Array<RunWait> = currentEntries(entries)
     .filter((entry) => entry.status === "waiting")
     .map((entry) => ({

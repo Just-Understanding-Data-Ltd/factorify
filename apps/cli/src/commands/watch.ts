@@ -1,6 +1,6 @@
 /** `factorify watch`: what happens to a run until it is over, or everything that happens. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { type RunDiagnosis, RunDiagnosisSchema } from "@factorify/application/control-plane/schemas";
+import { CLOSING_EVENTS, type RunDiagnosis, RunDiagnosisSchema } from "@factorify/application/control-plane/schemas";
 import { Effect, Option, Schema } from "effect";
 import { type Command, type CommandContext, type CommandResult, printed } from "./command";
 import { describeFindings, headOf } from "./diagnose";
@@ -9,7 +9,7 @@ import { ALL_EVENTS, dayOf, ofRun, ofTheRest, RUN_EVENTS, timeOf } from "./event
 import { findRun, isOver } from "./runs";
 
 /** After these a run may be over. */
-const ENDINGS: ReadonlySet<string> = new Set(["run_passed", "run_failed", "run_dead_lettered", "run_rejected", "run_cancelled", "run_terminated", "run_timed_out"]);
+const ENDINGS: ReadonlySet<string> = new Set(Object.values(CLOSING_EVENTS).flat());
 
 /** After these it is put down until something from outside comes. */
 const isPutDown = ({ eventType, payload }: PlaneEvent): boolean => eventType === "approval_requested" || (eventType === "run_transitioned" && payload["toStatus"] === "sleeping");

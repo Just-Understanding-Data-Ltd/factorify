@@ -59,18 +59,6 @@ describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () 
     expect(spec.components.schemas["AwaitWorkflowSignalInput"]).not.toHaveProperty("properties.runId");
   });
 
-  // The browser bundle cannot import the domain, so its copy of the list is compared here.
-  it("the workbench knows every status the control plane writes to a run", () => {
-    const statusesIn = (path: string) => {
-      const source = readFileSync(resolve(repoRoot, path), "utf8");
-      const list = /export const RUN_STATUSES = \[([^\]]*)\]/.exec(source)?.[1] ?? "";
-      return [...list.matchAll(/"([a-z_-]+)"/g)].map((m) => m[1]).sort();
-    };
-    const server = statusesIn("packages/domains/factory-runs/src/run-state-machine.ts");
-    expect(server.length).toBeGreaterThan(8);
-    expect(statusesIn("apps/workbench/src/domain/run-status.ts")).toEqual(server);
-  });
-
   it("the workbench listens for every event the control plane broadcasts", () => {
     // The routes and the application use cases they serve both broadcast on the bus.
     const sourceDirs = [import.meta.dirname, resolve(repoRoot, "packages/application/src/control-plane")];

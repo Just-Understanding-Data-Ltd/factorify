@@ -3,6 +3,7 @@ import { Effect, Option, Schema } from "effect";
 import {
   attemptsUsed,
   attemptStartedAt,
+  CLOSING_EVENTS,
   endedAttempts,
   entryBefore,
   finishedEntries,
@@ -196,16 +197,6 @@ const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
       since: at,
     };
   });
-
-/** The events that a run may have closed with, by its status. */
-const CLOSING_EVENTS: Readonly<Record<string, ReadonlyArray<string>>> = {
-  passed: ["run_passed"],
-  failed: ["run_failed", "run_dead_lettered"],
-  rejected: ["run_rejected"],
-  cancelled: ["run_cancelled"],
-  terminated: ["run_terminated"],
-  timed_out: ["run_timed_out"],
-};
 
 const decodeReason = Schema.decodeUnknownOption(
   Schema.fromJsonString(

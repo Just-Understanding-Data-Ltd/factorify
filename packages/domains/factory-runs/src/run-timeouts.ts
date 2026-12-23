@@ -12,7 +12,8 @@ import { Data, Effect, Schema } from "effect";
 import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { closeRunScope } from "./run-scope";
-import { CLEAR_RUN_LEASE, OPEN_RUN_STATUSES, RUN_STATUSES, transitionRun } from "./run-state-machine";
+import { CLEAR_RUN_LEASE, transitionRun } from "./run-state-machine";
+import { OPEN_RUN_STATUSES, RUN_STATUSES } from "./run-status";
 
 export class RunTimeoutError extends Data.TaggedError("RunTimeoutError")<{
   readonly code: "conflict" | "db_error";

@@ -31,51 +31,11 @@ import {
   type RunControlRequest,
 } from "./run-scope";
 import { forgetUnfinishedEntries, settleChildEntry } from "./run-entries";
+import { isRunStatus, isTerminalRunStatus, OPEN_RUN_STATUSES, PARENT_CLOSE_POLICIES, type ParentClosePolicy, type RunStatus } from "./run-status";
 import { supersedePendingApprovals } from "./stale-run-work";
-
-export const RUN_STATUSES = [
-  "queued",
-  "running",
-  "sleeping",
-  "paused",
-  "waiting-human-review",
-  "passed",
-  "failed",
-  "rejected",
-  "cancelled",
-  "terminated",
-  "timed_out",
-] as const;
-export type RunStatus = (typeof RUN_STATUSES)[number];
-
-export const TERMINAL_RUN_STATUSES = [
-  "passed",
-  "failed",
-  "rejected",
-  "cancelled",
-  "terminated",
-  "timed_out",
-] as const satisfies ReadonlyArray<RunStatus>;
-export type TerminalRunStatus = (typeof TERMINAL_RUN_STATUSES)[number];
-
-export const isTerminalRunStatus = Schema.is(Schema.Literals(TERMINAL_RUN_STATUSES));
-
-/** Every status that is not terminal: a run in one of these is still open. */
-export const OPEN_RUN_STATUSES: ReadonlyArray<RunStatus> = RUN_STATUSES.filter((status) => !isTerminalRunStatus(status));
-
-/** A run in one of these ended with nothing to show, so its input may be run again. */
-export const UNSUCCESSFUL_RUN_STATUSES = ["failed", "cancelled", "terminated", "timed_out"] as const satisfies ReadonlyArray<TerminalRunStatus>;
 
 /** A run asked to cancel while no worker holds it ends cancelled at once. */
 const CANCEL_AT_ONCE: ReadonlyArray<RunStatus> = OPEN_RUN_STATUSES.filter((status) => status !== "running");
-
-/**
- * What a child run does when its parent reaches a terminal status (INV-DUR-026): `terminate` ends
- * it terminated, `request_cancel` cancels it as an operator's cancel would (INV-DUR-007), and
- * `abandon` leaves it, and everything below it, running.
- */
-const PARENT_CLOSE_POLICIES = ["terminate", "request_cancel", "abandon"] as const;
-export type ParentClosePolicy = (typeof PARENT_CLOSE_POLICIES)[number];
 
 const isParentClosePolicy = Schema.is(Schema.Literals(PARENT_CLOSE_POLICIES));
 
@@ -120,8 +80,6 @@ export type RunTransitionKind =
   | "timeout"
   | "retire"
   | "reset";
-
-export const isRunStatus = Schema.is(Schema.Literals(RUN_STATUSES));
 
 /** Whether the table allows `from` to `to` for this kind of transition. */
 export const isLegalRunTransition = (from: RunStatus, to: RunStatus, kind: RunTransitionKind): boolean =>

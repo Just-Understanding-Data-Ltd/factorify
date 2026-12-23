@@ -7,7 +7,7 @@
 import { inArray, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { idsOf, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
-import { TERMINAL_RUN_STATUSES } from "./run-state-machine";
+import { TERMINAL_RUN_STATUSES } from "./run-status";
 import { runActivities, runSpans, workflowJournal, workflowSignals } from "./schema";
 
 /** Rows deleted per history table. */

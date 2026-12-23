@@ -12,7 +12,7 @@ import { mimeTypeOf } from "@factorify/sdk/protocol";
 import { isPublishedFolder, publishedPath, publishedR2Key, type PublishedFile } from "./published-file";
 import { putR2File, type R2S3Config, sha256OfFile, sha256OfR2Object } from "./r2-s3";
 import { recordArtifact, recordsOfPublished } from "./run-artifacts";
-import { TERMINAL_RUN_STATUSES } from "./run-state-machine";
+import { TERMINAL_RUN_STATUSES } from "./run-status";
 import { artifacts } from "./schema";
 
 export class LocalFilesError extends Data.TaggedError("LocalFilesError")<{

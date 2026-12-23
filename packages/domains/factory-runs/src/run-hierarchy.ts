@@ -18,7 +18,7 @@ import {
 } from "./control-plane-runs";
 import { ATTEMPT_ACTIVITY_KIND, holdsRunLease } from "./run-attempts";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
-import { isTerminalRunStatus, type ParentClosePolicy } from "./run-state-machine";
+import { isTerminalRunStatus, type ParentClosePolicy, type RunPriority } from "./run-status";
 import { factoryRefusal, pinRunManifest } from "./run-version-pin";
 import { runActivities } from "./schema";
 
@@ -130,7 +130,7 @@ export interface ChildRunSpawn {
   readonly runId?: string | undefined;
   readonly queueId?: string | undefined;
   readonly armId?: string | undefined;
-  readonly priority?: "high" | "normal" | "low" | undefined;
+  readonly priority?: RunPriority | undefined;
   readonly title: string;
   readonly payloadJson: string;
   /** What the child does when the parent closes before it; the configured default when absent. */

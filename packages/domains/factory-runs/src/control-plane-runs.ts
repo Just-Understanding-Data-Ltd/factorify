@@ -10,13 +10,8 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { type ControlPlaneSqlite, countOf, idsOf } from "@factorify/runtime";
-import {
-  CLEAR_RUN_LEASE,
-  OPEN_RUN_STATUSES,
-  transitionRun,
-  type RunTransition,
-  type RunTransitionResult,
-} from "./run-state-machine";
+import { CLEAR_RUN_LEASE, transitionRun, type RunTransition, type RunTransitionResult } from "./run-state-machine";
+import { OPEN_RUN_STATUSES, type RunPriority } from "./run-status";
 import { pinRunManifest } from "./run-version-pin";
 
 const ArmCountRows = Schema.Array(Schema.Struct({ arm_id: Schema.String, n: Schema.Number }));
@@ -60,7 +55,7 @@ export interface QueuedRootRun {
   readonly armId: string;
   readonly title: string;
   readonly inputSha256: string;
-  readonly priority: "high" | "normal" | "low";
+  readonly priority: RunPriority;
   readonly manifestJson: string;
   readonly createdAt: string;
   /** Opt-in execution timeout in seconds (INV-DUR-010); absent for none. */

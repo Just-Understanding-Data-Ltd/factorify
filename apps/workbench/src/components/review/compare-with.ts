@@ -2,12 +2,13 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { isTerminalRunStatus } from "@factorify/application/control-plane/schemas";
 import { QueryView } from "@wb/components/shell/query-view";
 import { Button } from "@wb/components/ui/button";
 import { SelectField } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
-import { isRunOver, RUN_WAITING_FOR_HUMAN } from "@wb/domain/run-status";
+import { RUN_WAITING_FOR_HUMAN } from "@wb/domain/run-status";
 import type { RunRow } from "@wb/domain/types";
 import { fmtDateTime } from "@wb/lib/format";
 import { answeredBy, loadedOr, OpenComparisonCommand, refresh, RunsListQuery } from "@wb/queries";
@@ -27,7 +28,7 @@ export const CompareWithEvents = UiSchema.TaggedEnum({ Closed: {} });
 
 /** The runs whose work is there to see, those of the same title first. */
 const comparable = (runs: ReadonlyArray<RunRow>, runId: string, title: string) => {
-  const others = runs.filter(({ id, status }) => id !== runId && (status === RUN_WAITING_FOR_HUMAN || isRunOver(status)));
+  const others = runs.filter(({ id, status }) => id !== runId && (status === RUN_WAITING_FOR_HUMAN || isTerminalRunStatus(status)));
   return [...others.filter((run) => run.title === title), ...others.filter((run) => run.title !== title)];
 };
 

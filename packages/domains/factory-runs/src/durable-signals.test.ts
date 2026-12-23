@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { requestRunCancel, terminateRun } from "./run-cancellation";
-import { TERMINAL_RUN_STATUSES, transitionRun } from "./run-state-machine";
+import { transitionRun } from "./run-state-machine";
+import { TERMINAL_RUN_STATUSES } from "./run-status";
 import { timeOutExpiredRuns } from "./run-timeouts";
 import {
   failureCode,

@@ -1,10 +1,11 @@
+import { PARENT_CLOSE_POLICIES, RUN_PRIORITIES } from "@domains/factory-runs/api";
 import { AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL } from "@factorify/provider-registry/catalog";
 import { Schema } from "effect";
 
 /** The protocols of the built-in providers. "acp" is still taken from callers older than agy-stream-json, and stored as that. */
 export const AgentProtocolSchema = Schema.Literals([...AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL]);
 
-export const RunPrioritySchema = Schema.Literals(["high", "normal", "low"]);
+export const RunPrioritySchema = Schema.Literals(RUN_PRIORITIES);
 
 /**
  * Opt-in execution timeout in seconds, as Temporal's WorkflowExecutionTimeout: the run ends
@@ -43,7 +44,7 @@ export const ChildWorkflowSpawnInputSchema = Schema.Struct({
   payloadJson: Schema.String,
   allowDuplicate: Schema.optional(Schema.Boolean),
   /** What the child does when this parent closes first; config [runs] parent_close_policy when absent. */
-  parentClosePolicy: Schema.optional(Schema.Literals(["terminate", "request_cancel", "abandon"])),
+  parentClosePolicy: Schema.optional(Schema.Literals(PARENT_CLOSE_POLICIES)),
   executionTimeoutSec: ExecutionTimeoutSecSchema,
 });
 export type ChildWorkflowSpawnInput = typeof ChildWorkflowSpawnInputSchema.Type;

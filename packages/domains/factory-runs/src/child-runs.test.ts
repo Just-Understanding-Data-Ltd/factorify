@@ -6,13 +6,8 @@ import { settleRunVerdict } from "./control-plane-runs";
 import { requestRunCancel, terminateRun } from "./run-cancellation";
 import { spawnChildRun, type ChildRunSpawn, type ChildRunSpawnResult } from "./run-hierarchy";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
-import {
-  OPEN_RUN_STATUSES,
-  TERMINAL_RUN_STATUSES,
-  transitionRun,
-  type ParentClosePolicy,
-  type RunTransitionResult,
-} from "./run-state-machine";
+import { transitionRun, type RunTransitionResult } from "./run-state-machine";
+import { OPEN_RUN_STATUSES, TERMINAL_RUN_STATUSES, type ParentClosePolicy } from "./run-status";
 import { timeOutExpiredRuns } from "./run-timeouts";
 import { eventsOf, openDurableWorkflowDb, runState, signalsOf } from "./testing";
 
