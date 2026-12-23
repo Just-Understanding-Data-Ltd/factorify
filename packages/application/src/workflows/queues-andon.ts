@@ -83,11 +83,12 @@ const parseCsvRows = (csvText: string): ReadonlyArray<ReadonlyArray<string>> => 
 };
 
 /**
- * Every data row becomes an item. The batch limit is enforced by pushBatch, so an oversized
- * CSV is refused with 400 instead of being silently cut short.
+ * Every data row becomes an item, whose input `inputOf` makes of its cells by the names of their columns. The batch
+ * limit is enforced by pushBatch, so an oversized CSV is refused with 400 instead of being silently cut short.
  */
 export const parseCsvToItems = (
   csvText: string,
+  inputOf: (cells: ReadonlyMap<string, string>) => Schema.JsonObject = Object.fromEntries,
 ): ReadonlyArray<{ readonly title: string; readonly payloadJson: string }> => {
   const [headers, ...dataRows] = parseCsvRows(csvText);
   if (headers === undefined) return [];
@@ -101,7 +102,7 @@ export const parseCsvToItems = (
       }
     });
     const title = record.get("title") || record.get("topic") || record.get("name") || `Item ${index + 1}`;
-    out.push({ title, payloadJson: JSON.stringify(Object.fromEntries(record)) });
+    out.push({ title, payloadJson: JSON.stringify(inputOf(record)) });
   }
   return out;
 };

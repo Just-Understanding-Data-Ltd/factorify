@@ -20950,7 +20950,7 @@
           "Queues"
         ],
         "summary": "Push a CSV of up to 500 rows (one run per data row, titled by its title, topic or name column) onto a queue.",
-        "description": "Every column is in the run's payload, as text. Duplicates are skipped and inputs are checked as in queues.push. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "description": "Every column is in the run's payload: as text, or where the workflow takes no text there, as the number, the true or false or the JSON that is written, and an empty cell is left out. Duplicates are skipped and inputs are checked as in queues.push. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []

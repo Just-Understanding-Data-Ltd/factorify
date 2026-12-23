@@ -71,7 +71,8 @@ export const pushToQueue = contract({
 export const pushCsvToQueue = contract({
   id: "queues.pushCsv",
   summary: `Push a CSV of up to ${MAX_BATCH_ITEMS} rows (one run per data row, titled by its title, topic or name column) onto a queue.`,
-  details: "Every column is in the run's payload, as text. Duplicates are skipped and inputs are checked as in queues.push.",
+  details:
+    "Every column is in the run's payload: as text, or where the workflow takes no text there, as the number, the true or false or the JSON that is written, and an empty cell is left out. Duplicates are skipped and inputs are checked as in queues.push.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues/:queueId/push-csv", rawBodyField: "csv" },
   input: Schema.Struct({

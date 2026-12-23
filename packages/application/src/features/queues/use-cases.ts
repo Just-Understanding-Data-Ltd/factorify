@@ -3,6 +3,7 @@
  * proposals) and pausing, resuming or draining them. Every change is audited and announced.
  */
 import { Effect } from "effect";
+import { inputFromTexts } from "@domains/factory-runs";
 import { proposeUniqueTopics } from "../../workflows/propose-topics";
 import { queueRules } from "../../workflows/queue-limit";
 import { parseCsvToItems } from "../../workflows/queues-andon";
@@ -61,13 +62,13 @@ export const pushToQueue = useCase({
 
 export const pushCsvToQueue = useCase({
   ...contract.pushCsvToQueue,
-  deps: ["queueAndon"],
+  deps: ["db", "queueAndon"],
   run: (deps, { queueId, csv, factoryId, armId }) =>
     deps.queueAndon
       .pushBatch(queueId, {
         factoryId,
         ...(armId ? { armId } : {}),
-        items: parseCsvToItems(csv),
+        items: parseCsvToItems(csv, inputFromTexts(deps.db.orm, factoryId)),
       })
       .pipe(Effect.map((out) => ({ ok: true as const, ...out }))),
 });

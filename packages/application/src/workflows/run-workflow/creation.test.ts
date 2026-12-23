@@ -3,7 +3,7 @@ import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config"
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { signWebhookPayload } from "@domains/factories";
-import { pinnedWorkflow } from "@domains/factory-runs";
+import { pinnedWorkflow, runInput } from "@domains/factory-runs";
 import { acceptedBy } from "@factorify/sdk/protocol";
 import { runMigrations } from "../../platform/db/migrations";
 import { openTestDb } from "../../platform/testing";
@@ -178,6 +178,21 @@ describe("an input that its factory's workflow cannot read", () => {
     expect(yield* refusal(t.items({ topic: "Cake" }))).toContain(`Missing key at ["audience"]`);
     // The factory "fac" says nothing of what it takes.
     expect((yield* t.push("anything", "fac", { words: "many" })).enqueued).toEqual(["anything"]);
+  })));
+
+  // Every cell of a CSV is a text, so no CSV could start a run of a workflow that takes a number. Excel writes TRUE.
+  it("is not what stands in a CSV for a number, a yes or no or a list, which are taken for that where the workflow takes no text", () => Effect.runPromise(Effect.gen(function* () {
+    const t = yield* open;
+    yield* takes(t, Schema.Struct({ ...Article.fields, urgent: Schema.optionalKey(Schema.Boolean), sources: Schema.optionalKey(Schema.Array(Schema.String)), code: Schema.String, size: Schema.optionalKey(Schema.NullOr(Schema.Number)) }));
+    const { enqueued } = yield* t.csv('title,topic,words,urgent,sources,code,size,extra\nTea,12,120,TRUE,"[""a"",""b""]",007,1.5,3\nMilk,true,,,,,null,\n');
+    const manifest = t.db.raw.prepare(`SELECT manifest_json FROM factory_runs WHERE id = ?`);
+    expect(enqueued.map((id) => runInput(String(manifest.get(id)?.["manifest_json"])))).toEqual([
+      { title: "Tea", topic: "12", words: 120, urgent: true, sources: ["a", "b"], code: "007", size: 1.5, extra: "3" },
+      // An empty cell of a field that takes no text says nothing.
+      { title: "Milk", topic: "true", code: "", size: null, extra: "" },
+    ]);
+    expect(yield* refusal(t.csv("topic,code,words\nTea,1,1.5"))).toContain(`Expected an integer at ["words"]`);
+    expect(yield* refusal(t.csv("topic,code,urgent\nTea,1,yes"))).toContain(`Expected boolean at ["urgent"]`);
   })));
 
   // @spec INV-WF-126
