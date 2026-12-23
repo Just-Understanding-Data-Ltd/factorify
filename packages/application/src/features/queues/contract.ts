@@ -56,12 +56,12 @@ export const createQueue = contract({
 export const pushToQueue = contract({
   id: "queues.push",
   summary: `Push a batch of up to ${MAX_BATCH_ITEMS} items onto a queue as new runs of a factory.`,
-  details: "An item is skipped when a run of the factory had the same input, and `duplicateRunIds` names that run. A run that failed, timed out, was cancelled or was terminated does not count, so its input can be pushed again.",
+  details: "An item is skipped when a run of the factory had the same title and input, and `duplicateRunIds` names that run. A run that failed, timed out, was cancelled or was terminated does not count, so its input can be pushed again.",
   auth: "tailscale-operator",
   http: {
     method: "POST",
     path: "/v1/queues/:queueId/push",
-    otherStatuses: { 409: "A `runId` exists already with another factory, input or arm. Nothing was queued" },
+    otherStatuses: { 409: "A `runId` exists already with another factory, title, input or arm. Nothing was queued" },
   },
   input: Schema.Struct({ ...QueuePushBodySchema.fields, ...QueueIdInput.fields }),
   output: RunsPushed,

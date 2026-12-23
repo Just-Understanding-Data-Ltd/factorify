@@ -19,7 +19,7 @@ A self-hosted factory for repeatable, reviewed work: a control plane, workers an
 ## Keep it general
 
 - Everything tracked works for any kind of work, not one customer or one kind of output. `packages/domains/factories/src/purity.test.ts` checks for private names, addresses and binary files.
-- Real factories, workflows, rubrics, prompts and arms live in git-ignored `verticals/<name>/` and `factorify.local.config.ts`. `verticals/example/` is the tracked example.
+- Real factories, workflows, rubrics, prompts and arms live in git-ignored `verticals/<name>/`. `verticals/example/` is the tracked example.
 - Machine names, addresses, account ids and secrets never go in tracked files. Templates hold `op://` references only.
 
 ## Layers

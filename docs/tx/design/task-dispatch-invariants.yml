@@ -182,7 +182,7 @@ invariants:
     subsystem: schedules
     test_ref: packages/application/src/workflows/workflow-schedules.test.ts
   - id: INV-DISPATCH-022
-    rule: "When a queue push names a runId that already exists, the control plane shall report it as a duplicate and create nothing if the existing run has the same factory, input hash and, when the push names an arm, that arm, and shall refuse the whole batch with conflict naming the id otherwise, never failing with a server error. A new id that differs from another run's only in case, in a push or for a child run, shall be refused with conflict, since a disk may keep both runs' files in one folder. When the runId is new, INV-DISPATCH-026 says whether the input is queued."
+    rule: "When a queue push names a runId that already exists, the control plane shall report it as a duplicate and create nothing if the existing run has the same factory, title, input and, when the push names an arm, that arm, and shall refuse the whole batch with conflict naming the id otherwise, never failing with a server error. A new id that differs from another run's only in case, in a push or for a child run, shall be refused with conflict, since a disk may keep both runs' files in one folder. When the runId is new, INV-DISPATCH-026 says whether the input is queued."
     enforcement: integration_test
     subsystem: api-idempotency
     test_ref: packages/application/src/workflows/queues-andon.test.ts
@@ -202,7 +202,7 @@ invariants:
     subsystem: retention
     test_ref: packages/application/src/workflows/run-retention.test.ts
   - id: INV-DISPATCH-026
-    rule: "When a queue push repeats the factory and input of earlier runs, under a new runId or none, the control plane shall skip it as a duplicate and name one of those runs while any of them is open, passed or rejected, and shall queue it as a new run when every one of them failed, timed out, or was cancelled or terminated. When the push names an arm, only the runs of that arm shall count, so that the same input can be made once with each arm."
+    rule: "When a queue push repeats the factory, title and input of earlier runs, under a new runId or none, the control plane shall skip it as a duplicate and name one of those runs while any of them is open, passed or rejected, and shall queue it as a new run when every one of them failed, timed out, or was cancelled or terminated. When the push names an arm, only the runs of that arm shall count, so that the same input can be made once with each arm."
     enforcement: integration_test
     subsystem: api-idempotency
     test_ref: packages/application/src/workflows/queues-andon.test.ts

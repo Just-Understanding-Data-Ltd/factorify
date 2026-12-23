@@ -42,6 +42,8 @@ pnpm factorify cp queues.push --queueId default \
 
 When the input of one item is not a JSON object, the whole push is refused, and the answer names the item. Send a long id as text: JSON changes the last digits of a whole number above 9007199254740991.
 
+An item with the title and the input of an earlier run of the factory is skipped, and `duplicateRunIds` names that run. It is queued again when that run failed, timed out, was cancelled or was terminated, or when you name an arm that has not made it yet.
+
 Runs of one queue go in order of priority and then of age, whichever factory they are of. Give a large batch a queue of its own, or push it with low priority, so that it does not hold up other work.
 
 ## Steps
@@ -119,7 +121,7 @@ Inside a larger step, `askAgent` does the same without a name. List the agent in
 
 ### Whose account answers
 
-`instanceId` is a provider on the workbench's Providers page, each with a login of its own. `model`, `reasoning` and the model's other `options` can be set on the step, by the arm, or on the agent, and the first of these that says so decides. A setting that the model does not have fails the step before anything is spent, and the message says what it takes.
+`instanceId` is a provider on the workbench's Providers page, each with a login of its own. The built-in ones are `claude`, `codex`, `pi`, `opencode`, `agy` (Antigravity), `cursor`, `kiro`, `openai-compat` and `t3`. `model`, `reasoning` and the model's other `options` can be set on the step, by the arm, or on the agent, and the first of these that says so decides. A setting that the model does not have fails the step before anything is spent, and the message says what it takes.
 
 ### Agents you run in T3 Code
 
@@ -231,7 +233,7 @@ export const FilmReview = Html.component({
 export default reviewPage(FilmReview);
 ```
 
-- **`h.props`** has all there is to know about the run: its `input`, its `steps` with what each made and scored, its `files`, what to look at first (`main`), what the review shows (`show`), and what people said before (`annotations`).
+- **`h.props`** has all there is to know: the `run` with its `title`, `status` and `input` (`h.props.run.input`), its `steps` with what each made and scored, its `files`, what to look at first (`main`), what the review shows (`show`), and what people said before (`annotations`).
 - **`Decision`** is the note, the tags and the buttons with their keys. `data` holds the fields of your page, whatever they are. They are kept with the verdict, `humanReview` answers with them, and a step that the run is sent back to is given them. When the page itself has the reviewer pick the step, such as the one clip to make again, offer only that one: `review: { ...h.props.review, steps: [step], sendsBackTo: step }`.
 - **The other pieces** are `Ticks` for faults, `mediaTime` and `playMedia` to mark a moment in a film and go back to it, `Section`, `Press`, `Value`, `Scores`, `Steps` and `Earlier`. For the rest there is `h` and Tailwind's classes.
 - **For one review,** name another page: `humanReview("cut", { page: "film-cut" })` uses `review/film-cut.ts`.
@@ -385,7 +387,7 @@ defineFactory({ id: "notes", workflow: noteV2, previousWorkflows: [noteV1] /* ..
 
 When a run under way meets changed code without a new version, it goes on as well as it can. A renamed step is done, and paid for, again. The run's page and `pnpm factorify diagnose <run>` then say which step was started and which finished one was left out. They cannot tell when the run was resumed or sent back and the finished step came after what is done again: the workflow may then have gone another way for a good reason.
 
-A run also keeps the pass mark and the criteria of the rubric it was created with, on every attempt and after a resume. When you change the rubric, the change counts for new runs. To judge an item by the new one, queue it again. Benchmarks, and GEPA when it looks for what to improve, always go by the rubric as it stands. The factory's `approvalMode` and `autoApproveMinScore` are not kept: a change counts at once, so a factory that starts to ask a person asks for the runs under way too.
+A run also keeps the pass mark and the criteria of the rubric it was created with, on every attempt and after a resume. When you change the rubric, the change counts for new runs. To judge an item by the new one, queue it again under another title, since the same title and input would be skipped. Benchmarks, and GEPA when it looks for what to improve, always go by the rubric as it stands. The factory's `approvalMode` and `autoApproveMinScore` are not kept: a change counts at once, so a factory that starts to ask a person asks for the runs under way too.
 
 To know before you deploy, give `replayRun` of `@factorify/sdk/testing` the changed workflow, a run's `input` and its `entries` (`pnpm factorify cp runs.entries --runId <run>`). It carries nothing out, and answers whether they still fit.
 
@@ -439,9 +441,11 @@ Workflows and workers can live in any folder. The packages are not on npm yet, s
 }
 ```
 
-Keep each plugin in `<folder>/<name>/index.ts`, and start the control plane with `FACTORIFY_VERTICALS_DIR=<folder>`, so that it knows your factories. Run your worker's script with `tsx`. TypeScript needs `"strict"`, `"exactOptionalPropertyTypes"` and `"moduleResolution": "bundler"`.
+Keep each plugin in `<folder>/<name>/index.ts`, and start the control plane with `FACTORIFY_VERTICALS_DIR=<folder>`, so that it knows your factories. Run your worker's script with `tsx`. TypeScript checks the linked source of Factorify too, so it needs `"strict"`, `"exactOptionalPropertyTypes"`, `"skipLibCheck"`, `"noEmit"`, `"allowImportingTsExtensions"`, `"module": "ESNext"` and `"moduleResolution": "bundler"`.
 
 ### Run it as a service
+
+`pnpm factorify install worker` keeps a worker running with launchd or systemd, and `pnpm factorify install control-plane` does the same for the control plane. Their settings are in `~/.config/factorify/worker.env` and `control-plane.env`. To write the service of a worker yourself:
 
 ```ini
 [Service]
@@ -453,7 +457,7 @@ RestartSec=10
 KillMode=mixed
 ```
 
-`KillMode=mixed` tells only the worker to stop, so that it can hand back its runs. Without it systemd stops the agents and commands at the same moment, and the steps they work on fail. A unit that an older `factorify install` wrote gets the line when `pnpm factorify update` next restarts the service, unless you changed the file: then add it yourself. Straight after the update that brings this, `pnpm factorify update --services worker` does it.
+`KillMode=mixed` tells only the worker to stop, so that it can hand back its runs. Without it systemd stops the agents and commands at the same moment, and the steps they work on fail. `pnpm factorify install worker` writes this line. If your unit does not have it, run `pnpm factorify update --services worker`. If you changed the unit yourself, add the line by hand.
 
 With launchd, use the same command with `KeepAlive` and `RunAtLoad`. `PATH` must have the agents' programs. Restart it always: it ends with 1 when it cannot start, also when the control plane is not up yet. Stop it with SIGTERM. Set `FACTORIFY_WORKER_ID` when the machine's name may change.
 

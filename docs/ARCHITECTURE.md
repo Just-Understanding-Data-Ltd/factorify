@@ -204,9 +204,17 @@ The import is all or nothing. It keeps a copy of the database in `backups/` besi
 
 If it went wrong, stop the control plane and its workers, so that none goes on with a run that the older database gives out again. Then put the copy from `backups/` in the place of the database, and remove the database's `-wal` and `-shm` files.
 
+## Updating
+
+`pnpm factorify update` brings a machine to the newest version, and says how to go back. `--check` only says what is behind, and `--all` does it on every machine that `config.toml` lists. When something fails before the restart, everything is put back as it was.
+
+A version from before `factorify update` does not have the command. There, note the commit (`git rev-parse HEAD`), run `git pull --ff-only && corepack pnpm install --frozen-lockfile`, and then `pnpm factorify update`. That one update cannot put the old code back by itself: `pnpm factorify update --to <the commit you noted>` does.
+
 ## Going back after an update
 
 `factorify update --to <commit>` takes the code back, and keeps the database as it is. That is enough unless the newer version has changed the tables. The older version then refuses to open the database, so the command says so and changes nothing.
+
+A version from before the tables had a number does not refuse: it opens the database, and ignores what it does not know. It has no `factorify update` either, so the way forward again from it is `git reset --keep <commit>`, `corepack pnpm install --frozen-lockfile` and then `pnpm factorify update`.
 
 Before it restarts a control plane, `factorify update` copies the database and prints where the copy is: in `backups/` beside the database, or under `backups/sqlite/` in your bucket when R2 is set up. On the disk the newest 24 copies are kept. In the bucket later copies take its place within a day or so, so download it before that if you may need it. To go back with that copy:
 

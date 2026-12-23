@@ -1,6 +1,6 @@
 # Settings and access
 
-The control plane writes its settings to `~/.config/factorify/config.toml` the first time it starts, and keeps its data in `.factorify/local.db`. [`config.toml.example`](../config.toml.example) lists every setting.
+The control plane writes its settings to `~/.config/factorify/config.toml` the first time it starts, and keeps its data in `~/.local/state/factorify`. `pnpm factorify:local` and `pnpm dev` keep theirs in the checkout instead, in `.factorify/local.db`. [`config.toml.example`](../config.toml.example) lists every setting.
 
 The file is read when the control plane starts, so a change counts after a restart. A setting that nothing reads, or a value that cannot be used, never stops it: it says which line is wrong, and what counts instead, in its log, on the dashboard and in `GET /v1/config`.
 
@@ -10,15 +10,15 @@ A queue under `[[queues]]` that does not exist yet is made at the start. One tha
 
 | Variable | Used by | What it does |
 | --- | --- | --- |
-| `FACTORIFY_BIND_HOST`, `FACTORIFY_PORT` | control plane | Where it listens. Default `127.0.0.1:4310` |
+| `FACTORIFY_BIND_HOST`, `FACTORIFY_PORT` | control plane | Where it listens. Default `127.0.0.1:4310`. `pnpm factorify:local` sets its own |
 | `FACTORIFY_ALLOWED_HOSTS` | control plane | Extra host names it answers to, separated by commas, such as the name of [a proxy in front of it](#behind-a-proxy) |
-| `FACTORIFY_SQLITE_PATH` | control plane | Where the database lives |
+| `FACTORIFY_SQLITE_PATH` | control plane | Where the database is. Default `~/.local/state/factorify/factorify.db`. `pnpm factorify:local` sets its own |
 | `FACTORIFY_CONFIG_PATH` | both | Where `config.toml` is. A worker looks there for the file with its token |
 | `FACTORIFY_OPERATOR_TOKEN` | control plane and the CLI | Asked of operators and the workbench. Required beyond `127.0.0.1` |
 | `FACTORIFY_WORKER_TOKEN` | both, and the CLI | Shared token for worker calls |
 | `FACTORIFY_SECRETS_KEY` | control plane | The key that encrypts saved provider keys and webhook secrets, as 64 hex characters. Default: the file `~/.config/factorify/secrets.key`, made at the first start. With another key, what is already saved cannot be read |
-| `FACTORIFY_URL` | CLI | The control plane to talk to |
-| `FACTORIFY_CONTROL_PLANE_URL` | worker | The control plane to work for. Default `http://127.0.0.1:4310` |
+| `FACTORIFY_URL` | CLI, also `factorify worker start` | The control plane to talk to. It wins over `FACTORIFY_CONTROL_PLANE_URL` |
+| `FACTORIFY_CONTROL_PLANE_URL` | worker | The control plane to work for, when `FACTORIFY_URL` is not set. Default `http://127.0.0.1:4310` |
 | `FACTORIFY_ARTIFACTS_ROOT` | both | Where finished files go without R2. The control plane's default is `artifacts` beside its database. Set it on a worker only when both share that folder |
 | `FACTORIFY_VERTICALS_DIR` | both | Where your factories live. Default `verticals` |
 | `FACTORIFY_QUEUES` | worker | [How much of each kind of work](#worker-queues) it does at once |

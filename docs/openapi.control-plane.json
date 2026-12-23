@@ -17381,7 +17381,7 @@
           "Queues"
         ],
         "summary": "Push a batch of up to 500 items onto a queue as new runs of a factory.",
-        "description": "An item is skipped when a run of the factory had the same input, and `duplicateRunIds` names that run. A run that failed, timed out, was cancelled or was terminated does not count, so its input can be pushed again. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "description": "An item is skipped when a run of the factory had the same title and input, and `duplicateRunIds` names that run. A run that failed, timed out, was cancelled or was terminated does not count, so its input can be pushed again. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -17432,7 +17432,7 @@
             "description": "There is no such record"
           },
           "409": {
-            "description": "A `runId` exists already with another factory, input or arm. Nothing was queued"
+            "description": "A `runId` exists already with another factory, title, input or arm. Nothing was queued"
           }
         }
       }

@@ -84,6 +84,17 @@ pnpm factorify runs list
 
 It gathers facts, writes a draft, has the draft checked, and waits for your approval in the workbench.
 
+## Keep it running
+
+```sh
+pnpm factorify install control-plane   # a service of launchd or systemd on this machine
+pnpm factorify install worker
+pnpm factorify status                  # the control plane, each machine and the queues
+pnpm factorify update                  # the newest version, and how to go back
+```
+
+`pnpm factorify` lists every command, and `--help` after one says more. [Updating](docs/ARCHITECTURE.md#updating) says what an update does and how to undo it.
+
 ## Make your own factory
 
 A *factory* is a workflow plus what is needed to run it well: a scoring rubric, an approval mode, and *arms*, the variants to compare. Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>/`, rename what is in it, and restart the control plane and the worker.
@@ -172,7 +183,7 @@ A proposal from GEPA is only a candidate: no run uses it until you activate it. 
 ## Security
 
 - The control plane listens on `127.0.0.1`, where anyone using the machine is an operator.
-- To reach it from elsewhere, set `FACTORIFY_OPERATOR_TOKEN` and `FACTORIFY_WORKER_TOKEN` to two different long random values. It refuses to start on another address without them.
+- To reach it from elsewhere, set `FACTORIFY_OPERATOR_TOKEN` and `FACTORIFY_WORKER_TOKEN` to two different long random values. It refuses to start on another address without them. `pnpm factorify:local` always listens on `127.0.0.1`. For another address, set `FACTORIFY_BIND_HOST` and both tokens in your shell and run `pnpm factorify install control-plane`, which keeps it running with launchd or systemd.
 - **Guard the operator token like a root password:** an operator chooses programs that workers run. Use a private network such as Tailscale, or HTTPS, because tokens are not encrypted over plain HTTP.
 
 [Settings and access](docs/SETTINGS.md) lists the environment variables, and explains separate tokens for people and scripts, and keeping files in Cloudflare R2.

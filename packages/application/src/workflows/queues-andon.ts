@@ -192,7 +192,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               (existing !== undefined &&
                 (existing.factory_id !== body.factoryId || existing.input_sha256 !== item.hash || (namedArm !== null && existing.arm_id !== namedArm)));
             if (clashes) {
-              return refuse("conflict", `Run "${item.runId}" already exists with another factory, input or arm; nothing in this batch was queued`);
+              return refuse("conflict", `Run "${item.runId}" already exists with another factory, title, input or arm; nothing in this batch was queued`);
             }
             const inBatch = byFoldedId.get(item.runId.toLowerCase()) ?? item.runId;
             const twin = existing ? undefined : inBatch === item.runId ? findTwin(tx, item.runId) : inBatch;
