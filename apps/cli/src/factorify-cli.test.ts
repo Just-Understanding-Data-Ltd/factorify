@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -17,15 +17,6 @@ const recorder = (statusFor: (path: string) => number = () => 200) => {
 };
 
 describe("Factorify Operator CLI", () => {
-  it("installs the bundled durable-run-config .agents skill into a target project", async () => {
-    const dir = tempDir();
-    const res = await runFactorifyCli(["skills", "install", "--dir", join(dir, ".agents/skills")]);
-    expect(res.exitCode).toBe(0);
-    const installed = join(dir, ".agents/skills/durable-run-config/SKILL.md");
-    expect(existsSync(installed)).toBe(true);
-    expect(readFileSync(installed, "utf8")).toContain("runConfigSha256");
-  });
-
   it("routes queues push (CSV & JSON), runs list, and bandits decay cleanly to control plane HTTP", async () => {
     const dir = tempDir();
     const csvPath = join(dir, "batch.csv");
@@ -106,19 +97,6 @@ describe("pnpm factorify", () => {
     expect((await runFactorifyCli(["backup-db"], r)).exitCode).toBe(1);
     expect((await runFactorifyCli(["status"], r)).exitCode).toBe(1);
     expect((await runFactorifyCli(["runs", "resum", "run_1"], r)).exitCode).toBe(2);
-  });
-
-  it("lists and shows bundled skills", async () => {
-    const dir = tempDir();
-    mkdirSync(join(dir, "zeta"));
-    mkdirSync(join(dir, "alpha"));
-    writeFileSync(join(dir, "alpha", "SKILL.md"), "# Alpha skill\n");
-    const list = await runFactorifyCli(["skills", "--dir", dir]);
-    expect(list.exitCode).toBe(0);
-    expect(list.stdout).toContain("alpha, zeta");
-    const show = await runFactorifyCli(["skills", "show", "alpha", "--dir", dir]);
-    expect(show.stdout).toContain("# Alpha skill");
-    expect((await runFactorifyCli(["skills", "show", "missing", "--dir", dir])).exitCode).toBe(1);
   });
 
   it("reads FACTORIFY_CONTROL_PLANE_URL, as the older CLI and the worker do", async () => {
@@ -243,26 +221,6 @@ describe("backup-db timeout", () => {
     } finally {
       spy.mockRestore();
     }
-  });
-});
-
-describe("skills install over an edited copy", () => {
-  it("keeps local edits unless --force is given", async () => {
-    const dir = tempDir();
-    const skillsDir = join(dir, ".agents/skills");
-    const installed = join(skillsDir, "durable-run-config/SKILL.md");
-    expect((await runFactorifyCli(["skills", "install", "--dir", skillsDir])).exitCode).toBe(0);
-    expect((await runFactorifyCli(["skills", "install", "--dir", skillsDir])).exitCode).toBe(0);
-
-    writeFileSync(installed, "my local notes\n");
-    const refused = await runFactorifyCli(["skills", "install", "--dir", skillsDir]);
-    expect(refused.exitCode).toBe(2);
-    expect(refused.stderr).toContain("--force");
-    expect(readFileSync(installed, "utf8")).toBe("my local notes\n");
-
-    const forced = await runFactorifyCli(["skills", "install", "--dir", skillsDir, "--force"]);
-    expect(forced.exitCode).toBe(0);
-    expect(readFileSync(installed, "utf8")).toContain("runConfigSha256");
   });
 });
 

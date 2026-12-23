@@ -1,5 +1,4 @@
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { codeVersion } from "@factorify/config";
 import { Effect, FileSystem, Option, Result, Schema, SchemaIssue } from "effect";
@@ -172,43 +171,6 @@ const readTextFile = (path: string): Promise<string> =>
     }).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 
-/** Skill folder names under a skills directory, sorted; null when the directory is missing. */
-const listSkillNames = (skillsDir: string): Promise<ReadonlyArray<string> | null> =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      if (!(yield* fs.exists(skillsDir))) return null;
-      const names: Array<string> = [];
-      for (const entry of yield* fs.readDirectory(skillsDir)) {
-        const info = yield* fs.stat(resolve(skillsDir, entry));
-        if (info.type === "Directory") names.push(entry);
-      }
-      return names.sort();
-    }).pipe(Effect.provide(NodeFileSystem.layer)),
-  );
-
-/** Copies the bundled skill; an existing copy that differs is kept unless `force` is set. */
-const installSkillFile = (
-  srcSkill: string,
-  destDir: string,
-  destFile: string,
-  force: boolean,
-): Promise<"missing" | "installed" | "unchanged" | "differs"> =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      if (!(yield* fs.exists(srcSkill))) return "missing" as const;
-      if (yield* fs.exists(destFile)) {
-        const [src, dest] = [yield* fs.readFileString(srcSkill, "utf8"), yield* fs.readFileString(destFile, "utf8")];
-        if (src === dest) return "unchanged" as const;
-        if (!force) return "differs" as const;
-      }
-      yield* fs.makeDirectory(destDir, { recursive: true });
-      yield* fs.copyFile(srcSkill, destFile);
-      return "installed" as const;
-    }).pipe(Effect.provide(NodeFileSystem.layer)),
-  );
-
 export const runFactorifyCli = async (
   argv: ReadonlyArray<string>,
   opts: FactorifyCliOptions = {},
@@ -225,7 +187,7 @@ export const runFactorifyCli = async (
     Effect.runPromise(Effect.result(plane.call(entry, input, headers)));
 
   const [group, rawSub, rawTarget] = argv;
-  /** What a command is about: a queue, run, worker or skill. */
+  /** What a command is about: a queue, run or worker. */
   const target = rawTarget?.startsWith("-") ? undefined : rawTarget;
   // A bare group lists.
   const sub = rawSub ?? (group === "queues" || group === "workers" || group === "runs" ? "list" : undefined);
@@ -267,8 +229,6 @@ export const runFactorifyCli = async (
         "  factorify with-gpu [--queue gpu:heavy] [--memory 20gb] -- <command> [args...]",
         "  factorify bandits status [--factory <fid>] | select --factory <fid> | decay [--factory <fid>] [--factor 0.95]",
         "  factorify events list [--type <eventType>] [--run <runId>] [--factory <id>] [--worker <id>] [--limit 50] [--cursor <nextCursor>]",
-        "  factorify skills [list | show <name>] [--dir .agents/skills]",
-        "  factorify skills install [--dir .agents/skills] [--force]",
         "  factorify cp list [--json]",
         "  factorify cp <use-case-id> [--<field> <value> ...] [--json '{...}']",
       ].join("\n"),
@@ -277,42 +237,6 @@ export const runFactorifyCli = async (
 
   const command = COMMANDS.get(group);
   if (command) return runCommand(command, argv.slice(1), { env, plane, machine, print: opts.print ?? (() => undefined), stop: opts.stop });
-
-  if (group === "skills" && sub === "install") {
-    const targetRoot = resolve(getFlag(argv, "--dir") ?? ".agents/skills");
-    const here = dirname(fileURLToPath(import.meta.url));
-    const srcSkill = resolve(here, "../../../.agents/skills/durable-run-config/SKILL.md");
-    const destDir = resolve(targetRoot, "durable-run-config");
-    const destFile = resolve(destDir, "SKILL.md");
-    if (resolve(srcSkill) === resolve(destFile)) {
-      return printed(JSON.stringify({ ok: true, installed: destFile, unchanged: true }));
-    }
-    try {
-      const outcome = await installSkillFile(srcSkill, destDir, destFile, argv.includes("--force"));
-      if (outcome === "missing") return failed(`Bundled skill not found at ${srcSkill}`);
-      if (outcome === "differs") return misused(`${destFile} has local changes; rerun with --force to replace it with the bundled skill`);
-      return printed(JSON.stringify({ ok: true, installed: destFile, ...(outcome === "unchanged" ? { unchanged: true } : {}) }));
-    } catch (err) {
-      return failed(`Failed to install skill: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-
-  if (group === "skills" && (sub === undefined || sub === "list" || sub === "--dir")) {
-    const skillsDir = resolve(getFlag(argv, "--dir") ?? ".agents/skills");
-    const names = await listSkillNames(skillsDir);
-    if (names === null) return printed(`No skills found in ${skillsDir}`);
-    return printed(`Skills: ${names.join(", ")}`);
-  }
-
-  if (group === "skills" && sub === "show") {
-    if (!target) return misused("Usage: factorify skills show <name> [--dir .agents/skills]");
-    const skillFile = resolve(getFlag(argv, "--dir") ?? ".agents/skills", target, "SKILL.md");
-    try {
-      return { exitCode: 0, stderr: "", stdout: await readTextFile(skillFile) };
-    } catch {
-      return failed(`Skill not found: ${target}`);
-    }
-  }
 
   if (group === "health") {
     return toCliResult(await send(cp.admin.checkHealth, {}));
