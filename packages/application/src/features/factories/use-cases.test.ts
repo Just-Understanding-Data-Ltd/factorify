@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { expect, it } from "vitest";
 import { defaultWorkflowDetailViewConfig } from "@domains/factories/api";
-import { workflowViews } from "@domains/factories/schema";
+import { factories, workflowViews } from "@domains/factories/schema";
 import { createWorkflowViewsFactory } from "@domains/factories/testing";
 import { optimizerPlugin } from "@factorify/optimizer";
 import { registerVerticalPlugin } from "../../workflows/plugins";
@@ -11,11 +11,23 @@ import { getWorkflowView, listFactories, resetWorkflowView, saveWorkflowView } f
 it("lists what people work with, without the built-in factory and its rubric or a column that nothing reads", () => Effect.runPromise(Effect.gen(function* () {
   const { db, deps } = yield* openWorkflowTest();
   yield* registerVerticalPlugin(db, optimizerPlugin);
-  const { factories, rubrics } = yield* listFactories.run(deps, {});
-  expect(factories.map(({ id }) => id)).toEqual(["auto", "fac"]);
+  const { factories: listed, rubrics } = yield* listFactories.run(deps, {});
+  expect(listed.map(({ id }) => id)).toEqual(["auto", "fac"]);
   expect(rubrics.map(({ id }) => id)).toEqual(["rb"]);
-  expect(factories[0]).toMatchObject({ approval: { mode: "auto_approve", minScore: 90 }, agents: [] });
-  for (const column of ["payload_schema_json", "approval_mode", "chosen_approval_mode"]) expect(factories[0]).not.toHaveProperty(column);
+  expect(listed[0]).toMatchObject({ approval: { mode: "auto_approve", minScore: 90 }, agents: [] });
+  for (const column of ["payload_schema_json", "approval_mode", "chosen_approval_mode"]) expect(listed[0]).not.toHaveProperty(column);
+})));
+
+it("says what a run of a factory is given, as far as its workflow does", () => Effect.runPromise(Effect.gen(function* () {
+  const { db, deps } = yield* openWorkflowTest();
+  const given = listFactories.run(deps, {}).pipe(Effect.map(({ factories: [first] }) => first?.inputFields));
+  expect(yield* given).toEqual([]);
+  const input = { type: "object", properties: { topic: { type: "string", description: "What it is about" }, sources: { type: "array", items: { type: "string" } } }, required: ["topic"] };
+  db.orm.update(factories).set({ payload_schema_json: JSON.stringify({ input: { schema: input, definitions: {} } }) }).run();
+  expect(yield* given).toEqual([
+    { key: "topic", label: "Topic", type: "string", description: "What it is about", isRequired: true, example: "An example" },
+    { key: "sources", label: "Sources", type: "json", isRequired: false, example: ["An example"] },
+  ]);
 })));
 
 it("records that a factory's page was put back as it came", () => Effect.runPromise(Effect.gen(function* () {

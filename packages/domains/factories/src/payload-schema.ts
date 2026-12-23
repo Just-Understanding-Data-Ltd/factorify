@@ -36,8 +36,8 @@ const PlainSchema = Schema.Struct({
 const readPlain = Schema.decodeUnknownOption(Schema.Array(PlainSchema));
 const readDescription = Schema.decodeUnknownOption(Schema.Struct({ description: Schema.String }));
 
-/** The field that a form shows for a setting. A list, an object or a mixture of kinds has none. */
-const fieldFor = (key: string, schema: Schema.JsonObject): FactoryPayloadField | undefined => {
+/** The field that a form shows for a value. A list, an object or a mixture of kinds has none. */
+export const fieldFor = (key: string, schema: Schema.JsonObject): FactoryPayloadField | undefined => {
   const alternatives = alternativesOf(schema);
   // Null stands for a setting that is left out, and "NaN" is among the words for the numbers that JSON lacks.
   const kinds = Option.getOrElse(readPlain(alternatives), () => []).filter((kind) => kind.type !== "null" && !kind.enum?.includes("NaN"));

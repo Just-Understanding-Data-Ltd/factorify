@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { FactoryApprovalSchema, FactoryPayloadFieldSchema, FactorySchema, WorkflowDetailViewConfigSchema } from "@domains/factories/api";
+import { FactoryApprovalSchema, FactoryInputFieldSchema, FactoryPayloadFieldSchema, FactorySchema, WorkflowDetailViewConfigSchema } from "@domains/factories/api";
 import { RubricSchema } from "@domains/rubrics/api";
 import { ApprovalModeSchema } from "@factorify/sdk/factory-settings";
 import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
@@ -17,7 +17,7 @@ const ApprovalChanged = Schema.Struct({ ok: Schema.Literal(true), factoryId: Sch
 
 export const listFactories = contract({
   id: "factories.list",
-  summary: "List every factory with the payload fields its runs take, and every rubric.",
+  summary: "List every factory with what a run of it is given and what a new arm can set, and every rubric.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/factories" },
   input: Schema.Struct({}),
@@ -31,6 +31,8 @@ export const listFactories = contract({
         agents: Schema.Array(AgentSchema),
         /** What a new arm can set. */
         payloadFields: Schema.Array(FactoryPayloadFieldSchema),
+        /** What a run is given, as far as its workflow says. Absent from an older control plane. */
+        inputFields: Schema.optionalKey(Schema.Array(FactoryInputFieldSchema)),
       }),
     ),
     rubrics: Schema.Array(RubricSchema),

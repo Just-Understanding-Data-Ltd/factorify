@@ -21,6 +21,7 @@ export {
   takesEitherDay,
   WorkflowDetailViewConfigSchema,
   WorkflowViewTabIdSchema,
+  type FactoryInputField,
   type FactoryPayloadField,
   type WorkflowDetailViewConfig,
   type WorkflowViewSectionId,

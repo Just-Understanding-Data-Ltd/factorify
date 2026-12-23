@@ -2,6 +2,7 @@ export * from "./api";
 export * from "./run-config";
 export * from "./schedule";
 export * from "./payload-schema";
+export * from "./input-fields";
 export * from "./json-path";
 export * from "./webhook-trigger";
 export * from "./benchmark";
