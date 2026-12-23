@@ -127,7 +127,7 @@ export const WebhooksSection = Html.component({
         $.evolve({ busy: true }).run(
           DeleteWebhookCommand.make({ id }).pipe(ends(() => did("Deleted webhook trigger"))),
         ),
-      Refresh: () => $.run(refresh("all")),
+      Refresh: () => $.run(refresh("webhooks")),
       Done: ({ message: text }) =>
         $.send(ToastProvider, toast.success({ id: `wh-${text}`, title: text })).evolve({ busy: false }),
       Warn: ({ message: text }) =>

@@ -1,3 +1,4 @@
+import { Schema, Struct } from "effect";
 import { Query } from "effect/ui";
 
 export const DashboardTag = Query.Tag("dashboard");
@@ -15,27 +16,25 @@ export const ProvidersTag = Query.Tag("workbench/providers");
 export const WebhooksTag = Query.Tag("workbench/webhooks");
 export const BenchmarksTag = Query.Tag("workbench/benchmarks");
 
-export const REFRESH_SCOPES = [
-  "dashboard",
-  "workflows",
-  "run-detail",
-  "queue",
-  "annotate",
-  "bandits",
-  "all",
-] as const;
-
-const SCOPE_TAG = {
+const SCOPE_TAGS = {
   dashboard: DashboardTag,
   workflows: WorkflowsTag,
   "run-detail": RunDetailTag,
   queue: QueueTag,
   annotate: AnnotateTag,
   bandits: BanditsTag,
+  events: EventsTag,
+  sessions: SessionsTag,
+  audit: AuditTag,
+  factories: FactoriesTag,
+  schedules: SchedulesTag,
+  providers: ProvidersTag,
+  webhooks: WebhooksTag,
+  benchmarks: BenchmarksTag,
 };
 
-/** The cached queries a Refresh button, poll or live event makes stale. Some lists go stale only with "all". */
-export const tagsForRefreshScope = (scope: (typeof REFRESH_SCOPES)[number]) =>
-  scope === "all"
-    ? [...Object.values(SCOPE_TAG), EventsTag, SessionsTag, AuditTag, FactoriesTag, SchedulesTag, ProvidersTag, WebhooksTag, BenchmarksTag]
-    : [SCOPE_TAG[scope]];
+export const RefreshScope = Schema.Literals([...Struct.keys(SCOPE_TAGS), "all"]);
+export type RefreshScope = typeof RefreshScope.Type;
+
+/** The cached queries a Refresh button, poll or live event makes stale. */
+export const tagsForRefreshScope = (scope: RefreshScope) => (scope === "all" ? Object.values(SCOPE_TAGS) : [SCOPE_TAGS[scope]]);

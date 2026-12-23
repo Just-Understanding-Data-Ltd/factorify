@@ -1,4 +1,4 @@
-export type RefreshScope = "dashboard" | "run-detail" | "annotate" | "bandits" | "all";
+import type { RefreshScope } from "@wb/queries/tags";
 
 /** Which cached queries an event can make stale. */
 export const refreshScopeForEvent = (eventType: string): RefreshScope => {
@@ -7,6 +7,8 @@ export const refreshScopeForEvent = (eventType: string): RefreshScope => {
   if (eventType.startsWith("worker.") || eventType.startsWith("andon.")) return "dashboard";
   if (eventType.startsWith("gepa.") || eventType.startsWith("bandit.")) return "bandits";
   if (eventType.startsWith("approval.") || eventType.startsWith("annotation.") || eventType.startsWith("review-settings.")) return "annotate";
+  if (eventType.startsWith("provider.")) return "providers";
+  if (eventType.startsWith("webhook.")) return "webhooks";
   return "all";
 };
 

@@ -131,6 +131,11 @@ describe("the signed webhooks", () => {
     open().click(button("Delete webhook")).expectHas(DeleteWebhookCommand.make({ id: "wh-1" }).pipe(anyAnswer));
   });
 
+  it("are read again without the rest of the page when they could not be read", () => {
+    HtmlScene.start(WebhooksSection, {}).loadFailed("webhooks", busy).loaded("factories", factories)
+      .click(button("Retry")).expectHas(RefreshTagsCommand.make({ scope: "webhooks" }).pipe(Command.asNoop));
+  });
+
   it("are made from the form, and show their secret once", () => {
     open()
       .click(button("New Webhook"))

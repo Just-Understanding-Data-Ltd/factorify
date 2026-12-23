@@ -26,7 +26,7 @@ import {
   SchedulesTag,
   SessionsTag,
   WorkflowsTag,
-  REFRESH_SCOPES,
+  RefreshScope,
   tagsForRefreshScope,
 } from "./tags";
 import { optBool, optNum, optStr } from "@wb/domain/field-schemas";
@@ -93,7 +93,7 @@ export class DeleteScheduleCommand extends Command.Service<DeleteScheduleCommand
 }
 
 export class RefreshTagsCommand extends Command.Service<RefreshTagsCommand>()("workbench/RefreshTags", {
-  args: { scope: Schema.Literals(REFRESH_SCOPES) },
+  args: { scope: RefreshScope },
   success: Schema.Struct({ ok: Schema.Boolean }),
   error: Schema.Never,
   invalidates: (args) => tagsForRefreshScope(args.scope),

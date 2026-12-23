@@ -19,7 +19,7 @@ import { ReviewQueuePage } from "@wb/pages/review-queue-page";
 import { SchedulesPage } from "@wb/pages/schedules-page";
 import { WorkflowDetailPage } from "@wb/pages/workflow-detail-page";
 import { WorkflowsPage } from "@wb/pages/workflows-page";
-import { ApprovalsQuery, loadedOr, REFRESH_SCOPES, refresh } from "@wb/queries";
+import { ApprovalsQuery, loadedOr, refresh, RefreshScope } from "@wb/queries";
 import { navigatePush, WorkbenchRoute } from "@wb/routes";
 
 export const RouteContent = Html.component({
@@ -77,7 +77,7 @@ const AppMsg = UiSchema.TaggedEnum({
   ToggleSettingsMenu: {},
   Navigate: { route: WorkbenchRoute },
   SseConnected: {},
-  Stale: { scope: Schema.Literals(REFRESH_SCOPES) },
+  Stale: { scope: RefreshScope },
 });
 
 export const App = Html.component({

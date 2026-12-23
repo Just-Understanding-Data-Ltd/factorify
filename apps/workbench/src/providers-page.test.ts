@@ -1,4 +1,4 @@
-import { Head } from "effect/ui";
+import { Command, Head } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
@@ -6,7 +6,7 @@ import { toast, ToastProvider } from "./components/ui/sonner";
 import { WorkbenchApiError } from "./domain/errors";
 import type { ProviderCredentialView } from "./domain/types";
 import { ProvidersPage } from "./pages/providers-page";
-import { CreateProviderCommand, DeleteProviderCommand, StartProviderOAuthCommand, SubmitProviderOAuthCodeCommand, UpdateProviderCommand } from "./queries";
+import { CreateProviderCommand, DeleteProviderCommand, RefreshTagsCommand, StartProviderOAuthCommand, SubmitProviderOAuthCodeCommand, UpdateProviderCommand } from "./queries";
 import { anyAnswer, button } from "./testing";
 import { providerView } from "./testing/fixtures";
 
@@ -105,6 +105,14 @@ describe("the provider settings", () => {
       .resolve(SubmitProviderOAuthCodeCommand, { flow })
       .sent(ToastProvider, toast.success({ id: `prov-${taken}`, title: taken }))
       .expect(code).toHaveValue("");
+  });
+
+  // They once read the whole workbench again: the page itself did, every four seconds of a sign-in.
+  it("are read again without the rest of the workbench, by hand and while a sign-in runs", () => {
+    const again = RefreshTagsCommand.make({ scope: "providers" }).pipe(Command.asNoop);
+    signingIn(null).click(button("Refresh")).expectHas(again);
+    signingIn(flow).subscription("workbench/ProvidersPoll", { _tag: "PollTick" }).expectHas(again);
+    expect(signingIn(null).subscription("workbench/ProvidersPoll", { _tag: "PollTick" }).pending).toEqual([]);
   });
 
   it("name the page in the browser's tab", () => {

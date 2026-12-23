@@ -260,8 +260,8 @@ export const ProvidersPage = Html.component({
           }).pipe(ends(({ provider }) => ProvidersMsg.ProviderAdded({ providerId: provider.providerId, displayName: provider.displayName }))),
         );
       },
-      RefreshNow: () => $.run(refresh("all")),
-      PollTick: () => (providers.some((p) => p.activeOAuthFlow !== null) ? $.run(refresh("all")) : $.model),
+      RefreshNow: () => $.run(refresh("providers")),
+      PollTick: () => (providers.some((p) => p.activeOAuthFlow !== null) ? $.run(refresh("providers")) : $.model),
       ProviderAdded: ({ providerId, displayName }) =>
         $.send(ToastProvider, toast.success({ id: `prov-added-${providerId}`, title: `Added provider ${displayName}` })).evolve({
           busy: false,

@@ -132,6 +132,8 @@ describe("live events", () => {
     expect(refreshScopeForEvent("review-settings.updated")).toBe("annotate");
     expect(refreshScopeForEvent("worker.registered")).toBe("dashboard");
     expect(refreshScopeForEvent("bandit.updated")).toBe("bandits");
+    expect(refreshScopeForEvent("provider.updated")).toBe("providers");
+    expect(refreshScopeForEvent("webhook.updated")).toBe("webhooks");
     // agent.stream fires for every streamed chunk; refetching every query each time stalls the UI.
     expect(refreshScopeForEvent("agent.stream")).toBe("run-detail");
     expect(refreshScopeForEvent("run.created")).toBe("all");
