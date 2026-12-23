@@ -20283,6 +20283,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "withoutTranscript",
+            "in": "query",
+            "required": false,
+            "description": "true to leave `agentThread` and `streamItems` empty, for a reader who asks for each conversation by itself.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
