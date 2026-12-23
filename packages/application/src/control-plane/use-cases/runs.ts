@@ -98,7 +98,7 @@ export const getRunHierarchy = useCase({
       const activities = yield* deps.runHierarchy.listActivities(runId);
       const journal = yield* deps.workflow.listJournalForRun(runId);
       const spans = yield* deps.runSpans.listForRun(runId);
-      const { events } = yield* deps.instrumentation.listEventsKeyset({ runId, limit });
+      const { events, hasMore: moreEvents } = yield* deps.instrumentation.listEventsKeyset({ runId, limit });
       const sessions = yield* deps.agentSessions.list(runId).pipe(Effect.mapError(fromDomainError));
       const agentThread = yield* deps.agentTranscripts.listMessages(runId, filter).pipe(Effect.mapError(fromDomainError));
       const streamItems = yield* deps.agentTranscripts.listStreamItems(runId, filter).pipe(Effect.mapError(fromDomainError));
@@ -115,6 +115,7 @@ export const getRunHierarchy = useCase({
         activitiesByStage: groupActivitiesByStage(activities),
         spans,
         events,
+        moreEvents,
         sessions,
         agentThread,
         streamItems,

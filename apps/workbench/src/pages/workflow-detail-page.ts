@@ -480,6 +480,7 @@ export const WorkflowDetailPage = Html.component({
                   ? EventHistoryTable(h, {
                       runId: data.run.id,
                       events: data.events,
+                      more: data.moreEvents === true,
                       search: model.eventSearch,
                       sortDesc: model.eventSortDesc,
                       expandedEventIds: model.expandedEventIds,

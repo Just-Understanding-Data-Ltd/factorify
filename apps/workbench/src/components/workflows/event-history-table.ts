@@ -18,6 +18,8 @@ export const EventHistoryTable = <Msg>(
   opts: {
     readonly runId: string;
     readonly events: ReadonlyArray<FactoryEventRow>;
+    /** Whether the run has older events than these. */
+    readonly more: boolean;
     readonly search: string;
     readonly sortDesc: boolean;
     readonly expandedEventIds: ReadonlyArray<string>;
@@ -55,7 +57,7 @@ export const EventHistoryTable = <Msg>(
     ),
 
     rows.length === 0
-      ? EmptyNote(h, "No raw instrumentation events recorded for this workflow.")
+      ? EmptyNote(h, opts.events.length === 0 ? "This run has recorded no events." : "No event matches.")
       : HistoryTable(h, {
           columns: ["", "#", "Time", "Event Type", "Step", "Actor"],
           rows,
@@ -77,5 +79,6 @@ export const EventHistoryTable = <Msg>(
               ),
           detail: (event) => JsonViewer(h, `Event ${event.event_id} (${event.source})`, event.payload_json),
         }),
+    opts.more && h.p.class("text-xs text-muted-foreground").children(`Only the newest ${opts.events.length} events of this run are listed.`),
   );
 };

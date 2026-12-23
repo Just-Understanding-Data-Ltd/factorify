@@ -6643,6 +6643,9 @@
               "$ref": "#/components/schemas/FactoryEventRow"
             }
           },
+          "moreEvents": {
+            "type": "boolean"
+          },
           "sessions": {
             "type": "array",
             "items": {
