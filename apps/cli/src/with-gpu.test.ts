@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isAlive, tempDir } from "@factorify/testing/testing";
+import { guardsOf, isAlive, tempDir } from "@factorify/testing/testing";
 import { Effect, Queue } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "./factorify-cli";
@@ -142,10 +142,24 @@ describe("stopping it", () => {
   // @spec INV-WF-103
   it("is not needed for what a command leaves behind when it ends by itself", async () => {
     const { file, pids } = makeLog();
-    expect(await withGpu(...sh(`sleep 60 & echo $! >> ${file}; exit 4`)).ended).toMatchObject({ exitCode: 4 });
-    expect(pids()).toHaveLength(1);
+    expect(await withGpu(...sh(`echo $$ >> ${file}; sleep 60 & echo $! >> ${file}; exit 4`)).ended).toMatchObject({ exitCode: 4 });
+    expect(pids()).toHaveLength(2);
     expect(pids().filter(isAlive)).toEqual([]);
+    // The system may give that number to another program.
+    await until(() => expect(pids().flatMap(guardsOf)).toEqual([]));
   });
+
+  // Its command went on beside whatever was given the GPU next.
+  // @spec INV-WF-103
+  it("is not needed either when with-gpu is killed outright", async () => {
+    const { file, pids } = makeLog();
+    const { child, ended } = spawnWithGpu(...sh(`echo $$ >> ${file}; sleep 60 & echo $! >> ${file}; wait`));
+    await until(() => expect(pids()).toHaveLength(2));
+    strays.push(...pids());
+    child.kill("SIGKILL");
+    await until(() => expect(pids().filter(isAlive)).toEqual([]));
+    expect(await ended).toEqual({ code: null, output: "" });
+  }, 20_000);
 
   // A shell's background jobs ignore the signal of Ctrl-C.
   // @spec INV-WF-103

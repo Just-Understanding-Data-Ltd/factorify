@@ -1,5 +1,6 @@
 /** A command of somebody's own, which runs when it is its turn on this machine's GPU. */
 import { spawn } from "node:child_process";
+import { startGuard } from "@factorify/provider-core/guard";
 import { exitCodeOf, signalGroup } from "@factorify/provider-core/node";
 import { Clock, Data, Deferred, Effect, Exit, Queue } from "effect";
 import { takeGpu } from "./gpu-turn";
@@ -44,6 +45,11 @@ const runGroup = Effect.fnUntraced(function* ({ program, args, signals, graceMs 
     signalGroup(child, "SIGTERM");
     Deferred.doneUnsafe(exit, Exit.succeed(exitCodeOf(code, signal)));
   });
+  // Killed outright, this process can end nothing any more, and nobody counts the command.
+  const guard = startGuard(child, graceMs);
+  // The command works as well without it.
+  guard.on("error", () => undefined);
+  yield* Effect.addFinalizer(() => Effect.sync(() => guard.kill("SIGKILL")));
   const passOn = Effect.map(Queue.take(signals), (signal) => signalGroup(child, signal));
 
   yield* Effect.raceFirst(passOn, Deferred.await(exit));

@@ -1,9 +1,8 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Fiber } from "effect";
-import { isAlive, tempDir } from "@factorify/testing/testing";
+import { guardsOf, isAlive, tempDir } from "@factorify/testing/testing";
 import { describe, expect, it, vi } from "vitest";
 import { quickCommand, runProcess } from "./process";
 
@@ -83,9 +82,6 @@ describe("a program that is killed", () => {
 });
 
 describe("the guard of a program", () => {
-  /** What guards the group with this number. */
-  const guardsOf = (group: string) => spawnSync("pgrep", ["-f", ` sh ${group.trim()} [0-9]+$`], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
-
   // Left behind, it would end whatever program gets that number later.
   // @spec INV-DISPATCH-084
   it.each([
@@ -97,9 +93,9 @@ describe("the guard of a program", () => {
       runProcess({ process: { bin: process.execPath, args: ["-e", `console.log(process.pid);${program}`], env: {} }, cwd: tmpdir(), timeoutMs: 5_000, onStdout: (text) => (stdout += text) }),
     );
     await vi.waitFor(() => expect(stdout).toMatch(/^\d+\n$/), { timeout: 4_000, interval: 10 });
-    expect(guardsOf(stdout)).toHaveLength(1);
+    expect(guardsOf(Number(stdout))).toHaveLength(1);
     expect(await running).toMatchObject({ exitCode });
-    await vi.waitFor(() => expect(guardsOf(stdout)).toEqual([]));
+    await vi.waitFor(() => expect(guardsOf(Number(stdout))).toEqual([]));
   }, 15_000);
 });
 

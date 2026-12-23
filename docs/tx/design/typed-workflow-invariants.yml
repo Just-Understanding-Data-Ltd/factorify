@@ -397,7 +397,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/worker/src/machine-share.test.ts
   - id: INV-WF-103
-    rule: "A command that `factorify with-gpu` runs shall wait for the GPU in the same line as the steps, take a slot of the queue it names or else of `gpu:heavy`, and count for every worker of the machine until it has ended, unless `with-gpu` itself is killed. It shall get the signals and give its exit code. When it ends or is stopped, what is left of its process group shall be stopped, and killed after ten seconds. The agents and commands of a step that has the GPU shall be told so, and there such a command shall start at once."
+    rule: "A command that `factorify with-gpu` runs shall wait for the GPU in the same line as the steps, take a slot of the queue it names or else of `gpu:heavy`, and count for every worker of the machine until it has ended. It shall get the signals and give its exit code. When it ends or is stopped, or `with-gpu` itself is killed, what is left of its process group shall be stopped, and killed after ten seconds. The agents and commands of a step that has the GPU shall be told so, and there such a command shall start at once."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: apps/cli/src/with-gpu.test.ts
@@ -518,7 +518,7 @@ failure_modes:
   - "A step that must not be retried failed: the run fails, and a person can run it again from that step (INV-WF-020)."
   - "A worker hangs while it has the GPU, and goes on after the others stopped counting it (INV-WF-102): its task then runs beside theirs until it ends. They count it again from its next renewal."
   - "A machine sleeps all the same, as when its lid is closed (INV-WF-091): the lease runs out, the run goes back to the queue, and when the machine wakes, its worker stops the step that was under way (INV-WF-039). That step is done and paid for again."
-  - "`factorify with-gpu` is killed with SIGKILL: its command goes on in its own process group but no longer counts (INV-WF-103), so another task may start beside it on the GPU until it ends."
+  - "`factorify with-gpu` is killed with SIGKILL: its command is told to end (INV-WF-103) but no longer counts, so another task may start beside it on the GPU for the ten seconds it has at most."
   - "Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. When it leaves out something finished, that is recorded and shown, but the run goes on and may do paid work again (INV-WF-082). When nothing is left out, or while code of the workflow's own is under way, it is not seen, so docs/WORKFLOWS.md forbids it."
   - "A worker is killed while an agent works that names its price only at the end of a turn, as Claude Code does: nothing is known of what that turn cost, so nothing is reported (INV-WF-090)."
   - "A step publishes three files and returns the last: the others were found by labels that a worker adds only when it can, and only under names of a certain kind. Prevented by INV-WF-043."

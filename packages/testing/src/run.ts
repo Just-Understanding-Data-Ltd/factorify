@@ -20,6 +20,9 @@ export const must = <A>(value: A | null | undefined, what: string): A => {
 /** The value of a JSON column or body, to compare with. */
 export const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 
+/** What waits to end the process group with this number once whoever started it is gone. */
+export const guardsOf = (group: number): ReadonlyArray<string> => spawnSync("pgrep", ["-f", ` sh ${group} [0-9]+$`], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+
 /** A new folder by its real path, removed when the test that asks for it and its `afterEach` hooks are done. */
 export const tempDir = (): string => {
   // The temporary folder of a Mac is a link.

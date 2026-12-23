@@ -14,6 +14,7 @@ describe("what one run shows", () => {
     expect(traceOf(run, { ...lesson, score: 40, answer: ended("Once upon a time"), verdict: judged("Slow"), remarks: said("Too long", " ") })).toEqual({
       runId: "r1", title: "A film", problem: "below the pass mark", score: 40, findings: ["c0 (10): Slow"], notes: ["Too long"], output: "Once upon a time",
     });
+    expect(traceOf(run, { ...lesson, verdict: judged(...Array<string>(12).fill("Slow")) })?.findings).toHaveLength(10);
     expect(exampleOf(run, { answer: ended({ words: 3 }) }, "high measured reward")).toEqual({ runId: "r1", title: "A film", output: '{"words":3}', feedback: "high measured reward" });
     expect(exampleOf(run, { answer: ended("Hello") })).toEqual({ runId: "r1", title: "A film", output: "Hello" });
   });

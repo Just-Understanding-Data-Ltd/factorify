@@ -6,7 +6,7 @@ import { onTestFinished } from "vitest";
 
 export { fakeR2Config, openFakeR2 } from "./fake-r2";
 export { type Files, git, GIT_ALONE, makeRemote, writeFiles } from "./git";
-export { failureOf, interceptFetch, isAlive, must, parseJson, run, serve, tempDir } from "./run";
+export { failureOf, guardsOf, interceptFetch, isAlive, must, parseJson, run, serve, tempDir } from "./run";
 
 const defaultClause = ({ default: value }: AnyColumn): string => {
   if (typeof value === "string") return ` DEFAULT '${value}'`;
