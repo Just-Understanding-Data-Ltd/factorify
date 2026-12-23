@@ -1,4 +1,4 @@
-import { artifactUrl, isTerminalRunStatus, listed } from "@factorify/application/control-plane/schemas";
+import { artifactUrl, listed } from "@factorify/application/control-plane/schemas";
 import { isNote, type ReviewFile, type RunEntry } from "@factorify/sdk/protocol";
 import { Value } from "@factorify/sdk/review";
 import type { Schema } from "effect";
@@ -35,8 +35,8 @@ export interface EntryActions<Msg> {
   readonly onNote: (entry: RunEntry, value: string) => Msg;
   readonly onRewind: (entry: RunEntry) => Msg;
   readonly onOpenRun: (runId: string) => Msg;
-  /** To where a review that waits is answered. */
-  readonly onReview: (entry: RunEntry) => Msg;
+  /** To where a review is answered. Null for an entry with nothing to answer now. */
+  readonly onReview: (entry: RunEntry) => Msg | null;
   /** The agent session of an entry, when it had one. */
   readonly sessionOf: (name: string) => string | null;
   readonly onOpenAgent: (name: string, sessionId: string) => Msg;
@@ -65,6 +65,7 @@ export const EntryDetail = <Msg>(
   const output = outcomeText(entry);
   const sessionId = actions.sessionOf(entry.name);
   const criteria = criteriaOf(entry);
+  const review = actions.onReview(entry);
 
   const facts: ReadonlyArray<readonly [label: string, value: string | null]> = [
     ["Kind", entryKindLabel(entry.kind)],
@@ -147,7 +148,7 @@ export const EntryDetail = <Msg>(
         )
       : null,
 
-    entry.kind === "review" && entry.status === "waiting" && !isTerminalRunStatus(actions.runStatus) ? ReviewItButton(h, actions.onReview(entry)) : null,
+    review === null ? null : ReviewItButton(h, review),
 
     entry.show === undefined
       ? null

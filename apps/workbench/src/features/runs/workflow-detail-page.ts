@@ -203,7 +203,7 @@ export const WorkflowDetailPage = Html.component({
       CloseAgentDrawer: () => $.evolve({ drawer: null }),
       OpenSignalModal: ({ name }) => {
         const entries = hierarchy?.workflowRun?.entries;
-        const draft = signalDraftFor($.model.signalModal, entries && entrySignals(entries), name);
+        const draft = signalDraftFor($.model.signalModal, entries && entrySignals(entries, hierarchy.pendingApprovals), name);
         return $.evolve({ signalModal: { ...draft, open: true, error: null } });
       },
       CloseSignalModal: () => signalModal({ open: false, sending: false, error: null }),
@@ -270,7 +270,7 @@ export const WorkflowDetailPage = Html.component({
           onNote: (entry, value) => DetailMsg.NoteChanged({ key: entryKey(entry), value }),
           onRewind: (entry) => DetailMsg.RewindTo({ key: entryKey(entry), name: entry.name }),
           onOpenRun: (runId) => DetailMsg.GoWorkflow({ runId }),
-          onReview: (entry) => DetailMsg.GoReview({ entry: entry.name }),
+          onReview: (entry) => (waits.reviews.includes(entry) ? DetailMsg.GoReview({ entry: entry.name }) : null),
           sessionOf: (name) => data.sessions.find((session) => session.stage_id === name)?.session_id ?? null,
           onOpenAgent: (stageId, sessionId) => DetailMsg.OpenAgentDrawer({ stageId, sessionId }),
         };
@@ -395,7 +395,7 @@ export const WorkflowDetailPage = Html.component({
           SendSignalModal(h, {
             state: model.signalModal,
             signals: data.signals,
-            entrySignals: entrySignals(entries ?? []),
+            entrySignals: entrySignals(entries ?? [], data.pendingApprovals),
             onClose: DetailMsg.CloseSignalModal(),
             onChange: (state) => DetailMsg.SignalChanged({ state }),
             onSubmit: DetailMsg.SubmitSignal(),

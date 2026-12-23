@@ -4,7 +4,7 @@ import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/applicati
 import { defaultWorkflowDetailViewConfig, type Finding } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "../lib/errors";
-import type { BanditArmRow, BanditsPageData, FactoryRow, GepaState, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../lib/types";
+import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../lib/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;
 const decodeEntry = Schema.decodeSync(RunEntrySchema);
@@ -190,13 +190,20 @@ export const frozenRun: AnswerOf<typeof cp.benchmarks.addBenchmarkCase> = {
   },
 };
 
-/** The hierarchy of a run of article@1 with these entries. */
+/** The gate that is open while a review can be answered. */
+const openGate = ({ name, startedAt }: RunEntry): ApprovalRow => ({
+  id: `apr_${name}`, run_id: RUN.id, factory_id: RUN.factory_id, gate_id: name, mode: "needs_human_approve", status: "pending",
+  decision: null, reviewer: null, note: null, rewind_to_stage: null, created_at: startedAt, resolved_at: null, annotation_id: null,
+});
+
+/** The hierarchy of a run of article@1 with these entries. Its reviews are open while it waits for a person, and at no other time. */
 export const workflowRunData = (
   entries: ReadonlyArray<RunEntry>,
   over: { readonly run?: Partial<WorkflowHierarchyData["run"]>; readonly findings?: ReadonlyArray<Finding> } = {},
 ): WorkflowHierarchyData => ({
   ...olderRunData({ manifest_json: '{"workflow":{"name":"article","version":1}}', status: "running", ...over.run }),
   workflowRun: { workflow: { name: "article", version: 1 }, entries, findings: over.findings ?? [] },
+  pendingApprovals: over.run?.status === "waiting-human-review" ? entries.filter(({ kind, status }) => kind === "review" && status === "waiting").map(openGate) : [],
 });
 
 /** The hierarchy of a finished run from before workflows were code: it has activities and spans, and no entries. */
@@ -230,7 +237,7 @@ export const article: ReadonlyArray<RunEntry> = [
   entry("clip", 9, null, { kind: "child", status: "waiting", childRunId: "run_2" }),
   entry("approve", 10, null, { kind: "review", status: "waiting" }),
 ];
-export const waitingRun = workflowRunData(article, { run: { status: "sleeping" } });
+export const waitingRun = workflowRunData(article, { run: { status: "waiting-human-review" } });
 
 /** What a diagnosis says of a run whose queue is paused. */
 export const paused = { code: "queue_paused", text: 'Its queue "default" is paused.', todo: "Resume it: pnpm factorify cp queues.resume --queueId default" };

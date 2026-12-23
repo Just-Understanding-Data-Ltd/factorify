@@ -5,7 +5,7 @@ import { describe, it } from "vitest";
 import { toast, ToastProvider } from "../../components/ui/sonner";
 import type { WorkflowHierarchyData, WorkflowSignalRow } from "../../lib/types";
 import { anyAnswer, button } from "../../testing";
-import { busy, entry, waitingRun, workflowRunData } from "../../testing/fixtures";
+import { article, busy, entry, waitingRun, workflowRunData } from "../../testing/fixtures";
 import { SendWorkflowSignalCommand } from "./queries";
 import { WorkflowDetailPage } from "./workflow-detail-page";
 
@@ -47,6 +47,8 @@ describe("the form that sends a signal", () => {
 
   it("has the approval that a review waits for filled in", () => {
     open(waitingRun).type(label("Signal"), "other").click(button("Your approval")).expect(label("Signal")).toHaveValue("human_approval").expect(button("Your approval")).toHaveAttribute("aria-pressed", "true");
+    // It would be refused: the review is asked for again once a worker has the run.
+    open(workflowRunData(article, { run: { status: "queued" } })).expect(form).toExist().expect(button("Your approval")).toBeAbsent();
   });
 
   it("lists the signals so far, and says nothing of them where there are none", () => {

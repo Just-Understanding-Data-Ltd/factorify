@@ -26,6 +26,7 @@ export interface Obstacle {
 
 /** Everything a run waits for. */
 export interface RunWaits {
+  /** Those that can be answered now. */
   readonly reviews: ReadonlyArray<RunEntry>;
   readonly others: ReadonlyArray<RunWait>;
   readonly obstacles: ReadonlyArray<Obstacle>;
@@ -53,13 +54,19 @@ const obstacleOf = ({ text, todo }: WorkflowRun["findings"][number]): Obstacle =
   return { title, text: [more, does].filter((said) => said !== "").join(" "), ...(command === undefined ? {} : { command }) };
 };
 
+/** One answer closes the reviews beside it. The workflow asks for those anew, once a worker has the run (INV-DUR-017). */
+const ASKS_AGAIN: RunWait = { title: "A worker to take it up again", text: "Then it asks for the reviews that it still needs." };
+
 /** What the run waits for, and what its diagnosis found in the way of a queued one. Nothing for a run that is over. */
-export const describeWaits = ({ run, workflowRun, childrenTree }: Pick<WorkflowHierarchyData, "run" | "workflowRun" | "childrenTree">): RunWaits => {
+export const describeWaits = ({ run, workflowRun, childrenTree, pendingApprovals }: Pick<WorkflowHierarchyData, "run" | "workflowRun" | "childrenTree" | "pendingApprovals">): RunWaits => {
   if (workflowRun === undefined || isTerminalRunStatus(run.status)) return { reviews: [], others: [], obstacles: [] };
   const waiting = currentEntries(workflowRun.entries).filter(({ status }) => status === "waiting");
+  const asked = waiting.filter(({ kind }) => kind === "review");
+  const reviews = asked.filter(({ name }) => pendingApprovals.some(({ gate_id: open }) => open === name));
+  const others = waiting.flatMap((entry) => (entry.kind === "review" ? [] : [waitOf(entry, childrenTree)]));
   return {
-    reviews: waiting.filter(({ kind }) => kind === "review"),
-    others: waiting.flatMap((entry) => (entry.kind === "review" ? [] : [waitOf(entry, childrenTree)])),
+    reviews,
+    others: run.status === "queued" && asked.length > reviews.length ? [...others, ASKS_AGAIN] : others,
     obstacles: workflowRun.findings.filter(({ code }) => code !== "next_in_line").map(obstacleOf),
   };
 };

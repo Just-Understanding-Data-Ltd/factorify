@@ -51,7 +51,7 @@ describe("what a run waits for, on its page", () => {
 
   it("has a way of its own to each review", () => {
     const reviews = ["cover", "cut"].map((name, index) => entry(name, index + 1, null, { kind: "review", status: "waiting" }));
-    const scene = open(workflowRunData(reviews, { run: { status: "sleeping" } }));
+    const scene = open(workflowRunData(reviews, { run: { status: "waiting-human-review" } }));
     expect(Scene.children(scene.view, WaitingReview).map(({ props }) => props)).toEqual(reviews.map((each) => ({ runId: "run_1", entry: each })));
   });
 
@@ -99,10 +99,10 @@ describe("the entry of a review", () => {
   const asking = (status: string) => ({ ...waitingRun, ...workflowRunData(article.map((each) => (each.name === "approve" ? { ...each, show: cut } : each)), { run: { status } }) });
   const opened = (status: string) => HtmlScene.start(WorkflowDetailPage, { runId: "run_1" }).loaded("hierarchy", asking(status)).click(review);
 
-  it("leads to that review while it waits, and links what it shows by its name", () => {
-    opened("sleeping")
+  it("leads to that review while it can be answered, and links what it shows by its name", () => {
+    opened("waiting-human-review")
       .expect(attr("href", "/v1/artifacts/run_1/cut.mp4")).toHaveText("cut.mp4").expect(text("file://")).toBeAbsent()
       .click(button("Review it")).expectHas(reviewRun("run_1", "approve"));
-    opened("cancelled").expect(button("Review it")).toBeAbsent().expect(text("cut.mp4")).toExist();
+    for (const status of ["queued", "running", "cancelled"]) opened(status).expect(button("Review it")).toBeAbsent().expect(text("cut.mp4")).toExist();
   });
 });

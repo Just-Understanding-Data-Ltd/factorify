@@ -9,17 +9,30 @@ const file = (name: string, mimeType = "video/mp4") => ({ uri: `file:///media/ru
 const review = (show?: Schema.Json) => entry("cut", 3, null, { kind: "review", status: "waiting", ...(show === undefined ? {} : { show }) });
 
 describe("what a run waits for", () => {
-  const waits = (entries: ReadonlyArray<RunEntry>, over: Parameters<typeof workflowRunData>[1] = { run: { status: "sleeping" } }) => describeWaits(workflowRunData(entries, over));
+  const waits = (entries: ReadonlyArray<RunEntry>, over: Parameters<typeof workflowRunData>[1] = { run: { status: "waiting-human-review" } }) => describeWaits(workflowRunData(entries, over));
+  const cover = entry("cover", 6, null, { kind: "review", status: "waiting" });
   const reply = entry("reply", 5, null, { kind: "signal", status: "waiting" });
 
   it("is every review by itself, and apart from those whatever else makes it go on", () => {
     const timer = entry("cooldown", 4, null, { kind: "timer", status: "waiting", wakeAt: "2026-12-21T10:30:00Z" });
-    const { reviews, others: [cooldown, ...rest], obstacles } = waits([entry("draft", 1, 2), review(), timer, reply, entry("cover", 6, null, { kind: "review", status: "waiting" })]);
+    const { reviews, others: [cooldown, ...rest], obstacles } = waits([entry("draft", 1, 2), review(), timer, reply, cover]);
     expect(reviews.map(({ name }) => name)).toEqual(["cut", "cover"]);
     expect(cooldown?.title).toMatch(/^The timer "cooldown", until \w+ .*\d+:30:00/);
     expect(cooldown?.text).toBe("The run goes on by itself then.");
     expect(rest).toEqual([{ title: 'The signal "reply"', text: "The run goes on once somebody sends it.", signal: "reply" }]);
     expect(obstacles).toEqual([]);
+  });
+
+  // One answer closes the reviews beside it, and the workflow asks for those anew once a worker has the run (INV-DUR-017).
+  it("is no review that can't be answered now, and of a queued run a worker, who has it ask again", () => {
+    const answered = entry("cut", 3, 7, { kind: "review" });
+    const again = { title: "A worker to take it up again", text: "Then it asks for the reviews that it still needs." };
+    expect(waits([answered, cover], { run: { status: "queued" } })).toEqual({ reviews: [], others: [again], obstacles: [] });
+    expect(waits([answered], { run: { status: "queued" } }).others).toEqual([]);
+    expect(waits([answered, cover], { run: { status: "running" } })).toEqual({ reviews: [], others: [], obstacles: [] });
+    const both = workflowRunData([review(), cover], { run: { status: "waiting-human-review" } });
+    const wentOnWithoutOne = { ...both, pendingApprovals: both.pendingApprovals.filter(({ gate_id: name }) => name === "cover") };
+    expect(describeWaits(wentOnWithoutOne)).toEqual({ reviews: [cover], others: [], obstacles: [] });
   });
 
   it("names a child run by its title, or as its workflow calls it", () => {

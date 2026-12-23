@@ -10,7 +10,7 @@ import { vi } from "vitest";
 import { App } from "./app/app";
 import { WorkbenchServicesLayer } from "./app/services";
 import { WorkbenchRoute } from "./lib/routes";
-import { entry, factoryRow, olderRunData, runRow } from "./testing/fixtures";
+import { entry, factoryRow, runRow, workflowRunData } from "./testing/fixtures";
 
 export const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 export const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
@@ -64,8 +64,8 @@ export const stubControlPlane = (runs: ReadonlyArray<RunToReview>) => {
     if (onPage !== undefined) {
       const { id, title, factoryId } = onPage.run;
       const waits = waiting.has(`appr_${id}`);
-      if (part === "entries") return { entries: entriesOf(onPage, waits) };
-      return olderRunData({ id, title, factory_id: factoryId, status: waits ? "waiting-human-review" : "passed", manifest_json: '{"workflow":{"name":"article","version":1}}' });
+      const entries = entriesOf(onPage, waits);
+      return part === "entries" ? { entries } : workflowRunData(entries, { run: { id, title, factory_id: factoryId, status: waits ? "waiting-human-review" : "passed" } });
     }
     const reviewed = /^\/v1\/runs\/(.+)\/review$/.exec(path)?.[1];
     if (reviewed !== undefined) {

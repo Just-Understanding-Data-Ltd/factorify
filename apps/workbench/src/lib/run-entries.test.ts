@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { currentEntries, doneAgainWith, entryDurationMs, entrySignals, forgottenEntries, outcomeText, pinnedWorkflow } from "./run-entries";
-import { entry } from "../testing/fixtures";
+import { entry, waitingRun } from "../testing/fixtures";
 import type { RunEntry } from "@factorify/sdk/protocol";
 
 const names = (entries: ReadonlyArray<RunEntry>) => entries.map(({ name }) => name);
@@ -48,7 +48,7 @@ describe("a typed workflow's entries", () => {
     expect(entryDurationMs(entry("draft", 1, null))).toBeNull();
   });
 
-  it("offers the signals the run waits for and, for a review, the finished entries", () => {
+  it("offers the signals the run waits for and the finished entries, and says whether a review is open", () => {
     const entries = [
       entry("draft", 1, 2),
       entry("check", 3, 4, { status: "failed", outcome: { ok: false, error: { signature: "bad", message: "bad" } } }),
@@ -56,6 +56,8 @@ describe("a typed workflow's entries", () => {
       entry("reply", 6, null, { kind: "signal", status: "waiting" }),
       entry("old", 0, 1, { status: "forgotten" }),
     ];
-    expect(entrySignals(entries)).toEqual({ awaited: ["reply"], awaitsReview: true, rewindTo: ["draft", "check"] });
+    const signals = { awaited: ["reply"], rewindTo: ["draft", "check"] };
+    expect(entrySignals(entries, waitingRun.pendingApprovals)).toEqual({ ...signals, awaitsReview: true });
+    expect(entrySignals(entries, [])).toEqual({ ...signals, awaitsReview: false });
   });
 });

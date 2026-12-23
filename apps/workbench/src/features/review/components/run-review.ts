@@ -173,7 +173,7 @@ export const RunReview = Html.component({
       ),
       AsyncResult.isFailure(h.queries.subject) && notice(h, "This may be out of date", "The run could not be read again. What you have filled in is still here."),
       h.props.entry !== undefined && subject.review === null && !model.sending &&
-        notice(h, "This review no longer waits", "It has been answered, or the run went back past it. The run as it is now is below."),
+        notice(h, "This review no longer waits", "It has been answered, or the run has moved on and asks for it again if it still needs it. The run as it is now is below."),
       settings.mode === "blind-comparison" && !compared && stillMaking > 0 &&
         notice(h, `${stillMaking} more of this title ${stillMaking === 1 ? "is" : "are"} still being made`, "Skip this one to compare it when the other is there, or judge it by itself now."),
       !compared ? page() : typeof pair === "string" ? loading(h) : RunComparison(h, { key: pair.comparisonId, props: pair, onEmit: { WentOn: () => Message.Compared() } }),

@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { isTerminalRunStatus } from "@factorify/application/control-plane/schemas";
 import { criteriaIn, type CriterionResult, isNote, type RunEntry, WorkflowRefSchema, type WorkflowRef } from "@factorify/sdk/protocol";
 import { parseJsonSafe } from "./format";
+import type { ApprovalRow } from "./types";
 
 const PinnedWorkflowSchema = Schema.Struct({ workflow: Schema.optionalKey(WorkflowRefSchema) });
 
@@ -62,18 +63,18 @@ export const outcomeText = ({ outcome }: RunEntry): string | null => {
 export interface EntrySignals {
   /** The signals the run waits for, by name. */
   readonly awaited: ReadonlyArray<string>;
+  /** Whether a review of it can be answered now. */
   readonly awaitsReview: boolean;
   /** The entries a reviewer may send the run back to. */
   readonly rewindTo: ReadonlyArray<string>;
 }
 
-/** What can be signalled to a run, given its entries. */
-export const entrySignals = (entries: ReadonlyArray<RunEntry>): EntrySignals => {
+/** What can be signalled to a run, given its entries and its reviews that are open. */
+export const entrySignals = (entries: ReadonlyArray<RunEntry>, openReviews: ReadonlyArray<ApprovalRow>): EntrySignals => {
   const current = currentEntries(entries);
-  const waiting = current.filter((entry) => entry.status === "waiting");
   return {
-    awaited: waiting.filter((entry) => entry.kind === "signal").map((entry) => entry.name),
-    awaitsReview: waiting.some((entry) => entry.kind === "review"),
+    awaited: current.filter(({ kind, status }) => kind === "signal" && status === "waiting").map((entry) => entry.name),
+    awaitsReview: openReviews.length > 0,
     rewindTo: current.filter(canRewindTo).map((entry) => entry.name),
   };
 };
