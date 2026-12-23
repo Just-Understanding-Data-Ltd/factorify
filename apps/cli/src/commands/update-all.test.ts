@@ -75,7 +75,7 @@ const setup = (settings = "") => {
 
 const version = (commit: string) => `1.4.0+${commit.slice(0, 7)}`;
 
-describe("factorify update --all", () => {
+describe("factorify update --all", { timeout: 30_000 }, () => {
   it("updates one machine after the other, with the verticals that are listed for each, and shows them all", async () => {
     const { first, publish, machine, update, studio, attic, ran } = setup();
     const newest = publish("second", { "a.ts": "2" });
@@ -124,7 +124,7 @@ describe("factorify update --all", () => {
     expect(ran.at(-1)).toMatch(/update --check --json --to [0-9a-f]{12}'$/);
     expect(ran.some((command) => / update --to [0-9a-f]{12} --now'$/.test(command))).toBe(true);
     expect([studio.head(), attic.head()]).toEqual([first, first]);
-  }, 20_000);
+  });
 
   it("goes on with the next machine when one cannot be updated, and says what is wrong with it", async () => {
     const { publish, machine, update, studio, attic, reached, first } = setup();

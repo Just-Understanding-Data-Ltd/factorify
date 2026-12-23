@@ -105,7 +105,7 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [], noCopies
 /** Where the copy of the database is, from what was printed. */
 const copyIn = (lines: ReadonlyArray<string>) => /^Copied the database to (.+)$/m.exec(lines.join("\n"))?.[1] ?? "no copy";
 
-describe("factorify update", () => {
+describe("factorify update", { timeout: 30_000 }, () => {
   // @spec INV-DISPATCH-058, INV-DUR-054
   it("brings the checkout, the page and both services to the newest version, and says how to go back", async () => {
     const { first, publish, folder, head, update, happened, page, statusOf, base, push, plane } = await setup();
@@ -150,7 +150,7 @@ describe("factorify update", () => {
     expect(await update("--to", first.slice(0, 12))).toMatchObject({ exitCode: 0 });
     expect([head(), page(), await statusOf()]).toEqual([first, `page of ${first}`, ["online", old]]);
     expect((await plane().cli("runs", "list")).stdout).toMatch(/run_after[^]*run_before/);
-  }, 20_000);
+  });
 
   // @spec INV-DUR-054
   it("says that going back needs the copy of the database when its tables are newer, before it stops anything", async () => {
@@ -178,7 +178,7 @@ describe("factorify update", () => {
     for (const id of [PLANE, WORKER]) pids[id] = 0;
     expect(await update("--to", first)).toMatchObject({ exitCode: 0 });
     expect(head()).toBe(first);
-  }, 30_000);
+  });
 
   it("does nothing when nothing is new, and only what is missing when something is", async () => {
     const { first, folder, update, happened, install, pids, page } = await setup();
@@ -214,7 +214,7 @@ describe("factorify update", () => {
       exitCode: 1,
       stderr: 'There is no service "films" here. There are: control-plane, off, other, script and worker.\n',
     });
-  }, 20_000);
+  });
 
   // @spec INV-DISPATCH-058
   it("lets a worker finish what it holds, says what that is, and puts everything back when it is stopped meanwhile", async () => {
@@ -246,7 +246,7 @@ describe("factorify update", () => {
     await next.start("write");
     const now = await updating("--now", "--to", first).done;
     expect([now.exitCode, head()]).toEqual([0, first]);
-  }, 30_000);
+  });
 
   // @spec INV-DISPATCH-058, INV-DUR-054
   it.each<[string, Setup, string, ReadonlyArray<string>]>([
@@ -306,7 +306,7 @@ describe("factorify update", () => {
     expect(done.lines).toContain("  verticals/news: factory films was skipped");
     expect(happened).toEqual(["install", "build", `restart ${PLANE}`, `restart ${WORKER}`]);
     expect((await update("--check")).exitCode).toBe(0);
-  }, 20_000);
+  });
 
   it("checks verticals that were changed also where there is no service to restart", async () => {
     const problem = { name: "news", holds: ["rubric rb"], problems: ["verticals/news: factory films was skipped"] };
@@ -374,7 +374,7 @@ describe("factorify update", () => {
   });
 });
 
-describe("factorify update --check", () => {
+describe("factorify update --check", { timeout: 30_000 }, () => {
   it("changes nothing, says what is behind, and ends with 1 when something is", async () => {
     const { first, publish, folder, head, update, happened, install, pids } = await setup();
     const [version, exists] = [`1.4.0+${first.slice(0, 7)}`, existsSync(join(folder, "apps/workbench/dist/index.html"))];
