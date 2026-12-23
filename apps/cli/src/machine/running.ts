@@ -5,7 +5,7 @@ import { CONTROL_PLANE_DEFAULTS } from "@factorify/config";
 import { workerIdOf } from "@factorify/worker";
 import { Effect, Option, Schedule, Schema } from "effect";
 import { type CommandContext, refuse } from "../commands/command";
-import { type ControlPlane, makeControlPlane } from "../control-plane";
+import { type ControlPlane, makeControlPlane, planeAddress } from "../control-plane";
 import { findToken } from "../worker-start";
 import type { Machine } from "./machine";
 import type { Code } from "./processes";
@@ -29,10 +29,8 @@ export interface RunningWorker extends Served {
 }
 export type Running = RunningPlane | RunningWorker;
 
-const LOCAL = `http://127.0.0.1:${CONTROL_PLANE_DEFAULTS.port}`;
-
 const addressOf = ({ role, settings }: Code): string => {
-  if (role === "worker") return settings["FACTORIFY_URL"] || settings["FACTORIFY_CONTROL_PLANE_URL"] || LOCAL;
+  if (role === "worker") return planeAddress(settings);
   const bound = settings["FACTORIFY_BIND_HOST"] || CONTROL_PLANE_DEFAULTS.host;
   const host = bound === "0.0.0.0" || bound === "::" ? "127.0.0.1" : bound;
   return `http://${host.includes(":") ? `[${host}]` : host}:${settings["FACTORIFY_PORT"] || CONTROL_PLANE_DEFAULTS.port}`;

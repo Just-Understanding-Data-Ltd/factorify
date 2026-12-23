@@ -1,7 +1,7 @@
 /** `factorify install` and `factorify uninstall`: this checkout's control plane or a worker, kept running by launchd or systemd. */
 import { isAbsolute, join } from "node:path";
 import { listed } from "@factorify/application/control-plane/schemas";
-import { codeVersion, CONTROL_PLANE_DEFAULTS } from "@factorify/config";
+import { atHome, codeVersion, CONTROL_PLANE_DEFAULTS } from "@factorify/config";
 import { parseWorkerQueues } from "@factorify/worker";
 import { Effect, FileSystem, Option } from "effect";
 import type { CommandLine } from "../flags";
@@ -79,7 +79,7 @@ const managerOf = Effect.fnUntraced(function* (machine: Machine, role: Role) {
 const isThere = (path: string) => FileSystem.FileSystem.pipe(Effect.flatMap((fs) => fs.exists(path)), Effect.orElseSucceed(() => false));
 
 const databaseOf = ({ home, checkout }: Machine, settings: Settings): string => {
-  const path = (settings["FACTORIFY_SQLITE_PATH"] || CONTROL_PLANE_DEFAULTS.sqlitePath).replace(/^~(?=\/)/, home);
+  const path = atHome(settings["FACTORIFY_SQLITE_PATH"] || CONTROL_PLANE_DEFAULTS.sqlitePath, home);
   return isAbsolute(path) ? path : join(checkout, path);
 };
 

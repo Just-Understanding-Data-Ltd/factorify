@@ -9,8 +9,13 @@ import {
   type UseCaseContract,
 } from "@factorify/application/control-plane/catalog";
 import { sentence } from "@factorify/application/control-plane/schemas";
+import { CONTROL_PLANE_DEFAULTS } from "@factorify/config";
 import { Effect, Option, Schema } from "effect";
 import { type CommandFailure, refuse } from "./commands/command";
+
+/** Where the control plane is that the CLI and a worker with these settings talk to. */
+export const planeAddress = (env: Readonly<Record<string, string | undefined>>): string =>
+  env["FACTORIFY_URL"] || env["FACTORIFY_CONTROL_PLANE_URL"] || `http://127.0.0.1:${CONTROL_PLANE_DEFAULTS.port}`;
 
 /** How long a call may take. */
 const CALL_TIMEOUT_MS = 30_000;

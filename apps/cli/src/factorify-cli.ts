@@ -21,7 +21,7 @@ import { status } from "./commands/status";
 import { update } from "./commands/update";
 import { verticals } from "./commands/verticals";
 import { watch } from "./commands/watch";
-import { makeControlPlane } from "./control-plane";
+import { makeControlPlane, planeAddress } from "./control-plane";
 import { readFlags } from "./flags";
 import { type Machine, thisMachine } from "./machine/machine";
 import { runWithGpu } from "./with-gpu";
@@ -214,7 +214,7 @@ export const runFactorifyCli = async (
   opts: FactorifyCliOptions = {},
 ): Promise<CommandResult> => {
   const { env = process.env, machine = thisMachine() } = opts;
-  const baseUrl = (opts.baseUrl || env["FACTORIFY_URL"] || env["FACTORIFY_CONTROL_PLANE_URL"] || "http://127.0.0.1:4310").replace(/\/$/, "");
+  const baseUrl = opts.baseUrl || planeAddress(env);
   const plane = makeControlPlane({
     baseUrl,
     workerToken: opts.bearerToken ?? env["FACTORIFY_WORKER_TOKEN"] ?? "",

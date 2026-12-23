@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { NodeFileSystem } from "@effect/platform-node";
 import { controlPlaneContracts as cp, makeControlPlaneClient } from "@factorify/application/control-plane/catalog";
-import { CONTROL_PLANE_DEFAULTS, defaultFactorifyConfig, parseFactorifyConfigToml, r2FromEnv } from "@factorify/config";
+import { atHome, CONTROL_PLANE_DEFAULTS, defaultFactorifyConfig, parseFactorifyConfigToml, r2FromEnv } from "@factorify/config";
 import { createWorker, findAgents, loadWorkflows, mediaFromEnv, parseWorkerQueues, type WorkerStartError } from "@factorify/worker";
 import { Cause, Effect, FileSystem } from "effect";
 import type { CommandResult } from "./commands/command";
@@ -57,10 +57,9 @@ interface WorkerToken {
 /** The token in the settings file's `secrets_env_path`, for a machine set up once and started without a prepared shell. */
 const tokenFromConfig = Effect.fnUntraced(function* (env: WorkerCommandContext["env"], home: string) {
   const fs = yield* FileSystem.FileSystem;
-  const atHome = (path: string) => path.replace(/^~(?=\/)/, home);
-  const configPath = atHome(env["FACTORIFY_CONFIG_PATH"] || CONTROL_PLANE_DEFAULTS.configPath);
+  const configPath = atHome(env["FACTORIFY_CONFIG_PATH"] || CONTROL_PLANE_DEFAULTS.configPath, home);
   const config = (yield* fs.exists(configPath)) ? parseFactorifyConfigToml(yield* fs.readFileString(configPath)) : defaultFactorifyConfig;
-  const secretsPath = atHome(config.controlPlane.secretsEnvPath);
+  const secretsPath = atHome(config.controlPlane.secretsEnvPath, home);
   if (!(yield* fs.exists(secretsPath))) return undefined;
   const value = parseEnv(yield* fs.readFileString(secretsPath))["FACTORIFY_WORKER_TOKEN"];
   return value ? { value, source: secretsPath } : undefined;
@@ -142,7 +141,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     version,
     pollIntervalMs,
     heartbeatIntervalMs,
-    artifactsRoot: artifactsRoot ? resolve(artifactsRoot) : undefined,
+    artifactsRoot: artifactsRoot ? resolve(atHome(artifactsRoot)) : undefined,
     r2: r2FromEnv(env),
     media: mediaFromEnv(env),
     onStarted: (worker) =>
