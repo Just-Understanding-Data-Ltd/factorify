@@ -8,7 +8,7 @@ import { renameSync } from "node:fs";
 import { type FileHandle, open, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Stream } from "effect";
-import { holdsRunLease, isSafeRunId, publishedFileAt, publishedR2Key, putR2File, recordStepOutput } from "@domains/factory-runs";
+import { attemptFolder, holdsRunLease, isSafeRunId, publishedFileAt, publishedR2Key, putR2File, recordStepOutput } from "@domains/factory-runs";
 import { type Artifact, MEDIA_TYPE } from "@factorify/sdk/protocol";
 import { type ArtifactSource, locatePublishedPath, runFolder } from "./artifacts";
 import type { ControlPlaneError } from "./schemas";
@@ -97,7 +97,7 @@ export const recordRunFile = (
 ): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
     const file = /^(file|r2):\/\//.test(uri) ? publishedFileAt(uri) : undefined;
-    if (file?.runId !== runId || file.folder !== `attempt-${attempt}`) return yield* refuse("bad_request", "Not the address of a file this attempt published");
+    if (file?.runId !== runId || file.folder !== attemptFolder(attempt)) return yield* refuse("bad_request", "Not the address of a file this attempt published");
     if (!SHA256.test(sha256)) return yield* refuse("bad_request", "The file's sha256 is missing or malformed");
     if (!Number.isSafeInteger(bytes) || bytes < 0) return yield* refuse("bad_request", "The file's size must be a whole number of bytes");
     yield* mustBeNew(deps, runId, { uri, sha256 });
@@ -132,10 +132,10 @@ export const receiveRunFile = (
     const maxBytes = deps.configStore.getConfig().storage.workerUploadMaxMb * 1024 * 1024;
     if ((upload.declaredBytes ?? 0) > maxBytes) return yield* refuse("payload_too_large", `The file exceeds ${maxBytes} bytes`);
 
-    const folder = yield* runFolder(deps.artifactsRoot, runId, `attempt-${attempt}`);
+    const folder = yield* runFolder(deps.artifactsRoot, runId, attemptFolder(attempt));
     const partial = join(folder, `.${randomUUID()}.part`);
     const { r2Config } = deps;
-    const key = publishedR2Key({ runId, folder: `attempt-${attempt}`, name });
+    const key = publishedR2Key({ runId, folder: attemptFolder(attempt), name });
     const target = join(folder, name);
     const uri = r2Config ? `r2://${r2Config.bucket}/${key}` : `file://${target}`;
 

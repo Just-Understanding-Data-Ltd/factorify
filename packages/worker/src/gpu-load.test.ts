@@ -58,6 +58,12 @@ describe("the load of an AMD GPU on Linux", () => {
     expect(readAmdGpus(drm)).toEqual({ gpuBusy: undefined, gpuMemoryFull: 0.5, gpuMemoryTotalGb: 2 });
   });
 
+  // A share of nothing is no number, and the control plane refuses a heartbeat with one.
+  it("counts no memory for a GPU that has none", () => {
+    card("card0", { gpu_busy_percent: "5", mem_info_vram_used: "0", mem_info_vram_total: "0" });
+    expect(readAmdGpus(drm)).toEqual({ gpuBusy: 0.05, gpuMemoryFull: undefined, gpuMemoryTotalGb: undefined });
+  });
+
   it("takes the busiest of several", () => {
     card("card0", { gpu_busy_percent: "3" });
     card("card1", { gpu_busy_percent: "88", mem_info_vram_used: gb(6), mem_info_vram_total: gb(24) });

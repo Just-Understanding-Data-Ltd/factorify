@@ -14,7 +14,7 @@ import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
 
 /** How an attempt ended, for the claim loop to report. */
-export interface AttemptResult {
+interface AttemptResult {
   /** What the control plane has yet to be told; null when it has let go of the run or ended it. */
   readonly outcome: ExecutionOutcome | null;
   /** What steps spent that no saved step carries: each is reported on its own. */

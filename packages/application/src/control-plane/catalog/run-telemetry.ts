@@ -1,7 +1,7 @@
-import { OtlpExportSchema, RunMetricSchema, RunSpanSchema } from "@domains/factory-runs/api";
+import { MetricIngestInputSchema, OtlpExportSchema, RunMetricSchema, RunSpanSchema } from "@domains/factory-runs/api";
 import { Schema } from "effect";
-import { MetricIngestInputSchema, RunFields } from "../schemas";
-import { contract, PageEndFields, QueryCursor, QueryFlag, QueryText, QueryWholeNumber, WRITE } from "./contract";
+import { RunFields } from "../schemas";
+import { contract, PageEndFields, QueryCursor, QueryFlag, QueryText, QueryPageSize, WRITE } from "./contract";
 import { RunIdInput } from "./runs";
 
 export const listRuns = contract({
@@ -22,7 +22,7 @@ export const listRuns = contract({
     rootsOnly: QueryFlag("true for only runs that no other run started."),
     unannotatedOnly: QueryFlag("true for only runs that nobody has judged."),
     onlyDisagreements: QueryFlag("true for only runs about which a person and the judge disagree."),
-    limit: QueryWholeNumber(50, "How many, up to 200."),
+    limit: QueryPageSize(50),
   }),
   output: Schema.Struct({
     runs: Schema.Array(Schema.Struct({ ...RunFields, child_count: Schema.Finite })),

@@ -3,15 +3,8 @@
  * whose payload is a reviewer's decision resolves the run's pending approval gate.
  */
 import { Option, Schema } from "effect";
-import { HUMAN_APPROVAL_SIGNAL, type Remarks, RemarksSchema } from "@factorify/sdk/protocol";
-
-/** A reviewer's answer to a gate, with what the review page asked for besides. */
-export interface ApprovalDecision extends Remarks {
-  readonly decision: "approved" | "rejected" | "rewind";
-  readonly reviewer: string;
-  /** The step a rewind goes back to; without one, where the review says, else the step before it. */
-  readonly rewindToStage?: string | undefined;
-}
+import { HUMAN_APPROVAL_SIGNAL, RemarksSchema } from "@factorify/sdk/protocol";
+import type { ApprovalDecision } from "./run-requests";
 
 export const humanApprovalSignalName = (gateId?: string): string =>
   gateId && gateId.trim().length > 0 ? `${HUMAN_APPROVAL_SIGNAL}:${gateId.trim()}` : HUMAN_APPROVAL_SIGNAL;

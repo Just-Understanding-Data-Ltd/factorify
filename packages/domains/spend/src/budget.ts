@@ -1,6 +1,6 @@
 import type { ClaimSpendLimits } from "./api";
 
-export interface PaidCallRefusal {
+interface PaidCallRefusal {
   readonly trippedCap: "provider-blocked" | "per-run";
   readonly reason: string;
 }

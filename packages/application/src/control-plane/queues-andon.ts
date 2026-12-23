@@ -33,6 +33,7 @@ import {
   SAFE_RUN_ID_RULE,
   sha256Hex,
   spawnChildRun,
+  type ChildWorkflowSpawnInput,
   type SpawnedChildRun,
   transitionRun,
 } from "@domains/factory-runs";
@@ -43,9 +44,7 @@ import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
 import { adaptQueueLimit, overloadSignal } from "./queue-limit";
 import { completionFailureKind, SHUTDOWN_SIGNATURE } from "./worker-runtime";
-import type { ChildWorkflowSpawnInput, QueuePushBody, WorkerCompleteInput } from "./schemas";
-
-const MAX_BATCH_ITEMS = 500;
+import { MAX_BATCH_ITEMS, type QueuePushBody, type WorkerCompleteInput } from "./schemas";
 
 /** Splits CSV text into rows of fields: quoted fields may hold commas, doubled quotes and line breaks. */
 const parseCsvRows = (csvText: string): ReadonlyArray<ReadonlyArray<string>> => {

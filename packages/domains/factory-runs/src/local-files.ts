@@ -5,7 +5,7 @@
  */
 import { lstatSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { inArray, sql } from "drizzle-orm";
+import { and, inArray, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { mimeTypeOf } from "@factorify/sdk/protocol";
@@ -13,7 +13,7 @@ import { isPublishedFolder, publishedPath, publishedR2Key, type PublishedFile } 
 import { putR2File, type R2S3Config, sha256OfFile, sha256OfR2Object } from "./r2-s3";
 import { recordArtifact, recordsOfPublished } from "./run-artifacts";
 import { TERMINAL_RUN_STATUSES } from "./run-status";
-import { artifacts } from "./schema";
+import { artifacts, factoryRuns } from "./schema";
 
 /** R2 takes no more than this in one upload. */
 const MAX_UPLOAD_BYTES = 5 * 1024 ** 3;
@@ -91,9 +91,16 @@ const pointToR2 = (db: ControlPlaneSqlite, file: PublishedFile, { bucket, sha256
   }
   // A run that ended with the file has a record of it too.
   const tail = `/${publishedPath(file)}`;
-  db.run(sql`UPDATE factory_runs SET final_artifact_uri = ${uri}
-    WHERE id IN (SELECT value FROM json_each(${JSON.stringify([file.runId, ...named.map((record) => record.run_id)])}))
-      AND substr(final_artifact_uri, ${-tail.length}) = ${tail} AND COALESCE(final_artifact_sha256, ${sha256}) = ${sha256}`);
+  db.update(factoryRuns)
+    .set({ final_artifact_uri: uri })
+    .where(
+      and(
+        inArray(factoryRuns.id, [file.runId, ...named.map((record) => record.run_id)]),
+        sql`substr(${factoryRuns.final_artifact_uri}, ${-tail.length}) = ${tail}`,
+        sql`COALESCE(${factoryRuns.final_artifact_sha256}, ${sha256}) = ${sha256}`,
+      ),
+    )
+    .run();
 };
 
 /** What tells a file apart from itself after a change. Undefined for a link, or for what only a link leads to. */
@@ -108,7 +115,7 @@ const markOf = (path: string): { readonly mark: string; readonly bytes: number; 
   }
 };
 
-export type MoveOutcome =
+type MoveOutcome =
   | { readonly kind: "moved"; readonly bytes: number }
   /** The run was opened again, or the file has gone or has only just been written: nothing is wrong. */
   | { readonly kind: "skipped" }
@@ -119,7 +126,7 @@ export type MoveOutcome =
 
 const refused = (reason: string): MoveOutcome => ({ kind: "refused", reason });
 
-export interface MoveLocalFileInput {
+interface MoveLocalFileInput {
   /** The artifacts folder, with no link in its path. */
   readonly root: string;
   readonly file: PublishedFile;

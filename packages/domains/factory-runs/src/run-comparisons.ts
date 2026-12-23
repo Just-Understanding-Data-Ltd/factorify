@@ -149,7 +149,7 @@ const outcomeOf = (db: ControlPlaneSqlite, { better, reviewer, answered_at }: Co
 };
 
 /** What the runs domain knows of a comparison. The settings of the factory's review page go with it. */
-export type ComparedRuns = Omit<Comparison, "settings">;
+type ComparedRuns = Omit<Comparison, "settings">;
 
 const readComparison = (db: ControlPlaneSqlite, id: string): ComparedRuns | undefined => {
   const row = findComparison(db, id);
@@ -178,7 +178,7 @@ const findFile = (db: ControlPlaneSqlite, id: string, side: Side, n: number): { 
 };
 
 /** Which of the two a reviewer finds better, and what they say of each. */
-export interface ComparisonAnswer {
+interface ComparisonAnswer {
   readonly id: string;
   readonly better: Preference;
   readonly a?: Remarks | undefined;
@@ -187,7 +187,7 @@ export interface ComparisonAnswer {
 }
 
 /** What an answer said of one of the two runs. */
-export interface SaidOfRun {
+interface SaidOfRun {
   readonly side: Side;
   readonly runId: string;
   readonly factoryId: string;
@@ -209,7 +209,7 @@ const answerComparison = (db: ControlPlaneSqlite, { id, better, reviewer, ...sai
 };
 
 /** Other results of a run's title. */
-export interface OtherResults {
+interface OtherResults {
   /** The one to compare it with: at the same point, and not compared with it before. */
   readonly compareWith: string | null;
   /** How many are still on their way there. */
@@ -254,8 +254,8 @@ export const chanceOf = (wins: number, losses: number): number => {
   return Math.min(1, 2 * tail);
 };
 
-/** The version of its factory that a run was made with, or "" when it does not say. */
-const versionIn = (manifestJson: SQLWrapper) => sql`COALESCE(json_extract(${manifestJson}, '$.factoryVersion'), '')`.mapWith(String);
+/** The version of its factory that a run was made with, or "" when it does not say, or cannot be read. */
+const versionIn = (manifestJson: SQLWrapper) => sql`COALESCE(IIF(json_valid(${manifestJson}), json_extract(${manifestJson}, '$.factoryVersion'), NULL), '')`.mapWith(String);
 
 const countContests = (db: ControlPlaneSqlite, factoryId: string | undefined): ReadonlyArray<Contest> => {
   const [runA, runB] = [alias(factoryRuns, "a"), alias(factoryRuns, "b")];

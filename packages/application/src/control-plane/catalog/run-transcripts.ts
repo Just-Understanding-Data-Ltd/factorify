@@ -1,6 +1,5 @@
-import { AgentMessageSchema, AgentStreamItemSchema } from "@domains/agents/api";
+import { AgentMessageCreateInputSchema, AgentMessageSchema, AgentStreamItemSchema, AgentStreamItemUpsertInputSchema } from "@domains/agents/api";
 import { Schema } from "effect";
-import { AgentMessageCreateInputSchema, AgentStreamItemUpsertInputSchema } from "../schemas-execution";
 import { contract, QueryText, WRITE } from "./contract";
 import { RunIdInput } from "./runs";
 

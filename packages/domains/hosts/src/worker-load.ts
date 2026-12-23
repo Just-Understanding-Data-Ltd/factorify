@@ -2,27 +2,27 @@
 import { Schema } from "effect";
 import { WORKER_RESOURCES } from "./worker-queues";
 
-export const WorkerQueueLoadSchema = Schema.Struct({
+const WorkerQueueLoadSchema = Schema.Struct({
   name: Schema.String,
   resource: Schema.Literals(WORKER_RESOURCES),
   /** How many of its tasks may run now beside what else runs on the resource, on the GPU also that of the machine's other workers. It can be less than `running` for a while. */
-  limit: Schema.Number,
+  limit: Schema.Finite,
   /** The most that may ever run at once. */
-  slots: Schema.Number,
-  running: Schema.Number,
+  slots: Schema.Finite,
+  running: Schema.Finite,
   /** Steps of runs that this worker holds. Runs that wait for room on the control plane are not counted. */
-  waiting: Schema.Number,
+  waiting: Schema.Finite,
 });
 export type WorkerQueueLoad = typeof WorkerQueueLoadSchema.Type;
 
 export const WorkerLoadSchema = Schema.Struct({
   queues: Schema.Array(WorkerQueueLoadSchema),
   /** Busy share of the processor, 0 to 1. */
-  cpuBusy: Schema.Number,
+  cpuBusy: Schema.Finite,
   /** Busy share of the GPU, 0 to 1; absent when it cannot be read. */
-  gpuBusy: Schema.optional(Schema.Number),
+  gpuBusy: Schema.optional(Schema.Finite),
   /** Used share of the GPU's own memory, 0 to 1; absent when it shares the host's or cannot be read. */
-  gpuMemoryFull: Schema.optional(Schema.Number),
-  gpuMemoryTotalGb: Schema.optional(Schema.Number),
+  gpuMemoryFull: Schema.optional(Schema.Finite),
+  gpuMemoryTotalGb: Schema.optional(Schema.Finite),
 });
 export type WorkerLoad = typeof WorkerLoadSchema.Type;

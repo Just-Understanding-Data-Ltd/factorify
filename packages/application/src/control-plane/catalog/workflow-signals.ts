@@ -1,6 +1,5 @@
-import { WorkflowSignalSchema } from "@domains/factory-runs/api";
+import { SendWorkflowSignalInputSchema, WorkflowSignalSchema } from "@domains/factory-runs/api";
 import { Schema } from "effect";
-import { SendWorkflowSignalInputSchema } from "../schemas-execution";
 import { contract, SPENDS } from "./contract";
 import { RunIdInput } from "./runs";
 

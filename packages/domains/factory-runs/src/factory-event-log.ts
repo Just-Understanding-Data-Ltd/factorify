@@ -12,12 +12,12 @@ import { factoryEvents } from "./schema";
 export type FactoryEvent = typeof factoryEvents.$inferSelect;
 
 /** Where a page of events ends: the last event's occurred_at and event_id. */
-export interface FactoryEventPosition {
+interface FactoryEventPosition {
   readonly occurredAt: string;
   readonly eventId: string;
 }
 
-export interface FactoryEventFilter {
+interface FactoryEventFilter {
   /** Events of any of these types; of every type when absent. */
   readonly eventTypes?: ReadonlyArray<string> | undefined;
   readonly runId?: string | undefined;
@@ -27,7 +27,6 @@ export interface FactoryEventFilter {
   readonly upTo?: string | undefined;
   /** Only events strictly older than this position. */
   readonly before?: FactoryEventPosition | undefined;
-  /** Page size, clamped to 1..200; 50 when absent. */
   readonly limit?: number | undefined;
 }
 
@@ -95,7 +94,7 @@ export const makeFactoryEventLog = (db: ControlPlaneSqlite) => ({
   list: (
     filter: FactoryEventFilter,
   ): Effect.Effect<{ readonly events: ReadonlyArray<FactoryEvent>; readonly hasMore: boolean }, ControlPlaneError> => {
-    const limit = Math.max(1, Math.min(200, filter.limit ?? 50));
+    const limit = Math.max(1, filter.limit ?? 50);
     const { before } = filter;
     return attempt("all", () =>
       db

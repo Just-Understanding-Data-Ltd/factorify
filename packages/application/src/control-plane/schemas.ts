@@ -1,9 +1,7 @@
 import { Schema } from "effect";
-import { RunPrioritySchema } from "@domains/factory-runs/api";
-import { WorkerLoadSchema } from "@domains/hosts/api";
+import { ExecutionTimeoutSecSchema, RunPrioritySchema } from "@domains/factory-runs/api";
+import { WorkerInstanceId } from "@domains/hosts/api";
 import { ArmStatusSchema } from "@factorify/sdk/factory-settings";
-import { RemarksSchema } from "@factorify/sdk/protocol";
-import { AgentProtocolSchema, ExecutionTimeoutSecSchema, TranscriptWriterFields } from "./schemas-execution";
 
 export { CLOSING_EVENTS, isTerminalRunStatus, RUN_STATUSES } from "@domains/factory-runs/api";
 export { ControlPlaneError } from "@factorify/runtime";
@@ -22,37 +20,6 @@ export {
   type WorkflowViewTabId,
 } from "@domains/factories/api";
 
-/**
- * An id that a worker's process makes up when it starts. While that process is there, another one
- * with the same worker id is refused; without it nothing is refused, as for an operator.
- */
-export const WorkerInstanceId = Schema.optional(Schema.String);
-
-export const WorkerRegisterInputSchema = Schema.Struct({
-  workerId: Schema.String,
-  hostSlug: Schema.String,
-  name: Schema.String,
-  capabilities: Schema.Array(Schema.String),
-  maxConcurrency: Schema.optional(Schema.Number),
-  version: Schema.optional(Schema.String),
-  /** The typed workflows it can carry out, each `name@version`. It is given no run of any other workflow. */
-  workflows: Schema.optional(Schema.Array(Schema.String)),
-  /** True from a worker that was already running and only changed what it offers: if it was drained, it stays drained. */
-  refresh: Schema.optional(Schema.Boolean),
-  instanceId: WorkerInstanceId,
-});
-
-export const WorkerHeartbeatInputSchema = Schema.Struct({
-  inFlight: Schema.Number,
-  cwnd: Schema.optional(Schema.Number),
-  ramFreeGb: Schema.optional(Schema.Number),
-  swapUsedMb: Schema.optional(Schema.Number),
-  diskFreeGb: Schema.optional(Schema.Number),
-  /** Its worker queues, and how busy its processor and GPU are; absent from an older worker. */
-  load: Schema.optional(WorkerLoadSchema),
-  instanceId: WorkerInstanceId,
-});
-
 /** Which of the worker's registered capabilities it has room for now; all of them when absent. It can only narrow them. */
 const AvailableCapabilities = Schema.optional(Schema.Array(Schema.String));
 
@@ -67,10 +34,10 @@ export const WorkerClaimInputSchema = Schema.Struct({
 export const WorkerCompleteInputSchema = Schema.Struct({
   runId: Schema.String,
   /** The attempt number from claim: a stale attempt is refused with 409, and it is required. */
-  attempt: Schema.Number,
+  attempt: Schema.Finite,
   stageId: Schema.String,
   ok: Schema.Boolean,
-  durationMs: Schema.Number,
+  durationMs: Schema.Finite,
   outputJson: Schema.optional(Schema.String),
   errorSignature: Schema.optional(Schema.String),
   errorMessage: Schema.optional(Schema.String),
@@ -80,17 +47,20 @@ export const WorkerCompleteInputSchema = Schema.Struct({
    * left; absent means false, so the run fails at once.
    */
   retryable: Schema.optional(Schema.Boolean),
-  costMillicents: Schema.optional(Schema.Number),
+  costMillicents: Schema.optional(Schema.Finite),
   providerId: Schema.optional(Schema.String),
   artifactUri: Schema.optional(Schema.String),
   artifactSha256: Schema.optional(Schema.String),
   artifactMimeType: Schema.optional(Schema.String),
-  artifactBytes: Schema.optional(Schema.Number),
-  rubricScore0to100: Schema.optional(Schema.Number),
-  blockerCount: Schema.optional(Schema.Number),
+  artifactBytes: Schema.optional(Schema.Finite),
+  rubricScore0to100: Schema.optional(Schema.Finite),
+  blockerCount: Schema.optional(Schema.Finite),
   sessionId: Schema.optional(Schema.String),
 });
 export type WorkerCompleteInput = typeof WorkerCompleteInputSchema.Type;
+
+/** How many runs may be asked for at once. */
+export const MAX_BATCH_ITEMS = 500;
 
 export const QueuePushBodySchema = Schema.Struct({
   factoryId: Schema.String,
@@ -107,49 +77,6 @@ export const QueuePushBodySchema = Schema.Struct({
 });
 export type QueuePushBody = typeof QueuePushBodySchema.Type;
 
-export const ApprovalResolveInputSchema = Schema.Struct({
-  decision: Schema.Literals(["approved", "rejected", "rewind"]),
-  reviewer: Schema.String,
-  /** The step a rewind goes back to; without one, where the review says, else the step before it. */
-  rewindToStage: Schema.optional(Schema.String),
-  ...RemarksSchema.fields,
-});
-export type ApprovalResolveInput = typeof ApprovalResolveInputSchema.Type;
-
-export const AnnotationCreateInputSchema = Schema.Struct({
-  runId: Schema.String,
-  factoryId: Schema.String,
-  /** `note` says something without judging the run, so it can be given at any time. */
-  verdict: Schema.Literals(["good", "bad", "note"]),
-  reviewer: Schema.String,
-  ...RemarksSchema.fields,
-});
-
-export const MetricIngestInputSchema = Schema.Struct({
-  metricKey: Schema.String,
-  value: Schema.Finite,
-  unit: Schema.Literals(["count", "ratio", "percent", "seconds", "currency", "score"]),
-  source: Schema.Literals(["manual", "export", "webhook", "api", "website", "connector"]),
-  observedAt: Schema.optional(Schema.String),
-  lagHours: Schema.optional(Schema.Finite),
-  tagsJson: Schema.optional(Schema.String),
-});
-
-export const SessionUpsertInputSchema = Schema.Struct({
-  ...TranscriptWriterFields,
-  sessionId: Schema.String,
-  runId: Schema.optional(Schema.String),
-  stageId: Schema.optional(Schema.String),
-  protocol: AgentProtocolSchema,
-  providerId: Schema.String,
-  nativeSessionId: Schema.String,
-  workspacePath: Schema.optional(Schema.String),
-  parentSessionId: Schema.optional(Schema.String),
-  forkedFromTurn: Schema.optional(Schema.Number),
-  status: Schema.optional(Schema.Literals(["active", "paused", "completed", "failed"])),
-});
-export type SessionUpsertInput = typeof SessionUpsertInputSchema.Type;
-
 /**
  * The one rule for how long a worker lease lasts, on claim and on renewal. The upper bound is the
  * [workers] lease_reclaim_ttl_sec maximum, so a configured TTL is never cut short.
@@ -162,8 +89,8 @@ export const clampLeaseTtlSec = (seconds: number): number =>
 export const WorkerRenewLeaseInputSchema = Schema.Struct({
   runId: Schema.String,
   /** The attempt number from claim: a stale attempt does not renew, and it is required. */
-  attempt: Schema.Number,
-  leaseTtlSec: Schema.optional(Schema.Number),
+  attempt: Schema.Finite,
+  leaseTtlSec: Schema.optional(Schema.Finite),
 });
 
 export const TopicProposalInputSchema = Schema.Struct({
@@ -190,27 +117,17 @@ export const GepaTriggerInputSchema = Schema.Struct({
 
 export const BanditSelectInputSchema = Schema.Struct({
   factoryId: Schema.String,
-  minShareFloor: Schema.optional(Schema.Number),
-  seed: Schema.optional(Schema.Number),
+  minShareFloor: Schema.optional(Schema.Finite),
+  seed: Schema.optional(Schema.Finite),
 });
 
 export const BanditDecayInputSchema = Schema.Struct({
   factoryId: Schema.optional(Schema.String),
-  decayFactor: Schema.optional(Schema.Number),
+  decayFactor: Schema.optional(Schema.Finite),
 });
 
 export const BanditArmStatusInputSchema = Schema.Struct({
   status: ArmStatusSchema,
-});
-
-export const EnrichmentUpsertInputSchema = Schema.Struct({
-  enricherId: Schema.String,
-  schemaVersion: Schema.optional(Schema.String),
-  artifactSha256: Schema.optional(Schema.String),
-  transcriptText: Schema.optional(Schema.String),
-  tags: Schema.optional(Schema.Array(Schema.String)),
-  itemsJson: Schema.optional(Schema.String),
-  featuresJson: Schema.optional(Schema.String),
 });
 
 export interface SseEvent {

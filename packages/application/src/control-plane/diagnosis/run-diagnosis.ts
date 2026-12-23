@@ -10,6 +10,7 @@ import {
   type FactoryRunRow,
   finishedEntries,
   firstDivergence,
+  lastFailure,
   liveEntries,
   pendingCancelRequest,
   pinnedWorkflow,
@@ -188,9 +189,7 @@ const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
       return { code: "failed", text: `It failed ${when}: ${sentence(error)}`, todo: "It was made of stages, from before workflows. Queue its input again instead.", since: at };
     }
     const entries = liveEntries(orm, run.id);
-    const cause = finishedEntries(entries)
-      .filter(({ outcome }) => !outcome.ok && outcome.error.signature === signature)
-      .at(-1)?.row;
+    const cause = lastFailure(entries, signature);
     if (cause?.kind === "child" && cause.child_run_id !== null) {
       return {
         code: "failed",

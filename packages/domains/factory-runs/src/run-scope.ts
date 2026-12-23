@@ -18,7 +18,7 @@ import type { WorkflowSignal } from "./durable-workflow";
 import type { TerminalRunStatus } from "./run-status";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import { findEntry } from "./run-entries";
-import { approvalGates, runActivities, workflowSignals } from "./schema";
+import { approvalGates, factoryRuns, runActivities, workflowSignals } from "./schema";
 
 /** How deep sub-workflows may nest below a root run, and how far a closing run's reach goes down. */
 export const MAX_WORKFLOW_DEPTH = 8;
@@ -34,10 +34,8 @@ export interface RunControlRequest {
   readonly at: string;
 }
 
-const RunHeadRows = Schema.Array(Schema.Struct({ factory_id: Schema.String, queue_id: Schema.String }));
-
 const runHead = (db: ControlPlaneSqlite, runId: string) =>
-  Schema.decodeUnknownSync(RunHeadRows)(db.all(sql`SELECT factory_id, queue_id FROM factory_runs WHERE id = ${runId}`))[0];
+  db.select({ factory_id: factoryRuns.factory_id, queue_id: factoryRuns.queue_id }).from(factoryRuns).where(eq(factoryRuns.id, runId)).get();
 
 /** Time out every signal a run still waits on: a finished run awaits nothing more (INV-DUR-011). */
 export const timeOutWaitingSignals = (db: ControlPlaneSqlite, runId: string): void => {

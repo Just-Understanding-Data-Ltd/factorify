@@ -2,7 +2,7 @@
  * The leases of running runs: who holds one, renewing it, and taking runs off a worker that is gone. The functions
  * that write join the caller's transaction, and announcing the events they return is the caller's job, after it commits.
  */
-import { and, desc, eq, gt, isNotNull, lte, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, lte, type SQL } from "drizzle-orm";
 import type { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { WORKER_LOST } from "@factorify/sdk/protocol";
@@ -15,12 +15,24 @@ import { closeRunScope, pendingCancelRequest } from "./run-scope";
 import { CLEAR_RUN_LEASE, transitionRun } from "./run-state-machine";
 import { factoryRuns } from "./schema";
 
+interface Lease {
+  readonly workerId: string;
+  readonly attempt: number;
+  readonly at: string;
+}
+
 /**
  * SQL for "this worker holds the run's lease at `at`, for its current attempt". The instant a lease expires belongs
  * to expiry, even when the reaper has not come by yet (INV-DISPATCH-002, INV-DISPATCH-011).
  */
-export const leaseFence = (lease: { readonly workerId: string; readonly attempt: number; readonly at: string }): SQL =>
-  sql`${eq(factoryRuns.leased_by_worker, lease.workerId)} AND ${eq(factoryRuns.attempts, lease.attempt)} AND ${gt(factoryRuns.lease_expires_at, lease.at)}`;
+export const leaseFence = ({ workerId, attempt, at }: Lease): SQL | undefined =>
+  and(eq(factoryRuns.leased_by_worker, workerId), eq(factoryRuns.attempts, attempt), gt(factoryRuns.lease_expires_at, at));
+
+const heldBy = (runId: string, lease: Lease) => and(eq(factoryRuns.id, runId), eq(factoryRuns.status, "running"), leaseFence(lease));
+
+/** Whether a worker holds the lease of a running run (INV-DISPATCH-002). */
+export const holdsRunLease = (db: ControlPlaneSqlite, { runId, ...lease }: Lease & { readonly runId: string }): boolean =>
+  db.select({ id: factoryRuns.id }).from(factoryRuns).where(heldBy(runId, lease)).get() !== undefined;
 
 /** The answer to a lease renewal (INV-DISPATCH-002, 005). */
 export interface LeaseRenewal {
@@ -42,14 +54,14 @@ export const renewRunLease = (
   const { changes } = db
     .update(factoryRuns)
     .set({ lease_expires_at: expires, updated_at: at })
-    .where(and(eq(factoryRuns.id, runId), eq(factoryRuns.status, "running"), leaseFence({ workerId, attempt: held, at })))
+    .where(heldBy(runId, { workerId, attempt: held, at }))
     .run();
   const renewed = Number(changes) > 0;
   return { renewed, leaseExpiresAt: renewed ? expires : null, cancelRequested: pendingCancelRequest(db, runId) !== undefined };
 };
 
 /** What a lease release did: the runs it requeued, dead-lettered and cancelled, and the events to announce. */
-export interface LeaseRelease {
+interface LeaseRelease {
   readonly requeued: number;
   readonly deadLettered: number;
   /** Runs that held a pending cancel request and so ended cancelled (INV-DISPATCH-004). */
@@ -140,7 +152,7 @@ export const releaseRuns = (
 };
 
 /** A run that a worker holds, and the step it is at. */
-export interface HeldRun {
+interface HeldRun {
   readonly runId: string;
   readonly title: string;
   readonly step: string;

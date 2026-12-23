@@ -1,6 +1,7 @@
 /** This machine, as the steps of one attempt at a typed workflow use it. */
 import { mkdirSync, utimesSync } from "node:fs";
 import { type ClaimSpendLimits, runFolderPath } from "@factorify/application/control-plane/worker";
+import { isRateLimitSignature } from "@factorify/media-core";
 import { StepError, type StepHost, type HostTools } from "@factorify/sdk";
 import { agentCapability, choiceOf } from "@factorify/sdk/settings";
 import { Effect } from "effect";
@@ -62,7 +63,7 @@ export const makeStepHost = (job: {
     const settle = <A>(work: Work<A>, record: (spend: Spend) => Effect.Effect<void>): Effect.Effect<A, StepError> => {
       if (work.ok) return Effect.as(record(work.spend), work.value);
       const { errorSignature, errorMessage, retryable } = work.failure;
-      if (errorSignature.startsWith("provider_rate_limit_")) onRateLimit();
+      if (isRateLimitSignature(errorSignature)) onRateLimit();
       return Effect.andThen(
         record(work.failure),
         new StepError({ signature: errorSignature, message: errorMessage, ...(retryable ? { retryable } : {}) }),

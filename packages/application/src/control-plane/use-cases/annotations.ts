@@ -6,15 +6,13 @@ import type { AnnotationVerdict } from "@factorify/sdk/protocol";
 import { type ControlPlaneDeps, useCase } from "../use-case";
 import * as contract from "../catalog/annotations";
 
-const MOST_PER_PAGE = 200;
-
 export const listAnnotations = useCase({
   ...contract.listAnnotations,
   deps: ["annotations"],
   run: (deps, { cursor, limit, ...filter }) =>
     Effect.gen(function* () {
       const after = yield* readKeysetCursor(cursor, "Invalid keyset cursor on /v1/annotations");
-      const { annotations, hasMore } = yield* deps.annotations.list(filter, { limit: Math.min(limit, MOST_PER_PAGE), after });
+      const { annotations, hasMore } = yield* deps.annotations.list(filter, { limit, after });
       const { total, judged } = yield* deps.annotations.summary(filter);
       const last = annotations.at(-1);
       return {

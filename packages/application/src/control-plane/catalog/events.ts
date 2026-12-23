@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { FactoryEventEnvelopeSchema, FactoryEventRowSchema } from "@domains/factory-runs/api";
-import { contract, PageEndFields, QueryCursor, QueryText, QueryWholeNumber, WRITE } from "./contract";
+import { contract, PageEndFields, QueryCursor, QueryText, QueryPageSize, WRITE } from "./contract";
 
 /** How many events of each type the log holds. */
 export const EventCountsSchema = Schema.Array(Schema.Struct({ event_type: Schema.String, cnt: Schema.Finite }));
@@ -25,7 +25,7 @@ export const eventLog = contract({
     factoryId: QueryText("Only those of this factory."),
     workerId: QueryText("Only those of this worker."),
     cursor: QueryCursor,
-    limit: QueryWholeNumber(50, "How many, up to 200."),
+    limit: QueryPageSize(50),
   }),
   output: Schema.Struct({ events: Schema.Array(FactoryEventRowSchema), ...PageEndFields, countsByType: EventCountsSchema }),
 });

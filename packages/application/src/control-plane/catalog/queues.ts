@@ -1,6 +1,6 @@
 import { QueueSchema } from "@domains/queues/api";
 import { Schema } from "effect";
-import { QueueCreateInputSchema, QueuePushBodySchema, TopicProposalInputSchema } from "../schemas";
+import { MAX_BATCH_ITEMS, QueueCreateInputSchema, QueuePushBodySchema, TopicProposalInputSchema } from "../schemas";
 import { contract, QueryText, SPENDS, WRITE } from "./contract";
 
 const QueueIdInput = Schema.Struct({ queueId: Schema.String });
@@ -55,7 +55,7 @@ export const createQueue = contract({
 
 export const pushToQueue = contract({
   id: "queues.push",
-  summary: "Push a batch of up to 500 items onto a queue as new runs of a factory.",
+  summary: `Push a batch of up to ${MAX_BATCH_ITEMS} items onto a queue as new runs of a factory.`,
   details: "An item is skipped when a run of the factory had the same input, and `duplicateRunIds` names that run. A run that failed, timed out, was cancelled or was terminated does not count, so its input can be pushed again.",
   auth: "tailscale-operator",
   http: {
@@ -70,7 +70,7 @@ export const pushToQueue = contract({
 
 export const pushCsvToQueue = contract({
   id: "queues.pushCsv",
-  summary: "Push a CSV of up to 500 rows (one run per data row, titled by its title, topic or name column) onto a queue.",
+  summary: `Push a CSV of up to ${MAX_BATCH_ITEMS} rows (one run per data row, titled by its title, topic or name column) onto a queue.`,
   details: "Every column is in the run's payload. Duplicates are skipped as in queues.push.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues/:queueId/push-csv", rawBodyField: "csv" },
@@ -86,7 +86,7 @@ export const pushCsvToQueue = contract({
 
 export const proposeTopics = contract({
   id: "queues.proposeTopics",
-  summary: "Queue up to 500 proposed topics as runs, rejecting any already seen for the factory.",
+  summary: `Queue up to ${MAX_BATCH_ITEMS} proposed topics as runs, rejecting any already seen for the factory.`,
   details: "A topic was seen when a run of the factory, or an earlier topic of the list, has the same title, whatever its upper and lower case. `rejected` says which.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues/:queueId/propose-topics" },

@@ -3,7 +3,7 @@ import { AlertSchema, AuditLogRowSchema } from "@domains/audit/api";
 import { WorkerHeartbeatSchema } from "@domains/hosts/api";
 import { SpendSummarySchema } from "@domains/spend/api";
 import { ConfigWarningSchema, FactorifyConfigSchema } from "@factorify/config/schema";
-import { contract, PageEndFields, QueryCursor, QueryWholeNumber, WRITE_IDEMPOTENT } from "./contract";
+import { contract, PageEndFields, QueryCursor, QueryPageSize, WRITE_IDEMPOTENT } from "./contract";
 import { EventCountsSchema } from "./events";
 
 export const getConfig = contract({
@@ -67,7 +67,7 @@ export const listAudit = contract({
   summary: "Page through the audit log, newest first, by keyset cursor.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/audit" },
-  input: Schema.Struct({ cursor: QueryCursor, limit: QueryWholeNumber(30, "How many, up to 200.") }),
+  input: Schema.Struct({ cursor: QueryCursor, limit: QueryPageSize(30) }),
   output: Schema.Struct({ items: Schema.Array(AuditLogRowSchema), ...PageEndFields }),
 });
 

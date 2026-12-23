@@ -10,7 +10,7 @@ import { annotations } from "@domains/annotations/schema";
 import { type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import { type Feedback, NOTE_MARK } from "@factorify/sdk/protocol";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
-import { approvalGates, factoryEvents, runActivities, workflowJournal } from "./schema";
+import { approvalGates, factoryEvents, factoryRuns, runActivities, workflowJournal } from "./schema";
 
 interface DecidedGate {
   readonly runId: string;
@@ -155,7 +155,7 @@ export const findWorkflowRun = (db: ControlPlaneSqlite, runId: string): Workflow
 
 /** Mark the step a run is now at. */
 export const enterStage = (db: ControlPlaneSqlite, stage: { readonly runId: string; readonly stageId: string; readonly at: string }): void => {
-  db.run(sql`UPDATE factory_runs SET current_stage = ${stage.stageId}, updated_at = ${stage.at} WHERE id = ${stage.runId}`);
+  db.update(factoryRuns).set({ current_stage: stage.stageId, updated_at: stage.at }).where(eq(factoryRuns.id, stage.runId)).run();
 };
 
 /** Keep the latest verdict on a run's work; a null score says that nothing has judged it. */
@@ -163,10 +163,11 @@ export const recordRunScore = (
   db: ControlPlaneSqlite,
   verdict: { readonly runId: string; readonly score: number | null; readonly blockers: number; readonly at: string },
 ): void => {
-  db.run(sql`UPDATE factory_runs SET rubric_score = ${verdict.score}, blocker_count = ${verdict.blockers}, updated_at = ${verdict.at} WHERE id = ${verdict.runId}`);
+  const { runId, score, blockers, at } = verdict;
+  db.update(factoryRuns).set({ rubric_score: score, blocker_count: blockers, updated_at: at }).where(eq(factoryRuns.id, runId)).run();
 };
 
 /** Score a run after the fact, without touching its status or its blockers. */
 export const rescoreRun = (db: ControlPlaneSqlite, run: { readonly runId: string; readonly score: number; readonly at: string }): void => {
-  db.run(sql`UPDATE factory_runs SET rubric_score = ${run.score}, updated_at = ${run.at} WHERE id = ${run.runId}`);
+  db.update(factoryRuns).set({ rubric_score: run.score, updated_at: run.at }).where(eq(factoryRuns.id, run.runId)).run();
 };

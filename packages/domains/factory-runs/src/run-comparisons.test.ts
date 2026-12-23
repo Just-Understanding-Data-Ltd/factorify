@@ -302,6 +302,18 @@ describe("how often each kind of result was preferred", () => {
     expect(await run(comparisons.contests())).toHaveLength(3);
   });
 
+  it("is counted, and each comparison shown, when what a run was made with cannot be read", async () => {
+    const { raw, waits, open, get, sideOf, answer, comparisons } = setup();
+    waits("r1", { arm: "opus", version: "1.0.0" });
+    waits("r2", { arm: "sonnet", version: "2.0.0" });
+    const id = await open("r1", "r2");
+    raw.prepare(`UPDATE factory_runs SET manifest_json = '{"config":' WHERE id = 'r1'`).run();
+    const [broken, whole] = sideOf(id, "r1") === "a" ? (["a", "b"] as const) : (["b", "a"] as const);
+    await run(answer(id, whole));
+    expect(await run(comparisons.contests())).toMatchObject([{ by: "arm", one: "sonnet", other: "opus", oneBetter: 1 }]);
+    expect((await get(id)).outcome).toMatchObject({ [broken]: { id: "r1", version: null }, [whole]: { id: "r2", version: "2.0.0" } });
+  });
+
   it("says how likely it is that chance alone did it", () => {
     expect(chanceOf(0, 0)).toBe(1);
     expect(chanceOf(5, 5)).toBe(1);

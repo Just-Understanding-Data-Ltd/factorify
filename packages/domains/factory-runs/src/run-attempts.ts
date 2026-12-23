@@ -6,7 +6,7 @@
  */
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { type ControlPlaneSqlite, idsOf } from "@factorify/runtime";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
@@ -21,7 +21,7 @@ export const ATTEMPT_ACTIVITY_KIND = "attempt";
  * (released). An attempt that reached a review (suspended) or a stage for another worker (handed_on) did
  * its part.
  */
-export type AttemptOutcome = "requeued" | "dead_lettered" | "released" | "retried" | "cancelled" | "passed" | "failed" | "suspended" | "handed_on";
+type AttemptOutcome = "requeued" | "dead_lettered" | "released" | "retried" | "cancelled" | "passed" | "failed" | "suspended" | "handed_on";
 
 const ATTEMPT_STATUS: { readonly [Outcome in AttemptOutcome]: "timed_out" | "cancelled" | "completed" | "failed" } = {
   requeued: "timed_out",
@@ -37,7 +37,7 @@ const ATTEMPT_STATUS: { readonly [Outcome in AttemptOutcome]: "timed_out" | "can
 
 const attemptKey = (runId: string, attempt: number): string => `${runId}:attempt:${attempt}`;
 
-export interface OpenedAttempt {
+interface OpenedAttempt {
   readonly runId: string;
   readonly attempt: number;
   readonly workerId: string;
@@ -88,7 +88,7 @@ const decodeFailure = Schema.decodeUnknownOption(Schema.fromJsonString(FailureSc
 const decodeOutcome = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ outcome: Schema.String })));
 
 /** An attempt that is over, as its record says. */
-export interface EndedAttempt {
+interface EndedAttempt {
   readonly attempt: number;
   readonly workerId: string | null;
   /** An `AttemptOutcome`, or how the run closed over it. */
@@ -111,7 +111,7 @@ export const endedAttempts = (db: ControlPlaneSqlite, runId: string): ReadonlyAr
       failure: Option.getOrUndefined(decodeFailure(row.failure_json)),
     }));
 
-export interface ClosedAttempt {
+interface ClosedAttempt {
   readonly runId: string;
   readonly factoryId: string;
   readonly queueId: string;
@@ -164,19 +164,3 @@ export const closeAttempt = (db: ControlPlaneSqlite, closed: ClosedAttempt): Fac
     }),
   ).event;
 };
-
-/**
- * Whether `workerId` holds the lease of a running run for its current attempt `attempt` at `at`. A
- * lease that has expired is no longer held, even before the reaper releases the run, as renewal and
- * completion already treat it (INV-DISPATCH-002).
- */
-export const holdsRunLease = (
-  db: ControlPlaneSqlite,
-  lease: { readonly runId: string; readonly workerId: string; readonly attempt: number; readonly at: string },
-): boolean =>
-  idsOf(
-    db,
-    sql`SELECT id FROM factory_runs
-      WHERE id = ${lease.runId} AND status = 'running' AND leased_by_worker = ${lease.workerId}
-        AND attempts = ${lease.attempt} AND lease_expires_at > ${lease.at}`,
-  ).length > 0;

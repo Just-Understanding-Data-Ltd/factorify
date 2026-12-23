@@ -8,7 +8,7 @@ const ScheduleOptions = {
   timezone: Schema.optional(Schema.String),
   status: Schema.optional(Schema.Literals(["active", "paused"])),
   overlapPolicy: Schema.optional(Schema.Literals(["skip", "allow", "buffer_one", "cancel_other"])),
-  batchSize: Schema.optional(Schema.Number),
+  batchSize: Schema.optional(Schema.Finite),
   priority: Schema.optional(RunPrioritySchema),
   payloadJson: Schema.optional(Schema.String),
 };

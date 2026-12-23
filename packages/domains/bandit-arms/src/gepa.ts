@@ -30,7 +30,7 @@ export const computeParetoFrontier = (arms: ReadonlyArray<ArmObjectives>): Reado
   return eligible.filter((arm) => !eligible.some((other) => dominates(other, arm))).sort((a, b) => b.quality0to1 - a.quality0to1);
 };
 
-export interface GoldenRunCandidate {
+interface GoldenRunCandidate {
   readonly score: number | null;
   /** The last thing a person said about it; null when nobody did. */
   readonly humanVerdict: string | null;

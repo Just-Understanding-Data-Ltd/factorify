@@ -16,13 +16,13 @@ import { closeRunScope } from "./run-scope";
 import { CLEAR_RUN_LEASE, transitionRun } from "./run-state-machine";
 import { OPEN_RUN_STATUSES, RUN_STATUSES } from "./run-status";
 
-export interface RunTimeoutOptions {
+interface RunTimeoutOptions {
   readonly now: Date;
   /** Runs timed out per call, so one sweep never holds the write lock for long; the next sweep takes the rest. */
   readonly batchSize: number;
 }
 
-export interface RunTimeoutResult {
+interface RunTimeoutResult {
   readonly timedOutRunIds: ReadonlyArray<string>;
   /** Every event recorded, in append order, for the caller to announce. */
   readonly events: ReadonlyArray<FactoryEventEnvelope>;

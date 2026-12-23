@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ClaimSpendLimits, paidCallRefusal } from "@factorify/application/control-plane/worker";
+import { rateLimitSignature } from "@factorify/media-core";
 import { boundedTurn, makeTurnLog, type TurnFailure, type TurnOutput, type TurnTool, untilAborted, type WantedSettings } from "@factorify/provider-core";
 import { providerForProtocol } from "@factorify/provider-registry";
 import { Duration, Effect } from "effect";
@@ -26,7 +27,7 @@ export const DEFAULT_AGENT_WORKSPACE_ROOT = join(tmpdir(), "factorify-agent-work
 
 /** The kind of failure a turn's outcome carries. */
 const signatureOf = ({ reason, exitCode }: TurnFailure, providerId: string): string => {
-  if (reason === "rate_limited") return `provider_rate_limit_${providerId}`;
+  if (reason === "rate_limited") return rateLimitSignature(providerId);
   if (reason === "signed_out") return "agent_signed_out";
   if (reason === "refused") return "agent_refused";
   if (reason === "timed_out") return "agent_timed_out";

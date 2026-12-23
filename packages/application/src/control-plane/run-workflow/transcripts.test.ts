@@ -1,9 +1,9 @@
 /** What becomes of the conversations of a run's agents when its attempt ends. */
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import type { AgentStreamItemUpsertInput } from "@domains/agents";
 import { sweepControlPlane } from "../maintenance";
 import type { ControlPlaneError } from "../schemas";
-import type { AgentStreamItemUpsertInput } from "../schemas-execution";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
 import { resumeRun } from "../use-cases/runs";
 import { deregisterWorker } from "../use-cases/workers";

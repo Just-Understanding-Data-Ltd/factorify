@@ -13,7 +13,7 @@ import { runSpans } from "./schema";
 export type RunSpan = typeof runSpans.$inferSelect;
 
 /** A completed stage to record as a span that ends now and lasted `durationMs`. */
-export interface RunSpanInput {
+interface RunSpanInput {
   readonly runId: string;
   readonly stageId: string;
   readonly stageKind: string;

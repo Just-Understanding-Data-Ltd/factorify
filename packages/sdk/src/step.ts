@@ -69,7 +69,7 @@ export function step<A, I, E>(
 
 const VerdictSchema = Schema.Struct({
   /** 0 to 100. */
-  score: Schema.Number,
+  score: Schema.Finite,
   /** How many hard blockers the work fails. */
   blockers: Schema.Int,
   /** What to change, ready to hand to the next draft. */
@@ -82,7 +82,7 @@ const VerdictSchema = Schema.Struct({
 export type Verdict = typeof VerdictSchema.Type;
 
 const GivenVerdict = Schema.Struct({
-  score: Schema.Number.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  score: Schema.Finite.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
   blockers: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)))).annotate({ description: "How many hard blockers the work fails" }),
   problems: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: "What to change" }),
 });

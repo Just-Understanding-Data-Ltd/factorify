@@ -14,7 +14,7 @@ const setup = () => {
   return { db, transcripts: makeAgentTranscripts(db), sessions: makeAgentSessions(db) };
 };
 
-const answer = { messageId: "msg_1", sessionId: "s1", stageId: "draft", role: "assistant", contentText: "Tea is a leaf" };
+const answer = { messageId: "msg_1", sessionId: "s1", stageId: "draft", role: "assistant", contentText: "Tea is a leaf" } as const;
 
 describe("a message that a worker sends again", () => {
   // @spec INV-DISPATCH-060
@@ -46,8 +46,8 @@ describe("a message that a worker sends again", () => {
 });
 
 describe("a worker that no longer holds the run", () => {
-  const session = { sessionId: "s1", runId: "run_a", stageId: "draft", protocol: "claude-agent-rpc", providerId: "claude", nativeSessionId: "n" };
-  const item = { itemId: "itm_1", sessionId: "s1", stageId: "draft", itemType: "reasoning" };
+  const session = { sessionId: "s1", runId: "run_a", stageId: "draft", protocol: "claude-agent-rpc", providerId: "claude", nativeSessionId: "n" } as const;
+  const item = { itemId: "itm_1", sessionId: "s1", stageId: "draft", itemType: "reasoning" } as const;
 
   // @spec INV-DISPATCH-063
   it.each([

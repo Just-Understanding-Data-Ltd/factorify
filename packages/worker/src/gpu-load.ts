@@ -79,8 +79,8 @@ export const readAmdGpus = (drm = "/sys/class/drm"): GpuLoad => {
       const total = vram !== undefined && vram < borrowable && isInProcessor(device) ? undefined : vram;
       return {
         gpuBusy: busy === undefined ? undefined : busy / 100,
-        gpuMemoryFull: used === undefined || total === undefined ? undefined : used / total,
-        gpuMemoryTotalGb: total === undefined ? undefined : total / 1024 ** 3,
+        gpuMemoryFull: used === undefined || !total ? undefined : used / total,
+        gpuMemoryTotalGb: total ? total / 1024 ** 3 : undefined,
       };
     }),
   );

@@ -8,7 +8,7 @@ import { factoryRuns } from "./schema";
 export type FactoryRunRow = typeof factoryRuns.$inferSelect;
 
 /** A run and how many runs it started. */
-export type ListedRun = FactoryRunRow & { readonly child_count: number };
+type ListedRun = FactoryRunRow & { readonly child_count: number };
 
 export const findRunRow = (db: ControlPlaneSqlite, id: string): FactoryRunRow | undefined =>
   db.select().from(factoryRuns).where(eq(factoryRuns.id, id)).get();

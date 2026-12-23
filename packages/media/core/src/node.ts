@@ -127,7 +127,8 @@ const download = (url: string, headers: Readonly<Record<string, string>>, path: 
     ),
   );
 
-const badReference = (message: string) => new MediaProviderError({ signature: "reference_unreadable", message, retryable: false, charged: "no" });
+/** A file that a request refers to cannot be read. */
+export const badReference = (message: string, retryable = false) => new MediaProviderError({ signature: "reference_unreadable", message, retryable, charged: "no" });
 
 const readReference =
   (readOther: MediaSite<never>["readFile"]) =>

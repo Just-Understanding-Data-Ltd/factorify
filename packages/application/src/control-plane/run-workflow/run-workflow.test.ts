@@ -779,7 +779,7 @@ describe("control of a run", () => {
 
   // @spec INV-DISPATCH-065
   it("closes an operator's message that no step was left to answer, once its workflow has finished", () => Effect.runPromise(Effect.gen(function* () {
-    const say = (sessionId: string, role: string, contentText: string, metadataJson?: string) =>
+    const say = (sessionId: string, role: "user" | "assistant" | "system", contentText: string, metadataJson?: string) =>
       t.deps.agentTranscripts.recordMessage("r1", { sessionId, stageId: sessionId, role, contentText, metadataJson });
     const lastSaid = (sessionId: string) =>
       t.deps.agentTranscripts.listMessages("r1", { sessionId }).pipe(Effect.map((messages) => messages.at(-1)));

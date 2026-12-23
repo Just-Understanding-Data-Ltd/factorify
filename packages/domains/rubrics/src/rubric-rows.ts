@@ -3,7 +3,7 @@ import type { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { rubrics } from "./schema";
 
-export type RubricRow = typeof rubrics.$inferSelect;
+type RubricRow = typeof rubrics.$inferSelect;
 
 /** Store a rubric as its vertical declares it. Joins the caller's transaction. */
 export const upsertRubric = (db: ControlPlaneSqlite, rubric: RubricRow): void => {

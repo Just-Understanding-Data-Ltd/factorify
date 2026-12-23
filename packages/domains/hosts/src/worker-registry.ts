@@ -7,36 +7,18 @@ import { and, asc, desc, eq, inArray, isNull, lt, ne, notInArray, or, sql } from
 import { type Effect, Option, Schema } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, countOf, decodeStrings, inTransaction, newId } from "@factorify/runtime";
 import { workerHeartbeats, workers } from "./schema";
-import { type WorkerLoad, WorkerLoadSchema } from "./worker-load";
+import type { WorkerHeartbeatInput, WorkerRegisterInput } from "./worker-inputs";
+import { WorkerLoadSchema } from "./worker-load";
 import type { Worker, WorkerHeartbeat } from "./worker-schema";
 
 export type WorkerStatus = Worker["status"];
 
-export interface WorkerRegistration {
-  readonly workerId: string;
-  readonly hostSlug: string;
-  readonly name: string;
-  readonly capabilities: ReadonlyArray<string>;
-  readonly maxConcurrency?: number | undefined;
-  readonly version?: string | undefined;
-  /** The typed workflows it can carry out, each `name@version`. */
-  readonly workflows?: ReadonlyArray<string> | undefined;
-  /** It was already running, and only changed what it offers. */
-  readonly refresh?: boolean | undefined;
+export interface WorkerRegistration extends Omit<WorkerRegisterInput, "instanceId"> {
   /** The process that registers. Another one keeps the name while it was heard since `heardSince`. */
   readonly instance?: { readonly id: string; readonly heardSince: string } | undefined;
 }
 
-/** What a worker reports on each heartbeat; an omitted measurement keeps the last one reported. */
-export interface WorkerBeat {
-  readonly inFlight: number;
-  readonly cwnd?: number | undefined;
-  readonly ramFreeGb?: number | undefined;
-  readonly swapUsedMb?: number | undefined;
-  readonly diskFreeGb?: number | undefined;
-  /** Its queues, processor and GPU. */
-  readonly load?: WorkerLoad | undefined;
-}
+export type WorkerBeat = Omit<WorkerHeartbeatInput, "instanceId">;
 
 /** Heartbeat samples kept per worker; older ones are pruned as new ones arrive. */
 const HEARTBEAT_SAMPLES_KEPT = 120;

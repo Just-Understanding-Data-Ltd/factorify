@@ -4,21 +4,21 @@
  * uploaded to it.
  */
 import { createHash } from "node:crypto";
-import { and, asc, eq, max, ne, sql } from "drizzle-orm";
+import { and, asc, eq, max, ne } from "drizzle-orm";
 import { type Effect, Option, Schema } from "effect";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeJson, idsOf, newHexId } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeJson, newHexId } from "@factorify/runtime";
 import { listRunAttachmentArtifacts, type RunArtifact } from "./run-artifacts";
-import { NEW_RUN_STAGE, countChildRuns, descendantRuns, runBreadcrumb } from "./control-plane-runs";
+import { NEW_RUN_STAGE, countChildRuns, descendantRuns, runBreadcrumb, runStatus } from "./control-plane-runs";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import { findTwin, twinRefusal } from "./run-inputs";
+import type { ChildWorkflowSpawnInput } from "./run-requests";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
-import { isTerminalRunStatus, type ParentClosePolicy, type RunPriority } from "./run-status";
+import { isTerminalRunStatus, type ParentClosePolicy } from "./run-status";
 import type { ChildWorkflowNode, DescendantRun, RunBreadcrumbNode } from "./run-tree-schema";
 import { factoryRefusal, pinRunManifest } from "./run-version-pin";
-import { runActivities } from "./schema";
+import { factoryRuns, runActivities } from "./schema";
 
 export type RunActivity = typeof runActivities.$inferSelect;
-
 
 /**
  * The attempt number a new activity of a run's stage takes: one past the highest recorded. The
@@ -37,7 +37,7 @@ const nextAttempt = (db: ControlPlaneSqlite, runId: string, stageId: string): nu
     )
     .get()?.m ?? 0) + 1;
 
-export interface ScheduledActivity {
+interface ScheduledActivity {
   readonly runId: string;
   readonly stageId: string;
   readonly activityName: string;
@@ -74,21 +74,8 @@ const scheduleActivity = (db: ControlPlaneSqlite, activity: ScheduledActivity): 
   return id;
 };
 
-export interface ChildRunSpawn {
+export interface ChildRunSpawn extends ChildWorkflowSpawnInput {
   readonly parentRunId: string;
-  readonly parentStageId: string;
-  readonly factoryId: string;
-  /** The child's id; one is generated when absent. */
-  readonly runId?: string | undefined;
-  readonly queueId?: string | undefined;
-  readonly armId?: string | undefined;
-  readonly priority?: RunPriority | undefined;
-  readonly title: string;
-  readonly payloadJson: string;
-  /** What the child does when the parent closes before it; the configured default when absent. */
-  readonly parentClosePolicy?: ParentClosePolicy | undefined;
-  /** The child's own opt-in execution timeout in seconds; none when absent. */
-  readonly executionTimeoutSec?: number | undefined;
   readonly at: string;
 }
 
@@ -119,25 +106,6 @@ export type ChildRunSpawnResult =
   | { readonly ok: true; readonly created: boolean; readonly child: SpawnedChildRun }
   | { readonly ok: false; readonly code: "not_found" | "bad_request" | "conflict"; readonly message: string };
 
-const SpawnParentRows = Schema.Array(
-  Schema.Struct({
-    id: Schema.String,
-    factory_id: Schema.String,
-    queue_id: Schema.String,
-    arm_id: Schema.String,
-    status: Schema.String,
-    root_run_id: Schema.NullOr(Schema.String),
-    depth: Schema.Number,
-  }),
-);
-const SpawnedChildRows = Schema.Array(
-  Schema.Struct({
-    id: Schema.String,
-    status: Schema.String,
-    activity_id: Schema.String,
-  }),
-);
-
 /** A payload's JSON object (or array); anything else is an empty object. */
 const payloadOf = (payloadJson: string): Schema.Json =>
   Option.getOrElse(
@@ -159,10 +127,19 @@ export const spawnChildRun = (
   spawn: ChildRunSpawn,
   context: ChildRunSpawnContext,
 ): ChildRunSpawnResult => {
-  const [parent] = Schema.decodeUnknownSync(SpawnParentRows)(
-    db.all(sql`SELECT id, factory_id, queue_id, arm_id, status, root_run_id, depth
-      FROM factory_runs WHERE id = ${spawn.parentRunId}`),
-  );
+  const parent = db
+    .select({
+      id: factoryRuns.id,
+      factory_id: factoryRuns.factory_id,
+      queue_id: factoryRuns.queue_id,
+      arm_id: factoryRuns.arm_id,
+      status: factoryRuns.status,
+      root_run_id: factoryRuns.root_run_id,
+      depth: factoryRuns.depth,
+    })
+    .from(factoryRuns)
+    .where(eq(factoryRuns.id, spawn.parentRunId))
+    .get();
   if (!parent) return { ok: false, code: "not_found", message: `Parent run "${spawn.parentRunId}" not found` };
   const depth = parent.depth + 1;
   const rootRunId = parent.root_run_id ?? parent.id;
@@ -176,17 +153,26 @@ export const spawnChildRun = (
   const inputSha256 = createHash("sha256")
     .update(`${spawn.parentRunId}:${spawn.parentStageId}:${spawn.factoryId}:${spawn.title}:${spawn.payloadJson}`)
     .digest("hex");
-  const [existing] = Schema.decodeUnknownSync(SpawnedChildRows)(
-    db.all(sql`SELECT r.id, r.status, a.id AS activity_id
-      FROM factory_runs r
-      JOIN run_activities a ON a.run_id = r.parent_run_id AND a.child_run_id = r.id AND a.activity_kind = 'child_workflow'
-      WHERE r.parent_run_id = ${parent.id} AND r.parent_stage_id = ${spawn.parentStageId}
-        AND r.input_sha256 = ${inputSha256} ${spawn.runId === undefined ? sql`` : sql`AND r.id = ${spawn.runId}`}
-      ORDER BY r.created_at, a.created_at
-      LIMIT 1`),
-  );
+  const existing = db
+    .select({ id: factoryRuns.id, status: factoryRuns.status, activity_id: runActivities.id })
+    .from(factoryRuns)
+    .innerJoin(
+      runActivities,
+      and(eq(runActivities.run_id, factoryRuns.parent_run_id), eq(runActivities.child_run_id, factoryRuns.id), eq(runActivities.activity_kind, "child_workflow")),
+    )
+    .where(
+      and(
+        eq(factoryRuns.parent_run_id, parent.id),
+        eq(factoryRuns.parent_stage_id, spawn.parentStageId),
+        eq(factoryRuns.input_sha256, inputSha256),
+        spawn.runId === undefined ? undefined : eq(factoryRuns.id, spawn.runId),
+      ),
+    )
+    .orderBy(asc(factoryRuns.created_at), asc(runActivities.created_at))
+    .limit(1)
+    .get();
   if (existing) return child(false, existing.id, existing.activity_id, existing.status);
-  if (spawn.runId !== undefined && idsOf(db, sql`SELECT id FROM factory_runs WHERE id = ${spawn.runId}`).length > 0) {
+  if (spawn.runId !== undefined && runStatus(db, spawn.runId) !== null) {
     return { ok: false, code: "conflict", message: `Run "${spawn.runId}" already exists with another parent or input` };
   }
   const twin = spawn.runId === undefined ? undefined : findTwin(db, spawn.runId);
@@ -241,13 +227,28 @@ export const spawnChildRun = (
       createdAt: spawn.at,
     }),
   );
-  db.run(sql`INSERT INTO factory_runs
-    (id, factory_id, queue_id, arm_id, title, status, current_stage, priority, input_sha256, manifest_json,
-     parent_run_id, parent_stage_id, root_run_id, depth, parent_close_policy, execution_timeout_sec, created_at, updated_at)
-    VALUES (${childRunId}, ${spawn.factoryId}, ${queueId}, ${armId}, ${spawn.title}, 'queued', ${NEW_RUN_STAGE},
-      ${spawn.priority ?? "normal"}, ${inputSha256}, ${manifestJson}, ${spawn.parentRunId}, ${spawn.parentStageId},
-      ${rootRunId}, ${depth}, ${spawn.parentClosePolicy ?? context.defaultParentClosePolicy},
-      ${spawn.executionTimeoutSec ?? null}, ${spawn.at}, ${spawn.at})`);
+  db.insert(factoryRuns)
+    .values({
+      id: childRunId,
+      factory_id: spawn.factoryId,
+      queue_id: queueId,
+      arm_id: armId,
+      title: spawn.title,
+      input_sha256: inputSha256,
+      status: "queued",
+      current_stage: NEW_RUN_STAGE,
+      priority: spawn.priority,
+      manifest_json: manifestJson,
+      parent_run_id: spawn.parentRunId,
+      parent_stage_id: spawn.parentStageId,
+      root_run_id: rootRunId,
+      depth,
+      parent_close_policy: spawn.parentClosePolicy ?? context.defaultParentClosePolicy,
+      execution_timeout_sec: spawn.executionTimeoutSec,
+      created_at: spawn.at,
+      updated_at: spawn.at,
+    })
+    .run();
 
   const activityId = scheduleActivity(db, {
     runId: spawn.parentRunId,

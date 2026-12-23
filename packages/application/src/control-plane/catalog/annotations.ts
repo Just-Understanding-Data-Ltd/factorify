@@ -1,8 +1,8 @@
 import { Schema } from "effect";
+import { AnnotationCreateInputSchema } from "@domains/factory-runs/api";
 import { JudgeAlignmentSchema } from "@domains/rubrics/api";
 import { AnnotationSchema, AnnotationVerdictSchema } from "@factorify/sdk/protocol";
-import { AnnotationCreateInputSchema } from "../schemas";
-import { contract, PageEndFields, QueryCursor, QueryText, QueryWholeNumber, WRITE } from "./contract";
+import { contract, PageEndFields, QueryCursor, QueryText, QueryPageSize, WRITE } from "./contract";
 
 export const listAnnotations = contract({
   id: "annotations.list",
@@ -18,7 +18,7 @@ export const listAnnotations = contract({
     tag: QueryText("Only those with this tag."),
     search: QueryText("Text in the note, a tag, the review page's own fields, or the run's title or id."),
     cursor: QueryCursor,
-    limit: QueryWholeNumber(50, "How many, up to 200."),
+    limit: QueryPageSize(50),
   }),
   output: Schema.Struct({
     annotations: Schema.Array(AnnotationSchema),

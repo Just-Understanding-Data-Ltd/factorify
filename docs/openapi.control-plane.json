@@ -148,64 +148,16 @@
                                 ]
                               },
                               "limit": {
-                                "anyOf": [
-                                  {
-                                    "type": "number"
-                                  },
-                                  {
-                                    "type": "string",
-                                    "enum": [
-                                      "Infinity",
-                                      "-Infinity",
-                                      "NaN"
-                                    ]
-                                  }
-                                ]
+                                "type": "number"
                               },
                               "slots": {
-                                "anyOf": [
-                                  {
-                                    "type": "number"
-                                  },
-                                  {
-                                    "type": "string",
-                                    "enum": [
-                                      "Infinity",
-                                      "-Infinity",
-                                      "NaN"
-                                    ]
-                                  }
-                                ]
+                                "type": "number"
                               },
                               "running": {
-                                "anyOf": [
-                                  {
-                                    "type": "number"
-                                  },
-                                  {
-                                    "type": "string",
-                                    "enum": [
-                                      "Infinity",
-                                      "-Infinity",
-                                      "NaN"
-                                    ]
-                                  }
-                                ]
+                                "type": "number"
                               },
                               "waiting": {
-                                "anyOf": [
-                                  {
-                                    "type": "number"
-                                  },
-                                  {
-                                    "type": "string",
-                                    "enum": [
-                                      "Infinity",
-                                      "-Infinity",
-                                      "NaN"
-                                    ]
-                                  }
-                                ]
+                                "type": "number"
                               }
                             },
                             "required": [
@@ -220,32 +172,12 @@
                           }
                         },
                         "cpuBusy": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "string",
-                              "enum": [
-                                "Infinity",
-                                "-Infinity",
-                                "NaN"
-                              ]
-                            }
-                          ]
+                          "type": "number"
                         },
                         "gpuBusy": {
                           "anyOf": [
                             {
                               "type": "number"
-                            },
-                            {
-                              "type": "string",
-                              "enum": [
-                                "Infinity",
-                                "-Infinity",
-                                "NaN"
-                              ]
                             },
                             {
                               "type": "null"
@@ -258,14 +190,6 @@
                               "type": "number"
                             },
                             {
-                              "type": "string",
-                              "enum": [
-                                "Infinity",
-                                "-Infinity",
-                                "NaN"
-                              ]
-                            },
-                            {
                               "type": "null"
                             }
                           ]
@@ -274,14 +198,6 @@
                           "anyOf": [
                             {
                               "type": "number"
-                            },
-                            {
-                              "type": "string",
-                              "enum": [
-                                "Infinity",
-                                "-Infinity",
-                                "NaN"
-                              ]
                             },
                             {
                               "type": "null"
@@ -375,14 +291,6 @@
                 "type": "number"
               },
               {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
                 "type": "null"
               }
             ]
@@ -461,32 +369,12 @@
         "type": "object",
         "properties": {
           "inFlight": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
+            "type": "number"
           },
           "cwnd": {
             "anyOf": [
               {
                 "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
               },
               {
                 "type": "null"
@@ -499,14 +387,6 @@
                 "type": "number"
               },
               {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
                 "type": "null"
               }
             ]
@@ -517,14 +397,6 @@
                 "type": "number"
               },
               {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
                 "type": "null"
               }
             ]
@@ -533,14 +405,6 @@
             "anyOf": [
               {
                 "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
               },
               {
                 "type": "null"
@@ -569,64 +433,16 @@
                           ]
                         },
                         "limit": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "string",
-                              "enum": [
-                                "Infinity",
-                                "-Infinity",
-                                "NaN"
-                              ]
-                            }
-                          ]
+                          "type": "number"
                         },
                         "slots": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "string",
-                              "enum": [
-                                "Infinity",
-                                "-Infinity",
-                                "NaN"
-                              ]
-                            }
-                          ]
+                          "type": "number"
                         },
                         "running": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "string",
-                              "enum": [
-                                "Infinity",
-                                "-Infinity",
-                                "NaN"
-                              ]
-                            }
-                          ]
+                          "type": "number"
                         },
                         "waiting": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "string",
-                              "enum": [
-                                "Infinity",
-                                "-Infinity",
-                                "NaN"
-                              ]
-                            }
-                          ]
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -641,32 +457,12 @@
                     }
                   },
                   "cpuBusy": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "string",
-                        "enum": [
-                          "Infinity",
-                          "-Infinity",
-                          "NaN"
-                        ]
-                      }
-                    ]
+                    "type": "number"
                   },
                   "gpuBusy": {
                     "anyOf": [
                       {
                         "type": "number"
-                      },
-                      {
-                        "type": "string",
-                        "enum": [
-                          "Infinity",
-                          "-Infinity",
-                          "NaN"
-                        ]
                       },
                       {
                         "type": "null"
@@ -679,14 +475,6 @@
                         "type": "number"
                       },
                       {
-                        "type": "string",
-                        "enum": [
-                          "Infinity",
-                          "-Infinity",
-                          "NaN"
-                        ]
-                      },
-                      {
                         "type": "null"
                       }
                     ]
@@ -695,14 +483,6 @@
                     "anyOf": [
                       {
                         "type": "number"
-                      },
-                      {
-                        "type": "string",
-                        "enum": [
-                          "Infinity",
-                          "-Infinity",
-                          "NaN"
-                        ]
                       },
                       {
                         "type": "null"
@@ -758,32 +538,12 @@
             "type": "string"
           },
           "attempt": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
+            "type": "number"
           },
           "leaseTtlSec": {
             "anyOf": [
               {
                 "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
               },
               {
                 "type": "null"
@@ -1324,19 +1084,7 @@
             "type": "string"
           },
           "attempt": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
+            "type": "number"
           },
           "stageId": {
             "type": "string"
@@ -1345,19 +1093,7 @@
             "type": "boolean"
           },
           "durationMs": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
+            "type": "number"
           },
           "outputJson": {
             "anyOf": [
@@ -1403,14 +1139,6 @@
             "anyOf": [
               {
                 "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
               },
               {
                 "type": "null"
@@ -1463,14 +1191,6 @@
                 "type": "number"
               },
               {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
                 "type": "null"
               }
             ]
@@ -1481,14 +1201,6 @@
                 "type": "number"
               },
               {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
                 "type": "null"
               }
             ]
@@ -1497,14 +1209,6 @@
             "anyOf": [
               {
                 "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
               },
               {
                 "type": "null"
@@ -1609,19 +1313,7 @@
             ]
           },
           "passMark": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
+            "type": "number"
           },
           "finished": {
             "type": "array",
@@ -1830,19 +1522,7 @@
                 ]
               },
               "runSpentMillicents": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "Infinity",
-                      "-Infinity",
-                      "NaN"
-                    ]
-                  }
-                ]
+                "type": "number"
               },
               "startedBefore": {
                 "anyOf": [
@@ -2106,32 +1786,12 @@
             ]
           },
           "durationMs": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
+            "type": "number"
           },
           "costMillicents": {
             "anyOf": [
               {
                 "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
               },
               {
                 "type": "null"
@@ -2232,19 +1892,7 @@
                     "type": "string"
                   },
                   "bytes": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "string",
-                        "enum": [
-                          "Infinity",
-                          "-Infinity",
-                          "NaN"
-                        ]
-                      }
-                    ]
+                    "type": "number"
                   }
                 },
                 "required": [
@@ -2266,14 +1914,6 @@
                 "type": "number"
               },
               {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
                 "type": "null"
               }
             ]
@@ -2282,14 +1922,6 @@
             "anyOf": [
               {
                 "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
               },
               {
                 "type": "null"
@@ -2419,19 +2051,7 @@
             "type": "string"
           },
           "costMillicents": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
+            "type": "number"
           },
           "providerId": {
             "anyOf": [
@@ -2470,19 +2090,7 @@
             "type": "string"
           },
           "attempt": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
+            "type": "number"
           },
           "uri": {
             "type": "string"
@@ -2494,19 +2102,7 @@
             "type": "string"
           },
           "bytes": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
+            "type": "number"
           }
         },
         "required": [
@@ -2616,19 +2212,7 @@
                     "type": "string"
                   },
                   "durationMs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "string",
-                        "enum": [
-                          "Infinity",
-                          "-Infinity",
-                          "NaN"
-                        ]
-                      }
-                    ]
+                    "type": "number"
                   }
                 },
                 "required": [
@@ -3061,19 +2645,7 @@
                     "type": "string"
                   },
                   "bytes": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "string",
-                        "enum": [
-                          "Infinity",
-                          "-Infinity",
-                          "NaN"
-                        ]
-                      }
-                    ]
+                    "type": "number"
                   }
                 },
                 "required": [
@@ -3277,14 +2849,6 @@
                 "type": "number"
               },
               {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
                 "type": "null"
               }
             ]
@@ -3293,14 +2857,6 @@
             "anyOf": [
               {
                 "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
               },
               {
                 "type": "null"
@@ -4047,14 +3603,6 @@
                 "type": "number"
               },
               {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
                 "type": "null"
               }
             ]
@@ -4536,14 +4084,6 @@
             "anyOf": [
               {
                 "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
               },
               {
                 "type": "null"
@@ -6785,14 +6325,6 @@
                       "type": "number"
                     },
                     {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    },
-                    {
                       "type": "null"
                     }
                   ]
@@ -6801,14 +6333,6 @@
                   "anyOf": [
                     {
                       "type": "number"
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
                     },
                     {
                       "type": "null"
@@ -6821,14 +6345,6 @@
                       "type": "number"
                     },
                     {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    },
-                    {
                       "type": "null"
                     }
                   ]
@@ -6837,14 +6353,6 @@
                   "anyOf": [
                     {
                       "type": "number"
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
                     },
                     {
                       "type": "null"
@@ -6932,19 +6440,7 @@
                           "type": "string"
                         },
                         "bytes": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "string",
-                              "enum": [
-                                "Infinity",
-                                "-Infinity",
-                                "NaN"
-                              ]
-                            }
-                          ]
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -7107,14 +6603,6 @@
                     "type": "number"
                   },
                   {
-                    "type": "string",
-                    "enum": [
-                      "Infinity",
-                      "-Infinity",
-                      "NaN"
-                    ]
-                  },
-                  {
                     "type": "null"
                   }
                 ]
@@ -7247,14 +6735,6 @@
                       "type": "number"
                     },
                     {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    },
-                    {
                       "type": "null"
                     }
                   ]
@@ -7263,14 +6743,6 @@
                   "anyOf": [
                     {
                       "type": "number"
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
                     },
                     {
                       "type": "null"
@@ -7286,19 +6758,7 @@
                         "type": "string"
                       },
                       "score": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "string",
-                            "enum": [
-                              "Infinity",
-                              "-Infinity",
-                              "NaN"
-                            ]
-                          }
-                        ]
+                        "type": "number"
                       },
                       "passed": {
                         "type": "boolean"
@@ -7344,19 +6804,7 @@
                   "type": "string"
                 },
                 "bytes": {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    }
-                  ]
+                  "type": "number"
                 },
                 "step": {
                   "anyOf": [
@@ -7374,14 +6822,6 @@
                       "type": "number"
                     },
                     {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    },
-                    {
                       "type": "null"
                     }
                   ]
@@ -7392,14 +6832,6 @@
                       "type": "number"
                     },
                     {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    },
-                    {
                       "type": "null"
                     }
                   ]
@@ -7408,14 +6840,6 @@
                   "anyOf": [
                     {
                       "type": "number"
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
                     },
                     {
                       "type": "null"
@@ -7451,19 +6875,7 @@
                   "type": "string"
                 },
                 "bytes": {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    }
-                  ]
+                  "type": "number"
                 },
                 "step": {
                   "anyOf": [
@@ -7481,14 +6893,6 @@
                       "type": "number"
                     },
                     {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    },
-                    {
                       "type": "null"
                     }
                   ]
@@ -7499,14 +6903,6 @@
                       "type": "number"
                     },
                     {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    },
-                    {
                       "type": "null"
                     }
                   ]
@@ -7515,14 +6911,6 @@
                   "anyOf": [
                     {
                       "type": "number"
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
                     },
                     {
                       "type": "null"
@@ -8189,14 +7577,6 @@
                 "type": "number"
               },
               {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
                 "type": "null"
               }
             ]
@@ -8503,14 +7883,6 @@
                 "type": "number"
               },
               {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
                 "type": "null"
               }
             ]
@@ -8644,14 +8016,6 @@
             "anyOf": [
               {
                 "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
               },
               {
                 "type": "null"
@@ -10959,32 +10323,12 @@
                             "type": "number"
                           },
                           {
-                            "type": "string",
-                            "enum": [
-                              "Infinity",
-                              "-Infinity",
-                              "NaN"
-                            ]
-                          },
-                          {
                             "type": "null"
                           }
                         ]
                       },
                       "costMillicents": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "string",
-                            "enum": [
-                              "Infinity",
-                              "-Infinity",
-                              "NaN"
-                            ]
-                          }
-                        ]
+                        "type": "number"
                       },
                       "createdAt": {
                         "type": "string"
@@ -11055,32 +10399,12 @@
                             "type": "number"
                           },
                           {
-                            "type": "string",
-                            "enum": [
-                              "Infinity",
-                              "-Infinity",
-                              "NaN"
-                            ]
-                          },
-                          {
                             "type": "null"
                           }
                         ]
                       },
                       "costMillicents": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "string",
-                            "enum": [
-                              "Infinity",
-                              "-Infinity",
-                              "NaN"
-                            ]
-                          }
-                        ]
+                        "type": "number"
                       },
                       "createdAt": {
                         "type": "string"
@@ -11475,32 +10799,12 @@
                                 "type": "number"
                               },
                               {
-                                "type": "string",
-                                "enum": [
-                                  "Infinity",
-                                  "-Infinity",
-                                  "NaN"
-                                ]
-                              },
-                              {
                                 "type": "null"
                               }
                             ]
                           },
                           "costMillicents": {
-                            "anyOf": [
-                              {
-                                "type": "number"
-                              },
-                              {
-                                "type": "string",
-                                "enum": [
-                                  "Infinity",
-                                  "-Infinity",
-                                  "NaN"
-                                ]
-                              }
-                            ]
+                            "type": "number"
                           },
                           "createdAt": {
                             "type": "string"
@@ -11571,32 +10875,12 @@
                                 "type": "number"
                               },
                               {
-                                "type": "string",
-                                "enum": [
-                                  "Infinity",
-                                  "-Infinity",
-                                  "NaN"
-                                ]
-                              },
-                              {
                                 "type": "null"
                               }
                             ]
                           },
                           "costMillicents": {
-                            "anyOf": [
-                              {
-                                "type": "number"
-                              },
-                              {
-                                "type": "string",
-                                "enum": [
-                                  "Infinity",
-                                  "-Infinity",
-                                  "NaN"
-                                ]
-                              }
-                            ]
+                            "type": "number"
                           },
                           "createdAt": {
                             "type": "string"
@@ -11738,19 +11022,7 @@
                   "maximum": 9007199254740991
                 },
                 "chance": {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    }
-                  ]
+                  "type": "number"
                 }
               },
               "required": [
@@ -13514,14 +12786,6 @@
                             "type": "number"
                           },
                           {
-                            "type": "string",
-                            "enum": [
-                              "Infinity",
-                              "-Infinity",
-                              "NaN"
-                            ]
-                          },
-                          {
                             "type": "boolean"
                           },
                           {
@@ -13558,14 +12822,6 @@
                           },
                           {
                             "type": "number"
-                          },
-                          {
-                            "type": "string",
-                            "enum": [
-                              "Infinity",
-                              "-Infinity",
-                              "NaN"
-                            ]
                           },
                           {
                             "type": "boolean"
@@ -13688,14 +12944,6 @@
                       "type": "number"
                     },
                     {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    },
-                    {
                       "type": "boolean"
                     },
                     {
@@ -13732,14 +12980,6 @@
                     },
                     {
                       "type": "number"
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
                     },
                     {
                       "type": "boolean"
@@ -13817,14 +13057,6 @@
                           "type": "number"
                         },
                         {
-                          "type": "string",
-                          "enum": [
-                            "Infinity",
-                            "-Infinity",
-                            "NaN"
-                          ]
-                        },
-                        {
                           "type": "boolean"
                         },
                         {
@@ -13861,14 +13093,6 @@
                         },
                         {
                           "type": "number"
-                        },
-                        {
-                          "type": "string",
-                          "enum": [
-                            "Infinity",
-                            "-Infinity",
-                            "NaN"
-                          ]
                         },
                         {
                           "type": "boolean"
@@ -14122,14 +13346,6 @@
                       "type": "number"
                     },
                     {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    },
-                    {
                       "type": "boolean"
                     },
                     {
@@ -14208,14 +13424,6 @@
                           "type": "number"
                         },
                         {
-                          "type": "string",
-                          "enum": [
-                            "Infinity",
-                            "-Infinity",
-                            "NaN"
-                          ]
-                        },
-                        {
                           "type": "boolean"
                         },
                         {
@@ -14252,14 +13460,6 @@
                         },
                         {
                           "type": "number"
-                        },
-                        {
-                          "type": "string",
-                          "enum": [
-                            "Infinity",
-                            "-Infinity",
-                            "NaN"
-                          ]
                         },
                         {
                           "type": "boolean"
@@ -16165,14 +15365,6 @@
                 "type": "number"
               },
               {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
                 "type": "null"
               }
             ]
@@ -16181,14 +15373,6 @@
             "anyOf": [
               {
                 "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
               },
               {
                 "type": "null"
@@ -16305,14 +15489,6 @@
             "anyOf": [
               {
                 "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
               },
               {
                 "type": "null"
@@ -16626,14 +15802,6 @@
                 "type": "number"
               },
               {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
                 "type": "null"
               }
             ]
@@ -16706,14 +15874,6 @@
             "anyOf": [
               {
                 "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
               },
               {
                 "type": "null"
@@ -16916,19 +16076,7 @@
                   "type": "string"
                 },
                 "runs": {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    }
-                  ]
+                  "type": "number"
                 },
                 "workers": {
                   "type": "array",

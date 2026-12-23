@@ -6,9 +6,7 @@ import { computeTopicHash, factoryRefusal, insertQueuedRootRun, topicFinder, top
 import { ensureIntakeQueue } from "@domains/queues";
 import { type ControlPlaneError, decodeJson, newId, refuse } from "@factorify/runtime";
 import type { SqliteDb } from "./db/sqlite";
-import type { TopicProposalInput } from "./schemas";
-
-const MAX_TOPICS = 500;
+import { MAX_BATCH_ITEMS, type TopicProposalInput } from "./schemas";
 
 interface TopicsProposed {
   readonly accepted: ReadonlyArray<{ readonly runId: string; readonly title: string; readonly topicHash: string }>;
@@ -25,7 +23,7 @@ export const proposeUniqueTopics = (
   { factoryId, armId: armRef = "auto", topics }: TopicProposalInput,
 ): Effect.Effect<TopicsProposed, ControlPlaneError> =>
   Effect.gen(function* () {
-    if (topics.length > MAX_TOPICS) return yield* refuse("bad_request", `Topic proposal exceeds maximum of ${MAX_TOPICS} items per request`);
+    if (topics.length > MAX_BATCH_ITEMS) return yield* refuse("bad_request", `Topic proposal exceeds maximum of ${MAX_BATCH_ITEMS} items per request`);
     const proposed = yield* db.withImmediateTx((): TopicsProposed | string => {
       const refusal = factoryRefusal(db.orm, factoryId);
       if (refusal !== undefined) return refusal;

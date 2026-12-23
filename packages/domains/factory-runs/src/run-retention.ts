@@ -4,30 +4,23 @@
  * status for longer than the retention period. Open runs keep all of their history, and the
  * append-only logs (factory_events, audit_log) are never touched.
  */
-import { and, inArray, sql } from "drizzle-orm";
-import { Effect } from "effect";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite, idsOf } from "@factorify/runtime";
+import { and, asc, eq, exists, inArray, lt, or } from "drizzle-orm";
+import { type Effect, Record } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { TERMINAL_RUN_STATUSES } from "./run-status";
 import { factoryRuns, runActivities, runSpans, workflowJournal, workflowSignals } from "./schema";
 
+/** The history of a run: every table that retention empties, by its name in the database. */
+const HISTORY = { workflow_journal: workflowJournal, workflow_signals: workflowSignals, run_activities: runActivities, run_spans: runSpans };
+
 /** Rows deleted per history table. */
-export interface PrunedHistoryCounts {
-  readonly workflow_journal: number;
-  readonly workflow_signals: number;
-  readonly run_activities: number;
-  readonly run_spans: number;
-}
+type PrunedHistoryCounts = { readonly [Table in keyof typeof HISTORY]: number };
 
-const NONE_PRUNED: PrunedHistoryCounts = { workflow_journal: 0, workflow_signals: 0, run_activities: 0, run_spans: 0 };
+const NONE_PRUNED: PrunedHistoryCounts = Record.map(HISTORY, () => 0);
 
-const addCounts = (a: PrunedHistoryCounts, b: PrunedHistoryCounts): PrunedHistoryCounts => ({
-  workflow_journal: a.workflow_journal + b.workflow_journal,
-  workflow_signals: a.workflow_signals + b.workflow_signals,
-  run_activities: a.run_activities + b.run_activities,
-  run_spans: a.run_spans + b.run_spans,
-});
+const addCounts = (a: PrunedHistoryCounts, b: PrunedHistoryCounts): PrunedHistoryCounts => Record.map(a, (count, table) => count + b[table]);
 
-export interface PruneClosedRunHistoryOptions {
+interface PruneClosedRunHistoryOptions {
   readonly now: Date;
   /** History of a run closed more than this many days before `now` is pruned. */
   readonly retainDays: number;
@@ -35,24 +28,27 @@ export interface PruneClosedRunHistoryOptions {
   readonly batchSize: number;
 }
 
-export interface PruneClosedRunHistoryResult {
+interface PruneClosedRunHistoryResult {
   readonly prunedRuns: number;
   readonly deleted: PrunedHistoryCounts;
 }
 
 /** Up to `limit` runs closed before `cutoff` that still have history to prune. */
-const closedRunsWithHistory = (tx: ControlPlaneSqlite, cutoff: string, limit: number): ReadonlyArray<string> =>
-  idsOf(
-    tx,
-    sql`SELECT r.id FROM factory_runs r
-      WHERE r.status IN ${TERMINAL_RUN_STATUSES} AND r.updated_at < ${cutoff}
-        AND (EXISTS (SELECT 1 FROM workflow_journal WHERE run_id = r.id)
-          OR EXISTS (SELECT 1 FROM workflow_signals WHERE run_id = r.id)
-          OR EXISTS (SELECT 1 FROM run_activities WHERE run_id = r.id)
-          OR EXISTS (SELECT 1 FROM run_spans WHERE run_id = r.id))
-      ORDER BY r.updated_at ASC, r.id ASC
-      LIMIT ${limit}`,
-  );
+const closedRunsWithHistory = (tx: ControlPlaneSqlite, cutoff: string, limit: number): Array<string> =>
+  tx
+    .select({ id: factoryRuns.id })
+    .from(factoryRuns)
+    .where(
+      and(
+        inArray(factoryRuns.status, [...TERMINAL_RUN_STATUSES]),
+        lt(factoryRuns.updated_at, cutoff),
+        or(...Object.values(HISTORY).map((table) => exists(tx.select({ run_id: table.run_id }).from(table).where(eq(table.run_id, factoryRuns.id))))),
+      ),
+    )
+    .orderBy(asc(factoryRuns.updated_at), asc(factoryRuns.id))
+    .limit(limit)
+    .all()
+    .map(({ id }) => id);
 
 /** Prune one batch in one transaction: the runs are chosen and their history deleted together. */
 const pruneBatch = (
@@ -61,22 +57,20 @@ const pruneBatch = (
 ): { readonly runs: number; readonly deleted: PrunedHistoryCounts } =>
   db.transaction(
     (tx) => {
-      const runIds = [...closedRunsWithHistory(tx, cutoff, batchSize)];
+      const runIds = closedRunsWithHistory(tx, cutoff, batchSize);
       if (runIds.length === 0) return { runs: 0, deleted: NONE_PRUNED };
+      const finishedSteps = tx
+        .select({ id: workflowJournal.id })
+        .from(workflowJournal)
+        .where(and(eq(workflowJournal.run_id, factoryRuns.id), eq(workflowJournal.status, "completed")));
       // Resumed, a run without its journal would do all of it again.
       tx.update(factoryRuns)
         .set({ history_pruned_at: at })
-        .where(and(inArray(factoryRuns.id, runIds), sql`EXISTS (SELECT 1 FROM workflow_journal WHERE run_id = ${factoryRuns.id} AND status = 'completed')`))
+        .where(and(inArray(factoryRuns.id, runIds), exists(finishedSteps)))
         .run();
-      const changes = (result: { readonly changes: number | bigint }) => Number(result.changes);
       return {
         runs: runIds.length,
-        deleted: {
-          workflow_journal: changes(tx.delete(workflowJournal).where(inArray(workflowJournal.run_id, runIds)).run()),
-          workflow_signals: changes(tx.delete(workflowSignals).where(inArray(workflowSignals.run_id, runIds)).run()),
-          run_activities: changes(tx.delete(runActivities).where(inArray(runActivities.run_id, runIds)).run()),
-          run_spans: changes(tx.delete(runSpans).where(inArray(runSpans.run_id, runIds)).run()),
-        },
+        deleted: Record.map(HISTORY, (table) => Number(tx.delete(table).where(inArray(table.run_id, runIds)).run().changes)),
       };
     },
     { behavior: "immediate" },

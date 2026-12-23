@@ -6,16 +6,17 @@ import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { type Effect, Option, Schema } from "effect";
 import { insertAnnotation } from "@domains/annotations";
 import { type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
-import { answerIn, criteriaIn, isNote, type Remarks, type ReviewFile, type ReviewStep, type ReviewSubject, type RunEntry } from "@factorify/sdk/protocol";
+import { answerIn, criteriaIn, isNote, type ReviewFile, type ReviewStep, type ReviewSubject, type RunEntry } from "@factorify/sdk/protocol";
 import { rewindTargetOf } from "./approval-gates";
 import { runAiPassed } from "./control-plane-runs";
 import { artifactUrl } from "./published-file";
 import { entryWait, listRunEntries, liveEntries, placesToGoBack } from "./run-entries";
 import { MEDIA_PROBE_ENRICHER } from "./run-enrichments";
 import { findRunRow } from "./run-list";
+import type { RunRemark } from "./run-requests";
 import { isTerminalRunStatus } from "./run-status";
 import { runInput } from "./run-version-pin";
-import { approvalGates, artifacts, runEnrichments } from "./schema";
+import { approvalGates, artifacts, factoryRuns, runEnrichments } from "./schema";
 
 /** What a run that is judged has to show. */
 export type RunUnderReview = Omit<ReviewSubject, "annotations" | "settings" | "compareWith" | "stillMaking">;
@@ -160,16 +161,6 @@ export const findRunUnderReview = (db: ControlPlaneSqlite, runId: string): RunUn
   };
 };
 
-/** What a person says about a run without answering a review of it. */
-export interface RunRemark extends Remarks {
-  readonly runId: string;
-  /** The run's factory. */
-  readonly factoryId: string;
-  /** `note` judges nothing. */
-  readonly verdict: "good" | "bad" | "note";
-  readonly reviewer: string;
-}
-
 /** Keep a remark. A verdict also becomes the run's own, but only once the run has ended: until then its review is what decides. */
 const annotateRun = (db: ControlPlaneSqlite, remark: RunRemark, at: string): { readonly id: string; readonly createdAt: string } | ControlPlaneError => {
   const { runId, factoryId, verdict } = remark;
@@ -180,7 +171,7 @@ const annotateRun = (db: ControlPlaneSqlite, remark: RunRemark, at: string): { r
   if (verdict !== "note") {
     if (gate) return refuse("conflict", `Run ${runId} waits for review "${gate.gate_id}": answer it with approval ${gate.id}`);
     if (!isTerminalRunStatus(run.status)) return refuse("conflict", `Run ${runId} is ${run.status}, so it cannot be judged yet. Leave a note instead`);
-    db.run(sql`UPDATE factory_runs SET human_verdict = ${verdict}, updated_at = ${at} WHERE id = ${runId}`);
+    db.update(factoryRuns).set({ human_verdict: verdict, updated_at: at }).where(eq(factoryRuns.id, runId)).run();
   }
   return { id: insertAnnotation(db, { ...remark, review: gate?.gate_id, aiPassed: runAiPassed(db, runId), createdAt: at }), createdAt: at };
 };

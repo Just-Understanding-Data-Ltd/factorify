@@ -114,18 +114,22 @@ export const QueryCursor = QueryText("`nextCursor` of the page before.");
 /**
  * A whole-number query field such as `?limit=`: text over HTTP, a number from MCP. SQLite refuses a
  * fractional LIMIT, so the value is rounded down; anything absent, not a number or not positive
- * gives the fallback rather than an error.
+ * gives the fallback rather than an error, and a larger one than `most` gives that.
  */
-export const QueryWholeNumber = (fallback: number, description: string) =>
+export const QueryWholeNumber = (fallback: number, description: string, most = Number.POSITIVE_INFINITY) =>
   Schema.optional(Schema.Union([Schema.String, Schema.Finite])).annotate({ description: `${description} By default ${fallback}.` }).pipe(
     Schema.decodeTo(Schema.Number, {
       decode: SchemaGetter.transformOptional((raw: Option.Option<string | number | undefined>) => {
         const n = Math.floor(Number(Option.getOrUndefined(raw)));
-        return Option.some(Number.isFinite(n) && n > 0 ? n : fallback);
+        return Option.some(Number.isFinite(n) && n > 0 ? Math.min(n, most) : fallback);
       }),
       encode: SchemaGetter.String(),
     }),
   );
+
+const MOST_PER_PAGE = 200;
+/** How many a page of a list holds: `usual` unless the caller asks for another number. */
+export const QueryPageSize = (usual: number) => QueryWholeNumber(usual, `How many, up to ${MOST_PER_PAGE}.`, MOST_PER_PAGE);
 
 /** A query flag such as `?rootsOnly=true`: set for true, and for the exact text "true". */
 export const QueryFlag = (description: string) =>

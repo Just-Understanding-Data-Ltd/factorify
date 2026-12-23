@@ -27,7 +27,7 @@ export interface RunArtifactInput {
 }
 
 /** A file a step made, as a worker reports it: where it was stored, and what it holds. */
-export interface StepOutput {
+interface StepOutput {
   readonly runId: string;
   readonly uri: string;
   readonly sha256: string;

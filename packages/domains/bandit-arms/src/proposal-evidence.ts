@@ -29,7 +29,7 @@ const RECENT_RUNS = 100;
 const PAGE_RUNS = 25;
 const MOST_RUNS_READ = 250;
 
-export type EvidenceTrace = {
+type EvidenceTrace = {
   readonly runId: string;
   readonly title: string;
   readonly problem: string;
@@ -39,14 +39,14 @@ export type EvidenceTrace = {
   readonly output?: string;
 };
 type GoodExample = { readonly runId: string; readonly title: string; readonly output: string };
-export interface ProposalEvidence {
+interface ProposalEvidence {
   readonly traces: ReadonlyArray<EvidenceTrace>;
   readonly goodExamples: ReadonlyArray<GoodExample>;
   /** When the newest of these runs ended or was last remarked on; undefined when there are none. */
   readonly newestLessonAt: string | undefined;
 }
 
-export interface EvidenceQuery {
+interface EvidenceQuery {
   readonly factoryId: string;
   readonly arm: { readonly id: string; readonly slug: string };
   /** Whose answers are shown. */
@@ -239,7 +239,7 @@ const ObjectiveRows = Schema.Array(
   }),
 );
 
-export interface MeasuredArm extends ArmObjectives {
+interface MeasuredArm extends ArmObjectives {
   readonly slug: string;
   readonly config_json: string;
 }
