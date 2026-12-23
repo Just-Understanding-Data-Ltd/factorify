@@ -19,8 +19,8 @@ const open = () => {
   /** Runs of the arm `base` that passed with a score of 80, each an hour after the one before. */
   const passed = (...runs: ReadonlyArray<RunRow & { readonly id: string }>) =>
     runs.forEach((run, hour) => insertRuns(db, { arm_id: "base", status: "passed", rubric_score: 80, published_at: at(hour), ...run }));
-  const event = (event_type: string, run_id: string, hour: number, payload: object) =>
-    db.insert(factoryEvents).values(createFactoryEventsFactory({ event_type, run_id, occurred_at: at(hour), payload_json: JSON.stringify(payload) })).run();
+  const event = (event_type: string, run_id: string, hour: number, payload: object, source = "control-plane") =>
+    db.insert(factoryEvents).values(createFactoryEventsFactory({ event_type, run_id, source, occurred_at: at(hour), payload_json: JSON.stringify(payload) })).run();
   const found = (limit = 10, of = formula) => measuredRuns(db, { factoryId: "f1", arm: { id: "base", slug: "first" }, formula: of, limit });
   return { db, measure, passed, event, found };
 };
@@ -46,6 +46,8 @@ describe("the runs of an arm that can be compared by what they earned", () => {
     measure("unmeasured", 0.5, 1, "another");
     event("run_requeued", "redone", 2, { replacedWork: true });
     event("run_requeued", "redone-later", 3, { replacedWork: true });
+    // Only the control plane knows this of a run.
+    event("agent_message_recorded", "whole", 9, { replacedWork: true }, "studio-worker");
     expect(found().map(({ id }) => id)).toEqual(["whole"]);
     // Nobody has to have scored a run whose score does not count.
     expect(found(10, { ...formula, scoreWeight: 0 }).map(({ id }) => id)).toEqual(["unscored", "whole"]);

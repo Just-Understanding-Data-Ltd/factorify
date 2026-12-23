@@ -201,8 +201,8 @@ describe("queue use cases", () => {
 const ANYONE_MAY_SEND: ReadonlySet<string> = new Set(
   `
   run_created run_stage_started run_stage_completed run_resumed run_enriched approval_requested approval_resolved
-  annotation_recorded review_settings_updated annotation_view_updated metric_recorded worker_booted worker_registered
-  worker_heartbeat worker_lease_renewed worker_lease_lost worker_drained worker_resumed worker_deregistered
+  annotation_recorded review_settings_updated annotation_view_updated worker_booted worker_registered worker_heartbeat
+  worker_lease_renewed worker_lease_lost worker_drained worker_resumed worker_deregistered
   worker_reclaimed worker_complete_retried stage_assets_verified stage_assets_failed media_generated artifact_uploaded_r2
   intermediate_evicted queue_batch_pushed queue_paused queue_resumed queue_draining andon_triggered session_upserted
   bandit_arm_selected bandit_arm_created bandit_drift_decayed bandit_arm_status_changed ui_page_viewed

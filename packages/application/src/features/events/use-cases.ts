@@ -15,7 +15,7 @@ const WORKBENCH_ALLOWED_EVENTS: ReadonlySet<string> = new Set([
   "ui_layout_customized",
 ]);
 
-/** What the control plane did to a run, a queue's limit or a proposal, and when it last pruned or backed up: it reads some of these back to decide by. */
+/** What the control plane did to a run, a queue's limit or a proposal, what was measured of a run, and when it last pruned or backed up: it reads some of these back to decide by. */
 const CONTROL_PLANE_EVENTS: ReadonlySet<FactoryEventType> = new Set([
   "run_claimed",
   "run_passed",
@@ -33,6 +33,7 @@ const CONTROL_PLANE_EVENTS: ReadonlySet<FactoryEventType> = new Set([
   "replay_diverged",
   "workflow_signal_refused",
   "external_ref_recorded",
+  "metric_recorded",
   "run_history_pruned",
   "queue_limit_changed",
   "local_files_moved",

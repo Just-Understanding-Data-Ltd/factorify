@@ -40,7 +40,7 @@ const readKnown = (db: ControlPlaneSqlite, formula: RewardFormula | undefined, r
   const replaced = db
     .select({ runId: factoryEvents.run_id, at: max(factoryEvents.occurred_at) })
     .from(factoryEvents)
-    .where(and(inArray(factoryEvents.run_id, [...runIds]), eq(inPayload("replacedWork"), 1)))
+    .where(and(inArray(factoryEvents.run_id, [...runIds]), eq(factoryEvents.source, "control-plane"), eq(inPayload("replacedWork"), 1)))
     .groupBy(factoryEvents.run_id)
     .all();
   return ({ runId, ...run }: PassedRun): KnownOfRun => ({
