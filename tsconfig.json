@@ -25,6 +25,7 @@
       {
         "name": "@effect/language-service",
         "diagnostics": true,
+        "includeSuggestionsInTsc": false,
         "diagnosticSeverity": {
           "anyUnknownInErrorContext": "error",
           "classSelfMismatch": "error",
@@ -33,7 +34,6 @@
           "effectFnImplicitAny": "error",
           "extendsNativeError": "error",
           "floatingEffect": "error",
-          "genericEffectServices": "error",
           "globalConsoleInEffect": "error",
           "instanceOfSchema": "error",
           "missingEffectContext": "error",
@@ -43,13 +43,11 @@
           "missingStarInYieldEffectGen": "error",
           "nestedEffectGenYield": "error",
           "outdatedApi": "error",
-          "outdatedEffectCodegen": "error",
           "overriddenSchemaConstructor": "error",
           "redundantSchemaTagIdentifier": "error",
           "schemaStructWithTag": "error",
           "strictEffectProvide": "error",
           "unnecessaryFailYieldableError": "error",
-          "unsupportedServiceAccessors": "error",
           "catchUnfailableEffect": "error",
           "effectFnIife": "error",
           "effectGenUsesAdapter": "error",
@@ -67,13 +65,37 @@
           "unknownInEffectCatch": "error",
           "unsafeEffectTypeAssertion": "error",
           "serviceNotAsClass": "error",
+          "experimentalApiUsage": "error",
+          "floatingEffectInVitest": "error",
+          "obsoleteMatchImport": "error",
+          "obsoleteSchemaImport": "error",
+          "promiseInEffectSuccess": "error",
+          "schemaClassObjectLiteral": "error",
+          "schemaLiteralNonFinite": "error",
+          "schemaOpaqueInstanceMember": "error",
+          "unstableApiUsage": "error",
           "nonObjectEffectServiceType": "off",
           "schemaSyncInEffect": "off",
           "scopeInLayerEffect": "off",
           "missingEffectServiceDependency": "off",
           "schemaUnionOfLiterals": "off"
         },
-        "missingDiagnosticNextLine": "error"
+        "allowedExperimentalApis": [
+          "effect/Effect#withSupervisor",
+          "effect/FiberDiagnostics",
+          "effect/Supervisor",
+          "effect/ui"
+        ],
+        "allowedUnstableApis": [
+          "@effect/platform-node/NodeFileSystem",
+          "@effect/platform-node/NodeHttpServer",
+          "effect/ByteSize",
+          "effect/FileSystem",
+          "effect/ai",
+          "effect/http",
+          "effect/reactivity/AsyncResult",
+          "effect/workflow"
+        ]
       }
     ]
   },
@@ -86,5 +108,5 @@
     "*.ts"
   ],
   "exclude": ["node_modules", "**/dist/**"],
-  "$schema": "./node_modules/@effect/language-service/schema.json"
+  "$schema": "./node_modules/@effect/tsgo/schema.json"
 }

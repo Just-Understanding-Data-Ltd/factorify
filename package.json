@@ -9,11 +9,12 @@
     "node": ">=24"
   },
   "scripts": {
+    "prepare": "effect-tsgo patch --typescript --no-oxlint",
     "type-check": "tsc --noEmit",
     "lint": "pnpm lint:oxlint && pnpm lint:project && pnpm lint:effect",
     "lint:oxlint": "oxlint apps packages verticals/example vitest.config.ts --deny-warnings",
     "lint:project": "tsx packages/tooling/lint/check-project.ts",
-    "lint:effect": "node --max-old-space-size=4096 ./node_modules/@effect/language-service/cli.js diagnostics --project tsconfig.json --format text --severity error,warning --strict",
+    "lint:effect": "effect-tsgo diagnostics --project tsconfig.json --format text --severity error,warning --strict",
     "test": "vitest run",
     "build": "pnpm -r build",
     "check": "pnpm type-check && pnpm lint && pnpm test && pnpm build",
@@ -23,7 +24,7 @@
     "worktree": "tsx packages/tooling/worktree/cli.ts"
   },
   "devDependencies": {
-    "@effect/language-service": "catalog:",
+    "@effect/tsgo": "catalog:",
     "@factorify/media-elevenlabs": "workspace:*",
     "@factorify/sdk": "workspace:*",
     "@factorify/worker": "workspace:*",

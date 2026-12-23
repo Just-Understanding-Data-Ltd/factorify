@@ -7,6 +7,7 @@ import effectPlatformIo from "./rules/effect-platform-io.mjs";
 import effectUi from "./rules/effect-ui.mjs";
 import importBoundaries from "./rules/import-boundaries.mjs";
 import maxFileLines from "./rules/max-file-lines.mjs";
+import noGenericServices from "./rules/no-generic-services.mjs";
 import noHiddenAny from "./rules/no-hidden-any.mjs";
 import noInventedTypes from "./rules/no-invented-types.mjs";
 import noJsdocCasts from "./rules/no-jsdoc-casts.mjs";
@@ -29,6 +30,7 @@ export default {
     "effect-ui": effectUi,
     "import-boundaries": importBoundaries,
     "max-file-lines": maxFileLines,
+    "no-generic-services": noGenericServices,
     "no-hidden-any": noHiddenAny,
     "no-invented-types": noInventedTypes,
     "no-jsdoc-casts": noJsdocCasts,

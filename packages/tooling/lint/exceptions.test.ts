@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { Schema } from "effect";
 import { expect, it } from "vitest";
 import { exceptionsOf } from "./loopholes";
-import { EXCEPTIONS, OFF_EFFECT_DIAGNOSTICS, OFF_LINT_RULES } from "./pinned";
+import { ALLOWED_EFFECT_APIS, EXCEPTIONS, OFF_EFFECT_DIAGNOSTICS, OFF_LINT_RULES } from "./pinned";
 import { SQL_STATEMENT } from "./rules/no-raw-sql.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -45,6 +45,8 @@ it("allows no more exceptions than were reviewed", () => {
   ]);
   expect(OFF_LINT_RULES).toHaveLength(4);
   expect(OFF_EFFECT_DIAGNOSTICS).toHaveLength(5);
+  expect(ALLOWED_EFFECT_APIS.allowedExperimentalApis).toHaveLength(4);
+  expect(ALLOWED_EFFECT_APIS.allowedUnstableApis).toHaveLength(8);
   for (const [rule, most] of EXCEPTIONS) {
     expect(exceptionsOf(rules[rule]).length, `${rule} lists fewer exceptions: lower its number in pinned.ts and here`).toBe(most);
   }
@@ -66,3 +68,26 @@ it("lists for factorify/no-raw-sql only modules that still hold hand-written SQL
     expect(hasSql, `${path} holds no SQL any more: remove it from .oxlintrc.json`).toBe(true);
   }
 });
+
+it("allows only the changeable parts of Effect that are still used", () => {
+  const config = JSON.stringify({
+    name: "@effect/language-service",
+    diagnosticSeverity: { experimentalApiUsage: "error", unstableApiUsage: "error" },
+  });
+  const { stdout } = spawnSync(
+    join(root, "node_modules/.bin/effect-tsgo"),
+    ["diagnostics", "--project", "tsconfig.json", "--format", "text", "--severity", "error", "--lspconfig", config],
+    { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 },
+  );
+  const used = (rule: string) => [...stdout.matchAll(new RegExp(`effect\\(${rule}\\): \`([^\`]+)\``, "g"))].flatMap((match) => match[1] ?? []);
+  for (const [rule, allowed] of [
+    ["experimentalApiUsage", ALLOWED_EFFECT_APIS.allowedExperimentalApis],
+    ["unstableApiUsage", ALLOWED_EFFECT_APIS.allowedUnstableApis],
+  ] as const) {
+    const apis = used(rule);
+    for (const entry of allowed) {
+      const needed = apis.some((api) => api === entry || api.startsWith(`${entry}#`) || api.startsWith(`${entry}/`));
+      expect(needed, `${entry} is no longer used: remove it from tsconfig.json and pinned.ts`).toBe(true);
+    }
+  }
+}, 90_000);

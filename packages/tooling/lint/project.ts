@@ -1,4 +1,16 @@
-import ts from "typescript";
+import {
+  isCallExpression,
+  isElementAccessExpression,
+  isIdentifier,
+  isImportDeclaration,
+  isNamedImports,
+  isNamespaceImport,
+  isPropertyAccessExpression,
+  isStringLiteral,
+  type Node,
+} from "typescript/ast";
+import type { API } from "typescript/sync";
+
 export type TableDeclaration = {
   name: string;
   owner: string | undefined;
@@ -7,53 +19,50 @@ export type TableDeclaration = {
 
 /** Read only domain schemas for the project-wide ownership comparison. */
 export const schemaTables = (
+  typescript: Pick<API, "createSourceFile">,
   path: string,
   content: string,
 ): TableDeclaration[] => {
-  const source = ts.createSourceFile(
-    path,
-    content,
-    ts.ScriptTarget.Latest,
-    true,
-  );
+  using parsed = typescript.createSourceFile(path, content);
+  const source = parsed.sourceFile;
   const owner = /^packages\/domains\/([^/]+)\//.exec(path)?.[1];
   const factories = new Set<string>(),
     namespaces = new Set<string>();
   for (const node of source.statements) {
     if (
-      !ts.isImportDeclaration(node) ||
-      !ts.isStringLiteral(node.moduleSpecifier) ||
+      !isImportDeclaration(node) ||
+      !isStringLiteral(node.moduleSpecifier) ||
       node.moduleSpecifier.text !== "drizzle-orm/sqlite-core"
     )
       continue;
     const bindings = node.importClause?.namedBindings;
-    if (bindings && ts.isNamespaceImport(bindings))
+    if (bindings && isNamespaceImport(bindings))
       namespaces.add(bindings.name.text);
-    if (bindings && ts.isNamedImports(bindings))
+    if (bindings && isNamedImports(bindings))
       for (const binding of bindings.elements)
         if ((binding.propertyName ?? binding.name).text === "sqliteTable")
           factories.add(binding.name.text);
   }
   const tables: TableDeclaration[] = [];
-  const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node)) {
+  const visit = (node: Node) => {
+    if (isCallExpression(node)) {
       const factory =
-        (ts.isIdentifier(node.expression) &&
+        (isIdentifier(node.expression) &&
           factories.has(node.expression.text)) ||
-        (ts.isPropertyAccessExpression(node.expression) &&
-          ts.isIdentifier(node.expression.expression) &&
+        (isPropertyAccessExpression(node.expression) &&
+          isIdentifier(node.expression.expression) &&
           namespaces.has(node.expression.expression.text) &&
           node.expression.name.text === "sqliteTable") ||
-        (ts.isElementAccessExpression(node.expression) &&
-          ts.isIdentifier(node.expression.expression) &&
+        (isElementAccessExpression(node.expression) &&
+          isIdentifier(node.expression.expression) &&
           namespaces.has(node.expression.expression.text) &&
-          ts.isStringLiteral(node.expression.argumentExpression) &&
+          isStringLiteral(node.expression.argumentExpression) &&
           node.expression.argumentExpression.text === "sqliteTable");
       const name = node.arguments[0];
-      if (factory && name && ts.isStringLiteral(name))
+      if (factory && name && isStringLiteral(name))
         tables.push({ name: name.text, owner, path });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return tables;

@@ -5,7 +5,7 @@
 ```sh
 pnpm lint:oxlint    # the rules, on one file at a time
 pnpm lint:project   # tables, package cycles, secrets, suppressed checks and loosened settings
-pnpm lint:effect    # Effect's language-service diagnostics
+pnpm lint:effect    # Effect's diagnostics, on the Go compiler
 pnpm exec vitest run --project lint
 ```
 
@@ -27,6 +27,7 @@ pnpm exec vitest run --project lint
 | `factorify/effect-ui` | The workbench has no React, calls the API through its one client, and disables a `Button` through its `props` |
 | `factorify/datatable-url-state` | Table sorting, filters and pages live in the URL |
 | `factorify/no-hidden-any` | No library call that answers `any` or believes a type argument: `JSON.parse`, `.json()`, `Reflect.*`, `Object.assign`, `new Proxy`, `sql<T>`, bare `vi.fn()` |
+| `factorify/no-generic-services` | No type parameters on a service: Effect finds it by its key alone |
 | `factorify/no-type-predicate` | No written `x is T` or `asserts`, which TypeScript believes whatever the body does |
 | `factorify/no-overloads` | No overloads, which TypeScript compares only loosely with the body |
 | `factorify/no-invented-types` | No `declare`, namespaces, `!` after a name, or type parameter that only the answer mentions |
@@ -35,7 +36,7 @@ pnpm exec vitest run --project lint
 | `factorify/max-file-lines` | 800 lines of code in a module, 2,000 in a test or an app's entry |
 | `typescript/*` | No `any`, type assertions (except `as const`) or `!`, and with type information (`oxlint-tsgolint`) no use of a value whose type is a hidden `any` |
 
-Three rules list exceptions in `.oxlintrc.json`. `pinned.ts` holds how many each may have, and `exceptions.test.ts` fails when one is no longer needed.
+Three rules list exceptions in `.oxlintrc.json`. `pinned.ts` holds how many each may have, and `exceptions.test.ts` fails when one is no longer needed. The same goes for the parts of Effect that may still change: `tsconfig.json` lists the ones we use, and any other is an error.
 
 Each rule has a test beside it, and `plugin.test.ts` runs the real Oxlint with the real configuration over a small fixture repository. Oxlint's JavaScript plugins are still an alpha feature, so its version is pinned.
 

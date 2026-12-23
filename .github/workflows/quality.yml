@@ -18,9 +18,6 @@ jobs:
     name: Quality Gate
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      # Type-checking the whole workspace needs more than Node's default heap.
-      NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
