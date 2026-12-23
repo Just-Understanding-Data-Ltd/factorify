@@ -5,8 +5,6 @@ import { Schema } from "effect";
 /** The protocols of the built-in providers. "acp" is still taken from callers older than agy-stream-json, and stored as that. */
 export const AgentProtocolSchema = Schema.Literals([...AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL]);
 
-export { RunPrioritySchema };
-
 /**
  * Opt-in execution timeout in seconds, as Temporal's WorkflowExecutionTimeout: the run ends
  * timed_out once this long has passed since its creation (or latest resume), whatever it is doing.

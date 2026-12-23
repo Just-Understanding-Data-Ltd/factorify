@@ -1,8 +1,9 @@
 import { Schema } from "effect";
+import { RunPrioritySchema } from "@domains/factory-runs/api";
 import { WorkerLoadSchema } from "@domains/hosts/api";
 import { ArmStatusSchema } from "@factorify/sdk/factory-settings";
 import { RemarksSchema } from "@factorify/sdk/protocol";
-import { AgentProtocolSchema, ExecutionTimeoutSecSchema, RunPrioritySchema } from "./schemas-execution";
+import { AgentProtocolSchema, ExecutionTimeoutSecSchema } from "./schemas-execution";
 
 export { CLOSING_EVENTS, isTerminalRunStatus, RUN_STATUSES } from "@domains/factory-runs/api";
 export { ControlPlaneError } from "@factorify/runtime";
