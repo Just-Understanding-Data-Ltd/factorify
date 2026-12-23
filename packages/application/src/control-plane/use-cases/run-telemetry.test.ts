@@ -26,7 +26,7 @@ const decodeQuery = <I, E>(useCase: { readonly id: string; readonly input: Schem
   run(decodeUseCaseInput(useCase.id, useCase.input, raw));
 
 describe("a run's pass mark", () => {
-  it("comes with the run from its factory's rubric, 85 when it has none", async () => {
+  it("is the one the run was created with, 85 when its factory had no rubric, and its factory's for a run that has none of its own", async () => {
     const { db, deps, runId } = await setup();
     const markOf = async () => (await run(deps.execRepo.getRun(runId)))?.pass_threshold;
     expect(await markOf()).toBe(85);
@@ -39,6 +39,8 @@ describe("a run's pass mark", () => {
          VALUES ('example-editorial', 'F', '1', 'text/markdown', 'article', 1, 'rb72', 'now')`,
       )
       .run();
+    expect(await markOf()).toBe(85);
+    db.raw.exec(`UPDATE factory_runs SET manifest_json = json_remove(manifest_json, '$.rubric')`);
     expect(await markOf()).toBe(72);
     db.raw.close();
   });
@@ -114,9 +116,9 @@ describe("run telemetry use cases", () => {
     db.raw.close();
   });
 
-  it("lists the runs whose reviewer and judge disagree by the pass mark of their factory's rubric", async () => {
+  it("lists the runs whose reviewer and judge disagree by the pass mark they were created with", async () => {
     const { db, deps, runId } = await setup();
-    db.raw.exec(`INSERT INTO rubrics (id, name, version, pass_threshold, criteria_json, updated_at) VALUES ('rb', 'R', '1', 72, '[]', 'now')`);
+    db.raw.exec(`UPDATE factory_runs SET manifest_json = json_set(manifest_json, '$.rubric.passMark', 72)`);
     for (const [id, verdict, score] of [["low-pass", "bad", 72], ["agreed", "good", 72], ["high-fail", "good", 71]] as const) {
       addRun(db, runId, id, "passed");
       db.raw.prepare(`UPDATE factory_runs SET human_verdict = ?, rubric_score = ? WHERE id = ?`).run(verdict, score, id);

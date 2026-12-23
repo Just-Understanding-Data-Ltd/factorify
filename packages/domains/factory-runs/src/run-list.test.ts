@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { failureOf, run } from "@factorify/testing/testing";
+import { runAiPassed } from "./control-plane-runs";
 import { findRun, findRunRow, isRunBucket, makeRunList, RUN_BUCKETS, type RunListFilter } from "./run-list";
 import { RUN_STATUSES } from "./run-status";
 import { approvalGates, factoryRuns } from "./schema";
@@ -32,6 +33,28 @@ describe("one run", () => {
     expect(findRun(db, "r1")).toEqual({ ...row, pass_threshold: 72 });
     expect(findRun(db, "r2")?.pass_threshold).toBe(85);
     expect([findRun(db, "nobody"), findRunRow(db, "nobody")]).toEqual([undefined, undefined]);
+  });
+});
+
+describe("the rubric a run was created with", () => {
+  const pinned = { workflow: { name: "film", version: 1 }, rubric: { passMark: 60, criteriaJson: "[]" }, payload: { id: "9007199254740993" } };
+
+  // @spec INV-DUR-006
+  it("says whether the run passed, whatever its factory's is", async () => {
+    const judged = { rubric_score: 65, human_verdict: "bad", manifest_json: JSON.stringify(pinned) };
+    const { db, raw, ids } = setup({ id: "own", ...judged }, { id: "older", ...judged, manifest_json: "{}" });
+    withPassMark(raw);
+    expect(findRun(db, "own")?.pass_threshold).toBe(60);
+    expect([runAiPassed(db, "own"), runAiPassed(db, "older")]).toEqual([1, 0]);
+    // The judge passed what the reviewer found bad.
+    expect(await ids({ onlyDisagreements: true })).toEqual(["own"]);
+  });
+
+  it("is with the run, and its criteria are left out of a list", async () => {
+    const { db, list } = setup({ id: "r1", manifest_json: JSON.stringify(pinned) });
+    const { runs } = await run(list.page({ limit: 50 }));
+    expect(runs[0]?.manifest_json).toBe(JSON.stringify({ ...pinned, rubric: { passMark: 60 } }));
+    expect(findRun(db, "r1")?.manifest_json).toBe(JSON.stringify(pinned));
   });
 });
 

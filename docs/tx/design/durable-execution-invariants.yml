@@ -39,7 +39,7 @@ architecture: |
         of stages, which nothing can carry out)
     Nothing puts a run into paused today; the status is kept for old rows.
   - control-plane-runs.ts: creates runs, holds them for a review, and settles and wakes them.
-  - run-version-pin.ts: keeps a new run's factory version and workflow in its manifest_json (INV-DUR-006).
+  - run-version-pin.ts: keeps a new run's factory version, workflow and rubric in its manifest_json (INV-DUR-006).
   - run-cancellation.ts and run-timeouts.ts: cancel, terminate and time out (INV-DUR-007 to 010). A cancel
     request on a running run is a workflow_signals row with the reserved name `__cancel`. User signals may not
     use the `__` prefix.
@@ -68,7 +68,7 @@ data_model: |
   | workflow_journal.wait_json | accepts | The JSON Schema of the value that a signal's wait takes (INV-DUR-052) |
   | workflow_journal.status | invalidated | A forgotten result kept for history (INV-DUR-020) |
   | workflow_journal.status | retrying | A step whose try failed for now and was announced (INV-WF-088). It is running to everybody else |
-  | factory_runs.manifest_json | factoryVersion, workflow { name, version } | Written when the run is created (INV-DUR-006) |
+  | factory_runs.manifest_json | factoryVersion, workflow { name, version }, rubric { passMark, criteriaJson } | Written when the run is created (INV-DUR-006) |
   | factory_runs.history_pruned_at | ISO-8601 UTC, or NULL | When retention deleted the finished entries of the run, which cannot be resumed after it (INV-DUR-050) |
   | factory_runs.parent_close_policy | terminate, request_cancel, abandon | What a child does when its parent ends (INV-DUR-026) |
 
@@ -102,7 +102,7 @@ invariants:
     subsystem: run-lifecycle
     test_ref: packages/application/src/control-plane/workflow-engine.test.ts
   - id: INV-DUR-006
-    rule: "However a run is created (queue push, schedule, webhook, child spawn, topic proposal or benchmark replay), the control plane shall store the factory's version and the name and version of its workflow in the run's manifest_json, over anything the caller supplies, and claims, retries, resumes and rewinds shall keep the run to that workflow even after the factory names another."
+    rule: "However a run is created (queue push, schedule, webhook, child spawn, topic proposal or benchmark replay), the control plane shall store the factory's version, the name and version of its workflow, and its rubric's pass mark and criteria in the run's manifest_json, over anything the caller supplies. Claims, retries, resumes and rewinds shall keep the run to that workflow, its rubric and its pass mark even after the factory names others, and whatever decides or shows whether the run passed shall go by them. A run whose manifest names no rubric goes by its factory's. The factory's approval mode and its own minimum score for approving a review count as they stand, also for runs under way."
     enforcement: integration_test
     subsystem: run-lifecycle
     test_ref: packages/domains/factory-runs/src/run-version-pin.test.ts
@@ -289,6 +289,7 @@ failure_modes:
   - "Two writers race on one run (approval and cancel, completion and terminate): the loser's conditional update matches no row and reports conflict (INV-DUR-001)."
   - "A rewound or resumed step replays a stale saved result. Prevented by INV-DUR-018 and INV-DUR-020."
   - "A factory edit while runs are in flight changes the workflow they carry out. Prevented by INV-DUR-006."
+  - "A pass mark is raised while a run waits whose work was judged good and published: it would end as failed, or take another path on its replay and pay for other steps. Prevented by INV-DUR-006."
   - "An operator cancels a running run but the worker is gone: the lease expires and task-dispatch INV-DISPATCH-004 ends it cancelled instead of requeueing it."
   - "A client retries a signal after a timeout and the run receives it twice. Prevented by INV-DUR-013."
   - "A person sends a signal with a typing mistake: the run would fail, and fail again with the same value when it is resumed. Prevented by INV-DUR-052 and INV-DUR-053."

@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { MAX_ENTRY_VALUE_CHARS } from "@factorify/sdk/protocol";
 import { sweepControlPlane } from "../maintenance";
-import { failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
+import { registerVerticalPlugin } from "../plugins";
+import { factory, failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
 import type { ControlPlaneError } from "../schemas";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
 import { listRunEntries, resumeRun } from "../use-cases/runs";
@@ -688,6 +689,59 @@ describe("finishing", () => {
     yield* run.judge("judge-1", 10, 3);
     yield* run.judge("judge-2", 80);
     expect(yield* run.finish()).toBe("passed");
+  })));
+});
+
+/** Deploy the vertical again with this rubric. */
+const deployRubric = (passThreshold: number, criteriaJson: string) =>
+  registerVerticalPlugin(t.db, { id: "test", name: "Test", version: "2", factories: [], arms: [], rubrics: [{ id: "rb", name: "Rubric", version: "2", passThreshold, criteriaJson }] });
+
+describe("another rubric is deployed while a run is under way", () => {
+  // @spec INV-DUR-006
+  // @spec INV-WF-027
+  it("judges the run by the pass mark and the criteria it was created with, also when it is resumed", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("good");
+    yield* t.push("poor");
+    yield* deployRubric(90, '["short"]');
+    const good = yield* t.take("good");
+    expect(yield* good.open()).toMatchObject({ passMark: 80, rubric: '["clear"]' });
+    yield* good.judge("check", 85);
+    expect(yield* good.finish()).toBe("passed");
+
+    yield* deployRubric(50, '["short"]');
+    const poor = yield* t.take("poor");
+    yield* poor.judge("check", 75);
+    expect(yield* poor.finish()).toBe("failed");
+    expect(t.runRow("poor").last_error).toContain("the pass mark is 80");
+    yield* t.resume("poor", "check");
+    expect(yield* (yield* t.take("poor")).open()).toMatchObject({ passMark: 80, rubric: '["clear"]' });
+
+    yield* t.push("next");
+    expect(yield* (yield* t.take("next")).open()).toMatchObject({ passMark: 50, rubric: '["short"]' });
+  })));
+
+  // @spec INV-DUR-006
+  it("lets the factory's rule approve by the pass mark of the run, but asks a person as soon as the factory wants one", () => Effect.runPromise(Effect.gen(function* () {
+    const mode = (approvalMode: "auto_approve" | "needs_human_approve") =>
+      registerVerticalPlugin(t.db, { id: "rule", name: "Rule", version: "1", rubrics: [], arms: [], factories: [factory("rule", { approvalMode })] });
+    yield* mode("auto_approve");
+    const run = yield* t.begin("r1", "rule");
+    yield* run.judge("check", 85);
+    yield* deployRubric(90, "[]");
+    expect((yield* run.ask({ name: "first", kind: "review" })).state).toBe("ready");
+    yield* mode("needs_human_approve");
+    expect((yield* run.ask({ name: "second", kind: "review" })).state).toBe("waiting");
+  })));
+
+  // @spec INV-DUR-006
+  it("judges a run that has no pass mark of its own, from an earlier version, by the factory's", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    pinTo("r1", 1);
+    yield* deployRubric(90, '["short"]');
+    const run = yield* t.take("r1");
+    expect(yield* run.open()).toMatchObject({ passMark: 90, rubric: '["short"]' });
+    yield* run.judge("check", 85);
+    expect(yield* run.finish()).toBe("failed");
   })));
 });
 

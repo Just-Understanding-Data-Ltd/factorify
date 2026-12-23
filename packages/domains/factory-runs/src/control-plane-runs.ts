@@ -9,7 +9,7 @@ import { type ControlPlaneSqlite, countOf, idsOf } from "@factorify/runtime";
 import { CLEAR_RUN_LEASE, transitionRun, type RunTransitionResult } from "./run-state-machine";
 import { OPEN_RUN_STATUSES, type RunPriority } from "./run-status";
 import { DescendantRun, RunBreadcrumbNode } from "./run-tree-schema";
-import { pinRunManifest } from "./run-version-pin";
+import { DEFAULT_RUBRIC_PASS_THRESHOLD, pinRunManifest } from "./run-version-pin";
 
 const ArmCountRows = Schema.Array(Schema.Struct({ arm_id: Schema.String, n: Schema.Number }));
 
@@ -77,6 +77,12 @@ export const insertQueuedRootRun = (db: ControlPlaneSqlite, run: QueuedRootRun):
       ${run.executionTimeoutSec ?? null}, ${run.createdAt}, ${run.createdAt})`);
 };
 
+/**
+ * SQL for the manifest of the factory_runs row in scope without the criteria of its rubric. They can be long, and
+ * whoever lists runs does not read them.
+ */
+export const RUN_MANIFEST_IN_LIST_SQL = "CASE WHEN json_valid(factory_runs.manifest_json) THEN json_remove(factory_runs.manifest_json, '$.rubric.criteriaJson') ELSE factory_runs.manifest_json END";
+
 const BenchmarkSourceRun = Schema.Struct({
   id: Schema.String,
   factory_id: Schema.String,
@@ -92,7 +98,7 @@ export type BenchmarkSourceRun = typeof BenchmarkSourceRun.Type;
 /** What a benchmark case freezes from a run: its input, and the verdict and score it earned. */
 export const findRunForBenchmark = (db: ControlPlaneSqlite, runId: string): BenchmarkSourceRun | undefined =>
   Schema.decodeUnknownSync(Schema.Array(BenchmarkSourceRun))(
-    db.all(sql`SELECT id, factory_id, arm_id, title, manifest_json, input_sha256, human_verdict, rubric_score
+    db.all(sql`SELECT id, factory_id, arm_id, title, ${sql.raw(RUN_MANIFEST_IN_LIST_SQL)} AS manifest_json, input_sha256, human_verdict, rubric_score
       FROM factory_runs WHERE id = ${runId}`),
   )[0];
 
@@ -136,11 +142,11 @@ export const descendantRuns = (db: ControlPlaneSqlite, runId: string, maxHops: n
 export const countChildRuns = (db: ControlPlaneSqlite, runId: string): number =>
   countOf(db, sql`SELECT COUNT(*) AS n FROM factory_runs WHERE parent_run_id = ${runId}`);
 
-/** The rubric pass mark when a run's factory names no rubric: the rubrics table's default. */
-const DEFAULT_RUBRIC_PASS_THRESHOLD = 85;
-
-/** SQL for the pass mark of the factory_runs row in scope: its factory's default rubric pass_threshold. */
-export const RUN_PASS_THRESHOLD_SQL = `COALESCE((SELECT rb.pass_threshold FROM factories f JOIN rubrics rb ON rb.id = f.default_rubric_id WHERE f.id = factory_runs.factory_id), ${DEFAULT_RUBRIC_PASS_THRESHOLD})`;
+/**
+ * SQL for the pass mark of the factory_runs row in scope: the one it was created with, or that of its factory's
+ * rubric for a run from before runs kept their own. A manifest that cannot be read must not make a list fail.
+ */
+export const RUN_PASS_THRESHOLD_SQL = `COALESCE(CASE WHEN json_valid(factory_runs.manifest_json) THEN json_extract(factory_runs.manifest_json, '$.rubric.passMark') END, (SELECT rb.pass_threshold FROM factories f JOIN rubrics rb ON rb.id = f.default_rubric_id WHERE f.id = factory_runs.factory_id), ${DEFAULT_RUBRIC_PASS_THRESHOLD})`;
 
 /**
  * SQL for "did the judge pass the factory_runs row in scope": its score reaches the pass mark and nothing blocks
@@ -150,7 +156,7 @@ export const RUN_AI_PASSED_SQL = `(CASE WHEN rubric_score IS NOT NULL THEN rubri
 
 const PassMarkRows = Schema.Array(Schema.Struct({ pass_threshold: Schema.Number }));
 
-/** A factory's pass mark: the rule of RUN_PASS_THRESHOLD_SQL, for a caller that has no run. */
+/** A factory's pass mark as it stands, which its next runs get. A run has its own: RUN_PASS_THRESHOLD_SQL. */
 export const factoryPassMark = (db: ControlPlaneSqlite, factoryId: string): number =>
   Schema.decodeUnknownSync(PassMarkRows)(
     db.all(sql`SELECT rb.pass_threshold FROM factories f JOIN rubrics rb ON rb.id = f.default_rubric_id WHERE f.id = ${factoryId}`),

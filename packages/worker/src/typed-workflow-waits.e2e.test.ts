@@ -1,4 +1,5 @@
 /** What a run waits for, end to end: people, the factory's rule, time, signals and other runs. */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { command, humanReview, judge, runChild, sleep, step, waitForSignal, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
@@ -10,7 +11,44 @@ const { tempDir, pluginOf, openLab } = e2e();
 const Nothing = Schema.Struct({});
 const queues = { agent: 1 };
 
+/** The same verticals, deployed again with another pass mark than the 80 of `pluginOf`. */
+const withPassMark = (verticals: string, passMark: number): string => {
+  const next = tempDir();
+  mkdirSync(join(next, "lab"));
+  writeFileSync(join(next, "lab", "index.mjs"), readFileSync(join(verticals, "lab", "index.mjs"), "utf8").replace('"passThreshold":80', `"passThreshold":${passMark}`));
+  return next;
+};
+
 describe("a run that waits", () => {
+  // @spec INV-DUR-006
+  it("keeps its pass mark when another is deployed: it takes the same path again and ends as it was judged", async () => {
+    const made: Array<string> = [];
+    const paid = (name: string) => step(name, Effect.sync(() => (made.push(name), name)));
+    const post = workflow("post", { version: 1, input: Nothing }, (_, run) =>
+      Effect.gen(function* () {
+        const { score } = yield* judge("check", { handler: Effect.succeed({ score: 85 }) });
+        yield* paid(score >= run.passMark ? "publish" : "write-again");
+        yield* waitForSignal("seen", Schema.Json);
+        return "done";
+      }),
+    );
+    const dir = tempDir();
+    const verticals = pluginOf({ id: "posts", workflow: post });
+    const before = await openLab(verticals, { dir });
+    await before.push("posts", "run_judged");
+    await before.work("one", { workflows: [post], queues });
+    await before.until("run_judged", "sleeping");
+    await before.close();
+
+    const after = await openLab(withPassMark(verticals, 90), { dir });
+    await after.push("posts", "run_later");
+    await after.work("two", { workflows: [post], queues });
+    await after.signal("run_judged", "seen", {});
+    await after.until("run_judged", "passed");
+    await after.until("run_later", "sleeping");
+    expect(made).toEqual(["publish", "write-again"]);
+  }, 60_000);
+
   // @spec INV-WF-015
   it("ends when a person rejects the work, and never goes on", async () => {
     const pitch = workflow("pitch", { version: 1, input: Nothing }, () =>

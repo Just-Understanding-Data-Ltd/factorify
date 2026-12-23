@@ -5,13 +5,15 @@ description: Keep every setting that changes what a Factorify run does inside th
 
 # Settings belong to the run
 
-A workflow takes what decides its behaviour from its run, and from nowhere else. The run is fixed when it is queued, so these settings are too.
+A workflow takes what decides its behaviour from its run, and from nowhere else. All of it is saved with the run when it is queued, and nothing changes it after that.
 
 | Where | What belongs there | Who sets it |
 | --- | --- | --- |
 | `input` | What this one item is about: a topic, a length, a seed | Whoever queues the run, checked against the workflow's `input` schema |
 | `run.arm` | How the work is done, and what you want to compare: model, tone, temperature, voice, number of drafts | The arm the bandit, or the person who queued the run, chose |
-| `run.rubric`, `run.passMark` | What the work is judged by | The factory |
+| `run.rubric`, `run.passMark` | What the work is judged by | The factory's rubric, as it stood when the run was queued |
+
+The factory's `approvalMode` and `autoApproveMinScore` are not saved with the run. A change counts at once for runs under way, so that a person can be asked from now on. A workflow cannot read them.
 
 ## Why
 

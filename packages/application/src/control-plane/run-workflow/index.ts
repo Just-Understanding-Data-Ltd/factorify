@@ -15,7 +15,6 @@ import {
   countLiveEntries,
   enterStage,
   entryOutcome,
-  factoryPassMark,
   type FactoryEventEnvelope,
   findEntry,
   findWorkflowRun,
@@ -157,7 +156,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         input: runInput(run.manifest_json),
         arm: madeWith(run.manifest_json).settings,
         ...(run.criteria_json === null ? {} : { rubric: run.criteria_json }),
-        passMark: factoryPassMark(orm, run.factory_id),
+        passMark: run.pass_threshold,
         finished: finishedEntries(liveEntries(orm, run.runId)).map(({ row, outcome }) => ({ name: row.activity_name, kind: row.kind, outcome })),
         ...(feedback ? { feedback } : {}),
       };
@@ -327,8 +326,8 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       {
         mode: run.approval_mode === "auto_approve" ? "auto_approve" : "needs_human_approve",
         autoApproveIf: {
-          // The factory's own minimum always counts; the pass mark only for work that something scored.
-          minRubricScore: run.auto_approve_min_score ?? (verdict ? factoryPassMark(orm, run.factory_id) : undefined),
+          // The factory's own minimum always counts; the run's pass mark only for work that something scored.
+          minRubricScore: run.auto_approve_min_score ?? (verdict ? run.pass_threshold : undefined),
           maxBlockers: 0,
         },
       },
@@ -534,17 +533,16 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
   const finish = (workerId: string, input: FinishRunInput): Effect.Effect<FinishRunReply, ControlPlaneError> =>
     Effect.gen(function* () {
       const { runId, attempt, outcome } = input;
-      const { run, verdict, passMark } = yield* leased(
+      const { run, verdict } = yield* leased(
         workerId,
         input,
         (leasedRun) =>
           tooLarge(outcome, `run "${runId}"`) ?? {
             run: leasedRun,
             verdict: lastVerdict(liveEntries(orm, runId)),
-            passMark: factoryPassMark(orm, leasedRun.factory_id),
           },
       );
-      const down = verdict && !verdict.approvedSince ? turnedDown(verdict, passMark) : undefined;
+      const down = verdict && !verdict.approvedSince ? turnedDown(verdict, run.pass_threshold) : undefined;
       const failure = outcome.ok ? down : outcome.error;
       const value = outcome.ok ? outcome.value : null;
       // Work a judge turned down is kept too, so a person can look at it and overrule the judge.
