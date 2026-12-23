@@ -6,7 +6,7 @@ import {
   GepaTriggerInputSchema,
 } from "../schemas";
 import { BanditArmCreateInputSchema } from "../schemas-execution";
-import { contract, QueryText, READ, SPENDS, WRITE, WRITE_IDEMPOTENT } from "./contract";
+import { contract, QueryText, SPENDS, WRITE, WRITE_IDEMPOTENT } from "./contract";
 
 export const listBandits = contract({
   id: "bandits.list",

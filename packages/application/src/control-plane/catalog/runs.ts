@@ -4,7 +4,7 @@ import {
   RunControlInputSchema,
   RunResumeInputSchema,
 } from "../schemas-execution";
-import { contract, DELETE, QueryText, QueryWholeNumber, SPENDS, WRITE } from "./contract";
+import { contract, DELETE, QueryText, QueryWholeNumber, SPENDS } from "./contract";
 
 export const RunIdInput = Schema.Struct({ runId: Schema.String });
 

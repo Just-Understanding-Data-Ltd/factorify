@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "@domains/factory-runs";
 import { failureOf, run, tempDir } from "@factorify/testing/testing";
-import { type ControlPlaneDeps, decodeUseCaseInput } from "../use-case";
+import { decodeUseCaseInput } from "../use-case";
 import { listRunMessages, listRunStreamItems, recordRunMessage, recordRunStreamItem } from "./run-transcripts";
 import {
   getRun,
