@@ -1,4 +1,5 @@
-import { describe, it } from "vitest";
+import type { Schema } from "effect";
+import { describe, expect, it } from "vitest";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import type { ReviewFile } from "../protocol";
@@ -25,6 +26,21 @@ describe("the page of a factory that has none of its own", () => {
       .expect(Locator.tag("video")).toHaveAttributes({ src: "/files/cut.mp4", autoplay: false })
       .expect(section("To review")).toBeAbsent()
       .expect(HtmlLocator.role("link", { name: "voice.mp3" })).toExist();
+  });
+
+  // The run's film once played over a text that was to be judged.
+  it("has what the review asks about first, and starts the run's film only when it is that", () => {
+    const page = (show: Schema.Json) => open({ main: [film], files: [film], show, settings: { autoPlay: true } });
+    const order = (show: Schema.Json) => Locator.elements(page(show).root).flatMap((node) => (node.tag === "video" ? ["film"] : node.tag === "h2" && Locator.textOf(node) === "To review" ? ["text"] : []));
+    const cut = { uri: "file:///media/run_1/attempt-1/cut.mp4", sha256: "0", mimeType: "video/mp4", bytes: 10 };
+    for (const asked of [cut, { ask: "Too quick?", film: cut }]) {
+      page(asked).expect(Locator.tag("video")).toHaveAttributes({ autoplay: "" });
+      expect(order(asked)).toEqual(["film", "text"]);
+    }
+    for (const asked of ["The draft", { ask: "Too quick?" }]) {
+      page(asked).expect(Locator.tag("video")).toHaveAttributes({ autoplay: false });
+      expect(order(asked)).toEqual(["text", "film"]);
+    }
   });
 
   it("shows what the last step made when there is nothing else to see", () => {
