@@ -11,6 +11,7 @@ import { controlClass, fieldHintClass, fieldLabelClass, LabelledField } from "@w
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { BanditsQuery } from "@wb/features/bandits/queries";
+import { FormFooter } from "@wb/features/schedules/components/form-footer";
 import { actionsId } from "@wb/features/schedules/components/list-row";
 import { armName, FactoryField, QueueField, VariantField } from "@wb/features/schedules/components/run-fields";
 import { CreateWebhookCommand, IntakeQueuesQuery, UpdateWebhookCommand, WebhooksListQuery } from "@wb/features/schedules/queries";
@@ -151,7 +152,13 @@ export const WebhookForm = Html.component({
     /** The webhook to change, as it was when the form was opened. Null for a new one. */
     saved: Schema.NullOr(WebhookSchema),
   }),
-  model: Schema.Struct({ draft: WebhookDraftSchema, restOpen: Schema.Boolean, busy: Schema.Boolean }),
+  model: Schema.Struct({
+    draft: WebhookDraftSchema,
+    restOpen: Schema.Boolean,
+    busy: Schema.Boolean,
+    /** Why it was not saved, until something is changed. */
+    refusal: Schema.NullOr(Schema.String),
+  }),
   message: Message,
   events: WebhookFormEvents,
   queries: {
@@ -161,36 +168,36 @@ export const WebhookForm = Html.component({
     queues: { query: IntakeQueuesQuery, args: () => ({}) },
   },
 }).make({
-  init: ({ props: { saved } }) => ({ draft: saved === null ? newWebhookDraft : webhookDraftOf(saved), restOpen: false, busy: false }),
+  init: ({ props: { saved } }) => ({ draft: saved === null ? newWebhookDraft : webhookDraftOf(saved), restOpen: false, busy: false, refusal: null }),
   update: {
-    Changed: ($, { change: changed }) => $.evolve({ draft: { ...$.model.draft, ...changed } }),
+    Changed: ($, { change: changed }) => $.evolve({ draft: { ...$.model.draft, ...changed }, refusal: null }),
     AddedCondition: ($) => {
       const { conditions } = $.model.draft;
-      return $.evolve({ draft: { ...$.model.draft, conditions: [...conditions, newCondition] } }).run(HtmlCommand.focus(ConditionPart.at(conditions.length), () => Component.noop));
+      return $.evolve({ draft: { ...$.model.draft, conditions: [...conditions, newCondition] }, refusal: null }).run(HtmlCommand.focus(ConditionPart.at(conditions.length), () => Component.noop));
     },
     RemovedCondition: ($, { index }) =>
-      $.evolve({ draft: { ...$.model.draft, conditions: $.model.draft.conditions.filter((_, at) => at !== index) } }).run(HtmlCommand.focus(AddCondition, () => Component.noop)),
-    PickedFactory: ($, { factoryId }) => $.evolve({ draft: withFactory($.model.draft, factoryId, $.props.saved) }),
+      $.evolve({ draft: { ...$.model.draft, conditions: $.model.draft.conditions.filter((_, at) => at !== index) }, refusal: null }).run(HtmlCommand.focus(AddCondition, () => Component.noop)),
+    PickedFactory: ($, { factoryId }) => $.evolve({ draft: withFactory($.model.draft, factoryId, $.props.saved), refusal: null }),
     ToggledRest: ($, { open }) => $.evolve({ restOpen: open }),
     Submitted: ($) => {
       const { saved } = $.props;
       const { answer, deleted } = subject({ saved, draft: $.model.draft }, { factories: lastLoaded($.queries.factories) ?? [], webhooks: lastLoaded($.queries.webhooks) });
       if (!answer.ok || $.model.busy) return $;
       if (saved === null || deleted) {
-        return $.evolve({ busy: true }).run(
+        return $.evolve({ busy: true, refusal: null }).run(
           CreateWebhookCommand.make({ ...answer.fields, ...answer.headers }).pipe(ends(({ trigger, signingSecretOnce }) => Message.Created({ webhook: trigger, secret: signingSecretOnce }))),
         );
       }
       const changes = changesIn(webhookFieldsIn(saved), answer.fields);
       if (Object.keys(changes).length === 0) return $.emit(WebhookFormEvents.Closed());
-      return $.evolve({ busy: true }).run(UpdateWebhookCommand.make({ triggerId: saved.id, ...changes }).pipe(ends(({ trigger }) => Message.Saved({ name: trigger.name }))));
+      return $.evolve({ busy: true, refusal: null }).run(UpdateWebhookCommand.make({ triggerId: saved.id, ...changes }).pipe(ends(({ trigger }) => Message.Saved({ name: trigger.name }))));
     },
     Created: ($, created) => $.emit(WebhookFormEvents.Created(created)),
     Saved: ($, { name }) => $.send(ToastProvider, toast.success({ id: "webhook-saved", title: `Saved "${name}"` })).emit(WebhookFormEvents.Closed()),
-    NotSaved: ($, { why }) => $.send(ToastProvider, toast.error({ id: "webhook-error", title: "The webhook was not saved", description: why })).evolve({ busy: false }),
+    NotSaved: ($, { why }) => $.evolve({ busy: false, refusal: why }),
     Closed: ($) => $.emit(WebhookFormEvents.Closed()),
   },
-  view: (h, { draft, restOpen, busy }) => {
+  view: (h, { draft, restOpen, busy, refusal }) => {
     const { saved } = h.props;
     const factories = lastLoaded(h.queries.factories);
     const { factory, names, suggestedName, answer, deleted, changedSince } = subject({ saved, draft }, { factories: factories ?? [], webhooks: lastLoaded(h.queries.webhooks) });
@@ -215,11 +222,13 @@ export const WebhookForm = Html.component({
           onClose: Message.Closed(),
           returnTo: saved === null ? undefined : actionsId(saved.id),
           onSubmit: Message.Submitted(),
-          footer: [
-            lacks === undefined ? null : h.p.class("mr-auto min-w-0 flex-1 basis-52 text-xs text-muted-foreground").children(lacks),
-            Button(h, { variant: "outline", class: "max-sm:h-9" }).on("click", () => Message.Closed()).children("Cancel"),
-            Button(h, { class: "max-sm:h-9", props: { disabled: busy || factories === null || !answer.ok, type: "submit" } }).children(deleted ? "Create it again" : isNew ? "Create webhook" : "Save"),
-          ],
+          footer: FormFooter(h, {
+            lacks,
+            refusal,
+            onCancel: Message.Closed(),
+            send: deleted ? "Create it again" : isNew ? "Create webhook" : "Save",
+            canSend: factories !== null && answer.ok && !busy,
+          }),
         },
         h.div.class("space-y-5").children(
           notice === undefined ? null : h.p.class("rounded-lg bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200").children(notice),

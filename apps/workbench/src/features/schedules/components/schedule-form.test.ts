@@ -134,14 +134,11 @@ describe("the form of a schedule", () => {
       .emitted(ScheduleFormEvents.Closed());
   });
 
-  it("stays open with what was typed when the control plane refuses", () => {
-    open()
-      .type(box("Name"), "Evening")
-      .click(create)
-      .fail(CreateScheduleCommand, busy)
-      .sent(ToastProvider, toast.error({ id: "schedule-error", title: "The schedule was not saved", description: "Busy" }))
-      .expect(box("Name")).toHaveValue("Evening")
-      .expect(create).toBeDisabled(false);
+  it("stays open with what was typed when the control plane refuses, and says why until something is changed", () => {
+    const refused = open().type(box("Name"), "Evening").click(create).fail(CreateScheduleCommand, busy);
+    refused.expect(role("alert")).toHaveText("It was not saved. Busy").expect(box("Name")).toHaveValue("Evening").expect(create).toBeDisabled(false);
+    refused.click(create).expect(role("alert")).toBeAbsent().fail(CreateScheduleCommand, busy).expect(role("alert")).toExist();
+    refused.type(box("Name"), "Evenings").expect(role("alert")).toBeAbsent();
   });
 
   it("shows what is saved, and sends only what was changed", () => {

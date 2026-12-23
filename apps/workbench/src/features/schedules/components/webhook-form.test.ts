@@ -97,10 +97,10 @@ describe("the form of a webhook", () => {
     form.loaded("factories", factories).expect(select("Factory")).toHaveValue("articles").click(create).expectHas(CreateWebhookCommand.make(asked).pipe(anyAnswer));
   });
 
-  it("stays open, with what was typed, when the control plane refuses", () => {
-    open().type(box("Name"), "Alerts").click(create).expect(create).toBeDisabled().fail(CreateWebhookCommand, busy)
-      .sent(ToastProvider, toast.error({ id: "webhook-error", title: "The webhook was not saved", description: "Busy" }))
-      .expect(box("Name")).toHaveValue("Alerts").expect(create).toBeDisabled(false);
+  it("stays open with what was typed when the control plane refuses, and says why until something is changed", () => {
+    const refused = open().type(box("Name"), "Alerts").click(create).expect(create).toBeDisabled().fail(CreateWebhookCommand, busy);
+    refused.expect(role("alert")).toHaveText("It was not saved. Busy").expect(box("Name")).toHaveValue("Alerts").expect(create).toBeDisabled(false);
+    refused.click(button("Add a condition")).resolve(...focused).expect(role("alert")).toBeAbsent();
   });
 
   it("says when it was changed or deleted somewhere else, and can make it again", () => {

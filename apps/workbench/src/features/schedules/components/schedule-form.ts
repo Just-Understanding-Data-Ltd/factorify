@@ -3,7 +3,6 @@ import { Schema, Struct } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { Button } from "@wb/components/ui/button";
 import { Dialog } from "@wb/components/ui/dialog";
 import { Fold } from "@wb/components/ui/fold";
 import { Input } from "@wb/components/ui/input";
@@ -11,6 +10,7 @@ import { controlClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { BanditsQuery } from "@wb/features/bandits/queries";
+import { FormFooter } from "@wb/features/schedules/components/form-footer";
 import { actionsId } from "@wb/features/schedules/components/list-row";
 import { armName, FactoryField, QueueField, VariantField } from "@wb/features/schedules/components/run-fields";
 import { StartValuesFields } from "@wb/features/schedules/components/start-values-fields";
@@ -72,7 +72,13 @@ export const ScheduleForm = Html.component({
     /** The times that a new one starts from. */
     timing: TimingChoiceSchema,
   }),
-  model: Schema.Struct({ draft: ScheduleDraftSchema, restOpen: Schema.Boolean, busy: Schema.Boolean }),
+  model: Schema.Struct({
+    draft: ScheduleDraftSchema,
+    restOpen: Schema.Boolean,
+    busy: Schema.Boolean,
+    /** Why it was not saved, until something is changed. */
+    refusal: Schema.NullOr(Schema.String),
+  }),
   message: Message,
   events: ScheduleFormEvents,
   queries: {
@@ -82,10 +88,10 @@ export const ScheduleForm = Html.component({
     queues: { query: IntakeQueuesQuery, args: () => ({}) },
   },
 }).make({
-  init: ({ props: { saved, timing } }) => ({ draft: saved === null ? newDraft(timing, ownZone()) : draftOf(saved), restOpen: false, busy: false }),
+  init: ({ props: { saved, timing } }) => ({ draft: saved === null ? newDraft(timing, ownZone()) : draftOf(saved), restOpen: false, busy: false, refusal: null }),
   update: {
-    Changed: ($, { change: changed }) => $.evolve({ draft: { ...$.model.draft, ...changed } }),
-    PickedFactory: ($, { factoryId }) => $.evolve({ draft: withFactory($.model.draft, factoryId, $.props.saved && draftOf($.props.saved)) }),
+    Changed: ($, { change: changed }) => $.evolve({ draft: { ...$.model.draft, ...changed }, refusal: null }),
+    PickedFactory: ($, { factoryId }) => $.evolve({ draft: withFactory($.model.draft, factoryId, $.props.saved && draftOf($.props.saved)), refusal: null }),
     ToggledRest: ($, { open }) => $.evolve({ restOpen: open }),
     Submitted: ($) => {
       const { saved } = $.props;
@@ -93,13 +99,13 @@ export const ScheduleForm = Html.component({
       if (!answer.ok || $.model.busy) return $;
       if (saved === null || deleted) {
         const as = saved === null ? {} : { status: saved.status, priority: saved.priority };
-        return $.evolve({ busy: true }).run(
+        return $.evolve({ busy: true, refusal: null }).run(
           CreateScheduleCommand.make({ ...answer.fields, ...as }).pipe(ends(({ schedule }) => Message.Saved({ schedule, created: true }))),
         );
       }
       const changes = changesIn(fieldsIn(saved), answer.fields);
       if (Object.keys(changes).length === 0) return $.emit(ScheduleFormEvents.Closed());
-      return $.evolve({ busy: true }).run(
+      return $.evolve({ busy: true, refusal: null }).run(
         UpdateScheduleCommand.make({ scheduleId: saved.id, ...changes }).pipe(ends(({ schedule }) => Message.Saved({ schedule, created: false }))),
       );
     },
@@ -107,10 +113,10 @@ export const ScheduleForm = Html.component({
       const next = schedule.status === "paused" ? "It is off, so it starts nothing." : `It runs next ${nextInWords(schedule, $.props.now)}.`;
       return $.send(ToastProvider, toast.success({ id: "schedule-saved", title: `${created ? "Created" : "Saved"} "${schedule.name}"`, description: next })).emit(ScheduleFormEvents.Closed());
     },
-    NotSaved: ($, { why }) => $.send(ToastProvider, toast.error({ id: "schedule-error", title: "The schedule was not saved", description: why })).evolve({ busy: false }),
+    NotSaved: ($, { why }) => $.evolve({ busy: false, refusal: why }),
     Closed: ($) => $.emit(ScheduleFormEvents.Closed()),
   },
-  view: (h, { draft, restOpen, busy }) => {
+  view: (h, { draft, restOpen, busy, refusal }) => {
     const { saved, now } = h.props;
     const factories = lastLoaded(h.queries.factories);
     const { factory, names, suggestedName, answer, deleted, changedSince } = subject({ saved, draft }, { factories: factories ?? [], schedules: lastLoaded(h.queries.schedules)?.schedules });
@@ -122,7 +128,6 @@ export const ScheduleForm = Html.component({
       : changedSince
         ? "This schedule was changed while the form was open. What you leave alone here stays as it is there."
         : undefined;
-    const ready = factories !== null && answer.ok;
     // What is wrong is said at its field, and here when that cannot be seen.
     const lacks = factories === null ? "The factories are still loading" : answer.ok || answer.about === "when" || (answer.about === "rest" && restOpen) ? undefined : answer.message;
 
@@ -135,13 +140,13 @@ export const ScheduleForm = Html.component({
           onClose: Message.Closed(),
           returnTo: saved === null ? undefined : actionsId(saved.id),
           onSubmit: Message.Submitted(),
-          footer: [
-            lacks === undefined ? null : h.p.class("mr-auto min-w-0 flex-1 basis-52 text-xs text-muted-foreground").children(lacks),
-            Button(h, { variant: "outline", class: "max-sm:h-9" }).on("click", () => Message.Closed()).children("Cancel"),
-            Button(h, { class: "max-sm:h-9", props: { disabled: busy || !ready, type: "submit" } }).children(
-              deleted ? "Create it again" : saved === null ? "Create schedule" : "Save",
-            ),
-          ],
+          footer: FormFooter(h, {
+            lacks,
+            refusal,
+            onCancel: Message.Closed(),
+            send: deleted ? "Create it again" : saved === null ? "Create schedule" : "Save",
+            canSend: factories !== null && answer.ok && !busy,
+          }),
         },
         h.div.class("space-y-5").children(
           notice === undefined ? null : h.p.class("rounded-lg bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200").children(notice),
