@@ -1,5 +1,5 @@
 /** What a vertical says about its factories, rubrics and arms, and what a factory may opt in to: a reward made of metrics, and agents whose instructions may be improved. */
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 import { MEDIA_TYPE } from "./file-types";
 import { type ReviewSettings, WorkflowRefSchema } from "./protocol";
 import { AgentSchema } from "./settings";
@@ -47,16 +47,16 @@ export const RewardFormulaSchema = Schema.Struct({
 );
 export type RewardFormula = typeof RewardFormulaSchema.Type;
 
-export const DEFAULT_LEARN_FROM = { minRuns: 20, worst: 0.25, best: 0.25 } as const;
+const DEFAULT_LEARN_FROM = { minRuns: 20, worst: 0.25, best: 0.25 } as const;
 
-/** Learn from measured reward outcomes instead of judge scores and human verdicts. */
-export const LearnFromSchema = Schema.Struct({
+/** Learn from what runs earned, in place of what a judge or a person said of them. */
+const LearnFromSchema = Schema.Struct({
   by: Schema.Literal("reward"),
-  /** Minimum fully measured runs of the parent arm required before proposing. Default 20. */
+  /** How many runs of the arm must have been measured in full. 20 by default. */
   minRuns: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(4)))),
-  /** Share of the ranked cohort taken as worst runs (traces). Default 0.25. */
+  /** Which part of them, those that earned least, is what went wrong. A quarter by default. */
   worst: Schema.optionalKey(Share),
-  /** Share of the ranked cohort taken as best runs (good examples). Default 0.25. */
+  /** Which part of them, those that earned most, is what went well. A quarter by default. */
   best: Schema.optionalKey(Share),
 }).pipe(
   Schema.check(
@@ -68,29 +68,29 @@ export const LearnFromSchema = Schema.Struct({
 );
 export type LearnFrom = typeof LearnFromSchema.Type;
 
-export interface ResolvedLearnFrom {
-  readonly by: "reward";
-  readonly minRuns: number;
-  readonly worst: number;
-  readonly best: number;
-}
-
-export const resolveLearnFrom = (learnFrom: LearnFrom): ResolvedLearnFrom => ({
-  by: learnFrom.by,
-  minRuns: learnFrom.minRuns ?? DEFAULT_LEARN_FROM.minRuns,
-  worst: learnFrom.worst ?? DEFAULT_LEARN_FROM.worst,
-  best: learnFrom.best ?? DEFAULT_LEARN_FROM.best,
-});
-
 export const ImproveSchema = Schema.Struct({
   /** Names of the factory's agents. */
   agents: Schema.Array(Schema.NonEmptyString),
   /** What a proposal must leave as it is, one rule each. The rubric's criteria always count among them. */
   keep: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
-  /** Optional outcome-based learning mode; omitted keeps judge-score and human-verdict mode. */
+  /** What proposals learn from. Without it, from what judges and people said of the runs. */
   learnFrom: Schema.optionalKey(LearnFromSchema),
 });
 export type Improve = typeof ImproveSchema.Type;
+
+/** How proposals learn from what runs earned, with nothing left out. */
+export interface MeasuredLearning extends Required<Omit<LearnFrom, "by">> {
+  /** It counts one metric or more. */
+  readonly formula: RewardFormula;
+}
+
+/** How a factory's proposals learn from its reward: undefined when they do not, or why they cannot. */
+export const measuredLearning = ({ learnFrom }: Improve, reward: RewardFormula | undefined): Result.Result<MeasuredLearning | undefined, string> => {
+  if (!learnFrom) return Result.succeed(undefined);
+  if (!reward || reward.metrics.length === 0) return Result.fail("sets improve.learnFrom, but its reward has no metrics");
+  const { minRuns, worst, best } = { ...DEFAULT_LEARN_FROM, ...learnFrom };
+  return Result.succeed({ formula: reward, minRuns, worst, best });
+};
 
 /** Whether reviews wait for a person or pass by themselves. */
 const ApprovalModeSchema = Schema.Literals(["needs_human_approve", "auto_approve"]);

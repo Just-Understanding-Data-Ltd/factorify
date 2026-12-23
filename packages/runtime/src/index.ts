@@ -85,6 +85,14 @@ export const utcDayStart = (now: Date): string => `${now.toISOString().slice(0, 
 /** Whether it is less than `forMs` since `at`. A time yet to come does not count: the clock was wrong and has been put right. */
 export const isRecent = (at: number | undefined, forMs: number, now: Date): boolean => at !== undefined && at <= now.getTime() && now.getTime() < at + forMs;
 
+/** The middle value, or the mean of the two in the middle. 0 for none. */
+export const median = (values: ReadonlyArray<number>): number => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = (index: number) => sorted[index] ?? 0;
+  const half = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? at(half) : (at(half - 1) + at(half)) / 2;
+};
+
 /** A new row id, such as `sig_1b9d6bcd-bbf`. */
 export const newId = (prefix: string, length = 12): string => `${prefix}_${crypto.randomUUID().slice(0, length)}`;
 

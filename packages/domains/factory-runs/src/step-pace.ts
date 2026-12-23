@@ -4,7 +4,7 @@
  */
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
-import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { type ControlPlaneSqlite, median } from "@factorify/runtime";
 import { isNote } from "@factorify/sdk/protocol";
 import { liveEntries } from "./run-entries";
 
@@ -16,13 +16,6 @@ const MAX_RUNS_READ = 200;
 const MAX_STEPS = 50;
 
 const Durations = Schema.Array(Schema.Struct({ name: Schema.String, duration_ms: Schema.Number }));
-
-const median = (values: ReadonlyArray<number>): number => {
-  const sorted = [...values].sort((a, b) => a - b);
-  const at = (index: number) => sorted[index] ?? 0;
-  const half = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? at(half) : (at(half - 1) + at(half)) / 2;
-};
 
 /**
  * What each of these steps usually takes: the median of the last runs of the same factory and arm that passed,

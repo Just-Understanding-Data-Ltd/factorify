@@ -8,6 +8,7 @@ import {
   type FactorifyVerticalPlugin,
   type Improve,
   ImproveSchema,
+  measuredLearning,
   type RewardFormula,
   RewardFormulaSchema,
   VerticalArmSpecSchema,
@@ -92,10 +93,7 @@ const readImprove = (
     const known = agents.map(({ name }) => name).join(", ") || "none";
     return Result.fail(`has an improve that names "${unknown.join('", "')}", which it does not declare. Its agents: ${known}`);
   }
-  if (improve.success.learnFrom !== undefined && (!reward || reward.metrics.length === 0)) {
-    return Result.fail("has improve.learnFrom set to learn from reward, but its reward has no metrics");
-  }
-  return Result.succeed(improve.success);
+  return Result.map(measuredLearning(improve.success, reward), () => improve.success);
 };
 
 /**

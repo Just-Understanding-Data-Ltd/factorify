@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, count, countDistinct, desc, eq, gt, gte, inArray, isNull, max, notExists, type SQL, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { isRunStatus, rewardMetricKeys, type RunStatus } from "@domains/factory-runs";
+import { isRunStatus, recordedFor, type RunStatus } from "@domains/factory-runs";
 import { factoryEvents, factoryRuns } from "@domains/factory-runs/schema";
 import { PROPOSAL_FACTORY_ID, ProposalInput } from "@factorify/optimizer/proposal";
 import { type ControlPlaneSqlite, isJsonObject } from "@factorify/runtime";
@@ -220,9 +220,7 @@ export const countRunsSinceProposal = (db: ControlPlaneSqlite, factoryId: string
       and(
         eq(factoryEvents.factory_id, factoryId),
         gt(factoryEvents.occurred_at, lastLookedAt(db, factoryId)),
-        reward
-          ? and(eq(factoryEvents.event_type, "metric_recorded"), inArray(sql`json_extract(${factoryEvents.payload_json}, '$.metricKey')`, [...rewardMetricKeys(reward)]))
-          : inArray(factoryEvents.event_type, [...ENDING_EVENTS]),
+        reward ? recordedFor(reward) : inArray(factoryEvents.event_type, [...ENDING_EVENTS]),
       ),
     )
     .get()?.n ?? 0;

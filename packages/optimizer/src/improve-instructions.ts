@@ -6,7 +6,7 @@
 import { Agent, agent, defineFactory, definePlugin, step, StepError, workflow } from "@factorify/sdk";
 import type { AgentChoice } from "@factorify/sdk/protocol";
 import { Effect, type Schema } from "effect";
-import { Proposal, PROPOSAL_FACTORY_ID, ProposalInput } from "./proposal";
+import { asSent, Proposal, PROPOSAL_FACTORY_ID, ProposalInput } from "./proposal";
 
 /** The step whose value is the answer once it was accepted. */
 export const ACCEPTED_STEP = "accept";
@@ -26,12 +26,7 @@ const proposalProblem = (current: string, proposed: Proposal): string | undefine
   return undefined;
 };
 
-/** Text from outside, as JSON that cannot close the tag it stands in. */
-const encoded = (value: Schema.Json): string => JSON.stringify(value).replaceAll("<", "\\u003c");
-const asData = (tag: string, value: Schema.Json): string => `<${tag}>\n${encoded(value)}\n</${tag}>`;
-
-/** How many characters of the question a value takes, for whoever collects what is to be read. */
-export const promptChars = (value: Schema.Json): number => encoded(value).length;
+const asData = (tag: string, value: Schema.Json): string => `<${tag}>\n${asSent(value)}\n</${tag}>`;
 
 export const reflectionPrompt = ({ agent: name, targetFactoryId, instructions, keep, traces, goodExamples, learnFrom }: ProposalInput): string => {
   const header = [

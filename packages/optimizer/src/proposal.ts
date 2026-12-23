@@ -1,6 +1,6 @@
 /**
- * What a proposal is made from and what it answers with: schemas only, so whoever asks for one, keeps one or
- * shows one can read it without the workflow.
+ * What a proposal is made from, how that is sent and what is answered, without the workflow, for whoever asks
+ * for a proposal, keeps one or shows one.
  */
 import { AgentChoiceSchema } from "@factorify/sdk/protocol";
 import { Schema } from "effect";
@@ -58,3 +58,9 @@ export const Proposal = Schema.Struct({
   instructions: Schema.String.annotate({ description: "The complete new instructions for the agent" }),
 });
 export type Proposal = typeof Proposal.Type;
+
+/** Text from outside, as JSON that cannot close the tag it stands in. */
+export const asSent = (value: Schema.Json): string => JSON.stringify(value).replaceAll("<", "\\u003c");
+
+/** How many characters a value takes where it is sent. One character of text can take six. */
+export const promptChars = (value: Schema.Json): number => asSent(value).length;

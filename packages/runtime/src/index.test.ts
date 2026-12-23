@@ -6,7 +6,7 @@ import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { closeWithTest, failureOf, tempDir } from "@factorify/testing/testing";
-import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, isRecent, refuse, utcDayStart } from "./index";
+import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, isRecent, median, refuse, utcDayStart } from "./index";
 
 const jobs = sqliteTable("jobs", { id: text("id").primaryKey(), tries: integer("tries").notNull() });
 
@@ -110,4 +110,8 @@ it("takes a time for recent while it lasts, but not one yet to come, as when the
   const now = new Date("2026-06-01T12:00:00.000Z");
   const minutesAgo = (minutes: number) => now.getTime() - minutes * 60_000;
   expect([undefined, minutesAgo(60), minutesAgo(59), minutesAgo(0), minutesAgo(-1)].map((at) => isRecent(at, 3_600_000, now))).toEqual([false, false, true, true, false]);
+});
+
+it("takes the middle value for the median, or the mean of the two in the middle", () => {
+  expect([[], [7], [10, 9, 1], [100, 2, 1, 4]].map(median)).toEqual([0, 7, 9, 3]);
 });
