@@ -13,6 +13,7 @@ export const OrderButton = <Msg>(h: Html.H<Msg>, newestFirst: boolean, onToggle:
 export const HistoryTable = <Row, Msg>(
   h: Html.H<Msg>,
   opts: {
+    /** What each column is called: nothing for the one with the arrow. */
     readonly columns: ReadonlyArray<string>;
     readonly rows: ReadonlyArray<Row>;
     readonly idOf: (row: Row) => string;
@@ -24,7 +25,7 @@ export const HistoryTable = <Row, Msg>(
   },
 ) =>
   Table(h).children(
-    TableHeader(h).children(TableRow(h).children(opts.columns.map((name) => TableHead(h).key(name).children(name)))),
+    TableHeader(h).children(TableRow(h).children(opts.columns.map((name) => TableHead(h, { class: name === "" ? "w-8" : "" }).key(name).children(name)))),
     TableBody(h).children(
       opts.rows.flatMap((row, index) => {
         const id = opts.idOf(row);
