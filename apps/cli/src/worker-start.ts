@@ -61,12 +61,16 @@ export const findToken = (env: CommandContext["env"], print: (line: string) => v
   );
 };
 
-/** An interval from the environment. Blank leaves it to the worker; a typo must not make it ask without a pause. */
-const intervalFrom = (env: CommandContext["env"], name: string, least: number) => {
+/** Half of the shortest `lease_reclaim_ttl_sec`: a worker that is quiet for longer than that setting loses its runs. */
+const LONGEST_HEARTBEAT_MS = 30_000;
+
+/** An interval from the environment. Blank leaves it to the worker; a typo must not make it ask without a pause, or be quiet for so long that it counts as gone. */
+const intervalFrom = (env: CommandContext["env"], name: string, least: number, most = Number.MAX_SAFE_INTEGER) => {
   const text = env[name]?.trim();
   if (!text) return Effect.succeed(undefined);
   const ms = /^\d+$/.test(text) ? Number(text) : 0;
-  return ms >= least && Number.isSafeInteger(ms) ? Effect.succeed(ms) : Effect.fail(`${name} must be a whole number of milliseconds, ${least} or more`);
+  const allowed = most === Number.MAX_SAFE_INTEGER ? `${least} or more` : `from ${least} to ${most}`;
+  return ms >= least && ms <= most ? Effect.succeed(ms) : Effect.fail(`${name} must be a whole number of milliseconds, ${allowed}`);
 };
 
 const refusal = (error: WorkerStartError, url: string, token: WorkerToken | undefined): string =>
@@ -79,7 +83,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
   if (!URL.canParse(url)) return yield* Effect.fail(`Not a URL: ${url}. The control plane's address looks like http://127.0.0.1:4310`);
 
   const pollIntervalMs = yield* intervalFrom(env, "FACTORIFY_POLL_MS", 250);
-  const heartbeatIntervalMs = yield* intervalFrom(env, "FACTORIFY_HEARTBEAT_MS", 1000);
+  const heartbeatIntervalMs = yield* intervalFrom(env, "FACTORIFY_HEARTBEAT_MS", 1000, LONGEST_HEARTBEAT_MS);
 
   if (env["FACTORIFY_LANES"]?.trim()) return yield* Effect.fail("FACTORIFY_LANES is now FACTORIFY_QUEUES. Rename it where you set it.");
   const queuesText = flags.get("queues") ?? (env["FACTORIFY_QUEUES"]?.trim() || undefined);

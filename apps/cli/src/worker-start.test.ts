@@ -106,6 +106,7 @@ describe("factorify worker start", () => {
       ["FACTORIFY_POLL_MS", "0"],
       ["FACTORIFY_HEARTBEAT_MS", "-5"],
       ["FACTORIFY_HEARTBEAT_MS", "999"],
+      ["FACTORIFY_HEARTBEAT_MS", "30001"],
     ] as const) {
       const { exitCode, stderr } = await run([], { ...env, [name]: value }, cp.url);
       expect(exitCode).toBe(1);

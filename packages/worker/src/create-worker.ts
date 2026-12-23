@@ -52,6 +52,7 @@ export interface WorkerOptions {
   /** Which code it runs, shown beside it; read from Factorify's checkout by default. */
   readonly version?: string | undefined;
   readonly pollIntervalMs?: number | undefined;
+  /** How often it says that it is alive; 15 seconds by default. One that is quiet for longer than `[workers] lease_reclaim_ttl_sec`, 90 seconds by default, loses its runs. */
   readonly heartbeatIntervalMs?: number | undefined;
   /** How often a held run's lease is renewed, which is also how soon a cancellation is noticed; 30 seconds by default. */
   readonly leaseRenewIntervalMs?: number | undefined;

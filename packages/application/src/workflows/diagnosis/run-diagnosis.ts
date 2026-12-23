@@ -35,8 +35,8 @@ type Run = FactoryRunRow & { readonly pass_threshold: number };
 
 const sendCommand = (runId: string, signal: string): string => `pnpm factorify cp signals.send --runId ${runId} --signalName ${signal}`;
 
-/** A worker that has missed this many heartbeats is not just late. */
-const MISSED_HEARTBEATS = 3;
+/** A worker says every 15 seconds that it is alive, so one that was quiet for this long is not just late. */
+const QUIET_MS = 45_000;
 
 /** From how many entries on a run's journal is long: most of the way is left to see why. */
 const LONG_JOURNAL = 1000;
@@ -61,7 +61,7 @@ const runningRun = (deps: Deps, run: Run, registered: ReadonlyArray<Worker>, now
     const heardAt = worker && worker.status !== "offline" ? Date.parse(worker.last_heartbeat_at) : 0;
     const leaseEnds = run.lease_expires_at === null ? now : Date.parse(run.lease_expires_at);
 
-    if (leaseEnds <= now || heardAt < now - MISSED_HEARTBEATS * workers.heartbeatIntervalSec * 1000) {
+    if (leaseEnds <= now || heardAt < now - QUIET_MS) {
       const until = Math.max(now, worker ? Math.min(leaseEnds, heardAt + workers.leaseReclaimTtlSec * 1000) : leaseEnds);
       const when = `in ${duration(until - now)}`;
       const then = cancel

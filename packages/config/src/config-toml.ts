@@ -101,7 +101,9 @@ export const renderDocumentedConfigToml = (
     `andon_consecutive_failures = ${cfg.alerts.andonConsecutiveFailures}`,
     "",
     "[workers]",
+    "# How often the control plane looks for workers that went away, sleeps that are over and runs that take too long.",
     `heartbeat_interval_sec = ${cfg.workers.heartbeatIntervalSec}`,
+    "# A worker that was not heard from for this long loses its runs, which another one then takes over.",
     `lease_reclaim_ttl_sec = ${cfg.workers.leaseReclaimTtlSec}`,
     "",
     "[adaptive_queues]",
@@ -274,7 +276,7 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
     },
     workers: {
       // The worker renews its lease every 30 s, so a TTL under 60 s expires between renewals and
-      // every job is reclaimed; a heartbeat of 0 would run the stale-worker reaper in a busy loop.
+      // every job is reclaimed; an interval of 0 would run the sweep in a busy loop.
       heartbeatIntervalSec: wk.number("heartbeat_interval_sec", base.workers.heartbeatIntervalSec, between(5, 300)),
       leaseReclaimTtlSec: wk.number("lease_reclaim_ttl_sec", base.workers.leaseReclaimTtlSec, between(60, LEASE_TTL_MAX_SEC)),
     },

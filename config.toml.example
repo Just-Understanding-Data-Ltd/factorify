@@ -40,7 +40,9 @@ dedupe_cooldown_minutes = 30
 andon_consecutive_failures = 3
 
 [workers]
+# How often the control plane looks for workers that went away, sleeps that are over and runs that take too long.
 heartbeat_interval_sec = 15
+# A worker that was not heard from for this long loses its runs, which another one then takes over.
 lease_reclaim_ttl_sec = 90
 
 [adaptive_queues]

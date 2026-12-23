@@ -65,7 +65,7 @@ export const registerWorker = contract({
 export const heartbeatWorker = contract({
   id: "workers.heartbeat",
   summary: "Record a worker's liveness, in-flight count and free resources.",
-  details: "Call it every `[workers] heartbeat_interval_sec` seconds. It answers 404 when the control plane no longer knows the worker, or when another process has its name: the worker then registers again.",
+  details: "Call it every 15 seconds. A worker that is not heard from for `[workers] lease_reclaim_ttl_sec` seconds loses its runs, also when it renews their leases. It answers 404 when the control plane no longer knows the worker, or when another process has its name: the worker then registers again.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/heartbeat" },
   input: Schema.Struct({ ...WorkerHeartbeatInputSchema.fields, ...WorkerIdInput.fields }),

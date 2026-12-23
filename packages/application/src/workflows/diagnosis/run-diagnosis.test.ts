@@ -368,6 +368,15 @@ describe("a running run", () => {
     ]);
   }));
 
+  // How often the control plane looks was taken for how often a worker reports.
+  test("does not say so of a worker that reports in time, however often the control plane looks", () => Effect.gen(function* () {
+    yield* reopen(mergeFactorifyConfig({ workers: { ...defaultFactorifyConfig.workers, heartbeatIntervalSec: 5 } }));
+    yield* t.push("r1");
+    yield* (yield* t.take("r1")).startStep("draw");
+    later(30 * SECOND);
+    expect(yield* said("r1")).toEqual([{ code: "step_runs", text: '"draw" has run for 30 seconds on w1 (host).' }]);
+  }));
+
   test("says that its last attempt is lost with its worker", () => Effect.gen(function* () {
     yield* reopen(mergeFactorifyConfig({ retry: { ...defaultFactorifyConfig.retry, maxAttempts: 1 } }));
     yield* t.push("r1");
