@@ -156,6 +156,9 @@ export const CONTROL_PLANE_DEFAULTS = {
   configPath: "~/.config/factorify/config.toml",
 } as const;
 
+/** How long launchd gives a service of ours to stop, before it ends it with force. A worker plans its stop by this. */
+export const STOP_TIMEOUT_SEC = 20;
+
 export const defaultFactorifyConfig: FactorifyConfig = {
   controlPlane: {
     secretsEnvPath: "~/.config/factorify/runtime.env",

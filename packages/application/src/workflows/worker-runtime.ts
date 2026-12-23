@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { isSafeRunId } from "@domains/factory-runs";
+import { STOP_TIMEOUT_SEC } from "@factorify/config";
 import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
 import { checkPaidCall, type PaidCallLimits } from "@domains/spend";
 import { WORKER_LOST } from "@factorify/sdk/protocol";
@@ -36,9 +37,6 @@ export const pendingOperatorTurn = <M extends { readonly role: string; readonly 
 export const nextRenewDelayMs = (configuredIntervalMs: number, grantedTtlSec: number | undefined): number =>
   grantedTtlSec === undefined ? configuredIntervalMs : Math.min(configuredIntervalMs, (grantedTtlSec * 1_000) / 3);
 
-/** launchd sends SIGKILL this long after SIGTERM unless the plist sets ExitTimeOut. */
-const LAUNCHD_STOP_TIMEOUT_MS = 20_000;
-
 const STOP_MARGIN_MS = 1_000;
 const STOP_CALL_TIMEOUT_MS = 2_000;
 
@@ -58,7 +56,7 @@ interface ShutdownBudget {
  * a one second margin stays within the timeout: the abort wait and the two control-plane calls are
  * funded first, and the grace period gets what is left (or less, if a shorter one is asked for).
  */
-export const shutdownBudget = (requestedGraceMs: number | undefined, stopTimeoutMs = LAUNCHD_STOP_TIMEOUT_MS): ShutdownBudget => {
+export const shutdownBudget = (requestedGraceMs: number | undefined, stopTimeoutMs = STOP_TIMEOUT_SEC * 1_000): ShutdownBudget => {
   let remaining = Math.max(0, stopTimeoutMs - STOP_MARGIN_MS);
   const take = (wantedMs: number): number => {
     const granted = Math.max(0, Math.min(wantedMs, remaining));

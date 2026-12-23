@@ -42,7 +42,7 @@ const REQUEST_TIMEOUT_MS = 30 * 60_000;
 const BODY_TIMEOUT = "120 seconds";
 /**
  * How long a stop lets clients finish before it cuts them off. A service manager gives the whole stop
- * 20 seconds (ExitTimeOut in the command line's service-files.ts), and the database is closed after this.
+ * STOP_TIMEOUT_SEC, and the database is closed after this.
  */
 const CLOSE_GRACE_MS = 5_000;
 

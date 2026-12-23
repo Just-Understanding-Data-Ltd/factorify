@@ -1,5 +1,6 @@
 /** The files that make launchd or systemd keep Factorify running. They hold no settings: those are in an env file. */
 import { Option, Schema } from "effect";
+import { STOP_TIMEOUT_SEC } from "@factorify/config";
 import type { Role } from "./processes";
 
 /** What a file of ours says of itself in a comment, so that it is known again. */
@@ -69,7 +70,7 @@ ${[service.node, ...argsOf(service)].map((part) => `    <string>${xml(part)}</st
   <key>ProcessType</key>
   <string>Interactive</string>
   <key>ExitTimeOut</key>
-  <integer>20</integer>
+  <integer>${STOP_TIMEOUT_SEC}</integer>
   <key>StandardOutPath</key>
   <string>${xml(log)}</string>
   <key>StandardErrorPath</key>

@@ -1,4 +1,5 @@
 import { join, sep } from "node:path";
+import { STOP_TIMEOUT_SEC } from "@factorify/config";
 import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
 import { describe, expect, it } from "vitest";
 import {
@@ -60,13 +61,14 @@ describe("shutdownBudget", () => {
     budget.drainTimeoutMs + budget.graceMs + budget.abortWaitMs + budget.deregisterTimeoutMs;
 
   // @spec INV-DISPATCH-014
-  it("fits drain, grace, abort wait and deregister plus a second inside launchd's 20 s", () => {
+  it("fits drain, grace, abort wait and deregister plus a second inside the time that launchd gives", () => {
+    const most = (STOP_TIMEOUT_SEC - 1) * 1_000;
     const budget = shutdownBudget(undefined);
-    expect(total(budget)).toBeLessThanOrEqual(19_000);
+    expect(total(budget)).toBeLessThanOrEqual(most);
     expect(budget.abortWaitMs).toBeGreaterThan(AGENT_KILL_GRACE_MS);
     expect(budget.drainTimeoutMs).toBeGreaterThan(0);
     expect(budget.deregisterTimeoutMs).toBeGreaterThan(0);
-    expect(total(shutdownBudget(12_000))).toBeLessThanOrEqual(19_000);
+    expect(total(shutdownBudget(12_000))).toBeLessThanOrEqual(most);
     expect(shutdownBudget(200).graceMs).toBe(200);
   });
 
