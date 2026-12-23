@@ -35,6 +35,8 @@ export interface WorkerLoopOptions {
   readonly queues: ReadonlyArray<WorkerQueue>;
   /** What else it can do, without a limit of its own. */
   readonly capabilities: ReadonlyArray<string>;
+  /** The queues for one agent that it cannot ask now. */
+  readonly missing?: ReadonlyArray<string>;
   /** The typed workflows it can carry out. */
   readonly workflows: WorkflowRegistry;
   /** Runs one attempt of a workflow: the SDK's engine, unless a test gives another. */
@@ -59,6 +61,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     const maxConcurrency = opts.queues.reduce((sum, { slots }) => sum + slots, 0);
     const queues = makeQueueKeeper(opts.queues, {
       unlimited: opts.capabilities,
+      missing: opts.missing ?? [],
       machine: openMachineShare({ onTrouble: (message) => void process.stdout.write(`Warning: ${message}\n`) }),
       onBackOff: (resource, from, to) => {
         process.stdout.write(`No room (${resource}): ${from} -> ${to} tasks at once\n`);

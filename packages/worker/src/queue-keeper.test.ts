@@ -1,6 +1,6 @@
 import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { readWorkerQueues, type WorkerQueueSettings } from "@factorify/application/control-plane/worker";
+import { readWorkerQueues, workerQueue, type WorkerQueueSettings } from "@factorify/application/control-plane/worker";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Scope } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -86,6 +86,17 @@ describe("room for a workflow's steps", () => {
     const queues = keeper({ agent: 2, "agent:claude": 1 }, ["agent:codex"]);
     await taking(queues, ["agent:claude"]).answer();
     expect(queues.available()).toEqual(["agent", "agent:codex"]);
+  });
+
+  // @spec INV-WF-036
+  it("is not there for an agent with a queue of its own while that agent cannot be asked", async () => {
+    const missing = ["agent:claude"];
+    const queues = makeQueueKeeper([workerQueue("agent", 2), workerQueue("agent:claude", 1)], { missing });
+    expect([queues.has("agent:claude"), queues.available()]).toEqual([false, ["agent"]]);
+    expect(await taking(queues, ["agent:claude"], true).answer()).toBe("elsewhere");
+    missing.pop();
+    expect(queues.available()).toEqual(["agent", "agent:claude"]);
+    expect(await taking(queues, ["agent:claude"]).answer()).toBe("taken");
   });
 
   // @spec INV-WF-031

@@ -242,7 +242,7 @@ invariants:
     subsystem: agents
     test_ref: packages/worker/src/step-host.test.ts
   - id: INV-WF-036
-    rule: "A worker shall register `agent:<instanceId>` for an instance only while it has a worker queue for agents and the instance is on, set up and has its program on that machine; every such step shall count against that one queue, unless the instance has its own."
+    rule: "A worker shall register `agent:<instanceId>` for an instance only while it has a worker queue for agents, or one of that very name, and the instance is on, set up and has its program on that machine. Every such step shall count against the queue for agents, unless the instance has its own. What an operator lists in the worker's `capabilities` shall be registered as it is."
     enforcement: integration_test
     subsystem: agents
     test_ref: packages/worker/src/agent-instances.test.ts

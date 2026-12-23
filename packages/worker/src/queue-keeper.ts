@@ -57,18 +57,21 @@ const isOnGpu = ({ resource }: WorkerQueue): boolean => resource === "gpu";
 /**
  * What a worker's queues hold and who waits for them. The rules for who may start are in the hosts domain.
  * `unlimited` are the capabilities the worker has without a queue. There is always room for them, except
- * that asking one agent, such as "agent:claude", takes a slot of the queue for all agents. The list may change.
+ * that asking one agent, such as "agent:claude", takes a slot of the queue for all agents. `missing` are the
+ * queues for one agent that cannot be asked now, so there is no room in them. Both lists may change.
  */
 export const makeQueueKeeper = (
   queues: ReadonlyArray<WorkerQueue>,
   {
     unlimited = [],
+    missing = [],
     onBackOff = () => undefined,
     clock = Date.now,
     machine = ALONE,
     lookAgainMs = LOOK_AGAIN_MS,
   }: {
     readonly unlimited?: ReadonlyArray<string>;
+    readonly missing?: ReadonlyArray<string>;
     /** Told when a resource was full and its queues may run fewer tasks for a while. */
     readonly onBackOff?: (resource: string, from: number, to: number) => void;
     readonly clock?: () => number;
@@ -166,7 +169,7 @@ export const makeQueueKeeper = (
   /** Two agents of one step share a slot, as two of the same capability do. */
   const queuesOf = (needs: ReadonlyArray<string>): ReadonlyArray<WorkerQueue> => [...new Set(needs.flatMap((need) => queueOf(need) ?? []))];
 
-  const has = (capability: string): boolean => unlimited.includes(capability) || queues.some(({ name }) => name === capability);
+  const has = (capability: string): boolean => unlimited.includes(capability) || queues.some(({ name }) => name === capability && !missing.includes(name));
 
   /**
    * The capabilities that a run may be claimed for: the next step of such a run would start here at once,
@@ -185,7 +188,7 @@ export const makeQueueKeeper = (
       // Nobody can say what is left while another worker takes some of it.
       !(others.isDeciding && queue.resource !== "provider") && (itsTurn.includes(queue) || mayStart([queue], view));
     const available = [
-      ...queues.filter(isFree).map(({ name }) => name),
+      ...queues.filter((queue) => has(queue.name) && isFree(queue)).map(({ name }) => name),
       ...unlimited.filter((capability) => {
         const queue = queueOf(capability);
         return queue === undefined || isFree(queue);

@@ -53,6 +53,8 @@ In a script that is `queues: { "gpu:heavy": { slots: 1, resource: "gpu", memoryG
 
 Without `FACTORIFY_QUEUES` a worker has `gpu:heavy=1`, `gpu:light=2`, `render=3` and `agent-bridge=4`, which is another name for `agent`.
 
+All agents share the queue `agent`. One can have a queue of its own, named after its provider instance, such as `agent:claude=1`, and then takes no slot of `agent`. While that instance is turned off, or its program is not on this machine, the worker does not offer it.
+
 ### How a worker fills the machine
 
 Every 15 seconds the worker looks at the machine, and decides for each resource, not for each queue, whether one more task fits. All queues that use the GPU share it, as all `general` ones share the processor. Each provider's rate limit is one queue's own.
