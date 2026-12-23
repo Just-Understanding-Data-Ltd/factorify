@@ -34,4 +34,17 @@ describe("secrets keyfile", () => {
     const result = await Effect.runPromise(Effect.result(createSecretsCipher(join(blocker, "secrets.key"))));
     expect(result._tag).toBe("Failure");
   });
+
+  it("reads what it has stored since the start, and nothing that was changed", async () => {
+    vi.stubEnv("FACTORIFY_SECRETS_KEY", "0123456789abcdef".repeat(4));
+    const cipher = await Effect.runPromise(createSecretsCipher());
+    const stored = "v1:210aff12fee0c8142bd864be:3c136d83dc838e82a506c6dff17c5f58:f929186a082103cffb18ae2da3f515238e";
+    expect(cipher.decrypt(stored)).toBe("sk-Schlüssel-鍵");
+    expect(cipher.encrypt("sk-Schlüssel-鍵")).toMatch(/^v1:[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]{34}$/);
+
+    const [version, iv, tag = "", data = ""] = stored.split(":");
+    const changed = (hex: string) => `${hex.startsWith("0") ? "1" : "0"}${hex.slice(1)}`;
+    expect(cipher.decrypt([version, iv, changed(tag), data].join(":"))).toBeNull();
+    expect(cipher.decrypt([version, iv, tag, changed(data)].join(":"))).toBeNull();
+  });
 });

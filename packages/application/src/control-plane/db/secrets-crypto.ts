@@ -8,17 +8,6 @@ import { ControlPlaneError } from "../schemas";
 
 const CIPHER_PREFIX = "v1:";
 
-const bytesToHex = (bytes: Uint8Array): string =>
-  Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-
-const hexToBytes = (hex: string): Uint8Array => {
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i += 1) {
-    out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  }
-  return out;
-};
-
 const KEY_HEX = /^[0-9a-fA-F]{64}$/;
 
 const keyError = (message: string) => new ControlPlaneError({ code: "db_error", message });
@@ -35,7 +24,7 @@ const resolveOrCreateKeyBytes = (keyPath?: string): Effect.Effect<Uint8Array, Co
       if (!KEY_HEX.test(envHex)) {
         return yield* keyError("FACTORIFY_SECRETS_KEY must be 64 hex characters");
       }
-      return hexToBytes(envHex);
+      return Buffer.from(envHex, "hex");
     }
     if (keyPath === ":memory:") {
       return randomBytes(32);
@@ -51,13 +40,13 @@ const resolveOrCreateKeyBytes = (keyPath?: string): Effect.Effect<Uint8Array, Co
           `The secrets keyfile ${target} is not a 64 hex character key. Restore it from backup; it was not replaced, because a new key cannot decrypt saved provider keys.`,
         );
       }
-      return hexToBytes(raw);
+      return Buffer.from(raw, "hex");
     }
     const fresh = randomBytes(32);
     yield* Effect.try({
       try: () => {
         mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, `${bytesToHex(fresh)}\n`, { mode: 0o600, flag: "wx" });
+        writeFileSync(target, `${fresh.toString("hex")}\n`, { mode: 0o600, flag: "wx" });
       },
       catch: (err) => keyError(`Cannot create the secrets keyfile ${target}: ${String(err)}`),
     });
@@ -80,41 +69,25 @@ const maskSecretKey = (plaintext: string): string => {
  * or FACTORIFY_SECRETS_KEY (64 hex chars), strictly isolated from OAuth tokens and RunManifests.
  */
 export const createSecretsCipher = (keyPath?: string): Effect.Effect<SecretsCipher, ControlPlaneError> =>
-  Effect.map(resolveOrCreateKeyBytes(keyPath), (key): SecretsCipher => {
-    const decoder = new TextDecoder();
-    return {
-      encrypt: (plaintext: string): string => {
-        const iv = randomBytes(12);
-        const cipher = createCipheriv("aes-256-gcm", key, iv);
-        const p1 = cipher.update(plaintext, "utf8");
-        const p2 = cipher.final();
-        const enc = new Uint8Array(p1.length + p2.length);
-        enc.set(p1, 0);
-        enc.set(p2, p1.length);
-        const tag = cipher.getAuthTag();
-        return `${CIPHER_PREFIX}${bytesToHex(iv)}:${bytesToHex(tag)}:${bytesToHex(enc)}`;
-      },
-      decrypt: (ciphertext: string): string | null => {
-        if (!ciphertext.startsWith(CIPHER_PREFIX)) return null;
-        const parts = ciphertext.slice(CIPHER_PREFIX.length).split(":");
-        const [ivHex, tagHex, dataHex] = parts;
-        if (parts.length !== 3 || ivHex === undefined || tagHex === undefined || dataHex === undefined) return null;
-        try {
-          const iv = hexToBytes(ivHex);
-          const tag = hexToBytes(tagHex);
-          const data = hexToBytes(dataHex);
-          const decipher = createDecipheriv("aes-256-gcm", key, iv);
-          decipher.setAuthTag(tag);
-          const d1 = decipher.update(data);
-          const d2 = decipher.final();
-          const combined = new Uint8Array(d1.length + d2.length);
-          combined.set(d1, 0);
-          combined.set(d2, d1.length);
-          return decoder.decode(combined);
-        } catch {
-          return null;
-        }
-      },
-      maskKey: maskSecretKey,
-    };
-  });
+  Effect.map(resolveOrCreateKeyBytes(keyPath), (key): SecretsCipher => ({
+    encrypt: (plaintext: string): string => {
+      const iv = randomBytes(12);
+      const cipher = createCipheriv("aes-256-gcm", key, iv);
+      const data = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+      return `${CIPHER_PREFIX}${[iv, cipher.getAuthTag(), data].map((part) => part.toString("hex")).join(":")}`;
+    },
+    decrypt: (ciphertext: string): string | null => {
+      if (!ciphertext.startsWith(CIPHER_PREFIX)) return null;
+      const parts = ciphertext.slice(CIPHER_PREFIX.length).split(":");
+      const [ivHex, tagHex, dataHex] = parts;
+      if (parts.length !== 3 || ivHex === undefined || tagHex === undefined || dataHex === undefined) return null;
+      try {
+        const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(ivHex, "hex"));
+        decipher.setAuthTag(Buffer.from(tagHex, "hex"));
+        return Buffer.concat([decipher.update(Buffer.from(dataHex, "hex")), decipher.final()]).toString("utf8");
+      } catch {
+        return null;
+      }
+    },
+    maskKey: maskSecretKey,
+  }));
