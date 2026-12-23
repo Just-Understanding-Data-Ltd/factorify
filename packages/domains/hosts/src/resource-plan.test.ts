@@ -170,7 +170,7 @@ describe("two GPU queues on one GPU", () => {
     expect(running()).toEqual(["film 1", "thumb 1"]);
   });
 
-  // @spec INV-WF-032, INV-WF-060
+  // @spec INV-WF-032, INV-WF-060, INV-WF-065
   it("let none in while the GPU is busy, but what ends makes room for the next at once", () => {
     const { ask, look, running, end } = worker(film, thumb);
     ask("film 1", film);
@@ -379,11 +379,14 @@ describe("a resource that is full", () => {
   });
 
   // @spec INV-WF-032, INV-WF-060
-  it("follows on the GPU what runs there, once the minute is over: one more when there is room, and no more when there is not", () => {
+  it("follows on the GPU what runs there: one more when there is room, but not before the minute is over, and no more when there is not", () => {
     const next = (state: ResourceState, running: number, load: HostLoad, atMs: number) => nextResourceState([gpu], state, { running, load, rateLimited: false, atMs });
     const halved = next({ limit: 5, holdUntilMs: 0 }, 4, { ...withGpu, gpuMemoryFull: 0.97 }, 0);
     expect(halved).toEqual({ limit: 2, holdUntilMs: BACK_OFF_MS });
     expect(next(halved, 4, withGpu, BACK_OFF_MS - 1)).toEqual(halved);
+    // Within the minute too, those that have ended leave no room that no reading has shown.
+    expect(next(halved, 1, { ...withGpu, gpuBusy: 0.9 }, BACK_OFF_MS - 1)).toEqual({ limit: 1, holdUntilMs: BACK_OFF_MS });
+    expect(next({ limit: 5, holdUntilMs: 0 }, 0, { ...withGpu, ramFreeGb: 10 }, 0).limit).toBe(1);
     const after = next(halved, 4, withGpu, BACK_OFF_MS);
     expect(after.limit).toBe(5);
     // Falling to what runs is not being full, so it holds nothing back.

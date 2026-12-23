@@ -222,7 +222,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
   - id: INV-WF-032
-    rule: "A resource's limit on tasks at once shall stay between one and the slots of its worker's queues; on the GPU it counts the tasks of all the machine's workers, and those of the others come on top of these slots. When the resource is full (the host's memory for every resource, then the GPU's memory, the processor or the provider's rate limit), the limit shall halve for all its queues together, never below one, and then not rise for a minute. After that, the limit of the processor and of a provider shall rise by one for each reading that shows room while every place is taken. The GPU's shall follow what runs there: one more than that when a reading shows room, and no more than that when it does not (INV-WF-060)."
+    rule: "A resource's limit on tasks at once shall stay between one and the slots of its worker's queues; on the GPU it counts the tasks of all the machine's workers, and those of the others come on top of these slots. When the resource is full (the host's memory for every resource, then the GPU's memory, the processor or the provider's rate limit), the limit shall halve for all its queues together, never below one, and then not rise for a minute. After that, the limit of the processor and of a provider shall rise by one for each reading that shows room while every place is taken. The GPU's shall follow what runs there: one more than that when a reading shows room, and no more than that when it does not (INV-WF-060). Within the minute it shall only fall."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
@@ -357,7 +357,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
   - id: INV-WF-065
-    rule: "The GPU shall be counted for the machine and not for each worker, whatever control planes its workers work for: a task shall start there only while none of theirs runs on it, or while a reading leaves room for one more that was taken at least ten seconds after the last task there started, the worker's own included. A run that goes on with the room it has (INV-WF-070) does not add a task. A GPU queue shall have its slots once for all workers that have one of that name, whatever a reading shows. Where their numbers differ, each worker shall go by the largest of its own number and those of the workers whose tasks run in it, and shall run no more of its own tasks than its own number."
+    rule: "The GPU shall be counted for the machine and not for each worker, whatever control planes its workers work for: a task shall start there only while none of theirs runs on it, in the place of one that has ended since the last reading, or while a reading leaves room for one more that was taken at least ten seconds after the last of the tasks there started, the worker's own included. A run that goes on with the room it has (INV-WF-070) does not add a task. A GPU queue shall have its slots once for all workers that have one of that name, whatever a reading shows. Where their numbers differ, each worker shall go by the largest of its own number and those of the workers whose tasks run in it, and shall run no more of its own tasks than its own number."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/worker/src/machine-share.e2e.test.ts

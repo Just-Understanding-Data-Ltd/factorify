@@ -96,7 +96,6 @@ export const nextResourceState = (
     readonly atMs: number;
   },
 ): ResourceState => {
-  if (now.atMs < state.holdUntilMs) return state;
   const { load, running, othersRunning = 0, lastStartMs = Number.NEGATIVE_INFINITY } = now;
   const resource = queues[0]?.resource;
   const memory = memoryPressure(load);
@@ -105,18 +104,17 @@ export const nextResourceState = (
     (resource === "general" && load.cpuBusy > CPU_FULL) ||
     (resource === "gpu" && (load.gpuMemoryFull ?? 0) > GPU_MEMORY_FULL) ||
     (resource === "provider" && now.rateLimited);
-  if (isFull) return { limit: Math.max(1, Math.floor(state.limit / 2)), holdUntilMs: now.atMs + BACK_OFF_MS };
-
   const slots = slotsOf(queues);
   // A GPU that cannot be read counts as busy, and so does one whose reading cannot show all that runs there.
   const isShown = now.atMs - lastStartMs >= SHOWN_AFTER_MS;
   const isBusy = (resource === "general" && load.cpuBusy >= CPU_ROOM) || (resource === "gpu" && (!isShown || (load.gpuBusy ?? 1) >= GPU_ROOM));
   const isRoomy = memory === "healthy" && !isBusy;
   // The GPU's tasks are few and differ a lot, so room there was for others before says nothing about the next.
-  if (resource === "gpu") {
-    const onGpu = running + othersRunning;
-    return { ...state, limit: Math.max(1, Math.min(slots + othersRunning, isRoomy ? onGpu + 1 : onGpu)) };
-  }
+  const onGpu = running + othersRunning;
+  const atMost = resource === "gpu" ? Math.max(1, Math.min(slots + othersRunning, isRoomy ? onGpu + 1 : onGpu)) : Number.POSITIVE_INFINITY;
+  if (now.atMs < state.holdUntilMs) return { ...state, limit: Math.min(state.limit, atMost) };
+  if (isFull) return { limit: Math.min(Math.max(1, Math.floor(state.limit / 2)), atMost), holdUntilMs: now.atMs + BACK_OFF_MS };
+  if (resource === "gpu") return { ...state, limit: atMost };
   return isRoomy && running >= state.limit && state.limit < slots ? { ...state, limit: state.limit + 1 } : state;
 };
 
