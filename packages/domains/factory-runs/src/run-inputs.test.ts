@@ -2,16 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { computeTopicHash } from "./control-plane-runs";
 import { findRunInput, inputFinder, topicFinder } from "./run-inputs";
 import { RUN_STATUSES, UNSUCCESSFUL_RUN_STATUSES } from "./run-status";
-import { factoryRuns } from "./schema";
-import { createFactoryRunsFactory, openDurableWorkflowDb } from "./testing";
+import { insertRuns, openDurableWorkflowDb, type RunRow } from "./testing";
 
-type Row = Partial<typeof factoryRuns.$inferInsert>;
-
-const setup = (...rows: ReadonlyArray<Row>) => {
+const setup = (...rows: ReadonlyArray<RunRow>) => {
   const { db, raw } = openDurableWorkflowDb();
-  const add = (...more: ReadonlyArray<Row>) => {
-    for (const row of more) db.insert(factoryRuns).values(createFactoryRunsFactory({ factory_id: "f1", manifest_json: "{}", ...row })).run();
-  };
+  const add = (...more: ReadonlyArray<RunRow>) => insertRuns(db, ...more);
   add(...rows);
   /** How SQLite looks for the rows of each statement that `body` prepares. */
   const plansOf = (body: () => void): ReadonlyArray<string> => {
@@ -24,7 +19,7 @@ const setup = (...rows: ReadonlyArray<Row>) => {
   return { db, add, plansOf };
 };
 
-const topicRun = (title: string, payload: string, row: Row = {}): Row => {
+const topicRun = (title: string, payload: string, row: RunRow = {}): RunRow => {
   const topicHash = computeTopicHash("f1", title, payload);
   return { title, input_sha256: topicHash, manifest_json: JSON.stringify({ topicHash }), ...row };
 };

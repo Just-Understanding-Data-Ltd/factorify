@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import { signWebhookPayload } from "@domains/factories/testing";
 import { describe, expect, it, vi } from "vitest";
 import { sweepControlPlane } from "@factorify/application/control-plane";
-import { interceptFetch, must, tempDir } from "@factorify/testing/testing";
+import { fakeR2Config, interceptFetch, must, tempDir } from "@factorify/testing/testing";
 import { addFactories, boot as bootPlane, Claimed, Enqueued, postJson, readJson, Refused, WebhookCreated } from "./testing";
 
 const OPERATOR_TOKEN = "operator-token-for-tests";
@@ -506,12 +506,12 @@ describe("control plane security regressions", () => {
   // A player recovers from a 416 after a seek past the end, and an R2 outage is not a missing file.
   it("artifact playback passes through R2's 416 and reports R2 failures as server errors", async () => {
     const { srv, base } = await bootPlane({
-      r2Config: { accountId: "acct", bucket: "bkt", accessKeyId: "id", secretAccessKey: "secret" },
+      r2Config: fakeR2Config,
     });
     srv.db.raw
       .prepare(
         `INSERT INTO artifacts (id, run_id, filename, mime_type, backend, storage_key, uri, sha256, bytes, created_at)
-         VALUES ('a1', 'run-r2', 'final.mp4', 'video/mp4', 'cloudflare-r2', 'runs/run-r2/final.mp4', 'r2://bkt/runs/run-r2/final.mp4', 'x', 100, '2026-12-21T00:00:00Z')`,
+         VALUES ('a1', 'run-r2', 'final.mp4', 'video/mp4', 'cloudflare-r2', 'runs/run-r2/final.mp4', 'r2://media/runs/run-r2/final.mp4', 'x', 100, '2026-12-21T00:00:00Z')`,
       )
       .run();
     let r2Status = 416;

@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { attemptsUsed, holdsRunLease, requestRunCancel, retryDelaySec } from "@domains/factory-runs";
+import { insertRuns } from "@domains/factory-runs/testing";
 import { must, run } from "@factorify/testing/testing";
 import { addQueue, openUseCaseTestDeps, type UseCaseTestDeps } from "../use-cases/testing";
 import { queueRules } from "../queue-limit";
@@ -53,25 +54,19 @@ const register = (t: UseCaseTestDeps, workerId: string, capabilities: ReadonlyAr
 const addRun = (
   t: UseCaseTestDeps,
   id: string,
-  options: { readonly queue?: string; readonly needs?: ReadonlyArray<string>; readonly createdAt?: string; readonly priority?: string } = {},
-): void => {
-  t.db.raw
-    .prepare(
-      `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, current_stage,
-         required_capabilities, created_at, updated_at, priority)
-       VALUES (?, 'f1', ?, ?, ?, '{"workflow":{"name":"film","version":1}}', 'queued', '', ?, ?, ?, ?)`,
-    )
-    .run(
-      id,
-      options.queue ?? "default",
-      id,
-      `sha_${id}`,
-      options.needs ? JSON.stringify(options.needs) : null,
-      options.createdAt ?? "2026-12-21T09:00:00.000Z",
-      options.createdAt ?? "2026-12-21T09:00:00.000Z",
-      options.priority ?? "normal",
-    );
-};
+  { queue = "default", needs, createdAt = "2026-12-21T09:00:00.000Z", priority = "normal" }: { readonly queue?: string; readonly needs?: ReadonlyArray<string>; readonly createdAt?: string; readonly priority?: string } = {},
+): void =>
+  insertRuns(t.db.orm, {
+    id,
+    queue_id: queue,
+    manifest_json: '{"workflow":{"name":"film","version":1}}',
+    status: "queued",
+    current_stage: "",
+    required_capabilities: needs && JSON.stringify(needs),
+    created_at: createdAt,
+    updated_at: createdAt,
+    priority,
+  });
 
 const claim = async (t: UseCaseTestDeps, workerId: string, now: Date = T0) =>
   (await run(t.deps.execRepo.claimNextRun(workerId, { leaseTtlSec: 90, dailySpendCapMillicents: null, queueRules: queueRules(defaultFactorifyConfig), now }))).claimed?.job ??

@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
 import { listSettledRuns, OPEN_RUN_STATUSES, openAttempt, PLACE_SQL, recordArtifact, sha256Hex, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
+import { insertRuns } from "@domains/factory-runs/testing";
 import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { locateRunArtifact } from "./artifacts";
 import { makeLocalFileMover, runLocalFileMover } from "./local-files";
@@ -44,12 +45,7 @@ const setup = async (storage: Partial<FactorifyConfig["storage"]> = {}, options:
   const deps = { ...all, artifactsRoot, ...(options.r2 === false ? {} : { r2Config: fakeR2Config }) };
 
   const addRun = (id: string, status: string, updatedAt: string, parent?: string) =>
-    db.raw
-      .prepare(
-        `INSERT INTO factory_runs (id, factory_id, queue_id, title, status, input_sha256, manifest_json, parent_run_id, root_run_id, created_at, updated_at)
-         VALUES (?, 'f1', 'default', ?, ?, ?, '{}', ?, ?, ?, ?)`,
-      )
-      .run(id, id, status, id, parent ?? null, parent ?? id, updatedAt, updatedAt);
+    insertRuns(db.orm, { id, status, parent_run_id: parent, root_run_id: parent ?? id, created_at: updatedAt, updated_at: updatedAt });
   /** A file on the disk, recorded against its run unless `record` says otherwise. */
   const addFile = (path: string, text = path, record: { readonly runId?: string; readonly sha256?: string } | false = {}) => {
     const full = join(artifactsRoot, path);

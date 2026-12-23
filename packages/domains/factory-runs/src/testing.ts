@@ -22,6 +22,13 @@ export const createRunMetricsFactory = rowBuilder(runMetrics);
 export const createArtifactsFactory = rowBuilder(artifacts);
 export const createRunComparisonsFactory = rowBuilder(runComparisons);
 
+export type RunRow = Partial<typeof factoryRuns.$inferInsert>;
+
+/** Runs of factory `f1` in the default queue with these columns, unless a row says otherwise. */
+export const insertRuns = (db: ControlPlaneSqlite, ...rows: ReadonlyArray<RunRow>): void => {
+  for (const row of rows) db.insert(factoryRuns).values(createFactoryRunsFactory({ factory_id: "f1", queue_id: "default", manifest_json: "{}", ...row })).run();
+};
+
 /**
  * An in-memory control-plane database for the durable workflow tests. Its own tables are created from their
  * Drizzle definitions, which drizzle-parity.test.ts in the application package holds equal to the live tables. The domains

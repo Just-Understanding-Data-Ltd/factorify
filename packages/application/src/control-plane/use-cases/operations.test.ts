@@ -3,8 +3,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { type FactoryEventSource, type FactoryEventType, FactoryEventTypeSchema, makeFactoryEventEnvelope } from "@domains/factory-runs";
-import { factoryRuns } from "@domains/factory-runs/schema";
-import { createFactoryRunsFactory } from "@domains/factory-runs/testing";
+import { insertRuns } from "@domains/factory-runs/testing";
 import { run, tempDir } from "@factorify/testing/testing";
 import { createConfigStore } from "../config-store";
 import { backupDatabase, checkHealth } from "./admin";
@@ -126,10 +125,7 @@ describe("worker use cases", () => {
   it("lists all the runs that a worker holds, however many there are", async () => {
     const { deps } = await setup();
     await run(registerWorker.run(deps, register));
-    for (let n = 0; n <= 200; n += 1) {
-      const id = `r${String(n).padStart(3, "0")}`;
-      deps.db.orm.insert(factoryRuns).values(createFactoryRunsFactory({ id, status: "running", leased_by_worker: "w1" })).run();
-    }
+    insertRuns(deps.db.orm, ...Array.from({ length: 201 }, (_, n) => ({ id: `r${n}`, status: "running", leased_by_worker: "w1" })));
     expect((await run(listWorkers.run(deps, {}))).workers[0]?.holds).toHaveLength(201);
   });
 

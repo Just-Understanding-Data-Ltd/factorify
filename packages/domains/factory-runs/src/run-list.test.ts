@@ -2,14 +2,12 @@ import { describe, expect, it } from "vitest";
 import { failureOf, run } from "@factorify/testing/testing";
 import { findRun, findRunRow, isRunBucket, makeRunList, RUN_BUCKETS, type RunListFilter } from "./run-list";
 import { RUN_STATUSES } from "./run-status";
-import { approvalGates, factoryRuns } from "./schema";
-import { createFactoryRunsFactory, openDurableWorkflowDb } from "./testing";
+import { approvalGates } from "./schema";
+import { insertRuns, openDurableWorkflowDb, type RunRow } from "./testing";
 
-type Row = Partial<typeof factoryRuns.$inferInsert>;
-
-const setup = (...rows: ReadonlyArray<Row>) => {
+const setup = (...rows: ReadonlyArray<RunRow>) => {
   const { db, raw } = openDurableWorkflowDb();
-  for (const row of rows) db.insert(factoryRuns).values(createFactoryRunsFactory({ factory_id: "f1", ...row })).run();
+  insertRuns(db, ...rows);
   const list = makeRunList(db, "own");
   const ids = async (filter: RunListFilter) => {
     const { runs, totalCount } = await run(list.page({ ...filter, limit: 50 }));

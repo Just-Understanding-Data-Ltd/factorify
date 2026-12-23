@@ -3,6 +3,7 @@ import { Effect, Fiber } from "effect";
 import { addFactories, openFactoryTestDeps, registerArticleWorker } from "./run-workflow/testing";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
+import { insertRuns } from "@domains/factory-runs/testing";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { tempDir } from "@factorify/testing/testing";
 import type { SqliteDb } from "./db/sqlite";
@@ -11,13 +12,7 @@ import { claimRun } from "./use-cases/workers";
 import { fixedConfigStore, openUseCaseTestDeps } from "./use-cases/testing";
 
 const insertRun = (db: SqliteDb, id: string, status: string, updatedAt: string, leasedBy: string | null = null) =>
-  db.raw
-    .prepare(
-      `INSERT INTO factory_runs
-         (id, factory_id, queue_id, title, status, input_sha256, manifest_json, leased_by_worker, attempts, created_at, updated_at)
-       VALUES (?, 'f1', 'default', ?, ?, ?, '{}', ?, 1, ?, ?)`,
-    )
-    .run(id, id, status, `sha-${id}`, leasedBy, updatedAt, updatedAt);
+  insertRuns(db.orm, { id, status, leased_by_worker: leasedBy, attempts: 1, created_at: updatedAt, updated_at: updatedAt });
 
 const insertJournal = (db: SqliteDb, runId: string, status: string, wakeAt: string | null = null) =>
   db.raw

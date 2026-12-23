@@ -1,6 +1,7 @@
 /** Proposals on a real control plane: what they learn from, what limits them, and the arm they end as. */
 import { defaultFactorifyConfig, mergeFactorifyConfig, type FactorifyConfig } from "@factorify/config";
 import { pruneClosedRunHistory } from "@domains/factory-runs";
+import { failureCode } from "@domains/factory-runs/testing";
 import { ACCEPTED_STEP, promptChars, PROPOSAL_FACTORY_ID, ProposalInput, reflectionPrompt } from "@factorify/optimizer";
 import { Effect, Result, Schema } from "effect";
 import { join } from "node:path";
@@ -96,8 +97,6 @@ const news = async (gepa: Partial<FactorifyConfig["gepa"]> = { enabled: true }, 
   return { ...test, load, article, ask, asked, refused, inputOf, answer, sweep, arms, proposals, own, events };
 };
 
-const refusalOf = <A, E extends { readonly code: string }>(effect: Effect.Effect<A, E>) => run(Effect.flip(effect)).then(({ code }) => code);
-
 /** A control plane that is held up just before its first transaction, until `meanwhile` is over on another one. */
 const heldUp = (deps: ControlPlaneDeps, meanwhile: () => Promise<void>): ControlPlaneDeps => {
   let isHeld = true;
@@ -143,7 +142,7 @@ describe("asking for a proposal", () => {
     const told = () => [...on.events("gepa_candidate_created"), ...on.events("gepa_candidate_refused"), ...on.events("gepa_proposal_skipped")];
     await off.sweep();
     expect([off.arms().length, told()]).toEqual([1, []]);
-    expect(await refusalOf(off.push("by_hand", PROPOSAL_FACTORY_ID))).toBe("bad_request");
+    expect(await failureCode(off.push("by_hand", PROPOSAL_FACTORY_ID))).toBe("bad_request");
     await on.sweep();
     expect([on.arms().length, told()]).toMatchObject([2, [{ run_id: runId }]]);
     expect(on.proposals()).toBe(1);
@@ -418,11 +417,11 @@ describe("what limits proposals", () => {
     await run(test.push("parent", "news"));
     await run(deps.schedules.createSchedule({ id: "sch", name: "Nightly", factoryId, cronExpr: "0 0 * * *" }));
     const refusals = await Promise.all([
-      refusalOf(test.push("by_hand", factoryId)),
-      refusalOf(proposeUniqueTopics(deps.db, "default", { factoryId, topics: [{ title: "t", payloadJson: "{}" }] })),
-      refusalOf(deps.webhooks.createTrigger({ name: "Hook", factoryId })),
-      refusalOf(spawnChildRun.run(deps, { parentRunId: "parent", parentStageId: "draft", factoryId, title: "Child", payloadJson: "{}" })),
-      refusalOf(deps.schedules.triggerScheduleNow("sch")),
+      failureCode(test.push("by_hand", factoryId)),
+      failureCode(proposeUniqueTopics(deps.db, "default", { factoryId, topics: [{ title: "t", payloadJson: "{}" }] })),
+      failureCode(deps.webhooks.createTrigger({ name: "Hook", factoryId })),
+      failureCode(spawnChildRun.run(deps, { parentRunId: "parent", parentStageId: "draft", factoryId, title: "Child", payloadJson: "{}" })),
+      failureCode(deps.schedules.triggerScheduleNow("sch")),
     ]);
     expect(refusals).toEqual(Array(5).fill("bad_request"));
     test.db.raw.exec(`UPDATE workflow_schedules SET next_run_at = '2026-01-01T00:00:00.000Z'`);

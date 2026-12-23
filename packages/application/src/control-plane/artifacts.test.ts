@@ -2,11 +2,9 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { makeRunArtifacts, makeRunEnrichments, makeRunHierarchy, openAttempt, type RunArtifact, sha256Hex } from "@domains/factory-runs";
-import { failureOf, run, tempDir } from "@factorify/testing/testing";
+import { failureOf, fakeR2Config, run, tempDir } from "@factorify/testing/testing";
 import { locatePublishedPath, locateRunArtifact, parseByteRange, storeRunText } from "./artifacts";
 import { failureCode, openTestDb } from "./use-cases/testing";
-
-const r2Config = { accountId: "acct", bucket: "media", accessKeyId: "id", secretAccessKey: "secret" };
 
 const setup = async (withR2 = false, bucket = "media") => {
   const db = await run(openTestDb());
@@ -18,7 +16,7 @@ const setup = async (withR2 = false, bucket = "media") => {
     enrichmentRepo: makeRunEnrichments(db.orm),
     runHierarchy: makeRunHierarchy(db.orm),
     artifactsRoot,
-    ...(withR2 ? { r2Config: { ...r2Config, bucket } } : {}),
+    ...(withR2 ? { r2Config: { ...fakeR2Config, bucket } } : {}),
   };
   const addArtifact = (row: Partial<Omit<RunArtifact, "id" | "created_at">> & { readonly filename: string; readonly uri: string }) =>
     run(

@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Effect, Fiber } from "effect";
-import { serve, tempDir } from "@factorify/testing/testing";
+import { run, serve, tempDir } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
 import { makeMedia, type MediaSite } from "./node";
 import { type JobProgress, type MediaProvider, MediaProviderError } from "./provider";
@@ -35,7 +35,6 @@ const stepWith = (provider: MediaProvider, more: Partial<MediaSite<never>> = {})
   const site = testSite({ providers: [provider], folder: tempDir(), notes, ...more });
   return { notes, site, folder: site.folder, attempt: (changes: Partial<MediaSite<never>> = {}) => makeMedia({ ...site, ...changes }) };
 };
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 describe("a job at a provider that answers later", () => {
   it("is submitted once, waited for, and charged what it cost in the end", async () => {

@@ -2,8 +2,7 @@ import { Effect } from "effect";
 import { expect, it } from "vitest";
 import { auditLog } from "@domains/audit/schema";
 import { createAuditLogFactory } from "@domains/audit/testing";
-import { factoryRuns } from "@domains/factory-runs/schema";
-import { createFactoryRunsFactory } from "@domains/factory-runs/testing";
+import { insertRuns } from "@domains/factory-runs/testing";
 import { spendEntries } from "@domains/spend/schema";
 import { createSpendEntriesFactory } from "@domains/spend/testing";
 import { execute, openUseCaseTestDeps } from "./testing";
@@ -48,7 +47,7 @@ it("counts only billed calls in the spend totals, and every kind by provider, th
 it("gives at most 200 runs or audit entries at a time, however many are asked for", () => Effect.runPromise(Effect.gen(function* () {
   const { db, deps } = yield* openUseCaseTestDeps();
   for (let n = 0; n <= 200; n += 1) {
-    db.orm.insert(factoryRuns).values(createFactoryRunsFactory({ id: `r${n}` })).run();
+    insertRuns(db.orm, { id: `r${n}` });
     db.orm.insert(auditLog).values(createAuditLogFactory({ id: `a${n}` })).run();
   }
   const runs = yield* execute(deps, "runs.list", { limit: 500 });
