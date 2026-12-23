@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { agent, command, humanReview, step, StepContext, workflow } from "@factorify/sdk";
 import { Effect, Fiber, Schema } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { e2e, linesOf, node } from "./testing";
 
 const { tempDir, pluginOf, openLab, fakeClaude } = e2e();
@@ -323,5 +323,30 @@ describe("a workflow that changes", () => {
     await lab.until("run_film", "passed");
     expect((await lab.entry("run_film", "render")).outcome).toEqual({ ok: true, value: '{"costMillicents":40,"providerId":"p","beside":0}' });
     expect(await lab.view("run_film")).toMatchObject({ cost_millicents: 80 });
+  }, 60_000);
+
+  // @spec INV-DISPATCH-075 INV-DISPATCH-076
+  it.each(["claim", "open-run", "finish-step"])("goes on with a newer worker, and loses no try and no money, when an older one cannot read the answer to %s", async (operation) => {
+    const did = join(tempDir(), "did");
+    const film = workflow("film", { version: 1, input: Nothing }, () =>
+      step("render", command(node(`fs.appendFileSync(process.argv[1],"x\\n");console.log(JSON.stringify({costMillicents:40,providerId:"p"}))`, did))),
+    );
+    const lab = await openLab(pluginOf({ id: "films", workflow: film }), { config: "[retry]\nmax_attempts = 1\n" });
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string, init?: RequestInit) =>
+      real(input, init).then(async (answer) => {
+        if (!input.includes("-old/") || !input.endsWith(`/${operation}`)) return answer;
+        const text = await answer.text();
+        return new Response(text.includes('"job":null') ? text : text.replaceAll(/"(title|entry|finished|next)":/g, '"$1":[7],"was":'), { status: answer.status });
+      }),
+    );
+    onTestFinished(() => void vi.unstubAllGlobals());
+    await lab.push("films", "run_film");
+    const old = await lab.work("old", { workflows: [film], queues: { agent: 1 } });
+    expect(await Effect.runPromise(Effect.flip(Fiber.join(old)))).toMatchObject({ reason: "outdated" });
+    await lab.work("new", { workflows: [film], queues: { agent: 1 } });
+    await lab.until("run_film", "passed");
+    expect(await lab.view("run_film")).toMatchObject({ cost_millicents: 40 });
+    expect(linesOf(did)).toHaveLength(1);
   }, 60_000);
 });

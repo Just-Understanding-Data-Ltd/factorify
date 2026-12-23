@@ -127,7 +127,7 @@ A worker is a process that connects out to the control plane and asks for work. 
 
 A crash repeats at most the steps that were under way. To spread one run's work over several machines at once, a workflow starts child runs.
 
-Update the workers when you update the control plane. A worker that is so old that it cannot read an answer says so, takes no more runs, finishes those it has and ends. No run fails because of it.
+Update the workers when you update the control plane. A worker that is so old that it cannot read an answer says so, takes no more runs, finishes those it has and ends. The run whose journal or claim it could not read goes back to its queue and loses no try.
 
 Status changes go through one state machine (`run-state-machine.ts`). The rules for runs, leases and signals, modelled on Temporal's, and the [rules for workflows](tx/design/typed-workflow-invariants.md) are in [docs/tx](tx/index.md).
 
