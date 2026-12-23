@@ -44,8 +44,8 @@ export const ProviderLogo = <Msg>(
     .children(initialsOf(provider.name ?? info?.displayName ?? provider.protocol));
 };
 
-/** The mark on a tile of its own, for the head of a page or a row. */
+/** The mark on a tile of its own, for the head of a page or a row. Initials have the tile for their ground. */
 export const ProviderTile = <Msg>(h: Html.H<Msg>, provider: Parameters<typeof ProviderLogo>[1], options: { readonly large?: boolean } = {}) =>
   h.span
     .class(cn("inline-flex shrink-0 items-center justify-center rounded-lg bg-foreground/[0.06] ring-1 ring-border", options.large ? "size-11 rounded-xl" : "size-8"))
-    .children(ProviderLogo(h, provider, { class: options.large ? "size-6 text-[0.7rem]" : "size-[1.125rem]" }));
+    .children(ProviderLogo(h, provider, { class: cn("bg-transparent", options.large ? "size-6 text-base" : "size-[1.125rem] text-xs") }));

@@ -17,7 +17,7 @@ export const SettingsSection = <Msg, R = never>(
     h.div.class("flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-1").children(
       h.h2.class("flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground").children(opts.title),
       opts.action ? h.div.class("flex flex-wrap items-center gap-2").children(opts.action) : null,
-      opts.text ? h.p.class("w-full text-xs text-muted-foreground").children(opts.text) : null,
+      opts.text ? h.p.class("w-full text-xs leading-relaxed text-pretty text-muted-foreground").children(opts.text) : null,
     ),
     SettingsGroup(h).children(...rows),
   );
@@ -25,18 +25,26 @@ export const SettingsSection = <Msg, R = never>(
 /** One thing that can be set: its name, what it is for, and beside them (below them on a narrow page) its control. */
 export const SettingsRow = <Msg>(
   h: Html.H<Msg>,
-  opts: { readonly title: View.Input<Msg>; readonly text?: View.Input<Msg>; readonly control?: View.Input<Msg> },
+  opts: {
+    readonly title: View.Input<Msg>;
+    readonly text?: View.Input<Msg>;
+    readonly control?: View.Input<Msg>;
+    /** For a control such as a switch, which has room beside the text on a narrow page too. */
+    readonly isSmall?: boolean;
+  },
   ...below: ReadonlyArray<View.Input<Msg>>
 ) =>
   h.div.class("@container/settings-row space-y-3 px-3 py-3 sm:px-4").children(
     h.div
       .class(
-        "flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8",
+        opts.isSmall
+          ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 @min-[32rem]/settings-row:gap-8"
+          : "flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8",
       )
       .children(
         h.div.class("min-w-0 space-y-1").children(
           h.h3.class("flex min-h-5 flex-wrap items-center gap-1.5 text-sm font-medium text-foreground").children(opts.title),
-          opts.text ? h.p.class("text-xs leading-relaxed text-muted-foreground").children(opts.text) : null,
+          opts.text ? h.p.class("text-xs leading-relaxed text-pretty text-muted-foreground").children(opts.text) : null,
         ),
         opts.control ? h.div.class("flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:justify-end").children(opts.control) : null,
       ),
