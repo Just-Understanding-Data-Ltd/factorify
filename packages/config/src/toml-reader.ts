@@ -13,6 +13,9 @@ const either = (choices: ReadonlyArray<string>): string => `${choices.slice(0, -
 
 const headerOf = ({ name, isListed }: Pick<TomlTable, "name" | "isListed">): string => (isListed ? `[[${name}]]` : `[${name}]`);
 
+/** With and without quotes. */
+const WRITTEN_FLAGS: ReadonlyMap<TomlValue, boolean> = new Map<TomlValue, boolean>([[true, true], ["true", true], [false, false], ["false", false]]);
+
 const asIs = <A>(value: A): A => value;
 
 export const between =
@@ -51,16 +54,23 @@ export const makeTomlReader = (document: TomlDocument, gone: ReadonlyMap<string,
       return counts;
     };
 
-    /** The value that is written, made fit for use, or the fallback when it is not of this kind. */
-    const take = <A extends TomlValue>(key: string, fallback: A, kind: string, pick: (value: TomlValue) => A | undefined, fit: (value: A) => A = asIs): A => {
+    /** The value that is written, made fit for use, or what counts when it is not of this kind: the fallback, unless told otherwise. */
+    const take = <A extends TomlValue>(
+      key: string,
+      fallback: A,
+      kind: string,
+      pick: (value: TomlValue) => A | undefined,
+      fit: (value: A) => A = asIs,
+      unread?: { readonly value: A; readonly so: string },
+    ): A => {
       const usual = fit(fallback);
       const setting = find(key);
       if (setting === undefined) return usual;
       const { value, line } = setting;
       const picked = pick(value);
       if (picked === undefined) {
-        warn(key, line, `${value === null ? "has no value" : `must be ${kind}, not ${shown(value)}`}, ${soUsed(usual)}.`);
-        return usual;
+        warn(key, line, `${value === null ? "has no value" : `must be ${kind}, not ${shown(value)}`}, ${unread?.so ?? soUsed(usual)}.`);
+        return unread?.value ?? usual;
       }
       const used = fit(picked);
       if (used !== picked) warn(key, line, `cannot be ${shown(value)}, ${soUsed(used)}.`);
@@ -68,18 +78,32 @@ export const makeTomlReader = (document: TomlDocument, gone: ReadonlyMap<string,
     };
 
     const asNumber = (value: TomlValue) => (typeof value === "number" ? value : undefined);
+    const asQuotedNumber = (value: TomlValue) => (typeof value === "string" && /^\d+(_\d+)*$/.test(value.trim()) ? Number(value.replaceAll("_", "")) : undefined);
+    const asList = (value: TomlValue) => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : undefined);
     const asText = (value: TomlValue) => (typeof value === "string" ? value.trim() : undefined);
 
     return {
       number: (key: string, fallback: number, fit?: (value: number) => number): number => take(key, fallback, "a number", asNumber, fit),
-      /** Null is no limit. */
+      /** A limit on what is spent. Null is no limit, which one that cannot be read must not turn into. */
       limit: (key: string, fallback: number | null): number | null =>
-        take(key, fallback, "a number", (value) => (value === null ? null : asNumber(value))),
+        take(key, fallback, "a number", (value) => (value === null ? null : (asNumber(value) ?? asQuotedNumber(value))), asIs, { value: 0, so: "so it counts as 0: nothing may be bought" }),
+      /** Whether the limits on what is spent hold. They do when this cannot be read. */
+      limitsFlag: (key: string, fallback: boolean): boolean =>
+        take(key, fallback, "true or false", (value) => WRITTEN_FLAGS.get(value), asIs, {
+          value: true,
+          so: "so the spend limits are on",
+        }),
+      /** Who may be paid. Without names it is anyone, so a list that cannot be read names `nobody`. */
+      payees: (key: string, fallback: ReadonlyArray<string>, nobody: string): ReadonlyArray<string> =>
+        take(key, fallback, "a list in brackets", (value) => asList(value) ?? (typeof value === "string" && /^[\w:.-]+$/.test(value) ? [value] : undefined), asIs, {
+          value: [nobody],
+          so: "so no provider may be paid",
+        }),
       flag: (key: string, fallback: boolean): boolean =>
         take(key, fallback, "true or false", (value) => (typeof value === "boolean" ? value : undefined)),
       text: (key: string, fallback: string, fit?: (value: string) => string): string => take(key, fallback, "text in quotes", asText, fit),
       texts: (key: string, fallback: ReadonlyArray<string>): ReadonlyArray<string> =>
-        take(key, fallback, "a list in brackets", (value) => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : undefined)),
+        take(key, fallback, "a list in brackets", asList),
       choice: <const Choice extends string>(key: string, choices: ReadonlyArray<Choice>, fallback: Choice): Choice =>
         take(key, fallback, either(choices), (value) => choices.find((choice) => choice === value)),
       /** Text without which the whole [[table]] means nothing. */

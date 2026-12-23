@@ -382,6 +382,11 @@ invariants:
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/application/src/control-plane/run-workflow/spend-caps.test.ts
+  - id: INV-DISPATCH-072
+    rule: "When a limit in [spend] or a queue's spend_cap_millicents is written in quotes in config.toml, the control plane shall take it for what it says. While one of them cannot be read, it shall start all the same, count a limit as 0, a flag as on and a list of providers as one that allows nobody, and say so in the configuration's warnings."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/config/src/config-warnings.test.ts
 
 failure_modes:
   - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."
