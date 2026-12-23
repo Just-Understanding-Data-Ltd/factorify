@@ -3,7 +3,7 @@ import { AlertSchema, AuditLogRowSchema } from "@domains/audit/api";
 import { RunOutcomesSchema } from "@domains/factory-runs/api";
 import { SpendSummarySchema } from "@domains/spend/api";
 import { ConfigWarningSchema, FactorifyConfigSchema } from "@factorify/config/schema";
-import { CalendarDaySchema } from "../../platform/calendar";
+import { calendarDay, CalendarDaySchema } from "../../platform/calendar";
 import { contract, PageEndFields, QueryCursor, QueryPageSize, WRITE_IDEMPOTENT } from "../../platform/contract";
 import { STEP_UNITS } from "./steps";
 
@@ -81,7 +81,7 @@ export const getOutcomes = contract({
   http: { method: "GET", path: "/v1/analytics/outcomes" },
   input: Schema.Struct({
     from: Day("The first day, such as 2026-12-17. By default the day of the first run."),
-    to: CalendarDaySchema.annotate({ description: "The last day." }),
+    to: calendarDay("The last day."),
     timeZone: Schema.String.annotate({ description: "Where the days begin and end, such as Europe/London." }),
     compareFrom: Day("The first of the days to compare with."),
     compareTo: Day("The last of them."),

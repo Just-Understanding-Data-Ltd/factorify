@@ -4,14 +4,17 @@
  */
 import { DateTime, Option, Schema } from "effect";
 
-export const CalendarDaySchema = Schema.String.pipe(
-  Schema.check(
-    Schema.makeFilter((text) =>
-      // A date that does not exist, such as 31 February, is read as one in the next month.
-      Option.exists(DateTime.make(text), (day) => DateTime.formatIsoDateUtc(day) === text) ? undefined : "Give a day of the calendar, such as 2026-12-17",
+/** A day, and what it is for. That is said of the text, because what is said of a check does not get into the API reference. */
+export const calendarDay = (description: string) =>
+  Schema.String.annotate({ description }).pipe(
+    Schema.check(
+      Schema.makeFilter((text) =>
+        // A date that does not exist, such as 31 February, is read as one in the next month.
+        Option.exists(DateTime.make(text), (day) => DateTime.formatIsoDateUtc(day) === text) ? undefined : "Give a day of the calendar, such as 2026-12-17",
+      ),
     ),
-  ),
-);
+  );
+export const CalendarDaySchema = calendarDay("A day of the calendar, such as 2026-12-17.");
 
 /** These days, both ends included. */
 export interface CalendarDays {
