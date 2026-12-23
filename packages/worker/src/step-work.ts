@@ -1,12 +1,14 @@
 /** The work a worker can do for a step of a run. Failures are values, which step-host.ts reports. */
 import { randomUUID } from "node:crypto";
-import { accessSync, constants, copyFileSync, mkdirSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { accessSync, constants, copyFileSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, extname, join, resolve, sep } from "node:path";
 import {
   type ClaimSpendLimits,
+  giveName,
   pendingOperatorTurn,
   putR2File,
   sha256OfFile,
+  writeThrough,
 } from "@factorify/application/control-plane/worker";
 import { buildSanitizedOAuthEnv, runProcess } from "@factorify/provider-core/node";
 import { providerById, providerForProtocol } from "@factorify/provider-registry";
@@ -287,10 +289,11 @@ const keepCopy = (file: string, folder: string, nameOf: (sha256: string) => stri
       copyFileSync(file, partial);
     });
     const sha256 = yield* sha256OfFile(partial);
+    yield* writeThrough(partial);
     const target = join(folder, nameOf(sha256));
     return yield* attempt(() => {
       const { size: bytes } = statSync(partial);
-      renameSync(partial, target);
+      giveName(partial, target);
       return { uri: `file://${target}`, sha256, bytes };
     });
   }).pipe(Effect.ensuring(Effect.ignore(attempt(() => rmSync(partial, { force: true })))));

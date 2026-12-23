@@ -4,11 +4,10 @@
  * worker asks for by the address an earlier step was given, wherever they are now.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { renameSync } from "node:fs";
 import { type FileHandle, open, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Stream } from "effect";
-import { holdsRunLease, isSafeRunId, publishedFileAt, publishedR2Key, putR2File, recordStepOutput } from "@domains/factory-runs";
+import { giveName, holdsRunLease, isSafeRunId, publishedFileAt, publishedR2Key, putR2File, recordStepOutput, writeThrough } from "@domains/factory-runs";
 import { type Artifact, MEDIA_TYPE } from "@factorify/sdk/protocol";
 import { type ArtifactSource, locatePublishedPath, runFolder } from "./artifacts";
 import type { ControlPlaneError } from "./schemas";
@@ -154,11 +153,13 @@ export const receiveRunFile = (
             yield* putR2File({ cfg: r2Config, key, path: partial, sha256, bytes: received.bytes, contentType: mimeType }).pipe(
               Effect.mapError(({ message }) => refuse("external_error", message)),
             );
+          } else {
+            yield* writeThrough(partial).pipe(Effect.mapError((why) => refuse("external_error", `Could not write the file: ${why}`)));
           }
           // The lease may have moved on while the file was on its way.
           const kept = yield* deps.db.withImmediateTx(() => {
             if (!holdsLease()) return false;
-            if (!r2Config) renameSync(partial, target);
+            if (!r2Config) giveName(partial, target);
             recordStepOutput(deps.db.orm, { runId, ...stored }, new Date().toISOString());
             return true;
           });
