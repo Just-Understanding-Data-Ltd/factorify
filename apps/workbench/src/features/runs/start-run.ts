@@ -3,8 +3,7 @@ import { Option, Schema } from "effect";
 import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { Button } from "@wb/components/ui/button";
-import { Dialog } from "@wb/components/ui/dialog";
+import { Dialog, FormFooter } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
 import { fieldHintClass, fieldLabelClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
@@ -236,18 +235,6 @@ export const StartRun = Html.component({
           : null,
       );
 
-    const outcome = () => {
-      if (refusal === null && twin === null) return null;
-      return h.p.attr("role", "alert").class("rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs leading-relaxed text-rose-200").children(
-        ...(twin === null
-          ? [refusal]
-          : [
-              "There is a run with this title and input already, so none was started. ",
-              h.a.attr("href", runHref(twin)).class("font-medium underline underline-offset-4").on("click", plainClick(Message.OpenedTwin({ runId: twin })), { preventDefault: true }).children("Open it"),
-            ]),
-      );
-    };
-
     const compareArms = h.a
       .attrs({ href: WorkbenchRoute.print(WorkbenchRoute.Bandits({ search: { factory: factory?.id } })), target: "_blank", rel: "noopener" })
       .class("text-foreground underline underline-offset-4 hover:no-underline")
@@ -261,10 +248,18 @@ export const StartRun = Html.component({
           text: "It starts as soon as a worker is free.",
           onClose: Message.Closed(),
           onSubmit: Message.Submitted(),
-          footer: [
-            Button(h, { variant: "outline", class: "max-sm:h-9" }).on("click", () => Message.Closed()).children("Cancel"),
-            Button(h, { class: "max-sm:h-9", props: { disabled: !canStart, type: "submit" } }).children("Start the run"),
-          ],
+          footer: FormFooter(h, {
+            send: "Start the run",
+            canSend: canStart,
+            refusal:
+              twin === null
+                ? refusal
+                : [
+                    "There is a run with this title and input already, so none was started. ",
+                    h.a.attr("href", runHref(twin)).class("font-medium underline underline-offset-4").on("click", plainClick(Message.OpenedTwin({ runId: twin })), { preventDefault: true }).children("Open it"),
+                  ],
+            onCancel: Message.Closed(),
+          }),
         },
         h.div.class("space-y-5").children(
           select("Factory", factory?.id ?? "", factories.map(({ id, name }) => ({ value: id, label: name })), ({ value }) => Message.PickedFactory({ value })),
@@ -286,7 +281,6 @@ export const StartRun = Html.component({
                   "Where it waits for a worker",
                 ),
             ),
-          outcome(),
         ),
       ),
     );

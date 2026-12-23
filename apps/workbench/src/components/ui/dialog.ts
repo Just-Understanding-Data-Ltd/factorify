@@ -63,6 +63,39 @@ export const Dialog = <Msg>(
     },
   });
 
+/**
+ * What a form in a dialog ends in, always in view: why it was not sent or what is still missing, what puts back how it
+ * was at first, the way out, and the button that sends it.
+ */
+export const FormFooter = <Msg>(
+  h: Html.H<Msg>,
+  opts: {
+    /** What has to be put right first. */
+    readonly lacks?: string | undefined;
+    /** Why the control plane did not take it, until something is changed. */
+    readonly refusal?: View.Input<Msg> | null;
+    readonly reset?: { readonly label: string; readonly onReset: Msg };
+    readonly onCancel: Msg;
+    /** What the button that sends it says. */
+    readonly send: string;
+    readonly canSend: boolean;
+  },
+) => {
+  const { lacks, refusal = null, reset } = opts;
+  // On a phone it is over the buttons, which stay side by side.
+  const noteClass = "mr-auto min-w-0 flex-1 basis-full text-xs leading-relaxed wrap-anywhere sm:basis-52";
+  return [
+    refusal !== null
+      ? h.p.attr("role", "alert").class(cn(noteClass, "text-red-300")).children(refusal)
+      : lacks === undefined
+        ? null
+        : h.p.class(cn(noteClass, "text-muted-foreground")).children(lacks),
+    reset ? Button(h, { variant: "ghost", class: "mr-auto text-muted-foreground max-sm:h-9" }).on("click", () => reset.onReset).children(reset.label) : null,
+    Button(h, { variant: "outline", class: "max-sm:h-9" }).on("click", () => opts.onCancel).children("Cancel"),
+    Button(h, { class: "max-sm:h-9", props: { disabled: !opts.canSend, type: "submit" } }).children(opts.send),
+  ];
+};
+
 /** Asks before something is done that cannot be taken back. The way out has the focus. */
 export const AlertDialog = <Msg>(
   h: Html.H<Msg>,

@@ -3,6 +3,7 @@ import type { Comparison, ComparisonOutcome } from "@factorify/sdk/protocol";
 import { CompareEvents, ReviewEvents, standardComparison, standardPage } from "@factorify/sdk/review";
 import { compareProps, reviewProps, type TestReview } from "@factorify/sdk/testing";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Dialog, DialogEvents } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import { CompareWith, CompareWithEvents } from "./components/compare-with";
@@ -172,11 +173,18 @@ describe("picking another run to compare with", () => {
     open(runs, true).expect(newest).toExist();
   });
 
+  it("says why two can't be compared, until another is picked", () => {
+    const form = HtmlLocator.role("dialog", { name: "Compare with another run" });
+    open().change(choice("tides"), "tides").click(button("Compare")).fail(OpenComparisonCommand, busy)
+      .expect(form).toHaveText(/These can't be compared\. Busy/).expect(button("Compare")).toBeDisabled(false)
+      .change(choice("tides"), "moons").expect(text("These can't be compared. Busy")).toBeAbsent();
+  });
+
   it("closes without comparing anything", () => {
     open().click(button("Cancel")).emitted(CompareWithEvents.Closed());
   });
 
   it("says when there is none, and closes", () => {
-    open(runs.slice(0, 1)).expect(text("There is no other run to compare it with")).toExist().click(button("Close Compare with another run")).emitted(CompareWithEvents.Closed());
+    open(runs.slice(0, 1)).expect(text("There is no other run to compare it with")).toExist().childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" })).emitted(CompareWithEvents.Closed());
   });
 });

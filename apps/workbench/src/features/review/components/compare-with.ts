@@ -4,9 +4,10 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { isTerminalRunStatus } from "@factorify/application/control-plane/schemas";
 import { QueryView } from "@wb/components/shared/query-view";
-import { FormActions, SelectField } from "@wb/components/ui/form-field";
-import { FormModal } from "@wb/components/ui/form-modal";
-import { toast, ToastProvider } from "@wb/components/ui/sonner";
+import { Dialog, FormFooter } from "@wb/components/ui/dialog";
+import { fieldHintClass, LabelledField } from "@wb/components/ui/labelled-field";
+import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
+import { NullableString } from "@wb/lib/field-schemas";
 import { RUN_WAITING_FOR_HUMAN } from "@wb/lib/run-status";
 import type { RunRow } from "@wb/lib/types";
 import { fmtDateTime } from "@wb/lib/format";
@@ -37,17 +38,17 @@ const comparable = (runs: ReadonlyArray<RunRow>, runId: string, title: string) =
 export const CompareWith = Html.component({
   name: "CompareWith",
   props: Schema.Struct({ runId: Schema.String, factoryId: Schema.String, title: Schema.String }),
-  model: Schema.Struct({ picked: Schema.String, opening: Schema.Boolean }),
+  model: Schema.Struct({ picked: Schema.String, opening: Schema.Boolean, refusal: NullableString }),
   message: Message,
   events: CompareWithEvents,
   queries: { runs: { query: RunsListQuery, args: ({ props }) => ({ factoryId: props.factoryId, limit: 100 }) } },
 }).make({
-  init: () => ({ picked: "", opening: false }),
+  init: () => ({ picked: "", opening: false, refusal: null }),
   update: {
-    Picked: ($, { value }) => $.evolve({ picked: value }),
-    Confirmed: ($) => $.evolve({ opening: true }).run(OpenComparisonCommand.make({ runId: $.props.runId, withRunId: $.model.picked }).pipe(ends(({ comparisonId }) => Message.Opened({ comparisonId })))),
+    Picked: ($, { value }) => $.evolve({ picked: value, refusal: null }),
+    Confirmed: ($) => $.evolve({ opening: true, refusal: null }).run(OpenComparisonCommand.make({ runId: $.props.runId, withRunId: $.model.picked }).pipe(ends(({ comparisonId }) => Message.Opened({ comparisonId })))),
     Opened: ($, { comparisonId }) => $.run(openComparisonPage(comparisonId)),
-    NotOpened: ($, { why }) => $.send(ToastProvider, toast.error({ id: "review-err", title: "These can't be compared", description: why })).evolve({ opening: false }),
+    NotOpened: ($, { why }) => $.evolve({ opening: false, refusal: `These can't be compared. ${why}` }),
     Closed: ($) => $.emit(CompareWithEvents.Closed()),
     Retried: ($) => $.run(refresh("annotate")),
   },
@@ -56,33 +57,32 @@ export const CompareWith = Html.component({
     const { runs, hasMore } = loadedOr(h.queries.runs, { runs: [], hasMore: false });
     const others = comparable(runs, runId, title);
     return h.div.children(
-      FormModal(h, {
-        open: true,
-        title: "Compare with another run",
-        subtitle: title,
-        maxWidthClass: "max-w-lg",
-        onClose: Message.Closed(),
-        body: h.div.class("space-y-2").children(
-          QueryView(h, h.queries.runs, {
-            onRetry: Message.Retried(),
-            isEmpty: () => others.length === 0,
-            emptyTitle: "There is no other run to compare it with",
-            emptyDescription: "A run can be compared once it waits for its review or has ended.",
-            render: () =>
-              h.div.class("space-y-2").children(
-                SelectField(h, {
-                  label: "The other run",
-                  value: model.picked,
-                  options: [{ value: "", label: "Pick one" }, ...others.map((run) => ({ value: run.id, label: `${run.title}, ${fmtDateTime(run.created_at)}` }))],
-                  onChange: ({ value }) => Message.Picked({ value }),
-                }),
-                h.p.class("text-xs text-muted-foreground").children("The two are shown as A and B, drawn by lot. You are told which is which once you have answered."),
+      Dialog(
+        h,
+        {
+          title: "Compare with another run",
+          text: "The two are shown as A and B, drawn by lot. You are told which is which once you have answered.",
+          class: "max-w-lg",
+          onClose: Message.Closed(),
+          onSubmit: Message.Confirmed(),
+          footer: FormFooter(h, { send: "Compare", canSend: model.picked !== "" && !model.opening, refusal: model.refusal, onCancel: Message.Closed() }),
+        },
+        QueryView(h, h.queries.runs, {
+          onRetry: Message.Retried(),
+          isEmpty: () => others.length === 0,
+          emptyTitle: "There is no other run to compare it with",
+          emptyDescription: "A run can be compared once it waits for its review or has ended.",
+          render: () =>
+            LabelledField(
+              h,
+              { label: `What to compare "${title}" with` },
+              NativeSelect(h, { class: "w-full", value: model.picked, onChange: ({ value }) => Message.Picked({ value }) }).children(
+                nativeSelectOptions(h, [{ value: "", label: "Pick one" }, ...others.map((run) => ({ value: run.id, label: `${run.title}, ${fmtDateTime(run.created_at)}` }))]),
               ),
-          }),
-          hasMore && h.p.class("text-xs text-muted-foreground").children(`Only the newest ${runs.length} runs of this factory are looked through.`),
-        ),
-        footer: FormActions(h, { onCancel: Message.Closed(), onSubmit: Message.Confirmed(), submit: "Compare", disabled: model.picked === "" || model.opening }),
-      }),
+            ),
+        }),
+        hasMore && h.p.class(`${fieldHintClass} mt-2`).children(`Only the newest ${runs.length} runs of this factory are looked through.`),
+      ),
     );
   },
 });

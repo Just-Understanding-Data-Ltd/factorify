@@ -3,14 +3,13 @@ import { Schema, Struct } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { Dialog } from "@wb/components/ui/dialog";
+import { Dialog, FormFooter } from "@wb/components/ui/dialog";
 import { Fold } from "@wb/components/ui/fold";
 import { Input } from "@wb/components/ui/input";
 import { controlClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { BanditsQuery } from "@wb/features/bandits/queries";
-import { FormFooter } from "@wb/features/schedules/components/form-footer";
 import { actionsId } from "@wb/features/schedules/components/list-row";
 import { ArmField, armName, FactoryField, QueueField } from "@wb/features/schedules/components/run-fields";
 import { StartValuesFields } from "@wb/features/schedules/components/start-values-fields";
@@ -142,7 +141,7 @@ export const ScheduleForm = Html.component({
           onSubmit: Message.Submitted(),
           footer: FormFooter(h, {
             lacks,
-            refusal,
+            refusal: refusal && `It was not saved. ${refusal}`,
             onCancel: Message.Closed(),
             send: deleted ? "Create it again" : saved === null ? "Create schedule" : "Save",
             canSend: factories !== null && answer.ok && !busy,

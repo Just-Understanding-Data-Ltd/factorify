@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { TextField, SelectField, FormActions } from "@wb/components/ui/form-field";
+import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ChoiceCard } from "@wb/components/shared/choice-card";
 import { PageHeader } from "@wb/components/shared/page-title";
 import { chosenFactory, factoryChoices } from "@wb/lib/factory-choice";
@@ -9,10 +9,12 @@ import { QueryView } from "@wb/components/shared/query-view";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@wb/components/ui/card";
-import { FormModal } from "@wb/components/ui/form-modal";
+import { Dialog, FormFooter } from "@wb/components/ui/dialog";
+import { Input } from "@wb/components/ui/input";
+import { LabelledField } from "@wb/components/ui/labelled-field";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { Icon } from "@wb/lib/icon";
-import { BadgeCheckIcon, ArrowRightIcon, PlusIcon, SparklesIcon, Trash2Icon } from "@wb/lib/icons";
+import { BadgeCheckIcon, ArrowRightIcon, PlusIcon, Trash2Icon } from "@wb/lib/icons";
 import { cn, toggled } from "@wb/lib/utils";
 import { BanditsQuery } from "@wb/features/bandits/queries";
 import {
@@ -359,19 +361,26 @@ export const BenchmarksPage = Html.component({
             ),
           ),
 
-          FormModal(h, {
-            open: model.createOpen,
-            title: "Create Benchmark Suite",
-            subtitle: "Group past runs to compare arms on.",
-            icon: SparklesIcon,
-            onClose: BenchMsg.CloseCreate(),
-            body: h.div.class("space-y-3").children(
-              TextField(h, { label: "Suite Name", value: model.name, onChange: BenchMsg.NameChanged, placeholder: "e.g. Golden 20 Production Runs" }),
-              SelectField(h, { label: "Factory", value: factory?.id ?? "", onChange: BenchMsg.FactoryChanged, options: factoryChoices(factories) }),
-              TextField(h, { label: "Description", value: model.description, onChange: BenchMsg.DescChanged, placeholder: "What regression or quality bar this suite measures" }),
+          model.createOpen &&
+            Dialog(
+              h,
+              {
+                title: "Create Benchmark Suite",
+                text: "Group past runs to compare arms on.",
+                onClose: BenchMsg.CloseCreate(),
+                onSubmit: BenchMsg.SubmitCreate(),
+                footer: FormFooter(h, { send: "Create Suite", canSend: !model.busy && model.name.trim() !== "" && factory !== undefined, onCancel: BenchMsg.CloseCreate() }),
+              },
+              h.div.class("space-y-5").children(
+                LabelledField(h, { label: "Suite Name" }, Input(h, { props: { value: model.name }, onUpdate: BenchMsg.NameChanged }).attr("placeholder", "Our twenty best runs")),
+                LabelledField(
+                  h,
+                  { label: "Factory" },
+                  NativeSelect(h, { class: "w-full", value: factory?.id ?? "", onChange: BenchMsg.FactoryChanged }).children(nativeSelectOptions(h, factoryChoices(factories))),
+                ),
+                LabelledField(h, { label: "Description" }, Input(h, { props: { value: model.description }, onUpdate: BenchMsg.DescChanged }).attr("placeholder", "What it shows about an arm")),
+              ),
             ),
-            footer: FormActions(h, { onCancel: BenchMsg.CloseCreate(), onSubmit: BenchMsg.SubmitCreate(), submit: "Create Suite", disabled: model.busy || !model.name.trim() || !factory }),
-          }),
         );
       },
     }),

@@ -9,7 +9,7 @@ import { PageHeader } from "@wb/components/shared/page-title";
 import { runColumns } from "@wb/components/shared/run-columns";
 import { Button, ButtonLink } from "@wb/components/ui/button";
 import { DataTable } from "@wb/components/ui/data-table";
-import { Dialog } from "@wb/components/ui/dialog";
+import { Dialog, FormFooter } from "@wb/components/ui/dialog";
 import { LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect } from "@wb/components/ui/native-select";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/lib/table-url-state";
@@ -149,10 +149,7 @@ export const QueuePage = Html.component({
           text: "One run for each line. They start as soon as a worker is free.",
           onClose: QueueMsg.ClosedCsv(),
           onSubmit: QueueMsg.SubmitCsv(),
-          footer: [
-            Button(h, { variant: "outline", class: "max-sm:h-9" }).on("click", () => QueueMsg.ClosedCsv()).children("Cancel"),
-            Button(h, { class: "max-sm:h-9", props: { disabled: pushing || !factory || !hasLines(csvDraft), type: "submit" } }).children("Start the runs"),
-          ],
+          footer: FormFooter(h, { send: "Start the runs", canSend: !pushing && factory !== undefined && hasLines(csvDraft), refusal, onCancel: QueueMsg.ClosedCsv() }),
         },
         h.div.class("space-y-5").children(
           LabelledField(
@@ -168,7 +165,6 @@ export const QueuePage = Html.component({
             },
             Textarea(h, { class: "min-h-36 font-mono", props: { value: csvDraft }, onUpdate: ({ value }) => QueueMsg.CsvDraftChanged({ value }) }).attr("placeholder", "title,audience\nHow tides work,children\nWhy the sea is salty,adults"),
           ),
-          refusal && h.p.attr("role", "alert").class("rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs leading-relaxed text-rose-200 wrap-anywhere").children(refusal),
         ),
       );
     };

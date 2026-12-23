@@ -4,15 +4,14 @@ import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
-import { CheckboxField, Field, FormActions } from "@wb/components/ui/form-field";
-import { FormModal } from "@wb/components/ui/form-modal";
+import { Dialog, FormFooter } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
+import { CheckField, fieldLabelClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { Textarea } from "@wb/components/ui/textarea";
 import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/components/ui/native-select";
 import type { EntrySignals } from "@wb/lib/run-entries";
 import type { WorkflowSignalRow } from "@wb/lib/types";
 import { fmtShortTime, isJson, parseJsonSafe } from "@wb/lib/format";
-import { WavesIcon } from "@wb/lib/icons";
 
 export const SignalModalStateSchema = Schema.Struct({
   open: Schema.Boolean,
@@ -86,50 +85,48 @@ export const SendSignalModal = <Msg>(
   if (!state.open) return null;
   const presets = entrySignalPresets(entrySignals);
 
-  const jsonError = state.payloadJson.trim() === "" || isJson(state.payloadJson) ? null : "This is not JSON";
+  const isWrong = state.payloadJson.trim() !== "" && !isJson(state.payloadJson);
   /** What is sent has changed, so what was said against it no longer counts. */
   const redraft = (change: Partial<Pick<SignalModalState, "signalName" | "payloadJson" | "wakeRun">>) => opts.onChange({ ...state, ...change, error: null });
 
-  const name = Field(
+  const name = LabelledField(
     h,
-    "Signal",
-    Input(h, {
-      class: "h-8 font-mono text-xs bg-zinc-950",
-      props: { value: state.signalName },
-      onUpdate: ({ value }) => redraft({ signalName: value }),
-    }).attr("placeholder", "The name the workflow waits for"),
+    { label: "Signal" },
+    Input(h, { class: "font-mono", props: { value: state.signalName }, onUpdate: ({ value }) => redraft({ signalName: value }) }).attrs({ placeholder: "The name the workflow waits for", spellcheck: "false" }),
   );
-  const sendBack = Field(
+  const sendBack = LabelledField(
     h,
-    "Or send the run back to",
+    { label: "Or send the run back to" },
     NativeSelect(h, {
-      class: "w-full text-xs",
+      class: "w-full",
       value: parseJsonSafe(RewindPayloadSchema, state.payloadJson, {}).rewindToStage ?? "",
       onChange: ({ value }) => redraft({ signalName: APPROVE.signalName, payloadJson: reviewPayload({ decision: "rewind", reviewer: "operator", rewindToStage: value }), wakeRun: true }),
-    })
-      .attr("aria-label", "Or send the run back to")
-      .children(NativeSelectOption(h).attr("value", "").children("Pick what it has finished"), nativeSelectOptions(h, entrySignals.rewindTo)),
+    }).children(NativeSelectOption(h).attr("value", "").children("Pick what it has finished"), nativeSelectOptions(h, entrySignals.rewindTo)),
   );
 
-  return FormModal(h, {
-    open: state.open,
-    title: "Send a signal",
-    icon: WavesIcon,
-    maxWidthClass: "max-w-xl",
-    onClose: opts.onClose,
-    body: h.div.class("space-y-4").children(
-      h.p.class("text-xs leading-relaxed text-muted-foreground").children(
-        "A signal tells a run something it waits for. One that is sent early is kept until the run asks for it.",
-      ),
-
+  return Dialog(
+    h,
+    {
+      title: "Send a signal",
+      text: "A signal tells a run something it waits for. One that is sent early is kept until the run asks for it.",
+      onClose: opts.onClose,
+      onSubmit: opts.onSubmit,
+      footer: FormFooter(h, {
+        send: state.sending ? "Sending..." : "Send",
+        canSend: !state.sending && state.signalName.trim() !== "" && !isWrong,
+        refusal: state.error,
+        onCancel: opts.onClose,
+      }),
+    },
+    h.div.class("space-y-5").children(
       presets.length === 0
         ? null
-        : h.div.class("space-y-1").children(
-            h.div.class("text-[11px] font-medium text-muted-foreground").children("This run waits for"),
+        : h.div.class("space-y-1.5").children(
+            h.div.class(fieldLabelClass).children("This run waits for"),
             h.div.class("flex flex-wrap gap-1.5").children(
               presets.map((preset) => {
                 const chosen = state.signalName === preset.signalName && state.payloadJson === preset.payloadJson;
-                return Button(h, { variant: chosen ? "default" : "outline", size: "xs", class: preset === APPROVE ? undefined : "font-mono" })
+                return Button(h, { variant: chosen ? "secondary" : "outline", size: "sm", class: preset === APPROVE ? undefined : "font-mono" })
                   .key(preset.id)
                   .attr("aria-pressed", `${chosen}`)
                   .on("click", () => redraft({ signalName: preset.signalName, payloadJson: preset.payloadJson, wakeRun: preset.wakeRun }))
@@ -138,42 +135,26 @@ export const SendSignalModal = <Msg>(
             ),
           ),
 
-      entrySignals.awaitsReview ? h.div.class("grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-3").children(name, sendBack) : name,
+      entrySignals.awaitsReview ? h.div.class("grid gap-4 sm:grid-cols-2").children(name, sendBack) : name,
 
-      Field(
+      LabelledField(
         h,
-        "What to tell the run, as JSON",
-        Textarea(h, {
-          class: "min-h-[96px] font-mono text-xs bg-zinc-950",
-          props: { value: state.payloadJson },
-          onUpdate: ({ value }) => redraft({ payloadJson: value }),
-        }).attr("placeholder", '{"answer": "yes"}'),
-        jsonError,
+        { label: "What to tell the run, as JSON", wrong: isWrong ? "This is not JSON" : undefined },
+        Textarea(h, { class: "min-h-24 font-mono", props: { value: state.payloadJson }, onUpdate: ({ value }) => redraft({ payloadJson: value }) }).attrs({ placeholder: '{"answer": "yes"}', spellcheck: "false" }),
       ),
 
-      Field(
+      LabelledField(
         h,
-        "Note (optional)",
-        Input(h, {
-          class: "h-8 text-xs bg-zinc-950",
-          props: { value: state.note },
-          onUpdate: ({ value }) => opts.onChange({ ...state, note: value }),
-        }).attr("placeholder", "Why you send it"),
+        { label: "Note (optional)" },
+        Input(h, { props: { value: state.note }, onUpdate: ({ value }) => opts.onChange({ ...state, note: value }) }).attr("placeholder", "Why you send it"),
       ),
 
-      CheckboxField(h, {
-        label: "Set the run going again if it is paused or waits for a review",
-        checked: state.wakeRun,
-        onToggle: opts.onChange({ ...state, wakeRun: !state.wakeRun }),
-        class: "inline-flex text-muted-foreground select-none",
-      }),
-
-      state.error ? h.div.class("rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300").children(state.error) : null,
+      CheckField(h, { label: "Set the run going again if it is paused or waits for a review", checked: state.wakeRun, onToggle: opts.onChange({ ...state, wakeRun: !state.wakeRun }) }),
 
       signals.length === 0
         ? null
-        : h.div.class("space-y-1 border-t border-border/60 pt-3").children(
-            h.div.class("text-[11px] font-medium text-muted-foreground").children("Signals so far"),
+        : h.div.class("space-y-1 border-t border-border/60 pt-4").children(
+            h.div.class(fieldLabelClass).children("Signals so far"),
             h.ul.class("max-h-48 divide-y divide-border/60 overflow-y-auto text-xs").children(
               signals.map((sig) =>
                 h.li.key(sig.id).class("space-y-1 py-2").children(
@@ -195,11 +176,5 @@ export const SendSignalModal = <Msg>(
             ),
           ),
     ),
-    footer: FormActions(h, {
-      onCancel: opts.onClose,
-      onSubmit: opts.onSubmit,
-      submit: state.sending ? "Sending..." : "Send",
-      disabled: state.sending || state.signalName.trim().length === 0 || jsonError !== null,
-    }),
-  });
+  );
 };

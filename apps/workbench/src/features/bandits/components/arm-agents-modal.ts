@@ -1,8 +1,7 @@
 import type { NamedAgent } from "@factorify/sdk/settings";
 import type { Schema } from "effect";
 import type { Html } from "effect/ui/html";
-import { Button } from "@wb/components/ui/button";
-import { Dialog } from "@wb/components/ui/dialog";
+import { Dialog, FormFooter } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
 import { LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
@@ -106,10 +105,7 @@ export const ArmAgentsModal = <Msg>(
       class: "max-w-2xl",
       onClose: opts.onClose,
       onSubmit: opts.onSave,
-      footer: [
-        Button(h, { variant: "outline", class: "max-sm:h-9" }).on("click", () => opts.onClose).children("Cancel"),
-        Button(h, { class: "max-sm:h-9", props: { type: "submit", disabled: opts.saving || isTaken || opts.slug.trim() === "" } }).children(opts.saving ? "Saving..." : "Save as new arm"),
-      ],
+      footer: FormFooter(h, { send: opts.saving ? "Saving..." : "Save as new arm", canSend: !opts.saving && !isTaken && opts.slug.trim() !== "", onCancel: opts.onClose }),
     },
     h.div.class("space-y-5").children(
       LabelledField(

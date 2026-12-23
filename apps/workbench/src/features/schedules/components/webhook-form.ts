@@ -4,14 +4,13 @@ import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { Button } from "@wb/components/ui/button";
-import { Dialog } from "@wb/components/ui/dialog";
+import { Dialog, FormFooter } from "@wb/components/ui/dialog";
 import { Fold } from "@wb/components/ui/fold";
 import { Input } from "@wb/components/ui/input";
 import { controlClass, fieldHintClass, fieldLabelClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { BanditsQuery } from "@wb/features/bandits/queries";
-import { FormFooter } from "@wb/features/schedules/components/form-footer";
 import { actionsId } from "@wb/features/schedules/components/list-row";
 import { ArmField, armName, FactoryField, QueueField } from "@wb/features/schedules/components/run-fields";
 import { CreateWebhookCommand, IntakeQueuesQuery, UpdateWebhookCommand, WebhooksListQuery } from "@wb/features/schedules/queries";
@@ -224,7 +223,7 @@ export const WebhookForm = Html.component({
           onSubmit: Message.Submitted(),
           footer: FormFooter(h, {
             lacks,
-            refusal,
+            refusal: refusal && `It was not saved. ${refusal}`,
             onCancel: Message.Closed(),
             send: deleted ? "Create it again" : isNew ? "Create webhook" : "Save",
             canSend: factories !== null && answer.ok && !busy,

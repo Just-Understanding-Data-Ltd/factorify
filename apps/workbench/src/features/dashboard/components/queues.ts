@@ -2,8 +2,9 @@ import { Html } from "effect/ui/html";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { SettingsRow } from "@wb/components/shared/settings-section";
 import { Button } from "@wb/components/ui/button";
-import { Field, FormActions } from "@wb/components/ui/form-field";
+import { FormFooter } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
+import { LabelledField } from "@wb/components/ui/labelled-field";
 import { queueText, slowedText } from "@wb/features/dashboard/queue-room";
 import { caution } from "@wb/features/dashboard/components/caution";
 import { Section } from "@wb/features/dashboard/components/section";
@@ -43,21 +44,23 @@ export const QueuesSection = <Msg>(
       action: draft === null ? Button(h, { variant: "outline", size: "xs" }).ref(NewQueueButton).on("click", () => onDraft({ id: "", atOnce: "3" })).children("New queue") : undefined,
     },
     draft &&
-      h.div.key("new queue").class("space-y-3 px-3 py-3 sm:px-4").children(
+      h.form.key("new queue").attr("novalidate", "").class("space-y-3 px-3 py-3 sm:px-4").on("submit", () => onCreate).children(
         h.div.class("grid grid-cols-[minmax(0,1fr)_7rem] gap-3").children(
-          Field(
+          LabelledField(
             h,
-            "Name",
-            Input(h, { class: "h-8 text-xs", props: { value: draft.id }, onUpdate: ({ value }) => onDraft({ ...draft, id: value }) }).ref(NameField).attr("placeholder", "renders"),
+            { label: "Name" },
+            Input(h, { props: { value: draft.id }, onUpdate: ({ value }) => onDraft({ ...draft, id: value }) }).ref(NameField).attr("placeholder", "renders"),
           ),
-          Field(
+          LabelledField(
             h,
-            "Runs at once",
-            Input(h, { class: "h-8 text-xs", props: { value: draft.atOnce }, onUpdate: ({ value }) => onDraft({ ...draft, atOnce: value }) }).attrs({ type: "number", min: "1", max: "64", inputmode: "numeric" }),
+            { label: "Runs at once" },
+            Input(h, { props: { value: draft.atOnce }, onUpdate: ({ value }) => onDraft({ ...draft, atOnce: value }) }).attrs({ type: "number", min: "1", max: "64", inputmode: "numeric" }),
           ),
         ),
         h.p.class("text-xs text-muted-foreground").children("It may spend without a limit, and is written to config.toml too."),
-        FormActions(h, { submit: "Create queue", disabled: busy || !draft.id.trim() || !isCount(draft.atOnce), onCancel: onDraft(null), onSubmit: onCreate }),
+        h.div.class("flex flex-wrap items-center justify-end gap-2").children(
+          FormFooter(h, { send: "Create queue", canSend: !busy && draft.id.trim() !== "" && isCount(draft.atOnce), onCancel: onDraft(null) }),
+        ),
       ),
     ...queues.map((queue) => {
       const { id, status } = queue;

@@ -11,7 +11,7 @@ import { BenchmarksPage } from "./benchmarks-page";
 import { CreateBenchmarkSuiteCommand, PromoteBenchmarkArmCommand, RemoveBenchmarkCaseCommand, RunBenchmarkSuiteCommand } from "./queries";
 
 const { text } = Locator;
-const { placeholder } = HtmlLocator;
+const { label } = HtmlLocator;
 const at = "2026-12-21T07:00:00Z";
 const bandits = banditsData([armRow(), armRow({ id: "arm-2", slug: "warm" })]);
 
@@ -60,14 +60,14 @@ describe("the benchmarks", () => {
   it("are made from the form", () => {
     open()
       .click(button("New Suite"))
-      .type(placeholder("e.g. Golden 20 Production Runs"), "Silver")
+      .type(label("Suite Name"), "Silver")
       .change(choice("clips"), "clips")
       .click(button("Create Suite"))
       .expectHas(CreateBenchmarkSuiteCommand.make({ name: "Silver", factoryId: "clips", description: "" }).pipe(anyAnswer));
   });
 
   it("keep their form open, with its words, when the control plane refuses", () => {
-    const name = placeholder("e.g. Golden 20 Production Runs");
+    const name = label("Suite Name");
     open()
       .click(button("New Suite"))
       .type(name, "Silver")
@@ -83,7 +83,7 @@ describe("the benchmarks", () => {
       .change(choice("clips"), "clips")
       .click(button("Cancel"))
       .click(button("New Suite"))
-      .type(placeholder("e.g. Golden 20 Production Runs"), "Silver");
+      .type(label("Suite Name"), "Silver");
     form.expect(choice("clips")).toHaveValue("articles").click(button("Create Suite"))
       .expectHas(CreateBenchmarkSuiteCommand.make({ name: "Silver", factoryId: "articles", description: "" }).pipe(anyAnswer));
     form.loaded("factories", []).expect(button("Create Suite")).toBeDisabled();
@@ -95,7 +95,7 @@ describe("the benchmarks", () => {
     open()
       .click(button("warm (active)"))
       .click(button("New Suite"))
-      .type(placeholder("e.g. Golden 20 Production Runs"), "Silver")
+      .type(label("Suite Name"), "Silver")
       .click(button("Create Suite"))
       .resolve(CreateBenchmarkSuiteCommand, { suite: silver })
       .sent(ToastProvider, toast.success({ id: "bench-suite-suite-2", title: 'Created suite "Silver"' }))

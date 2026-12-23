@@ -10,6 +10,13 @@ export const fieldHintClass = "text-xs leading-relaxed text-muted-foreground";
 /** A control that is easy to touch on a phone, where text that is smaller than this makes the page zoom in. */
 export const controlClass = "h-9 text-base sm:h-8 md:text-sm";
 
+/** One thing that is on or off, in a form that is sent as a whole. */
+export const CheckField = <Msg>(h: Html.H<Msg>, opts: { readonly label: string; readonly checked: boolean; readonly onToggle: Msg }) =>
+  h.label.class("flex min-h-6 w-fit cursor-pointer items-center gap-2.5 text-sm").children(
+    h.input.attr("type", "checkbox").prop("checked", opts.checked).class("size-4 shrink-0 accent-sky-500").on("change", () => opts.onToggle),
+    opts.label,
+  );
+
 /** One thing to fill in: its name over the control, and under the control what it is for and what is wrong with it. */
 export const LabelledField = <Msg, B extends View.PartTarget<"button" | "input" | "select" | "textarea">>(
   h: Html.H<Msg>,

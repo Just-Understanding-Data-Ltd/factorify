@@ -160,15 +160,13 @@ describe("a run under review", () => {
 describe("the settings of a factory's page", () => {
   const settings = { mode: "single", quickTags: ["too long"], autoPlay: true, autoAdvance: true } as const;
   const open = (page: string | null = null) => HtmlScene.start(ReviewSettingsForm, { factoryId: "films", settings, page });
-  const tags = Locator.attr("data-slot", "input");
-  const goesOn = Locator.make("whether it goes on by itself", (root) => Locator.all(root, Locator.attr("type", "checkbox")).slice(1, 2));
 
   it("are saved as they were changed, and the form closes", () => {
     const changed = { factoryId: "films", settings: { mode: "blind-comparison", quickTags: ["too long", "great hook"], autoPlay: true, autoAdvance: false } } as const;
     open()
       .change(choice("blind-comparison"), "blind-comparison")
-      .click(goesOn)
-      .type(tags, " too long, great hook,, too long ")
+      .change(HtmlLocator.label("Go on to the next run after an answer"), { checked: false })
+      .type(HtmlLocator.label("Tags to add with one click"), " too long, great hook,, too long ")
       .click(button("Save"))
       .expectHas(SaveReviewSettingsCommand.make(changed).pipe(anyAnswer))
       .resolve(SaveReviewSettingsCommand, { ok: true, ...changed })
@@ -180,7 +178,8 @@ describe("the settings of a factory's page", () => {
   });
 
   it("can be given back to the factory, and stay open when that fails", () => {
-    open().click(button("Back to the factory's own")).expectHas(ResetReviewSettingsCommand.make({ factoryId: "films" }).pipe(anyAnswer)).fail(ResetReviewSettingsCommand, busy).expect(button("Save")).toExist();
+    open().click(button("Back to the factory's own")).expectHas(ResetReviewSettingsCommand.make({ factoryId: "films" }).pipe(anyAnswer)).fail(ResetReviewSettingsCommand, busy)
+      .expect(HtmlLocator.role("alert")).toHaveText("They were not saved. Busy").expect(button("Save")).toBeDisabled(false);
   });
 
   it("say which file the page is, or where to write one", () => {

@@ -5,8 +5,7 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { makeRadioGroup } from "effect/ui/kit";
 import { ProviderLogo } from "@wb/components/shared/provider-logo";
-import { Button } from "@wb/components/ui/button";
-import { Dialog } from "@wb/components/ui/dialog";
+import { Dialog, FormFooter } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
 import { fieldHintClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
@@ -103,10 +102,7 @@ export const AddProvider = Html.component({
         text: "Another account of an agent, or a service of your own.",
         onClose: Message.Closed(),
         onSubmit: Message.Confirmed(),
-        footer: [
-          Button(h, { variant: "outline", class: "max-sm:h-9" }).on("click", Message.Closed()).children("Cancel"),
-          Button(h, { class: "max-sm:h-9", props: { type: "submit", disabled: !canAdd } }).children("Add"),
-        ],
+        footer: FormFooter(h, { send: "Add", canSend: canAdd, refusal: model.refusal, onCancel: Message.Closed() }),
       },
       h.div.class("space-y-5").children(
         Agents(h, {
@@ -146,7 +142,6 @@ export const AddProvider = Html.component({
               Input(h, { class: "font-mono", props: { value: model.folder ?? plan.folder }, onUpdate: ({ value }) => Message.FolderTyped({ folder: value }) }).attrs({ autocomplete: "off", spellcheck: "false" }),
             ),
         plan?.sharesAccount ? h.p.class(fieldHintClass).children(`${plan.displayName} has one account for each machine, so this one shares the account of the first.`) : null,
-        model.refusal === null ? null : h.p.attr("role", "alert").class("text-xs leading-relaxed text-red-300").children(model.refusal),
       ),
     );
   },
