@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import { signWebhookPayload } from "@domains/factories/testing";
 import { describe, expect, it, vi } from "vitest";
 import { sweepControlPlane } from "@factorify/application/control-plane";
-import { must, tempDir } from "@factorify/testing/testing";
+import { interceptFetch, must, tempDir } from "@factorify/testing/testing";
 import { addFactories, boot as bootPlane, Claimed, Enqueued, postJson, readJson, Refused, WebhookCreated } from "./testing";
 
 const OPERATOR_TOKEN = "operator-token-for-tests";
@@ -514,20 +514,14 @@ describe("control plane security regressions", () => {
          VALUES ('a1', 'run-r2', 'final.mp4', 'video/mp4', 'cloudflare-r2', 'runs/run-r2/final.mp4', 'r2://bkt/runs/run-r2/final.mp4', 'x', 100, '2026-12-21T00:00:00Z')`,
       )
       .run();
-    const realFetch = globalThis.fetch;
     let r2Status = 416;
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.includes("r2.cloudflarestorage.com")) {
-        return Promise.resolve(
-          new Response(null, { status: r2Status, headers: r2Status === 416 ? { "Content-Range": "bytes */100" } : {} }),
-        );
-      }
-      return realFetch(input, init);
-    });
+    interceptFetch((url) =>
+      url.includes("r2.cloudflarestorage.com")
+        ? new Response(null, { status: r2Status, headers: r2Status === 416 ? { "Content-Range": "bytes */100" } : {} })
+        : undefined);
     try {
       const get = () =>
-        realFetch(`${base}/v1/artifacts/run-r2/final.mp4`, { headers: { Range: "bytes=500-" } });
+        fetch(`${base}/v1/artifacts/run-r2/final.mp4`, { headers: { Range: "bytes=500-" } });
       const tooFar = await get();
       expect(tooFar.status).toBe(416);
       expect(tooFar.headers.get("content-range")).toBe("bytes */100");

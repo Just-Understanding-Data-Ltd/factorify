@@ -6,12 +6,12 @@ import { memoryNotes } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
 import { type runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
 import { isAlive, tempDir } from "@factorify/testing/testing";
-import { Effect, type Schema } from "effect";
+import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
 import { makeOwedSpendStore } from "./owed-spend";
-import { claimedRun, type FakeAnswer, fakeControlPlane, fakeProgram, tea } from "./testing";
+import { type Answers, claimedRun, type FakeAnswer, fakeControlPlaneWith, fakeProgram, tea } from "./testing";
 import { startWorker, type WorkerLoopOptions } from "./worker-loop";
 
 const stopping: Array<() => Promise<void>> = [];
@@ -29,18 +29,15 @@ type Engine = typeof runWorkflow;
 interface Shift {
   readonly jobs: ReadonlyArray<ReturnType<typeof claimedRun>>;
   readonly engine: Engine;
-  readonly answers?: (operation: string, body: Schema.Json) => FakeAnswer | undefined | Promise<FakeAnswer>;
+  readonly answers?: Answers;
   readonly options?: Partial<WorkerLoopOptions>;
 }
 
 /** A worker given these jobs, one with each claim. An operator's message waits for the step "tea" of every run. */
 const shift = async ({ jobs, engine, answers, options }: Shift) => {
-  const queue = [...jobs];
-  const cp = await fakeControlPlane((operation, body) => {
+  const cp = await fakeControlPlaneWith(jobs, (operation, body) => {
     const answer = answers?.(operation, body);
     if (answer) return answer;
-    if (operation === "claim") return { body: { job: queue.shift() ?? null } };
-    if (operation === "finish-run") return { body: { status: "passed" } };
     // Without a body it is a question, and not a report.
     if (operation === "sessions" && body === null) return { body: { sessions: [] } };
     if (operation === "messages" && body === null) {

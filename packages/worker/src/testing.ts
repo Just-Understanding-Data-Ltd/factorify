@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { boot, readJson } from "@factorify/control-plane/testing";
 import { type Agent, ArtifactSchema, type Improve, type RubricCriterion, workflow, type WorkflowRef } from "@factorify/sdk";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
-import { type fakeR2Config, must, parseJson, serve, tempDir } from "@factorify/testing/testing";
+import { type fakeR2Config, interceptFetch, must, parseJson, serve, tempDir } from "@factorify/testing/testing";
 import { Effect, Fiber, Schedule, Schema } from "effect";
 import { expect, onTestFinished, vi } from "vitest";
 import type { ClaimedRun } from "./client";
@@ -71,7 +71,9 @@ export interface FakeAnswer {
   readonly body?: Schema.JsonObject;
 }
 
-export interface FakeCall {
+export type Answers = (operation: string, body: Schema.Json) => FakeAnswer | undefined | Promise<FakeAnswer>;
+
+interface FakeCall {
   readonly path: string;
   readonly auth: string | undefined;
   readonly body: Schema.Json;
@@ -81,7 +83,7 @@ export interface FakeCall {
  * A fake control plane, closed with the test. `answers` is asked first, by the last part of the path; what it leaves
  * out gets a plain yes, and an answer may leave out what is as usual. An answer may take its time, or never come.
  */
-export const fakeControlPlane = async (answers: (operation: string, body: Schema.Json) => FakeAnswer | undefined | Promise<FakeAnswer> = () => undefined) => {
+export const fakeControlPlane = async (answers: Answers = () => undefined) => {
   const calls: Array<FakeCall> = [];
   const usual: Readonly<Record<string, Schema.JsonObject>> = {
     claim: { job: null },
@@ -105,6 +107,21 @@ export const fakeControlPlane = async (answers: (operation: string, body: Schema
   });
   return { url, calls, sent: (operation: string) => calls.filter(({ path }) => path.endsWith(`/${operation}`)).map(({ body }) => body) };
 };
+
+/** A fake control plane that gives out these runs, one with each claim, and lets every run finish. */
+export const fakeControlPlaneWith = (jobs: ReadonlyArray<ClaimedRun>, answers: Answers = () => undefined) => {
+  const queue = [...jobs];
+  return fakeControlPlane((operation, body) => {
+    const answer = answers(operation, body);
+    if (answer) return answer;
+    if (operation === "claim") return { body: { job: queue.shift() ?? null } };
+    return operation === "finish-run" ? { body: { status: "passed" } } : undefined;
+  });
+};
+
+/** What the control plane says about how an agent signs in, asked each time that a worker asks. */
+export const fakeCredential = (credential: () => object): void =>
+  interceptFetch((url) => (url.endsWith("/credentials/resolve") ? Response.json(credential()) : undefined));
 
 /** A command that runs this JavaScript. */
 export const node = (body: string, ...args: ReadonlyArray<string>) => [process.execPath, "-e", `const fs=require("node:fs");${body}`, ...args] as const;
@@ -139,7 +156,7 @@ const Entries = Schema.Struct({
 });
 const Approvals = Schema.Struct({ approvals: Schema.Array(Schema.Struct({ id: Schema.String, run_id: Schema.String })) });
 
-export interface LabFactory {
+interface LabFactory {
   readonly id: string;
   readonly workflow: WorkflowRef;
   readonly previousWorkflows?: ReadonlyArray<WorkflowRef>;

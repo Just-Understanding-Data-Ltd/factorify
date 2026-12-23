@@ -7,7 +7,7 @@ import { memoryNotes, tinyFile } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
 import type { HostTools } from "@factorify/sdk";
 import type { OpenRun } from "@factorify/sdk/protocol";
-import { failureOf, fakeR2Config, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
+import { failureOf, fakeR2Config, interceptFetch, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boot, readJson } from "@factorify/control-plane/testing";
@@ -19,7 +19,7 @@ import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
 import { askAgent as askAgentOf } from "./step-work";
-import { claimedRun, type FakeAnswer, fakeControlPlane, fakeProgram, node } from "./testing";
+import { claimedRun, type FakeAnswer, fakeControlPlane, fakeCredential, fakeProgram, node } from "./testing";
 
 const folders: Array<string> = [];
 afterEach(() => {
@@ -408,12 +408,7 @@ describe("asking an agent", { timeout: 30_000 }, () => {
   ])("still owes what the agent had said it cost when the step is interrupted: %s", async (authMode, owed) => {
     const mark = join(tempDir(), "priced");
     fakeClaude(`printf '{"type":"result","result":"Done","total_cost_usd":0.02}\\n'; touch "${mark}"; sleep 5`);
-    const elsewhere = globalThis.fetch;
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
-      new URL(input instanceof Request ? input.url : input).pathname.endsWith("/credentials/resolve")
-        ? Promise.resolve(Response.json({ providerId: "claude", authMode, apiKey: "a-test-key" }))
-        : elsewhere(input, init),
-    );
+    fakeCredential(() => ({ providerId: "claude", authMode, apiKey: "a-test-key" }));
     const { step, ledger } = await claimed();
     const asking = Effect.runFork((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }));
     await vi.waitFor(() => expect(existsSync(mark)).toBe(true), { timeout: 4_000 });
@@ -428,12 +423,7 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     const costs = (total: number) => JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Done" }], usage: { totalTokens: 1, cost: { total } } } });
     fakeProgram(bin, "pi", [`echo '${costs(0.0003)}'`, `echo '${costs(0.00012)}'`, ...then]);
     vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
-    const elsewhere = globalThis.fetch;
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
-      new URL(input instanceof Request ? input.url : input).pathname.endsWith("/credentials/resolve")
-        ? Promise.resolve(Response.json({ providerId: "pi", authMode: "api_key", apiKey: "a-test-key" }))
-        : elsewhere(input, init),
-    );
+    fakeCredential(() => ({ providerId: "pi", authMode: "api_key", apiKey: "a-test-key" }));
   };
 
   // @spec INV-WF-090
@@ -575,17 +565,15 @@ describe("carrying on a conversation", { timeout: 30_000 }, () => {
 
   /** An agent that a key pays for, and a control plane that gives these answers to the agent's own messages before it takes one. */
   const answersRefused = (statuses: ReadonlyArray<number>, onAnswer: () => void = () => undefined) => {
-    const elsewhere = globalThis.fetch;
     const left = [...statuses];
     const sent = { answers: 0 };
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
-      const { pathname } = new URL(input instanceof Request ? input.url : input);
-      if (pathname.endsWith("/credentials/resolve")) return Promise.resolve(Response.json({ providerId: "claude", authMode: "api_key", apiKey: "a-test-key" }));
-      if (init?.method !== "POST" || !pathname.endsWith("/messages") || !(typeof init.body === "string" && init.body.includes('"role":"assistant"'))) return elsewhere(input, init);
+    fakeCredential(() => ({ providerId: "claude", authMode: "api_key", apiKey: "a-test-key" }));
+    interceptFetch((url, init) => {
+      if (init?.method !== "POST" || !url.endsWith("/messages") || !(typeof init.body === "string" && init.body.includes('"role":"assistant"'))) return undefined;
       sent.answers += 1;
       onAnswer();
       const status = left.shift();
-      return status === undefined ? elsewhere(input, init) : Promise.resolve(Response.json({ error: { code: "x", message: "Not taken" } }, { status }));
+      return status === undefined ? undefined : Response.json({ error: { code: "x", message: "Not taken" } }, { status });
     });
     return sent;
   };
@@ -804,12 +792,11 @@ describe("publishing a file", { timeout: 30_000 }, () => {
 
   /** Refuses these paths with this status, and hands everything else on. */
   const refusing = (path: RegExp, status: number) => {
-    const elsewhere = globalThis.fetch;
     const asked = { times: 0 };
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
-      if (init?.method !== "POST" || !path.test(new URL(input instanceof Request ? input.url : input).pathname)) return elsewhere(input, init);
+    interceptFetch((url, init) => {
+      if (init?.method !== "POST" || !path.test(new URL(url).pathname)) return undefined;
       asked.times += 1;
-      return Promise.resolve(Response.json({ error: { code: "x", message: "Not taken" } }, { status }));
+      return Response.json({ error: { code: "x", message: "Not taken" } }, { status });
     });
     return asked;
   };

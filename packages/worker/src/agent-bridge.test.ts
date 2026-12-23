@@ -3,12 +3,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ClaimSpendLimits, pendingOperatorTurn } from "@factorify/application/control-plane/worker";
 import { fakeClaude } from "@factorify/provider-testing";
-import { must, tempDir } from "@factorify/testing/testing";
+import { interceptFetch, must, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type AgentTurnOutcome, runAgentTurn } from "./agent-bridge";
 import { makeControlPlaneClient } from "./client";
-import { claimedRun, fakeProgram } from "./testing";
+import { claimedRun, fakeCredential, fakeProgram } from "./testing";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -28,7 +28,7 @@ const decodeStreamEvent = Schema.decodeSync(
     }),
   ),
 );
-const requestUrl = (input: string | URL | Request): string => (typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+const ON_A_KEY = { providerId: "claude", authMode: "api_key", apiKey: "a-test-key" };
 
 const message = (session_id: string, turn_index: number, role: string, content_text: string, extra: Readonly<Record<string, string>> = {}) => ({
   id: `${session_id}-${turn_index}`,
@@ -73,17 +73,17 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
   vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
   const posted: Array<{ readonly path: string; readonly body: string }> = [];
   const { sessions = [], messages = [message("s1", 1, "user", "Do it")] } = conversation;
-  vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
-    const { pathname: path } = new URL(requestUrl(input));
-    if (init?.method === "GET") return Promise.resolve(Response.json(path.endsWith("/sessions") ? { sessions } : { runId: "run_fake", messages }));
-    if (path.endsWith("/credentials/resolve")) return Promise.resolve(Response.json({ providerId: "claude", authMode: "oauth" }));
+  interceptFetch((url, init) => {
+    const { pathname: path } = new URL(url);
+    if (init?.method === "GET") return Response.json(path.endsWith("/sessions") ? { sessions } : { runId: "run_fake", messages });
+    if (path.endsWith("/credentials/resolve")) return Response.json({ providerId: "claude", authMode: "oauth" });
     const body = typeof init?.body === "string" ? init.body : "";
     const record = () => {
       posted.push({ path, body });
       return Response.json({ ok: true, message: message("s1", 9, "assistant", "") });
     };
     const delay = postDelayMs(path, body);
-    return delay > 0 ? new Promise<Response>((resolve) => setTimeout(() => resolve(record()), delay)) : Promise.resolve(record());
+    return delay > 0 ? new Promise<Response>((resolve) => setTimeout(() => resolve(record()), delay)) : record();
   });
   const client = makeControlPlaneClient({ baseUrl: "http://cp.test", bearerToken: "t", workerId: "w1" });
   const run = { ...claimedRun("run_fake"), current_stage: "build", attempts: 1 };
@@ -128,13 +128,8 @@ describe("an agent's turn", () => {
   // Claude prices every turn, also one its own subscription pays for.
   it("costs what the agent says only when a key paid for it", async () => {
     const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo '{"type":"result","result":"Done","total_cost_usd":0.02}'`]);
-    const controlPlane = globalThis.fetch;
-    let credential: object = { providerId: "claude", authMode: "oauth" };
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
-      requestUrl(input).endsWith("/credentials/resolve") ? Promise.resolve(Response.json(credential)) : controlPlane(input, init),
-    );
     expect(await answer()).toMatchObject({ ok: true, costMillicents: 0 });
-    credential = { providerId: "claude", authMode: "api_key", apiKey: "a-test-key" };
+    fakeCredential(() => ON_A_KEY);
     expect(await answer()).toMatchObject({ ok: true, costMillicents: 2_000 });
   });
 
@@ -142,10 +137,7 @@ describe("an agent's turn", () => {
   it("says what it had cost when the lease was lost while it ran", async () => {
     const mark = join(tempDir(), "priced");
     const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo '{"type":"result","result":"Done","total_cost_usd":0.02}'`, `touch '${mark}'`, "sleep 30"]);
-    const controlPlane = globalThis.fetch;
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
-      requestUrl(input).endsWith("/credentials/resolve") ? Promise.resolve(Response.json({ providerId: "claude", authMode: "api_key", apiKey: "a-test-key" })) : controlPlane(input, init),
-    );
+    fakeCredential(() => ON_A_KEY);
     const lost = new AbortController();
     const asking = answer({ signal: lost.signal });
     await vi.waitFor(() => expect(existsSync(mark)).toBe(true), { timeout: 4_000 });
@@ -158,18 +150,14 @@ describe("an agent's turn", () => {
   it("starts no agent whose settings it cannot read, and asks for them again through a short outage", async () => {
     const marker = join(tempDir(), "ran");
     const { answer } = fakeClaudeTurn(["cat > /dev/null", `touch '${marker}'`, `echo '{"type":"result","result":"Done","total_cost_usd":0.02}'`]);
-    const controlPlane = globalThis.fetch;
     const answers: Array<() => Response> = [() => new Response("", { status: 403 })];
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
-      const next = requestUrl(input).endsWith("/credentials/resolve") ? answers.shift() : undefined;
-      return next ? Promise.resolve(next()) : controlPlane(input, init);
-    });
+    interceptFetch((url) => (url.endsWith("/credentials/resolve") ? answers.shift()?.() : undefined));
     const refused = await answer();
     expect(refused).toMatchObject({ ok: false, errorSignature: "agent_not_configured" });
     expect(refused.retryable).toBeUndefined();
     expect(existsSync(marker)).toBe(false);
 
-    answers.push(() => new Response("", { status: 503 }), () => Response.json({ providerId: "claude", authMode: "api_key", apiKey: "a-test-key" }));
+    answers.push(() => new Response("", { status: 503 }), () => Response.json(ON_A_KEY));
     expect(await answer()).toMatchObject({ ok: true, costMillicents: 2_000 });
   });
 
@@ -233,16 +221,13 @@ describe("an agent's turn", () => {
         message("s1", 1, "user", "Follow up"),
       ],
     });
-    const controlPlane = globalThis.fetch;
     const chats: Array<{ readonly url: string; readonly body: string }> = [];
     let credential: object = { providerId: "openai-compat", authMode: "oauth" };
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
-      const url = requestUrl(input);
-      if (url.endsWith("/chat/completions")) {
-        chats.push({ url, body: typeof init?.body === "string" ? init.body : "" });
-        return Promise.resolve(new Response('data: {"choices":[{"delta":{"content":"Done"}}]}\n\ndata: [DONE]\n\n'));
-      }
-      return url.endsWith("/credentials/resolve") ? Promise.resolve(Response.json(credential)) : controlPlane(input, init);
+    fakeCredential(() => credential);
+    interceptFetch((url, init) => {
+      if (!url.endsWith("/chat/completions")) return undefined;
+      chats.push({ url, body: typeof init?.body === "string" ? init.body : "" });
+      return new Response('data: {"choices":[{"delta":{"content":"Done"}}]}\n\ndata: [DONE]\n\n');
     });
     expect(await answer()).toMatchObject({ ok: false, errorSignature: "agent_not_configured" });
     expect(chats).toEqual([]);
@@ -267,13 +252,8 @@ describe("an agent's turn", () => {
   // A step that is tried again asks the whole question again, and the key pays for it again.
   it("is not bought again when a program with a key crashed, whatever it had said by then", async () => {
     const { answer } = fakeClaudeTurn(["cat > /dev/null", "exit 3"]);
-    const controlPlane = globalThis.fetch;
-    let credential: object = { providerId: "claude", authMode: "oauth" };
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
-      requestUrl(input).endsWith("/credentials/resolve") ? Promise.resolve(Response.json(credential)) : controlPlane(input, init),
-    );
     expect(await answer()).toMatchObject({ errorSignature: "agent_exit_3", retryable: true });
-    credential = { providerId: "claude", authMode: "api_key", apiKey: "a-test-key" };
+    fakeCredential(() => ON_A_KEY);
     const onKey = await answer();
     expect(onKey.errorSignature).toBe("agent_exit_3");
     expect(onKey.retryable).toBeUndefined();
@@ -281,15 +261,9 @@ describe("an agent's turn", () => {
 
   it("may be tried again on a key only when nothing had been bought", async () => {
     const { answer } = fakeClaudeTurn([], { sessions: [session("s1", "openai-compat")] });
-    const controlPlane = globalThis.fetch;
     let service: () => Response | Promise<Response> = () => new Response("", { status: 503 });
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
-      const url = requestUrl(input);
-      if (url.endsWith("/chat/completions")) return Promise.resolve(service());
-      return url.endsWith("/credentials/resolve")
-        ? Promise.resolve(Response.json({ providerId: "openai-compat", authMode: "api_key", apiKey: "k", baseUrl: "http://gateway.test/v1" }))
-        : controlPlane(input, init);
-    });
+    fakeCredential(() => ({ providerId: "openai-compat", authMode: "api_key", apiKey: "k", baseUrl: "http://gateway.test/v1" }));
+    interceptFetch((url) => (url.endsWith("/chat/completions") ? service() : undefined));
     expect(await answer()).toMatchObject({ ok: false, retryable: true });
     service = () => new Response('data: {"choices":[{"delta":{"content":"Half of"}}]}\n\n');
     const cutShort = await answer();

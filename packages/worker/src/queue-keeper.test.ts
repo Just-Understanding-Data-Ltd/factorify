@@ -34,6 +34,19 @@ const taking = (queues: Pick<ReturnType<typeof keeper>, "room">, needs: Readonly
     leave: () => Effect.runPromise(Scope.close(scope, Exit.void)),
   };
 };
+/** Ask the control plane for more work: it answers when told to, and `free` is what it heard to be free. */
+const askingForWork = (queues: Pick<ReturnType<typeof keeper>, "claimWithRoom">) => {
+  let answered = () => {};
+  const asking = Effect.runPromise(
+    queues.claimWithRoom((free) => Effect.promise(() => new Promise<{ job: null; free: ReadonlyArray<string> }>((resolve) => (answered = () => resolve({ job: null, free }))))),
+  );
+  return {
+    free: async () => {
+      answered();
+      return (await asking).free;
+    },
+  };
+};
 const soon = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 describe("room for a workflow's steps", () => {
@@ -116,16 +129,12 @@ describe("room for a workflow's steps", () => {
   // @spec INV-WF-064
   it("is not taken while the worker asks for more work, which is told what is free", async () => {
     const queues = keeper({ gpu: 1 });
-    let answered = () => {};
-    const asking = Effect.runPromise(
-      queues.claimWithRoom((free) => Effect.promise(() => new Promise<{ job: null; free: ReadonlyArray<string> }>((resolve) => (answered = () => resolve({ job: null, free }))))),
-    );
+    const asking = askingForWork(queues);
     await soon();
     const step = taking(queues, ["gpu"]);
     await soon();
     expect(step.settled()).toBe(false);
-    answered();
-    expect((await asking).free).toEqual(["gpu"]);
+    expect(await asking.free()).toEqual(["gpu"]);
     expect(await step.answer()).toBe("taken");
   });
 
@@ -135,16 +144,12 @@ describe("room for a workflow's steps", () => {
     const gpu = taking(queues, ["gpu"]);
     await gpu.answer();
     const both = taking(queues, ["gpu", "agent"], true);
-    let answered = () => {};
-    const asking = Effect.runPromise(
-      queues.claimWithRoom((free) => Effect.promise(() => new Promise<{ job: null; free: ReadonlyArray<string> }>((resolve) => (answered = () => resolve({ job: null, free }))))),
-    );
+    const asking = askingForWork(queues);
     await soon();
     await gpu.leave();
     await soon();
     expect(both.settled()).toBe(false);
-    answered();
-    expect((await asking).free).toEqual(["agent"]);
+    expect(await asking.free()).toEqual(["agent"]);
     expect(await both.answer()).toBe("taken");
   });
 
@@ -506,16 +511,12 @@ describe("room for the steps of one run", () => {
     const film = queues.forRun();
     const first = taking(film, ["gpu"]);
     await first.answer();
-    let answered = () => {};
-    const asking = Effect.runPromise(
-      queues.claimWithRoom((free) => Effect.promise(() => new Promise<{ job: null; free: ReadonlyArray<string> }>((resolve) => (answered = () => resolve({ job: null, free }))))),
-    );
+    const asking = askingForWork(queues);
     await soon();
     await first.leave();
     const second = taking(film, ["gpu"]);
     expect(await second.answer()).toBe("taken");
-    answered();
-    expect((await asking).free).toEqual([]);
+    expect(await asking.free()).toEqual([]);
   });
 });
 
