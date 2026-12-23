@@ -8,15 +8,17 @@ import { Effect } from "effect";
 export const writeThrough = (path: string): Effect.Effect<void, string> =>
   Effect.tryPromise({ try: () => open(path, "r").then((file) => file.sync().finally(() => file.close())), catch: String });
 
-/** Give a file that is written through the name it is found by, and write that through too. It throws what the disk refuses. */
+/** Give a file that is written through the name it is found by, and write that through too. It throws when the file cannot have the name. */
 export const giveName = (partial: string, target: string): void => {
   renameSync(partial, target);
-  const folder = openSync(dirname(target), "r");
   try {
-    fsyncSync(folder);
+    const folder = openSync(dirname(target), "r");
+    try {
+      fsyncSync(folder);
+    } finally {
+      closeSync(folder);
+    }
   } catch {
-    // Some folders shared over a network cannot do this, and the file is in its place all the same.
-  } finally {
-    closeSync(folder);
+    // Some folders, such as those shared over a network, cannot do this. The file is in its place all the same.
   }
 };
