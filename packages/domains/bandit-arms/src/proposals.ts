@@ -4,11 +4,13 @@
  * names its target. Every function joins the caller's transaction.
  */
 import { createHash } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { and, count, eq, gte, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { OPEN_RUN_STATUSES } from "@domains/factory-runs";
+import { factoryRuns } from "@domains/factory-runs/schema";
 import { type ControlPlaneSqlite, countOf, isJsonObject } from "@factorify/runtime";
 import type { ArmProposal, ProposalRun } from "./arm-schema";
+import { banditArms } from "./schema";
 
 const target = sql`json_extract(r.manifest_json, '$.payload.targetFactoryId')`;
 
@@ -51,7 +53,11 @@ export const lastProposedAt = (db: ControlPlaneSqlite, proposalFactoryId: string
 
 /** How many proposals were created from `since` on, for whichever factory and however they ended. */
 export const countProposalsSince = (db: ControlPlaneSqlite, proposalFactoryId: string, since: string): number =>
-  countOf(db, sql`SELECT COUNT(*) AS n FROM factory_runs WHERE factory_id = ${proposalFactoryId} AND created_at >= ${since}`);
+  db
+    .select({ n: count() })
+    .from(factoryRuns)
+    .where(and(eq(factoryRuns.factory_id, proposalFactoryId), gte(factoryRuns.created_at, since)))
+    .get()?.n ?? 0;
 
 /** How many proposals there have been for this factory. */
 export const countProposalsFor = (db: ControlPlaneSqlite, proposalFactoryId: string, factoryId: string): number =>
@@ -59,7 +65,11 @@ export const countProposalsFor = (db: ControlPlaneSqlite, proposalFactoryId: str
 
 /** Proposed arms of this factory that nobody has made active or retired. */
 export const countUndecidedProposals = (db: ControlPlaneSqlite, factoryId: string): number =>
-  countOf(db, sql`SELECT COUNT(*) AS n FROM bandit_arms WHERE factory_id = ${factoryId} AND status = 'candidate' AND optimizer = 'gepa'`);
+  db
+    .select({ n: count() })
+    .from(banditArms)
+    .where(and(eq(banditArms.factory_id, factoryId), eq(banditArms.status, "candidate"), eq(banditArms.optimizer, "gepa")))
+    .get()?.n ?? 0;
 
 /**
  * How many runs of this factory have finished since a proposal was last made for it, or was last looked for
@@ -119,7 +129,18 @@ export const insertProposedArm = (db: ControlPlaneSqlite, { factoryId, parent, c
   // The name says whose child it is, not the whole family.
   const slug = `${parent.slug.replace(/-gepa-[a-z0-9]+$/, "")}-gepa-${proposal.runId.slice(-6)}`;
   const { configJson } = stampArmConfig(config, { role: "gepa", createdBy: "gepa" });
-  db.run(sql`INSERT INTO bandit_arms (id, factory_id, slug, status, parent_arm_id, optimizer, config_json, proposal_json, updated_at)
-    VALUES (${armId}, ${factoryId}, ${slug}, 'candidate', ${parent.id}, 'gepa', ${configJson}, ${JSON.stringify(proposal)}, ${at})`);
+  db.insert(banditArms)
+    .values({
+      id: armId,
+      factory_id: factoryId,
+      slug,
+      status: "candidate",
+      parent_arm_id: parent.id,
+      optimizer: "gepa",
+      config_json: configJson,
+      proposal_json: JSON.stringify(proposal),
+      updated_at: at,
+    })
+    .run();
   return { armId, slug };
 };

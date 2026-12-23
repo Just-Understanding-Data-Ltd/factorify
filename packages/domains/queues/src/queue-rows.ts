@@ -49,8 +49,11 @@ export const upsertQueue = (
 export const findQueue = (db: ControlPlaneSqlite, id: string): QueueRow | undefined =>
   db.select().from(queues).where(eq(queues.id, id)).get();
 
-/** The builder leaves the table's name off a column in a select list, so `queues.id` is written out. */
-const runsWith = (status: "running" | "queued") =>
+/**
+ * How many runs of the queue in scope have a status. The builder leaves the table's name off a column in a select
+ * list, so `queues.id` is written out.
+ */
+export const runsWith = (status: "running" | "queued") =>
   sql`(SELECT COUNT(*) FROM factory_runs r WHERE r.queue_id = queues.id AND r.status = ${status})`.mapWith(Number);
 
 /** Every queue, with how many of its runs are running and how many are queued. */

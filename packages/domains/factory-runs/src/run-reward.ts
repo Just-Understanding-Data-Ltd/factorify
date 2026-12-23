@@ -4,7 +4,7 @@ import { Option, Schema } from "effect";
 import { type RewardFormula, RewardFormulaSchema, SCORE_METRIC } from "@factorify/sdk/factory-settings";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { rewardOf } from "./metrics";
-import { factoryEvents, runMetrics } from "./schema";
+import { factoryEvents, factoryRuns, runMetrics } from "./schema";
 
 const FormulaRows = Schema.Array(Schema.Struct({ reward_json: Schema.NullOr(Schema.String) }));
 const decodeFormula = Schema.decodeUnknownOption(Schema.fromJsonString(RewardFormulaSchema));
@@ -45,8 +45,6 @@ const rewardBy = (db: ControlPlaneSqlite, formula: RewardFormula | undefined, { 
 export const rewardForPassing = (db: ControlPlaneSqlite, run: PassedRun & { readonly factoryId: string }): number =>
   rewardBy(db, formulaOf(db, run.factoryId), run);
 
-const EarnedRows = Schema.Array(Schema.Struct({ rubric_score: Schema.NullOr(Schema.Number), arm_reward: Schema.Number, ended_at: Schema.String }));
-
 /**
  * Calculate a run's reward again, now that this metric of it was recorded, and give by how much its arm's
  * reward changes. Only for a run that passed, and only when its reward goes by that metric.
@@ -58,12 +56,13 @@ export const settleRunReward = (
   const { runId, factoryId, metricKey } = recorded;
   const formula = formulaOf(db, factoryId);
   if (metricKey !== SCORE_METRIC && !formula?.metrics.some(({ metric }) => metric === metricKey)) return 0;
-  const [run] = Schema.decodeUnknownSync(EarnedRows)(
-    db.all(sql`SELECT rubric_score, arm_reward, COALESCE(published_at, updated_at) AS ended_at FROM factory_runs
-      WHERE id = ${runId} AND status = 'passed' AND arm_reward IS NOT NULL`),
-  );
-  if (!run) return 0;
-  const reward = rewardBy(db, formula, { runId, score: run.rubric_score, endedAt: run.ended_at });
-  db.run(sql`UPDATE factory_runs SET arm_reward = ${reward} WHERE id = ${runId}`);
-  return reward - run.arm_reward;
+  const run = db
+    .select({ score: factoryRuns.rubric_score, reward: factoryRuns.arm_reward, publishedAt: factoryRuns.published_at, updatedAt: factoryRuns.updated_at })
+    .from(factoryRuns)
+    .where(and(eq(factoryRuns.id, runId), eq(factoryRuns.status, "passed")))
+    .get();
+  if (!run || run.reward === null) return 0;
+  const reward = rewardBy(db, formula, { runId, score: run.score, endedAt: run.publishedAt ?? run.updatedAt });
+  db.update(factoryRuns).set({ arm_reward: reward }).where(eq(factoryRuns.id, runId)).run();
+  return reward - run.reward;
 };

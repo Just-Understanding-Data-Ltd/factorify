@@ -2,10 +2,11 @@
  * How much of a queue may run. These functions take the caller's Drizzle handle, to join its transaction. They
  * count runs and spend in SQL text, so that this domain does not depend on the two that own those tables.
  */
-import { sql } from "drizzle-orm";
-import { Schema } from "effect";
+import { eq, getTableColumns, sql } from "drizzle-orm";
 import { type ControlPlaneSqlite, countOf } from "@factorify/runtime";
 import { type AdaptiveSettings, applyCompletion, applyCongestion, type CongestionSignal, currentLimit, type LimitState } from "./adaptive";
+import { runsWith } from "./queue-rows";
+import { queues } from "./schema";
 
 /** What decides how much of a queue may run at once, besides the queue's own numbers. */
 export interface QueueRules {
@@ -29,20 +30,6 @@ export const queueLimit = (
     : queue.max_concurrency;
 };
 
-const QueueAdmissionRows = Schema.Array(
-  Schema.Struct({
-    status: Schema.String,
-    min_concurrency: Schema.Number,
-    max_concurrency: Schema.Number,
-    cwnd: Schema.Number,
-    consecutive_failures: Schema.Number,
-    spend_cap_millicents: Schema.NullOr(Schema.Number),
-    running: Schema.Number,
-    /** Billed since midnight, and what the runs under way may still bill. */
-    spent: Schema.Number,
-  }),
-);
-
 /** Why a queue leases no run now. */
 export type QueueRefusal =
   | { readonly reason: "missing" | "paused" | "draining" }
@@ -64,15 +51,19 @@ export const queueRefusal = (
     readonly rules: QueueRules;
   },
 ): QueueRefusal | undefined => {
-  const [queue] = Schema.decodeUnknownSync(QueueAdmissionRows)(
-    db.all(sql`SELECT q.status, q.min_concurrency, q.max_concurrency, q.cwnd, q.consecutive_failures, q.spend_cap_millicents,
-        (SELECT COUNT(*) FROM factory_runs r WHERE r.queue_id = q.id AND r.status = 'running') AS running,
-        (SELECT COALESCE(SUM(s.millicents), 0) FROM spend_entries s
-          WHERE s.queue_id = q.id AND s.cost_kind = 'billed' AND s.created_at >= ${dayStartIso})
-          + (SELECT COALESCE(SUM(MAX(0, ${perRunCapMillicents} - r.cost_millicents)), 0) FROM factory_runs r
-            WHERE r.queue_id = q.id AND r.status = 'running') AS spent
-      FROM queues q WHERE q.id = ${queueId}`),
-  );
+  const queue = db
+    .select({
+      ...getTableColumns(queues),
+      running: runsWith("running"),
+      /** Billed since midnight, and what the runs under way may still bill. */
+      spent: sql`(SELECT COALESCE(SUM(s.millicents), 0) FROM spend_entries s
+          WHERE s.queue_id = queues.id AND s.cost_kind = 'billed' AND s.created_at >= ${dayStartIso})
+        + (SELECT COALESCE(SUM(MAX(0, ${perRunCapMillicents} - r.cost_millicents)), 0) FROM factory_runs r
+          WHERE r.queue_id = queues.id AND r.status = 'running')`.mapWith(Number),
+    })
+    .from(queues)
+    .where(eq(queues.id, queueId))
+    .get();
   if (!queue) return { reason: "missing" };
   if (queue.status !== "active") return { reason: queue.status === "draining" ? "draining" : "paused" };
   const { running, spent: spentMillicents, spend_cap_millicents: capMillicents } = queue;
@@ -91,19 +82,6 @@ export const spentToday = (
     sql`SELECT (SELECT COALESCE(SUM(millicents), 0) FROM spend_entries WHERE cost_kind = 'billed' AND created_at >= ${dayStartIso})
       + (SELECT COALESCE(SUM(MAX(0, ${perRunCapMillicents} - cost_millicents)), 0) FROM factory_runs WHERE status = 'running') AS n`,
   );
-
-const LimitRows = Schema.Array(
-  Schema.Struct({
-    min_concurrency: Schema.Number,
-    max_concurrency: Schema.Number,
-    cwnd: Schema.Number,
-    ssthresh: Schema.Number,
-    healthy_streak: Schema.Number,
-    shrunk_at: Schema.NullOr(Schema.String),
-    last_signal: Schema.NullOr(Schema.String),
-    running: Schema.Number,
-  }),
-);
 
 /** What one attempt that just ended says about its queue. */
 export interface EndedAttempt {
@@ -130,11 +108,11 @@ export interface LimitChange {
 export const adjustQueueLimit = (db: ControlPlaneSqlite, settings: AdaptiveSettings, ended: EndedAttempt): LimitChange | undefined => {
   const { queueId, at, signal, good } = ended;
   if (signal === undefined && !good) return undefined;
-  const [row] = Schema.decodeUnknownSync(LimitRows)(
-    db.all(sql`SELECT q.min_concurrency, q.max_concurrency, q.cwnd, q.ssthresh, q.healthy_streak, q.shrunk_at, q.last_signal,
-        (SELECT COUNT(*) FROM factory_runs r WHERE r.queue_id = q.id AND r.status = 'running') AS running
-      FROM queues q WHERE q.id = ${queueId}`),
-  );
+  const row = db
+    .select({ ...getTableColumns(queues), running: runsWith("running") })
+    .from(queues)
+    .where(eq(queues.id, queueId))
+    .get();
   if (!row) return undefined;
   const before: LimitState = {
     minConcurrency: row.min_concurrency,
@@ -150,8 +128,17 @@ export const adjustQueueLimit = (db: ControlPlaneSqlite, settings: AdaptiveSetti
       ? applyCompletion(before, settings, { running: row.running + 1, at })
       : applyCongestion(before, settings, signal, ended);
   if (after === before) return undefined;
-  db.run(sql`UPDATE queues SET cwnd = ${after.cwnd}, ssthresh = ${after.ssthresh}, healthy_streak = ${after.healthyStreak},
-    shrunk_at = ${after.shrunkAt}, last_signal = ${after.lastSignal}, updated_at = ${at} WHERE id = ${queueId}`);
+  db.update(queues)
+    .set({
+      cwnd: after.cwnd,
+      ssthresh: after.ssthresh,
+      healthy_streak: after.healthyStreak,
+      shrunk_at: after.shrunkAt,
+      last_signal: after.lastSignal,
+      updated_at: at,
+    })
+    .where(eq(queues.id, queueId))
+    .run();
   const [from, to] = [currentLimit(before), currentLimit(after)];
   return from === to ? undefined : { from, to, signal: signal ?? null };
 };

@@ -13,7 +13,7 @@
  *
  * Announcing the returned events on a live bus is the caller's job, after its transaction commits.
  */
-import { sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { Schema } from "effect";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import type { WorkflowSignal } from "./durable-workflow";
@@ -34,6 +34,7 @@ import {
 } from "./run-scope";
 import { forgetUnfinishedEntries, settleChildEntry } from "./run-entries";
 import { isRunStatus, isTerminalRunStatus, OPEN_RUN_STATUSES, PARENT_CLOSE_POLICIES, type ParentClosePolicy, type RunStatus } from "./run-status";
+import { factoryRuns } from "./schema";
 
 /** A run asked to cancel while no worker holds it ends cancelled at once. */
 const CANCEL_AT_ONCE: ReadonlyArray<RunStatus> = OPEN_RUN_STATUSES.filter((status) => status !== "running");
@@ -91,28 +92,26 @@ export const isLegalRunTransition = (from: RunStatus, to: RunStatus, kind: RunTr
       : RUN_TRANSITIONS[from].includes(to);
 
 /** factory_runs columns a transition may set beside status and updated_at. */
-interface RunColumns {
-  readonly current_stage: string;
-  readonly queue_id: string;
-  readonly priority: string;
-  readonly leased_by_worker: string | null;
-  readonly lease_expires_at: string | null;
-  readonly attempts: number;
-  readonly last_error: string | null;
-  readonly human_verdict: string | null;
-  readonly rubric_score: number | null;
-  readonly blocker_count: number | null;
-  readonly final_artifact_uri: string | null;
-  readonly final_artifact_sha256: string | null;
-  readonly cost_millicents: number;
-  readonly published_at: string | null;
-  /** A queued run is claimable only at or after this instant (ISO-8601 UTC); null means now. */
-  readonly not_before: string | null;
-  /** JSON list of capabilities the next step of a typed workflow needs; null when it asks for none. */
-  readonly required_capabilities: string | null;
-  /** What the run counts for its arm, from 0 to 1; null while it is no trial of it. */
-  readonly arm_reward: number | null;
-}
+type RunColumns = Pick<
+  typeof factoryRuns.$inferSelect,
+  | "current_stage"
+  | "queue_id"
+  | "priority"
+  | "leased_by_worker"
+  | "lease_expires_at"
+  | "attempts"
+  | "last_error"
+  | "human_verdict"
+  | "rubric_score"
+  | "blocker_count"
+  | "final_artifact_uri"
+  | "final_artifact_sha256"
+  | "cost_millicents"
+  | "published_at"
+  | "not_before"
+  | "required_capabilities"
+  | "arm_reward"
+>;
 
 /** Column values a transition writes: a value, or an expression such as sql`attempts + 1`. */
 export type RunColumnPatch = { readonly [Column in keyof RunColumns]?: RunColumns[Column] | SQL };
@@ -173,16 +172,6 @@ export type RunTransitionResult =
 export const transitionEvents = (result: RunTransitionResult): ReadonlyArray<FactoryEventEnvelope> =>
   result.ok ? [...result.relatedEvents, result.event] : [];
 
-const RunHead = Schema.Struct({
-  status: Schema.String,
-  factory_id: Schema.String,
-  queue_id: Schema.String,
-  parent_run_id: Schema.NullOr(Schema.String),
-});
-const RunHeadRows = Schema.Array(RunHead);
-const AttemptRows = Schema.Array(Schema.Struct({ attempts: Schema.Number }));
-const OpenChildRows = Schema.Array(Schema.Struct({ id: Schema.String, parent_close_policy: Schema.NullOr(Schema.String) }));
-
 const eventTypeOf = (to: RunStatus, kind: RunTransitionKind): FactoryEventType => {
   if (kind === "reset") return "run_reset";
   if (kind === "dead_letter") return "run_dead_lettered";
@@ -203,14 +192,6 @@ const eventTypeOf = (to: RunStatus, kind: RunTransitionKind): FactoryEventType =
     default:
       return "run_transitioned";
   }
-};
-
-/** The patch as further SET assignments, each led by a comma; empty for no patch. */
-const patchAssignments = (patch: RunColumnPatch): SQL => {
-  const assignments = Object.entries(patch).flatMap(([column, value]) =>
-    value === undefined ? [] : [sql`${sql.identifier(column)} = ${value}`],
-  );
-  return assignments.length > 0 ? sql`, ${sql.join(assignments, sql`, `)}` : sql``;
 };
 
 /** Run `body` in a savepoint: it joins the caller's transaction, or is its own when there is none. */
@@ -236,24 +217,19 @@ const inSavepoint = <A>(db: ControlPlaneSqlite, body: () => A): A => {
  */
 type ChildClosing = "close_children" | "within_parent_close";
 
-/** One open child of a closing run, with the policy it was spawned with. */
-type OpenChild = (typeof OpenChildRows)["Type"][number];
-
-const openChildrenOf = (db: ControlPlaneSqlite, parentIds: ReadonlyArray<string>): ReadonlyArray<OpenChild> =>
-  Schema.decodeUnknownSync(OpenChildRows)(
-    db.all(sql`SELECT id, parent_close_policy FROM factory_runs
-      WHERE parent_run_id IN ${parentIds} AND status IN ${OPEN_RUN_STATUSES}
-      ORDER BY created_at, id`),
-  );
+const openChildrenOf = (db: ControlPlaneSqlite, parentIds: ReadonlyArray<string>) =>
+  db
+    .select({ id: factoryRuns.id, parent_close_policy: factoryRuns.parent_close_policy })
+    .from(factoryRuns)
+    .where(and(inArray(factoryRuns.parent_run_id, [...parentIds]), inArray(factoryRuns.status, [...OPEN_RUN_STATUSES])))
+    .orderBy(factoryRuns.created_at, factoryRuns.id)
+    .all();
 
 /**
  * A child's policy. A child spawned before policies were stored has none: it is cancelled, as every
  * child was before (spawns since store the configured default).
  */
-const policyOf = (child: OpenChild): ParentClosePolicy =>
-  child.parent_close_policy !== null && isParentClosePolicy(child.parent_close_policy)
-    ? child.parent_close_policy
-    : "request_cancel";
+const policyOf = (stored: string | null): ParentClosePolicy => (isParentClosePolicy(stored) ? stored : "request_cancel");
 
 /** What a cancel did. Its events are in append order: the run's descendants' first, its own last. */
 export type RunCancelOutcome =
@@ -323,7 +299,7 @@ const closeChildren = (
       if (visited.has(child.id)) continue;
       visited.add(child.id);
       reached += 1;
-      switch (policyOf(child)) {
+      switch (policyOf(child.parent_close_policy)) {
         case "abandon":
           counts.abandonedRuns += 1;
           continue;
@@ -371,20 +347,23 @@ const applyTransition = (
 ): RunTransitionResult =>
   inSavepoint(db, (): RunTransitionResult => {
     const { runId, to, kind, at } = transition;
-    const [run] = Schema.decodeUnknownSync(RunHeadRows)(
-      db.all(sql`SELECT status, factory_id, queue_id, parent_run_id FROM factory_runs WHERE id = ${runId}`),
-    );
+    const run = db
+      .select({ status: factoryRuns.status, factory_id: factoryRuns.factory_id, queue_id: factoryRuns.queue_id, parent_run_id: factoryRuns.parent_run_id })
+      .from(factoryRuns)
+      .where(eq(factoryRuns.id, runId))
+      .get();
     if (!run) return { ok: false, currentStatus: null };
     const fromStatus = run.status;
     if (!isRunStatus(fromStatus) || !transition.from.includes(fromStatus) || !isLegalRunTransition(fromStatus, to, kind)) {
       return { ok: false, currentStatus: fromStatus };
     }
 
-    const [updated] = Schema.decodeUnknownSync(AttemptRows)(
-      db.all(sql`UPDATE factory_runs SET status = ${to}, updated_at = ${at}${patchAssignments(transition.set ?? {})}
-        WHERE id = ${runId} AND status = ${fromStatus}${transition.where ? sql` AND (${transition.where})` : sql``}
-        RETURNING attempts`),
-    );
+    const [updated] = db
+      .update(factoryRuns)
+      .set({ ...transition.set, status: to, updated_at: at })
+      .where(and(eq(factoryRuns.id, runId), eq(factoryRuns.status, fromStatus), transition.where))
+      .returning({ attempts: factoryRuns.attempts })
+      .all();
     if (!updated) return { ok: false, currentStatus: fromStatus };
     const sideDetail = transition.sideWrites?.(fromStatus);
 

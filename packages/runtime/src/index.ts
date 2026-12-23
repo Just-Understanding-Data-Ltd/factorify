@@ -73,11 +73,7 @@ export const inTransaction = <A>(
     Effect.flatMap(({ answer }) => (answer instanceof ControlPlaneError ? Effect.fail(answer) : Effect.succeed(answer))),
   );
 
-const decodeIdRows = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id: Schema.String })));
 const decodeCountRows = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ n: Schema.Number })));
-
-/** The ids that a `SELECT id` answers with. */
-export const idsOf = (db: ControlPlaneSqlite, query: SQL): ReadonlyArray<string> => decodeIdRows(db.all(query)).map(({ id }) => id);
 
 /** The number that a `SELECT COUNT(*) AS n` answers with. */
 export const countOf = (db: ControlPlaneSqlite, query: SQL): number => decodeCountRows(db.all(query))[0]?.n ?? 0;

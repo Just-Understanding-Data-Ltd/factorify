@@ -3,28 +3,29 @@
  * the run hierarchy need. They take the caller's Drizzle handle, so they join its transaction.
  */
 import { createHash } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { and, count, eq, inArray, like, sql } from "drizzle-orm";
 import { Schema } from "effect";
-import { type ControlPlaneSqlite, countOf, idsOf } from "@factorify/runtime";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { CLEAR_RUN_LEASE, transitionRun, type RunTransitionResult } from "./run-state-machine";
 import { topicTitle } from "./run-inputs";
 import { OPEN_RUN_STATUSES, type RunPriority } from "./run-status";
 import { DescendantRun, RunBreadcrumbNode } from "./run-tree-schema";
 import { pinRunManifest } from "./run-version-pin";
+import { factoryRuns } from "./schema";
 
-const ArmCountRows = Schema.Array(Schema.Struct({ arm_id: Schema.String, n: Schema.Number }));
+const isOpen = inArray(factoryRuns.status, [...OPEN_RUN_STATUSES]);
 
 /**
  * Every open run a schedule created (any status that is not terminal, sleeping and paused
  * included): a batch is in flight until all its runs finish.
  */
 export const activeScheduleRunIds = (db: ControlPlaneSqlite, scheduleId: string): ReadonlyArray<string> =>
-  idsOf(
-    db,
-    sql`SELECT id FROM factory_runs
-      WHERE id LIKE 'run_sched_%' AND json_extract(manifest_json, '$.scheduleId') = ${scheduleId}
-        AND status IN ${OPEN_RUN_STATUSES}`,
-  );
+  db
+    .select({ id: factoryRuns.id })
+    .from(factoryRuns)
+    .where(and(like(factoryRuns.id, "run_sched_%"), sql`json_extract(${factoryRuns.manifest_json}, '$.scheduleId') = ${scheduleId}`, isOpen))
+    .all()
+    .map(({ id }) => id);
 
 /** The input hash of a proposed topic: the same topic in another case or spacing is the same topic. */
 export const computeTopicHash = (factoryId: string, title: string, payloadJson: string): string =>
@@ -34,16 +35,23 @@ export const computeTopicHash = (factoryId: string, title: string, payloadJson: 
 
 /** Whether a factory already has a run with this input hash (the idempotency check for generated runs). */
 export const runExistsForInput = (db: ControlPlaneSqlite, factoryId: string, inputSha256: string): boolean =>
-  idsOf(db, sql`SELECT id FROM factory_runs WHERE factory_id = ${factoryId} AND input_sha256 = ${inputSha256} LIMIT 1`).length > 0;
+  db
+    .select({ id: factoryRuns.id })
+    .from(factoryRuns)
+    .where(and(eq(factoryRuns.factory_id, factoryId), eq(factoryRuns.input_sha256, inputSha256)))
+    .limit(1)
+    .get() !== undefined;
 
 /** Runs handed out but not finished, per arm of a factory: they count toward each arm's share. */
 export const inFlightRunsByArm = (db: ControlPlaneSqlite, factoryId: string): ReadonlyMap<string, number> =>
   new Map(
-    Schema.decodeUnknownSync(ArmCountRows)(
-      db.all(sql`SELECT arm_id, COUNT(*) AS n FROM factory_runs
-        WHERE factory_id = ${factoryId} AND status IN ${OPEN_RUN_STATUSES}
-        GROUP BY arm_id`),
-    ).map((row) => [row.arm_id, row.n] as const),
+    db
+      .select({ armId: factoryRuns.arm_id, runs: count() })
+      .from(factoryRuns)
+      .where(and(eq(factoryRuns.factory_id, factoryId), isOpen))
+      .groupBy(factoryRuns.arm_id)
+      .all()
+      .map(({ armId, runs }) => [armId, runs]),
   );
 
 export interface QueuedRootRun {
@@ -69,33 +77,42 @@ export const NEW_RUN_STAGE = "";
  */
 export const insertQueuedRootRun = (db: ControlPlaneSqlite, run: QueuedRootRun): void => {
   const manifestJson = pinRunManifest(db, run.factoryId, run.manifestJson);
-  db.run(sql`INSERT INTO factory_runs
-    (id, factory_id, queue_id, arm_id, title, input_sha256, status, current_stage, priority,
-     manifest_json, cost_millicents, attempts, parent_run_id, parent_stage_id, root_run_id, depth,
-     execution_timeout_sec, created_at, updated_at)
-    VALUES (${run.id}, ${run.factoryId}, ${run.queueId}, ${run.armId}, ${run.title}, ${run.inputSha256},
-      'queued', ${NEW_RUN_STAGE}, ${run.priority}, ${manifestJson}, 0, 0, NULL, NULL, ${run.id}, 0,
-      ${run.executionTimeoutSec ?? null}, ${run.createdAt}, ${run.createdAt})`);
+  db.insert(factoryRuns)
+    .values({
+      id: run.id,
+      factory_id: run.factoryId,
+      queue_id: run.queueId,
+      arm_id: run.armId,
+      title: run.title,
+      input_sha256: run.inputSha256,
+      status: "queued",
+      current_stage: NEW_RUN_STAGE,
+      priority: run.priority,
+      manifest_json: manifestJson,
+      root_run_id: run.id,
+      execution_timeout_sec: run.executionTimeoutSec,
+      created_at: run.createdAt,
+      updated_at: run.createdAt,
+    })
+    .run();
 };
 
-const BenchmarkSourceRun = Schema.Struct({
-  id: Schema.String,
-  factory_id: Schema.String,
-  arm_id: Schema.String,
-  title: Schema.String,
-  manifest_json: Schema.String,
-  input_sha256: Schema.String,
-  human_verdict: Schema.NullOr(Schema.String),
-  rubric_score: Schema.NullOr(Schema.Number),
-});
-export type BenchmarkSourceRun = typeof BenchmarkSourceRun.Type;
-
 /** What a benchmark case freezes from a run: its input, and the verdict and score it earned. */
-export const findRunForBenchmark = (db: ControlPlaneSqlite, runId: string): BenchmarkSourceRun | undefined =>
-  Schema.decodeUnknownSync(Schema.Array(BenchmarkSourceRun))(
-    db.all(sql`SELECT id, factory_id, arm_id, title, manifest_json, input_sha256, human_verdict, rubric_score
-      FROM factory_runs WHERE id = ${runId}`),
-  )[0];
+export const findRunForBenchmark = (db: ControlPlaneSqlite, runId: string) =>
+  db
+    .select({
+      id: factoryRuns.id,
+      factory_id: factoryRuns.factory_id,
+      arm_id: factoryRuns.arm_id,
+      title: factoryRuns.title,
+      manifest_json: factoryRuns.manifest_json,
+      input_sha256: factoryRuns.input_sha256,
+      human_verdict: factoryRuns.human_verdict,
+      rubric_score: factoryRuns.rubric_score,
+    })
+    .from(factoryRuns)
+    .where(eq(factoryRuns.id, runId))
+    .get();
 
 /** A run and its ancestors, at most 16 hops up, root first. */
 export const runBreadcrumb = (db: ControlPlaneSqlite, runId: string): ReadonlyArray<RunBreadcrumbNode> =>
@@ -135,7 +152,7 @@ export const descendantRuns = (db: ControlPlaneSqlite, runId: string, maxHops: n
 
 /** How many runs name this run as their parent. */
 export const countChildRuns = (db: ControlPlaneSqlite, runId: string): number =>
-  countOf(db, sql`SELECT COUNT(*) AS n FROM factory_runs WHERE parent_run_id = ${runId}`);
+  db.select({ n: count() }).from(factoryRuns).where(eq(factoryRuns.parent_run_id, runId)).get()?.n ?? 0;
 
 /** The rubric pass mark when a run's factory names no rubric: the rubrics table's default. */
 const DEFAULT_RUBRIC_PASS_THRESHOLD = 85;
@@ -164,20 +181,13 @@ export const factoryPassMark = (db: ControlPlaneSqlite, factoryId: string): numb
 export const RUN_HAS_PENDING_APPROVAL_SQL =
   "EXISTS (SELECT 1 FROM approval_gates ag WHERE ag.run_id = factory_runs.id AND ag.status = 'pending')";
 
-const StatusRows = Schema.Array(Schema.Struct({ status: Schema.String }));
-
 /** A run's status, or null when the run does not exist. */
 export const runStatus = (db: ControlPlaneSqlite, runId: string): string | null =>
-  Schema.decodeUnknownSync(StatusRows)(db.all(sql`SELECT status FROM factory_runs WHERE id = ${runId}`))[0]?.status ??
-  null;
-
-const AiPassedRows = Schema.Array(Schema.Struct({ ai_passed: Schema.NullOr(Schema.Number) }));
+  db.select({ status: factoryRuns.status }).from(factoryRuns).where(eq(factoryRuns.id, runId)).get()?.status ?? null;
 
 /** The judge's verdict on a run: 1 when it passed the work, 0 when it did not, null when the run has no score or does not exist. */
 export const runAiPassed = (db: ControlPlaneSqlite, runId: string): number | null =>
-  Schema.decodeUnknownSync(AiPassedRows)(
-    db.all(sql`SELECT ${sql.raw(RUN_AI_PASSED_SQL)} AS ai_passed FROM factory_runs WHERE id = ${runId}`),
-  )[0]?.ai_passed ?? null;
+  db.select({ aiPassed: sql.raw(RUN_AI_PASSED_SQL).mapWith(Number) }).from(factoryRuns).where(eq(factoryRuns.id, runId)).get()?.aiPassed ?? null;
 
 /** Suspend a running run for human review at `stageId`, releasing its lease so no worker holds it while it waits. */
 export const holdRunForReview = (db: ControlPlaneSqlite, runId: string, stageId: string, at: string): RunTransitionResult =>

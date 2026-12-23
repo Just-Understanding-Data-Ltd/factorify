@@ -2,32 +2,19 @@
  * Ending the runs that were made of stages, before workflows were code. Nothing carries them out any
  * more, so an open one ends failed and says so. Finished ones keep their history as it is.
  */
-import { sql } from "drizzle-orm";
-import { Schema } from "effect";
+import { desc, inArray } from "drizzle-orm";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { closeAttempt } from "./run-attempts";
 import { closeRunScope } from "./run-scope";
 import { CLEAR_RUN_LEASE, transitionRun } from "./run-state-machine";
 import { OPEN_RUN_STATUSES } from "./run-status";
 import { pinnedWorkflow } from "./run-version-pin";
+import { factoryRuns } from "./schema";
 
 /** The reason and error signature of a run that ended because stages were removed. */
 const STAGES_REMOVED = "stages_removed";
 const ACTOR = "system:migration";
 const MESSAGE = "This run was made of stages, which no longer run. Queue its input again once its factory has a workflow.";
-
-const OpenRunRows = Schema.Array(
-  Schema.Struct({
-    id: Schema.String,
-    factory_id: Schema.String,
-    queue_id: Schema.String,
-    status: Schema.String,
-    current_stage: Schema.String,
-    attempts: Schema.Number,
-    leased_by_worker: Schema.NullOr(Schema.String),
-    manifest_json: Schema.String,
-  }),
-);
 
 /**
  * End every open run that carries out no workflow, in the caller's transaction, through the state
@@ -36,12 +23,12 @@ const OpenRunRows = Schema.Array(
  * the ids of the runs it ended.
  */
 export const retireStageRuns = (db: ControlPlaneSqlite, at: string): ReadonlyArray<string> => {
-  const open = Schema.decodeUnknownSync(OpenRunRows)(
-    db.all(sql`SELECT id, factory_id, queue_id, status, current_stage, attempts, leased_by_worker, manifest_json
-      FROM factory_runs
-      WHERE status IN ${OPEN_RUN_STATUSES}
-      ORDER BY depth DESC, created_at, id`),
-  );
+  const open = db
+    .select()
+    .from(factoryRuns)
+    .where(inArray(factoryRuns.status, [...OPEN_RUN_STATUSES]))
+    .orderBy(desc(factoryRuns.depth), factoryRuns.created_at, factoryRuns.id)
+    .all();
   const failure = { errorSignature: STAGES_REMOVED, errorMessage: MESSAGE };
   return open
     .filter((run) => pinnedWorkflow(run.manifest_json) === undefined)

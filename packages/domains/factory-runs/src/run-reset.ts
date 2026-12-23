@@ -4,8 +4,7 @@
  * terminal status), forgets what is to be done again, supersedes pending approval gates and records
  * one run_reset event, all in one transaction.
  */
-import { sql } from "drizzle-orm";
-import { Schema } from "effect";
+import { eq } from "drizzle-orm";
 import { ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { isNote, VALUE_UNREADABLE } from "@factorify/sdk/protocol";
 import { endedAttempts } from "./run-attempts";
@@ -17,6 +16,7 @@ import { isRunStatus, isTerminalRunStatus, type RunStatus } from "./run-status";
 import { pinnedWorkflow } from "./run-version-pin";
 import { recordDecidedGate, recordRunScore } from "./run-progress";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
+import { factoryRuns } from "./schema";
 
 export interface RunResetPlan {
   readonly runId: string;
@@ -39,19 +39,6 @@ export interface RunResetRefusal {
   readonly code: "not_found" | "conflict" | "bad_request";
   readonly message: string;
 }
-
-const RunRows = Schema.Array(
-  Schema.Struct({
-    status: Schema.String,
-    current_stage: Schema.String,
-    queue_id: Schema.String,
-    factory_id: Schema.String,
-    arm_id: Schema.String,
-    arm_reward: Schema.NullOr(Schema.Number),
-    manifest_json: Schema.String,
-    history_pruned_at: Schema.NullOr(Schema.String),
-  }),
-);
 
 /** The signal that a run failed with because its value could not be read, if that is how its last attempt ended. */
 export const unreadSignal = (db: ControlPlaneSqlite, runId: string, live: ReadonlyArray<RunEntryRow>): RunEntryRow | undefined => {
@@ -95,9 +82,20 @@ export const planRunReset = (
   params: { readonly runId: string; readonly toStage?: string | undefined; readonly invalidateDownstream: boolean },
 ): { readonly ok: true; readonly plan: RunResetPlan } | RunResetRefusal => {
   const { runId, toStage } = params;
-  const [run] = Schema.decodeUnknownSync(RunRows)(
-    db.all(sql`SELECT status, current_stage, queue_id, factory_id, arm_id, arm_reward, manifest_json, history_pruned_at FROM factory_runs WHERE id = ${runId}`),
-  );
+  const run = db
+    .select({
+      status: factoryRuns.status,
+      current_stage: factoryRuns.current_stage,
+      queue_id: factoryRuns.queue_id,
+      factory_id: factoryRuns.factory_id,
+      arm_id: factoryRuns.arm_id,
+      arm_reward: factoryRuns.arm_reward,
+      manifest_json: factoryRuns.manifest_json,
+      history_pruned_at: factoryRuns.history_pruned_at,
+    })
+    .from(factoryRuns)
+    .where(eq(factoryRuns.id, runId))
+    .get();
   if (!run) return { ok: false, code: "not_found", message: `Run "${runId}" not found` };
   if (run.history_pruned_at !== null) {
     return { ok: false, code: "conflict", message: `The history of run "${runId}" was deleted, so it cannot go on from where it was. Queue its input again as a new run` };

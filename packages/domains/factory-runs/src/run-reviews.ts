@@ -15,7 +15,7 @@ import { MEDIA_PROBE_ENRICHER } from "./run-enrichments";
 import { findRunRow } from "./run-list";
 import { isTerminalRunStatus } from "./run-status";
 import { runInput } from "./run-version-pin";
-import { approvalGates, artifacts, runEnrichments } from "./schema";
+import { approvalGates, artifacts, factoryRuns, runEnrichments } from "./schema";
 
 /** What a run that is judged has to show. */
 export type RunUnderReview = Omit<ReviewSubject, "annotations" | "settings" | "compareWith" | "stillMaking">;
@@ -180,7 +180,7 @@ const annotateRun = (db: ControlPlaneSqlite, remark: RunRemark, at: string): { r
   if (verdict !== "note") {
     if (gate) return refuse("conflict", `Run ${runId} waits for review "${gate.gate_id}": answer it with approval ${gate.id}`);
     if (!isTerminalRunStatus(run.status)) return refuse("conflict", `Run ${runId} is ${run.status}, so it cannot be judged yet. Leave a note instead`);
-    db.run(sql`UPDATE factory_runs SET human_verdict = ${verdict}, updated_at = ${at} WHERE id = ${runId}`);
+    db.update(factoryRuns).set({ human_verdict: verdict, updated_at: at }).where(eq(factoryRuns.id, runId)).run();
   }
   return { id: insertAnnotation(db, { ...remark, review: gate?.gate_id, aiPassed: runAiPassed(db, runId), createdAt: at }), createdAt: at };
 };
