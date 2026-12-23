@@ -247,7 +247,7 @@ invariants:
     subsystem: import
     test_ref: packages/application/src/workflows/import/import.test.ts
   - id: INV-DUR-041
-    rule: "An import shall never change a run that is here, nor anything that hangs on it. A run with the id of another run here, a file with the name of another file here, or a run that a worker still holds shall be named, and nothing shall be taken."
+    rule: "An import shall never change a run that is here, nor anything that hangs on it. A run with the id of another run here, a file with the name of another file here, or a run that a worker still holds shall be named, and nothing shall be taken. Something made in another system that a run of each has on record shall stay with the run that is here, and be named."
     enforcement: integration_test
     subsystem: import
     test_ref: packages/application/src/workflows/import/import.test.ts

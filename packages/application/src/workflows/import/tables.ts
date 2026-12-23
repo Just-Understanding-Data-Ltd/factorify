@@ -36,6 +36,8 @@ export const TABLES: ReadonlyArray<Decision> = [
   withRun(t.workflowSignals, ["signal"]),
   withRun(t.runSpans, ["span"]),
   withRun(t.runMetrics, ["metric"]),
+  // One that a run of ours has too stays behind, and is named (rows.ts).
+  withRun(t.runExternalRefs, ["external ref"]),
   withRun(t.runEnrichments, ["enrichment"]),
   withRun(t.artifacts, ["file record"]),
   withRun(t.evalResults, ["score"]),

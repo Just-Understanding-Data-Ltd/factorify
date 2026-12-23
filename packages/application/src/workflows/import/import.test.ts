@@ -310,6 +310,25 @@ describe("bringing the work of another control plane into this one", () => {
   });
 
   // @spec INV-DUR-041
+  it("leaves behind what a run says it made elsewhere when a run of ours has the same, and names it", async () => {
+    const { input, bring } = await twoControlPlanes();
+    const made = (path: string, id: string, runId: string, externalId: string) =>
+      change(
+        path,
+        `INSERT INTO run_external_refs (id, run_id, factory_id, system, kind, external_id, published_at, created_at)
+          VALUES ('${id}', '${runId}', 'fac', 'cms', 'article', '${externalId}', '2026-06-01', '2026-06-01')`,
+      );
+    made(input.from, "ref-1", "theirs-passed", "a-1");
+    made(input.from, "ref-2", "theirs-passed", "a-2");
+    made(input.dbPath, "ref-3", "ours-passed", "a-1");
+    const { problems, done, tables } = await run(bring());
+    expect({ problems, done }).toEqual({ problems: [], done: true });
+    expect(tables.flatMap(({ decision, differ }) => differ.map((key) => `${decision.noun[0]} ${key}`))).toEqual(["external ref cms/article/a-1"]);
+    expect(rows(input.dbPath, "run_external_refs").map(({ id, run_id }) => [id, run_id])).toEqual([["ref-3", "ours-passed"], ["ref-2", "theirs-passed"]]);
+    expect(await run(bring())).toMatchObject({ problems: [], done: false });
+  });
+
+  // @spec INV-DUR-041
   it("refuses while a worker of the other may still hold a run", async () => {
     const { input, bring } = await twoControlPlanes();
     const before = rowsOf(input.dbPath);

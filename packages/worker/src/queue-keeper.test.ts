@@ -317,7 +317,7 @@ describe("room on a GPU that two queues share", () => {
     }
   });
 
-  // @spec INV-WF-065
+  // @spec INV-WF-099
   it("is not told by a reading that came too soon after this worker's own last task started", async () => {
     const queues = keeper({ film, thumb });
     clock.atMs = 14_900;
@@ -544,7 +544,7 @@ describe("room on a machine with several workers", () => {
     Effect.runPromise(queues.claimWithRoom((free) => Effect.succeed({ job: null, free, passedOver }))).then(({ free }) => free);
   const busy = { ...roomy, gpuBusy: 0.95 };
 
-  // @spec INV-WF-065, INV-WF-064
+  // @spec INV-WF-099, INV-WF-064
   it("has one GPU: while one of them uses it the others wait, and offer none to their control planes", async () => {
     const { worker, folder } = workers({ gpu: 1 }, { gpu: 1, agent: 1 });
     const first = taking(worker(0), ["gpu"]);
@@ -562,7 +562,7 @@ describe("room on a machine with several workers", () => {
     expect(readdirSync(folder)).toEqual([]);
   });
 
-  // @spec INV-WF-065
+  // @spec INV-WF-099
   it("has room for one more when the reading shows it, also for a worker whose own slot is all it has", async () => {
     const { worker } = workers({ thumb: { slots: 4, resource: "gpu" } }, { gpu: 1 });
     await taking(worker(0), ["thumb"]).answer();
@@ -579,7 +579,7 @@ describe("room on a machine with several workers", () => {
     expect(await step.answer()).toBe("taken");
   });
 
-  // @spec INV-WF-065, INV-WF-064
+  // @spec INV-WF-099, INV-WF-064
   it("has the slots of a GPU queue once: a second heavy task waits, though the GPU looks idle while the first one loads its model", async () => {
     const { worker } = workers({ "gpu:heavy": 1 }, { "gpu:heavy": 1, "gpu:light": 2 });
     const first = taking(worker(0), ["gpu:heavy"]);
@@ -596,7 +596,7 @@ describe("room on a machine with several workers", () => {
     expect(await second.answer()).toBe("taken");
   });
 
-  // @spec INV-WF-066
+  // @spec INV-WF-100
   it("has one memory", async () => {
     const { worker } = workers({ film: { slots: 1, resource: "gpu", memoryGb: 60 } }, { render: { slots: 4, memoryGb: 30 } });
     worker(1).look(roomy);
@@ -608,7 +608,7 @@ describe("room on a machine with several workers", () => {
     expect(await taking(worker(1), ["render"]).answer()).toBe("taken");
   });
 
-  // @spec INV-WF-067
+  // @spec INV-WF-101
   it("goes to whoever has waited longest, also when the worker that frees it has another that waits", async () => {
     const { worker } = workers({ gpu: 1 }, { gpu: 1 });
     const turns: Array<string> = [];
@@ -627,7 +627,7 @@ describe("room on a machine with several workers", () => {
     expect(turns).toEqual(["a", "b", "c", "d", "e"]);
   });
 
-  // @spec INV-WF-067
+  // @spec INV-WF-101
   it("is left to a run that waits on the control plane of another worker, for as long as that one has room for it", async () => {
     const { worker } = workers({ gpu: 1 }, { gpu: 1, agent: 1 });
     const first = taking(worker(0), ["gpu"]);
@@ -655,7 +655,7 @@ describe("room on a machine with several workers", () => {
     expect(await last.answer()).toBe("taken");
   });
 
-  // @spec INV-WF-070, INV-WF-067
+  // @spec INV-WF-070, INV-WF-101
   it("is not taken by another worker between two steps of one run, whose second it counts anew", async () => {
     const { worker, folder } = workers({ gpu: 1 }, { gpu: 1 });
     const film = worker(0).forRun();
@@ -673,7 +673,7 @@ describe("room on a machine with several workers", () => {
     expect(await other.answer()).toBe("taken");
   });
 
-  // @spec INV-WF-065
+  // @spec INV-WF-099
   it("is free for the others as soon as a step ends, also while its worker asks for more work", async () => {
     const { worker } = workers({ gpu: 1 }, { gpu: 1 });
     const first = taking(worker(0), ["gpu"]);
@@ -687,7 +687,7 @@ describe("room on a machine with several workers", () => {
     await asking;
   });
 
-  // @spec INV-WF-068
+  // @spec INV-WF-102
   it("is not decided while another worker hangs in its turn, but its own agents go on", async () => {
     const { folder, worker } = workers({ gpu: 1, agent: 1 });
     writeFileSync(join(folder, `${process.pid}-hangs.json`), JSON.stringify({ renewedAtMs: 1, askedAtMs: 1, running: [], waiting: [] }));
@@ -699,7 +699,7 @@ describe("room on a machine with several workers", () => {
     await step.interrupt();
   });
 
-  // @spec INV-WF-065
+  // @spec INV-WF-099
   it("is reported as what is left of it for this worker", async () => {
     const { worker } = workers({ gpu: 1 }, { gpu: 2, render: 2 });
     await taking(worker(0), ["gpu"]).answer();

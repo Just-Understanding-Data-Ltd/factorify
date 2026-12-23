@@ -1,6 +1,6 @@
 /** What is sent to a run from outside: a child to start, a signal, a decision, a remark, a number or a finding. */
 import { Schema } from "effect";
-import { PARENT_CLOSE_POLICIES, RemarksSchema } from "@factorify/sdk/protocol";
+import { MomentSchema, PARENT_CLOSE_POLICIES, RemarksSchema } from "@factorify/sdk/protocol";
 import { RunPrioritySchema } from "./run-status";
 
 /**
@@ -65,7 +65,7 @@ export const MetricIngestInputSchema = Schema.Struct({
   value: Schema.Finite,
   unit: Schema.Literals(["count", "ratio", "percent", "seconds", "currency", "score"]),
   source: Schema.Literals(["manual", "export", "webhook", "api", "website", "connector"]),
-  observedAt: Schema.optional(Schema.String),
+  observedAt: Schema.optional(MomentSchema),
   lagHours: Schema.optional(Schema.Finite),
   tagsJson: Schema.optional(Schema.String),
 });

@@ -2,7 +2,7 @@
 import { Context, type Duration, type Effect, type Schema, type Scope } from "effect";
 import type { StepFailed } from "./failure";
 import type { StepError, StepReport, StepTools } from "./journal";
-import type { Feedback, Wait } from "./protocol";
+import type { Feedback, PublishedRef, Wait } from "./protocol";
 
 /** The run a workflow is called for. */
 export interface RunInfo {
@@ -37,6 +37,8 @@ export class StepContext extends Context.Service<
     readonly feedback: Feedback | undefined;
     /** Record money spent. It is reported even when the step then fails. */
     readonly addCost: StepReport["addCost"];
+    /** Link this run to something the step created elsewhere; saved with the step's outcome. */
+    readonly publishRef: (ref: PublishedRef) => Effect.Effect<PublishedRef, StepError>;
     readonly tools: StepTools;
   }
 >()("@factorify/sdk/runtime/StepContext") {}

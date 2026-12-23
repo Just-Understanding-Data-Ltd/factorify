@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { insertRuns } from "@domains/factory-runs/testing";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { closeWithTest, tempDir } from "@factorify/testing/testing";
-import { controlPlaneCatalog } from "./catalog";
+import { controlPlaneCatalog, pathParameters } from "./catalog";
 import type { SqliteDb } from "./platform/db/sqlite";
 import type { ControlPlaneDeps } from "./platform/use-case";
 import { answerComparison, openComparison } from "./features/comparisons/use-cases";
@@ -43,9 +43,7 @@ const getEntries = controlPlaneCatalog.filter((entry) => entry.http.method === "
 
 /** The path parameters of a GET entry, filled from `ids`. */
 const pathInput = (path: string, ids: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
-  Object.fromEntries(
-    [...path.matchAll(/:([A-Za-z]+)/g)].map(([, name = ""]) => [name, ids[name] ?? `missing-${name}`]),
-  );
+  Object.fromEntries(pathParameters(path).map((name) => [name, ids[name] ?? `missing-${name}`]));
 
 /** Run every GET entry, each against its own before/after snapshot. */
 const runEveryGet = async (deps: ControlPlaneDeps, ids: Readonly<Record<string, string>>) => {
@@ -71,6 +69,7 @@ const BASE_IDS = {
   sessionId: "sess-read",
   providerId: "claude",
 };
+const REF = { system: "cms", kind: "article", externalId: "ext-read" };
 
 /**
  * Seed every area through its write use cases (factories, rubrics, approval gates and alerts have
@@ -107,6 +106,7 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
     nativeSessionId: "native-1",
   });
   await seed(deps, "runs.recordMetric", { runId: IDS.runId, metricKey: "views", value: 3, unit: "count", source: "manual" });
+  await seed(deps, "refs.record", { runId: IDS.runId, ...REF, publishedAt: "2026-12-01T00:00:00Z" });
   await seed(deps, "transcripts.recordMessage", {
     runId: IDS.runId,
     sessionId: IDS.sessionId,
@@ -198,7 +198,7 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
   const proposalId = "run_gepa_read";
   const payload = { targetFactoryId: IDS.factoryId, parentArmId: "arm-read", agent: "writer", instructions: "", keep: [], traces: [], goodExamples: [], proposer: { instanceId: "claude" } };
   insertRuns(db.orm, { id: proposalId, factory_id: PROPOSAL_FACTORY_ID, manifest_json: JSON.stringify({ payload }) });
-  return { ...IDS, comparisonId, proposalId, suiteId: suite.id, triggerId: trigger.id, flowId: flow.flowId };
+  return { ...IDS, ...REF, comparisonId, proposalId, suiteId: suite.id, triggerId: trigger.id, flowId: flow.flowId };
 };
 
 describe("GET use cases are read-only", () => {

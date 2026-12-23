@@ -158,7 +158,7 @@ describe("two GPU queues on one GPU", () => {
     expect(running()).toEqual(["film 1", "thumb 1", "film 2"]);
   });
 
-  // @spec INV-WF-065
+  // @spec INV-WF-099
   it("let none in by a reading from before the last task could show in it, also when that is the worker's own", () => {
     const { ask, look, running } = worker(film, thumb);
     ask("film 1", film);
@@ -170,7 +170,7 @@ describe("two GPU queues on one GPU", () => {
     expect(running()).toEqual(["film 1", "thumb 1"]);
   });
 
-  // @spec INV-WF-032, INV-WF-060, INV-WF-065
+  // @spec INV-WF-032, INV-WF-060, INV-WF-099
   it("let none in while the GPU is busy, but what ends makes room for the next at once", () => {
     const { ask, look, running, end } = worker(film, thumb);
     ask("film 1", film);
@@ -436,7 +436,7 @@ describe("a GPU that several workers of one machine share", () => {
   const film = workerQueue("film", { slots: 1, resource: "gpu", memoryGb: 16 });
   const thumb = workerQueue("thumb", { slots: 4, resource: "gpu", memoryGb: 2 });
 
-  // @spec INV-WF-065
+  // @spec INV-WF-099
   it("runs one task of all their queues, until a reading shows room beside it", () => {
     const { desk } = machine([train], [thumb]);
     const [one, two] = [desk(0), desk(1)];
@@ -449,7 +449,7 @@ describe("a GPU that several workers of one machine share", () => {
     expect(two.running()).toEqual(["two 1"]);
   });
 
-  // @spec INV-WF-065
+  // @spec INV-WF-099
   it("has the slots of a queue once, however idle it looks while the first task still loads its model", () => {
     const { desk } = machine([train], [train, thumb]);
     const [one, two] = [desk(0), desk(1)];
@@ -462,7 +462,7 @@ describe("a GPU that several workers of one machine share", () => {
     expect(two.running()).toEqual(["thumb 1", "two 1"]);
   });
 
-  // @spec INV-WF-030, INV-WF-065
+  // @spec INV-WF-030, INV-WF-099
   it("has as many slots for a queue as the worker with the most gives it, and each worker keeps to its own number", () => {
     const [few, many] = [workerQueue("still", { slots: 1, resource: "gpu" }), workerQueue("still", { slots: 2, resource: "gpu" })];
     const { desk, pass } = machine([few], [many]);
@@ -484,7 +484,7 @@ describe("a GPU that several workers of one machine share", () => {
     expect([one.running(), two.running()]).toEqual([["few 2"], ["many 2"]]);
   });
 
-  // @spec INV-WF-065
+  // @spec INV-WF-099
   it("goes by the larger number of slots only while a task of the worker that has it runs there", () => {
     const [few, many] = [workerQueue("still", { slots: 1, resource: "gpu" }), workerQueue("still", { slots: 2, resource: "gpu" })];
     const { desk } = machine([few], [many], [few]);
@@ -502,7 +502,7 @@ describe("a GPU that several workers of one machine share", () => {
     expect([two.running(), three.running()]).toEqual([["two 1"], ["three 1"]]);
   });
 
-  // @spec INV-WF-065
+  // @spec INV-WF-099
   it("goes to the next in line as soon as it is free, whichever worker that is", () => {
     const { desk } = machine([train], [train]);
     const [one, two] = [desk(0), desk(1)];
@@ -512,7 +512,7 @@ describe("a GPU that several workers of one machine share", () => {
     expect(two.running()).toEqual(["two 1"]);
   });
 
-  // @spec INV-WF-065
+  // @spec INV-WF-099
   it("has room for a worker with one slot beside the four of another", () => {
     const { desk } = machine([thumb], [train]);
     const [many, single] = [desk(0), desk(1)];
@@ -528,7 +528,7 @@ describe("a GPU that several workers of one machine share", () => {
     expect([single.running(), single.waiting()]).toEqual([["single 1"], ["single 2"]]);
   });
 
-  // @spec INV-WF-065
+  // @spec INV-WF-099
   it("is not judged by a reading from before the other worker's task could show in it", () => {
     const { desk } = machine([train], [thumb]);
     const [one, two] = [desk(0), desk(1)];
@@ -541,7 +541,7 @@ describe("a GPU that several workers of one machine share", () => {
     expect(two.running()).toEqual(["two 1"]);
   });
 
-  // @spec INV-WF-066
+  // @spec INV-WF-100
   it("has its memory counted over all of them", () => {
     const still = workerQueue("still", { slots: 1, resource: "gpu", memoryGb: 16 });
     const { desk } = machine([film], [still, thumb]);
@@ -561,7 +561,7 @@ describe("the other resources of a machine with several workers", () => {
   const film = workerQueue("film", { slots: 1, resource: "gpu", memoryGb: 60 });
   const agent = workerQueue("agent", { slots: 2, resource: "provider", memoryGb: 20 });
 
-  // @spec INV-WF-066
+  // @spec INV-WF-100
   it("share the host's memory between general tasks, but not how many there may be", () => {
     const { desk } = machine([render], [render, cut]);
     const [one, two] = [desk(0), desk(1)];
@@ -576,7 +576,7 @@ describe("the other resources of a machine with several workers", () => {
     expect([two.running(), two.waiting()]).toEqual([["render 3", "cut 1"], ["render 4"]]);
   });
 
-  // @spec INV-WF-066
+  // @spec INV-WF-100
   it("count what the GPU's tasks of other workers take of the host's memory", () => {
     const { desk } = machine([film], [render]);
     const [one, two] = [desk(0), desk(1)];
@@ -589,7 +589,7 @@ describe("the other resources of a machine with several workers", () => {
     expect(two.running()).toEqual(["render 1", "render 2"]);
   });
 
-  // @spec INV-WF-066
+  // @spec INV-WF-100
   it("leave a provider's queue to its own worker", () => {
     const { desk } = machine([film, render], [agent]);
     const [one, two] = [desk(0), desk(1)];
@@ -608,7 +608,7 @@ describe("the line of a machine with several workers", () => {
   const thumb = workerQueue("thumb", { slots: 4, resource: "gpu", memoryGb: 4 });
   const agent = workerQueue("agent", 1);
 
-  // @spec INV-WF-067
+  // @spec INV-WF-101
   it("is one: whoever frees the GPU leaves it to a task of another worker that has waited longer", () => {
     const { desk, pass } = machine([gpu], [gpu]);
     const [one, two] = [desk(0), desk(1)];
@@ -627,7 +627,7 @@ describe("the line of a machine with several workers", () => {
     expect(two.running()).toEqual(["two 2"]);
   });
 
-  // @spec INV-WF-067
+  // @spec INV-WF-101
   it("does not wait for a task of another worker that could not start", () => {
     const { desk, pass } = machine([thumb], [film], [agent, gpu]);
     const [small, big, both] = [desk(0), desk(1), desk(2)];
@@ -646,7 +646,7 @@ describe("the line of a machine with several workers", () => {
     expect([small.running(), big.running(), both.running()]).toEqual([["thumb 2", "thumb 3"], [], ["draft"]]);
   });
 
-  // @spec INV-WF-062, INV-WF-067
+  // @spec INV-WF-062, INV-WF-101
   it("keeps the room for one that has waited too long, whichever worker's it is", () => {
     const { desk, pass } = machine([thumb], [film]);
     const [small, big] = [desk(0), desk(1)];
@@ -668,7 +668,7 @@ describe("the line of a machine with several workers", () => {
     expect([small.running(), big.running()]).toEqual([[], ["film 1"]]);
   });
 
-  // @spec INV-WF-067
+  // @spec INV-WF-101
   it("lets nothing onto the GPU beside one of another worker that is about to start, and holds nothing else up", () => {
     const cut = workerQueue("cut", { slots: 2, resource: "general", memoryGb: 10 });
     const theirs = { queues: [othersQueue(thumb)], sinceMs: 0 };
@@ -681,7 +681,7 @@ describe("the line of a machine with several workers", () => {
     expect(nextToStart([theirCut, small], { ...now, running: [othersQueue(thumb)] })).toBe(small);
   });
 
-  // @spec INV-WF-067
+  // @spec INV-WF-101
   it("tells the others only of a task that waits for nothing of its own worker's", () => {
     const now = { running: [agent, othersQueue(film)], limitOf: () => 1, load: withGpu, atMs: 0 };
     expect(hasOwnRoom([gpu], now)).toBe(true);
@@ -776,7 +776,7 @@ describe("whatever comes and goes on a machine with several workers", () => {
     [workerQueue("huge", { slots: 1, resource: "gpu", memoryGb: 200 }), workerQueue("voice", { slots: 2, resource: "gpu", memoryGb: 6 }), agent],
     [workerQueue("film", { slots: 1, resource: "gpu", memoryGb: 5 }), workerQueue("thumb", { slots: 1, resource: "gpu", memoryGb: 2 }), workerQueue("render", { slots: 1, resource: "general", memoryGb: 5 })],
   ];
-  // @spec INV-WF-065, INV-WF-066, INV-WF-067
+  // @spec INV-WF-099, INV-WF-100, INV-WF-101
   it.each(Array.from({ length: 40 }, (_, seed) => seed + 1))("shares the GPU and the memory, in one line, and leaves neither idle while work waits (%d)", (seed) => {
     const pick = numbers(seed);
     const { desks, desk, started, pass } = machine(...workers);

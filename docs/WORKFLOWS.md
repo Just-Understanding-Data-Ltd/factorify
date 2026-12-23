@@ -300,11 +300,30 @@ reward: {
 },
 ```
 
-Record a metric when you have it, and the arm's reward is corrected. When posting happens after the run ends, pass `lagHours` measured from posting so `afterHours` compares runs at the same age since posting rather than since the run finished. The metric `score` gives a run a score after it ended:
+Record a metric when you have it, and the arm's reward is corrected. Name the run by its `runId`, or by an [external ref](#external-refs) when the number comes from another system. `afterHours` compares works at the same age: for a ref that is the time since it was published, and for a run the time since it ended, unless you pass `lagHours`, as when posting happens later. The metric `score` gives a run a score after it ended:
 
 ```sh
 pnpm factorify cp runs.recordMetric --runId run_abc123 --json '{"metricKey":"signups","value":12,"unit":"count","source":"manual","lagHours":24}'
+pnpm factorify cp runs.recordMetric --json '{"ref":{"system":"cms","kind":"article","externalId":"art-42"},"metricKey":"signups","value":12,"unit":"count","source":"api"}'
 ```
+
+## External refs
+
+When a step makes something in another system, such as a post, say so with `publishRef`. The ref is saved together with the step's outcome, and a number that arrives for the post later finds its run. The `key` is one that lets the system [tell a repeat](#not-doing-things-twice):
+
+```ts
+yield* step("publish", Effect.gen(function* () {
+  const { id, url, publishedAt } = yield* postElsewhere(draft.value, key);
+  yield* publishRef({ system: "cms", kind: "article", externalId: id, url, publishedAt });
+  return id;
+}));
+```
+
+- A run may have many refs, and each belongs to one run. When another run has one already, the step ends as failed, names that run and saves none of its refs. It is not done again, since that would post everything once more.
+- When you send a run back past that step, its refs are set aside: a metric of one is refused, because it says nothing about the new work. One that the new work publishes again counts again.
+- For what a person posts by hand, `pnpm factorify cp refs.record` does the same. `refs.list` and `refs.find` look refs up.
+- A time without a zone is read as UTC.
+- Refs stay when the history of a run is deleted, so late metrics still find it.
 
 ## Waiting
 

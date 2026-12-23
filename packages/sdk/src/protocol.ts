@@ -303,6 +303,24 @@ const savedAnswer = Schema.decodeUnknownOption(SavedAnswerSchema);
 /** A step's value for a person or a prompt: of an agent's, only the answer. */
 export const answerIn = (value: Schema.Json): Schema.Json => Option.match(savedAnswer(value), { onNone: () => value, onSome: (saved) => saved.value });
 
+/** Text that says something, without the spaces around it. */
+const FilledText = Schema.Trim.pipe(Schema.check(Schema.isNonEmpty()));
+
+/** A moment in time. It is kept in UTC and in one form however it was written, so that two of them compare as text. */
+export const MomentSchema = Schema.DateTimeUtcFromString.pipe(Schema.decodeTo(Schema.flip(Schema.DateTimeUtcFromString)));
+
+/** What something in another system is found by: the system, what it is there, and its id there. */
+export const ExternalRefKeySchema = Schema.Struct({ system: FilledText, kind: FilledText, externalId: FilledText });
+export type ExternalRefKey = typeof ExternalRefKeySchema.Type;
+
+/** Something a run made in another system, such as an article or a message. */
+export const PublishedRefSchema = Schema.Struct({
+  ...ExternalRefKeySchema.fields,
+  url: Schema.optionalKey(Schema.Trim),
+  publishedAt: MomentSchema,
+});
+export type PublishedRef = typeof PublishedRefSchema.Type;
+
 export const FinishStepInputSchema = Schema.Struct({
   ...Lease,
   name: EntryNameSchema,
@@ -318,6 +336,8 @@ export const FinishStepInputSchema = Schema.Struct({
   agents: Schema.optional(Schema.Array(AskedAgentSchema)),
   /** The file the step published, if any. */
   artifact: Schema.optional(ArtifactSchema),
+  /** External refs published by this step, saved in the same transaction as the step outcome. */
+  refs: Schema.optional(Schema.Array(PublishedRefSchema)),
   /** For an eval step: its verdict on the run's work. */
   score: Schema.optional(Schema.Finite),
   blockers: Schema.optional(Schema.Finite),

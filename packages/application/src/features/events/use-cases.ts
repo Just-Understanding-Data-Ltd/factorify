@@ -32,6 +32,7 @@ const CONTROL_PLANE_EVENTS: ReadonlySet<FactoryEventType> = new Set([
   "run_attempt_closed",
   "replay_diverged",
   "workflow_signal_refused",
+  "external_ref_recorded",
   "run_history_pruned",
   "queue_limit_changed",
   "local_files_moved",

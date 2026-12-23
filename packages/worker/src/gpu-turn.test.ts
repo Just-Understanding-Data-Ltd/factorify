@@ -33,7 +33,7 @@ const command = (queue?: string) => {
   return { told, ...asking(takeGpu({ queue, memoryGb: 4, onWait: () => told.push("waits"), onTrouble: (message) => told.push(message) })) };
 };
 
-// @spec INV-WF-069
+// @spec INV-WF-103
 it("is taken as a step takes it: a worker's step waits for it, and it waits for that step", async () => {
   const first = command();
   await first.has();
@@ -50,7 +50,7 @@ it("is taken as a step takes it: a worker's step waits for it, and it waits for 
   await second.leave();
 });
 
-// @spec INV-WF-069
+// @spec INV-WF-103
 it("is a slot of one of the workers' queues, so it waits for a step there, however long that has left the GPU idle", async () => {
   const sinceMs = Date.now() - 60_000;
   const running = ["film", "gpu:heavy"].map((name) => ({ sinceMs, queues: [workerQueue(name, { slots: 1, resource: "gpu" })] }));

@@ -2,7 +2,7 @@
 import { copyFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { agent, command, humanReview, step, StepContext, workflow } from "@factorify/sdk";
+import { agent, command, humanReview, publishRef, step, StepContext, workflow } from "@factorify/sdk";
 import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { interceptFetch, tempDir } from "@factorify/testing/testing";
@@ -92,6 +92,25 @@ describe("a step that fails", () => {
     expect(attempts).toBe(3);
     expect(last_error).toContain("busy");
     expect(linesOf(did)).toHaveLength(3);
+  }, 60_000);
+
+  // @spec INV-WF-066
+  it("ends the run for good when another run has what it published, and is not done again", async () => {
+    let posted = 0;
+    const post = Effect.suspend(() => {
+      posted += 1;
+      return Effect.as(publishRef({ system: "cms", kind: "article", externalId: "a-1", publishedAt: "2026-06-01T10:00:00Z" }), "posted");
+    });
+    const posts = workflow("posts", { version: 1, input: Nothing }, () => step("post", post));
+    const lab = await openLab(pluginOf({ id: "posts", workflow: posts }), { config: "[retry]\ninitial_interval_sec = 0\n" });
+    await lab.push("posts", "run_first");
+    await lab.work("one", { workflows: [posts], queues });
+    await lab.until("run_first", "passed");
+    await lab.push("posts", "run_second");
+    await lab.until("run_second", "failed");
+    const { attempts, last_error } = await lab.view("run_second");
+    expect([attempts, posted]).toEqual([1, 2]);
+    expect(last_error).toContain('External ref cms/article/a-1 already belongs to run "run_first"');
   }, 60_000);
 
   it("asks an agent again when its answer does not fit, and hands on the typed one", async () => {

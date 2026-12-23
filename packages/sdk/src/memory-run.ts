@@ -16,6 +16,7 @@ import {
   MAX_TIMER_MS,
   type OpenRun,
   passes,
+  type PublishedRef,
   type Remarks,
   triesUsed,
   turnedDown,
@@ -42,6 +43,8 @@ export interface MemoryEntry {
   blockers?: number | undefined;
   /** Who the step asked, with the settings they were given. */
   agents?: ReadonlyArray<AskedAgent> | undefined;
+  /** External refs published by this step. */
+  refs?: ReadonlyArray<PublishedRef> | undefined;
   /** What a wait asked for. */
   readonly wait?: Wait;
   readonly wakeAt?: number;
@@ -285,7 +288,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           const startedBefore = entry.firstAttempt !== mine || wasCutOff;
           return { next: "run", runSpentMillicents: spent, ...(startedBefore ? { startedBefore } : {}), feedback: feedback(name) };
         }),
-      finishStep: ({ name, kind, outcome, retryable, costMillicents = 0, score, blockers, agents }) =>
+      finishStep: ({ name, kind, outcome, retryable, costMillicents = 0, score, blockers, agents, refs }) =>
         Effect.suspend(() => {
           const counts = pay(name, costMillicents);
           return leased(() => {
@@ -300,6 +303,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
             entry.score = score;
             entry.blockers = blockers;
             entry.agents = agents;
+            entry.refs = refs;
             return { next: "continue", outcome };
           });
         }),

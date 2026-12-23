@@ -1,4 +1,5 @@
 import { MetricIngestInputSchema, OtlpExportSchema, RunMetricSchema, RunSpanSchema } from "@domains/factory-runs/api";
+import { ExternalRefKeySchema } from "@factorify/sdk/protocol";
 import { Schema } from "effect";
 import { RunFields } from "../../platform/schemas";
 import { contract, PageEndFields, QueryCursor, QueryFlag, QueryPageSize, QueryText, RunIdInput, WRITE } from "../../platform/contract";
@@ -51,11 +52,18 @@ export const listRunMetrics = contract({
 export const recordRunMetric = contract({
   id: "runs.recordMetric",
   summary: "Record an outcome metric (views, conversion) against a run and its arm. The metric `score`, 0 to 100, scores the run itself.",
-  details: "So a run can finish without a score and be scored later.",
+  details:
+    "So a run can finish without a score and be scored later. Name the run by its `runId`, or by the `ref` of something it made in another system. `lagHours` then counts from when that was published, unless you give it.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/runs/:runId/metrics", successStatus: 201 },
-  input: Schema.Struct({ ...MetricIngestInputSchema.fields, ...RunIdInput.fields }),
-  output: Schema.Struct({ ok: Schema.Literal(true), id: Schema.String }),
+  http: {
+    method: "POST",
+    path: "/v1/metrics",
+    alsoAt: "/v1/runs/:runId/metrics",
+    successStatus: 201,
+    otherStatuses: { 409: "A rewind set aside what `ref` names, so this says nothing about what the run made since" },
+  },
+  input: Schema.Struct({ ...MetricIngestInputSchema.fields, runId: Schema.optional(Schema.String), ref: Schema.optional(ExternalRefKeySchema) }),
+  output: Schema.Struct({ ok: Schema.Literal(true), id: Schema.String, runId: Schema.String, lagHours: Schema.optionalKey(Schema.Finite) }),
   effects: WRITE,
 });
 

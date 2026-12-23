@@ -18,6 +18,7 @@ export * from "./run-entries";
 export * from "./run-waits";
 export * from "./metrics";
 export * from "./run-metrics";
+export * from "./run-external-refs";
 export * from "./run-spans";
 export * from "./run-state-machine";
 export * from "./run-spend";

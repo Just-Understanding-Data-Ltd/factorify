@@ -25,6 +25,11 @@ export type ControlPlaneHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
 export interface UseCaseHttp<S = never> {
   readonly method: ControlPlaneHttpMethod;
   readonly path: string;
+  /**
+   * The path it had before, which it is served at as well. A client uses that one when the input has all it takes,
+   * because it may be newer than the control plane it asks, and an older one knows no other.
+   */
+  readonly alsoAt?: string;
   readonly successStatus?: number;
   /**
    * Picks the status from the result, for a use case whose outcomes answer differently (201 only
@@ -99,6 +104,9 @@ export const contract = <const C extends UseCaseContract>(
 
 /** What a call of an operation answers with. */
 export type AnswerOf<C extends Pick<UseCaseContract, "output">> = C["output"]["Type"];
+
+/** The names of the parameters in a route's path. */
+export const pathParameters = (path: string): ReadonlyArray<string> => Array.from(path.matchAll(/\/:([^/]+)/g), ([, name = ""]) => name);
 
 /** The area of an id: `schedules` for `schedules.create`. */
 export const useCaseArea = (id: string): string => id.split(".")[0] ?? id;

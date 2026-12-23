@@ -26,7 +26,21 @@ import {
 import { choiceOf } from "./settings";
 import { describeFailure, WorkflowMistake, WorkflowStuck } from "./failure";
 import { type JournalError, type RunJournal, StepError, type StepHost, type StepNotes, type StepReport } from "./journal";
-import { type Artifact, type AskedAgent, type EntryKind, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type StartStepReply, type Wait } from "./protocol";
+import {
+  type Artifact,
+  type AskedAgent,
+  type EntryKind,
+  EntryNameSchema,
+  type EntryOutcome,
+  isNote,
+  type LeaveRunInput,
+  noteName,
+  type OpenRun,
+  type PublishedRef,
+  PublishedRefSchema,
+  type StartStepReply,
+  type Wait,
+} from "./protocol";
 import { type NamedStep, StepContext } from "./runtime";
 import { outcomeOf } from "./values";
 
@@ -59,6 +73,7 @@ type Blocked =
 type Next = { readonly outcome: EntryOutcome } | { readonly blocked: Blocked };
 
 const isEntryName = Schema.is(EntryNameSchema);
+const readRef = Schema.decodeEffect(PublishedRefSchema);
 const InsideStep = Context.Reference<boolean>("@factorify/sdk/attempt/InsideStep", { defaultValue: () => false });
 
 // Real time, so that a test's clock standing still cannot stop the engine from noticing things.
@@ -417,6 +432,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       let sessionId: string | undefined;
       let artifact: Artifact | undefined;
       const agents: Array<AskedAgent> = [];
+      const refs: Array<PublishedRef> = [];
       let calls = 0;
       const call = <A>(timeoutSec: number | undefined, work: (limit: { readonly timeoutSec?: number }) => Effect.Effect<A, StepError>): Effect.Effect<A, StepError> =>
         Effect.flatMap(limitOf(step, startedAt, timeoutSec), (limit) =>
@@ -452,6 +468,11 @@ export const makeAttempt = Effect.fnUntraced(function* (
             startedBefore,
             feedback,
             addCost: numbered(tools.addCost),
+            publishRef: (ref) =>
+              readRef(ref).pipe(
+                Effect.mapError(({ message }) => new StepError({ signature: "invalid_external_ref", message })),
+                Effect.tap((published) => Effect.sync(() => refs.push(published))),
+              ),
             tools: {
               folder: tools.folder,
               askAgent: (ask) =>
@@ -509,6 +530,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
         sessionId,
         ...(agents.length > 0 ? { agents } : {}),
         artifact,
+        ...(Exit.isSuccess(exit) && refs.length > 0 ? { refs } : {}),
         score: verdict?.score,
         blockers: verdict?.blockers,
       });

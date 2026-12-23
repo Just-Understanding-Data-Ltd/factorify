@@ -15,6 +15,7 @@ import * as factories from "./features/factories/contract";
 import * as proposals from "./features/proposals/contract";
 import * as providers from "./features/providers/contract";
 import * as queues from "./features/queues/contract";
+import * as refs from "./features/refs/contract";
 import * as serviceAccounts from "./features/service-accounts/contract";
 import * as runTelemetry from "./features/run-telemetry/contract";
 import * as runTranscripts from "./features/run-transcripts/contract";
@@ -42,6 +43,7 @@ export const controlPlaneContracts = {
   serviceAccounts,
   enrichments,
   runTelemetry,
+  refs,
   sessions,
   admin,
   events,

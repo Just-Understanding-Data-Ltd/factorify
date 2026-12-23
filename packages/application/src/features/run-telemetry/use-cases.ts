@@ -4,9 +4,22 @@
  */
 import { Effect } from "effect";
 import { correctArmReward } from "@domains/bandit-arms";
-import { insertRunMetric, isRunBucket, rescoreRun, RUN_BUCKETS, settleRunReward, toOtlpExport } from "@domains/factory-runs";
-import { inTransaction } from "@factorify/runtime";
+import {
+  type FactoryRunRow,
+  findExternalRef,
+  findRunRow,
+  hoursBetween,
+  insertRunMetric,
+  isRunBucket,
+  nameOfRef,
+  rescoreRun,
+  RUN_BUCKETS,
+  settleRunReward,
+  toOtlpExport,
+} from "@domains/factory-runs";
+import { ControlPlaneError, type ControlPlaneSqlite, inTransaction } from "@factorify/runtime";
 import { SCORE_METRIC } from "@factorify/sdk/factory-settings";
+import type { ExternalRefKey } from "@factorify/sdk/protocol";
 import { keysetPage, readKeysetCursor } from "../../platform/db/keyset";
 import { refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
@@ -39,34 +52,62 @@ export const listRunMetrics = useCase({
   run: (deps, { runId }) => deps.runMetrics.listForRun(runId).pipe(Effect.map((metrics) => ({ metrics }))),
 });
 
+interface Measured {
+  readonly run: FactoryRunRow;
+  /** When what was measured was published, if a `ref` names it. */
+  readonly publishedAt?: string | undefined;
+}
+
+const measuredRun = (db: ControlPlaneSqlite, runId: string, publishedAt?: string): Measured | ControlPlaneError => {
+  const run = findRunRow(db, runId);
+  return run ? { run, publishedAt } : refuse("not_found", `Run "${runId}" not found`);
+};
+
+/** What a number is about: the run that is named, or the one that made what `ref` names. */
+const findMeasured = (
+  db: ControlPlaneSqlite,
+  { runId, ref }: { readonly runId?: string | undefined; readonly ref?: ExternalRefKey | undefined },
+): Measured | ControlPlaneError => {
+  if (runId !== undefined && ref === undefined) return measuredRun(db, runId);
+  if (runId !== undefined || ref === undefined) return refuse("bad_request", "Name the run by its `runId` or by a `ref`, and not by both");
+  const made = findExternalRef(db, ref);
+  if (!made) return refuse("not_found", `There is no external ref ${nameOfRef(ref)}`);
+  return made.superseded_at === null
+    ? measuredRun(db, made.run_id, made.published_at)
+    : refuse("conflict", `Run "${made.run_id}" was sent back after it had published ${nameOfRef(ref)}, so a metric of that does not count for what the run made since`);
+};
+
 export const recordRunMetric = useCase({
   ...contract.recordRunMetric,
-  deps: ["db", "dispatch", "instrumentation", "bus"],
-  run: (deps, { runId, ...input }) =>
+  deps: ["db", "instrumentation", "bus"],
+  run: (deps, { runId: named, ref, ...given }) =>
     Effect.gen(function* () {
-      const run = yield* deps.dispatch.requireRun(runId);
-      const isScore = input.metricKey === SCORE_METRIC;
-      if (isScore && !(input.value >= 0 && input.value <= 100)) {
-        return yield* refuse("bad_request", "A run's score is a number from 0 to 100");
-      }
-      const id = yield* inTransaction(deps.db.orm, (tx) => {
-        const of = { factoryId: run.factory_id, armId: run.arm_id };
+      const { metricKey, value, source } = given;
+      const isScore = metricKey === SCORE_METRIC;
+      if (isScore && !(value >= 0 && value <= 100)) return yield* refuse("bad_request", "A run's score is a number from 0 to 100");
+      const { id, runId, factoryId, lagHours } = yield* inTransaction(deps.db.orm, (tx) => {
+        const measured = findMeasured(tx, { runId: named, ref });
+        if (measured instanceof ControlPlaneError) return measured;
+        const { run, publishedAt } = measured;
         const at = new Date().toISOString();
-        const recorded = insertRunMetric(tx, { runId, ...of, input });
-        if (isScore) rescoreRun(tx, { runId, score: input.value, at });
-        const change = settleRunReward(tx, { runId, factoryId: run.factory_id, metricKey: input.metricKey });
+        const observedAt = given.observedAt ?? at;
+        const input = { ...given, observedAt, lagHours: given.lagHours ?? (publishedAt === undefined ? undefined : hoursBetween(publishedAt, observedAt)) };
+        const of = { factoryId: run.factory_id, armId: run.arm_id };
+        const recorded = insertRunMetric(tx, { runId: run.id, ...of, input });
+        if (isScore) rescoreRun(tx, { runId: run.id, score: value, at });
+        const change = settleRunReward(tx, { runId: run.id, factoryId: run.factory_id, metricKey });
         if (change !== 0) correctArmReward(tx, { ...of, change, at });
-        return recorded;
+        return { id: recorded, runId: run.id, factoryId: run.factory_id, lagHours: input.lagHours };
       });
       yield* deps.instrumentation.emit({
         eventType: "metric_recorded",
         actor: "operator",
         runId,
-        factoryId: run.factory_id,
-        payload: { metricId: id, metricKey: input.metricKey, value: input.value, source: input.source },
+        factoryId,
+        payload: { metricId: id, metricKey, value, source, ...(ref ? { refSystem: ref.system, refKind: ref.kind, refExternalId: ref.externalId } : {}) },
       });
-      deps.bus.emit("metric.recorded", { runId, metricKey: input.metricKey, value: input.value });
-      return { ok: true as const, id };
+      deps.bus.emit("metric.recorded", { runId, metricKey, value });
+      return { ok: true as const, id, runId, ...(lagHours === undefined ? {} : { lagHours }) };
     }),
 });
 

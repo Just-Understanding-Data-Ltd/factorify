@@ -191,6 +191,23 @@ export const RunMetricSchema = Schema.Struct({
   tags_json: Schema.String,
 }).annotate({ identifier: "RunMetric" });
 
+/** What a run made in another system. It is found there by its system, kind and id. */
+export const ExternalRefSchema = Schema.Struct({
+  id: Schema.String,
+  run_id: Schema.String,
+  factory_id: Schema.String,
+  /** The step that made it. Null when a person did. */
+  step_name: NullableText,
+  system: Schema.String,
+  kind: Schema.String,
+  external_id: Schema.String,
+  url: NullableText,
+  published_at: Schema.String,
+  /** When a rewind set it aside. Null while it stands. */
+  superseded_at: NullableText,
+  created_at: Schema.String,
+}).annotate({ identifier: "ExternalRef" });
+
 /** A file on record. `retention_class` is `final` for what a step published and `attachment` for what a person uploaded. */
 export const RunArtifactSchema = Schema.Struct({
   id: Schema.String,

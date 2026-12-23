@@ -8,7 +8,20 @@ import { openReviewGate } from "./approval-gates";
 import { holdRunForReview } from "./control-plane-runs";
 import type { SignalLimits } from "./durable-workflow";
 import { findEntry, startEntry } from "./run-entries";
-import { approvalGates, artifacts, factoryEvents, factoryRuns, runActivities, runComparisons, runEnrichments, runMetrics, runSpans, workflowJournal, workflowSignals } from "./schema";
+import {
+  approvalGates,
+  artifacts,
+  factoryEvents,
+  factoryRuns,
+  runActivities,
+  runComparisons,
+  runEnrichments,
+  runExternalRefs,
+  runMetrics,
+  runSpans,
+  workflowJournal,
+  workflowSignals,
+} from "./schema";
 
 export const createFactoryRunsFactory = rowBuilder(factoryRuns);
 export const createFactoryEventsFactory = rowBuilder(factoryEvents);
@@ -19,6 +32,7 @@ export const createApprovalGatesFactory = rowBuilder(approvalGates);
 export const createWorkflowSignalsFactory = rowBuilder(workflowSignals);
 export const createRunActivitiesFactory = rowBuilder(runActivities);
 export const createRunMetricsFactory = rowBuilder(runMetrics);
+export const createRunExternalRefsFactory = rowBuilder(runExternalRefs);
 export const createArtifactsFactory = rowBuilder(artifacts);
 export const createRunComparisonsFactory = rowBuilder(runComparisons);
 
@@ -35,7 +49,19 @@ export const insertRuns = (db: ControlPlaneSqlite, ...rows: ReadonlyArray<RunRow
  * of factories and rubrics build on this one, so their tables only get the columns that these functions read.
  */
 export const openDurableWorkflowDb = () => {
-  const opened = openTestDb(factoryRuns, workflowSignals, approvalGates, workflowJournal, factoryEvents, runActivities, annotations, artifacts, runEnrichments, runComparisons);
+  const opened = openTestDb(
+    factoryRuns,
+    workflowSignals,
+    approvalGates,
+    workflowJournal,
+    factoryEvents,
+    runActivities,
+    annotations,
+    artifacts,
+    runEnrichments,
+    runComparisons,
+    runExternalRefs,
+  );
   const { raw } = opened;
   // The live DDL keeps this index newest first, which Drizzle's index builder cannot declare; SQLite
   // walks it for signal queries, so the order of equal timestamps depends on it.

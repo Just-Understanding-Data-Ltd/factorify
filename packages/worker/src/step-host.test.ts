@@ -304,7 +304,7 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     }
   });
 
-  // @spec INV-WF-069
+  // @spec INV-WF-103
   it("tells an agent and a command whether their step has the GPU, and where this machine's workers share it", async () => {
     // As when the worker was itself started by something that had the GPU.
     vi.stubEnv("FACTORIFY_HOLDS_GPU", "1");

@@ -31,9 +31,11 @@ const instant = (at: string): number => {
   return Number.isNaN(ms) ? -Infinity : ms;
 };
 
+export const hoursBetween = (from: string, to: string): number => (instant(to) - instant(from)) / HOUR_MS;
+
 const isInWindow = ({ afterHours }: RewardTerm, { lag_hours, observed_at }: Measurement, endedAt: string): boolean => {
   if (!afterHours) return true;
-  const hours = lag_hours ?? (instant(observed_at) - instant(endedAt)) / HOUR_MS;
+  const hours = lag_hours ?? hoursBetween(endedAt, observed_at);
   return hours >= afterHours.from && hours <= afterHours.to;
 };
 

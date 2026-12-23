@@ -1929,6 +1929,43 @@
               }
             ]
           },
+          "refs": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "system": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "publishedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "system",
+                    "kind",
+                    "externalId",
+                    "publishedAt"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "score": {
             "anyOf": [
               {
@@ -9879,6 +9916,43 @@
                 "type": "null"
               }
             ]
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "system": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "externalId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "system",
+                  "kind",
+                  "externalId"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9899,11 +9973,196 @@
           },
           "id": {
             "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "lagHours": {
+            "type": "number"
           }
         },
         "required": [
           "ok",
-          "id"
+          "id",
+          "runId"
+        ],
+        "additionalProperties": true
+      },
+      "RefsRecordInput": {
+        "type": "object",
+        "properties": {
+          "system": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "type": "string"
+          },
+          "stepName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "system",
+          "kind",
+          "externalId",
+          "publishedAt",
+          "runId"
+        ]
+      },
+      "ExternalRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "factory_id": {
+            "type": "string"
+          },
+          "step_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "system": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "external_id": {
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "published_at": {
+            "type": "string"
+          },
+          "superseded_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "factory_id",
+          "step_name",
+          "system",
+          "kind",
+          "external_id",
+          "url",
+          "published_at",
+          "superseded_at",
+          "created_at"
+        ],
+        "additionalProperties": true
+      },
+      "RefsRecordOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "ref": {
+            "$ref": "#/components/schemas/ExternalRef"
+          },
+          "created": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "ref",
+          "created"
+        ],
+        "additionalProperties": true
+      },
+      "RefsListOutput": {
+        "type": "object",
+        "properties": {
+          "refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalRef"
+            }
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "refs",
+          "hasMore",
+          "nextCursor"
+        ],
+        "additionalProperties": true
+      },
+      "RefsFindOutput": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/ExternalRef"
+          }
+        },
+        "required": [
+          "ref"
         ],
         "additionalProperties": true
       },
@@ -11359,6 +11618,7 @@
               "review_settings_updated",
               "annotation_view_updated",
               "metric_recorded",
+              "external_ref_recorded",
               "worker_booted",
               "worker_registered",
               "worker_heartbeat",
@@ -20748,13 +21008,15 @@
             "description": "There is no such record"
           }
         }
-      },
+      }
+    },
+    "/v1/metrics": {
       "post": {
         "tags": [
           "Runs & DAG"
         ],
         "summary": "Record an outcome metric (views, conversion) against a run and its arm. The metric `score`, 0 to 100, scores the run itself.",
-        "description": "So a run can finish without a score and be scored later. For operators: needs the operator token when the control plane has one.",
+        "description": "So a run can finish without a score and be scored later. Name the run by its `runId`, or by the `ref` of something it made in another system. `lagHours` then counts from when that was published, unless you give it. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -20763,16 +21025,6 @@
             "operatorBasic": []
           },
           {}
-        ],
-        "parameters": [
-          {
-            "name": "runId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
         ],
         "requestBody": {
           "required": true,
@@ -20791,6 +21043,238 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RunsRecordMetricOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "A rewind set aside what `ref` names, so this says nothing about what the run made since"
+          }
+        }
+      }
+    },
+    "/v1/refs": {
+      "post": {
+        "tags": [
+          "Runs & DAG"
+        ],
+        "summary": "Record that a run made something in another system, such as an article that somebody posted by hand.",
+        "description": "A step does this itself with `publishRef`. What a `system`, `kind` and `externalId` name belongs to one run: recording it again changes nothing, unless a rewind had set it aside, and then it stands again. Give the `stepName` that made it, and a rewind past that step sets it aside. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefsRecordInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefsRecordOutput"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "It is new, or stands again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefsRecordOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "It is another run's, which the message names"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Runs & DAG"
+        ],
+        "summary": "Page through what runs made in other systems, the last published first, filtered by run, factory, system or time.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "query",
+            "required": false,
+            "description": "Only what this run made.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "factoryId",
+            "in": "query",
+            "required": false,
+            "description": "Only what the runs of this factory made.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "system",
+            "in": "query",
+            "required": false,
+            "description": "Only what is in this system.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "publishedAfter",
+            "in": "query",
+            "required": false,
+            "description": "Only what was published at this time or later.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "publishedBefore",
+            "in": "query",
+            "required": false,
+            "description": "Only what was published at this time or earlier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "`nextCursor` of the page before.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many, up to 200. By default 100.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefsListOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/refs/{system}/{kind}/{externalId}": {
+      "get": {
+        "tags": [
+          "Runs & DAG"
+        ],
+        "summary": "Find what a run made in another system by its id there, and so the run.",
+        "description": "`superseded_at` says when a rewind set it aside, and is null while it stands. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "system",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "externalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefsFindOutput"
                 }
               }
             }

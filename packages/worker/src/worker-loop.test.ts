@@ -272,7 +272,7 @@ describe("a run whose next step finds no room", () => {
 describe("several workers on one machine", () => {
   const options = { queues: [workerQueue("gpu", 1)], capabilities: [] };
 
-  // @spec INV-WF-065
+  // @spec INV-WF-099
   it("leave each other the GPU, whatever control planes they work for", async () => {
     let letGo = () => {};
     const told = new Promise<void>((resolve) => (letGo = resolve));
@@ -290,7 +290,7 @@ describe("several workers on one machine", () => {
     await until(() => expect(cp.sent("claim").at(-1)).toMatchObject({ available: ["gpu"] }));
   });
 
-  // @spec INV-WF-068
+  // @spec INV-WF-102
   it("go on alone when the place they share cannot be used, and say so once", async () => {
     const file = join(tempDir(), "file");
     writeFileSync(file, "");

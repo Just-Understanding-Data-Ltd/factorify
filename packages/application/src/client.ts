@@ -6,7 +6,7 @@
  * case's schema, so a mistake is reported without a round trip.
  */
 import { Data, Effect, Option, Schema } from "effect";
-import type { AnswerOf, UseCaseContract } from "./platform/contract";
+import { type AnswerOf, pathParameters, type UseCaseContract } from "./platform/contract";
 
 /** The fetch the client needs: a URL string and request options. */
 export type ControlPlaneFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -83,8 +83,9 @@ const prepare = (
   Effect.gen(function* () {
     const refuse = (message: string) =>
       new ControlPlaneClientError({ reason: "input", useCaseId: entry.id, status: 0, text: "", body: undefined, message });
-    const { method, path, rawBodyField, headersField } = entry.http;
+    const { method, alsoAt, rawBodyField, headersField } = entry.http;
     const fields = new Map(Object.entries(input));
+    const path = alsoAt !== undefined && pathParameters(alsoAt).every((name) => fields.has(name)) ? alsoAt : entry.http.path;
 
     const pathParams: Record<string, string> = {};
     const segments: Array<string> = [];

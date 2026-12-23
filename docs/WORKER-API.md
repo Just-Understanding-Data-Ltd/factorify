@@ -108,7 +108,10 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `GET /v1/runs` | operator | Page through runs, newest first, filtered by factory, status, bucket, step, parent or text |
 | `GET /v1/runs/{runId}/spans` | operator | List a run's trace spans, also as an OTLP JSON export |
 | `GET /v1/runs/{runId}/metrics` | operator | List the outcome metrics recorded against a run |
-| `POST /v1/runs/{runId}/metrics` | operator | Record an outcome metric (views, conversion) against a run and its arm. The metric `score`, 0 to 100, scores the run itself |
+| `POST /v1/metrics` | operator | Record an outcome metric (views, conversion) against a run and its arm. The metric `score`, 0 to 100, scores the run itself |
+| `POST /v1/refs` | operator | Record that a run made something in another system, such as an article that somebody posted by hand |
+| `GET /v1/refs` | operator | Page through what runs made in other systems, the last published first, filtered by run, factory, system or time |
+| `GET /v1/refs/{system}/{kind}/{externalId}` | operator | Find what a run made in another system by its id there, and so the run |
 | `GET /v1/artifacts/{runId}/{filename}` | operator | Read a run's file, or part of it |
 | `POST /v1/runs/{runId}/attachments` | operator | Attach an image or video to a run |
 

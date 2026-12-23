@@ -19,6 +19,7 @@ import {
   closeAttempt,
   enterStage,
   entryOutcome,
+  type ExternalRef,
   type FactoryEventEnvelope,
   findEntry,
   findWorkflowRun,
@@ -44,6 +45,7 @@ import {
   planRunReset,
   recordDecidedGate,
   recordDivergence,
+  recordExternalRefs,
   recordRunScore,
   recordRunSpend,
   recordStepOutput,
@@ -94,6 +96,7 @@ import {
 import type { EventBus } from "../../platform/adapters";
 import { storeRunText } from "../artifacts";
 import { runSpendLimit } from "../claim-rules";
+import { announceExternalRef } from "../announce-external-ref";
 import { announceChildSpawn, childSpawnContext } from "../child-spawn";
 import type { SqliteDb } from "../../platform/db/sqlite";
 import type { Instrumentation } from "../../platform/instrumentation";
@@ -248,11 +251,11 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
 
   const finishStep = (workerId: string, input: FinishStepInput): Effect.Effect<FinishStepReply, ControlPlaneError> =>
     Effect.gen(function* () {
-      const { runId, attempt, name, kind, outcome, artifact, score, blockers, agents } = input;
-      const { reply, reported } = yield* leased(
+      const { runId, attempt, name, kind, artifact, score, blockers, agents, refs = [] } = input;
+      const { reply, reported, published = [] } = yield* leased(
         workerId,
         input,
-        (run, at): { readonly reply: FinishStepReply; readonly reported?: LeasedRun } | ControlPlaneError => {
+        (run, at): { readonly reply: FinishStepReply; readonly reported?: LeasedRun; readonly published?: ReadonlyArray<ExternalRef> } | ControlPlaneError => {
           // Whatever becomes of the result, the money is gone: record it first, once.
           const newlySpent = spendOn(run, input, at);
           const row = findEntry(orm, runId, name);
@@ -260,24 +263,28 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           if (newlySpent) addEntryCost(orm, row, input.costMillicents ?? 0);
           const earlier = entryOutcome(row);
           if (earlier) return { reply: { next: "continue", outcome: earlier } };
-          const oversize = tooLarge(outcome, `step "${name}"`);
+          const oversize = tooLarge(input.outcome, `step "${name}"`);
           if (oversize) return oversize;
-          if (!outcome.ok && input.retryable === true) {
-            const { signature } = outcome.error;
+          if (!input.outcome.ok && input.retryable === true) {
+            const { signature } = input.outcome.error;
             const paid = hadCost(orm, { runId, attempt, stageId: name });
             const { used } = attemptsUsed(orm, runId, { at, signature, paid });
             // The step would buy again what it had paid for before the cap refused it, so that uses up a try.
             const mayRetry = (isRefusedForToday(signature) && !paid) || used < deps.getConfig().retry.maxAttempts;
             if (mayRetry) return { reply: { next: "retry" }, ...(noteRetry(orm, row, at) ? { reported: run } : {}) };
           }
+          const made = input.outcome.ok ? recordExternalRefs(orm, refs, { runId, factoryId: run.factory_id, stepName: name, at }) : [];
+          // No refusal, after which the worker would do the step again, and so publish it all again.
+          const outcome: EntryOutcome = made instanceof ControlPlaneError ? { ok: false, error: { signature: "external_ref_conflict", message: made.message } } : input.outcome;
           finishEntry(orm, row, { outcome, at, attempt, workerId, durationMs: input.durationMs, score, blockers, artifact, agents });
           if (artifact) recordStepOutput(orm, { runId, ...artifact }, at);
           if (outcome.ok && kind === "eval" && score !== undefined) recordRunScore(orm, { runId, score, blockers: blockers ?? 0, at });
-          return { reply: { next: "continue", outcome }, reported: run };
+          return { reply: { next: "continue", outcome }, reported: run, published: made instanceof ControlPlaneError ? [] : made };
         },
         spendOnLost(input),
       );
-      if (reported) yield* reportStep(workerId, input, reported);
+      if (reported) yield* reportStep(workerId, reply.next === "continue" ? { ...input, outcome: reply.outcome } : input, reported);
+      yield* Effect.forEach(published, (ref) => announceExternalRef(deps, ref, workerId).pipe(orLog));
       return reply;
     });
 

@@ -18,6 +18,7 @@ it("names every column of a table that is served, but for the token that answers
     workflow_signals: [rows.WorkflowSignalSchema, tables.workflowSignals],
     run_activities: [rows.RunActivitySchema, tables.runActivities],
     run_metrics: [rows.RunMetricSchema, tables.runMetrics],
+    run_external_refs: [rows.ExternalRefSchema, tables.runExternalRefs],
     artifacts: [rows.RunArtifactSchema, tables.artifacts],
     run_spans: [rows.RunSpanSchema, tables.runSpans],
   } as const;

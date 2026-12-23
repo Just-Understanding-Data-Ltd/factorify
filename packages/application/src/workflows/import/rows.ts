@@ -1,12 +1,12 @@
 /** Which rows of another control plane's database are taken into this one, and their way into it. */
 import { addArmEvidence, type ArmEvidence, shareOfEvidence } from "@domains/bandit-arms";
-import { findStoredRows, keyOf, readStoredRows, type StoredRow, storedRowWriter } from "@domains/factory-runs";
+import { findExternalRef, findStoredRows, keyOf, nameOfRef, readStoredRows, type StoredRow, storedRowWriter } from "@domains/factory-runs";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { controlPlaneSchema } from "../../platform/db/schema";
 import { type Decision, TABLES } from "./tables";
 
-const { factoryRuns, banditArms } = controlPlaneSchema;
+const { factoryRuns, banditArms, runExternalRefs } = controlPlaneSchema;
 
 export interface Databases {
   readonly from: ControlPlaneSqlite;
@@ -32,6 +32,8 @@ const BORN_WITH = ["factory_id", "created_at", "input_sha256"] as const;
 
 /** An arm as a run or an arm of a factory names it: by its id or its slug. */
 const armRef = ({ factory_id }: StoredRow, name: StoredRow[string] | undefined): string => JSON.stringify([factory_id, name]);
+
+const refIn = ({ system, kind, external_id }: StoredRow) => ({ system: String(system), kind: String(kind), externalId: String(external_id) });
 
 export const sortRuns = ({ from, to }: Databases, now: string): SortedRuns => {
   const runs = new Map<string, { readonly taken: boolean; readonly attempts: number }>();
@@ -70,7 +72,7 @@ export interface TableTally {
   readonly decision: Decision;
   taken: number;
   left: number;
-  /** Keys of rows that are here already and differ. Ours stay. */
+  /** Rows that are here already and differ, by their keys, and what runs of both have made elsewhere, by its name. Ours stay. */
   readonly differ: Array<string>;
   /** Keys of rows whose run is taken, while another row has the key here. */
   readonly clashes: Array<string>;
@@ -118,6 +120,11 @@ export const carryRows = (
     });
     return named.length === 0 ? row : { ...row, ...Object.fromEntries(named) };
   };
+  /** The row of ours that this one is, or cannot stand beside, although it has another key. */
+  const twinOf = (table: SQLiteTable, row: StoredRow): StoredRow | undefined => {
+    if (table === banditArms) return armsBySlug.get(armRef(row, row["slug"]));
+    return table === runExternalRefs ? findExternalRef(to, refIn(row)) : undefined;
+  };
 
   const carryTable = (decision: Decision): TableTally => {
     const { table } = decision;
@@ -142,7 +149,7 @@ export const carryRows = (
         const runId = String(runOf(row));
         const run = runs.get(runId);
         const staysBehind = decision.take === "with_parent" ? !takenKeys.get(decision.parent)?.has(String(row[decision.column])) : run ? !run.taken : strangers.has(runId);
-        const ours = here.get(key) ?? (table === banditArms ? armsBySlug.get(armRef(row, row["slug"])) : undefined);
+        const ours = here.get(key) ?? twinOf(table, row);
         if (!staysBehind && !ours) {
           tally.taken += 1;
           if (decision.take === "unless_here") taken.add(key);
@@ -151,7 +158,8 @@ export const carryRows = (
         }
         tally.left += 1;
         if (!ours) continue;
-        if (run?.taken) tally.clashes.push(key);
+        if (run?.taken && here.has(key)) tally.clashes.push(key);
+        else if (run?.taken) tally.differ.push(nameOfRef(refIn(row)));
         if (decision.take === "unless_here" && !decision.asGiven?.(row) && Object.keys(row).some((name) => !decision.aside.includes(name) && row[name] !== ours[name])) {
           tally.differ.push(key);
         }

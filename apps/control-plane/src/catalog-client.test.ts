@@ -5,6 +5,7 @@ import {
   controlPlaneContracts as cp,
   findCatalogEntry,
   makeControlPlaneClient,
+  pathParameters,
 } from "@factorify/application/control-plane/catalog";
 import { failureOf, must } from "@factorify/testing/testing";
 import { boot, Enqueued, readJson, ScheduleCreated } from "./testing";
@@ -122,13 +123,30 @@ describe("control-plane client against the HTTP adapter", () => {
     const entries = controlPlaneCatalog.filter(({ http }) => http.path.includes("/:"));
     expect(entries.length).toBeGreaterThan(0);
     for (const entry of entries) {
-      const names = [...entry.http.path.matchAll(/\/:(\w+)/g)].map(([, name = ""]) => name);
+      const names = pathParameters(entry.http.path);
       for (const unsafe of names) {
         const error = await failureOf(client.call(entry, Object.fromEntries(names.map((name) => [name, name === unsafe ? value : "x"]))));
         expect(error, entry.id).toMatchObject({ reason: "input", message: `${entry.id}: path parameter ${unsafe} needs a value, and not "." or ".."` });
       }
     }
     expect(sent).toEqual([]);
+  });
+
+  it("asks at the path an operation had before when it can, since an older control plane knows no other", async () => {
+    const { base } = await boot();
+    const { sent, fetchImpl } = recordingFetch();
+    const client = makeControlPlaneClient({ baseUrl: base, fetch: fetchImpl });
+    const { body } = await Effect.runPromise(
+      client.call(cp.queues.pushToQueue, { queueId: "default", factoryId: "example-editorial", items: [{ runId: "run_1", title: "One", payloadJson: "{}" }] }),
+    );
+    expect(body).toMatchObject({ enqueued: ["run_1"] });
+    await Effect.runPromise(client.call(cp.refs.recordRef, { runId: "run_1", system: "cms", kind: "article", externalId: "a/1", publishedAt: "2026-06-01T10:00:00Z" }));
+    const views = { metricKey: "views", value: 3, unit: "count", source: "api", observedAt: "2026-06-01T12:00:00Z" } as const;
+    const byRun = await Effect.runPromise(client.ask(cp.runTelemetry.recordRunMetric, { runId: "run_1", ...views }));
+    const byRef = await Effect.runPromise(client.ask(cp.runTelemetry.recordRunMetric, { ref: { system: "cms", kind: "article", externalId: "a/1" }, ...views }));
+    expect([byRun.value.runId, byRun.value.lagHours, byRef.value.runId, byRef.value.lagHours]).toEqual(["run_1", undefined, "run_1", 2]);
+    expect(sent.slice(-2).map(({ url }) => url)).toEqual([`${base}/v1/runs/run_1/metrics`, `${base}/v1/metrics`]);
+    expect((await Effect.runPromise(client.ask(cp.refs.findRef, { system: "cms", kind: "article", externalId: "a/1" }))).value.ref.run_id).toBe("run_1");
   });
 
   it("gives the answer an operation declares, with only the fields it knows", async () => {

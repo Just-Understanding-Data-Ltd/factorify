@@ -64,7 +64,7 @@ describe("what a worker tells the machine's others", () => {
 });
 
 describe("the turn to start something", () => {
-  // @spec INV-WF-065
+  // @spec INV-WF-099
   it("is one worker's at a time, until it has told what it holds now", () => {
     const folder = tempDir();
     const [one, two] = [share(folder), share(folder)];
@@ -92,7 +92,7 @@ describe("the turn to start something", () => {
 });
 
 describe("a worker that is gone", () => {
-  // @spec INV-WF-068
+  // @spec INV-WF-102
   it("does not count from the moment its process has ended, and its files are removed", () => {
     const folder = tempDir();
     const { pid } = spawnSync(process.execPath, ["-e", "0"]);
@@ -104,7 +104,7 @@ describe("a worker that is gone", () => {
     expect(filesIn(folder)).toEqual([]);
   });
 
-  // @spec INV-WF-068
+  // @spec INV-WF-102
   it("does not count either once it has not renewed its file for a while, as when it hangs", async () => {
     const folder = tempDir();
     // It lives, but renews nothing: this test's own process, under a name no share has.
@@ -119,7 +119,7 @@ describe("a worker that is gone", () => {
     expect(filesIn(folder)).toEqual([]);
   });
 
-  // @spec INV-WF-068
+  // @spec INV-WF-102
   it.each([
     ["every second, as one whose step waits does", 1_000],
     ["every three seconds, as one that asks for runs does", 3_000],
@@ -152,7 +152,7 @@ describe("a worker that is gone", () => {
 });
 
 describe("a place that cannot be used", () => {
-  // @spec INV-WF-068
+  // @spec INV-WF-102
   it("is told of once, and then each worker goes on as if it were alone", () => {
     const folder = join(tempDir(), "file");
     writeFileSync(folder, "not a folder");
@@ -167,7 +167,7 @@ describe("a place that cannot be used", () => {
     expect(troubles[0]).toContain(folder);
   });
 
-  // @spec INV-WF-068
+  // @spec INV-WF-102
   it("counts for nothing while it can be read but not written, and is used again as soon as it can", () => {
     const folder = tempDir();
     const [one, two] = [share(folder), share(folder, { onTrouble: () => undefined })];

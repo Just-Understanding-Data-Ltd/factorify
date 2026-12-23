@@ -10,6 +10,7 @@ import { isNote, VALUE_UNREADABLE, type Wait } from "@factorify/sdk/protocol";
 import { endedAttempts } from "./run-attempts";
 import { cancelRunInTransaction } from "./run-cancellation";
 import { asEntryRow, entriesFrom, entryOutcome, forgetEntries, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
+import { supersedeExternalRefs } from "./run-external-refs";
 import { supersedePendingApprovals } from "./run-scope";
 import { CLEAR_RUN_LEASE, isLegalRunTransition, transitionRun, type RunColumnPatch } from "./run-state-machine";
 import { isRunStatus, isTerminalRunStatus, type RunStatus } from "./run-status";
@@ -164,6 +165,7 @@ export const forgetPlanned = (
   });
   // A signal is no work, and a run that failed made nothing of it.
   const replacedWork = entries.some(({ kind, status }) => status === "completed" && !(kind === "signal" && plan.fromStatus === "failed"));
+  supersedeExternalRefs(db, { runId: plan.runId, stepNames: entries.map(({ activity_name }) => activity_name), replacedWork, at: by.at });
   return { detail: { invalidatedJournalKeys: JSON.stringify(keys), replacedWork }, events };
 };
 

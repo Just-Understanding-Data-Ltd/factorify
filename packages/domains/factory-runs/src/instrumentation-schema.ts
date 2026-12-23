@@ -28,6 +28,7 @@ export const FactoryEventTypeSchema = Schema.Literals([
   // Written before review settings had this name.
   "annotation_view_updated",
   "metric_recorded",
+  "external_ref_recorded",
   "worker_booted",
   "worker_registered",
   "worker_heartbeat",

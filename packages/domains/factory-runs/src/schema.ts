@@ -348,6 +348,32 @@ export const factoryRuns = sqliteTable(
   ],
 );
 
+/** What runs made in other systems. Each belongs to one run, and outlives the journal of it. */
+export const runExternalRefs = sqliteTable(
+  "run_external_refs",
+  {
+    id: text("id").primaryKey(),
+    run_id: text("run_id").notNull(),
+    factory_id: text("factory_id").notNull(),
+    /** The step that made it. Null when a person did. */
+    step_name: text("step_name"),
+    system: text("system").notNull(),
+    kind: text("kind").notNull(),
+    external_id: text("external_id").notNull(),
+    url: text("url"),
+    published_at: text("published_at").notNull(),
+    /** When a rewind set it aside. Null while it stands. */
+    superseded_at: text("superseded_at"),
+    created_at: text("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("idx_external_refs_identity").on(t.system, t.kind, t.external_id),
+    index("idx_external_refs_run").on(t.run_id, t.published_at),
+    index("idx_external_refs_factory").on(t.factory_id, t.published_at),
+    index("idx_external_refs_system").on(t.system, t.published_at),
+  ],
+);
+
 export const controlPlaneTables = {
   factoryRuns,
   factoryEvents,
@@ -357,6 +383,7 @@ export const controlPlaneTables = {
   approvalGates,
   workflowSignals,
   runMetrics,
+  runExternalRefs,
   artifacts,
   runSpans,
   runComparisons,

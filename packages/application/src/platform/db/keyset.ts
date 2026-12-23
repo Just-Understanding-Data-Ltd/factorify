@@ -20,10 +20,14 @@ export const readKeysetCursor = (
       })
     : Effect.succeed(undefined);
 
-/** One page of the rows found with `LIMIT limit + 1`: the extra row says whether there are more. */
-export const keysetPage = <Row extends { readonly created_at: string; readonly id: string }>(found: ReadonlyArray<Row>, limit: number) => {
+/** One page of the rows found with `LIMIT limit + 1`: the extra row says whether there are more. `timeOf` is what they are sorted by. */
+export const keysetPage = <Row extends { readonly created_at: string; readonly id: string }>(
+  found: ReadonlyArray<Row>,
+  limit: number,
+  timeOf: (row: Row) => string = ({ created_at }) => created_at,
+) => {
   const hasMore = found.length > limit;
   const items = found.slice(0, limit);
   const last = items.at(-1);
-  return { items, hasMore, nextCursor: hasMore && last ? encodeKeysetCursor(last.created_at, last.id) : null };
+  return { items, hasMore, nextCursor: hasMore && last ? encodeKeysetCursor(timeOf(last), last.id) : null };
 };

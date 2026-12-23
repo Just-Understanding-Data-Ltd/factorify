@@ -17,9 +17,9 @@ interface CompiledRoute {
   readonly params: ReadonlyArray<string>;
 }
 
-const compile = (useCase: RegisteredUseCase): CompiledRoute => {
+const compile = (useCase: RegisteredUseCase, path: string): CompiledRoute => {
   const params: Array<string> = [];
-  const source = useCase.http.path
+  const source = path
     .split("/")
     .map((segment) => {
       if (!segment.startsWith(":")) return segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -108,7 +108,7 @@ export const makeUseCaseRouter = (
   deps: ControlPlaneDeps,
   tokens: ControlPlaneTokens,
 ) => {
-  const routes = useCases.map(compile);
+  const routes = useCases.flatMap((useCase) => [useCase.http.path, useCase.http.alsoAt].flatMap((path) => (path === undefined ? [] : [compile(useCase, path)])));
   return (ctx: HttpCtx): Effect.Effect<boolean, ControlPlaneError> =>
     Effect.gen(function* () {
       for (const route of routes) {

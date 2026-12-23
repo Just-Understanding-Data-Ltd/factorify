@@ -47,7 +47,7 @@ const machine = () => {
 describe("several workers on one GPU", () => {
   const names = ["a", "b", "c", "d", "e"];
 
-  // @spec INV-WF-065, INV-WF-067
+  // @spec INV-WF-099, INV-WF-101
   it("use it one at a time, first come, first served, and leave it idle for no longer than they need to notice", async () => {
     const { start, go, whose, expectOneAtATime, folder } = machine();
     const workers = await start(...names.map((name) => ({ name, tasks: 6, taskMs: 5, waits: true })));
@@ -63,7 +63,7 @@ describe("several workers on one GPU", () => {
     expect(readdirSync(folder)).toEqual([]);
   }, 40_000);
 
-  // @spec INV-WF-065
+  // @spec INV-WF-099
   it("never start two tasks at once, however often they all reach for it at the same moment", async () => {
     const { start, go, whose, expectOneAtATime } = machine();
     const workers = await start(...names.map((name) => ({ name, tasks: 100, taskMs: 1, waits: false })));
@@ -73,7 +73,7 @@ describe("several workers on one GPU", () => {
     expect(whose("starts").length).toBeGreaterThan(50);
   }, 40_000);
 
-  // @spec INV-WF-068
+  // @spec INV-WF-102
   it.each([
     ["is killed", "SIGKILL", {}],
     ["hangs", "SIGSTOP", { renewEveryMs: 200 }],

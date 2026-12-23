@@ -1,5 +1,6 @@
 import { Schema, SchemaAST } from "effect";
 import { describe, expect, it } from "vitest";
+import { pathParameters } from "./platform/contract";
 import { CallerSchema } from "./platform/use-case";
 import { controlPlaneUseCases } from "./use-cases";
 import { controlPlaneCatalog, controlPlaneContracts, findCatalogEntry } from "./contracts";
@@ -9,6 +10,8 @@ const fieldsOf = (schema: Schema.Top): ReadonlyMap<string, SchemaAST.AST> => {
   if (!SchemaAST.isObjects(schema.ast)) throw new Error("expected a struct input");
   return new Map(schema.ast.propertySignatures.map((field) => [String(field.name), field.type]));
 };
+
+const pathsOf = ({ path, alsoAt }: { readonly path: string; readonly alsoAt?: string }) => [path, ...(alsoAt === undefined ? [] : [alsoAt])];
 
 describe("control-plane catalog", () => {
   it("holds every registered use case, in order, with identical metadata", () => {
@@ -40,7 +43,7 @@ describe("control-plane catalog", () => {
 
   it("has unique ids and routes", () => {
     const ids = controlPlaneCatalog.map((entry) => entry.id);
-    const routes = controlPlaneCatalog.map((entry) => `${entry.http.method} ${entry.http.path}`);
+    const routes = controlPlaneCatalog.flatMap(({ http }) => pathsOf(http).map((path) => `${http.method} ${path}`));
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(routes).size).toBe(routes.length);
   });
@@ -84,7 +87,7 @@ describe("control-plane catalog", () => {
 
   it("takes every parameter in a route's path as an input", () => {
     for (const { id, http, input } of controlPlaneCatalog) {
-      const parameters = Array.from(http.path.matchAll(/:([A-Za-z]+)/g), (match) => match[1]);
+      const parameters = pathsOf(http).flatMap(pathParameters);
       expect([...fieldsOf(input).keys()], id).toEqual(expect.arrayContaining(parameters));
     }
   });

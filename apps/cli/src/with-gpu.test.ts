@@ -58,7 +58,7 @@ const spawnWithGpu = (...args: ReadonlyArray<string>) => {
 };
 
 describe("a command that is run with the GPU", () => {
-  // @spec INV-WF-069
+  // @spec INV-WF-103
   it("gives its exit code, or what a shell would say of the signal that ended it", async () => {
     expect(await runFactorifyCli(["with-gpu", ...sh("exit 7")])).toEqual({ exitCode: 7, stdout: "", stderr: "" });
     expect(await runFactorifyCli(["with-gpu", "--memory", "2.5gb", ...sh("kill -TERM $$")])).toMatchObject({ exitCode: 143 });
@@ -74,7 +74,7 @@ describe("a command that is run with the GPU", () => {
     expect(stderr).toContain(`Could not run ${file}: PermissionDenied`);
   });
 
-  // @spec INV-WF-069
+  // @spec INV-WF-103
   it("waits for its turn, says so, and leaves the GPU to the next when it ends", async () => {
     const { file, lines } = makeLog();
     const go = join(tempDir(), "go");
@@ -88,7 +88,7 @@ describe("a command that is run with the GPU", () => {
     expect(first.said).toEqual([]);
   });
 
-  // @spec INV-WF-065, INV-WF-069
+  // @spec INV-WF-099, INV-WF-103
   it("counts in the queue it names, or as heavy work, for every worker of the machine", async () => {
     const { file, lines } = makeLog();
     const show = sh(`cat ${machine}/*.json >> ${file}; echo >> ${file}`);
@@ -100,7 +100,7 @@ describe("a command that is run with the GPU", () => {
     ]);
   });
 
-  // @spec INV-WF-069
+  // @spec INV-WF-103
   it("starts at once inside another, which has the GPU already", async () => {
     const { file, lines } = makeLog();
     const nested = `"${process.execPath}" ${TSX.join(" ")} -- /bin/sh -c 'echo inside >> ${file}; exit 5'`;
@@ -110,7 +110,7 @@ describe("a command that is run with the GPU", () => {
 });
 
 describe("stopping it", () => {
-  // @spec INV-WF-069
+  // @spec INV-WF-103
   it("passes the signal on to everything the command started, and lets it end in its own way", async () => {
     const { file, lines, pids } = makeLog();
     // Not a shell, which can miss a signal that comes just before it waits.
@@ -141,7 +141,7 @@ describe("stopping it", () => {
   }, 20_000);
 
   // A shell's background jobs ignore the signal of Ctrl-C.
-  // @spec INV-WF-069
+  // @spec INV-WF-103
   it("ends what the command left behind", async () => {
     const { file, pids } = makeLog();
     const { child, ended } = spawnWithGpu(...sh(`sleep 60 & echo $! >> ${file}; sleep 60; true`));
@@ -151,7 +151,7 @@ describe("stopping it", () => {
     expect(pids().filter(isAlive)).toEqual([]);
   }, 20_000);
 
-  // @spec INV-WF-069
+  // @spec INV-WF-103
   it("kills what does not end in time, and keeps the GPU until then", async () => {
     const { file, pids } = makeLog();
     const { ended, send } = withGpu(...sh(`trap '' TERM; sleep 60 & echo $! >> ${file}; wait; sleep 60`));
@@ -165,7 +165,7 @@ describe("stopping it", () => {
     expect([pids().filter(isAlive), readdirSync(machine)]).toEqual([[], []]);
   });
 
-  // @spec INV-WF-069
+  // @spec INV-WF-103
   it("gives it ten seconds", async () => {
     const { file, pids } = makeLog();
     const { ended, send } = runHere(sh(`trap '' TERM; sleep 60 & echo $! >> ${file}; wait; sleep 60`));

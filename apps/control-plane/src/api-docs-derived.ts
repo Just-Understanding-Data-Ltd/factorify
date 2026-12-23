@@ -1,6 +1,6 @@
 /** The documented endpoints: every use case as its contract describes it, and the transport's own. */
 import { JsonSchema, Schema } from "effect";
-import { type ControlPlaneCatalogEntry, controlPlaneCatalog, useCaseNotes } from "@factorify/application/control-plane/catalog";
+import { type ControlPlaneCatalogEntry, controlPlaneCatalog, pathParameters, useCaseNotes } from "@factorify/application/control-plane/catalog";
 import { type EndpointSpec, TRANSPORT_ENDPOINTS } from "./api-docs-transport";
 
 /** The subjects of the reference, in the order it shows them. */
@@ -23,6 +23,7 @@ const TAGS: Readonly<Record<string, EndpointSpec["tag"]>> = {
   transcripts: "Runs & DAG",
   signals: "Runs & DAG",
   enrichments: "Runs & DAG",
+  refs: "Runs & DAG",
   factories: "Runs & DAG",
   schedules: "Runs & DAG",
   approvals: "Approvals & Annotations",
@@ -64,7 +65,7 @@ const responseOf = ({ id, output }: ControlPlaneCatalogEntry): NonNullable<Endpo
 const fromContract = (entry: ControlPlaneCatalogEntry): EndpointSpec => {
   const { method, path, rawBodyField, headersField, successStatus, otherStatuses } = entry.http;
   const { properties = {}, required = [] } = decodeInputDocument(Schema.toJsonSchemaDocument(entry.input).schema);
-  const elsewhere = new Set([...Array.from(path.matchAll(/:([A-Za-z]+)/g), (match) => match[1]), rawBodyField, headersField]);
+  const elsewhere = new Set([...pathParameters(path), rawBodyField, headersField]);
   const fields = Object.entries(properties).filter(([name]) => !elsewhere.has(name));
   const requiredFields = required.filter((name) => !elsewhere.has(name));
   const inQuery = method === "GET" || method === "DELETE" || rawBodyField !== undefined;
