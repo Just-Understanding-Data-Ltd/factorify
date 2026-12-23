@@ -39,7 +39,10 @@ export const playMedia = ({ name }: Pick<ReviewFile, "name">, from: number) => P
 /** A file to look at. What was measured of it is left out where nobody may know it, as in a comparison. */
 type Shown = Pick<ReviewFile, "name" | "url" | "mimeType"> & Partial<ReviewFile>;
 
-const sizeOf = (bytes: number): string => (bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} kB` : `${(bytes / 1_000_000).toFixed(1)} MB`);
+/** The name a file was stored under: the end of its address. */
+export const storedName = (uri: string): string => uri.slice(uri.lastIndexOf("/") + 1);
+
+export const sizeOf = (bytes: number): string => (bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} kB` : `${(bytes / 1_000_000).toFixed(1)} MB`);
 
 const factsOf = ({ width = null, height = null, seconds = null, bytes }: Shown): string =>
   [width !== null && height !== null ? `${width} x ${height}` : null, seconds === null ? null : `${seconds.toFixed(1)} s`, bytes === undefined ? null : sizeOf(bytes)].filter((fact) => fact !== null).join(", ");

@@ -97,10 +97,19 @@ describe("a value to read", () => {
     expect(Locator.textOf(show({ topic: "tea", lines: ["Hi", "Bye"], still: null, tags: [], deep: { sure: true, n: 2 } }))).toMatch(/topictea.*linesHiBye.*still-.*tagsnone.*deep.*suretrue.*n2/);
   });
 
-  it("links to a file the run published, and reads out any other", () => {
-    const cut = { uri: "file:///media/run_1/attempt-1/cut.mp4", sha256: "0", mimeType: "video/mp4", bytes: 1 };
-    expect(Locator.all(show({ film: cut }, [film]), HtmlLocator.role("link", { name: "cut.mp4" }))).toHaveLength(1);
-    expect(Locator.textOf(show({ film: cut }))).toContain("file:///media/run_1/attempt-1/cut.mp4");
+  const uri = "file:///media/run_1/attempt-1/cut.mp4";
+
+  it("links to a file the run published, however the workflow names it", () => {
+    for (const cut of [{ uri, sha256: "0", mimeType: "video/mp4", bytes: 1 }, uri]) {
+      expect(Locator.all(show({ film: cut }, [film]), HtmlLocator.role("link", { name: "cut.mp4" }))).toHaveLength(1);
+    }
+  });
+
+  // Where a file lies on some machine means nothing to a reviewer, and is nobody's business.
+  it("names any other file with its size, and never where it is kept", () => {
+    expect(Locator.textOf(show({ film: { uri, sha256: "0", mimeType: "video/mp4", bytes: 2_500_000 } }))).toBe("filmcut.mp4 2.5 MB");
+    expect(Locator.textOf(show({ film: uri }))).toBe("filmcut.mp4");
+    expect(Locator.textOf(show("https://example.com/cut.mp4"))).toBe("https://example.com/cut.mp4");
   });
 });
 

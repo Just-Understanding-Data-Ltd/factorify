@@ -4,7 +4,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { type Annotation, ArtifactSchema, type Remarks, type ReviewFile, type ReviewStep, type ReviewSubject } from "../protocol";
 import { Section } from "./controls";
-import { FileLink } from "./media";
+import { FileLink, sizeOf, storedName } from "./media";
 
 const artifactIn = Schema.decodeUnknownOption(ArtifactSchema);
 
@@ -18,14 +18,25 @@ export const remarksOf = (said: { readonly note: string; readonly tags: Readonly
   return { ...(note ? { note } : {}), ...(said.tags.length > 0 ? { tags: said.tags } : {}), ...(data ? { data } : {}) };
 };
 
-/** Any value, to read: text, a list, or names with what they hold. A file among `files` is a link to it. */
+/** The address of a file on some machine or in storage, which nobody can open as it is. */
+const STORED = /^(?!https?:)\w+:\/\/\S/;
+
+/** A file by its name: a link to it when it is among `files`. Where another one is kept is nobody's business. */
+const FileNamed = <M>(h: Html.H<M>, uri: string, bytes: number | null, files: ReadonlyArray<ReviewFile>) => {
+  const file = files.find(({ name }) => uri.endsWith(`/${name}`));
+  if (file) return FileLink(h, file);
+  return h.span.class("break-words").children(storedName(uri), bytes !== null && h.span.class("text-xs text-muted-foreground").children(` ${sizeOf(bytes)}`));
+};
+
+/** Any value, to read: text, a list, or names with what they hold. A file is told by its name, and is a link when it is among `files`. */
 export const Value = <M>(h: Html.H<M>, value: Schema.Json, files: ReadonlyArray<ReviewFile> = []): View.Content<M> => {
+  if (typeof value === "string" && STORED.test(value)) return FileNamed(h, value, null, files);
   if (value === null || typeof value !== "object") return h.span.class("whitespace-pre-wrap break-words").children(value === null ? "-" : String(value));
   const items = Object.values(value);
   if (items.length === 0) return h.span.class("text-muted-foreground").children("none");
   if (Array.isArray(value)) return h.ul.class("list-disc space-y-1 pl-4").children(items.map((item, index) => h.li.key(`${index}`).children(Value(h, item, files))));
-  const file = Option.flatMapNullishOr(artifactIn(value), ({ uri }) => files.find(({ name }) => uri.endsWith(`/${name}`)));
-  if (Option.isSome(file)) return FileLink(h, file.value);
+  const artifact = artifactIn(value);
+  if (Option.isSome(artifact)) return FileNamed(h, artifact.value.uri, artifact.value.bytes, files);
   return h.dl.class("space-y-1").children(
     Object.entries(value).map(([name, item]) =>
       h.div.key(name).class("flex flex-wrap gap-x-2").children(h.dt.class("text-muted-foreground").children(name), h.dd.class("min-w-0").children(Value(h, item, files))),
