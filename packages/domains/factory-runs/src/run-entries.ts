@@ -350,6 +350,12 @@ export const lastVerdict = (
   };
 };
 
+const isPersonsAnswer = Schema.is(Schema.Struct({ automatic: Schema.Literal(false) }));
+
+/** Whether a person, and not the factory's rule, approved the work at one of these reviews. */
+export const approvedByPerson = (entries: ReadonlyArray<RunEntryRow>): boolean =>
+  finishedEntries(entries).some(({ row, outcome }) => row.kind === "review" && outcome.ok && isPersonsAnswer(outcome.value));
+
 /** Give a parent's entry the outcome of the child run it waits on. Returns the entry as it was, if one still waited. */
 export const settleChildEntry = (
   db: ControlPlaneSqlite,

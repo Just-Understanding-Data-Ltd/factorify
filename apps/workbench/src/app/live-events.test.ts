@@ -6,7 +6,7 @@ describe("live events", () => {
   it("refreshes only what an event can change", () => {
     expect(LIVE_EVENT_NAMES).toContain("annotation.created");
     expect(LIVE_EVENT_NAMES).not.toContain("annotation.recorded");
-    expect(refreshScopeForEvent("annotation.created")).toBe("annotate");
+    expect(refreshScopeForEvent("annotation.created")).toBe("all");
     expect(refreshScopeForEvent("review-settings.updated")).toBe("annotate");
     expect(refreshScopeForEvent("worker.registered")).toBe("dashboard");
     expect(refreshScopeForEvent("bandit.updated")).toBe("bandits");

@@ -3,7 +3,6 @@
  * workflow DAG with journal and sessions, and the outcome metrics recorded against it.
  */
 import { Effect } from "effect";
-import { correctArmReward } from "@domains/bandit-arms";
 import {
   type FactoryRunRow,
   findExternalRef,
@@ -15,13 +14,13 @@ import {
   nameOfRef,
   rescoreRun,
   RUN_BUCKETS,
-  settleRunReward,
   toOtlpExport,
 } from "@domains/factory-runs";
 import { ControlPlaneError, type ControlPlaneSqlite, inTransaction } from "@factorify/runtime";
 import { SCORE_METRIC } from "@factorify/sdk/factory-settings";
 import type { ExternalRefKey } from "@factorify/sdk/protocol";
 import { keysetPage, readKeysetCursor } from "../../platform/db/keyset";
+import { settleReward } from "../../workflows/settle-reward";
 import { refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
 
@@ -104,11 +103,9 @@ export const recordRunMetric = useCase({
         const refusal = refuseTime(observedAt, at, measured);
         if (refusal) return refusal;
         const input = { ...given, observedAt, lagHours: given.lagHours ?? (published && hoursBetween(published.at, observedAt)) };
-        const of = { factoryId: run.factory_id, armId: run.arm_id };
-        const recorded = insertRunMetric(tx, { runId: run.id, ...of, input });
+        const recorded = insertRunMetric(tx, { runId: run.id, factoryId: run.factory_id, armId: run.arm_id, input });
         if (isScore) rescoreRun(tx, { runId: run.id, score: value, at });
-        const change = settleRunReward(tx, { runId: run.id, factoryId: run.factory_id, metricKey });
-        if (change !== 0) correctArmReward(tx, { ...of, change, at });
+        settleReward(tx, run, { at, metricKey });
         return { id: recorded, runId: run.id, factoryId: run.factory_id, lagHours: input.lagHours };
       });
       yield* deps.instrumentation.emit({

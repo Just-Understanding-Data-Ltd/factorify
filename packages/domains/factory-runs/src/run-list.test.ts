@@ -138,17 +138,17 @@ describe("the review queue's buckets", () => {
   });
 
   it("list the runs that they count", async () => {
-    const { db, ids, list } = setup(...RUN_STATUSES.map((status) => ({ id: status, status })), { id: "judged", status: "passed", human_verdict: "good" }, { id: "half", status: "running" }, { id: "ours", factory_id: PROPOSAL_FACTORY_ID });
+    const { db, ids, list } = setup(...RUN_STATUSES.map((status) => ({ id: status, status })), { id: "judged", status: "passed", human_verdict: "good" }, { id: "sent-back", status: "passed", human_verdict: "rewind" }, { id: "half", status: "running" }, { id: "ours", factory_id: PROPOSAL_FACTORY_ID });
     db.insert(approvalGates).values({ id: "ap1", run_id: "half", factory_id: "f1", gate_id: "g", mode: "m", status: "pending", deferred_token: "t", created_at: "now" }).run();
     const { bucketCounts } = await run(list.analytics());
     const listed = Object.fromEntries(await Promise.all(RUN_BUCKETS.map(async (bucket) => [bucket, (await ids({ bucket })).sort()] as const)));
     expect(listed).toMatchObject({
       "human-approval": ["half", "waiting-human-review"],
-      unjudged: ["passed"],
+      unjudged: ["passed", "sent-back"],
       "in-flight": ["half", "running"],
       queued: ["queued", "sleeping"],
       paused: ["cancelled", "failed", "paused", "rejected", "terminated", "timed_out"],
-      passed: ["judged", "passed"],
+      passed: ["judged", "passed", "sent-back"],
     });
     expect(bucketCounts).toEqual(Object.fromEntries(Object.entries(listed).map(([bucket, found]) => [bucket, found.length])));
   });

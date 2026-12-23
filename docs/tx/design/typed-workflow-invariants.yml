@@ -511,6 +511,11 @@ invariants:
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/application/src/workflows/run-workflow/journal.test.ts
+  - id: INV-WF-106
+    rule: "What a person says of a run that passed shall count for its arm in the same transaction: while the last verdict is bad, the run earns nothing, whatever its score and its metrics say then or later, and once it is good again, it earns what they say. A run that goes back to work shall be judged anew: a verdict shall not outlast a resume, unless it approved a review that still stands, and a run that passes after it was sent back shall be among those that nobody has judged."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/workflows/run-workflow/reward-formula.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test

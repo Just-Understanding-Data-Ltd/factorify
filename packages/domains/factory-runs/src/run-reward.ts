@@ -57,25 +57,27 @@ export const rewardForPassing = (db: ControlPlaneSqlite, run: PassedRun & { read
   rewardBy(db, formulaOf(db, run.factoryId), run);
 
 /**
- * Calculate a run's reward again, now that this metric of it was recorded, and give by how much its arm's
- * reward changes. Only for a run that passed, and only when its reward goes by that metric.
+ * Calculate a run's reward again, now that a person has judged it or this metric of it was recorded, and give by how
+ * much its arm's reward changes. Only for a run that passed, and only when its reward goes by that metric. One that a
+ * person turned down earns nothing, whatever is known of it.
  */
 export const settleRunReward = (
   db: ControlPlaneSqlite,
-  recorded: { readonly runId: string; readonly factoryId: string; readonly metricKey: string },
+  known: { readonly runId: string; readonly factoryId: string; readonly metricKey?: string | undefined },
 ): number => {
-  const { runId, factoryId, metricKey } = recorded;
+  const { runId, factoryId, metricKey } = known;
   const formula = formulaOf(db, factoryId);
-  if (metricKey !== SCORE_METRIC && !formula?.metrics.some(({ metric }) => metric === metricKey)) return 0;
+  if (metricKey !== undefined && metricKey !== SCORE_METRIC && !formula?.metrics.some(({ metric }) => metric === metricKey)) return 0;
+  const { rubric_score: score, human_verdict: verdict, arm_reward: earned, published_at: publishedAt, updated_at: updatedAt } = factoryRuns;
   const run = db
-    .select({ score: factoryRuns.rubric_score, reward: factoryRuns.arm_reward, publishedAt: factoryRuns.published_at, updatedAt: factoryRuns.updated_at })
+    .select({ score, verdict, earned, publishedAt, updatedAt })
     .from(factoryRuns)
     .where(and(eq(factoryRuns.id, runId), eq(factoryRuns.status, "passed")))
     .get();
-  if (!run || run.reward === null) return 0;
-  const reward = rewardBy(db, formula, { runId, score: run.score, endedAt: run.publishedAt ?? run.updatedAt });
+  if (!run || run.earned === null) return 0;
+  const reward = run.verdict === "bad" ? 0 : rewardBy(db, formula, { runId, score: run.score, endedAt: run.publishedAt ?? run.updatedAt });
   db.update(factoryRuns).set({ arm_reward: reward }).where(eq(factoryRuns.id, runId)).run();
-  return reward - run.reward;
+  return reward - run.earned;
 };
 
 /** When a run that passed did so. */

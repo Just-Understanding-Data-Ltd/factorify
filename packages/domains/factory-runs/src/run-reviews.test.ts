@@ -1,12 +1,14 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeAnnotations } from "@domains/annotations";
+import { inTransaction } from "@factorify/runtime";
 import type { EntryKind, EntryOutcome, ReviewFile, Wait } from "@factorify/sdk/protocol";
 import { run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { recordArtifact } from "./run-artifacts";
 import { findEntry, finishEntry, restartEntry, startEntry } from "./run-entries";
-import { makeRunReviews } from "./run-reviews";
+import type { RunRemark } from "./run-requests";
+import { annotateRun, makeRunReviews } from "./run-reviews";
 import { RUN_STATUSES } from "./run-status";
 import { runEnrichments } from "./schema";
 import { createRunEnrichmentsFactory, failureCode, holdAtReview, openDurableWorkflowDb, runState, seedRun } from "./testing";
@@ -15,7 +17,8 @@ import { createRunEnrichmentsFactory, failureCode, holdAtReview, openDurableWork
 const setup = () => {
   const { raw, db } = openDurableWorkflowDb();
   seedRun(raw, { id: "r1", factoryId: "films", score: 91, createdAt: "2026-12-21T00:00:00.000Z" });
-  const reviews = makeRunReviews(db);
+  const annotate = (remark: RunRemark) => inTransaction(db, (tx) => annotateRun(tx, remark, new Date().toISOString()));
+  const reviews = { ...makeRunReviews(db), annotate };
   let minute = 0;
   const now = () => `2026-12-21T00:${String((minute += 1)).padStart(2, "0")}:00.000Z`;
 

@@ -6,7 +6,8 @@ export const refreshScopeForEvent = (eventType: string): RefreshScope => {
   if (eventType === "agent.stream") return "run-detail";
   if (eventType.startsWith("worker.") || eventType.startsWith("andon.")) return "dashboard";
   if (eventType.startsWith("gepa.") || eventType.startsWith("bandit.")) return "bandits";
-  if (eventType.startsWith("approval.") || eventType.startsWith("annotation.") || eventType.startsWith("review-settings.")) return "annotate";
+  // An annotation can judge a run that is done, which changes the run and what it earned its arm.
+  if (eventType.startsWith("approval.") || eventType.startsWith("review-settings.")) return "annotate";
   if (eventType.startsWith("provider.")) return "providers";
   if (eventType.startsWith("webhook.")) return "webhooks";
   return "all";

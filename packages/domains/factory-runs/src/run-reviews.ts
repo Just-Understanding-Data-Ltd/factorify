@@ -161,8 +161,12 @@ export const findRunUnderReview = (db: ControlPlaneSqlite, runId: string): RunUn
   };
 };
 
-/** Keep a remark. A verdict also becomes the run's own, but only once the run has ended: until then its review is what decides. */
-const annotateRun = (db: ControlPlaneSqlite, remark: RunRemark, at: string): { readonly id: string; readonly createdAt: string } | ControlPlaneError => {
+/**
+ * Keep what somebody says of a run outside a review, in the caller's transaction. A verdict also becomes the run's own,
+ * but only once the run has ended: until then its review is what decides, so it is refused with `conflict`. An unknown
+ * run is `not_found`, and one of another factory `bad_request`.
+ */
+export const annotateRun = (db: ControlPlaneSqlite, remark: RunRemark, at: string): { readonly id: string; readonly createdAt: string } | ControlPlaneError => {
   const { runId, factoryId, verdict } = remark;
   const run = findRunRow(db, runId);
   if (!run) return refuse("not_found", `Run ${runId} not found`);
@@ -180,13 +184,6 @@ const annotateRun = (db: ControlPlaneSqlite, remark: RunRemark, at: string): { r
 export const makeRunReviews = (db: ControlPlaneSqlite) => ({
   /** Everything a person needs to judge a run, or undefined when there is no such run. */
   subject: (runId: string): Effect.Effect<RunUnderReview | undefined, ControlPlaneError> => inTransaction(db, (tx) => findRunUnderReview(tx, runId), "deferred"),
-
-  /**
-   * Say something about a run outside a review. `not_found` for an unknown run, `bad_request` for a run of
-   * another factory, and `conflict` for a verdict on a run that has not ended.
-   */
-  annotate: (remark: RunRemark): Effect.Effect<{ readonly id: string; readonly createdAt: string }, ControlPlaneError> =>
-    inTransaction(db, (tx) => annotateRun(tx, remark, new Date().toISOString())),
 });
 
 export type RunReviews = ReturnType<typeof makeRunReviews>;

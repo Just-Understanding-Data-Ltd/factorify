@@ -296,7 +296,7 @@ pnpm factorify cp annotations.list --factoryId films
 
 ## Rewarding what happened afterwards
 
-A passed run earns its arm its score. Give the factory a `reward` to count how the work did in the world too:
+A passed run earns its arm its score, and nothing once a person rejects the result. Give the factory a `reward` to count how the work did in the world too:
 
 ```ts
 reward: {

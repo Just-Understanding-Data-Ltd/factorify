@@ -68,6 +68,7 @@ const RunState = Schema.Struct({
   cost_millicents: Schema.Number,
   rubric_score: Schema.NullOr(Schema.Number),
   blocker_count: Schema.Number,
+  human_verdict: Schema.NullOr(Schema.String),
   final_artifact_uri: Schema.NullOr(Schema.String),
   leased_by_worker: Schema.NullOr(Schema.String),
   required_capabilities: Schema.NullOr(Schema.String),

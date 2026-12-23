@@ -22,12 +22,14 @@ const JUDGE_PASSED = sql.raw(RUN_AI_PASSED_SQL);
 export const findRun = (db: ControlPlaneSqlite, id: string): (FactoryRunRow & { readonly pass_threshold: number }) | undefined =>
   db.select({ ...getColumns(factoryRuns), pass_threshold: passMark }).from(factoryRuns).where(eq(factoryRuns.id, id)).get();
 
+/** A run that passed, and of which no person has said whether it is any good. One that was sent back has been made again since. */
+export const PASSED_UNJUDGED: SQL = sql`(${eq(factoryRuns.status, "passed")} AND COALESCE(${factoryRuns.human_verdict}, 'rewind') = 'rewind')`;
+
 /** The review queue's buckets, each as the condition its list filters by and its count counts. */
 const BUCKETS = {
   /** Waits for a person. */
   "human-approval": or(eq(factoryRuns.status, "waiting-human-review"), sql.raw(RUN_HAS_PENDING_APPROVAL_SQL)),
-  /** Passed, and no person has said whether it is any good. */
-  unjudged: and(eq(factoryRuns.status, "passed"), isNull(factoryRuns.human_verdict)),
+  unjudged: PASSED_UNJUDGED,
   "in-flight": eq(factoryRuns.status, "running"),
   queued: inArray(factoryRuns.status, ["queued", "sleeping"]),
   /** Paused, or ended without passing. */

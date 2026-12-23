@@ -9,7 +9,7 @@ import { ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { isNote, VALUE_UNREADABLE, type Wait } from "@factorify/sdk/protocol";
 import { endedAttempts } from "./run-attempts";
 import { cancelRunInTransaction } from "./run-cancellation";
-import { asEntryRow, entriesFrom, entryOutcome, forgetEntries, lastForgotten, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
+import { approvedByPerson, asEntryRow, entriesFrom, entryOutcome, forgetEntries, lastForgotten, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
 import { supersedeExternalRefs } from "./run-external-refs";
 import { supersedePendingApprovals } from "./run-scope";
 import { CLEAR_RUN_LEASE, isLegalRunTransition, transitionRun, type RunColumnPatch } from "./run-state-machine";
@@ -172,7 +172,7 @@ export const forgetPlanned = (
 
 /**
  * Apply a planned reset: re-queue the run at the target step (with `set`, for example a new queue
- * or priority), forget the planned entries, supersede pending gates and record
+ * or priority), forget the planned entries and what people said of the result, supersede pending gates and record
  * run_reset with the journal keys it forgot. `note` is what the operator asked for: the step a
  * workflow was sent back to is given it. A conflict, writing nothing, when the run's status
  * changed since the plan.
@@ -186,13 +186,24 @@ export const applyRunReset = (
   | RunResetRefusal => {
   const { runId, toStage } = plan;
   const cancelledChildren: Array<FactoryEventEnvelope> = [];
+  // What was said of the result is about what the run was until now. What a review approved, it still is.
+  const kept = liveEntries(db, runId).filter(({ activity_name }) => !plan.entries.some((entry) => entry.activity_name === activity_name));
   const result = transitionRun(db, {
     runId,
     from: [plan.fromStatus],
     to: "queued",
     kind: "reset",
     actor: params.actor,
-    set: { ...CLEAR_RUN_LEASE, last_error: null, not_before: null, required_capabilities: null, arm_reward: null, ...params.set, current_stage: toStage },
+    set: {
+      ...CLEAR_RUN_LEASE,
+      last_error: null,
+      not_before: null,
+      required_capabilities: null,
+      arm_reward: null,
+      human_verdict: approvedByPerson(kept) ? "good" : null,
+      ...params.set,
+      current_stage: toStage,
+    },
     at: params.at,
     sideWrites: () => {
       const { detail, events } = forgetPlanned(db, plan, { actor: params.actor, at: params.at });

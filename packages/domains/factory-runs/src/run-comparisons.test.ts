@@ -242,6 +242,10 @@ describe("what a run can be compared with", () => {
     test.passed("r1");
     test.passed("r2");
     expect(await others(test, "r1")).toMatchObject({ compareWith: "r2" });
+    // Sent back at a review, and done since: what it is now, nobody has judged.
+    test.raw.prepare(`UPDATE factory_runs SET human_verdict = 'rewind' WHERE id = 'r2'`).run();
+    expect(await others(test, "r1")).toMatchObject({ compareWith: "r2" });
+    expect(await others(test, "r2")).toMatchObject({ compareWith: "r1" });
     test.raw.prepare(`UPDATE factory_runs SET human_verdict = 'good' WHERE id = 'r2'`).run();
     expect(await others(test, "r1")).toMatchObject({ compareWith: null });
     expect(await others(test, "r2")).toMatchObject({ compareWith: null });

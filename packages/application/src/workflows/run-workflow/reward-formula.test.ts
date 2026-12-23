@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import { cancelRun } from "../../features/runs/run-control";
 import { recordRunMetric } from "../../features/run-telemetry/use-cases";
 import { resumeRun } from "../../features/runs/use-cases";
+import { execute } from "../../platform/testing";
 import { failed, later, t, useWorkflowTest } from "./testing";
 
 useWorkflowTest();
@@ -26,6 +27,10 @@ const metric = (runId: string, metricKey: string, value: number, observedAt?: st
     ...(observedAt ? { observedAt } : {}),
     ...(lagHours === undefined ? {} : { lagHours }),
   });
+/** What a person says of a run once it is over. */
+const say = (runId: string, verdict: "good" | "bad" | "note") => execute(t.deps, "annotations.create", { runId, factoryId: "fac", verdict, reviewer: "ann" });
+/** The runs that have passed and that nobody has judged. */
+const unjudged = () => t.deps.runList.page({ bucket: "unjudged", limit: 10 }).pipe(Effect.map(({ runs }) => runs.map(({ id }) => id)));
 const HOUR_MS = 3_600_000;
 const hourLater = Effect.sync(() => later(HOUR_MS));
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * HOUR_MS).toISOString();
@@ -203,7 +208,81 @@ it("still counts what was measured of work that stands when only a signal nobody
   expect(armReward()).toBeCloseTo(0.6);
 })));
 
-// @spec INV-WF-041, INV-WF-045
+// @spec INV-WF-106
+it("gives an arm nothing for a run that a person turns down once it is done, until they change their mind", () => Effect.runPromise(Effect.gen(function* () {
+  yield* useFormula(HALF);
+  yield* judged("other", 100);
+  yield* judged("r1", 80);
+  yield* say("r1", "bad");
+  expect(t.arm()).toEqual({ trials: 2, successes: 2, reward_sum: 1 });
+  // Said twice, it costs the arm no more, and neither a remark nor a number brings anything back.
+  yield* say("r1", "bad");
+  yield* say("r1", "note");
+  yield* metric("r1", "hold", 1);
+  yield* metric("r1", "score", 90);
+  expect([earned("r1"), armReward()]).toEqual([0, 1]);
+  yield* say("r1", "good");
+  expect(earned("r1")).toBeCloseTo(0.95);
+  expect(armReward()).toBeCloseTo(earnedByAll());
+})));
+
+// @spec INV-WF-106
+it("leaves a run that did not pass at nothing, whatever a person says of it", () => Effect.runPromise(Effect.gen(function* () {
+  expect(yield* judged("r1", 30)).toBe("failed");
+  yield* say("r1", "good");
+  expect(t.arm()).toEqual({ trials: 1, successes: 0, reward_sum: 0 });
+})));
+
+// @spec INV-WF-106
+it("has a run judged anew that does its work again", () => Effect.runPromise(Effect.gen(function* () {
+  yield* judged("r1", 80);
+  expect(yield* unjudged()).toEqual(["r1"]);
+  yield* say("r1", "bad");
+  expect(yield* unjudged()).toEqual([]);
+  yield* again("r1");
+  expect(t.runRow("r1").human_verdict).toBeNull();
+  yield* finish("r1", 90);
+  expect(yield* unjudged()).toEqual(["r1"]);
+  expect(t.arm()).toEqual({ trials: 1, successes: 1, reward_sum: 0.9 });
+})));
+
+// @spec INV-WF-106
+it("has a run judged that a reviewer had sent back, once it passes without being asked for again", () => Effect.runPromise(Effect.gen(function* () {
+  yield* t.push("r1");
+  const first = yield* t.take("r1");
+  yield* first.step("write");
+  yield* first.ask({ kind: "review", name: "review" });
+  yield* first.waitFor("review");
+  yield* t.deps.workflow.resolveApprovalGate(yield* t.gate("r1", "review"), { decision: "rewind", rewindToStage: "write", reviewer: "ann" });
+  expect(t.runRow("r1").human_verdict).toBe("rewind");
+  yield* finish("r1", 80);
+  expect(yield* unjudged()).toEqual(["r1"]);
+})));
+
+// @spec INV-WF-106
+it("keeps the approval of a review that still stands when a run goes on, and no other", () => Effect.runPromise(Effect.gen(function* () {
+  yield* t.push("r1");
+  const first = yield* t.take("r1");
+  yield* first.step("write");
+  yield* first.ask({ kind: "review", name: "review" });
+  yield* first.waitFor("review");
+  yield* t.deps.workflow.resolveApprovalGate(yield* t.gate("r1", "review"), { decision: "approved", reviewer: "ann" });
+  const second = yield* t.take("r1");
+  yield* second.startStep("announce");
+  yield* second.finishStep("announce", failed("no_answer"));
+  expect(yield* second.finish(failed("no_answer"))).toBe("failed");
+  yield* say("r1", "bad");
+  yield* resumeRun.run(t.deps, { runId: "r1" });
+  expect(t.runRow("r1").human_verdict).toBe("good");
+  const third = yield* t.take("r1");
+  yield* third.step("announce");
+  expect(yield* third.finish()).toBe("passed");
+  expect(yield* unjudged()).toEqual([]);
+  yield* again("r1");
+  expect(t.runRow("r1").human_verdict).toBeNull();
+})));
+
+// @spec INV-WF-041, INV-WF-045, INV-WF-106
 it("keeps the arm at the sum of what its runs earned through any order of events", () => Effect.runPromise(Effect.gen(function* () {
   let seed = 7;
   const pick = <A>(options: readonly [A, ...ReadonlyArray<A>]): A => {
@@ -214,9 +293,10 @@ it("keeps the arm at the sum of what its runs earned through any order of events
   for (let n = 1; n <= 4; n++) yield* judged(`r${n}`, 90);
   for (let turn = 0; turn < 150; turn++) {
     const runId = pick(["r1", "r2", "r3", "r4"]);
-    const act = pick(["measure", "measure", "measure", "score", "again", "formula"]);
+    const act = pick(["measure", "measure", "measure", "score", "again", "formula", "say", "say"]);
     if (act === "measure") yield* metric(runId, pick(["hold", "clicks", "views"]), pick([0, 0.3, 0.9, 40, -2, Infinity]), pick([hoursAgo(3), hoursAgo(0.5), "never"]));
     if (act === "score") yield* metric(runId, "score", pick([0, 55, 100]));
+    if (act === "say") yield* say(runId, pick(["good", "bad", "note"]));
     if (act === "formula") yield* useFormula(pick([null, HALF, { scoreWeight: 0, metrics: [{ metric: "clicks", weight: 3, fullMarkAt: 2 }, { metric: "hold", weight: 1, hitAt: 0.5 }] }]));
     if (act === "again") {
       yield* hourLater;

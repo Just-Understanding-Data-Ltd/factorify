@@ -21,7 +21,7 @@ import {
   type Side,
 } from "@factorify/sdk/protocol";
 import { runAiPassed } from "./control-plane-runs";
-import { type FactoryRunRow, findRunRow } from "./run-list";
+import { type FactoryRunRow, findRunRow, PASSED_UNJUDGED } from "./run-list";
 import { findRunUnderReview, type RunUnderReview, waitingGate } from "./run-reviews";
 import { isTerminalRunStatus, TERMINAL_RUN_STATUSES } from "./run-status";
 import { madeWith } from "./run-version-pin";
@@ -112,9 +112,6 @@ const comparedRun = (db: ControlPlaneSqlite, run: FactoryRunRow): ComparedRun =>
   approvalId: waitingGate(db, run.id)?.id ?? null,
   verdict: run.human_verdict,
 });
-
-/** A run that passed and that nobody has judged. */
-const PASSED_UNJUDGED = sql`(${eq(factoryRuns.status, "passed")} AND ${isNull(factoryRuns.human_verdict)})`;
 
 /** A run that waits for a person, at the review `gateId` or at any. */
 const waitsForReview = (db: ControlPlaneSqlite, gateId?: string): SQL =>
@@ -221,7 +218,8 @@ const findOthers = (db: ControlPlaneSqlite, runId: string): OtherResults => {
   if (!run) return { compareWith: null, stillMaking: 0 };
   const gate = waitingGate(db, runId);
   // Neither waits nor passed unjudged: nothing is at the same point.
-  const atSamePoint = gate ? waitsForReview(db, gate.gate_id) : run.status === "passed" && run.human_verdict === null ? PASSED_UNJUDGED : sql`0`;
+  const isUnjudged = countRuns(db, eq(factoryRuns.id, runId), PASSED_UNJUDGED) > 0;
+  const atSamePoint = gate ? waitsForReview(db, gate.gate_id) : isUnjudged ? PASSED_UNJUDGED : sql`0`;
   const ofTitle = and(eq(factoryRuns.factory_id, run.factory_id), eq(factoryRuns.title, run.title), ne(factoryRuns.id, runId));
   const compared = db
     .select({ id: runComparisons.id })
