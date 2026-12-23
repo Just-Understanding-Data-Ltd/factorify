@@ -1,5 +1,6 @@
 import type { CurrentLimits } from "@domains/agents";
 import type { ProviderLimit } from "@factorify/provider-core/model";
+import type { AgentChoice } from "@factorify/sdk/protocol";
 import type { NamedAgent } from "@factorify/sdk/settings";
 import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
@@ -102,30 +103,40 @@ describe("what an arm's draw is multiplied by", () => {
 });
 
 describe("what pacing does to a provider's arms", () => {
-  const paces = (...limits: ReadonlyArray<ProviderLimit>) => providerPaces(provider("claude", limits), moment);
+  const claude = (model?: string): ReadonlyArray<AgentChoice> => [{ instanceId: "claude", ...(model === undefined ? {} : { model }) }];
+  const codex: ReadonlyArray<AgentChoice> = [{ instanceId: "codex" }];
+  /** Where a factory can choose between an arm with Codex and one for each of these models of Claude. */
+  const paces = (limits: ReadonlyArray<ProviderLimit>, ...models: ReadonlyArray<string>) => providerPaces(provider("claude", limits), [[codex, ...models.map(claude)]], moment);
 
   it("is told once when it is the same for all of its models", () => {
-    expect(paces(weekly(100))).toEqual([{ models: null, effect: "more" }]);
-    expect(paces(weekly(52.5), short(52.5))).toEqual([{ models: null, effect: "usual" }]);
-    expect(paces(weekly(20), weekly(20, 84, { models: opus }))).toEqual([{ models: null, effect: "less" }]);
-    expect(paces()).toEqual([]);
+    expect(paces([weekly(100)], "sonnet")).toEqual([{ models: null, effect: "more" }]);
+    expect(paces([weekly(52.5), short(52.5)], "sonnet", "haiku")).toEqual([{ models: null, effect: "usual" }]);
+    expect(paces([weekly(20), weekly(20, 84, { models: opus })], "sonnet", "opus")).toEqual([{ models: null, effect: "less" }]);
   });
 
-  it("is told for each kind of model where they differ", () => {
-    expect(paces(weekly(76.25), weekly(20, 84, { models: opus }))).toEqual([
+  it("is told for each kind of model where they differ, if an arm uses it", () => {
+    const limits = [weekly(76.25), weekly(20, 84, { models: opus })];
+    expect(paces(limits, "sonnet", "haiku", "opus")).toEqual([
       { models: null, effect: "more" },
       { models: "Opus", effect: "less" },
     ]);
-    const google = { label: "Gemini", words: ["gemini"], isUsual: true };
-    expect(paces(weekly(100, 84, { models: google }), weekly(2, 10, { models: { label: "Claude and GPT", words: ["claude", "gpt"] } }))).toEqual([
-      { models: "Gemini", effect: "more" },
-      { models: "Claude and GPT", effect: "left_out", until: inHours(10) },
-    ]);
+    expect(paces(limits, "sonnet")).toEqual([{ models: null, effect: "more" }]);
+    expect(paces(limits, "opus")).toEqual([{ models: null, effect: "less" }]);
   });
 
   it("leaves its arms out until the last of the limits that are down to the reserve starts again", () => {
-    expect(paces(weekly(2, 60), short(1, 3))).toEqual([{ models: null, effect: "left_out", until: inHours(60) }]);
-    expect(paces(weekly(80), short(1, 3))).toEqual([{ models: null, effect: "left_out", until: inHours(3) }]);
-    expect(paces({ name: "Weekly", periodMinutes: 7 * 24 * 60, remainingPct: 1 })).toEqual([{ models: null, effect: "left_out" }]);
+    expect(paces([weekly(2, 60), short(1, 3)], "opus")).toEqual([{ models: null, effect: "left_out", until: inHours(60) }]);
+    expect(paces([weekly(80), short(1, 3)], "opus")).toEqual([{ models: null, effect: "left_out", until: inHours(3) }]);
+    expect(paces([{ name: "Weekly", periodMinutes: 7 * 24 * 60, remainingPct: 1 }], "opus")).toEqual([{ models: null, effect: "left_out" }]);
+  });
+
+  it("is nothing where all arms of a factory use up the same of its limits", () => {
+    const told = (...factories: Parameters<typeof providerPaces>[1]) => providerPaces(provider("claude", [weekly(20), weekly(3, 84, { models: opus })]), factories, moment);
+    expect(told([claude(), claude("sonnet")], [codex, codex], [])).toEqual([]);
+    expect(told([claude("sonnet"), claude("opus")])).toEqual([
+      { models: null, effect: "less" },
+      { models: "Opus", effect: "left_out", until: inHours(84) },
+    ]);
+    expect(told([claude(), claude()], [claude(), codex])).toEqual([{ models: null, effect: "less" }]);
   });
 });

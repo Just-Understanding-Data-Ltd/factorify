@@ -4,17 +4,15 @@
  * lets the choice between them keep pace with what is left of their agents' limits.
  */
 import { Effect } from "effect";
-import { listCurrentLimits } from "@domains/agents";
 import {
   chooseArm,
   computeBetaCredibleInterval95,
   computeParetoFrontier,
+  currentPaces,
   currentPacing,
   declaredAgents,
-  hasArmsToPace,
   judgeArms,
   measureArms,
-  providerPaces,
   stampArmConfig,
   toBanditState,
   type TwoLevelArmState,
@@ -189,13 +187,7 @@ export const getPacing = useCase({
   run: ({ db: { orm }, configStore }) =>
     attempt("all", () => {
       const settings = configStore.getConfig().providerPacing;
-      const nowMs = Date.now();
-      return {
-        enabled: settings.enabled,
-        reserveFloorPct: settings.reserveFloorPct,
-        hasChoice: hasArmsToPace(orm),
-        providers: listCurrentLimits(orm, nowMs).map((limits) => ({ providerId: limits.providerId, paces: providerPaces(limits, { settings, nowMs }) })),
-      };
+      return { enabled: settings.enabled, reserveFloorPct: settings.reserveFloorPct, providers: currentPaces(orm, settings) };
     }),
 });
 

@@ -6,6 +6,7 @@
 import { type CurrentLimits, listCurrentLimits } from "@domains/agents";
 import { countsTowards, type ProviderLimit } from "@factorify/provider-core/model";
 import { type ControlPlaneSqlite, parseJsonObject } from "@factorify/runtime";
+import type { AgentChoice } from "@factorify/sdk/protocol";
 import type { NamedAgent } from "@factorify/sdk/settings";
 import { eq } from "drizzle-orm";
 import type { Schema } from "effect";
@@ -63,6 +64,12 @@ const paceOfLimits = (limits: ReadonlyArray<ProviderLimit>, moment: Moment): num
   );
 };
 
+/** The limits of a provider that are used up by an arm for which these answer. */
+const usedBy = (choices: ReadonlyArray<AgentChoice>, { providerId, defaultModel, models, limits }: CurrentLimits): ReadonlyArray<ProviderLimit> => {
+  const used = choices.filter(({ instanceId }) => instanceId === providerId).map(({ model }) => model ?? defaultModel ?? undefined);
+  return limits.filter((limit) => used.some((model) => countsTowards(limit, model, models)));
+};
+
 /** What an arm's draw is multiplied by: 1 when nothing is known of the limits that it uses up, and 0 when it is to be left out. */
 export const armMultiplier = (
   config: Schema.JsonObject,
@@ -70,25 +77,35 @@ export const armMultiplier = (
   providers: ReadonlyArray<CurrentLimits>,
   moment: Moment,
 ): number => {
-  const paces = whoAnswers(config, agents).flatMap(({ instanceId, model }) => {
-    const provider = providers.find(({ providerId }) => providerId === instanceId);
-    const used = provider?.limits.filter((limit) => countsTowards(limit, model ?? provider.defaultModel ?? undefined, provider.models)) ?? [];
-    return used.length > 0 ? [paceOfLimits(used, moment)] : [];
-  });
-  return paces.length > 0 ? Math.min(...paces) : 1;
+  const choices = whoAnswers(config, agents);
+  const used = providers.map((provider) => usedBy(choices, provider)).filter((limits) => limits.length > 0);
+  return used.length > 0 ? Math.min(...used.map((limits) => paceOfLimits(limits, moment))) : 1;
 };
 
-/** What pacing does to the arms that use a provider's models: told once when it is the same for all of these. */
-export const providerPaces = ({ limits }: CurrentLimits, moment: Moment): ReadonlyArray<ProviderPace> => {
-  const kinds = new Set(limits.map(({ models }) => models?.label ?? null));
-  const paces = [...kinds].map((models): ProviderPace => {
-    const used = limits.filter((limit) => limit.models === undefined || limit.models.label === models);
-    const pace = paceOfLimits(used, moment);
-    if (pace > 0) return { models, effect: pace > 1 ? "more" : pace < 1 ? "less" : "usual" };
-    const restarts = used.filter((limit) => paceOfLimit(limit, moment) === 0).map(({ resetsAt }) => resetsAt ?? "");
-    const until = restarts.includes("") ? undefined : restarts.sort().at(-1);
-    return { models, effect: "left_out", ...(until === undefined ? {} : { until }) };
-  });
+/** What pacing does to an arm that uses up these limits. */
+const effectOf = (limits: ReadonlyArray<ProviderLimit>, moment: Moment): Omit<ProviderPace, "models"> => {
+  const pace = paceOfLimits(limits, moment);
+  if (pace > 0) return { effect: pace > 1 ? "more" : pace < 1 ? "less" : "usual" };
+  const restarts = limits.filter((limit) => paceOfLimit(limit, moment) === 0).map(({ resetsAt }) => resetsAt ?? "");
+  const until = restarts.includes("") ? undefined : restarts.sort().at(-1);
+  return { effect: "left_out", ...(until === undefined ? {} : { until }) };
+};
+
+/**
+ * What pacing does to a provider's arms, given who answers for the arms of each factory. It is told once when it is
+ * the same for all of them. Where the arms of a factory all use up the same limits, pacing has nothing to choose.
+ */
+export const providerPaces = (provider: CurrentLimits, factories: ReadonlyArray<ReadonlyArray<ReadonlyArray<AgentChoice>>>, moment: Moment): ReadonlyArray<ProviderPace> => {
+  const byModels = new Map(
+    factories.flatMap((arms) => {
+      const used = arms.map((choices) => usedBy(choices, provider));
+      if (new Set(used.map((limits) => JSON.stringify(limits))).size < 2) return [];
+      return used
+        .filter((limits) => limits.length > 0)
+        .map((limits) => [[...new Set(limits.flatMap(({ models }) => models?.label ?? []))].join(" and "), effectOf(limits, moment)] as const);
+    }),
+  );
+  const paces = [...byModels].map(([models, does]): ProviderPace => ({ models: models || null, ...does }));
   const [first, ...others] = paces;
   if (first && others.every(({ effect, until }) => effect === first.effect && until === first.until)) return [{ ...first, models: null }];
   return paces;
@@ -122,15 +139,16 @@ export const currentPacing = (db: ControlPlaneSqlite, settings: PacingSettings, 
   };
 };
 
-/** Whether some factory has active arms that use different agents or models: only between such arms can pacing choose. */
-export const hasArmsToPace = (db: ControlPlaneSqlite): boolean => {
+/** What pacing does now, or would do if it were on, to the arms of each provider whose limits are known. */
+export const currentPaces = (
+  db: ControlPlaneSqlite,
+  settings: PacingSettings,
+  nowMs = Date.now(),
+): ReadonlyArray<{ readonly providerId: string; readonly paces: ReadonlyArray<ProviderPace> }> => {
   const arms = db.select().from(banditArms).where(eq(banditArms.status, "active")).all();
-  const factoryIds = new Set(arms.map(({ factory_id }) => factory_id));
-  return [...factoryIds].some((factoryId) => {
+  const factories = [...new Set(arms.map(({ factory_id }) => factory_id))].map((factoryId) => {
     const agents = agentsOf(db, factoryId);
-    const answerers = arms
-      .filter(({ factory_id }) => factory_id === factoryId)
-      .map(({ config_json }) => whoAnswers(parseJsonObject(config_json), agents).map(({ instanceId, model }) => JSON.stringify([instanceId, model])).join());
-    return new Set(answerers).size > 1;
+    return arms.filter(({ factory_id }) => factory_id === factoryId).map(({ config_json }) => whoAnswers(parseJsonObject(config_json), agents));
   });
+  return listCurrentLimits(db, nowMs).map((provider) => ({ providerId: provider.providerId, paces: providerPaces(provider, factories, { settings, nowMs }) }));
 };

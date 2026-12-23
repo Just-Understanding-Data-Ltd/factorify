@@ -127,9 +127,13 @@ export const getPacing = contract({
     enabled: Schema.Boolean,
     /** An arm is left out, while another can be chosen, once this much or less is left of a limit that it uses up. */
     reserveFloorPct: Schema.Finite,
-    /** Some factory has active arms that use different agents or models. Otherwise there is nothing to choose between. */
-    hasChoice: Schema.Boolean,
-    providers: Schema.Array(Schema.Struct({ providerId: Schema.String, paces: Schema.Array(ProviderPaceSchema) })),
+    providers: Schema.Array(
+      Schema.Struct({
+        providerId: Schema.String,
+        /** Empty when no factory has some active arms that use up its limits and some that do not: there is nothing to choose then. */
+        paces: Schema.Array(ProviderPaceSchema),
+      }),
+    ),
   }),
 });
 

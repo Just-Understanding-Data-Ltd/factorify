@@ -85,7 +85,7 @@ describe("the switch of pacing", () => {
 describe("what is told of pacing", () => {
   it("is what it does to the arms of each agent whose limits are known, also while it is off", async () => {
     const { deps, tell } = await setup();
-    expect(await run(getPacing.run(deps, {}))).toEqual({ enabled: false, reserveFloorPct: 5, hasChoice: true, providers: [] });
+    expect(await run(getPacing.run(deps, {}))).toEqual({ enabled: false, reserveFloorPct: 5, providers: [] });
     await tell("claude", 90);
     await tell("codex", 4);
     const providers = [
@@ -103,19 +103,23 @@ describe("what is told of pacing", () => {
     expect((await run(getPacing.run(deps, {}))).providers.map(({ providerId }) => providerId)).toEqual(["codex"]);
   });
 
-  it("says when it has nothing to choose between, because no factory has active arms with different agents", async () => {
-    const { db, deps } = await setup();
-    const hasChoice = () => run(getPacing.run(deps, {}).pipe(Effect.map((pacing) => pacing.hasChoice)));
+  it("is nothing where no factory has some active arms that use up an agent's limits and some that do not", async () => {
+    const { db, deps, tell } = await setup();
+    const told = () => run(getPacing.run(deps, {}).pipe(Effect.map(({ providers }) => providers.map(({ paces }) => paces.map(({ models }) => models)))));
+    await tell("claude", 90);
+    await tell("codex", 90);
+    expect(await told()).toEqual([[null], [null]]);
+
     await run(setBanditArmStatus.run(deps, { armId: "codex", status: "candidate" }));
-    expect(await hasChoice()).toBe(false);
+    expect(await told()).toEqual([[], []]);
     const add = (id: string, factoryId: string, config: object) =>
       db.raw.prepare("INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at) VALUES (?, ?, ?, 'active', ?, 'then')").run(id, factoryId, id, JSON.stringify(config));
-    // Another instruction is not another agent, and an arm of another factory is no choice for this one.
-    add("dry", "news", { provider: "claude", tone: "dry" });
-    add("elsewhere", "other", { provider: "codex" });
-    expect(await hasChoice()).toBe(false);
-    // Another model of the same agent may have a limit of its own.
+    // Another model has the same limit here, and an arm of another factory is no choice for this one.
     add("small", "news", { provider: "claude", model: "small" });
-    expect(await hasChoice()).toBe(true);
+    add("elsewhere", "other", { provider: "codex" });
+    expect(await told()).toEqual([[], []]);
+    // Nothing is known of Kiro's limits, but its arm does not use up Claude's.
+    add("other", "news", { provider: "kiro" });
+    expect(await told()).toEqual([[null], []]);
   });
 });

@@ -4,6 +4,6 @@ export * from "./evaluation-design";
 export * from "./arms";
 export * from "./run-arm";
 export { declaredAgents } from "./arm-agents";
-export { currentPacing, hasArmsToPace, type Pacing, type PacingSettings, providerPaces } from "./pacing";
+export { currentPaces, currentPacing, type Pacing, type PacingSettings } from "./pacing";
 export * from "./proposal-evidence";
 export * from "./proposals";
