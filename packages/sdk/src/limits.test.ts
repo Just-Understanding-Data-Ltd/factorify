@@ -4,7 +4,7 @@ import { TestClock } from "effect/testing";
 import { Workflow } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { agent, type AnyWorkflow, generate, humanReview, judge, step, StepContext, type StepFailed, type StepHost, workflow, type WorkflowServices } from "./index";
+import { agent, type AnyWorkflow, askAgent, command, generate, humanReview, judge, step, StepContext, type StepFailed, type StepHost, workflow, type WorkflowServices } from "./index";
 import { MAX_LIVE_ENTRIES } from "./protocol";
 import { type MemoryRun, memoryRun, type MemoryRunOptions, testHost } from "./testing";
 
@@ -107,9 +107,79 @@ describe("a step that does not end", () => {
           const running = yield* Effect.forkChild(attemptOf(flow, memory, testHost({ agent: () => hangs, media: () => hangs })));
           yield* until(() => begun === index + 1);
           yield* TestClock.adjust(timeout);
+          // What is asked has the same limit and says how that ends, so it gets a little longer.
+          yield* TestClock.adjust("30 seconds");
           yield* Fiber.join(running);
           expect(memory.outcome()).toMatchObject({ ok: false, error: { signature: "step_timeout" } });
         }
+      }),
+    ));
+});
+
+describe("a step that says how long it may take", () => {
+  // @spec INV-WF-080
+  it("gives an agent and a command that time too, and not the 15 minutes and the hour that they have by themselves", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const limits: Array<number | undefined> = [];
+        const host = testHost({
+          agent: ({ timeoutSec }) => (limits.push(timeoutSec), "facts"),
+          command: ({ timeoutSec }) => (limits.push(timeoutSec), "film"),
+        });
+        const flow = workflow("w", options, () =>
+          Effect.as(Effect.andThen(agent("research", { timeout: "2 hours", model: "sonnet", prompt: "Tides" }), step("render", { timeout: "6 hours" }, command(["./render.sh"]))), "done"),
+        );
+        yield* attemptOf(flow, makeRun(flow), host);
+        expect(limits).toEqual([7_200, 21_600]);
+      }),
+    ));
+
+  // @spec INV-WF-080
+  it("gives each call what is left of that time, or the call's own limit when that is shorter, and starts none when nothing is left", () =>
+    timed(
+      Effect.gen(function* () {
+        const limits: Array<number | undefined> = [];
+        /** Takes as long as its prompt or its program says. */
+        const work = (timeoutSec: number | undefined, duration: string) =>
+          Effect.andThen(Effect.sync(() => limits.push(timeoutSec)), Effect.as(Effect.sleep(Duration.seconds(Number(duration))), "done"));
+        const host = testHost({
+          agent: ({ prompt, timeoutSec }) => work(timeoutSec, prompt),
+          command: ({ command: [seconds], timeoutSec }) => work(timeoutSec, seconds),
+        });
+        const calls = Effect.gen(function* () {
+          yield* command(["20"], { timeoutSec: 30 });
+          yield* askAgent({ model: "sonnet", prompt: "25", timeoutSec: 600 });
+          yield* command(["20"]);
+          return yield* command(["1"]);
+        });
+        const flow = workflow("w", options, () => step("calls", { timeout: "1 minute" }, calls));
+        const memory = makeRun(flow, { maxAttempts: 1 });
+        const running = yield* Effect.forkChild(attemptOf(flow, memory, host));
+        for (const [count, seconds] of [[1, 20], [2, 25], [3, 20]] as const) {
+          yield* until(() => limits.length === count);
+          yield* TestClock.adjust(Duration.seconds(seconds));
+        }
+        yield* Fiber.join(running);
+        expect(limits).toEqual([30, 40, 15]);
+        expect(memory.outcome()).toMatchObject({ ok: false, error: { signature: "step_timeout" } });
+      }),
+    ));
+
+  // @spec INV-WF-080
+  it("leaves a call its own limit when the step names no timeout, and names none that a timer cannot hold", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const limits: Array<number | undefined> = [];
+        const host = testHost({ command: ({ timeoutSec }) => (limits.push(timeoutSec), "done") });
+        const flow = workflow("w", options, () =>
+          Effect.gen(function* () {
+            yield* step("plain", command(["./a"]));
+            yield* step("own", command(["./b"], { timeoutSec: 5 }));
+            return yield* step("month", { timeout: "30 days" }, command(["./c"]));
+          }),
+        );
+        yield* attemptOf(flow, makeRun(flow), host);
+        expect(limits).toEqual([undefined, 5, 2_000_000]);
       }),
     ));
 });

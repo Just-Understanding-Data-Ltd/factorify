@@ -16,8 +16,11 @@ export interface StepOptions {
   /** Capabilities the worker must have, such as "gpu", and agents the handler asks. */
   readonly needs?: ReadonlyArray<string | Agent> | undefined;
   /**
-   * How long the handler may take, not counting the wait for room: 24 hours by default. After that it is stopped,
-   * and tried again later. Give a step that calls a service a short one.
+   * How long the handler may take, not counting the wait for room: 24 hours by default. Each agent, command and media
+   * job in it may then take what is left of that time, or its own `timeoutSec` when that is shorter, and its end
+   * decides whether the step is tried again. Anything else is stopped, and tried again.
+   * Without a timeout a command and a media job may take 1 hour and an agent 15 minutes, unless they have a
+   * `timeoutSec`. Give a step that calls a service a short timeout.
    */
   readonly timeout?: Duration.Input | undefined;
 }

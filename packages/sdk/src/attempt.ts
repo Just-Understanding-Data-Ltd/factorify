@@ -32,6 +32,13 @@ import { outcomeOf } from "./values";
 
 /** How long a step may take that does not say. Long enough for any real one. */
 const STEP_TIMEOUT = Duration.hours(24);
+/**
+ * How much longer a step may take that waits for an agent, a command or a media job when its time is up. That has
+ * the same limit, and knows whether it may be tried again: an agent that a key pays for may not.
+ */
+const CALL_GRACE = Duration.seconds(30);
+/** 23 days. A timer that is set for longer than 2^31 ms rings at once. */
+const LONGEST_CALL_SEC = 2_000_000;
 
 /** How long a workflow may wait for nothing the engine knows of: with all of its code blocked, and with a call of its own out. */
 const BLOCKED_LIMIT_MS = 60_000;
@@ -375,13 +382,23 @@ export const makeAttempt = Effect.fnUntraced(function* (
       return Option.isSome(alone) ? alone.value : yield* host.takeRoom(needs, { wait: true });
     });
 
+  const tookTooLong = (timeout: Duration.Input) =>
+    new StepError({ signature: "step_timeout", message: `It had not ended after ${Duration.format(Duration.fromInputUnsafe(timeout))}, the most it may take`, retryable: true });
   /** One that hangs is stopped like one that failed for now, so what it had cost is kept and its places are free. */
-  const inTime = ({ perform, timeout = STEP_TIMEOUT }: NamedStep): NamedStep["perform"] =>
-    Effect.timeoutOrElse(perform, {
-      duration: timeout,
-      orElse: () =>
-        new StepError({ signature: "step_timeout", message: `It had not ended after ${Duration.format(Duration.fromInputUnsafe(timeout))}, the most it may take`, retryable: true }),
-    });
+  const inTime = ({ perform, timeout = STEP_TIMEOUT }: NamedStep, isCalling: () => boolean): NamedStep["perform"] =>
+    Effect.sleep(timeout).pipe(
+      Effect.andThen(Effect.suspend(() => (isCalling() ? Effect.sleep(CALL_GRACE) : Effect.void))),
+      Effect.andThen(tookTooLong(timeout)),
+      Effect.raceFirst(perform),
+    );
+  /** How long a call may take: what is left of its step's timeout, or its own limit when that is shorter. */
+  const limitOf = ({ timeout }: NamedStep, startedAt: number, timeoutSec: number | undefined): Effect.Effect<{ readonly timeoutSec?: number }, StepError> =>
+    timeout === undefined
+      ? Effect.succeed(timeoutSec === undefined ? {} : { timeoutSec })
+      : Effect.flatMap(Clock.currentTimeMillis, (now) => {
+          const left = Math.ceil((startedAt + Duration.toMillis(Duration.fromInputUnsafe(timeout)) - now) / 1000);
+          return left > 0 ? Effect.succeed({ timeoutSec: Math.min(left, timeoutSec ?? left, LONGEST_CALL_SEC) }) : tookTooLong(timeout);
+        });
 
   /** Run the handler and save what came of it. Uninterruptible, but for the handler itself. */
   const perform = (step: NamedStep, { runSpentMillicents, startedBefore = false, feedback: told }: Begun): Effect.Effect<Next, JournalError> =>
@@ -393,6 +410,11 @@ export const makeAttempt = Effect.fnUntraced(function* (
       let sessionId: string | undefined;
       let artifact: Artifact | undefined;
       const agents: Array<AskedAgent> = [];
+      let calls = 0;
+      const call = <A>(timeoutSec: number | undefined, work: (limit: { readonly timeoutSec?: number }) => Effect.Effect<A, StepError>): Effect.Effect<A, StepError> =>
+        Effect.flatMap(limitOf(step, startedAt, timeoutSec), (limit) =>
+          Effect.acquireUseRelease(Effect.sync(() => (calls += 1)), () => work(limit), () => Effect.sync(() => (calls -= 1))),
+        );
       const report: StepReport = {
         addCost: (cost) =>
           Effect.sync(() => {
@@ -408,7 +430,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       const feedback = told ?? (open.feedback?.step === name ? open.feedback : undefined);
       const exit = yield* host.tools({ name, needs: step.needs, run: open, runSpentMillicents, feedback, report, notes: notesOf(name) }).pipe(
         Effect.flatMap((tools) =>
-          Effect.provideService(inTime(step), StepContext, {
+          Effect.provideService(inTime(step, () => calls > 0), StepContext, {
             runId,
             step: name,
             attempt,
@@ -420,17 +442,17 @@ export const makeAttempt = Effect.fnUntraced(function* (
             tools: {
               folder: tools.folder,
               askAgent: (ask) =>
-                Effect.suspend(() => {
+                call(ask.timeoutSec, (limit) => {
                   const lent = ask.tools ? { tools: ask.tools.map(({ name }) => name) } : {};
                   const place = agents.push({ ...choiceOf(ask), ...lent }) - 1;
-                  return Effect.tap(tools.askAgent(ask), ({ thread }) =>
+                  return Effect.tap(tools.askAgent({ ...ask, ...limit }), ({ thread }) =>
                     Effect.sync(() => {
                       agents[place] = { ...choiceOf(thread), ...lent };
                     }),
                   );
                 }),
-              runCommand: tools.runCommand,
-              generateMedia: tools.generateMedia,
+              runCommand: (run) => call(run.timeoutSec, (limit) => tools.runCommand({ ...run, ...limit })),
+              generateMedia: (request, waiting) => call(waiting?.timeoutSec, (limit) => tools.generateMedia(request, limit)),
               publishFile: (path) =>
                 Effect.tap(tools.publishFile(path), (published) =>
                   Effect.sync(() => {
