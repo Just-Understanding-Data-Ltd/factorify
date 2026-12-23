@@ -4,7 +4,8 @@ import { TestClock } from "effect/testing";
 import { Workflow } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { type AnyWorkflow, generate, judge, step, StepContext, type StepFailed, type StepHost, workflow, type WorkflowServices } from "./index";
+import { agent, type AnyWorkflow, generate, humanReview, judge, step, StepContext, type StepFailed, type StepHost, workflow, type WorkflowServices } from "./index";
+import { MAX_LIVE_ENTRIES } from "./protocol";
 import { type MemoryRun, memoryRun, type MemoryRunOptions, testHost } from "./testing";
 
 const options = { version: 1, input: Schema.Null };
@@ -90,19 +91,20 @@ describe("a step that does not end", () => {
     ));
 
   // @spec INV-WF-080
-  it("can be a judge or a call to a media model as well", () =>
+  it("can be a question to an agent, a judge or a call to a media model as well", () =>
     timed(
       Effect.gen(function* () {
         const timeout = "1 minute";
         let begun = 0;
         const hangs = Effect.andThen(Effect.sync(() => (begun += 1)), Effect.never);
         for (const [index, endless] of [
+          Effect.asVoid(agent("ask", { timeout, model: "sonnet", prompt: "Tides" })),
           Effect.asVoid(judge("judge", { timeout, handler: hangs })),
           Effect.asVoid(generate("speech", { timeout, kind: "audio", model: "elevenlabs/any", prompt: "Tides" })),
         ].entries()) {
           const flow = workflow("w", options, () => Effect.as(endless, 1));
           const memory = makeRun(flow, { maxAttempts: 1 });
-          const running = yield* Effect.forkChild(attemptOf(flow, memory, testHost({ media: () => hangs })));
+          const running = yield* Effect.forkChild(attemptOf(flow, memory, testHost({ agent: () => hangs, media: () => hangs })));
           yield* until(() => begun === index + 1);
           yield* TestClock.adjust(timeout);
           yield* Fiber.join(running);
@@ -112,7 +114,8 @@ describe("a step that does not end", () => {
     ));
 });
 
-describe("a workflow that waits for something that never comes", () => {
+// The engine looks around once a second here, in real time.
+describe("a workflow that waits for something that never comes", { timeout: 30_000 }, () => {
   type Code = Effect.Effect<void, StepFailed, WorkflowServices>;
   const draft = step("draft", Effect.succeed("done"));
   /** Start an attempt, and go on once it has saved its first step and waits. */
@@ -147,6 +150,24 @@ describe("a workflow that waits for something that never comes", () => {
       }),
     ),
   );
+
+  // @spec INV-WF-083
+  it("names the last entry it came to when it is stuck in a replay, and not what its run did after that", () =>
+    timed(
+      Effect.gen(function* () {
+        const film = step("film", Effect.succeed("film"));
+        const make = (code: Code) => workflow("w", options, () => Effect.as(Effect.all([draft, code, film, humanReview("approve")]), "done"));
+        const memory = makeRun(make(Effect.void));
+        yield* attemptOf(make(Effect.void), memory);
+        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        const running = yield* Effect.forkChild(attemptOf(make(Effect.never), memory));
+        yield* looked;
+        yield* TestClock.adjust("1 minute");
+        yield* Fiber.join(running);
+        const outcome = memory.outcome();
+        expect(outcome?.ok === false && outcome.error.message).toContain('a minute after "draft"');
+      }),
+    ));
 
   // @spec INV-WF-083
   it("undoes what it had done", () =>
@@ -195,4 +216,58 @@ describe("a workflow that waits for something that never comes", () => {
         expect(memory.outcome()).toEqual({ ok: true, value: "done" });
       }),
     ));
+
+  // @spec INV-WF-083
+  it("has its time again after each saved answer of a replay, as it had when the step ran", () =>
+    timed(
+      Effect.gen(function* () {
+        const pause = Effect.sleep("40 seconds");
+        const flow = workflow("w", options, () => Effect.as(Effect.all([draft, pause, step("film", Effect.succeed("film")), pause, humanReview("approve")]), "done"));
+        const memory = makeRun(flow);
+        const attempt = (between: Effect.Effect<void>) =>
+          Effect.gen(function* () {
+            const running = yield* Effect.forkChild(attemptOf(flow, memory));
+            for (let n = 0; n < 4; n += 1) {
+              yield* between;
+              yield* TestClock.adjust("20 seconds");
+            }
+            return yield* Fiber.join(running);
+          });
+        expect(yield* attempt(settle)).toMatchObject({ end: "released", reason: "waiting" });
+        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        yield* attempt(looked);
+        expect(memory.outcome()).toEqual({ ok: true, value: "done" });
+      }),
+    ));
+
+  // @spec INV-WF-083
+  it("is left alone while it waits for a review beside a call of its own", () =>
+    timed(
+      Effect.gen(function* () {
+        const { memory, running } = yield* begin(Effect.asVoid(Effect.raceFirst(humanReview("approve"), Effect.promise(() => new Promise<void>(() => undefined)))));
+        yield* until(() => memory.entries().length === 2);
+        yield* settle;
+        yield* TestClock.adjust("3 hours");
+        yield* looked;
+        expect(running.pollUnsafe()).toBeUndefined();
+        yield* Fiber.interrupt(running);
+      }),
+    ));
 });
+
+// @spec INV-WF-084
+it("a workflow whose journal is full is refused, and its compensations start no step either", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const undone: Array<string> = [];
+      const undo = Workflow.withCompensation(() => Effect.ignore(step("release", Effect.sync(() => (undone.push("release"), "released")))));
+      const loop = Effect.forever(Effect.suspend(() => step(`look-${(n += 1)}`, Effect.succeed("not yet"))));
+      let n = 0;
+      const flow = workflow("w", options, () => Effect.andThen(undo(step("reserve", Effect.succeed("reserved"))), loop));
+      const memory = makeRun(flow);
+      const { reason, message } = yield* Effect.flip(attemptOf(flow, memory));
+      expect(reason).toBe("refused");
+      expect(message).toContain(String(MAX_LIVE_ENTRIES));
+      expect([undone, memory.entries().length]).toEqual([[], MAX_LIVE_ENTRIES]);
+    }),
+  ), 30_000);

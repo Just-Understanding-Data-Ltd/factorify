@@ -82,7 +82,7 @@ invariants:
     subsystem: journal
     test_ref: packages/sdk/src/engine.test.ts
   - id: INV-WF-004
-    rule: "If a workflow makes a mistake (it uses one name for two entries in the same attempt, a name that cannot be used, or a step inside a step), then the engine shall end the run as failed with a message that gives the name, also when the workflow's code catches that failure or it was the loser of a race. It shall not run what was asked for, shall start nothing after it but compensations, and shall run those."
+    rule: "If the code of a workflow, its compensations aside, makes a mistake (it uses one name for two entries in the same attempt, a name that cannot be used, or a step inside a step), then the engine shall end the run as failed with a message that gives the name, also when the workflow's code catches that failure or it was the loser of a race. It shall not run what was asked for, shall start nothing after it but compensations, and shall run those."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/sdk/src/mistakes.test.ts
@@ -402,12 +402,12 @@ invariants:
     subsystem: journal
     test_ref: packages/sdk/src/mistakes.test.ts
   - id: INV-WF-082
-    rule: "When a replay starts an entry that the run's journal has never held while a finished entry of the run has not been asked for, the control plane shall record one replay_diverged event for that attempt that names the new entry and the earliest finished one left out, the run's page and its diagnosis shall say so, and the run shall go on. Nothing shall be recorded of a run that was sent back or resumed, nor where a replay of unchanged code can leave something out: the branches of a race that is decided, a step that a sibling's failure stopped, and a deferred that was answered twice."
+    rule: "When a replay starts an entry that the run's journal has never held while a finished entry of the run has not been asked for, the control plane shall record one replay_diverged event for that attempt that names the new entry and the earliest finished one left out, the run's page and its diagnosis shall say so, and the run shall go on. Nothing shall be recorded of a run that has forgotten an entry, as one that was sent back or tries a failed step again has, nor where a replay of unchanged code can leave something out: the branches of a race that is decided, a step that a sibling's failure stopped, and a deferred that was answered twice."
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/diverged.test.ts
   - id: INV-WF-083
-    rule: "When a workflow has no step under way or waiting for room and waits for no review, signal, timer or child run, the engine shall end its run as failed with workflow_stuck, which is not tried again and names the entry that finished last: after a minute when all of its code is blocked, and after an hour when a call or a clock of its own is out. Its compensations shall run."
+    rule: "When a workflow has no step under way or waiting for room and waits for no review, signal, timer or child run, the engine shall end its run as failed with workflow_stuck, which is not tried again and names the last finished entry it came to: after a minute when all of its code is blocked, and after an hour when a call or a clock of its own is out. That time shall start again after each step, and in a replay after each saved answer. Its compensations shall run."
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/limits.test.ts
@@ -422,7 +422,7 @@ invariants:
     subsystem: engine
     test_ref: packages/sdk/src/replay-run.test.ts
   - id: INV-WF-086
-    rule: "When a run is cancelled, terminated or timed out, no compensation of its workflow shall run, also when a step that was under way then fails. A compensation shall run only when the workflow itself fails."
+    rule: "When a run is cancelled, terminated or timed out, no step of a compensation of its workflow shall be carried out, also when a step that was under way then fails."
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/effect-workflow.test.ts
@@ -430,6 +430,8 @@ invariants:
 failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."
   - "A workflow waits between its steps for something that never comes: it would hold its worker for ever, so its run is ended (INV-WF-083). While another branch waits for a review, a signal, a timer or a child run, a call of its own that never answers still holds the worker."
+  - "A run that is cancelled still ends the step under way. When that step fails, the workflow has failed, so the code of its compensations begins, but no step of them is carried out (INV-WF-086). What undoes something therefore belongs in a step."
+  - "A run has 5,000 entries and asks for another: it fails, and a compensation can start no step either (INV-WF-084)."
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."
   - "A review is answered while the worker is putting the run down: the run is queued again at once (INV-WF-013)."
   - "A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-WF-023, INV-WF-024)."

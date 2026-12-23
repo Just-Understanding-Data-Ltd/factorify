@@ -155,6 +155,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
       const turn = held.get(position);
       held.delete(position);
       unasked.delete(position);
+      // Its step was under way here when it ran, so the workflow has its time again.
+      quietSince = undefined;
       return turn === undefined ? Effect.void : Effect.asVoid(Deferred.succeed(turn, undefined));
     });
 
@@ -516,8 +518,9 @@ export const makeAttempt = Effect.fnUntraced(function* (
       quietSince.blockedAt = idle ? (quietSince.blockedAt ?? now) : undefined;
       const isBlocked = now - (quietSince.blockedAt ?? now) >= BLOCKED_LIMIT_MS;
       if (!isBlocked && now - quietSince.at < PENDING_LIMIT_MS) return;
-      const last = [...kept.keys()].filter((name) => !isNote(name)).at(-1);
-      const where = last === undefined ? "from its start" : `after "${last}"`;
+      // In a replay there can be more that finished, which the workflow has not come to.
+      const last = [...kept].filter(([name, { position }]) => !isNote(name) && !unasked.has(position)).at(-1);
+      const where = last === undefined ? "from its start" : `after "${last[0]}"`;
       const message = `The workflow has waited ${isBlocked ? "a minute" : "an hour"} ${where} for something that is no step and no wait. Wait with sleep, waitForSignal or humanReview, and call what is outside in a step`;
       yield* Deferred.die(wrong, new WorkflowStuck({ message }));
     });
@@ -545,7 +548,6 @@ export const makeAttempt = Effect.fnUntraced(function* (
       const stop = idle && underWay === 0 ? reasonToStop() : undefined;
       if (stop) return yield* stop;
       if (started > 0 && running === 0 && underWay === 0 && blocked.size === 0 && held.size === 0) yield* endWhenStuck(idle);
-      else quietSince = undefined;
       yield* Effect.raceFirst(stirred.await, pause(idle ? 1000 : 10));
     }
   });

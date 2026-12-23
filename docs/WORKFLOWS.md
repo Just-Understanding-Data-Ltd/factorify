@@ -76,7 +76,7 @@ for (const [i, scene] of scenes.entries()) {
 
 The run keeps the GPU from one clip to the next, [whoever else waits for it](SETTINGS.md#how-a-worker-fills-the-machine).
 
-A run may have 5,000 steps, waits and notes, and fails at the next one. Give a loop an end, and do longer work in child runs.
+A run may have 5,000 steps, waits and notes, and fails at the next one. Compensations cannot start a step by then either. Give a loop an end, and do longer work in child runs.
 
 ### Code between steps runs again
 
@@ -425,4 +425,4 @@ With launchd, use the same command with `KeepAlive` and `RunAtLoad`. `PATH` must
 
 - [The example](../verticals/example/index.ts): research, draft, judge, review, publish.
 - [The exact rules](tx/design/typed-workflow-invariants.md) for replay, waiting, rewinding and versions.
-- Workflows are built on `effect/workflow`, whose `Activity`, `DurableDeferred`, `DurableClock` and `withCompensation` work inside yours. A compensation runs when the workflow fails, not when somebody cancels the run or it runs out of time. Rent things with an expiry of their own.
+- Workflows are built on `effect/workflow`, whose `Activity`, `DurableDeferred`, `DurableClock` and `withCompensation` work inside yours. A compensation is for a workflow that fails: none of its steps run when somebody cancels the run or it runs out of time. So undo things in a step, and rent them with an expiry of their own.
