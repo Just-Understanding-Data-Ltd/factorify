@@ -409,6 +409,29 @@ describe("the lease of a run", () => {
     await until(() => expect(cp.sent("claim").length).toBeGreaterThan(1));
   }, 30_000);
 
+  // @spec INV-DISPATCH-002, INV-WF-039
+  it("stops the agent CLI when the claim's own lease has run out and no renewal was ever answered", async () => {
+    const claude = fakeClaude("cat > /dev/null", "sleep 30");
+    let given = false;
+    const { cp, operations } = await shift({
+      jobs: [],
+      engine: asksAnAgent,
+      answers: (operation) => {
+        if (operation === "renew-lease") return { status: 503 };
+        if (operation !== "claim" || given) return undefined;
+        given = true;
+        return { body: { job: claimedRun("run_a"), leaseTtlSec: 1 } };
+      },
+    });
+    await until(() => expect(claude.isUp()).toBe(true));
+    const pid = claude.pid();
+    await vi.waitFor(() => expect(isAlive(pid)).toBe(false), { timeout: 10_000 });
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(1));
+    expect(operations()).not.toContain("finish-run");
+    // It asked again within a third of the lease, not after the usual 30 s.
+    expect(cp.sent("renew-lease").length).toBeGreaterThan(1);
+  }, 30_000);
+
   // The renew reply gains cancelRequested once a run's cancellation is requested. The worker
   // stops the step (its agent CLI included) and reports the cancellation for its attempt.
   // @spec INV-DISPATCH-005

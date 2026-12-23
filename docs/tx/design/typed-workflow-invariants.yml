@@ -257,7 +257,7 @@ invariants:
     subsystem: engine
     test_ref: packages/sdk/src/order.test.ts
   - id: INV-WF-039
-    rule: "When a worker cannot renew a run's lease, it shall stop the run once the time it was last granted has passed, with every program the run started."
+    rule: "When a worker cannot renew a run's lease, it shall stop the run, with every program the run started, once the time it was last granted has passed: by the claim, which says how long the lease is, or by a renewal, and counted from when the worker asked."
     enforcement: integration_test
     subsystem: leases
     test_ref: packages/worker/src/worker-loop.test.ts

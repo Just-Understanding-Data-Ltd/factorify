@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { run } from "@factorify/testing/testing";
 import type { SqliteDb } from "../db/sqlite";
 import { abortedAttemptReport, leaseRenewalAbort } from "../worker-runtime";
-import { claimForW1, openFactoryTestDeps, openQueuedRunTestDeps, pushRun } from "../run-workflow/testing";
+import { claimForW1, openFactoryTestDeps, openQueuedRunTestDeps, pushRun, registerArticleWorker } from "../run-workflow/testing";
 import { addQueue, execute, failureCode, fixedConfigStore } from "./testing";
 import { registerWorker, renewWorkerLease } from "./workers";
 
@@ -152,6 +152,21 @@ describe("spend limits on a claim", () => {
     });
     expect(await claimWith(false)).not.toHaveProperty("spendLimits");
   });
+});
+
+// @spec INV-WF-039
+it("says with a claimed run for how long it is leased, within the bounds of a lease", async () => {
+  for (const [leaseReclaimTtlSec, leaseTtlSec] of [
+    [120, 120],
+    [5, 15],
+  ] as const) {
+    const { db, deps } = await run(openQueuedRunTestDeps("run_a", fixedConfigStore({ ...defaultFactorifyConfig, workers: { ...defaultFactorifyConfig.workers, leaseReclaimTtlSec } })));
+    await run(registerArticleWorker(deps));
+    const { output } = await run(execute(deps, "workers.claim", { workerId: "w1" }));
+    expect(output).toMatchObject({ job: { id: "run_a" }, leaseTtlSec });
+    expect((await run(execute(deps, "workers.claim", { workerId: "w1" }))).output).toEqual({ job: null });
+    db.raw.close();
+  }
 });
 
 describe("aborted attempt reports", () => {

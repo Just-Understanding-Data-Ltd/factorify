@@ -144,11 +144,11 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     requestBodyRequired: false,
     summary: "Take the next run",
     description:
-      "At-most-one winner across concurrent workers. Emits run_claimed instrumentation event. Skips runs that are still backing off. A run is offered only to a worker that registered its workflow at its version, and whose registered capabilities cover those its next step was put down for. Returns {\"job\":null} while the worker is at its max_concurrency, while [spend] enforced = true and today's billed spend has reached daily_utc_max_millicents, or when no queue with room and spend headroom holds a run this worker can serve. While [spend] enforced = true the answer also carries spendLimits (perRunMaxMillicents, allowedBilledProviders, runSpentMillicents), which the worker must check before every paid provider call. passedOver is what the first run in line needs that this worker registered but left out of `available`: a worker that hears it for long should keep room for that run.",
+      "At-most-one winner across concurrent workers. leaseTtlSec says how long the run is leased, counted from when the worker asked: stop it when that has passed without a renewal. Emits run_claimed instrumentation event. Skips runs that are still backing off. A run is offered only to a worker that registered its workflow at its version, and whose registered capabilities cover those its next step was put down for. Returns {\"job\":null} while the worker is at its max_concurrency, while [spend] enforced = true and today's billed spend has reached daily_utc_max_millicents, or when no queue with room and spend headroom holds a run this worker can serve. While [spend] enforced = true the answer also carries spendLimits (perRunMaxMillicents, allowedBilledProviders, runSpentMillicents), which the worker must check before every paid provider call. passedOver is what the first run in line needs that this worker registered but left out of `available`: a worker that hears it for long should keep room for that run.",
     auth: "worker-bearer",
     requestSchemaName: "WorkerClaimInput",
     curlExample: `curl -X POST $FACTORIFY_URL/v1/workers/worker-01/claim -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d '{}'`,
-    responseExample: '{"job":{"id":"run_abc123","factory_id":"example-editorial","current_stage":"draft"}}',
+    responseExample: '{"job":{"id":"run_abc123","factory_id":"example-editorial","current_stage":"draft"},"leaseTtlSec":90}',
   },
   {
     method: "POST",

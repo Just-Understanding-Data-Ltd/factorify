@@ -205,9 +205,11 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       let placingTimer: ReturnType<typeof setTimeout> | undefined;
       return Effect.gen(function* () {
         // The run itself holds no room: its steps take their own.
-        const claimed = yield* queues.claimWithRoom((available) =>
-          client.claim({ available }).pipe(Effect.catch(() => Effect.succeed({ job: null }))),
-        );
+        let askedAt = 0;
+        const claimed = yield* queues.claimWithRoom((available) => {
+          askedAt = Date.now();
+          return client.claim({ available }).pipe(Effect.catch(() => Effect.succeed({ job: null })));
+        });
         // A claim answered after stop() began starts nothing; deregister releases its lease.
         if (!claimed.job || draining) return;
         gotWork = true;
@@ -221,21 +223,24 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         };
         activeAborts.add(abortAttempt);
 
-        // The first renewal goes out at once so the next one is timed from the TTL actually granted.
+        // The claim is the first grant, and each renewal answered is another.
         let grantedTtlSec: number | undefined;
+        const isGranted = (askedAt: number, ttlSec: number | undefined) => {
+          grantedTtlSec = ttlSec ?? grantedTtlSec;
+          if (!renewing || grantedTtlSec === undefined) return;
+          // A lease that has run out cannot be renewed: another worker may have the run by then.
+          clearTimeout(expiryTimer);
+          expiryTimer = setTimeout(() => abortAttempt("lease_lost"), askedAt + grantedTtlSec * 1000 - Date.now());
+        };
         const renewLease = (): void => {
           const askedAt = Date.now();
           void runPromise(
             client.renewLease(job.id, job.attempts).pipe(
               Effect.tap((r) =>
                 Effect.sync(() => {
-                  grantedTtlSec = r.leaseTtlSec ?? grantedTtlSec;
                   const abortReason = leaseRenewalAbort(r);
-                  if (abortReason !== undefined) return abortAttempt(abortReason);
-                  if (!renewing || grantedTtlSec === undefined) return;
-                  // A lease that has run out cannot be renewed: another worker may have the run by then.
-                  clearTimeout(expiryTimer);
-                  expiryTimer = setTimeout(() => abortAttempt("lease_lost"), askedAt + grantedTtlSec * 1000 - Date.now());
+                  if (abortReason === undefined) isGranted(askedAt, r.leaseTtlSec);
+                  else abortAttempt(abortReason);
                 }),
               ),
               Effect.ignore,
@@ -248,6 +253,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           );
         };
         renewing = true;
+        isGranted(askedAt, claimed.leaseTtlSec);
         renewLease();
 
         const onPlaced = () => {

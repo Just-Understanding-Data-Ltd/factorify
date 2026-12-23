@@ -75,6 +75,8 @@ export type ClaimedRun = typeof ClaimedRunSchema.Type;
 /** spendLimits is present only while the control plane enforces spend (absent from older servers). */
 const ClaimResponseSchema = Schema.Struct({
   job: Schema.NullOr(ClaimedRunSchema),
+  /** For how long the run is leased (absent from older servers). */
+  leaseTtlSec: Schema.optionalKey(Schema.Number),
   /** What the first run in line needs, when this worker has it but no room for it now (absent from older servers). */
   passedOver: Schema.optionalKey(Schema.Array(Schema.String)),
   spendLimits: Schema.optionalKey(ClaimSpendLimitsSchema),
