@@ -1,13 +1,14 @@
+import { readJsonPath } from "@factorify/application/control-plane/schemas";
 import { workflowKey } from "@factorify/sdk/protocol";
+import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { CopyableId } from "@wb/components/shared/copyable-id";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
-import { resolveDotPathFromJson } from "@wb/components/workflows/customize-workflow-view-modal";
 import type { WorkflowDetailViewConfig, WorkflowHierarchyData } from "@wb/domain/types";
 import { runDurationMs } from "@wb/domain/run-status";
-import { fmtDateTime, fmtDuration, fmtUsd } from "@wb/lib/format";
+import { fmtDateTime, fmtDuration, fmtUsd, parseJsonSafe } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import {
   ArrowLeftIcon,
@@ -38,6 +39,7 @@ export const WorkflowSummaryHeader = <Msg>(
   const { run, breadcrumb, sessions } = opts.data;
   const waitingSignalsCount = (opts.data.signals ?? []).filter((s) => s.status === "waiting").length;
   const { actions, customMetadataFields } = opts.viewConfig;
+  const manifest = parseJsonSafe(Schema.Json, run.manifest_json, null);
   const elapsedMs = runDurationMs(run);
   const primarySession = sessions.find((s) => s.stage_id === run.current_stage) ?? sessions[0] ?? null;
 
@@ -153,11 +155,10 @@ export const WorkflowSummaryHeader = <Msg>(
         run.rubric_score !== null && run.pass_threshold !== undefined && run.rubric_score >= run.pass_threshold ? "text-emerald-300" : "text-foreground",
       ),
       run.arm_reward == null ? null : metaCell("Arm Reward", run.arm_reward.toFixed(2)),
-      ...customMetadataFields
-        .flatMap((field) => {
-          const val = resolveDotPathFromJson(run.manifest_json || "{}", field.jsonPath);
-          return val === null ? [] : [metaCell(field.label, val)];
-        }),
+      ...customMetadataFields.map(({ label, jsonPath }) => {
+        const value = readJsonPath(manifest, jsonPath) ?? null;
+        return value === null ? null : metaCell(label, typeof value === "object" ? JSON.stringify(value) : String(value));
+      }),
     ),
   );
 };

@@ -2,4 +2,5 @@
 export * from "./workflow-view";
 export * from "./webhook-trigger-schema";
 export * from "./benchmark-schema";
+export { readJsonPath } from "./json-path";
 export { FactoryPayloadFieldSchema, type FactoryPayloadField } from "./payload-schema";

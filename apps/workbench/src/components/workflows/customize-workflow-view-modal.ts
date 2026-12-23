@@ -12,7 +12,6 @@ import {
   type WorkflowViewSectionId,
   type WorkflowViewTabId,
 } from "@wb/domain/types";
-import { parseJsonSafe } from "@wb/lib/format";
 import { Settings2Icon } from "@wb/lib/icons";
 
 /** How a factory's runs are shown: as it says, or in the usual way. */
@@ -29,8 +28,6 @@ const ALL_TABS: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: 
 const TOGGLE_SECTIONS: ReadonlyArray<{ readonly id: WorkflowViewSectionId; readonly label: string }> = [
   { id: "input_results", label: "Input and Results" },
   { id: "relationships", label: "Parent & Child Runs" },
-  { id: "custom_panels", label: "Custom Panels" },
-  { id: "history_tabs", label: "History & Graph Tabs" },
 ];
 
 const HEADER_ACTIONS = [
@@ -81,18 +78,6 @@ export const parseMetaFieldsDraft = (
       return { key: `meta_${i}_${label.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`, label, jsonPath };
     })
     .filter((f) => f.label.length > 0 && f.jsonPath.length > 0);
-
-const isJsonArray = Schema.is(Schema.Array(Schema.Json));
-
-export const resolveDotPathFromJson = (jsonText: string, dotPath: string): string | null => {
-  let cur: Schema.Json | undefined = parseJsonSafe(Schema.Json, jsonText || "{}", null);
-  for (const seg of dotPath.split(".").filter(Boolean)) {
-    if (cur === null || cur === undefined || typeof cur !== "object") return null;
-    cur = isJsonArray(cur) ? cur[Number(seg)] : cur[seg];
-  }
-  if (cur === null || cur === undefined) return null;
-  return typeof cur === "object" ? JSON.stringify(cur) : String(cur);
-};
 
 export const CustomizeViewModalStateSchema = Schema.Struct({
   open: Schema.Boolean,

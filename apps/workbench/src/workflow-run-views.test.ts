@@ -3,6 +3,7 @@ import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { Effect, Schema } from "effect";
+import { defaultWorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import type { FactoryRow, WorkflowHierarchyData } from "./domain/types";
 import { Answered, anyAnswer, button } from "./testing";
@@ -12,7 +13,7 @@ import { FactoriesCard, FactoryShape } from "./components/shared/factories-card"
 import { toast, ToastProvider } from "./components/ui/sonner";
 import { WorkbenchApiError } from "./domain/errors";
 import { currentStep } from "./domain/run-status";
-import { AddRunToBenchmarkCommand, ResumeRunCommand, SendWorkflowSignalCommand } from "./queries";
+import { AddRunToBenchmarkCommand, ResumeRunCommand, SaveWorkflowViewCommand, SendWorkflowSignalCommand } from "./queries";
 import { WorkflowDetailPage } from "./pages/workflow-detail-page";
 import { navigatePush, WorkbenchRoute } from "./routes";
 
@@ -219,6 +220,39 @@ describe("a run's page", () => {
       .click(row("approve@1"))
       .expect(row("approve@1")).toExist();
     open(review({ score: 91 })).expect(attr("data-run-waits")).toHaveText(/"score": 91/);
+  });
+
+  it("offers to hide only the sections that can be hidden, and keeps what else a saved view says", () => {
+    const view = defaultWorkflowDetailViewConfig("articles");
+    const saved = { ...view, sections: [{ id: "history_tabs", enabled: false, defaultExpanded: true }] } as const;
+    open({ ...waiting, workflowViewConfig: saved })
+      .click(button(/^Customize/))
+      .expect(HtmlLocator.label("Custom Panels")).toBeAbsent()
+      .expect(HtmlLocator.label("History & Graph Tabs")).toBeAbsent()
+      .change(HtmlLocator.label("Input and Results"), { checked: false })
+      .click(button("Save View"))
+      .expectHas(
+        SaveWorkflowViewCommand.make({
+          factoryId: "articles",
+          config: { ...saved, sections: [...saved.sections, { id: "input_results", enabled: false, defaultExpanded: true }] },
+        }).pipe(anyAnswer),
+      );
+  });
+
+  // A path that ends in a word every object knows once showed the source of a function.
+  it("shows the fields of the manifest that the view names, and none for a path that leads nowhere", () => {
+    const customMetadataFields = [
+      { key: "a", label: "Topic", jsonPath: "payload.topic" },
+      { key: "b", label: "Tone", jsonPath: "payload.tone" },
+      { key: "c", label: "Maker", jsonPath: "payload.constructor" },
+      { key: "d", label: "Reader", jsonPath: "payload.reader" },
+    ];
+    const run = { manifest_json: '{"workflow":{"name":"article","version":1},"payload":{"topic":"Tides","tone":{"dry":true},"reader":null}}' };
+    open({ ...workflowRunData([], { run }), workflowViewConfig: { ...defaultWorkflowDetailViewConfig("articles"), customMetadataFields } })
+      .expect(text("TopicTides")).toExist()
+      .expect(text('{"dry":true}')).toExist()
+      .expect(text("Maker")).toBeAbsent()
+      .expect(text("Reader")).toBeAbsent();
   });
 
   it("offers the finished entries to a reviewer who sends the run back", () => {
