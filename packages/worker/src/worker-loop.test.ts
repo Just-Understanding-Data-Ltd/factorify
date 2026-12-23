@@ -45,8 +45,11 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
     // Without a body it is a question, and not a report.
     if (operation === "sessions" && body === null) return { body: { sessions: [] } };
     if (operation === "messages" && body === null) {
-      const waiting = { session_id: "s1", stage_id: "tea", turn_index: 1, role: "user", mode: "normal", content_text: "Do it", attachments_json: "[]" };
-      return { body: { messages: [waiting] } };
+      const waiting = {
+        id: "msg_1", session_id: "s1", run_id: "run_a", stage_id: "tea", turn_index: 1, role: "user", mode: "normal",
+        content_text: "Do it", attachments_json: "[]", metadata_json: "{}", created_at: "2026-12-21T07:00:00Z",
+      };
+      return { body: { runId: "run_a", messages: [waiting] } };
     }
     return undefined;
   });

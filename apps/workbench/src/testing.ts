@@ -53,6 +53,8 @@ export const stubControlPlane = (runs: ReadonlyArray<RunToReview>) => {
       const comparison = { ...compareProps({ factoryId: a.run.factoryId, title: a.run.title, a: { show: a.show ?? null }, b: { show: b.show ?? null }, settings: a.settings ?? {} }), outcome };
       return path.endsWith("/answer") ? { ok: true, comparison } : comparison;
     }
+    const decided = /^\/v1\/approvals\/(.+)\/resolve$/.exec(path)?.[1];
+    if (decided !== undefined) return { ok: true, approvalId: decided, runId: decided.replace("appr_", ""), nextStatus: "queued" };
     if (path.endsWith("/review-settings")) return { ok: true, factoryId: "example-editorial", settings: DEFAULT_REVIEW_SETTINGS };
     switch (path) {
       case "/v1/comparisons":

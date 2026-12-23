@@ -37,7 +37,7 @@ export const WorkflowSummaryHeader = <Msg>(
   },
 ) => {
   const { run, breadcrumb, sessions } = opts.data;
-  const waitingSignalsCount = (opts.data.signals ?? []).filter((s) => s.status === "waiting").length;
+  const waitingSignalsCount = opts.data.signals.filter((s) => s.status === "waiting").length;
   const { actions, customMetadataFields } = opts.viewConfig;
   const manifest = parseJsonSafe(Schema.Json, run.manifest_json, null);
   const elapsedMs = runDurationMs(run);
@@ -152,7 +152,7 @@ export const WorkflowSummaryHeader = <Msg>(
       metaCell(
         "Rubric / Cost",
         `${run.rubric_score !== null ? `${run.rubric_score.toFixed(1)}/100` : "-"} · ${fmtUsd(run.cost_millicents)}`,
-        run.rubric_score !== null && run.pass_threshold !== undefined && passes({ score: run.rubric_score, blockers: run.blocker_count ?? 0 }, run.pass_threshold)
+        run.rubric_score !== null && passes({ score: run.rubric_score, blockers: run.blocker_count ?? 0 }, run.pass_threshold)
           ? "text-emerald-300"
           : "text-foreground",
       ),

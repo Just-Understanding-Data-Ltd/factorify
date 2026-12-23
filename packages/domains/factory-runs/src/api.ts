@@ -2,3 +2,4 @@
 export * from "./instrumentation-schema";
 export * from "./run-row-schemas";
 export * from "./run-status";
+export * from "./run-tree-schema";

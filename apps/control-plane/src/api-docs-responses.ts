@@ -1,20 +1,5 @@
 /** An example answer of each operation that does not declare its answer yet, by use case id, for the web page of the reference. Long answers are cut short. */
 export const RESPONSE_EXAMPLES: Readonly<Record<string, string>> = {
-  "runs.get": '{"run":{},"artifacts":[],"metrics":[],"sessions":[],"spans":[],"events":[]}',
-  "runs.hierarchy":
-    '{"run":{},"breadcrumb":[],"childrenTree":[],"activities":[],"activitiesByStage":{},"spans":[],"events":[],"sessions":[],"agentThread":[]}',
-  "runs.spawnChild": '{"ok":true,"childRunId":"run_child_1","parentRunId":"run_123","depth":1,"status":"queued"}',
-  "runs.listActivities": '{"runId":"run_123","activities":[],"activitiesByStage":{}}',
-  "runs.listAttachments": '{"runId":"run_123","attachments":[]}',
-  "runs.resume": '{"ok":true,"runId":"run_abc123","fromStage":"render","status":"queued"}',
-  "runs.cancel": '{"ok":true,"runId":"run_abc123","status":"cancel_requested","fromStatus":"running","duplicate":false}',
-  "runs.terminate": '{"ok":true,"runId":"run_abc123","status":"terminated","fromStatus":"running"}',
-  "transcripts.listMessages": '{"runId":"run_123","messages":[]}',
-  "transcripts.recordMessage": '{"ok":true,"message":{"id":"msg_123","turn_index":0}}',
-  "transcripts.listStreamItems": '{"runId":"run_123","items":[]}',
-  "transcripts.recordStreamItem": '{"ok":true,"item":{"id":"itm_123","item_type":"command_execution","status":"completed"}}',
-  "signals.list": '{"runId":"run_123","signals":[{"id":"sig_1","signal_name":"human_approval:final","status":"waiting"}]}',
-  "signals.send": '{"ok":true,"matchedWaiter":true,"resolvedApprovalId":"apr_1","nextRunStatus":"queued"}',
   "factories.getWorkflowView":
     '{"factoryId":"example-editorial","config":{"defaultTab":"compact","visibleTabs":["compact","timeline","history","dag"]}}',
   "factories.saveWorkflowView": '{"ok":true,"factoryId":"example-editorial","config":{"defaultTab":"dag"}}',
@@ -26,15 +11,4 @@ export const RESPONSE_EXAMPLES: Readonly<Record<string, string>> = {
   "bandits.setArmStatus": '{"ok":true,"armId":"arm_123","status":"retired"}',
   "bandits.triggerGepa":
     '{"ok":true,"runId":"run_gepa_4f0c1d2e3a4b","factoryId":"example-editorial","parentArmId":"arm-example-baseline","agent":"writer","learntFromRuns":3,"notice":null}',
-  "enrichments.list": '{"runId":"run_123","enrichments":[{"enricher_id":"core-media-probe","tags_json":"[]"}]}',
-  "enrichments.upsert": '{"ok":true,"id":"enr_abc123","cached":false}',
-  "runs.list": '{"runs":[],"nextCursor":null,"hasMore":false,"totalCount":0}',
-  "runs.listSpans": '{"runId":"run_abc123","spans":[]}',
-  "runs.listMetrics": '{"metrics":[{"metric_key":"views","value":1200,"source":"export"}]}',
-  "runs.recordMetric": '{"ok":true,"id":"met_abc123"}',
-  "sessions.list": '{"sessions":[{"session_id":"sess_123","protocol":"claude-agent-rpc"}]}',
-  "sessions.upsert": '{"ok":true,"sessionId":"sess_01"}',
-  "sessions.get": '{"session":{"session_id":"sess_123","native_session_id":"uuid-123"}}',
-  "approvals.list": '{"approvals":[]}',
-  "approvals.resolve": '{"ok":true,"approvalId":"apr_123","runId":"run_abc123","nextStatus":"passed"}',
 };

@@ -7,6 +7,7 @@ import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import { deriveW3cTraceId } from "./instrumentation";
+import type { OtlpExport } from "./run-row-schemas";
 import { runSpans } from "./schema";
 
 export type RunSpan = typeof runSpans.$inferSelect;
@@ -28,7 +29,7 @@ export interface RunSpanInput {
 const newSpanId = (): string => randomUUID().replace(/-/g, "").slice(0, 16);
 
 /** A run's spans as an OTLP JSON trace export. */
-export const toOtlpExport = (runId: string, spans: ReadonlyArray<RunSpan>) => ({
+export const toOtlpExport = (runId: string, spans: ReadonlyArray<RunSpan>): OtlpExport => ({
   resourceSpans: [
     {
       resource: {

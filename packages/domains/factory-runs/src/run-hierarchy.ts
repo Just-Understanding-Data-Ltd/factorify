@@ -8,25 +8,15 @@ import { and, asc, eq, max, ne, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { decodeJson, idsOf, newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { listRunAttachmentArtifacts, type RunArtifact } from "./run-artifacts";
-import {
-  NEW_RUN_STAGE,
-  countChildRuns,
-  descendantRuns,
-  runBreadcrumb,
-  type DescendantRun,
-  type RunBreadcrumbNode,
-} from "./control-plane-runs";
+import { NEW_RUN_STAGE, countChildRuns, descendantRuns, runBreadcrumb } from "./control-plane-runs";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
 import { isTerminalRunStatus, type ParentClosePolicy, type RunPriority } from "./run-status";
+import type { ChildWorkflowNode, DescendantRun, RunBreadcrumbNode } from "./run-tree-schema";
 import { factoryRefusal, pinRunManifest } from "./run-version-pin";
 import { runActivities } from "./schema";
 
 export type RunActivity = typeof runActivities.$inferSelect;
-
-export interface ChildWorkflowNode extends DescendantRun {
-  readonly children: ReadonlyArray<ChildWorkflowNode>;
-}
 
 export class RunHierarchyError extends Data.TaggedError("RunHierarchyError")<{
   readonly code: "conflict" | "db_error";

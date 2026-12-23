@@ -1,4 +1,4 @@
-import { PARENT_CLOSE_POLICIES, RunPrioritySchema } from "@domains/factory-runs/api";
+import { type AttachmentRef, AttachmentRefSchema, PARENT_CLOSE_POLICIES, RunPrioritySchema } from "@domains/factory-runs/api";
 import { AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL } from "@factorify/provider-registry/catalog";
 import { Schema } from "effect";
 
@@ -12,15 +12,7 @@ export const AgentProtocolSchema = Schema.Literals([...AGENT_PROTOCOLS, LEGACY_A
  */
 export const ExecutionTimeoutSecSchema = Schema.optional(Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0))));
 
-export const AttachmentRefSchema = Schema.Struct({
-  artifactId: Schema.String,
-  mimeType: Schema.String,
-  filename: Schema.String,
-  mediaUrl: Schema.String,
-  bytes: Schema.Number,
-  sha256: Schema.String,
-});
-export type AttachmentRef = typeof AttachmentRefSchema.Type;
+export { AttachmentRefSchema, type AttachmentRef };
 
 export const QueueCreateInputSchema = Schema.Struct({
   id: Schema.String,
@@ -109,18 +101,18 @@ export const AgentStreamItemUpsertInputSchema = Schema.Struct({
   sessionId: Schema.String,
   stageId: Schema.String,
   protocol: Schema.optional(AgentProtocolSchema),
-  turnIndex: Schema.optional(Schema.Number),
+  turnIndex: Schema.optional(Schema.Finite),
   itemType: AgentStreamItemTypeSchema,
   status: Schema.optional(AgentStreamItemStatusSchema),
   title: Schema.optional(Schema.String),
   detailText: Schema.optional(Schema.String),
   appendDelta: Schema.optional(Schema.Boolean),
   payloadJson: Schema.optional(Schema.String),
-  durationMs: Schema.optional(Schema.Number),
-  usedTokens: Schema.optional(Schema.Number),
-  maxTokens: Schema.optional(Schema.Number),
-  cachedTokens: Schema.optional(Schema.Number),
-  reasoningTokens: Schema.optional(Schema.Number),
+  durationMs: Schema.optional(Schema.Finite),
+  usedTokens: Schema.optional(Schema.Finite),
+  maxTokens: Schema.optional(Schema.Finite),
+  cachedTokens: Schema.optional(Schema.Finite),
+  reasoningTokens: Schema.optional(Schema.Finite),
 });
 export type AgentStreamItemUpsertInput = typeof AgentStreamItemUpsertInputSchema.Type;
 

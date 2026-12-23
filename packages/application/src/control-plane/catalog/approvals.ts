@@ -1,3 +1,4 @@
+import { ApprovalGateSchema } from "@domains/factory-runs/api";
 import { Schema } from "effect";
 import { ApprovalResolveInputSchema } from "../schemas";
 import { contract, SPENDS } from "./contract";
@@ -8,6 +9,7 @@ export const listApprovals = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/approvals" },
   input: Schema.Struct({}),
+  output: Schema.Struct({ approvals: Schema.Array(ApprovalGateSchema) }),
 });
 
 export const resolveApproval = contract({
@@ -21,6 +23,7 @@ export const resolveApproval = contract({
     otherStatuses: { 409: "The review has an answer already, or its run no longer waits" },
   },
   input: Schema.Struct({ ...ApprovalResolveInputSchema.fields, approvalId: Schema.String }),
+  output: Schema.Struct({ ok: Schema.Literal(true), approvalId: Schema.String, runId: Schema.String, nextStatus: Schema.String }),
   // Sending a run back forgets steps, as resuming it from one does.
   effects: { ...SPENDS, destructive: true },
 });

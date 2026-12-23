@@ -6,13 +6,12 @@ import {
   makeControlPlaneClient,
   type UseCaseContract,
 } from "@factorify/application/control-plane/catalog";
-import { type Remarks, type ReviewVerdictSchema, RunEntrySchema } from "@factorify/sdk/protocol";
+import type { Remarks, ReviewVerdictSchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import { pinnedWorkflow } from "@wb/domain/run-entries";
 import { attachmentUploadRequest } from "@wb/domain/upload";
 import {
   ApiAckResponseSchema,
-  ApprovalRowSchema,
   AttachmentRefSchema,
   BanditsPageDataSchema,
   BenchmarkCaseAddedSchema,
@@ -26,10 +25,6 @@ import {
   ProviderCredentialViewSchema,
   ProviderOAuthFlowResponseSchema,
   ProviderResponseSchema,
-  ResumeRunResponseSchema,
-  RunHierarchyResponseSchema,
-  RunsPageDataSchema,
-  SessionRowSchema,
   type AttachmentRef,
   type DashboardSnapshotData,
   type LatestWorkflowRun,
@@ -37,8 +32,6 @@ import {
   type WorkflowHierarchyData,
 } from "@wb/domain/types";
 
-const ApprovalsResponse = Schema.Struct({ approvals: Schema.Array(ApprovalRowSchema) });
-const EntriesResponse = Schema.Struct({ entries: Schema.Array(RunEntrySchema) });
 
 /** `call` leaves out what is undefined, so an optional field may be given as undefined. */
 type UndefinedToo<T> = { readonly [K in keyof T]: Partial<Pick<T, K>> extends Pick<T, K> ? T[K] | undefined : T[K] };
@@ -139,19 +132,18 @@ const REVIEWER = "operator";
 const DECISIONS = { good: "approved", bad: "rejected", rewind: "rewind" } as const;
 
 export const listFactories = () => ask(cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
-export const listApprovals = () => call(ApprovalsResponse, cp.approvals.listApprovals, {}).pipe(Effect.map((r) => r.approvals));
+export const listApprovals = () => ask(cp.approvals.listApprovals, {}).pipe(Effect.map((r) => r.approvals));
 
-const listWorkers = () => ask(cp.workers.listWorkers, {}).pipe(Effect.map((r) => r.workers));
-const listRunEntries = (runId: string) => call(EntriesResponse, cp.runs.listRunEntries, { runId }).pipe(Effect.map((r) => r.entries));
+const listRunEntries = (runId: string) => ask(cp.runs.listRunEntries, { runId }).pipe(Effect.map((r) => r.entries));
 
 export const loadDashboard = () =>
   Effect.all(
     {
       queues: ask(cp.queues.listQueues, {}),
-      workers: listWorkers(),
+      workers: ask(cp.workers.listWorkers, {}),
       factories: listFactories(),
       alerts: ask(cp.studio.listAlerts, {}),
-      runs: call(RunsPageDataSchema, cp.runTelemetry.listRuns, { limit: "12" }),
+      runs: ask(cp.runTelemetry.listRuns, { limit: "12" }),
       analytics: ask(cp.studio.getAnalytics, {}),
       runtime: ask(cp.studio.getRuntimeMetrics, {}),
       config: ask(cp.studio.getConfig, {}),
@@ -162,7 +154,7 @@ export const loadDashboard = () =>
   ).pipe(
     Effect.map((r): DashboardSnapshotData => ({
       queues: r.queues.queues,
-      workers: r.workers,
+      workers: r.workers.workers,
       factories: r.factories,
       alerts: r.alerts.alerts,
       recentRuns: r.runs.runs,
@@ -176,25 +168,26 @@ export const loadDashboard = () =>
   );
 
 export const listRuns = ({ rootsOnly, unannotatedOnly, limit = 30, ...filters }: RunListParams) =>
-  call(RunsPageDataSchema, cp.runTelemetry.listRuns, {
+  ask(cp.runTelemetry.listRuns, {
     ...filters,
     rootsOnly: rootsOnly ? "true" : undefined,
     unannotatedOnly: unannotatedOnly ? "true" : undefined,
     limit: String(limit),
   });
-/** A run with everything its page shows; a workflow's run also has its entries and the workers. */
+/** A run with everything its page shows; a workflow's run also has its entries and, while it is queued, what keeps it from starting. */
 export const getWorkflowHierarchy = (p: Input<typeof cp.runs.getRunHierarchy>) =>
   Effect.gen(function* () {
-    const data: WorkflowHierarchyData = yield* call(RunHierarchyResponseSchema, cp.runs.getRunHierarchy, p);
+    const data: WorkflowHierarchyData = yield* ask(cp.runs.getRunHierarchy, p);
     const workflow = pinnedWorkflow(data.run.manifest_json);
     if (workflow === null) return data;
-    const read = yield* Effect.all({ entries: listRunEntries(p.runId), workers: listWorkers() }, { concurrency: "unbounded" });
+    const findings = data.run.status === "queued" ? ask(cp.runs.diagnoseRun, { runId: p.runId }).pipe(Effect.map((r) => r.findings)) : Effect.succeed([]);
+    const read = yield* Effect.all({ entries: listRunEntries(p.runId), findings }, { concurrency: "unbounded" });
     return { ...data, workflowRun: { workflow, ...read } };
   });
 /** The newest run of a factory with its entries, or null when that one is from before workflows were code. */
 export const getLatestWorkflowRun = (factoryId: string) =>
   Effect.gen(function* () {
-    const { runs } = yield* call(RunsPageDataSchema, cp.runTelemetry.listRuns, { factoryId, limit: "1" });
+    const { runs } = yield* ask(cp.runTelemetry.listRuns, { factoryId, limit: "1" });
     const [run] = runs;
     if (run === undefined || pinnedWorkflow(run.manifest_json) === null) return { latest: null };
     const latest: LatestWorkflowRun = { run, entries: yield* listRunEntries(run.id) };
@@ -203,16 +196,9 @@ export const getLatestWorkflowRun = (factoryId: string) =>
 export const saveWorkflowView = (factoryId: string, config: WorkflowDetailViewConfig) =>
   call(ApiAckResponseSchema, cp.factories.saveWorkflowView, { ...config, factoryId });
 export const resetWorkflowView = (factoryId: string) => call(ApiAckResponseSchema, cp.factories.resetWorkflowView, { factoryId });
-export const resumeRun = (p: Input<typeof cp.runs.resumeRun>) =>
-  call(ResumeRunResponseSchema, cp.runs.resumeRun, {
-    ...p,
-    invalidateDownstream: p.invalidateDownstream ?? true,
-    attachmentIds: p.attachmentIds?.length ? p.attachmentIds : undefined,
-  });
-export const sendWorkflowSignal = (p: Input<typeof cp.workflowSignals.sendRunSignal>) => call(ApiAckResponseSchema, cp.workflowSignals.sendRunSignal, p);
 
 /** A verdict answers the review that waits. A note does not, and without a review either is a remark on the run. */
-export const submitReview = ({ runId, factoryId, approvalId, verdict, to, ...remarks }: ReviewAnswer) => {
+export const submitReview = ({ runId, factoryId, approvalId, verdict, to, ...remarks }: ReviewAnswer): Effect.Effect<{ readonly ok: true }, WorkbenchApiError> => {
   if (verdict === "note" || (approvalId === null && verdict !== "rewind")) {
     return ask(cp.annotations.createAnnotation, { runId, factoryId, verdict, reviewer: REVIEWER, ...remarks });
   }
@@ -220,14 +206,12 @@ export const submitReview = ({ runId, factoryId, approvalId, verdict, to, ...rem
   if (approvalId === null) {
     return Effect.fail(new WorkbenchApiError({ status: 409, message: "Only a run that waits for its review can be sent back", path: resolveApproval.http.path }));
   }
-  return call(ApiAckResponseSchema, resolveApproval, { approvalId, decision: DECISIONS[verdict], reviewer: REVIEWER, rewindToStage: to, ...remarks });
+  return ask(resolveApproval, { approvalId, decision: DECISIONS[verdict], reviewer: REVIEWER, rewindToStage: to, ...remarks });
 };
 export const answerComparison = (answer: Omit<Input<typeof cp.comparisons.answerComparison>, "reviewer">) =>
   ask(cp.comparisons.answerComparison, { ...answer, reviewer: REVIEWER });
 
 export const listEvents = (filters: Omit<Input<typeof cp.events.eventLog>, "limit">) => ask(cp.events.eventLog, { ...filters, limit: "40" });
-export const listSessions = (runId?: string) =>
-  call(Schema.Struct({ sessions: Schema.Array(SessionRowSchema) }), cp.sessions.listSessions, { runId }).pipe(Effect.map((r) => r.sessions));
 export const listAudit = (cursor?: string) => ask(cp.studio.listAudit, { cursor, limit: "30" });
 
 export const loadBandits = (factoryId?: string) => call(BanditsPageDataSchema, cp.bandits.listBandits, { factoryId });

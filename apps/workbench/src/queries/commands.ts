@@ -1,5 +1,4 @@
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { AgentProtocolSchema } from "@factorify/application/control-plane/schemas";
 import { PreferenceSchema, RemarksSchema, ReviewSettingsSchema, ReviewVerdictSchema } from "@factorify/sdk/protocol";
 import { Effect, Layer, Schema } from "effect";
 import { Command } from "effect/ui";
@@ -9,7 +8,6 @@ import {
   AttachmentRefSchema,
   CreateBanditArmResponseSchema,
   GepaAskedSchema,
-  ResumeRunResponseSchema,
   WorkflowDetailViewConfigSchema,
 } from "@wb/domain/types";
 import * as api from "@wb/lib/api-client";
@@ -28,7 +26,7 @@ import {
   RefreshScope,
   tagsForRefreshScope,
 } from "./tags";
-import { optBool, optNum, optStr } from "@wb/domain/field-schemas";
+import { optStr } from "@wb/domain/field-schemas";
 
 export class CreateScheduleCommand extends Command.Service<CreateScheduleCommand>()(
   "workbench/CreateSchedule",
@@ -187,41 +185,24 @@ export class ResetWorkflowViewCommand extends Command.Service<ResetWorkflowViewC
 }
 
 export class ResumeRunCommand extends Command.Service<ResumeRunCommand>()("workbench/ResumeRun", {
-  args: {
-    runId: Schema.String,
-    fromStage: optStr,
-    invalidateDownstream: optBool,
-    note: optStr,
-    mode: Schema.optional(Schema.Literals(["resume", "fork"])),
-    prompt: optStr,
-    attachmentIds: Schema.optional(Schema.Array(Schema.String)),
-    sessionId: optStr,
-    forkFromTurn: optNum,
-    protocol: Schema.optional(AgentProtocolSchema),
-  },
-  success: ResumeRunResponseSchema,
+  args: cp.runs.resumeRun.input.fields,
+  success: cp.runs.resumeRun.output,
   error: WorkbenchApiError,
   invalidates: () => [RunDetailTag, WorkflowsTag, SessionsTag, QueueTag, EventsTag],
 }) {
-  static readonly layer = this.toLayer(api.resumeRun);
+  static readonly layer = this.toLayer((resume) => api.ask(cp.runs.resumeRun, resume));
 }
 
 export class SendWorkflowSignalCommand extends Command.Service<SendWorkflowSignalCommand>()(
   "workbench/SendWorkflowSignal",
   {
-    args: {
-      runId: Schema.String,
-      signalName: Schema.String,
-      payloadJson: optStr,
-      note: optStr,
-      wakeRun: Schema.optional(Schema.Boolean),
-    },
-    success: ApiAckResponseSchema,
+    args: cp.workflowSignals.sendRunSignal.input.fields,
+    success: cp.workflowSignals.sendRunSignal.output,
     error: WorkbenchApiError,
     invalidates: () => [RunDetailTag, DashboardTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer(api.sendWorkflowSignal);
+  static readonly layer = this.toLayer((signal) => api.ask(cp.workflowSignals.sendRunSignal, signal));
 }
 
 /** Says what a reviewer thinks of a run. */

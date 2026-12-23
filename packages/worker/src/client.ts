@@ -64,40 +64,8 @@ const READ_FILE_TIMEOUT_MS = 5 * 60_000;
 /** The slowest upload worth waiting for, on top of the usual timeout. */
 const MIN_UPLOAD_BYTES_PER_MS = 500;
 
-/** What the agent bridge reads of a run's sessions. */
-const SessionsSchema = Schema.Struct({
-  sessions: Schema.Array(
-    Schema.Struct({
-      session_id: Schema.String,
-      protocol: Schema.String,
-      provider_id: Schema.String,
-      native_session_id: Schema.NullOr(Schema.String),
-      parent_session_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
-      forked_from_turn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
-    }),
-  ),
-});
-
-const MessagesSchema = Schema.Struct({
-  messages: Schema.Array(
-    Schema.Struct({
-      session_id: Schema.String,
-      stage_id: Schema.String,
-      turn_index: Schema.Number,
-      role: Schema.String,
-      mode: Schema.String,
-      content_text: Schema.String,
-      attachments_json: Schema.String,
-      metadata_json: Schema.optionalKey(Schema.String),
-    }),
-  ),
-});
-
-/** Where the control plane put a message in its session. */
-const RecordedMessageSchema = Schema.Struct({ message: Schema.Struct({ turn_index: Schema.Number }) });
-
 /** A run's conversations: every message, and the session each belongs to. */
-export type Conversations = typeof SessionsSchema.Type & typeof MessagesSchema.Type;
+export type Conversations = Pick<AnswerOf<typeof sessions.listSessions>, "sessions"> & Pick<AnswerOf<typeof runTranscripts.listRunMessages>, "messages">;
 export type AgentMessage = Conversations["messages"][number];
 export type AgentSession = Conversations["sessions"][number];
 
@@ -283,8 +251,8 @@ export const makeControlPlaneClient = (cfg: {
 
     /** The messages first: the session of each is then among those read after them. */
     getConversations: (runId: string): Effect.Effect<Conversations, WorkerClientError> =>
-      read(MessagesSchema, runTranscripts.listRunMessages, { runId }).pipe(
-        Effect.flatMap(({ messages }) => Effect.map(read(SessionsSchema, sessions.listSessions, { runId }), (listed) => ({ ...listed, messages }))),
+      ask(runTranscripts.listRunMessages, { runId }).pipe(
+        Effect.flatMap(({ messages }) => Effect.map(ask(sessions.listSessions, { runId }), (listed) => ({ ...listed, messages }))),
       ),
 
     postStreamEvent: (runId: string, item: AgentStreamItemUpsertInput) => send(runTranscripts.recordRunStreamItem, { workerId, ...item, runId }),
@@ -292,7 +260,7 @@ export const makeControlPlaneClient = (cfg: {
     /** The message gets its id here and not when it is sent, so whoever repeats this effect sends the same message. */
     postAgentMessage: (runId: string, message: AgentMessageCreateInput) =>
       Effect.map(
-        read(RecordedMessageSchema, runTranscripts.recordRunMessage, { messageId: `msg_${randomUUID()}`, workerId, ...message, runId }),
+        ask(runTranscripts.recordRunMessage, { messageId: `msg_${randomUUID()}`, workerId, ...message, runId }),
         ({ message: { turn_index } }) => turn_index,
       ),
 

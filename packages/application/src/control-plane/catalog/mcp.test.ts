@@ -40,6 +40,14 @@ describe("MCP tools derived from the catalog", () => {
     }
   });
 
+  it("says of an answer that has two forms which two they are", () => {
+    expect(tools.find((tool) => tool.useCaseId === "runs.listSpans")?.outputSchema).toMatchObject({
+      type: "object",
+      anyOf: [{ type: "object", required: ["runId", "spans"] }, { $ref: "#/$defs/OtlpExport" }],
+      $defs: { OtlpExport: { type: "object", required: ["resourceSpans"] } },
+    });
+  });
+
   it("reads null for an absent optional field and refuses a missing required one", async () => {
     const register = entry("workers.register");
     const base = { workerId: "w-1", hostSlug: "studio", name: "Studio", capabilities: ["render"] };

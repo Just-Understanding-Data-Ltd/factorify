@@ -64,3 +64,202 @@ export const FactoryEventRowSchema = Schema.Struct({
   session_id: NullableText,
   payload_json: Schema.String,
 }).annotate({ identifier: "FactoryEventRow" });
+
+export const RunEnrichmentSchema = Schema.Struct({
+  id: Schema.String,
+  run_id: Schema.String,
+  factory_id: Schema.String,
+  enricher_id: Schema.String,
+  schema_version: Schema.String,
+  artifact_sha256: Schema.String,
+  transcript_text: NullableText,
+  tags_json: Schema.String,
+  items_json: Schema.String,
+  features_json: Schema.String,
+  /** Old rows may hold an embedding. Nothing reads or writes it. */
+  embedding_model: NullableText,
+  embedding_json: NullableText,
+  created_at: Schema.String,
+  updated_at: Schema.String,
+}).annotate({ identifier: "RunEnrichment" });
+
+/** One entry of a run's journal. The columns from `kind` on are set only on a named entry of a typed workflow. */
+export const JournalEntrySchema = Schema.Struct({
+  id: Schema.String,
+  run_id: Schema.String,
+  activity_name: Schema.String,
+  idempotency_key: Schema.String,
+  status: Schema.String,
+  result_json: NullableText,
+  wake_at: NullableText,
+  created_at: Schema.String,
+  updated_at: Schema.String,
+  kind: Schema.NullOr(Schema.Literals(["step", "eval", "review", "timer", "signal", "child"])),
+  started_seq: NullableNumber,
+  finished_seq: NullableNumber,
+  started_at: NullableText,
+  finished_at: NullableText,
+  attempt: NullableNumber,
+  worker_id: NullableText,
+  duration_ms: NullableNumber,
+  cost_millicents: NullableNumber,
+  score: NullableNumber,
+  blockers: NullableNumber,
+  artifact_json: NullableText,
+  agents_json: NullableText,
+  child_run_id: NullableText,
+  wait_json: NullableText,
+  awaited: NullableNumber,
+}).annotate({ identifier: "JournalEntry" });
+
+/** A review a run waits at, or waited at. */
+export const ApprovalGateSchema = Schema.Struct({
+  id: Schema.String,
+  run_id: Schema.String,
+  factory_id: Schema.String,
+  gate_id: Schema.String,
+  mode: Schema.String,
+  status: Schema.String,
+  decision: NullableText,
+  reviewer: NullableText,
+  note: NullableText,
+  rewind_to_stage: NullableText,
+  created_at: Schema.String,
+  resolved_at: NullableText,
+  /** What the reviewer said with the decision, as an annotation. */
+  annotation_id: NullableText,
+}).annotate({ identifier: "ApprovalGate" });
+
+export const WorkflowSignalSchema = Schema.Struct({
+  id: Schema.String,
+  run_id: Schema.String,
+  stage_id: NullableText,
+  signal_name: Schema.String,
+  status: Schema.Literals(["waiting", "delivered", "consumed", "timed_out"]),
+  payload_json: Schema.String,
+  sender: Schema.String,
+  note: NullableText,
+  approval_id: NullableText,
+  created_at: Schema.String,
+  delivered_at: NullableText,
+  consumed_at: NullableText,
+  /** The sender's id for this send; a repeat with the same id returns the first signal. */
+  request_id: NullableText,
+}).annotate({ identifier: "WorkflowSignal" });
+
+/** One attempt of an activity: an agent turn, a plain activity, or a child workflow, which `child_run_id` names. */
+export const RunActivitySchema = Schema.Struct({
+  id: Schema.String,
+  run_id: Schema.String,
+  stage_id: Schema.String,
+  activity_name: Schema.String,
+  activity_kind: Schema.String,
+  attempt: Schema.Finite,
+  status: Schema.String,
+  worker_id: NullableText,
+  session_id: NullableText,
+  child_run_id: NullableText,
+  idempotency_key: NullableText,
+  scheduled_at: Schema.String,
+  started_at: NullableText,
+  completed_at: NullableText,
+  duration_ms: NullableNumber,
+  input_json: Schema.String,
+  output_json: NullableText,
+  failure_json: NullableText,
+  cost_millicents: Schema.Finite,
+  created_at: Schema.String,
+  updated_at: Schema.String,
+}).annotate({ identifier: "RunActivity" });
+
+export const RunMetricSchema = Schema.Struct({
+  id: Schema.String,
+  run_id: Schema.String,
+  factory_id: Schema.String,
+  arm_id: Schema.String,
+  metric_key: Schema.String,
+  value: Schema.Finite,
+  unit: Schema.String,
+  source: Schema.String,
+  observed_at: Schema.String,
+  lag_hours: NullableNumber,
+  tags_json: Schema.String,
+}).annotate({ identifier: "RunMetric" });
+
+/** A file on record. `retention_class` is `final` for what a step published and `attachment` for what a person uploaded. */
+export const RunArtifactSchema = Schema.Struct({
+  id: Schema.String,
+  run_id: Schema.String,
+  filename: Schema.String,
+  mime_type: Schema.String,
+  backend: Schema.String,
+  storage_key: Schema.String,
+  uri: Schema.String,
+  sha256: Schema.String,
+  bytes: Schema.Finite,
+  retention_class: Schema.String,
+  created_at: Schema.String,
+}).annotate({ identifier: "RunArtifact" });
+
+export const RunSpanSchema = Schema.Struct({
+  id: Schema.String,
+  trace_id: Schema.String,
+  span_id: Schema.String,
+  parent_span_id: NullableText,
+  run_id: Schema.String,
+  stage_id: Schema.String,
+  stage_kind: Schema.String,
+  status: Schema.String,
+  worker_id: NullableText,
+  session_id: NullableText,
+  started_at: Schema.String,
+  ended_at: NullableText,
+  duration_ms: Schema.Finite,
+  cost_millicents: Schema.Finite,
+  metadata_json: Schema.String,
+}).annotate({ identifier: "RunSpan" });
+
+/** An artifact attached to a resume or an agent turn, as its message's attachments_json stores it. */
+export const AttachmentRefSchema = Schema.Struct({
+  artifactId: Schema.String,
+  mimeType: Schema.String,
+  filename: Schema.String,
+  mediaUrl: Schema.String,
+  bytes: Schema.Finite,
+  sha256: Schema.String,
+}).annotate({ identifier: "AttachmentRef" });
+export type AttachmentRef = typeof AttachmentRefSchema.Type;
+
+const OtlpAttributesSchema = Schema.Array(
+  Schema.Struct({
+    key: Schema.String,
+    value: Schema.Union([Schema.Struct({ stringValue: Schema.String }), Schema.Struct({ intValue: Schema.Finite })]),
+  }),
+);
+
+/** A run's spans as an OpenTelemetry (OTLP) JSON trace export. */
+export const OtlpExportSchema = Schema.Struct({
+  resourceSpans: Schema.Array(
+    Schema.Struct({
+      resource: Schema.Struct({ attributes: OtlpAttributesSchema }),
+      scopeSpans: Schema.Array(
+        Schema.Struct({
+          scope: Schema.Struct({ name: Schema.String, version: Schema.String }),
+          spans: Schema.Array(
+            Schema.Struct({
+              traceId: Schema.String,
+              spanId: Schema.String,
+              parentSpanId: Schema.optionalKey(Schema.String),
+              name: Schema.String,
+              startTimeUnixNano: Schema.String,
+              endTimeUnixNano: Schema.String,
+              status: Schema.Struct({ code: Schema.Finite }),
+              attributes: OtlpAttributesSchema,
+            }),
+          ),
+        }),
+      ),
+    }),
+  ),
+}).annotate({ identifier: "OtlpExport" });
+export type OtlpExport = typeof OtlpExportSchema.Type;

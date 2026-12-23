@@ -8,6 +8,7 @@ import { Schema } from "effect";
 import { type ControlPlaneSqlite, countOf, idsOf } from "@factorify/runtime";
 import { CLEAR_RUN_LEASE, transitionRun, type RunTransition, type RunTransitionResult } from "./run-state-machine";
 import { OPEN_RUN_STATUSES, type RunPriority } from "./run-status";
+import { DescendantRun, RunBreadcrumbNode } from "./run-tree-schema";
 import { pinRunManifest } from "./run-version-pin";
 
 const ArmCountRows = Schema.Array(Schema.Struct({ arm_id: Schema.String, n: Schema.Number }));
@@ -95,16 +96,6 @@ export const findRunForBenchmark = (db: ControlPlaneSqlite, runId: string): Benc
       FROM factory_runs WHERE id = ${runId}`),
   )[0];
 
-const RunBreadcrumbNode = Schema.Struct({
-  id: Schema.String,
-  factory_id: Schema.String,
-  title: Schema.String,
-  status: Schema.String,
-  parent_stage_id: Schema.NullOr(Schema.String),
-  depth: Schema.Number,
-});
-export type RunBreadcrumbNode = typeof RunBreadcrumbNode.Type;
-
 /** A run and its ancestors, at most 16 hops up, root first. */
 export const runBreadcrumb = (db: ControlPlaneSqlite, runId: string): ReadonlyArray<RunBreadcrumbNode> =>
   Schema.decodeUnknownSync(Schema.Array(RunBreadcrumbNode))(
@@ -121,24 +112,6 @@ export const runBreadcrumb = (db: ControlPlaneSqlite, runId: string): ReadonlyAr
       FROM ancestors
       ORDER BY hop DESC`),
   );
-
-const DescendantRun = Schema.Struct({
-  id: Schema.String,
-  factory_id: Schema.String,
-  title: Schema.String,
-  status: Schema.String,
-  current_stage: Schema.String,
-  parent_run_id: Schema.NullOr(Schema.String),
-  parent_stage_id: Schema.NullOr(Schema.String),
-  root_run_id: Schema.NullOr(Schema.String),
-  depth: Schema.Number,
-  attempts: Schema.Number,
-  cost_millicents: Schema.Number,
-  rubric_score: Schema.NullOr(Schema.Number),
-  created_at: Schema.String,
-  updated_at: Schema.String,
-});
-export type DescendantRun = typeof DescendantRun.Type;
 
 /** The first 200 runs below a run, at most `maxHops` levels down, shallowest and oldest first. */
 export const descendantRuns = (db: ControlPlaneSqlite, runId: string, maxHops: number): ReadonlyArray<DescendantRun> =>

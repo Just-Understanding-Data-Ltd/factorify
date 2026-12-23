@@ -4,7 +4,6 @@
  * drops a column the schema does not name.
  */
 import { FactoryRunRowSchema } from "@domains/factory-runs/api";
-import { Schema } from "effect";
 
 export const RunRow = FactoryRunRowSchema;
 export type RunRow = typeof RunRow.Type;

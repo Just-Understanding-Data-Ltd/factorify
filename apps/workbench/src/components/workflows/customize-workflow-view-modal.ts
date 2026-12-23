@@ -1,4 +1,3 @@
-import { defaultWorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
@@ -9,15 +8,10 @@ import { Textarea } from "@wb/components/ui/textarea";
 import {
   WorkflowDetailViewConfigSchema,
   type WorkflowDetailViewConfig,
-  type WorkflowHierarchyData,
   type WorkflowViewSectionId,
   type WorkflowViewTabId,
 } from "@wb/domain/types";
 import { Settings2Icon } from "@wb/lib/icons";
-
-/** How a factory's runs are shown: as it says, or in the usual way. */
-export const workflowViewOf = ({ workflowViewConfig, run }: WorkflowHierarchyData): WorkflowDetailViewConfig =>
-  workflowViewConfig ?? defaultWorkflowDetailViewConfig(run.factory_id);
 
 const ALL_TABS: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: string }> = [
   { id: "compact", label: "Entries" },

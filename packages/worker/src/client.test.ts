@@ -30,7 +30,7 @@ describe("a worker's calls to its control plane", () => {
 
   // Read the other way round, a message written between the two would have no session, and another agent would answer it.
   it("read a run's messages first and its sessions after them, and not the whole run", async () => {
-    const cp = await fake((operation) => ({ body: { [operation]: [] } }));
+    const cp = await fake((operation) => ({ body: { runId: "run a", [operation]: [] } }));
     expect(await run(clientOf(cp.url).getConversations("run a"))).toEqual({ sessions: [], messages: [] });
     expect(cp.calls.map(({ path }) => path)).toEqual(["/v1/runs/run%20a/messages", "/v1/sessions"]);
   });

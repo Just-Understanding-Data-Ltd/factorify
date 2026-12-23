@@ -18,7 +18,6 @@ import {
   initialCustomizeViewState,
   isSectionShown,
   parseMetaFieldsDraft,
-  workflowViewOf,
 } from "@wb/components/workflows/customize-workflow-view-modal";
 import type { EntryActions } from "@wb/components/workflows/entry-detail";
 import { EntryGraphView } from "@wb/components/workflows/entry-graph-view";
@@ -302,7 +301,7 @@ export const WorkflowDetailPage = Html.component({
       },
       OpenCustomizeView: () => {
         if (!hierarchy) return $;
-        const cur = workflowViewOf(hierarchy);
+        const cur = hierarchy.workflowViewConfig;
         return customizeView({ open: true, draft: cur, metaFieldsText: formatMetaFieldsDraft(cur.customMetadataFields), saving: false });
       },
       CloseCustomizeView: () => customizeView({ open: false, saving: false }),
@@ -310,7 +309,7 @@ export const WorkflowDetailPage = Html.component({
       SaveCustomizeView: () => {
         if (!hierarchy) return $;
         const factoryId = hierarchy.run.factory_id;
-        const cur = $.model.customizeView.draft ?? workflowViewOf(hierarchy);
+        const cur = $.model.customizeView.draft ?? hierarchy.workflowViewConfig;
         const config = { ...cur, factoryId, customMetadataFields: parseMetaFieldsDraft($.model.customizeView.metaFieldsText) };
         return customizeView({ saving: true }).run(
           SaveWorkflowViewCommand.make({ factoryId, config }).pipe(ends("view", "Saved workflow detail view layout")),
@@ -368,7 +367,7 @@ export const WorkflowDetailPage = Html.component({
           onOpenAgent: (stageId, sessionId) => DetailMsg.OpenAgentDrawer({ stageId, sessionId }),
         };
 
-        const viewCfg = workflowViewOf(data);
+        const viewCfg = data.workflowViewConfig;
         const allTabs: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: string; readonly count?: number }> = [
           entries
             ? { id: "compact", label: "Entries", count: entries.filter((entry) => entry.status !== "forgotten").length }
@@ -503,7 +502,7 @@ export const WorkflowDetailPage = Html.component({
             state: model.drawer,
             sessions: data.sessions,
             messages: data.agentThread,
-            streamItems: data.streamItems ?? [],
+            streamItems: data.streamItems,
             pendingApprovals: data.pendingApprovals,
             readOnly: workflowRun === undefined,
             onClose: DetailMsg.CloseAgentDrawer(),
@@ -523,7 +522,7 @@ export const WorkflowDetailPage = Html.component({
           SendSignalModal(h, {
             runId: data.run.id,
             state: model.signalModal,
-            signals: data.signals ?? [],
+            signals: data.signals,
             entrySignals: entrySignals(entries ?? []),
             onClose: DetailMsg.CloseSignalModal(),
             onChange: (state) => DetailMsg.SignalChanged({ state }),

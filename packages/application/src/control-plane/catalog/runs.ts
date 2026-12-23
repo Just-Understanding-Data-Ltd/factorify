@@ -1,6 +1,23 @@
+import { AgentMessageSchema, AgentSessionSchema, AgentStreamItemSchema } from "@domains/agents/api";
+import { WorkflowDetailViewConfigSchema } from "@domains/factories/api";
+import {
+  ApprovalGateSchema,
+  AttachmentRefSchema,
+  ChildWorkflowNodeSchema,
+  FactoryEventRowSchema,
+  FactoryRunRowSchema,
+  JournalEntrySchema,
+  RUN_STATUSES,
+  RunActivitySchema,
+  RunArtifactSchema,
+  RunBreadcrumbNode,
+  RunMetricSchema,
+  RunSpanSchema,
+  WorkflowSignalSchema,
+} from "@domains/factory-runs/api";
 import { Schema } from "effect";
-import { ReviewSubjectSchema } from "@factorify/sdk/protocol";
-import { WaitingReviewsSchema } from "../schemas-diagnosis";
+import { ReviewSubjectSchema, RunEntrySchema } from "@factorify/sdk/protocol";
+import { RunDiagnosisSchema, WaitingReviewsSchema } from "../schemas-diagnosis";
 import {
   ChildWorkflowSpawnInputSchema,
   RunControlInputSchema,
@@ -10,12 +27,35 @@ import { contract, DELETE, QueryText, QueryWholeNumber, SPENDS } from "./contrac
 
 export const RunIdInput = Schema.Struct({ runId: Schema.String });
 
+/** A run as it is sent. A control plane of an older version leaves the last two out. */
+export const RunFields = {
+  ...FactoryRunRowSchema.fields,
+  required_capabilities: Schema.optionalKey(FactoryRunRowSchema.fields.required_capabilities),
+  arm_reward: Schema.optionalKey(FactoryRunRowSchema.fields.arm_reward),
+};
+
+const RunWithPassMarkSchema = Schema.Struct({ ...RunFields, pass_threshold: Schema.Finite }).annotate({ identifier: "RunWithPassMark" });
+const Activities = Schema.Array(RunActivitySchema);
+const ActivityFields = { activities: Activities, activitiesByStage: Schema.Record(Schema.String, Activities) };
+const FromStatus = Schema.Literals(RUN_STATUSES);
+
 export const getRun = contract({
   id: "runs.get",
   summary: "Read one run with its artifacts, metrics, sessions, spans, recent events, activities and messages.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId" },
   input: RunIdInput,
+  output: Schema.Struct({
+    run: RunWithPassMarkSchema,
+    childCount: Schema.Finite,
+    artifacts: Schema.Array(RunArtifactSchema),
+    metrics: Schema.Array(RunMetricSchema),
+    sessions: Schema.Array(AgentSessionSchema),
+    spans: Schema.Array(RunSpanSchema),
+    events: Schema.Array(FactoryEventRowSchema),
+    activities: Activities,
+    messages: Schema.Array(AgentMessageSchema),
+  }),
 });
 
 export const getRunHierarchy = contract({
@@ -29,6 +69,22 @@ export const getRunHierarchy = contract({
     eventLimit: QueryWholeNumber(500, "How many events, from 10 to 1000."),
     sessionId: QueryText("Only the messages and stream items of this agent session."),
   }),
+  output: Schema.Struct({
+    run: RunWithPassMarkSchema,
+    breadcrumb: Schema.Array(RunBreadcrumbNode),
+    childrenTree: Schema.Array(ChildWorkflowNodeSchema),
+    journal: Schema.Array(JournalEntrySchema),
+    ...ActivityFields,
+    spans: Schema.Array(RunSpanSchema),
+    events: Schema.Array(FactoryEventRowSchema),
+    sessions: Schema.Array(AgentSessionSchema),
+    agentThread: Schema.Array(AgentMessageSchema),
+    streamItems: Schema.Array(AgentStreamItemSchema),
+    signals: Schema.Array(WorkflowSignalSchema),
+    workflowViewConfig: WorkflowDetailViewConfigSchema,
+    attachments: Schema.Array(RunArtifactSchema),
+    pendingApprovals: Schema.Array(ApprovalGateSchema),
+  }),
 });
 
 export const listRunEntries = contract({
@@ -37,6 +93,7 @@ export const listRunEntries = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/entries" },
   input: RunIdInput,
+  output: Schema.Struct({ entries: Schema.Array(Schema.toType(RunEntrySchema)) }),
 });
 
 export const reviewRun = contract({
@@ -54,6 +111,7 @@ export const diagnoseRun = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/diagnosis" },
   input: RunIdInput,
+  output: RunDiagnosisSchema,
 });
 
 export const listWaitingReviews = contract({
@@ -78,6 +136,16 @@ export const spawnChildRun = contract({
     otherStatuses: { 409: "The parent has ended, or the `runId` belongs to another run" },
   },
   input: Schema.Struct({ parentRunId: Schema.String, ...ChildWorkflowSpawnInputSchema.fields }),
+  output: Schema.Struct({
+    ok: Schema.Literal(true),
+    childRunId: Schema.String,
+    parentRunId: Schema.String,
+    parentStageId: Schema.String,
+    rootRunId: Schema.String,
+    depth: Schema.Finite,
+    activityId: Schema.String,
+    status: Schema.String,
+  }),
   effects: SPENDS,
 });
 
@@ -87,6 +155,7 @@ export const listRunActivities = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/activities" },
   input: Schema.Struct({ runId: Schema.String, stageId: QueryText("Only those of this step.") }),
+  output: Schema.Struct({ runId: Schema.String, ...ActivityFields }),
 });
 
 export const listRunAttachments = contract({
@@ -95,6 +164,10 @@ export const listRunAttachments = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/attachments" },
   input: RunIdInput,
+  output: Schema.Struct({
+    runId: Schema.String,
+    attachments: Schema.Array(Schema.Struct({ ...AttachmentRefSchema.fields, runId: Schema.String, backend: Schema.String, createdAt: Schema.String })),
+  }),
 });
 
 export const resumeRun = contract({
@@ -108,6 +181,18 @@ export const resumeRun = contract({
     otherStatuses: { 409: "A worker holds the run, or it is a proposal of bandits.triggerGepa, which is never resumed" },
   },
   input: Schema.Struct({ ...RunResumeInputSchema.fields, ...RunIdInput.fields }),
+  output: Schema.Struct({
+    ok: Schema.Literal(true),
+    runId: Schema.String,
+    fromStage: Schema.String,
+    status: Schema.Literal("queued"),
+    mode: Schema.Literals(["resume", "fork"]),
+    sessionId: Schema.NullOr(Schema.String),
+    parentSessionId: Schema.NullOr(Schema.String),
+    nativeSessionId: Schema.NullOr(Schema.String),
+    messageId: Schema.NullOr(Schema.String),
+    attachmentCount: Schema.Finite,
+  }),
   effects: { ...SPENDS, destructive: true },
 });
 
@@ -125,6 +210,14 @@ export const cancelRun = contract({
     otherStatuses: { 202: "A worker holds the run: it ends cancelled when its attempt completes", 409: "The run has ended" },
   },
   input: Schema.Struct({ ...RunControlInputSchema.fields, ...RunIdInput.fields }),
+  output: Schema.Struct({
+    ok: Schema.Literal(true),
+    runId: Schema.String,
+    status: Schema.Literals(["cancelled", "cancel_requested"]),
+    fromStatus: FromStatus,
+    /** Whether the run had been asked to cancel already. */
+    duplicate: Schema.Boolean,
+  }),
   effects: DELETE,
 });
 
@@ -139,6 +232,7 @@ export const terminateRun = contract({
     otherStatuses: { 409: "The run has ended" },
   },
   input: Schema.Struct({ ...RunControlInputSchema.fields, ...RunIdInput.fields }),
+  output: Schema.Struct({ ok: Schema.Literal(true), runId: Schema.String, status: Schema.Literal("terminated"), fromStatus: FromStatus }),
   effects: DELETE,
 });
 

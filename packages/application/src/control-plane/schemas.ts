@@ -118,11 +118,11 @@ export const AnnotationCreateInputSchema = Schema.Struct({
 
 export const MetricIngestInputSchema = Schema.Struct({
   metricKey: Schema.String,
-  value: Schema.Number,
+  value: Schema.Finite,
   unit: Schema.Literals(["count", "ratio", "percent", "seconds", "currency", "score"]),
   source: Schema.Literals(["manual", "export", "webhook", "api", "website", "connector"]),
   observedAt: Schema.optional(Schema.String),
-  lagHours: Schema.optional(Schema.Number),
+  lagHours: Schema.optional(Schema.Finite),
   tagsJson: Schema.optional(Schema.String),
 });
 
