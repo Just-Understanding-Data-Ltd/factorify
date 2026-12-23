@@ -1,18 +1,15 @@
 import { resolve } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { codeVersion } from "@factorify/config";
-import { Effect, FileSystem, Option, Result, Schema, SchemaIssue } from "effect";
+import { Effect, FileSystem, Option, Schema } from "effect";
 import {
-  type ControlPlaneClientError,
-  controlPlaneCatalog,
   controlPlaneContracts as cp,
   type ControlPlaneFetch,
-  type ControlPlaneReply,
-  findCatalogEntry,
   type UseCaseContract,
 } from "@factorify/application/control-plane/catalog";
 import { cancel } from "./commands/cancel";
 import { type Command, type CommandResult, printed, runCommand } from "./commands/command";
+import { cpCall, cpList, relay } from "./commands/cp";
 import { diagnose } from "./commands/diagnose";
 import { install, uninstall } from "./commands/install";
 import { approve, reject, review, sendBack } from "./commands/review";
@@ -21,12 +18,11 @@ import { update } from "./commands/update";
 import { verticals } from "./commands/verticals";
 import { watch } from "./commands/watch";
 import { makeControlPlane, planeAddress } from "./control-plane";
-import { readFlags } from "./flags";
 import { type Machine, thisMachine } from "./machine/machine";
 import { runWithGpu } from "./with-gpu";
 import { runWorkerCommand } from "./worker-start";
 
-/** The commands that speak to a person. The others print what the control plane answers. */
+/** The commands by what is typed, one word or two. */
 const COMMANDS: ReadonlyMap<string, Command> = new Map([
   ["status", status],
   ["diagnose", diagnose],
@@ -40,6 +36,8 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map([
   ["install", install],
   ["update", update],
   ["uninstall", uninstall],
+  ["cp list", cpList],
+  ["cp", cpCall],
 ]);
 
 interface FactorifyCliOptions {
@@ -70,8 +68,6 @@ const getFlag = (args: ReadonlyArray<string>, name: string): string | undefined 
   return val && !val.startsWith("--") ? val : undefined;
 };
 
-/** The command was tried and did not work. */
-const failed = (why: string): CommandResult => ({ exitCode: 1, stdout: "", stderr: `${why}\n` });
 /** The command line is wrong, so nothing was tried. */
 const misused = (why: string): CommandResult => ({ exitCode: 2, stdout: "", stderr: `${why}\n` });
 
@@ -113,56 +109,6 @@ const queryFromFlags = (
 const flagMissingValue = (args: ReadonlyArray<string>, name: string): boolean =>
   (args.includes(name) || args.includes(`${name}=`)) && getFlag(args, name) === undefined;
 
-/** A control-plane answer, or why there was none. */
-type Answer = Result.Result<ControlPlaneReply, ControlPlaneClientError>;
-
-const toCliResult = (answer: Answer): CommandResult => {
-  if (answer._tag === "Success") return printed(answer.success.text);
-  const { reason, message, text } = answer.failure;
-  if (reason === "transport") return failed(`HTTP request failed: ${message}`);
-  // Refused before sending: print what the control plane answers to the same input.
-  if (reason === "input") {
-    return { exitCode: 1, stdout: `${JSON.stringify({ error: message, code: "bad_request" })}\n`, stderr: "" };
-  }
-  // The control plane answers everything with JSON, so this came from a proxy or another server.
-  return { exitCode: 1, stdout: `${text}\n`, stderr: reason === "decode" ? "The answer is not JSON, so it is not the control plane's. Is the address right?\n" : "" };
-};
-
-const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1();
-
-/** The flags that a use case does not take as the text they are, read as JSON: a number, `true`, a list. */
-const notText = (entry: UseCaseContract, input: Schema.JsonObject, flags: ReadonlyMap<string, string>): Schema.JsonObject => {
-  const read = Schema.decodeUnknownResult(entry.input, { errors: "all" })(input);
-  if (Result.isSuccess(read)) return {};
-  const refused = new Set(issuesOf(read.failure.issue).issues.map(({ path }) => path?.[0]));
-  return Object.fromEntries(
-    [...flags].flatMap(([name, text]) => (refused.has(name) ? Option.toArray(Option.map(decodeJsonOption(text), (value) => [name, value] as const)) : [])),
-  );
-};
-
-/**
- * A use case's input from `--name value` and `--name=value` flags, over the fields of an optional
- * `--json '{...}'` object.
- */
-const inputFromFlags = (
-  entry: UseCaseContract,
-  args: ReadonlyArray<string>,
-): { readonly _tag: "input"; readonly input: Schema.JsonObject } | { readonly _tag: "usage"; readonly message: string } => {
-  const flags = readFlags(args);
-  if (!flags.ok) return { _tag: "usage", message: flags.message };
-  const { json, ...fields } = Object.fromEntries(flags.values);
-  const decoded = json === undefined ? Option.some({}) : Schema.decodeOption(Schema.fromJsonString(Schema.JsonObject))(json);
-  if (Option.isNone(decoded)) return { _tag: "usage", message: "--json must be a JSON object" };
-  const input = { ...decoded.value, ...fields };
-  return { _tag: "input", input: { ...input, ...notText(entry, input, flags.values) } };
-};
-
-const cpUsage = [
-  "Usage: factorify cp list [--json]",
-  "       factorify cp <use-case-id> [--<field> <value> ...] [--json '{...}']",
-  "A flag is read as the use case takes it: as text, or as a number, true, false or a list in JSON.",
-].join("\n");
-
 const readTextFile = (path: string): Promise<string> =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -183,8 +129,8 @@ export const runFactorifyCli = async (
     operatorToken: opts.operatorToken ?? env["FACTORIFY_OPERATOR_TOKEN"] ?? "",
     fetch: opts.fetchImpl,
   });
-  const send = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], headers?: Readonly<Record<string, string>>): Promise<Answer> =>
-    Effect.runPromise(Effect.result(plane.call(entry, input, headers)));
+  const send = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], headers?: Readonly<Record<string, string>>): Promise<CommandResult> =>
+    Effect.runPromise(relay(plane.call(entry, input, headers)));
 
   const [group, rawSub, rawTarget] = argv;
   /** What a command is about: a queue, run or worker. */
@@ -235,54 +181,27 @@ export const runFactorifyCli = async (
     );
   }
 
-  const command = COMMANDS.get(group);
-  if (command) return runCommand(command, argv.slice(1), { env, plane, machine, print: opts.print ?? (() => undefined), stop: opts.stop });
+  const longest = COMMANDS.has(`${group} ${rawSub}`) ? 2 : 1;
+  const command = COMMANDS.get(argv.slice(0, longest).join(" "));
+  if (command) return runCommand(command, argv.slice(longest), { env, plane, machine, print: opts.print ?? (() => undefined), stop: opts.stop });
 
   if (group === "health") {
-    return toCliResult(await send(cp.admin.checkHealth, {}));
+    return send(cp.admin.checkHealth, {});
   }
 
   if (group === "backup-db") {
-    return toCliResult(await send(cp.admin.backupDatabase, {}));
-  }
-
-  if (group === "cp") {
-    if (sub === undefined) return misused(cpUsage);
-    if (sub === "--help" || sub === "-h" || sub === "help") return printed(cpUsage);
-    if (sub === "list") {
-      if (argv.includes("--json")) {
-        const entries = controlPlaneCatalog.map(({ id, summary, auth, http, effects }) => ({
-          id,
-          method: http.method,
-          path: http.path,
-          auth,
-          readOnly: effects.readOnly,
-          summary,
-        }));
-        return printed(JSON.stringify(entries, null, 2));
-      }
-      const width = Math.max(...controlPlaneCatalog.map((entry) => entry.id.length));
-      const lines = controlPlaneCatalog.map(
-        (entry) => `${entry.id.padEnd(width)}  ${entry.http.method} ${entry.http.path}  ${entry.summary}`,
-      );
-      return printed(lines.join("\n"));
-    }
-    const entry = findCatalogEntry(sub);
-    if (!entry) return misused(`Unknown use case: ${sub}. Run 'pnpm factorify cp list' for every id.`);
-    const parsed = inputFromFlags(entry, argv.slice(2));
-    if (parsed._tag === "usage") return misused(`${parsed.message}\n${cpUsage}`);
-    return toCliResult(await send(entry, parsed.input));
+    return send(cp.admin.backupDatabase, {});
   }
 
   if (group === "queues") {
     if (sub === "list") {
-      return toCliResult(await send(cp.queues.listQueues, {}));
+      return send(cp.queues.listQueues, {});
     }
     if (sub === "pause" || sub === "resume" || sub === "drain") {
       const qid = getFlag(argv, "--queue") ?? target;
       if (!qid) return misused("Usage: factorify queues pause|resume|drain <queueId>");
       const entry = { pause: cp.queues.pauseQueue, resume: cp.queues.resumeQueue, drain: cp.queues.drainQueue }[sub];
-      return toCliResult(await send(entry, { queueId: qid }));
+      return send(entry, { queueId: qid });
     }
     if (sub === "push" || sub === "push-csv") {
       // push-csv <file> [queueId] [factoryId] is the older positional form: positionals fill, in
@@ -300,13 +219,7 @@ export const runFactorifyCli = async (
         return misused(`Failed to read ${filePath}: ${err instanceof Error ? err.message : String(err)}`);
       }
       if (sub === "push-csv" || filePath.toLowerCase().endsWith(".csv")) {
-        return toCliResult(
-          await send(
-            cp.queues.pushCsvToQueue,
-            { queueId: qid, csv: raw, factoryId },
-            { "Content-Type": "text/csv" },
-          ),
-        );
+        return send(cp.queues.pushCsvToQueue, { queueId: qid, csv: raw, factoryId }, { "Content-Type": "text/csv" });
       }
       const decoded = decodeJsonOption(raw);
       if (Option.isNone(decoded)) return misused(`Invalid JSON in ${filePath}`);
@@ -318,7 +231,7 @@ export const runFactorifyCli = async (
         ? { factoryId, items: parsed }
         : { ...parsed, factoryId };
       const push: UseCaseContract = cp.queues.pushToQueue;
-      return toCliResult(await send(push, { ...body, queueId: qid }));
+      return send(push, { ...body, queueId: qid });
     }
   }
 
@@ -332,29 +245,27 @@ export const runFactorifyCli = async (
         ["--cursor", "cursor"],
         ["--limit", "limit"],
       ]);
-      return toCliResult(await send(cp.runTelemetry.listRuns, query));
+      return send(cp.runTelemetry.listRuns, query);
     }
     if (sub === "show" && target) {
-      return toCliResult(await send(cp.runs.getRun, { runId: target }));
+      return send(cp.runs.getRun, { runId: target });
     }
     if (sub === "resume" && target) {
       if (flagMissingValue(argv, "--from")) return misused("--from needs a step's name; leave it out to carry on where the run failed");
       const fromStage = getFlag(argv, "--from");
-      return toCliResult(
-        await send(cp.runs.resumeRun, { runId: target, ...(fromStage ? { fromStage } : {}), invalidateDownstream: true }),
-      );
+      return send(cp.runs.resumeRun, { runId: target, ...(fromStage ? { fromStage } : {}), invalidateDownstream: true });
     }
   }
 
   if (group === "workers") {
     if (sub === "list") {
-      return toCliResult(await send(cp.workers.listWorkers, {}));
+      return send(cp.workers.listWorkers, {});
     }
     if (sub === "drain" && target) {
-      return toCliResult(await send(cp.workers.drainWorker, { workerId: target }));
+      return send(cp.workers.drainWorker, { workerId: target });
     }
     if (sub === "resume" && target) {
-      return toCliResult(await send(cp.workers.resumeWorker, { workerId: target }));
+      return send(cp.workers.resumeWorker, { workerId: target });
     }
   }
 
@@ -373,12 +284,12 @@ export const runFactorifyCli = async (
   if (group === "bandits") {
     if (sub === "status") {
       const fid = getFlag(argv, "--factory");
-      return toCliResult(await send(cp.bandits.listBandits, fid ? { factoryId: fid } : {}));
+      return send(cp.bandits.listBandits, fid ? { factoryId: fid } : {});
     }
     if (sub === "select") {
       const factoryId = getFlag(argv, "--factory");
       if (!factoryId) return misused("Usage: factorify bandits select --factory <fid>");
-      return toCliResult(await send(cp.bandits.selectBanditArm, { factoryId }));
+      return send(cp.bandits.selectBanditArm, { factoryId });
     }
     if (sub === "decay") {
       const rawFactor = getFlag(argv, "--factor") ?? "0.95";
@@ -389,7 +300,7 @@ export const runFactorifyCli = async (
       }
       if (flagMissingValue(argv, "--factory")) return misused("--factory needs a factory id; leave it out to decay every factory");
       const factoryId = getFlag(argv, "--factory");
-      return toCliResult(await send(cp.bandits.decayBandits, { ...(factoryId ? { factoryId } : {}), decayFactor: factor }));
+      return send(cp.bandits.decayBandits, { ...(factoryId ? { factoryId } : {}), decayFactor: factor });
     }
   }
 
@@ -402,7 +313,7 @@ export const runFactorifyCli = async (
       ["--cursor", "cursor"],
       ["--limit", "limit"],
     ]);
-    return toCliResult(await send(cp.events.eventLog, query));
+    return send(cp.events.eventLog, query);
   }
 
   return misused(`Unknown factorify command: ${argv.join(" ")}`);

@@ -7,8 +7,8 @@ type Flags =
 export interface Takes {
   /** How many arguments that belong to no flag, such as a run's id: the fewest and the most. */
   readonly words: readonly [least: number, most: number];
-  /** Flags with a value. */
-  readonly values: ReadonlyArray<string>;
+  /** Flags with a value: these, or any that is typed. */
+  readonly values: ReadonlyArray<string> | "any";
   /** Flags without one. */
   readonly switches: ReadonlyArray<string>;
 }
@@ -54,7 +54,7 @@ export const readCommandLine = (
       switches.add(flag.name);
       continue;
     }
-    if (!takes.values.includes(flag.name)) return { ok: false, message: `Unknown option: --${flag.name}` };
+    if (flag.name === "" || (takes.values !== "any" && !takes.values.includes(flag.name))) return { ok: false, message: `Unknown option: --${flag.name}` };
     const value = valueOf(flag, args[i + 1]);
     if (value === undefined) return { ok: false, message: `--${flag.name} needs a value` };
     if (flag.inline === undefined) i += 1;
