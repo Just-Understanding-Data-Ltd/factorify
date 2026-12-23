@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { failureOf, tempDir } from "@factorify/testing/testing";
 import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse, utcDayStart } from "./index";
 
@@ -15,7 +15,7 @@ const openTwice = () => {
   const path = join(tempDir(), "jobs.db");
   const [mine, theirs] = [new DatabaseSync(path), new DatabaseSync(path)];
   mine.exec("PRAGMA journal_mode = WAL; CREATE TABLE jobs (id TEXT PRIMARY KEY, tries INTEGER NOT NULL); INSERT INTO jobs VALUES ('a', 0)");
-  return { db: drizzle({ client: mine }), theirs };
+  return { db: drizzle({ client: mine }), mine, theirs };
 };
 
 const triesOf = (db: ControlPlaneSqlite) => db.select().from(jobs).where(eq(jobs.id, "a")).get()?.tries;
@@ -49,15 +49,21 @@ describe("database work as an Effect", () => {
   });
 
   it("says what went wrong when SQLite has ended the transaction itself, as it does on a full disk", async () => {
-    const { db } = openTwice();
+    const { db, mine } = openTwice();
     db.run("CREATE TRIGGER full BEFORE UPDATE ON jobs WHEN NEW.tries = 2 BEGIN SELECT RAISE(ROLLBACK, 'disk is full'); END");
-    const failure = await failureOf(
-      inTransaction(db, (tx) => {
-        tx.update(jobs).set({ tries: 1 }).run();
-        return tx.update(jobs).set({ tries: 2 }).run();
-      }),
-    );
-    expect(failure).toMatchObject({ code: "db_error", message: "SQLite tx failed: disk is full" });
+    const write = (tries: number) => inTransaction(db, (tx) => [1, tries].map((n) => tx.update(jobs).set({ tries: n }).run()));
+    expect(await failureOf(write(2))).toMatchObject({ code: "db_error", message: "SQLite tx failed: disk is full" });
+    expect(triesOf(db)).toBe(0);
+
+    // What is written reaches the file with the commit, so that is where a full disk is mostly met.
+    const prepare = mine.prepare.bind(mine);
+    const spy = vi.spyOn(mine, "prepare").mockImplementation((query) => {
+      if (query !== "commit") return prepare(query);
+      mine.exec("ROLLBACK");
+      throw new Error("disk is full");
+    });
+    expect(await failureOf(write(3))).toMatchObject({ code: "db_error", message: "SQLite tx failed: disk is full" });
+    spy.mockRestore();
     expect(triesOf(db)).toBe(0);
   });
 

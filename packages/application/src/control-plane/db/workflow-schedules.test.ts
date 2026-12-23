@@ -26,11 +26,11 @@ const openDb = async (): Promise<SqliteDb> => {
  * another ticker or an operator does between this ticker reading the due schedules and firing one.
  */
 const interleaved = (orm: ControlPlaneSqlite, beforeFirstTx: () => void): ControlPlaneSqlite => {
-  const transaction = orm.transaction.bind(orm);
-  orm.transaction = (body, config) => {
-    orm.transaction = transaction;
+  const begin = orm.run.bind(orm);
+  orm.run = (query) => {
+    orm.run = begin;
     beforeFirstTx();
-    return orm.transaction(body, config);
+    return orm.run(query);
   };
   return orm;
 };

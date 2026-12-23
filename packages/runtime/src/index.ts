@@ -1,4 +1,4 @@
-import type { SQL } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { NodeSQLiteRunResult } from "drizzle-orm/node-sqlite";
 import type { SQLiteAsyncDatabase } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Option, Schema } from "effect";
@@ -57,22 +57,18 @@ export const inTransaction = <A>(
   behavior: "immediate" | "deferred" = "immediate",
 ): Effect.Effect<A, ControlPlaneError> =>
   attempt("tx", () => {
-    // SQLite ends the transaction itself after some failures, such as a full disk. Drizzle's rollback then fails, and hides why.
-    let failure: Error | undefined;
+    db.run(sql.raw(`begin ${behavior}`));
     try {
-      return db.transaction(
-        (tx) => {
-          try {
-            return { answer: body(tx) };
-          } catch (err) {
-            if (err instanceof Error) failure = err;
-            throw err;
-          }
-        },
-        { behavior },
-      );
+      const answer = body(db);
+      db.run(sql`commit`);
+      return { answer };
     } catch (err) {
-      throw failure ?? err;
+      try {
+        db.run(sql`rollback`);
+      } catch {
+        // SQLite has ended the transaction itself, as on a full disk. Drizzle's `transaction` would report this, and not why.
+      }
+      throw err;
     }
   }).pipe(
     Effect.flatMap(({ answer }) => (answer instanceof ControlPlaneError ? Effect.fail(answer) : Effect.succeed(answer))),

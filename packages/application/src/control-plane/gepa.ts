@@ -52,7 +52,7 @@ const decodeCriteria = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(Schema.Union([Schema.String, Schema.Struct({ id: Schema.String, label: Schema.String })]))),
 );
 
-/** Why no proposal was made, when asking again may work without anything having been learnt or changed. */
+/** Why no proposal was made, when asking again may work without anything having been learnt or changed. Only this is a conflict. */
 const notYet = (message: string): ControlPlaneError => refuse("conflict", message);
 
 interface ProposalRequest {
