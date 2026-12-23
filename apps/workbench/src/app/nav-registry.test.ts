@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { WorkbenchRoute, type WorkbenchRouteValue } from "@wb/lib/routes";
-import { isShown, pageTitleForRoute, WORKBENCH_NAV, WORKBENCH_SETTINGS } from "./nav-registry";
+import { isShown, pageTitleForRoute, shownItems, WORKBENCH_NAV, WORKBENCH_SETTINGS } from "./nav-registry";
 
 const items = [...WORKBENCH_NAV.flatMap((group) => group.items), ...WORKBENCH_SETTINGS];
 
@@ -21,6 +21,11 @@ it("leads to each page by its address", () => {
     ["Events Stream", "/events"],
     ["Audit Log", "/audit"],
   ]);
+});
+
+it("leaves a hidden page out of the menu, and nothing else", () => {
+  const shown = WORKBENCH_NAV.flatMap((group) => shownItems(group.items));
+  expect(items.filter((item) => !shown.includes(item) && !WORKBENCH_SETTINGS.some((setting) => setting === item)).map((item) => item.label)).toEqual(["Benchmarks"]);
 });
 
 it("marks one item for each page, and names the page after it", () => {

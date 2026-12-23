@@ -4,7 +4,7 @@ import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Icon } from "@wb/lib/icon";
 import { ExternalLinkIcon, MenuIcon, SettingsIcon, XIcon } from "@wb/lib/icons";
-import { isShown, pageTitleForRoute, WORKBENCH_NAV, WORKBENCH_SETTINGS } from "@wb/app/nav-registry";
+import { isShown, pageTitleForRoute, shownItems, WORKBENCH_NAV, WORKBENCH_SETTINGS } from "@wb/app/nav-registry";
 import { cn } from "@wb/lib/utils";
 import { WorkbenchRoute, type WorkbenchRouteValue } from "@wb/lib/routes";
 
@@ -18,7 +18,7 @@ const renderNavList = <Msg>(
     WORKBENCH_NAV.map(({ label, items }) =>
       h.div.key(label).class("space-y-1").children(
         h.div.class("px-2.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80").children(label),
-        items.map((item) =>
+        shownItems(items).map((item) =>
           "href" in item
             ? h.a
                 .key(item.label)

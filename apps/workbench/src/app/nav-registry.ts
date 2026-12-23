@@ -23,6 +23,8 @@ interface PageItem {
   readonly route: WorkbenchRouteValue;
   /** The pages below it, which the menu does not name. */
   readonly pages?: ReadonlyArray<WorkbenchRouteValue["_tag"]>;
+  /** Left out of the menu for now. Its address still works. */
+  readonly hidden?: true;
 }
 
 /** A link that leaves the workbench, such as the API docs. */
@@ -48,7 +50,7 @@ export const WORKBENCH_NAV: ReadonlyArray<{ readonly label: string; readonly ite
     items: [
       { label: "Review", icon: BadgeCheckIcon, route: WorkbenchRoute.Annotate({ search: {} }), pages: ["AnnotateRun", "Comparison"] },
       { label: "Annotations", icon: FileTextIcon, route: WorkbenchRoute.Annotations({ search: {} }) },
-      { label: "Benchmarks", icon: SparklesIcon, route: WorkbenchRoute.Benchmarks({ search: {} }) },
+      { label: "Benchmarks", icon: SparklesIcon, route: WorkbenchRoute.Benchmarks({ search: {} }), hidden: true },
       { label: "Bandits & GEPA", icon: PieChartIcon, route: WorkbenchRoute.Bandits({ search: {} }) },
     ],
   },
@@ -66,6 +68,9 @@ export const WORKBENCH_SETTINGS: ReadonlyArray<PageItem> = [
   { label: "Events Stream", icon: TerminalIcon, route: WorkbenchRoute.Events({ search: {} }) },
   { label: "Audit Log", icon: ShieldAlertIcon, route: WorkbenchRoute.Audit({ search: {} }) },
 ];
+
+/** What the menu shows of a group. */
+export const shownItems = (items: ReadonlyArray<PageItem | LinkItem>) => items.filter((item) => !("hidden" in item));
 
 /** Whether an item is the one for the page that is open. */
 export const isShown = ({ route, pages }: PageItem, open: WorkbenchRouteValue): boolean => route._tag === open._tag || (pages?.includes(open._tag) ?? false);
