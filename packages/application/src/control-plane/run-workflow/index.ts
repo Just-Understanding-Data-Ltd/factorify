@@ -6,10 +6,14 @@
  */
 import { Cause, Effect } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
+import { takeBackArmTrial } from "@domains/bandit-arms";
 import { evaluateApprovalGate } from "@domains/factories";
 import {
   addEntryCost,
+  applyRunReset,
   attemptsUsed,
+  awaitChildAgain,
+  childLeftOff,
   CLEAR_RUN_LEASE,
   closeAttempt,
   countLiveEntries,
@@ -24,6 +28,7 @@ import {
   forgottenValue,
   holdRunForReview,
   holdsRunLease,
+  isTerminalRunStatus,
   lastSentBack,
   lastVerdict,
   liveEntries,
@@ -33,6 +38,8 @@ import {
   openReviewGate,
   pendingCancelRequest,
   pinnedWorkflow,
+  pinRunManifest,
+  planRunReset,
   recordDecidedGate,
   recordDivergence,
   recordRunScore,
@@ -44,6 +51,7 @@ import {
   type RunEntryRow,
   runInput,
   type RunSpans,
+  runStatus,
   spawnChildRun,
   type SpawnedChildRun,
   startEntry,
@@ -53,6 +61,7 @@ import {
   wasCutOff,
   type WorkflowRun,
 } from "@domains/factory-runs";
+import { someWorkerHas } from "@domains/hosts";
 import {
   type AskWaitInput,
   type AskWaitReply,
@@ -77,6 +86,7 @@ import {
   type StopStepReply,
   turnedDown,
   type Wait,
+  workflowKey,
   type WorkflowRef,
 } from "@factorify/sdk/protocol";
 import type { EventBus } from "../adapters";
@@ -335,6 +345,33 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     );
   };
 
+  /**
+   * The child that a resumed run goes on with (INV-DUR-059). One that has ended is resumed, so what it did and paid for
+   * stands, and one that passed since gives its value again. None when there is none, or it cannot go on.
+   */
+  const goOnWithChild = (
+    runId: string,
+    wait: Extract<Wait, { readonly kind: "child" }>,
+    at: string,
+  ): { readonly childRunId: string; readonly events: ReadonlyArray<FactoryEventEnvelope> } | undefined => {
+    const childRunId = childLeftOff(orm, runId, wait);
+    const child = childRunId === undefined ? undefined : findWorkflowRun(orm, childRunId);
+    if (childRunId === undefined || !child) return undefined;
+    if (!isTerminalRunStatus(runStatus(orm, childRunId))) return { childRunId, events: [] };
+    const versionOf = (manifestJson: string) => {
+      const workflow = pinnedWorkflow(manifestJson);
+      return workflow ? workflowKey(workflow) : "";
+    };
+    const version = versionOf(child.manifest_json);
+    // A new child of the same version would wait for a worker just as long.
+    if (version !== versionOf(pinRunManifest(orm, wait.factoryId, "{}")) && !someWorkerHas(orm, version)) return undefined;
+    const planned = planRunReset(orm, { runId: childRunId, invalidateDownstream: true });
+    const reset = planned.ok ? applyRunReset(orm, planned.plan, { mode: "resume", actor: `run:${runId}`, at }) : planned;
+    if (!planned.ok || !reset.ok) return undefined;
+    takeBackArmTrial(orm, { ...planned.plan, passed: planned.plan.fromStatus === "passed", at });
+    return { childRunId, events: [...reset.relatedEvents, reset.event] };
+  };
+
   /** Start a wait: set the timer, start the child run, or let the factory's rule approve the review. */
   const startWait = (
     run: LeasedRun,
@@ -372,7 +409,13 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         return { events };
       }
       case "child": {
-        // A child of its own for each start, so a step that is done again does not get the old child back.
+        const left = goOnWithChild(runId, wait, at);
+        if (left) {
+          startEntry(orm, { ...entry, childRunId: left.childRunId });
+          awaitChildAgain(orm, { runId, stageId: wait.name, factoryId: wait.factoryId, childRunId: left.childRunId, inputJson: JSON.stringify(wait.input), at });
+          return { events: left.events };
+        }
+        // Otherwise a child of its own for each start, so a step that is done again does not get the old child back.
         const childRunId = newHexId("run");
         const spawned = spawnChildRun(
           orm,

@@ -4,19 +4,19 @@
  * terminal status), forgets what is to be done again, supersedes pending approval gates and records
  * one run_reset event, all in one transaction.
  */
-import { eq } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, lt, or } from "drizzle-orm";
 import { ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
-import { isNote, VALUE_UNREADABLE } from "@factorify/sdk/protocol";
+import { isNote, VALUE_UNREADABLE, type Wait } from "@factorify/sdk/protocol";
 import { endedAttempts } from "./run-attempts";
 import { cancelRunInTransaction } from "./run-cancellation";
-import { entriesFrom, forgetEntries, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
+import { asEntryRow, entriesFrom, entryOutcome, forgetEntries, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
 import { supersedePendingApprovals } from "./run-scope";
 import { CLEAR_RUN_LEASE, isLegalRunTransition, transitionRun, type RunColumnPatch } from "./run-state-machine";
 import { isRunStatus, isTerminalRunStatus, type RunStatus } from "./run-status";
 import { pinnedWorkflow } from "./run-version-pin";
 import { recordDecidedGate, recordRunScore } from "./run-progress";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
-import { factoryRuns } from "./schema";
+import { approvalGates, factoryRuns, workflowJournal } from "./schema";
 
 export interface RunResetPlan {
   readonly runId: string;
@@ -68,7 +68,8 @@ const planAgain = (
   const unread = run.status === "failed" ? unreadSignal(db, run.runId, live) : undefined;
   const failed = isTerminalRunStatus(run.status) && run.status !== "passed" ? live.filter((entry) => entry.status === "failed" || entry === unread) : [];
   const again = new Set([...failed, ...(target ? (params.invalidateDownstream ? entriesFrom(live, target) : [target]) : [])]);
-  const sentBackTo = toStage ?? failed[0]?.activity_name;
+  // The run may have got over the failures before the last one.
+  const sentBackTo = toStage ?? failed.at(-1)?.activity_name;
   return { toStage: sentBackTo ?? run.currentStage, entries: live.filter((entry) => again.has(entry)), sentBackTo };
 };
 
@@ -221,4 +222,45 @@ export const applyRunReset = (
         code: "conflict",
         message: `Run "${runId}" changed status to "${result.currentStatus ?? "deleted"}" before it could be reset`,
       };
+};
+
+/**
+ * The child run that a parent goes on with when it asks for a child again after a resume: the one it asked for last
+ * with the same wait, when that did not pass, or was stopped with the parent. None when the run was sent back to that
+ * wait while it was open, or to something that had finished before it started, because that work is to be done anew.
+ */
+export const childLeftOff = (db: ControlPlaneSqlite, runId: string, wait: Wait): string | undefined => {
+  const last = asEntryRow(
+    db
+      .select()
+      .from(workflowJournal)
+      .where(and(eq(workflowJournal.run_id, runId), eq(workflowJournal.activity_name, wait.name), eq(workflowJournal.status, "invalidated")))
+      .orderBy(desc(workflowJournal.started_seq))
+      .limit(1)
+      .get(),
+  );
+  if (!last || last.child_run_id === null || last.wait_json !== JSON.stringify(wait) || entryOutcome(last)?.ok) return undefined;
+  const doneAnew = db
+    .select({ id: approvalGates.id })
+    .from(approvalGates)
+    .leftJoin(
+      workflowJournal,
+      and(
+        eq(workflowJournal.run_id, approvalGates.run_id),
+        eq(workflowJournal.activity_name, approvalGates.rewind_to_stage),
+        eq(workflowJournal.status, "invalidated"),
+        eq(workflowJournal.updated_at, approvalGates.resolved_at),
+        lt(workflowJournal.finished_seq, last.started_seq),
+      ),
+    )
+    .where(
+      and(
+        eq(approvalGates.run_id, runId),
+        eq(approvalGates.decision, "rewind"),
+        gte(approvalGates.resolved_at, last.updated_at),
+        or(isNotNull(workflowJournal.id), last.finished_seq === null ? eq(approvalGates.resolved_at, last.updated_at) : undefined),
+      ),
+    )
+    .get();
+  return doneAnew ? undefined : last.child_run_id;
 };

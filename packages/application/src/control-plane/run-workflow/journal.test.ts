@@ -35,6 +35,24 @@ describe("steps", () => {
     expect(yield* t.entries("r1")).toMatchObject([{ name: "write", status: "running", attempt: 2, workerId: "w2" }]);
   })));
 
+  // @spec INV-WF-082
+  it("records of a resumed run that a changed workflow left a step out, unless what is tried again had started before that finished", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.step("film");
+    yield* run.startStep("check");
+    yield* run.finishStep("check", failed("off"));
+    yield* run.step("cut");
+    yield* run.finish(failed("bug"));
+    yield* t.resume("r1");
+    const { attempt } = yield* t.take("r1");
+    const startInstead = (name: string, insteadOf: string) =>
+      t.deps.runWorkflow.startStep("w1", { runId: "r1", attempt, name, kind: "step", insteadOf }).pipe(Effect.map(() => t.eventsOf("r1", "replay_diverged")));
+    // What "check" says this time may make "cut" needless.
+    expect(yield* startInstead("trim", "cut")).toEqual([]);
+    expect(yield* startInstead("clip", "film")).toEqual([{ stageId: "clip", attempt, insteadOf: "film" }]);
+  })));
+
   // @spec INV-WF-007
   it("adds what a try cost to its entry once, and keeps the file it made with the run", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");

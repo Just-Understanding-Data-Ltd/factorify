@@ -66,6 +66,32 @@ describe("a replay that asks for something else than its run did", () => {
       }),
     ));
 
+  // @spec INV-WF-082
+  it("is recorded of a resumed run too, unless what is tried again had started before the entry left out had finished", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fails = step("check", new StepError({ signature: "off", message: "off" }));
+        const flow =
+          (film: string, cut: string): Code =>
+          (work) =>
+            Effect.gen(function* () {
+              yield* work(film);
+              yield* Effect.exit(fails);
+              yield* work(cut);
+              return yield* step("upload", new StepError({ signature: "bug", message: "bug" }));
+            });
+        const { memory, attempt } = makeRun();
+        yield* attempt(flow("film", "cut"));
+        memory.rerun();
+        // What "check" says this time could have made "cut" needless.
+        yield* attempt(flow("film", "trim"));
+        expect(memory.diverged()).toEqual([]);
+        memory.rerun();
+        yield* attempt(flow("clip", "trim"));
+        expect(memory.diverged()).toEqual([{ attempt: 3, name: "clip", insteadOf: "film" }]);
+      }),
+    ));
+
   const stop = humanReview("approve");
   // @spec INV-WF-082
   it.each<[string, Code]>([

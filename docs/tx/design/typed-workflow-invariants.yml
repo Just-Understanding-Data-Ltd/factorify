@@ -152,7 +152,7 @@ invariants:
     subsystem: waits
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
   - id: INV-WF-018
-    rule: "A child entry shall have exactly one child run, which carries on without its parent's worker, or none when it may not be started, and then the entry shall finish at once as failed (child_refused). When the child ends, however it ends, the entry shall finish with the child's value if it passed and with a failure if it did not."
+    rule: "A child entry shall have exactly one child run, which carries on without its parent's worker, or none when it may not be started, and then the entry shall finish at once as failed (child_refused). When the child ends, however it ends, the entry shall finish with the child's value if it passed and with a failure if it did not. A child run may have a second entry when the first did not pass and its parent was resumed (INV-DUR-059), but never two that wait at once."
     enforcement: integration_test
     subsystem: waits
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
@@ -272,7 +272,7 @@ invariants:
     subsystem: checks
     test_ref: packages/application/src/control-plane/run-workflow/arm-reward.test.ts
   - id: INV-WF-043
-    rule: "When a step publishes a file, the control plane shall have it on record before the step goes on, with its hash and size, whether or not the step returns it. Every picture, video or sound that a step published shall be served while the run's history is kept, also one that only an older worker's labels name."
+    rule: "When a step publishes a file, the control plane shall have it on record before the step goes on, with its hash and size, whether or not the step returns it. A file on record shall be served for good, also when the run's history was deleted. A picture, video or sound that only an older worker's labels name shall be served while that history is kept."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/worker/src/step-host.test.ts
@@ -402,7 +402,7 @@ invariants:
     subsystem: journal
     test_ref: packages/sdk/src/mistakes.test.ts
   - id: INV-WF-082
-    rule: "When a replay starts an entry that the run's journal has never held while a finished entry of the run has not been asked for, the control plane shall record one replay_diverged event for that attempt that names the new entry and the earliest finished one left out, the run's page and its diagnosis shall say so, and the run shall go on. Nothing shall be recorded of a run that has forgotten an entry, as one that was sent back or tries a failed step again has, nor where a replay of unchanged code can leave something out: the branches of a race that is decided, a step that a sibling's failure stopped, and a deferred that was answered twice."
+    rule: "When a replay starts an entry that the run's journal has never held while a finished entry of the run has not been asked for, the control plane shall record one replay_diverged event for that attempt that names the new entry and the earliest finished one left out, the run's page and its diagnosis shall say so, and the run shall go on. Nothing shall be recorded when an entry that was forgotten, as by a rewind or to try a failed step again, had started before the one left out had finished, nor where a replay of unchanged code can leave something out: the branches of a race that is decided, a step that a sibling's failure stopped, and a deferred that was answered twice."
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/diverged.test.ts
@@ -432,7 +432,7 @@ invariants:
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
   - id: INV-WF-086
-    rule: "When several timers of one run are due and not finished yet, the control plane shall finish them in the order of their time, whether the clock sweep, a wait that is asked for or a worker that leaves the run is the first to look at one."
+    rule: "When several timers of one run are due and not finished yet, the control plane shall finish them in the order of their time, whether the clock sweep, a wait that is asked for, a signal that is sent or a worker that leaves the run is the first to look at one. A timer that is due when a signal comes shall finish before the wait which that signal answers. A decision on a review that is still open shall be taken all the same."
     enforcement: integration_test
     subsystem: waits
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
@@ -476,7 +476,7 @@ failure_modes:
 edge_cases:
   - "A passed run that nothing scored gives its arm the whole reward, as passing is all that is known of it."
   - "An entry that started before X finished cannot have used X's value, so going back to X keeps it, even if it finished later."
-  - "A timer, signal or child run that was forgotten starts again: the timer runs from the beginning, the signal has to be sent again, and a new child run is created."
+  - "A timer, signal or child run that was forgotten starts again: the timer runs from the beginning, the signal has to be sent again, and a new child run is created, unless the run goes on with the one it had (INV-DUR-059)."
   - "A verdict a workflow ignores still counts at the end: a later passing eval or an approval has to answer it."
   - "An approval by the factory's rule answers an earlier verdict just as a person's does."
   - "A step without needs takes no room in a worker queue."

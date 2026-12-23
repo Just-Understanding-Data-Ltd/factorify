@@ -5,6 +5,7 @@ import { sweepControlPlane } from "../maintenance";
 import { failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
 import { resolveApproval } from "../use-cases/approvals";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
+import { resumeRun } from "../use-cases/runs";
 import { sendRunSignal } from "../use-cases/workflow-signals";
 
 useWorkflowTest();
@@ -554,8 +555,193 @@ describe("child runs", () => {
     const again = yield* t.take("r1");
     yield* again.step("write", "draft two");
     yield* again.ask(child("part"));
-    const second = (yield* t.entries("r1")).filter((e) => e.name === "part").at(-1)?.childRunId;
+    const second = yield* lastChildOf("r1", "part");
     expect(second).not.toBe(first);
+  })));
+
+  /** The child that a run waits for at an entry, or waited for last. */
+  const lastChildOf = (runId: string, name: string) =>
+    t.entries(runId).pipe(Effect.map((all) => all.filter((entry) => entry.name === name).at(-1)?.childRunId ?? ""));
+
+  /** A parent whose child made its film and then failed at the upload, and which failed with it. */
+  const failedWithChild = Effect.gen(function* () {
+    yield* reopen(NEVER_SLOWS);
+    const run = yield* t.begin("r1");
+    yield* run.ask(child("part"));
+    yield* run.waitFor("part");
+    const childId = yield* lastChildOf("r1", "part");
+    const part = yield* t.take(childId);
+    yield* part.step("film", "clip");
+    yield* part.startStep("upload");
+    yield* part.finishStep("upload", failed("no_key"));
+    yield* part.finish(failed("no_key"));
+    const told = yield* t.take("r1");
+    expect(yield* told.ask(child("part"))).toEqual({ state: "ready", outcome: failed("no_key") });
+    yield* told.finish(failed("no_key"));
+    later(1000);
+    return childId;
+  });
+
+  // @spec INV-DUR-059
+  it("goes on where it failed when its parent is resumed, and does no finished step again", () => Effect.runPromise(Effect.gen(function* () {
+    const childId = yield* failedWithChild;
+    const trials = t.arm()["trials"];
+    yield* t.resume("r1");
+    const parent = yield* t.take("r1");
+    expect(yield* parent.ask(child("part"))).toEqual({ state: "waiting" });
+    // A call the worker sent again starts nothing more.
+    expect(yield* parent.ask(child("part"))).toEqual({ state: "waiting" });
+    expect(yield* parent.waitFor("part")).toBe("sleeping");
+    expect(yield* lastChildOf("r1", "part")).toBe(childId);
+    expect(yield* t.journal(childId)).toEqual(["film:completed", "upload:forgotten"]);
+    const part = yield* t.take(childId);
+    yield* part.step("upload");
+    expect(yield* part.finish(ok("clip"))).toBe("passed");
+    const told = yield* t.take("r1");
+    expect(yield* told.ask(child("part"))).toEqual({ state: "ready", outcome: ok("clip") });
+    expect(yield* told.finish()).toBe("passed");
+    // Each of the two runs is one trial of the arm, however often it was resumed.
+    expect([trials, t.arm()]).toEqual([2, { trials: 2, successes: 2, reward_sum: 2 }]);
+    expect((yield* t.deps.runHierarchy.listActivities("r1", "part")).flatMap(({ child_run_id, status }) => (child_run_id === childId ? [status] : []))).toEqual(["failed", "completed"]);
+  })));
+
+  // @spec INV-DUR-059
+  it("gives its value to the parent when it was resumed first, whether it has passed by then or not", () => Effect.runPromise(Effect.gen(function* () {
+    for (const isDone of [true, false]) {
+      const childId = yield* failedWithChild;
+      yield* t.resume(childId);
+      const mended = yield* t.take(childId);
+      yield* mended.step("upload");
+      if (isDone) yield* mended.finish(ok("clip"));
+      yield* t.resume("r1");
+      const parent = yield* t.take("r1");
+      yield* parent.ask(child("part"));
+      yield* parent.waitFor("part");
+      if (isDone) yield* (yield* t.take(childId)).finish(ok("clip"));
+      else yield* mended.finish(ok("clip"));
+      expect(yield* (yield* t.take("r1")).ask(child("part"))).toEqual({ state: "ready", outcome: ok("clip") });
+      expect(yield* lastChildOf("r1", "part")).toBe(childId);
+      expect(yield* t.journal(childId)).toEqual(["film:completed", "upload:forgotten", "upload:completed"]);
+    }
+  })));
+
+  // @spec INV-DUR-059
+  it.each([cancelRun, terminateRun])("goes on after its parent's end had stopped it, and so does a child of its own", (end) => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(child("part"));
+    yield* run.waitFor("part");
+    const childId = yield* lastChildOf("r1", "part");
+    const part = yield* t.take(childId);
+    yield* part.step("film", "clip");
+    yield* part.ask(child("sound"));
+    yield* part.waitFor("sound");
+    const below = yield* lastChildOf(childId, "sound");
+    const sound = yield* t.take(below);
+    yield* sound.step("voice");
+    yield* sound.ask(signal("go"));
+    yield* sound.waitFor("go");
+    yield* end.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
+    expect([t.runRow(childId).status, t.runRow(below).status]).toEqual(["cancelled", "cancelled"]);
+    later(1000);
+
+    yield* t.resume("r1");
+    yield* (yield* t.take("r1")).ask(child("part"));
+    expect(yield* lastChildOf("r1", "part")).toBe(childId);
+    yield* (yield* t.take(childId)).ask(child("sound"));
+    expect(yield* lastChildOf(childId, "sound")).toBe(below);
+    expect((yield* t.journal(childId)).at(0)).toBe("film:completed");
+    expect((yield* t.journal(below)).at(0)).toBe("voice:completed");
+  })));
+
+  /** The child that the resumed parent gets when it asks for one with this input. */
+  const childAgain = Effect.fnUntraced(function* (n: number) {
+    const parent = yield* t.take("r1");
+    yield* parent.step("write");
+    expect(yield* parent.ask({ ...child("part"), input: { n } })).toEqual({ state: "waiting" });
+    return yield* lastChildOf("r1", "part");
+  });
+
+  // @spec INV-DUR-059
+  it("is another one when the run is sent back to a step before it, or asks for something else", () => Effect.runPromise(Effect.gen(function* () {
+    const first = yield* failedWithChild;
+    yield* t.resume("r1", "write");
+    expect(yield* childAgain(1)).not.toBe(first);
+
+    const second = yield* failedWithChild;
+    yield* t.resume("r1");
+    expect(yield* childAgain(2)).not.toBe(second);
+
+    // The parent was cancelled first, and sent back after that.
+    yield* reopen(NEVER_SLOWS);
+    const run = yield* t.begin("r2");
+    yield* run.ask(child("part"));
+    yield* run.waitFor("part");
+    const third = yield* lastChildOf("r2", "part");
+    yield* cancelRun.run(t.deps, { runId: "r2", actor: "alice", reason: "stop" });
+    later(1000);
+    yield* t.resume("r2", "write");
+    yield* (yield* t.take("r2")).ask(child("part"));
+    expect(yield* lastChildOf("r2", "part")).not.toBe(third);
+  })));
+
+  // @spec INV-DUR-059
+  it.each([
+    ["goes on when a resume has a note and names no step, though the workflow had got over a failed step before it", undefined, true],
+    ["is another one when a resume names a step before it that had failed", "check", false],
+  ] as const)("%s", (_, fromStage, isSame) => Effect.runPromise(Effect.gen(function* () {
+    yield* reopen(NEVER_SLOWS);
+    const run = yield* t.begin("r1");
+    yield* run.startStep("check");
+    yield* run.finishStep("check", failed("off"));
+    yield* run.ask(child("part"));
+    yield* run.waitFor("part");
+    const first = yield* lastChildOf("r1", "part");
+    yield* (yield* t.take(first)).finish(failed("no_key"));
+    yield* (yield* t.take("r1")).finish(failed("no_key"));
+    later(1000);
+    yield* resumeRun.run(t.deps, { runId: "r1", note: "The key is there", ...(fromStage ? { fromStage } : {}) });
+    const again = yield* t.take("r1");
+    yield* again.step("check");
+    yield* again.ask(child("part"));
+    expect((yield* lastChildOf("r1", "part")) === first).toBe(isSame);
+  })));
+
+  // @spec INV-DUR-059
+  it("is another one when a reviewer sends the run back past a child whose failure the workflow got over", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(child("part"));
+    yield* run.waitFor("part");
+    const first = yield* lastChildOf("r1", "part");
+    yield* (yield* t.take(first)).finish(failed("no_key"));
+    const told = yield* t.take("r1");
+    yield* told.ask(child("part"));
+    yield* told.ask(review("ok"));
+    yield* told.waitFor("ok");
+    yield* t.decide("r1", "ok", "rewind", { rewindToStage: "write", note: "again" });
+    expect(yield* childAgain(1)).not.toBe(first);
+  })));
+
+  // @spec INV-DUR-059
+  it("is another one when an operator names the wait itself while it is still open", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(child("part"));
+    yield* run.waitFor("part");
+    const first = yield* lastChildOf("r1", "part");
+    yield* t.resume("r1", "part");
+    expect(t.runRow(first).status).toBe("cancelled");
+    expect(yield* childAgain(1)).not.toBe(first);
+  })));
+
+  // @spec INV-DUR-059
+  it.each([
+    ["its history was deleted", "UPDATE factory_runs SET history_pruned_at = 'then' WHERE id = ?"],
+    ["no worker has its workflow any more", "UPDATE factory_runs SET manifest_json = json_set(manifest_json, '$.workflow.version', 0) WHERE id = ?"],
+  ])("is another one when it cannot go on: %s", (_, change) => Effect.runPromise(Effect.gen(function* () {
+    const first = yield* failedWithChild;
+    t.db.raw.prepare(change).run(first);
+    yield* t.resume("r1");
+    expect(yield* childAgain(1)).not.toBe(first);
+    expect(t.runRow(first).status).toBe("failed");
   })));
 });
 
@@ -577,6 +763,32 @@ describe("several waits", () => {
     // The workflow took the timer's branch and never asks for the review again: it does not block the end.
     expect(yield* again.finish()).toBe("passed");
     expect(yield* t.journal("r1")).toEqual(["write:completed", "deadline:completed", "ok:forgotten"]);
+  })));
+
+  // @spec INV-WF-086
+  it("lets a deadline win that passed before the signal was sent, though nothing had looked at the clock yet", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(timer("deadline", 60_000));
+    yield* run.ask(signal("reply"));
+    yield* run.waitFor("deadline", "reply");
+    // The control plane was off all the while.
+    later(3_600_000);
+    const sent = yield* t.send("r1", "reply", "too late");
+    expect(sent.nextRunStatus).toBe("queued");
+    expect(t.eventsOf("r1", "run_transitioned").at(-1)).toMatchObject({ kind: "wake", reason: "timer_due" });
+    yield* t.register("w1");
+    expect((yield* (yield* t.take("r1")).open()).finished.map(({ name }) => name)).toEqual(["write", "deadline", "reply"]);
+  })));
+
+  // @spec INV-WF-086
+  it("still takes a decision that comes by signal when a timer beside the review is due", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(timer("deadline", 60_000));
+    yield* run.ask(review("ok"));
+    yield* run.waitFor("deadline", "ok");
+    later(61_000);
+    yield* t.send("r1", "human_approval:ok", { decision: "rewind", reviewer: "bob", rewindToStage: "write", note: "again" });
+    expect(yield* t.journal("r1")).toEqual(["write:forgotten", "deadline:forgotten", "ok:forgotten"]);
   })));
 
   // @spec INV-DUR-017

@@ -3,19 +3,21 @@
  * although it left out something finished, whose work may now be done and paid for a second time. The worker sees
  * it in a replay; what is kept of it is one event for each attempt, which the run's page and its diagnosis read.
  */
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, lt } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
+import { findEntry } from "./run-entries";
 import { factoryEvents, workflowJournal } from "./schema";
 
 const decodePayload = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ insteadOf: Schema.String })));
 
 /**
  * Record that a new entry came instead of a finished one, inside the caller's transaction. Returns the event the
- * first time in an attempt. A run that was sent back or resumed may go another way, so nothing is said of it.
+ * first time in an attempt. What a resumed run tries again may end differently this time, so nothing is said of
+ * something finished that came after the start of that: the workflow may have no need of it any more.
  */
 export const recordDivergence = (
   db: ControlPlaneSqlite,
@@ -25,12 +27,14 @@ export const recordDivergence = (
   const { runId, attempt } = run;
   const { name, insteadOf, workerId, at } = started;
   if (insteadOf === undefined) return undefined;
-  const wentBack = db
+  const finishedSeq = findEntry(db, runId, insteadOf)?.finished_seq ?? null;
+  if (finishedSeq === null) return undefined;
+  const mayGoAnotherWay = db
     .select({ id: workflowJournal.id })
     .from(workflowJournal)
-    .where(and(eq(workflowJournal.run_id, runId), eq(workflowJournal.status, "invalidated")))
+    .where(and(eq(workflowJournal.run_id, runId), eq(workflowJournal.status, "invalidated"), lt(workflowJournal.started_seq, finishedSeq)))
     .get();
-  if (wentBack) return undefined;
+  if (mayGoAnotherWay) return undefined;
   const event = makeFactoryEventEnvelope({
     eventType: "replay_diverged",
     actor: `worker:${workerId}`,

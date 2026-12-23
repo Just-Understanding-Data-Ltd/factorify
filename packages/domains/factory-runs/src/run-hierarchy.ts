@@ -4,7 +4,7 @@
  * uploaded to it.
  */
 import { createHash } from "node:crypto";
-import { and, asc, eq, max, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, max, ne } from "drizzle-orm";
 import { type Effect, Option, Schema } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeJson, newHexId } from "@factorify/runtime";
 import { listRunAttachmentArtifacts, type RunArtifact } from "./run-artifacts";
@@ -260,6 +260,19 @@ export const spawnChildRun = (
     at: spawn.at,
   });
   return child(true, childRunId, activityId, "queued");
+};
+
+/** Show that a parent waits again for a child run it already has. The activity that says how it ended before is kept. */
+export const awaitChildAgain = (
+  db: ControlPlaneSqlite,
+  { childRunId, ...wait }: { readonly runId: string; readonly stageId: string; readonly factoryId: string; readonly childRunId: string; readonly inputJson: string; readonly at: string },
+): void => {
+  const open = db
+    .select({ id: runActivities.id })
+    .from(runActivities)
+    .where(and(eq(runActivities.child_run_id, childRunId), eq(runActivities.activity_kind, "child_workflow"), inArray(runActivities.status, ["scheduled", "running"])))
+    .get();
+  if (!open) scheduleActivity(db, { ...wait, childRunId, activityName: `subworkflow:${wait.factoryId}`, activityKind: "child_workflow" });
 };
 
 const buildChildTree = (
