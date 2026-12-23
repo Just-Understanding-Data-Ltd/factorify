@@ -6,7 +6,8 @@ import {
   findCatalogEntry,
   type UseCaseContract,
 } from "@factorify/application/control-plane/catalog";
-import { Effect, Option, Result, Schema, SchemaIssue } from "effect";
+import { listed } from "@factorify/application/control-plane/schemas";
+import { Effect, Option, Result, Schema, SchemaAST, SchemaIssue } from "effect";
 import { type Command, type CommandResult, misuse, printed } from "./command";
 
 /** What the control plane answers, as it sent it. */
@@ -45,6 +46,11 @@ const decodeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
 const decodeJsonObject = Schema.decodeEffect(Schema.fromJsonString(Schema.JsonObject));
 const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1();
 
+const fieldsOf = ({ input }: UseCaseContract): ReadonlyArray<string> | undefined => {
+  const ast = SchemaAST.toEncoded(input.ast);
+  return SchemaAST.isObjects(ast) ? ast.propertySignatures.map(({ name }) => String(name)) : undefined;
+};
+
 /** The flags that a use case does not take as the text they are, read as JSON: a number, `true`, a list. */
 const notText = (entry: UseCaseContract, input: Schema.JsonObject, flags: Readonly<Record<string, string>>): Schema.JsonObject => {
   const read = Schema.decodeUnknownResult(entry.input, { errors: "all" })(input);
@@ -65,6 +71,10 @@ export const cpCall: Command = {
     if (!entry) return yield* misuse(`Unknown use case: ${id}. Run 'pnpm factorify cp list' for every id.`);
     const { json = "{}", ...flags } = Object.fromEntries(values);
     const input = { ...(yield* decodeJsonObject(json).pipe(Effect.mapError(() => misuse("--json must be a JSON object")))), ...flags };
+    // The control plane would leave it out, and decay the arms of every factory when --factoryId is misspelled.
+    const fields = fieldsOf(entry);
+    const unknown = Object.keys(input).find((name) => fields?.includes(name) === false);
+    if (unknown !== undefined) return yield* misuse(`${id} has no field "${unknown}". ${fields?.length ? `It takes: ${listed(fields)}` : "It takes none."}`);
     return yield* relay(plane.call(entry, { ...input, ...notText(entry, input, flags) }));
   }),
 };

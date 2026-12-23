@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
 import { Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseJson, tempDir } from "@factorify/testing/testing";
@@ -297,6 +298,17 @@ describe("factorify cp", () => {
     expect(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ error: Schema.String, code: Schema.String })))(res.stdout))
       .toMatchObject({ code: "bad_request" });
     expect(res.stdout).toContain("bandits.decay: ");
+    expect(r.sent).toEqual([]);
+  });
+
+  it("refuses a field that the use case does not have, and names those that it has", async () => {
+    const r = recorder();
+    const { exitCode, stderr } = await runFactorifyCli(["cp", "bandits.decay", "--factory", "films", "--decayFactor", "0.9"], r);
+    expect([exitCode, stderr.split("\n")[0]]).toEqual([2, 'bandits.decay has no field "factory". It takes: factoryId and decayFactor']);
+    for (const { id } of controlPlaneCatalog) {
+      const refused = await runFactorifyCli(["cp", id, "--json", '{"nothing":1}'], r);
+      expect([refused.exitCode, refused.stderr.split(".").slice(0, 2).join(".")]).toEqual([2, `${id} has no field "nothing"`]);
+    }
     expect(r.sent).toEqual([]);
   });
 
