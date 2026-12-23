@@ -11,27 +11,20 @@ import { BenchmarksPage } from "./features/benchmarks/benchmarks-page";
 import { DashboardPage } from "./features/dashboard/dashboard-page";
 import { SchedulesPage } from "./features/schedules/schedules-page";
 import { WebhooksSection } from "./features/schedules/webhooks-section";
+import { CreateBanditArmCommand } from "./features/bandits/queries";
+import { CreateBenchmarkSuiteCommand, PromoteBenchmarkArmCommand, RemoveBenchmarkCaseCommand, RunBenchmarkSuiteCommand } from "./features/benchmarks/queries";
+import { AckAlertCommand, BackupDbCommand, CreateQueueCommand, DrainWorkerCommand, QueueActionCommand } from "./features/dashboard/queries";
 import {
-  AckAlertCommand,
-  BackupDbCommand,
-  CreateBanditArmCommand,
-  CreateBenchmarkSuiteCommand,
-  CreateQueueCommand,
   CreateScheduleCommand,
   CreateWebhookCommand,
   DeleteScheduleCommand,
   DeleteWebhookCommand,
-  DrainWorkerCommand,
-  PromoteBenchmarkArmCommand,
-  QueueActionCommand,
-  RefreshTagsCommand,
-  RemoveBenchmarkCaseCommand,
-  RunBenchmarkSuiteCommand,
   TestWebhookCommand,
   ToggleWebhookCommand,
   TriggerScheduleCommand,
   UpdateScheduleCommand,
-} from "./queries";
+} from "./features/schedules/queries";
+import { RefreshTagsCommand } from "./lib/queries";
 import { navigatePush, openRun, WorkbenchRoute } from "./lib/routes";
 import { anyAnswer, button, choice } from "./testing";
 import { armRow, banditsData, factoryRow, frozenRun, runRow, worker } from "./testing/fixtures";

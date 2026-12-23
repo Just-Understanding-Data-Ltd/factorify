@@ -15,20 +15,17 @@ import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import type { BanditArmRow } from "@wb/lib/types";
 import { parseJsonSafe } from "@wb/lib/format";
 import {
-  AnnotationsQuery,
-  answeredBy,
   BanditsQuery,
   CreateBanditArmCommand,
   DecayBanditsCommand,
-  FactoriesQuery,
-  lastLoaded,
-  loadedOr,
-  ProvidersListQuery,
-  refresh,
   SampleBanditCommand,
   SetBanditArmStatusCommand,
   TriggerGepaCommand,
-} from "@wb/queries";
+} from "@wb/features/bandits/queries";
+import { ProvidersListQuery } from "@wb/features/providers/queries";
+import { AnnotationsQuery } from "@wb/features/review/queries";
+import { FactoriesQuery, refresh } from "@wb/lib/queries";
+import { answeredBy, lastLoaded, loadedOr } from "@wb/lib/results";
 import { navigateTable, openRun, WorkbenchRoute } from "@wb/lib/routes";
 
 const BanditsMsg = UiSchema.TaggedEnum({

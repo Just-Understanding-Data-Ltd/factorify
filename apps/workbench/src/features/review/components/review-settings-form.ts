@@ -8,7 +8,8 @@ import { FormModal } from "@wb/components/ui/form-modal";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { NullableString } from "@wb/lib/field-schemas";
 import { Settings2Icon } from "@wb/lib/icons";
-import { answeredBy, ResetReviewSettingsCommand, SaveReviewSettingsCommand } from "@wb/queries";
+import { ResetReviewSettingsCommand, SaveReviewSettingsCommand } from "@wb/features/review/queries";
+import { answeredBy } from "@wb/lib/results";
 
 const MODES: Readonly<Record<typeof ReviewModeSchema.Type, string>> = {
   single: "One result at a time",

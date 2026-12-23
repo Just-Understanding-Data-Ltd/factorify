@@ -6,7 +6,8 @@ import { toast, ToastProvider } from "../../components/ui/sonner";
 import { WorkbenchApiError } from "../../lib/errors";
 import type { ProviderCredentialView } from "../../lib/types";
 import { ProvidersPage } from "./providers-page";
-import { CreateProviderCommand, DeleteProviderCommand, RefreshTagsCommand, StartProviderOAuthCommand, SubmitProviderOAuthCodeCommand, UpdateProviderCommand } from "../../queries";
+import { CreateProviderCommand, DeleteProviderCommand, StartProviderOAuthCommand, SubmitProviderOAuthCodeCommand, UpdateProviderCommand } from "./queries";
+import { RefreshTagsCommand } from "../../lib/queries";
 import { anyAnswer, button, choice } from "../../testing";
 import { providerView } from "../../testing/fixtures";
 

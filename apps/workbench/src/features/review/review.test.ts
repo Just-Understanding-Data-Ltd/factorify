@@ -12,7 +12,7 @@ import { WorkbenchApiError } from "../../lib/errors";
 import type { RunsPageData } from "../../lib/types";
 import { reviewPages } from "./review-pages";
 import { ReviewQueuePage } from "./review-queue-page";
-import { ResetReviewSettingsCommand, SaveReviewSettingsCommand, SubmitReviewCommand } from "../../queries";
+import { ResetReviewSettingsCommand, SaveReviewSettingsCommand, SubmitReviewCommand } from "./queries";
 import { navigatePush, navigateReplace, openRun, WorkbenchRoute } from "../../lib/routes";
 import { anyAnswer, button, choice } from "../../testing";
 import { factoryRow, runRow } from "../../testing/fixtures";

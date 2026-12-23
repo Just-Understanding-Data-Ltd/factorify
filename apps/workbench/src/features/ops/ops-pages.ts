@@ -11,7 +11,8 @@ import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/lib/table-url-state";
 import type { AuditRow, FactoryEventRow, SessionRow } from "@wb/lib/types";
 import { fmtDateTime, fmtShortTime } from "@wb/lib/format";
-import { AuditLogQuery, EventsLogQuery, refresh, SessionsListQuery } from "@wb/queries";
+import { AuditLogQuery, EventsLogQuery, SessionsListQuery } from "@wb/features/ops/queries";
+import { refresh } from "@wb/lib/queries";
 import { navigatePush, navigateTable, openRun, WorkbenchRoute } from "@wb/lib/routes";
 
 const EventsMsg = UiSchema.TaggedEnum({

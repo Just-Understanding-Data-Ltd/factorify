@@ -18,7 +18,9 @@ import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/li
 import { fmtDateTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { SearchIcon, XIcon } from "@wb/lib/icons";
-import { AnnotationsQuery, ContestsQuery, FactoriesQuery, loadedOr, refresh } from "@wb/queries";
+import { AnnotationsQuery, ContestsQuery } from "@wb/features/review/queries";
+import { FactoriesQuery, refresh } from "@wb/lib/queries";
+import { loadedOr } from "@wb/lib/results";
 import { navigatePush, navigateReplace, navigateTable, openComparisonPage, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
 
 const VERDICTS: Readonly<Record<Annotation["verdict"], string>> = {

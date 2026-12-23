@@ -11,7 +11,7 @@ import { RunComparison, RunComparisonEvents } from "./components/run-comparison"
 import { RunReview, RunReviewEvents } from "./components/run-review";
 import { toast, ToastProvider } from "../../components/ui/sonner";
 import { WorkbenchApiError } from "../../lib/errors";
-import { AnswerComparisonCommand, DecideComparedCommand, OpenComparisonCommand } from "../../queries";
+import { AnswerComparisonCommand, DecideComparedCommand, OpenComparisonCommand } from "./queries";
 import { openComparisonPage, openRun } from "../../lib/routes";
 import { anyAnswer, button, choice } from "../../testing";
 import { runRow } from "../../testing/fixtures";

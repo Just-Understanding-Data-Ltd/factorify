@@ -7,7 +7,7 @@ import { HtmlLocator, HtmlPlay, TestHtmlHost } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { vi } from "vitest";
 import { App } from "./app/app";
-import { WorkbenchServicesLayer } from "./queries";
+import { WorkbenchServicesLayer } from "./app/services";
 import { WorkbenchRoute } from "./lib/routes";
 import { factoryRow, runRow } from "./testing/fixtures";
 

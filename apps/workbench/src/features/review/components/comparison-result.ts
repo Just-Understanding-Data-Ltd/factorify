@@ -8,7 +8,8 @@ import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { fmtDateTime, fmtUsd } from "@wb/lib/format";
-import { answeredBy, DecideComparedCommand } from "@wb/queries";
+import { DecideComparedCommand } from "@wb/features/review/queries";
+import { answeredBy } from "@wb/lib/results";
 import { openRun } from "@wb/lib/routes";
 
 const FateSchema = Schema.Literals(["good", "bad", "later"]);

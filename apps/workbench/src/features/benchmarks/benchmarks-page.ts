@@ -14,20 +14,17 @@ import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { Icon } from "@wb/lib/icon";
 import { BadgeCheckIcon, ArrowRightIcon, PlusIcon, SparklesIcon, Trash2Icon } from "@wb/lib/icons";
 import { cn, toggled } from "@wb/lib/utils";
+import { BanditsQuery } from "@wb/features/bandits/queries";
 import {
-  BanditsQuery,
   BenchmarkDetailQuery,
   BenchmarksListQuery,
   CreateBenchmarkSuiteCommand,
-  FactoriesQuery,
   PromoteBenchmarkArmCommand,
   RemoveBenchmarkCaseCommand,
   RunBenchmarkSuiteCommand,
-  answeredBy,
-  lastLoaded,
-  refresh,
-  loadedOr,
-} from "@wb/queries";
+} from "@wb/features/benchmarks/queries";
+import { FactoriesQuery, refresh } from "@wb/lib/queries";
+import { answeredBy, lastLoaded, loadedOr } from "@wb/lib/results";
 import { openRun, WorkbenchRoute } from "@wb/lib/routes";
 
 const BenchMsg = UiSchema.TaggedEnum({

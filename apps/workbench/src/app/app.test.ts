@@ -13,7 +13,7 @@ import { ReviewQueuePage } from "../features/review/review-queue-page";
 import { SchedulesPage } from "../features/schedules/schedules-page";
 import { WorkflowDetailPage } from "../features/runs/workflow-detail-page";
 import { WorkflowsPage } from "../features/runs/workflows-page";
-import { RefreshTagsCommand } from "../queries";
+import { RefreshTagsCommand } from "../lib/queries";
 import { navigatePush, WorkbenchRoute, type WorkbenchRouteValue } from "../lib/routes";
 
 const shown = (route: WorkbenchRouteValue) => expect(HtmlScene.start(RouteContent, { route }).root);

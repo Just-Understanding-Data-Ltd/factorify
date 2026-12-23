@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { reasoningOption } from "@factorify/provider-core/model";
 import type { FactoryRow } from "../../lib/types";
-import { CreateBanditArmCommand } from "../../queries";
+import { CreateBanditArmCommand } from "./queries";
 import { BanditsPage } from "./bandits-page";
 import { anyAnswer, button } from "../../testing";
 import { armRow, banditsData, factoryRow, nobodySaidAnything, providerView } from "../../testing/fixtures";

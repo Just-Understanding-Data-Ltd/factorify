@@ -14,17 +14,9 @@ import { ActionToast, webhookTestToast } from "@wb/features/schedules/action-out
 import { fmtDateTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { ArrowRightIcon, PlusIcon, Trash2Icon, WavesIcon } from "@wb/lib/icons";
-import {
-  CreateWebhookCommand,
-  DeleteWebhookCommand,
-  FactoriesQuery,
-  TestWebhookCommand,
-  ToggleWebhookCommand,
-  WebhooksListQuery,
-  answeredBy,
-  refresh,
-  lastLoaded,
-} from "@wb/queries";
+import { CreateWebhookCommand, DeleteWebhookCommand, TestWebhookCommand, ToggleWebhookCommand, WebhooksListQuery } from "@wb/features/schedules/queries";
+import { FactoriesQuery, refresh } from "@wb/lib/queries";
+import { answeredBy, lastLoaded } from "@wb/lib/results";
 
 const WebhookMsg = UiSchema.TaggedEnum({
   OpenCreate: {},

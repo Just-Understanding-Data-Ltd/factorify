@@ -33,10 +33,9 @@ import {
   StartProviderOAuthCommand,
   SubmitProviderOAuthCodeCommand,
   UpdateProviderCommand,
-  answeredBy,
-  refresh,
-  loadedOr,
-} from "@wb/queries";
+} from "@wb/features/providers/queries";
+import { refresh } from "@wb/lib/queries";
+import { answeredBy, loadedOr } from "@wb/lib/results";
 
 const PROTOCOL_OPTIONS = PROVIDER_CATALOG.map(({ protocol, displayName }) => ({
   value: protocol,

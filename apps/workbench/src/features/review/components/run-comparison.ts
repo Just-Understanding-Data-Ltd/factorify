@@ -8,7 +8,9 @@ import { loading, onItsPage } from "@wb/features/review/components/its-page";
 import { QueryView } from "@wb/components/shared/query-view";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { choosePage, reviewPages } from "@wb/features/review/review-pages";
-import { AnswerComparisonCommand, answeredBy, ComparisonQuery, lastLoaded, refresh } from "@wb/queries";
+import { AnswerComparisonCommand, ComparisonQuery } from "@wb/features/review/queries";
+import { refresh } from "@wb/lib/queries";
+import { answeredBy, lastLoaded } from "@wb/lib/results";
 
 const Message = UiSchema.TaggedEnum({
   Answered: { event: CompareEvents },

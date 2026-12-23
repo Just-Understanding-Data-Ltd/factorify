@@ -19,7 +19,10 @@ import { ReviewQueuePage } from "@wb/features/review/review-queue-page";
 import { SchedulesPage } from "@wb/features/schedules/schedules-page";
 import { WorkflowDetailPage } from "@wb/features/runs/workflow-detail-page";
 import { WorkflowsPage } from "@wb/features/runs/workflows-page";
-import { ApprovalsQuery, loadedOr, refresh, RefreshScope } from "@wb/queries";
+import { ApprovalsQuery } from "@wb/features/review/queries";
+import { refresh } from "@wb/lib/queries";
+import { loadedOr } from "@wb/lib/results";
+import { RefreshScope } from "@wb/lib/tags";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
 
 export const RouteContent = Html.component({

@@ -1,9 +1,9 @@
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { Effect, Layer } from "effect";
 import { Command, Query } from "effect/ui";
-import { WorkbenchApiError } from "@wb/lib/errors";
 import * as api from "@wb/lib/api-client";
-import { ProvidersTag } from "../lib/tags";
+import { WorkbenchApiError } from "@wb/lib/errors";
+import { ProvidersTag } from "@wb/lib/tags";
 
 export class ProvidersListQuery extends Query.Service<ProvidersListQuery>()("workbench/ProvidersList", {
   args: {},
@@ -78,7 +78,7 @@ export class CancelProviderOAuthCommand extends Command.Service<CancelProviderOA
   static readonly layer = this.toLayer((flow) => api.ask(cp.providers.cancelProviderOAuth, flow));
 }
 
-export const ProviderQueriesLayer = Layer.mergeAll(
+export const ProvidersQueriesLayer = Layer.mergeAll(
   ProvidersListQuery.layer,
   CreateProviderCommand.layer,
   UpdateProviderCommand.layer,

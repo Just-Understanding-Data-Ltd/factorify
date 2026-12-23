@@ -26,20 +26,10 @@ import {
   Trash2Icon,
 } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
-import {
-  BanditsQuery,
-  CreateBanditArmCommand,
-  CreateScheduleCommand,
-  DeleteScheduleCommand,
-  FactoriesQuery,
-  SchedulesQuery,
-  TriggerScheduleCommand,
-  UpdateScheduleCommand,
-  answeredBy,
-  lastLoaded,
-  refresh,
-  loadedOr,
-} from "@wb/queries";
+import { BanditsQuery, CreateBanditArmCommand } from "@wb/features/bandits/queries";
+import { CreateScheduleCommand, DeleteScheduleCommand, SchedulesQuery, TriggerScheduleCommand, UpdateScheduleCommand } from "@wb/features/schedules/queries";
+import { FactoriesQuery, refresh } from "@wb/lib/queries";
+import { answeredBy, lastLoaded, loadedOr } from "@wb/lib/results";
 import { openRun } from "@wb/lib/routes";
 
 const TIMEZONES = ["UTC", "Europe/London", "America/New_York", "America/Los_Angeles"] as const;

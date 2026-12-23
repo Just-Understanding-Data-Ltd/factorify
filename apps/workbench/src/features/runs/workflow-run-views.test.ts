@@ -13,7 +13,8 @@ import { FactoriesCard, FactoryShape } from "../dashboard/components/factories-c
 import { toast, ToastProvider } from "../../components/ui/sonner";
 import { WorkbenchApiError } from "../../lib/errors";
 import { currentStep } from "../../lib/run-status";
-import { AddRunToBenchmarkCommand, ResumeRunCommand, SaveWorkflowViewCommand, SendWorkflowSignalCommand } from "../../queries";
+import { AddRunToBenchmarkCommand } from "../benchmarks/queries";
+import { ResumeRunCommand, SaveWorkflowViewCommand, SendWorkflowSignalCommand } from "./queries";
 import { WorkflowDetailPage } from "./workflow-detail-page";
 import { navigatePush, WorkbenchRoute } from "../../lib/routes";
 

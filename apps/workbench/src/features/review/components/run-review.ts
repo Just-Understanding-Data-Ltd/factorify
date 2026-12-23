@@ -17,7 +17,9 @@ import { NullableString } from "@wb/lib/field-schemas";
 import { Icon } from "@wb/lib/icon";
 import { GitBranchIcon, Settings2Icon } from "@wb/lib/icons";
 import { choosePage, reviewPages } from "@wb/features/review/review-pages";
-import { answeredBy, lastLoaded, OpenComparisonCommand, refresh, ReviewQuery, SubmitReviewCommand } from "@wb/queries";
+import { OpenComparisonCommand, ReviewQuery, SubmitReviewCommand } from "@wb/features/review/queries";
+import { refresh } from "@wb/lib/queries";
+import { answeredBy, lastLoaded } from "@wb/lib/results";
 import { openRun } from "@wb/lib/routes";
 
 const Message = UiSchema.TaggedEnum({

@@ -10,7 +10,7 @@ import { entryDrawing } from "@wb/features/runs/components/entry-graph-view";
 import { GraphCanvas } from "@wb/components/shared/graph-canvas";
 import type { FactoryRow } from "@wb/lib/types";
 import { fmtDateTime } from "@wb/lib/format";
-import { FactoryShapeQuery } from "@wb/queries";
+import { FactoryShapeQuery } from "@wb/features/dashboard/queries";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
 
 const ShapeMsg = UiSchema.TaggedEnum({
