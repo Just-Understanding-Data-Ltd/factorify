@@ -138,6 +138,7 @@ describe("Claude Code's program", { timeout: 30_000 }, () => {
     expect(sent[1]).toContain('"text":"Go"');
   });
 
+  // @spec INV-WF-057
   it("is allowed the turn's tools and nothing more, and no argument holds their token", async () => {
     const tool = (name: string) => ({ name, description: "", inputSchema: {}, call: () => Effect.succeed({ text: "", isError: false }) });
     const { args, env } = await start({ tools: [tool("look_up"), tool("note")] });

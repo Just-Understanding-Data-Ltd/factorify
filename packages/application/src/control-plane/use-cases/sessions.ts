@@ -4,17 +4,14 @@
  */
 import { Effect } from "effect";
 import { ControlPlaneError } from "../schemas";
-import { fromDomainError, useCase } from "../use-case";
+import { useCase } from "../use-case";
 import * as contract from "../catalog/sessions";
 
 export const listSessions = useCase({
   ...contract.listSessions,
   deps: ["agentSessions"],
   run: (deps, { runId }) =>
-    deps.agentSessions.list(runId).pipe(
-      Effect.mapError(fromDomainError),
-      Effect.map((sessions) => ({ sessions })),
-    ),
+    deps.agentSessions.list(runId).pipe(Effect.map((sessions) => ({ sessions }))),
 });
 
 export const upsertSession = useCase({
@@ -22,7 +19,7 @@ export const upsertSession = useCase({
   deps: ["agentSessions", "instrumentation"],
   run: (deps, input) =>
     Effect.gen(function* () {
-      yield* deps.agentSessions.upsert(input).pipe(Effect.mapError(fromDomainError));
+      yield* deps.agentSessions.upsert(input);
       yield* deps.instrumentation.emit({
         eventType: "session_upserted",
         actor: "worker",
@@ -40,7 +37,7 @@ export const getSession = useCase({
   deps: ["agentSessions"],
   run: (deps, { sessionId }) =>
     Effect.gen(function* () {
-      const session = yield* deps.agentSessions.get(sessionId).pipe(Effect.mapError(fromDomainError));
+      const session = yield* deps.agentSessions.get(sessionId);
       if (!session) {
         return yield* new ControlPlaneError({ code: "not_found", message: `Session "${sessionId}" not found` });
       }

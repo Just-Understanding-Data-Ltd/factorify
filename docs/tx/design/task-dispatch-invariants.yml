@@ -45,6 +45,9 @@ architecture: |
   - hosts/src/worker-registry.ts: what a worker registered and how many runs it holds (INV-DISPATCH-006, 007).
   - factory-runs/src: run-attempts.ts (one record for each attempt), retry-policy.ts (the backoff) and
     run-retention.ts (INV-DISPATCH-003, 009, 010, 024, 025).
+  - agents/src: the conversations of a run's agents: agent-transcripts.ts (messages and stream items) and
+    agent-sessions.ts (INV-DISPATCH-060, 063, 065). A trigger in the application layer's db/migrations.ts closes
+    what an attempt left open (INV-DISPATCH-064).
   - factories/src/workflow-schedules.ts and schedule.ts (INV-DISPATCH-019 to 021, 028, 038 to 041, 057).
 
   The settings are in the [retry], [schedules] and [retention] sections of config.toml.
@@ -63,6 +66,7 @@ data_model: |
   | factory_runs.not_before | ISO-8601 UTC, or NULL | A queued run is claimable only when it is NULL or at or before now (INV-DISPATCH-009) |
   | factory_runs.required_capabilities | JSON list, or NULL | What the run's next step needs; NULL means any worker (INV-DISPATCH-006) |
   | run_activities.activity_kind | attempt | One row for each claimed attempt; a lost lease closes it timed_out (INV-DISPATCH-003) |
+  | agent_messages.id | text | The sender's own id, or one made here for a sender without one (INV-DISPATCH-060) |
 
   A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 
@@ -143,20 +147,20 @@ invariants:
     subsystem: worker-runtime
     test_ref: packages/providers/core/src/process.test.ts
   - id: INV-DISPATCH-016
-    rule: "When an attempt is aborted after it incurred cost, the worker runtime shall still report one completion for that attempt carrying its costMillicents and attempt number, marked retryable when the lease was lost or the worker shut down (so a control plane that still holds the lease requeues the run rather than failing it), and shall treat the expected conflict as final."
+    rule: "When an attempt ends with spend the control plane has not heard of, the worker runtime shall report it with the attempt number, once for each step that owes it, in a completion that is marked retryable unless the run was cancelled, so that a control plane that still holds the lease tries the run again while it has attempts left. What could not be reported, because the worker was killed or the control plane did not answer, it shall tell when it next starts. A conflict is final, since the spend is recorded all the same."
     enforcement: integration_test
     subsystem: worker-runtime
-    test_ref: packages/application/src/control-plane/worker-runtime.test.ts
+    test_ref: packages/worker/src/create-worker.test.ts
   - id: INV-DISPATCH-017
     rule: "When the worker prepares the folder a run's steps work in, the runtime policy shall key it by run id alone, so a later step or attempt finds the files an earlier one left and no two runs share a folder, and shall refuse an unsafe run id."
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/application/src/control-plane/worker-runtime.test.ts
   - id: INV-DISPATCH-018
-    rule: "When the latest message of a run is an operator's with attachments and no text, the worker runtime shall treat it as a turn that waits for an answer, and shall not finish the step that asks the agent without giving it one."
+    rule: "When a step asks its agent and the latest message of that step's conversations is an operator's that waits for an answer, with text or with attachments alone, the worker runtime shall have that message answered, once, in place of one of the step's own questions, and shall leave the messages for other steps alone."
     enforcement: integration_test
     subsystem: worker-runtime
-    test_ref: packages/application/src/control-plane/worker-runtime.test.ts
+    test_ref: packages/worker/src/step-host.test.ts
   - id: INV-DISPATCH-019
     rule: "When the scheduler fires a schedule automatically, the control plane shall recheck inside the firing transaction that the schedule still exists, is active and is due (next_run_at at or before now, or a buffered fire with no active runs), and shall create no runs otherwise."
     enforcement: integration_test
@@ -287,6 +291,41 @@ invariants:
     enforcement: integration_test
     subsystem: updates
     test_ref: apps/cli/src/commands/update.test.ts
+  - id: INV-DISPATCH-060
+    rule: "When a worker sends a message of a conversation again with the id it gave it the first time, the control plane shall keep it once and answer with the message it stored. An id that a message of another run or conversation has shall be refused as a conflict."
+    enforcement: integration_test
+    subsystem: transcripts
+    test_ref: packages/domains/agents/src/agent-transcripts.test.ts
+  - id: INV-DISPATCH-061
+    rule: "When an agent has answered, the worker shall try to store the answer in its session for as long as it tries to save a step's outcome, and shall not finish the step with an answer that is not stored: it shall hand the step back with the turn's cost, to be tried again while the control plane cannot be reached, and for good when the control plane refused the answer."
+    enforcement: integration_test
+    subsystem: worker-runtime
+    test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-DISPATCH-062
+    rule: "When a step answers its operator, the worker shall give the agent every message the operator wrote in that conversation since its last answer, in order; a turn that failed for now shall not count as an answer."
+    enforcement: integration_test
+    subsystem: worker-runtime
+    test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-DISPATCH-063
+    rule: "When a worker names the attempt it writes for and no longer holds the run's lease for it, the control plane shall refuse its message, stream item or session with conflict and store nothing."
+    enforcement: integration_test
+    subsystem: transcripts
+    test_ref: packages/domains/agents/src/agent-transcripts.test.ts
+  - id: INV-DISPATCH-064
+    rule: "When an attempt ends, however it ends, the control plane shall mark every transcript item the attempt left in progress as failed and cut short, and shall leave no session of the run active; a session that a person resumes after that shall stay active."
+    enforcement: integration_test
+    subsystem: transcripts
+    test_ref: packages/application/src/control-plane/run-workflow/transcripts.test.ts
+  - id: INV-DISPATCH-065
+    rule: "When a run's workflow has returned while the last message of a step is an operator's without an answer, the control plane shall close that message with a note that the run ended first; a run whose workflow failed keeps it, since a resume may still answer it."
+    enforcement: integration_test
+    subsystem: transcripts
+    test_ref: packages/application/src/control-plane/run-workflow/transcripts.test.ts
+  - id: INV-DISPATCH-066
+    rule: "While an agent's turn runs, the worker shall post its events one at a time and in order, and shall start none after the turn's final message; the step's result shall not depend on whether they arrived."
+    enforcement: integration_test
+    subsystem: worker-runtime
+    test_ref: packages/worker/src/agent-bridge.test.ts
 
 failure_modes:
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."
@@ -303,6 +342,10 @@ failure_modes:
   - "A cancel_other schedule starts its new run while the cancelled one is still publishing, and both write to one place. Prevented by INV-DISPATCH-021."
   - "A machine starts with its clock years ahead: every schedule waits for a slot in that year, also when the clock was put right, and all closed history is deleted as too old. Prevented by INV-DISPATCH-057."
   - "Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024."
+  - "The reply to an agent's answer is lost and the worker sends it again: the operator reads it twice, and the next step no longer finds the agent's own conversation. Prevented by INV-DISPATCH-060."
+  - "A laptop sleeps while it answers an operator, wakes after another worker took the run, and adds a second answer. Prevented by INV-DISPATCH-063."
+  - "The control plane is away for longer than an answer is tried: the step fails for now with agent_session_unavailable and its cost, and the turn runs again when the step is tried again."
+  - "An operator resumes a run twice before a worker takes it, or the agent has no room when it comes to answer: an instruction is lost while it looks answered. Prevented by INV-DISPATCH-062."
 
 edge_cases:
   - "A worker that registered no capabilities can only take runs whose next step needs none."

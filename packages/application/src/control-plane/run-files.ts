@@ -74,6 +74,42 @@ export const locateForWorker = (
     return yield* locatePublishedPath(deps, path);
   });
 
+const SHA256 = /^[0-9a-f]{64}$/;
+
+const knownType = (mimeType = ""): string => {
+  const declared = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  return MEDIA_TYPE.test(declared) ? declared : "application/octet-stream";
+};
+
+/** An artifact's bytes never change once recorded, so its address cannot be given to others. */
+const mustBeNew = ({ runArtifacts }: Pick<ControlPlaneDeps, "runArtifacts">, runId: string, { uri, sha256 }: Pick<Artifact, "uri" | "sha256">) =>
+  runArtifacts.listForRun(runId).pipe(
+    Effect.filterOrFail(
+      (recorded) => !recorded.some((artifact) => artifact.uri === uri && artifact.sha256 !== sha256),
+      () => refuse("bad_request", `This attempt already has another file named ${uri.slice(uri.lastIndexOf("/") + 1)}`),
+    ),
+  );
+
+/** Record a file that the worker holding the attempt has put into the artifacts folder or R2 itself. */
+export const recordRunFile = (
+  deps: Pick<ControlPlaneDeps, "db" | "runArtifacts">,
+  { workerId, runId, attempt, uri, sha256, mimeType, bytes }: RunLease & Artifact,
+): Effect.Effect<void, ControlPlaneError> =>
+  Effect.gen(function* () {
+    const file = /^(file|r2):\/\//.test(uri) ? publishedFileAt(uri) : undefined;
+    if (file?.runId !== runId || file.folder !== `attempt-${attempt}`) return yield* refuse("bad_request", "Not the address of a file this attempt published");
+    if (!SHA256.test(sha256)) return yield* refuse("bad_request", "The file's sha256 is missing or malformed");
+    if (!Number.isSafeInteger(bytes) || bytes < 0) return yield* refuse("bad_request", "The file's size must be a whole number of bytes");
+    yield* mustBeNew(deps, runId, { uri, sha256 });
+    const at = new Date().toISOString();
+    const kept = yield* deps.db.withImmediateTx(() => {
+      if (!holdsRunLease(deps.db.orm, { workerId, runId, attempt, at })) return false;
+      recordStepOutput(deps.db.orm, { runId, uri, sha256, mimeType: knownType(mimeType), bytes }, at);
+      return true;
+    });
+    if (!kept) return yield* leaseLost({ workerId, runId, attempt });
+  });
+
 /** Store a file for the attempt the worker holds. Sending the same file again answers the same artifact. */
 export const receiveRunFile = (
   deps: Pick<ControlPlaneDeps, "db" | "configStore" | "artifactsRoot" | "r2Config" | "runArtifacts">,
@@ -87,9 +123,8 @@ export const receiveRunFile = (
     }
     if (!Number.isSafeInteger(attempt) || attempt < 1) return yield* refuse("bad_request", "attempt must be a whole number from 1");
     const sha256 = upload.sha256.toLowerCase();
-    if (!/^[0-9a-f]{64}$/.test(sha256)) return yield* refuse("bad_request", "The file's sha256 is missing or malformed");
-    const declaredMime = upload.mimeType?.split(";")[0]?.trim().toLowerCase() ?? "";
-    const mimeType = MEDIA_TYPE.test(declaredMime) ? declaredMime : "application/octet-stream";
+    if (!SHA256.test(sha256)) return yield* refuse("bad_request", "The file's sha256 is missing or malformed");
+    const mimeType = knownType(upload.mimeType);
 
     const holdsLease = () => holdsRunLease(deps.db.orm, { runId, workerId, attempt, at: new Date().toISOString() });
     // Before anything is received, so a caller without the lease cannot fill the disk.
@@ -114,11 +149,7 @@ export const receiveRunFile = (
           const received = yield* receive(file, body, maxBytes);
           if (received.sha256 !== sha256) return yield* refuse("bad_request", "The file does not match its sha256");
           const stored: Artifact = { uri, sha256, mimeType, bytes: received.bytes };
-          // An artifact's bytes never change once recorded.
-          const recorded = yield* deps.runArtifacts.listForRun(runId);
-          if (recorded.some((artifact) => artifact.uri === uri && artifact.sha256 !== sha256)) {
-            return yield* refuse("bad_request", `This attempt already has another file named ${name}`);
-          }
+          yield* mustBeNew(deps, runId, stored);
           if (r2Config) {
             yield* putR2File({ cfg: r2Config, key, path: partial, sha256, bytes: received.bytes, contentType: mimeType }).pipe(
               Effect.mapError(({ message }) => refuse("external_error", message)),

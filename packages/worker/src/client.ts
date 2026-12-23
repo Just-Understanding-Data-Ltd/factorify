@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { openAsBlob } from "node:fs";
 import {
   type Artifact,
@@ -57,6 +58,9 @@ export const patiently = <A>(
   call: Effect.Effect<A, WorkerClientError>,
   { baseMs = 500, times = 4 }: { readonly baseMs?: number; readonly times?: number } = {},
 ): Effect.Effect<A, WorkerClientError> => Effect.retry(call, { schedule: Schedule.exponential(baseMs), times, while: isTransient });
+
+/** How the outcome of paid work is repeated: about a minute at the 1 s default, so a short outage costs nothing. */
+export const outcomeRetries = (baseMs = 1000) => ({ baseMs, times: 6 });
 
 const ClaimedRunSchema = Schema.Struct({
   id: Schema.String,
@@ -123,6 +127,9 @@ const MessagesSchema = Schema.Struct({
     }),
   ),
 });
+
+/** Where the control plane put a message in its session. */
+const RecordedMessageSchema = Schema.Struct({ message: Schema.Struct({ turn_index: Schema.Number }) });
 
 /** A run's conversations: every message, and the session each belongs to. */
 export type Conversations = typeof SessionsSchema.Type & typeof MessagesSchema.Type;
@@ -281,6 +288,9 @@ export const makeControlPlaneClient = (cfg: {
         (response) => response.text(),
       ).pipe(Effect.flatMap(decoded(Schema.fromJsonString(ArtifactSchema), "upload-file"))),
 
+    /** Tell of a file that this worker put into the artifacts folder or R2 itself. */
+    recordFile: (file: InputOf<typeof workers.recordFile>) => send(workers.recordFile, { workerId, ...file }),
+
     /** The bytes of a published file, by the `file://` address a step was given, wherever the file is now. */
     readPublishedFile: ({ runId, attempt, uri }: { readonly runId: string; readonly attempt: number; readonly uri: string }): Effect.Effect<Uint8Array, WorkerClientError> =>
       transfer(
@@ -296,7 +306,8 @@ export const makeControlPlaneClient = (cfg: {
 
     deregister: (timeoutMs: number) => send(workers.deregisterWorker, { workerId }, timeoutMs),
 
-    upsertSession: (session: SessionUpsertInput) => send(sessions.upsertSession, session),
+    /** This and the two below are refused once another attempt holds the run, for a caller that names its own attempt. */
+    upsertSession: (session: SessionUpsertInput) => send(sessions.upsertSession, { workerId, ...session }),
 
     /** The messages first: the session of each is then among those read after them. */
     getConversations: (runId: string): Effect.Effect<Conversations, WorkerClientError> =>
@@ -304,9 +315,14 @@ export const makeControlPlaneClient = (cfg: {
         Effect.flatMap(({ messages }) => Effect.map(read(SessionsSchema, sessions.listSessions, { runId }), (listed) => ({ ...listed, messages }))),
       ),
 
-    postStreamEvent: (runId: string, item: AgentStreamItemUpsertInput) => send(runTranscripts.recordRunStreamItem, { ...item, runId }),
+    postStreamEvent: (runId: string, item: AgentStreamItemUpsertInput) => send(runTranscripts.recordRunStreamItem, { workerId, ...item, runId }),
 
-    postAgentMessage: (runId: string, message: AgentMessageCreateInput) => send(runTranscripts.recordRunMessage, { ...message, runId }),
+    /** The message gets its id here and not when it is sent, so whoever repeats this effect sends the same message. */
+    postAgentMessage: (runId: string, message: AgentMessageCreateInput) =>
+      Effect.map(
+        read(RecordedMessageSchema, runTranscripts.recordRunMessage, { messageId: `msg_${randomUUID()}`, workerId, ...message, runId }),
+        ({ message: { turn_index } }) => turn_index,
+      ),
 
     upsertEnrichment: (runId: string, enrichment: InputOf<typeof enrichments.upsertRunEnrichment, "runId">) =>
       send(enrichments.upsertRunEnrichment, { ...enrichment, runId }),

@@ -1,6 +1,7 @@
 /** The work a worker can do for a step of a run. Failures are values, which step-host.ts reports. */
-import { copyFileSync, mkdirSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { randomUUID } from "node:crypto";
+import { accessSync, constants, copyFileSync, mkdirSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { basename, extname, join, resolve, sep } from "node:path";
 import {
   type ClaimSpendLimits,
   pendingOperatorTurn,
@@ -14,8 +15,8 @@ import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHAR
 import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
-import { answerOf, isAtHand } from "./agent-threads";
-import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
+import { answerOf, FACTORY_QUESTION, isAtHand, waitingFor, withoutFailedTurns } from "./agent-threads";
+import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, isTransient, outcomeRetries, patiently, type WorkerClientError } from "./client";
 import { programEnvironment } from "./machine-share";
 import type { Spend, WorkerRuntimeConfig } from "./runtime-config";
 
@@ -36,10 +37,9 @@ export interface WorkSite {
   readonly runtime: WorkerRuntimeConfig;
   /** Fires when the attempt ends early. */
   readonly signal: AbortSignal;
+  /** The first wait before the control plane is asked again to take an outcome. */
+  readonly retryBaseMs: number;
 }
-
-/** Told what work had said it spent when it was stopped before its end. */
-type OnCutShort = (spend: Spend) => Effect.Effect<void>;
 
 export interface WorkFailure extends Spend {
   readonly errorSignature: string;
@@ -50,15 +50,6 @@ export interface WorkFailure extends Spend {
 export type Work<A> = { readonly ok: true; readonly value: A; readonly spend: Spend } | { readonly ok: false; readonly failure: WorkFailure };
 
 const failed = (failure: WorkFailure) => ({ ok: false as const, failure });
-
-/** Marks a question the factory asked itself, so that it is never taken for an operator's message. */
-const FACTORY_QUESTION = JSON.stringify({ askedBy: "factory" });
-
-/** The operator's message a stage has not answered yet: the last message of its conversations, when a person wrote it. */
-const waitingOperatorMessage = (messages: ReadonlyArray<AgentMessage>, stageId: string): AgentMessage | undefined => {
-  const waiting = pendingOperatorTurn(messages.filter((message) => message.stage_id === stageId));
-  return waiting?.metadata_json === FACTORY_QUESTION ? undefined : waiting;
-};
 
 /** `reasoning` and `options` are checked against the model that answers. */
 export interface AgentQuestion extends WantedSettings {
@@ -73,9 +64,10 @@ export interface AgentQuestion extends WantedSettings {
   readonly thread?: AgentThread | undefined;
   readonly tools?: ReadonlyArray<TurnTool> | undefined;
   readonly spendLimits: ClaimSpendLimits | undefined;
-  /** Claims a message for this question, to answer it or to carry on right after it; false when another question has it. */
-  readonly takeWaiting: (message: AgentMessage) => boolean;
-  readonly onCutShort?: OnCutShort | undefined;
+  /** The messages that the attempt's questions answer or carry on from, so that no two take the same one. */
+  readonly answering: Set<string>;
+  /** Told what the question has cost so far, each time its agent names a price. */
+  readonly onSpend?: ((spend: Spend) => void) | undefined;
 }
 
 export interface AgentAnswer {
@@ -112,9 +104,17 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
 
       const before = yield* patiently(client.getConversations(run.id)).pipe(Effect.result);
       if (before._tag === "Failure") return unavailable("read the run's conversation")(before.failure);
-      const waiting = waitingOperatorMessage(before.success.messages, stageId);
-      const operators = waiting !== undefined && question.takeWaiting(waiting) ? waiting : undefined;
-      let conversations = before.success;
+      let conversations = withoutFailedTurns(before.success);
+      const keyOf = ({ session_id, turn_index }: AgentMessage) => `${session_id}#${turn_index}`;
+      const take = (message: AgentMessage): boolean => {
+        const isFree = !question.answering.has(keyOf(message));
+        question.answering.add(keyOf(message));
+        return isFree;
+      };
+      const waiting = waitingFor(conversations, stageId);
+      const latest = waiting.at(-1);
+      const operators = latest !== undefined && take(latest) ? latest : undefined;
+      const earlier = operators === undefined ? [] : waiting.slice(0, -1).filter(take);
       const { thread } = operators === undefined ? question : {};
       const last = thread && answerOf(conversations, thread);
       if (thread !== undefined && last === undefined) {
@@ -122,7 +122,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       }
       const atHand = last !== undefined && isAtHand(conversations, last, folder);
       // An agent that can copy a conversation always gets a copy, so the thread stays as it was for others to carry on.
-      const goesOn = atHand && provider.capabilities.resume && !provider.capabilities.fork && question.takeWaiting(last);
+      const goesOn = atHand && provider.capabilities.resume && !provider.capabilities.fork && take(last);
       const isCopy = thread !== undefined && !goesOn;
       const sessionId = operators?.session_id ?? (goesOn ? last.session_id : question.sessionId);
       if (operators === undefined) {
@@ -130,6 +130,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
           client.upsertSession({
             sessionId,
             runId: run.id,
+            attempt: run.attempts,
             stageId,
             protocol: provider.info.protocol,
             providerId,
@@ -140,20 +141,23 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
           }),
         ).pipe(
           Effect.andThen(
-            client.postAgentMessage(run.id, {
-              sessionId,
-              stageId,
-              role: "user",
-              ...(isCopy ? { mode: "fork" } : goesOn ? { mode: "resume" } : {}),
-              contentText: question.prompt,
-              metadataJson: FACTORY_QUESTION,
-            }),
+            patiently(
+              client.postAgentMessage(run.id, {
+                attempt: run.attempts,
+                sessionId,
+                stageId,
+                role: "user",
+                ...(isCopy ? { mode: "fork" } : goesOn ? { mode: "resume" } : {}),
+                contentText: question.prompt,
+                metadataJson: FACTORY_QUESTION,
+              }),
+            ),
           ),
           Effect.andThen(patiently(client.getConversations(run.id))),
           Effect.result,
         );
         if (asked._tag === "Failure") return unavailable("start the agent's conversation")(asked.failure);
-        conversations = asked.success;
+        conversations = withoutFailedTurns(asked.success);
       }
       // Looked up by conversation: other steps of the run may be asking their own questions now.
       const message = operators ?? pendingOperatorTurn(conversations.messages.filter(({ session_id }) => session_id === sessionId));
@@ -173,11 +177,13 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         client,
         conversations,
         message,
+        earlier,
         session,
         workspacePath: folder,
         signal,
+        retryBaseMs: site.retryBaseMs,
         spendLimits: question.spendLimits,
-        onCutShort: question.onCutShort,
+        onSpend: question.onSpend,
         stage: {
           holdsGpu: site.holdsGpu,
           timeoutMs: (question.timeoutSec ?? AGENT_TIMEOUT_SEC) * 1000,
@@ -187,9 +193,11 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
           replay: isCopy && !(atHand && provider.capabilities.fork),
         },
       });
+      // The next question may answer the operator, when this one could not for now.
+      if (turn.retryable && operators !== undefined) for (const each of [...earlier, operators]) question.answering.delete(keyOf(each));
       const spend: Spend = { costMillicents: turn.costMillicents, providerId: turn.providerId };
       const choice = choiceOf({ instanceId: turn.providerId ?? providerId, model: turn.model, ...settings });
-      if (turn.ok && turn.answer !== undefined) return { ok: true as const, value: { text: turn.answer, sessionId, turn: message.turn_index + 1, choice }, spend };
+      if (turn.answer !== undefined) return { ok: true as const, value: { ...turn.answer, sessionId, choice }, spend };
       return failed({
         ...spend,
         errorSignature: turn.errorSignature ?? "agent_error_result",
@@ -218,7 +226,8 @@ export const runCommand = (
     readonly command: readonly [string, ...ReadonlyArray<string>];
     readonly stdin?: string | undefined;
     readonly timeoutSec?: number | undefined;
-    readonly onCutShort?: OnCutShort | undefined;
+    /** Told what the command had said it spent when it was stopped before its end. */
+    readonly onCutShort?: ((spend: Spend) => Effect.Effect<void>) | undefined;
   },
 ): Effect.Effect<Work<string>> =>
   Effect.gen(function* () {
@@ -268,6 +277,25 @@ const publishedName = (stageId: string, file: string, mark: string): string => {
   return `${stem}-${mark}${extension}`;
 };
 
+/** Copy a file into a folder under the name its content gives it. The hash and size are the copy's, as the file itself may still change. */
+const keepCopy = (file: string, folder: string, nameOf: (sha256: string) => string): Effect.Effect<Omit<Artifact, "mimeType">, string> => {
+  const partial = join(folder, `.${randomUUID()}.part`);
+  const attempt = <A>(work: () => A) => Effect.try({ try: work, catch: String });
+  return Effect.gen(function* () {
+    yield* attempt(() => {
+      mkdirSync(folder, { recursive: true });
+      copyFileSync(file, partial);
+    });
+    const sha256 = yield* sha256OfFile(partial);
+    const target = join(folder, nameOf(sha256));
+    return yield* attempt(() => {
+      const { size: bytes } = statSync(partial);
+      renameSync(partial, target);
+      return { uri: `file://${target}`, sha256, bytes };
+    });
+  }).pipe(Effect.ensuring(Effect.ignore(attempt(() => rmSync(partial, { force: true })))));
+};
+
 /**
  * Publish a file from the run's folder: to R2, into the artifacts folder this worker shares with the
  * control plane, or else through the control plane itself.
@@ -275,46 +303,53 @@ const publishedName = (stageId: string, file: string, mark: string): string => {
 export const publishFile = (site: WorkSite, file: string): Effect.Effect<Work<Artifact>> =>
   Effect.gen(function* () {
     const { run, stageId, folder, runtime, client } = site;
-    const found = yield* Effect.try({
+    const real = yield* Effect.try({
       try: () => {
-        const real = realpathSync(resolve(folder, file));
-        const inside = real.startsWith(`${realpathSync(folder)}${sep}`);
-        const stat = statSync(real);
-        return inside && stat.isFile() ? { real, bytes: stat.size } : undefined;
+        const path = realpathSync(resolve(folder, file));
+        return path.startsWith(`${realpathSync(folder)}${sep}`) && statSync(path).isFile() ? path : undefined;
       },
       catch: () => undefined,
     }).pipe(Effect.orElseSucceed(() => undefined));
-    if (found === undefined) {
+    if (real === undefined) {
       return failed({ errorSignature: "artifact_missing", errorMessage: `"${stageId}" did not leave the file "${file}" in its folder` });
     }
-    const { real, bytes } = found;
-    const hashed = yield* sha256OfFile(real).pipe(Effect.result);
-    if (hashed._tag === "Failure") return failed({ errorSignature: "artifact_unreadable", errorMessage: `Could not read "${file}": ${hashed.failure}` });
-    const sha256 = hashed.success;
+    const unreadable = (why: string) => failed({ errorSignature: "artifact_unreadable", errorMessage: `Could not read "${file}": ${why}` });
+    const readable = yield* Effect.try({ try: () => accessSync(real, constants.R_OK), catch: String }).pipe(Effect.result);
+    if (readable._tag === "Failure") return unreadable(readable.failure);
     const mimeType = mimeTypeOf(real);
-    const facts = { sha256, mimeType, bytes };
     // The control plane refuses to change a file it has.
-    const name = publishedName(stageId, file, sha256.slice(0, 12));
+    const nameOf = (sha256: string) => publishedName(stageId, file, sha256.slice(0, 12));
     const published = (artifact: Artifact) => ({ ok: true as const, value: artifact, spend: {} });
+    /** Tell the control plane of a file it did not receive itself, for as long as the step's outcome is tried. */
+    const recorded = (artifact: Artifact): Effect.Effect<Work<Artifact>> =>
+      patiently(client.recordFile({ runId: run.id, attempt: run.attempts, ...artifact }), outcomeRetries(site.retryBaseMs)).pipe(
+        // An older control plane has no such operation, and records the file that the step returns.
+        Effect.catchIf(({ status }) => status === 404, () => Effect.void),
+        Effect.match({
+          onSuccess: () => published(artifact),
+          onFailure: (err) =>
+            failed({ retryable: isTransient(err), errorSignature: "artifact_not_recorded", errorMessage: `Could not tell the control plane of "${file}": ${err.message}` }),
+        }),
+      );
 
+    if (runtime.r2 === undefined && runtime.artifactsRoot !== undefined) {
+      const kept = yield* keepCopy(real, join(resolve(runtime.artifactsRoot), run.id, `attempt-${run.attempts}`), nameOf).pipe(Effect.result);
+      return kept._tag === "Success"
+        ? yield* recorded({ ...kept.success, mimeType })
+        : failed({ retryable: true, errorSignature: "artifact_not_copied", errorMessage: `Could not copy "${file}" to the artifacts folder: ${kept.failure}` });
+    }
+
+    const { size: bytes } = statSync(real);
+    const hashed = yield* sha256OfFile(real).pipe(Effect.result);
+    if (hashed._tag === "Failure") return unreadable(hashed.failure);
+    const sha256 = hashed.success;
+    const facts = { sha256, mimeType, bytes };
+    const name = nameOf(sha256);
     if (runtime.r2 !== undefined) {
       const sent = yield* putR2File({ cfg: runtime.r2, key: `runs/${run.id}/attempt-${run.attempts}/${name}`, path: real, sha256, bytes, contentType: mimeType }).pipe(Effect.result);
       return sent._tag === "Success"
-        ? published({ uri: sent.success.uri, ...facts })
+        ? yield* recorded({ uri: sent.success.uri, ...facts })
         : failed({ retryable: true, errorSignature: "r2_backup_failed", errorMessage: `Could not upload "${file}": ${sent.failure.message}` });
-    }
-    if (runtime.artifactsRoot !== undefined) {
-      const target = join(resolve(runtime.artifactsRoot), run.id, `attempt-${run.attempts}`, name);
-      const copied = yield* Effect.try({
-        try: () => {
-          mkdirSync(dirname(target), { recursive: true });
-          copyFileSync(real, target);
-        },
-        catch: (err) => String(err),
-      }).pipe(Effect.result);
-      return copied._tag === "Success"
-        ? published({ uri: `file://${target}`, ...facts })
-        : failed({ retryable: true, errorSignature: "artifact_not_copied", errorMessage: `Could not copy "${file}" to the artifacts folder: ${copied.failure}` });
     }
     const uploaded = yield* patiently(client.uploadFile({ runId: run.id, attempt: run.attempts, name, path: real, ...facts })).pipe(Effect.result);
     return uploaded._tag === "Success"

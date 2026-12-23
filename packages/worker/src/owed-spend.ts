@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Option, Schema } from "effect";
 import { type ControlPlaneClient, isTransient, patiently } from "./client";
+import { stateFolder } from "./machine-share";
 
-export const OWED_SPEND_ROOT = join(tmpdir(), "factorify-owed-spend");
+/** Where older workers keep it. The system empties this folder, and one that was killed may still owe. */
+const OLDER_ROOT = join(tmpdir(), "factorify-owed-spend");
 
 const OwedSpendSchema = Schema.Struct({ step: Schema.String, costMillicents: Schema.Number, providerId: Schema.optional(Schema.String) });
 export type OwedSpend = typeof OwedSpendSchema.Type;
@@ -15,13 +17,16 @@ type OwingAttempt = typeof AttemptSchema.Type;
 const decodeAttempt = Schema.decodeOption(Schema.fromJsonString(AttemptSchema));
 
 export const makeOwedSpendStore = (controlPlaneUrl: string, workerId: string) => {
-  const folder = join(OWED_SPEND_ROOT, createHash("sha256").update(JSON.stringify([controlPlaneUrl, workerId])).digest("hex").slice(0, 32));
+  const own = createHash("sha256").update(JSON.stringify([controlPlaneUrl, workerId])).digest("hex").slice(0, 32);
+  const folder = join(stateFolder("owed-spend"), own);
+  const older = join(OLDER_ROOT, own);
 
   /** Replaces what was kept for the attempt. A disk that takes nothing must not stop the run. */
   const keep = (attempt: OwingAttempt): void => {
-    const path = join(folder, `${encodeURIComponent(attempt.runId)}-${attempt.attempt}.json`);
+    const file = `${encodeURIComponent(attempt.runId)}-${attempt.attempt}.json`;
+    const path = join(folder, file);
     try {
-      if (attempt.owed.length === 0) return rmSync(path, { force: true });
+      if (attempt.owed.length === 0) return [folder, older].forEach((each) => rmSync(join(each, file), { force: true }));
       mkdirSync(folder, { recursive: true, mode: 0o700 });
       writeFileSync(`${path}.new`, JSON.stringify(attempt), { mode: 0o600 });
       renameSync(`${path}.new`, path);
@@ -30,14 +35,15 @@ export const makeOwedSpendStore = (controlPlaneUrl: string, workerId: string) =>
     }
   };
 
-  const kept = (): ReadonlyArray<OwingAttempt> => {
+  const keptIn = (place: string): ReadonlyArray<OwingAttempt> => {
     try {
-      const files = readdirSync(folder).filter((name) => name.endsWith(".json"));
-      return files.flatMap((name) => Option.toArray(decodeAttempt(readFileSync(join(folder, name), "utf8"))));
+      const files = readdirSync(place).filter((name) => name.endsWith(".json"));
+      return files.flatMap((name) => Option.toArray(decodeAttempt(readFileSync(join(place, name), "utf8"))));
     } catch {
       return [];
     }
   };
+  const kept = (): ReadonlyArray<OwingAttempt> => [...keptIn(folder), ...keptIn(older)];
 
   /** Tell what earlier lives of this worker still owed. The control plane counts a step's cost once per attempt. */
   const tell = (attempts: ReadonlyArray<OwingAttempt>, client: Pick<ControlPlaneClient, "stopStep">): Effect.Effect<void> =>

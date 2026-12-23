@@ -1057,6 +1057,61 @@
           "costMillicents"
         ]
       },
+      "WorkersRecordFileInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              }
+            ]
+          },
+          "uri": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "uri",
+          "sha256",
+          "mimeType",
+          "bytes"
+        ]
+      },
       "WorkersAskWaitInput": {
         "type": "object",
         "properties": {
@@ -2199,6 +2254,44 @@
       "TranscriptsRecordMessageInput": {
         "type": "object",
         "properties": {
+          "workerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "messageId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sessionId": {
             "type": "string"
           },
@@ -2266,6 +2359,34 @@
       "TranscriptsRecordStreamItemInput": {
         "type": "object",
         "properties": {
+          "workerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "itemId": {
             "anyOf": [
               {
@@ -4325,6 +4446,34 @@
       "SessionsUpsertInput": {
         "type": "object",
         "properties": {
+          "workerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sessionId": {
             "type": "string"
           },
@@ -5014,6 +5163,57 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/WorkersStopStepInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this attempt, or its lease has run out"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/record-file": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Record a file that a step published where the control plane can read it: in the artifacts folder or in R2. Telling it again changes nothing.",
+        "description": "Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkersRecordFileInput"
               }
             }
           }

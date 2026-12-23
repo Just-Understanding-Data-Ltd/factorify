@@ -48,6 +48,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/workers/{workerId}/start-step` | worker | Start a step of a typed workflow: do the work, take the outcome it already has, or stop because the run is being cancelled |
 | `POST /v1/workers/{workerId}/finish-step` | worker | Save how a step of a typed workflow ended, with its cost, score and file; a retryable failure is not saved while the run has attempts left |
 | `POST /v1/workers/{workerId}/stop-step` | worker | Record what a step of a typed workflow had cost when it was stopped before it ended; it keeps no outcome |
+| `POST /v1/workers/{workerId}/record-file` | worker | Record a file that a step published where the control plane can read it: in the artifacts folder or in R2. Telling it again changes nothing |
 | `POST /v1/workers/{workerId}/ask-wait` | worker | Start a review, timer, signal or child run of a typed workflow, or read its answer; asking again changes nothing |
 | `POST /v1/workers/{workerId}/leave-run` | worker | Let go of a run whose workflow waits, needs another worker, or must retry a step |
 | `POST /v1/workers/{workerId}/finish-run` | worker | End a run with what its typed workflow returned, or failed with |

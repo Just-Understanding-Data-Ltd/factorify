@@ -20,6 +20,7 @@ describe("OpenCode", { timeout: 30_000 }, () => {
     expect(existsSync(join(home, ".config"))).toBe(false);
   });
 
+  // @spec INV-WF-057
   it("is allowed the turn's tools and nothing more, and no file holds their token", () => {
     const { home, isolatedHome } = turnRequest().host;
     const settings = (hasTools: boolean) => {

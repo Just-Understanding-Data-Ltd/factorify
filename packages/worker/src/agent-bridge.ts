@@ -7,7 +7,7 @@ import { boundedTurn, makeTurnLog, type TurnFailure, type TurnOutput, type TurnT
 import { providerForProtocol } from "@factorify/provider-registry";
 import { Duration, Effect } from "effect";
 import { placeOf, saidUpTo, withConversation } from "./agent-threads";
-import { type AgentMessage, type AgentSession, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, patiently } from "./client";
+import { type AgentMessage, type AgentSession, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently } from "./client";
 import type { ExecutionOutcome, Spend } from "./runtime-config";
 import { setupOf } from "./instance-models";
 import { programEnvironment } from "./machine-share";
@@ -15,7 +15,8 @@ import { thisHost } from "./oauth-driver";
 
 /** How a turn ended for the run, with what the agent answered. */
 export interface AgentTurnOutcome extends Omit<ExecutionOutcome, "stageId" | "durationMs"> {
-  readonly answer?: string;
+  /** What the agent said, and its place in the session. Only a turn that is `ok` has one. */
+  readonly answer?: { readonly text: string; readonly turn: number };
   /** The model that was asked for it. */
   readonly model?: string;
 }
@@ -39,13 +40,17 @@ interface AgentTurn {
   readonly client: ControlPlaneClient;
   readonly conversations: Conversations;
   readonly message: AgentMessage;
+  /** What the operator wrote before it in the same conversation and has no answer to, oldest first. */
+  readonly earlier?: ReadonlyArray<AgentMessage> | undefined;
   /** The conversation the message belongs to. */
   readonly session: AgentSession | undefined;
   readonly workspacePath: string;
   readonly signal: AbortSignal;
+  /** The first wait before the control plane is asked again to store the answer. */
+  readonly retryBaseMs: number;
   readonly spendLimits?: ClaimSpendLimits | undefined;
-  /** Told what the agent had said it cost when the turn was interrupted. */
-  readonly onCutShort?: ((spend: Spend) => Effect.Effect<void>) | undefined;
+  /** Told what the turn has cost so far, each time the agent names a price. */
+  readonly onSpend?: ((spend: Spend) => void) | undefined;
   /** The step whose work the turn is. */
   readonly stage: WantedSettings & {
     /** Whether the step has the GPU, so that the agent's own commands need not wait for it. */
@@ -63,14 +68,6 @@ interface AgentTurn {
  * normalized T3 items live back to the control plane, and persist the final assistant reply.
  */
 export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =>
-  Effect.suspend(() => {
-    let billed: Spend = {};
-    return answerTurn(turn, (spend) => {
-      billed = spend;
-    }).pipe(Effect.onInterrupt(() => turn.onCutShort?.(billed) ?? Effect.void));
-  });
-
-const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.Effect<AgentTurnOutcome> =>
   Effect.gen(function* () {
     const { run, client, conversations, message: latestMsg, session, workspacePath, signal, stage } = turn;
     const t0 = Date.now();
@@ -104,11 +101,15 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
     const cred = resolved.success;
     const authMode = cred.authMode === "api_key" && cred.apiKey ? "api_key" : "oauth";
 
-    const promptParts = [latestMsg.content_text.trim()];
-    if (latestMsg.attachments_json && latestMsg.attachments_json !== "[]") {
-      promptParts.push(`Attached media metadata: ${latestMsg.attachments_json}`);
-    }
-    const fullPrompt = promptParts.filter(Boolean).join("\n\n");
+    const asked = [...(turn.earlier ?? []), latestMsg];
+    const isFork = asked.some(({ mode }) => mode === "fork");
+    const fullPrompt = asked
+      .flatMap(({ content_text, attachments_json }) => [
+        content_text.trim(),
+        attachments_json && attachments_json !== "[]" ? `Attached media metadata: ${attachments_json}` : "",
+      ])
+      .filter(Boolean)
+      .join("\n\n");
 
     const modelToUse =
       stage.model ??
@@ -121,7 +122,7 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
     const ownNativeId =
       session?.native_session_id && session.native_session_id !== sessionId ? session.native_session_id : undefined;
     const parentSession =
-      provider.capabilities.fork && latestMsg.mode === "fork" && ownNativeId === undefined && session?.parent_session_id
+      provider.capabilities.fork && isFork && ownNativeId === undefined && session?.parent_session_id
         ? conversations.sessions.find((s) => s.session_id === session.parent_session_id && providerForProtocol(s.protocol) === provider)
         : undefined;
     // A native fork copies the parent's whole conversation, so it is used only when the fork
@@ -139,10 +140,10 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
 
     // Once the lease is lost (abort), this attempt no longer owns the run: start nothing and
     // write nothing to its transcript, which the new attempt is now working on.
-    const leaseLost = (): AgentTurnOutcome => ({
+    const leaseLost = (costMillicents = 0): AgentTurnOutcome => ({
       ok: false,
       providerId,
-      costMillicents: 0,
+      costMillicents,
       errorSignature: "lease_lost",
       errorMessage: "Agent turn stopped: this attempt no longer holds the run's lease",
     });
@@ -165,9 +166,10 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
       };
     }
 
-    const place = { sessionId, stageId, protocol, turnIndex: latestMsg.turn_index };
+    const { attempts: attempt } = run;
+    const place = { attempt, sessionId, stageId, protocol, turnIndex: latestMsg.turn_index };
     const answerItem = { ...place, itemId: `${turnId}_msg`, itemType: "message_delta" } as const;
-    const conversationOf = { sessionId, protocol, providerId, workspacePath, runId: run.id, stageId };
+    const conversationOf = { attempt, sessionId, protocol, providerId, workspacePath, runId: run.id, stageId };
     // Shown at once, before the agent says anything.
     yield* client
       .postStreamEvent(run.id, {
@@ -197,7 +199,8 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
     /** The agent no longer had the conversation, so it was told of it in a new one. */
     let startedAnew = false;
     const onOutput = (output: TurnOutput) => {
-      if (isPaid && output.costMillicents !== undefined) onBilled({ costMillicents: output.costMillicents, providerId });
+      const isPriced = output.costMillicents !== undefined || output.addedCostMillicents !== undefined;
+      if (isPriced) turn.onSpend?.({ costMillicents: costSoFar(), providerId });
       didSomething ||= output.events.some(({ itemType, status }) => itemType !== "token_usage" && status !== "failed");
       if (output.nativeSessionId && (ownNativeId === undefined || startedAnew) && !reportedNativeId) {
         reportedNativeId = true;
@@ -217,7 +220,9 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
     };
 
     let log = makeTurnLog(onOutput);
-    const said = saidUpTo(conversations, sessionId, latestMsg.turn_index - 1);
+    /** An agent also prices the turns its own sign-in pays for, and nobody is billed for those. */
+    const costSoFar = () => (isPaid ? (log.facts().costMillicents ?? 0) : 0);
+    const said = saidUpTo(conversations, sessionId, (asked[0] ?? latestMsg).turn_index - 1);
     const ask = (nativeId: string | undefined) => {
       const conversation = nativeId !== undefined && provider.capabilities.resume ? { nativeSessionId: nativeId, fork: ownNativeId === undefined } : undefined;
       return provider.runTurn({
@@ -240,7 +245,7 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
       ask(carriesOn).pipe(
         Effect.catch((failure) => {
           // An agent also removes old conversations itself, and then stops before it does anything.
-          const isGone = carriesOn !== undefined && !didSomething && !failure.costMillicents;
+          const isGone = carriesOn !== undefined && !didSomething && !failure.costMillicents && !log.facts().costMillicents;
           if (!isGone || (failure.reason !== "crashed" && failure.reason !== "failed")) return Effect.fail(failure);
           startedAnew = true;
           reportedNativeId = false;
@@ -251,13 +256,13 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
       { timeoutMs: stage.timeoutMs, signal },
     ).pipe(Effect.result);
 
-    if (signal.aborted) return leaseLost();
+    if (signal.aborted) return leaseLost(costSoFar());
 
     // Let the streamed events land before the final message: bounded (well inside the worker's
     // stop grace) and cut short by a lost lease, after which this attempt writes nothing.
     yield* Effect.promise(() => streamPosts).pipe(Effect.raceFirst(untilAborted(signal)), Effect.timeout(Duration.seconds(5)), Effect.ignore);
     streamClosed = true;
-    if (signal.aborted) return leaseLost();
+    if (signal.aborted) return leaseLost(costSoFar());
 
     const durationMs = Date.now() - t0;
     const ok = ended._tag === "Success";
@@ -282,11 +287,12 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
       })
       .pipe(Effect.ignore);
 
-    const saved = client.postAgentMessage(run.id, {
+    const answered = client.postAgentMessage(run.id, {
+      attempt,
       sessionId,
       stageId,
       role: "assistant",
-      mode: latestMsg.mode === "fork" ? "fork" : "resume",
+      mode: isFork ? "fork" : "resume",
       contentText: answer,
       metadataJson: JSON.stringify({
         protocol,
@@ -294,28 +300,42 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
         authMode,
         nativeSessionId,
         rateLimited,
+        failedForNow: retryable,
         durationMs,
         place: placeOf(workspacePath),
       }),
     });
-    // A later step may carry on from this answer.
-    yield* patiently(saved).pipe(Effect.ignore);
+    // A later step may carry on from this answer, so it is tried for as long as the step's outcome is.
+    const stored = yield* patiently(answered, outcomeRetries(turn.retryBaseMs)).pipe(Effect.result);
+    const kept = ok && stored._tag === "Success";
 
     yield* client
       .upsertSession({
         ...conversationOf,
         nativeSessionId: nativeSessionId ?? sessionId,
-        status: ok ? "completed" : "failed",
+        status: kept ? "completed" : "failed",
       })
       .pipe(Effect.ignore);
+
+    const costMillicents = costSoFar();
+    if (ok && stored._tag === "Failure") {
+      if (stored.failure.status === 409) return leaseLost(costMillicents);
+      return {
+        ok: false,
+        providerId,
+        costMillicents,
+        errorSignature: "agent_session_unavailable",
+        errorMessage: `Could not store the agent's answer: ${stored.failure.message}`,
+        ...(isTransient(stored.failure) ? { retryable: true } : {}),
+      };
+    }
 
     return {
       ok,
       providerId,
-      // An agent also prices the turns its own sign-in pays for, and nobody is billed for those.
-      costMillicents: isPaid ? (facts.costMillicents ?? 0) : 0,
+      costMillicents,
       model: modelToUse,
-      ...(ok ? { answer } : {}),
+      ...(kept ? { answer: { text: answer, turn: stored.success } } : {}),
       ...(failure ? { errorSignature: signatureOf(failure, providerId), errorMessage: failure.message, ...(retryable ? { retryable } : {}) } : {}),
     };
   });

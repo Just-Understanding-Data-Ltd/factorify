@@ -68,7 +68,7 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
     const body = typeof init?.body === "string" ? init.body : "";
     const record = () => {
       posted.push({ path, body });
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, message: { turn_index: 9 } });
     };
     const delay = postDelayMs(path, body);
     return delay > 0 ? new Promise<Response>((resolve) => setTimeout(() => resolve(record()), delay)) : Promise.resolve(record());
@@ -82,7 +82,7 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
         const conversations = yield* client.getConversations(run.id);
         const waiting = must(pendingOperatorTurn(conversations.messages), "a message to answer");
         const its = conversations.sessions.find(({ session_id }) => session_id === waiting.session_id);
-        return yield* runAgentTurn({ run, client, conversations, message: waiting, session: its, workspacePath, signal: new AbortController().signal, stage: { timeoutMs, model: undefined }, ...options });
+        return yield* runAgentTurn({ run, client, conversations, message: waiting, session: its, workspacePath, signal: new AbortController().signal, retryBaseMs: 1, stage: { timeoutMs, model: undefined }, ...options });
       }),
     );
   return { bin, answer, posted, transcript: () => posted.filter(({ path }) => path.endsWith("/messages") || path.endsWith("/sessions")) };
@@ -124,6 +124,22 @@ describe("an agent's turn", () => {
     expect(await answer()).toMatchObject({ ok: true, costMillicents: 0 });
     credential = { providerId: "claude", authMode: "api_key", apiKey: "a-test-key" };
     expect(await answer()).toMatchObject({ ok: true, costMillicents: 2_000 });
+  });
+
+  // @spec INV-WF-090
+  it("says what it had cost when the lease was lost while it ran", async () => {
+    const mark = join(tempDir(), "priced");
+    const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo '{"type":"result","result":"Done","total_cost_usd":0.02}'`, `touch '${mark}'`, "sleep 30"]);
+    const controlPlane = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
+      requestUrl(input).endsWith("/credentials/resolve") ? Promise.resolve(Response.json({ providerId: "claude", authMode: "api_key", apiKey: "a-test-key" })) : controlPlane(input, init),
+    );
+    const lost = new AbortController();
+    const asking = answer({ signal: lost.signal });
+    await vi.waitFor(() => expect(existsSync(mark)).toBe(true), { timeout: 4_000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    lost.abort();
+    expect(await asking).toMatchObject({ ok: false, errorSignature: "lease_lost", costMillicents: 2_000 });
   });
 
   // On the machine's own sign-in it would be another account, address or model than the operator chose.
@@ -191,7 +207,7 @@ describe("an agent's turn", () => {
     const { answer } = fakeClaudeTurn([`cat > '${marker}'`, `echo '{"type":"result","result":"looked at it"}'`], {
       messages: [message("s1", 1, "user", "", { mode: "resume", attachments_json })],
     });
-    expect(await answer()).toMatchObject({ ok: true, answer: "looked at it" });
+    expect(await answer()).toMatchObject({ ok: true, answer: { text: "looked at it", turn: 9 } });
     expect(readFileSync(marker, "utf8")).toContain("att_1-ref.png");
   }, 20_000);
 
@@ -326,6 +342,7 @@ describe("what a turn streams", () => {
   // Each streamed event was posted without waiting for the one before, so a slow request let
   // later deltas land first (garbled text) and a late delta could append to, or reopen, the
   // final "completed" message.
+  // @spec INV-DISPATCH-066
   it("lands in order, with the final message last", async () => {
     const { answer, posted } = fakeClaudeTurn(["cat > /dev/null", ...["", "1 ", "2 ", "3 ", "4 ", "5"].map((n) => writes(`line ${n}`))], {}, (path, body) => {
       const line = path.endsWith("/stream-events") && body.includes('"appendDelta":true') ? /line (\d)/.exec(body) : null;
@@ -339,6 +356,7 @@ describe("what a turn streams", () => {
 
   // The turn waited for slow stream posts and then posted the final message, transcript and
   // session status even if the lease was lost while it waited.
+  // @spec INV-DISPATCH-066
   it("is the last of it when the lease is lost while it drains", async () => {
     const { answer, transcript } = fakeClaudeTurn(["cat > /dev/null", writes("line "), writes("1")], {}, (path, body) =>
       path.endsWith("/stream-events") && body.includes('"appendDelta":true') ? 3000 : 0,
@@ -349,6 +367,21 @@ describe("what a turn streams", () => {
     expect(await answer({ signal: ctrl.signal })).toMatchObject({ ok: false, errorSignature: "lease_lost" });
     expect(Date.now() - started).toBeLessThan(2_500);
     expect(transcript()).toEqual([]);
+  }, 20_000);
+
+  // @spec INV-DISPATCH-066
+  it("is left behind when it does not arrive, and the answer is stored all the same", async () => {
+    const isPiece = (path: string, body: string) => path.endsWith("/stream-events") && body.includes('"appendDelta":true');
+    let hung = 0;
+    const { answer, posted, transcript } = fakeClaudeTurn(["cat > /dev/null", writes("one "), writes("two "), writes("three")], {}, (path, body) =>
+      isPiece(path, body) && (hung += 1) === 1 ? 8_000 : 0,
+    );
+    expect(await answer()).toMatchObject({ ok: true, answer: { text: "one two three" } });
+    expect(transcript().some(({ path, body }) => path.endsWith("/messages") && body.includes("one two three"))).toBe(true);
+    // The one that hung lands late, and none after it was ever sent.
+    await vi.waitFor(() => expect(posted.some(({ path, body }) => isPiece(path, body))).toBe(true), { timeout: 6_000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(hung).toBe(1);
   }, 20_000);
 });
 

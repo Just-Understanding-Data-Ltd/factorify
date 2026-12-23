@@ -1,7 +1,10 @@
 /** What a killed worker owed, from the files it left to the control plane. */
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkerClientError } from "./client";
 import { makeOwedSpendStore } from "./owed-spend";
 import { makeSpendLedger } from "./spend-ledger";
@@ -10,7 +13,10 @@ const store = makeOwedSpendStore("http://cp.test", `owed-test-${process.pid}`);
 const attempt = { runId: "run/1", attempt: 2 };
 const voice = { step: "voice", costMillicents: 40, providerId: "voice" };
 const film = { step: "film", costMillicents: 3000 };
-afterEach(() => store.keep({ ...attempt, owed: [] }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  store.keep({ ...attempt, owed: [] });
+});
 
 /** Tell what is kept to a control plane that answers each step with this status, and give the steps it was told of. */
 const tell = (statuses: Readonly<Record<string, number>>) =>
@@ -41,6 +47,22 @@ describe("spend that is owed", () => {
     expect(store.kept()).toEqual([{ ...attempt, owed: [{ step: "voice", costMillicents: 35 }] }]);
     ledger.settle("voice", 35);
     expect(store.kept()).toEqual([]);
+  });
+
+  // The system empties its folder for temporary files, on a restart among others.
+  it("is kept in the user's own folder for state, and still found where earlier workers left it", () => {
+    const state = mkdtempSync(join(tmpdir(), "state-"));
+    vi.stubEnv("XDG_STATE_HOME", state);
+    const own = makeOwedSpendStore("http://cp.test", "w1");
+    own.keep({ ...attempt, owed: [voice] });
+    const [file = ""] = readdirSync(join(state, "factorify", "owed-spend"), { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".json"));
+    const left = join(tmpdir(), "factorify-owed-spend", file);
+    mkdirSync(dirname(left), { recursive: true });
+    renameSync(join(state, "factorify", "owed-spend", file), left);
+    expect(own.kept()).toEqual([{ ...attempt, owed: [voice] }]);
+    own.keep({ ...attempt, owed: [] });
+    expect(own.kept()).toEqual([]);
+    expect(existsSync(left)).toBe(false);
   });
 
   it("is not another control plane's or worker's to tell", () => {

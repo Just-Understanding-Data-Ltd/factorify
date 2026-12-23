@@ -8,6 +8,7 @@ import { clampLeaseTtlSec, ControlPlaneError } from "../schemas";
 import { CallerSchema, fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/workers";
 import { claimLimits } from "../claim-rules";
+import { recordRunFile } from "../run-files";
 import type { ClaimSpendLimits } from "../worker-runtime";
 
 export const listWorkers = useCase({
@@ -240,6 +241,12 @@ export const stopStep = useCase({
   run: (deps, { workerId, ...input }) => deps.runWorkflow.stopStep(workerId, input),
 });
 
+export const recordFile = useCase({
+  ...contract.recordFile,
+  deps: ["db", "runArtifacts"],
+  run: (deps, file) => Effect.as(recordRunFile(deps, file), { ok: true as const }),
+});
+
 export const askWait = useCase({
   ...contract.askWait,
   deps: ["runWorkflow"],
@@ -272,6 +279,7 @@ export const workerUseCases = [
   startStep,
   finishStep,
   stopStep,
+  recordFile,
   askWait,
   leaveRun,
   finishRun,

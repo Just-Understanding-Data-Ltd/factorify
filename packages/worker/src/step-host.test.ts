@@ -1,5 +1,6 @@
 /** The tools of a workflow's steps against a real control plane, with small programs for commands and agents. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type ClaimSpendLimits, readWorkerQueues, type WorkerQueueSettings } from "@factorify/application/control-plane/worker";
 import { memoryNotes, tinyFile } from "@factorify/media-core/testing";
@@ -13,6 +14,7 @@ import { readJson, testServers } from "@factorify/control-plane/testing";
 import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
 import { makeQueueKeeper } from "./queue-keeper";
+import { makeOwedSpendStore } from "./owed-spend";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
 import { askAgent as askAgentOf } from "./step-work";
@@ -37,24 +39,26 @@ const Enrichments = Schema.Struct({
   enrichments: Schema.Array(Schema.Struct({ enricher_id: Schema.String, artifact_sha256: Schema.String, tags_json: Schema.String, items_json: Schema.String })),
 });
 
+const sha256Hex = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
+
 let runs = 0;
 
 /** A run that worker w1 holds, and its steps' tools. */
-const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string>; readonly queues?: WorkerQueueSettings } = {}) => {
+const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string>; readonly queues?: WorkerQueueSettings; readonly retryBaseMs?: number; readonly onOwed?: Parameters<typeof makeSpendLedger>[0] } = {}) => {
+  const { attempts = 2 } = options;
   const { srv, base, dir } = await boot();
   const runId = `run_host_${process.pid}_${(runs += 1)}`;
   await Effect.runPromise(srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId, title: "Tea", payloadJson: "{}" }] }));
   srv.db.raw
-    .prepare(`UPDATE factory_runs SET status = 'running', attempts = 2, leased_by_worker = 'w1', lease_expires_at = '2099-01-01T00:00:00.000Z' WHERE id = ?`)
-    .run(runId);
+    .prepare(`UPDATE factory_runs SET status = 'running', attempts = ?, leased_by_worker = 'w1', lease_expires_at = '2099-01-01T00:00:00.000Z' WHERE id = ?`)
+    .run(attempts, runId);
   const artifactsRoot = join(dir, "artifacts");
   const client = makeControlPlaneClient({ baseUrl: base, bearerToken: "", workerId: "w1" });
-  const { attempts = 2 } = options;
   const read = readWorkerQueues(options.queues ?? { agent: 2 });
   if (!read.ok) throw new Error(read.message);
   const clock = { atMs: 0 };
   const queues = makeQueueKeeper(read.queues, { unlimited: options.agents ?? ["agent:claude", "agent:claude-b", "agent:openai-compat"], clock: () => clock.atMs });
-  const ledger = makeSpendLedger();
+  const ledger = makeSpendLedger(options.onOwed);
   const abort = new AbortController();
   const host = makeStepHost({
     run: { id: runId, factory_id: "example-editorial", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts },
@@ -65,6 +69,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
     spendLimits: options.spendLimits,
     ledger,
     onPlaced: () => undefined,
+    retryBaseMs: options.retryBaseMs ?? 1000,
   });
   const open: OpenRun = { workflow: { name: "tea", version: 1 }, title: "Tea", input: {}, arm: options.arm ?? {}, passMark: 80, finished: [] };
   const costs: Array<readonly [string, number, string | undefined]> = [];
@@ -128,6 +133,7 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect(new Set(answers.map(({ thread }) => thread.sessionId)).size).toBe(2);
   });
 
+  // @spec INV-DISPATCH-018
   it("answers an operator who wrote to the step instead, once, and carries on that conversation", async () => {
     const calls = fakeClaude();
     const { step, client, runId, thread } = await claimed();
@@ -147,6 +153,52 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect((await run(askAgent({ instanceId: "claude", prompt: "Write it again" }))).text).toBe("Answer to: Write it again");
     expect(readFileSync(calls, "utf8").match(/native-before/g)).toHaveLength(1);
     expect((await thread()).agentThread.filter(({ session_id }) => session_id === "ops-draft").map(({ role }) => role)).toEqual(["user", "assistant"]);
+  });
+
+  /** An operator's messages, two of them with a file, that wait in a conversation the agent has as "native-before", or does not have. */
+  const wroteAgain = async ({ client, runId, srv }: Pick<Awaited<ReturnType<typeof claimed>>, "client" | "runId" | "srv">, native: string) => {
+    await run(client.upsertSession({ sessionId: "ops", runId, stageId: "draft", protocol: "claude-agent-rpc", providerId: "claude", nativeSessionId: native, status: "active" }));
+    const say = (role: "user" | "assistant", contentText: string) => run(client.postAgentMessage(runId, { sessionId: "ops", stageId: "draft", role, contentText }));
+    const attach = (turn: number, text: string, filename: string) =>
+      srv.db.raw.prepare("UPDATE agent_messages SET content_text = ?, attachments_json = ? WHERE session_id = 'ops' AND turn_index = ?").run(text, JSON.stringify([{ filename }]), turn);
+    await say("user", "Write about tea");
+    await say("assistant", "Tea is nice");
+    for (const text of ["Use metric units", "A picture", "And make it shorter"]) await say("user", text);
+    attach(2, "Use metric units", "units.png");
+    attach(3, "", "cup.png");
+  };
+
+  // Both show in the conversation, and the first one counted as answered though the agent never saw it.
+  // @spec INV-DISPATCH-062, INV-DISPATCH-018
+  it.each([
+    ["one it still has", "native-before", /--resume=native-before/],
+    ["one it is told of", "ops", /^(?!.*--resume)/],
+  ])("answers everything an operator wrote since the last answer, in order and each once: a conversation the agent has, %s", async (_, native, args) => {
+    const calls = fakeClaude(`printf '%s' "$q" | tr '\n' ' ' > "\${0%/*}/asked"; echo '{"type":"result","session_id":"n","result":"Done"}'`);
+    const claim = await claimed();
+    await wroteAgain(claim, native);
+    const { thread } = await run((await claim.step("draft")).askAgent({ instanceId: "claude", prompt: "Write the draft" }));
+    expect(thread).toMatchObject({ sessionId: "ops", turn: 5 });
+    expect(readFileSync(calls, "utf8")).toMatch(args);
+    const asked = readFileSync(join(dirname(calls), "asked"), "utf8");
+    expect(asked).toMatch(/Use metric units .*units\.png.*cup\.png.*And make it shorter$/);
+    expect(asked.match(/metric/g)).toHaveLength(1);
+    expect(asked.match(/shorter/g)).toHaveLength(1);
+    expect(asked.includes("Tea is nice")).toBe(native === "ops");
+  });
+
+  // The error was stored like an answer, so the step asked its own question when it was tried again.
+  // @spec INV-DISPATCH-062
+  it("answers an operator when the step is tried again after a turn that failed for now", async () => {
+    fakeClaude(`printf '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}\n'`);
+    const claim = await claimed();
+    await run(claim.client.postAgentMessage(claim.runId, { sessionId: "ops", stageId: "draft", role: "user", contentText: "Make it shorter" }));
+    const { askAgent } = await claim.step("draft");
+    const ask = () => askAgent({ instanceId: "claude", prompt: "Write the draft" });
+    expect(await failureOf(ask())).toMatchObject({ signature: "provider_rate_limit_claude", retryable: true });
+    fakeClaude();
+    expect((await run(ask())).text).toBe("Answer to: Make it shorter");
+    expect((await run(ask())).text).toBe("Answer to: Write the draft");
   });
 
   it("asks anew what an earlier attempt asked and never had answered", async () => {
@@ -238,8 +290,9 @@ describe("asking an agent", { timeout: 30_000 }, () => {
             client: makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "", workerId: "w1" }),
             runtime: {},
             signal: new AbortController().signal,
+            retryBaseMs: 1,
           },
-          { prompt: "one", provider: "claude", sessionId: "s1", spendLimits: undefined, takeWaiting: () => true },
+          { prompt: "one", provider: "claude", sessionId: "s1", spendLimits: undefined, answering: new Set() },
         ),
       );
     };
@@ -315,6 +368,15 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect((await ask()).signature).toMatch(/^spend_refused:/);
   });
 
+  it("owes less once a step corrects an estimate it had noted", async () => {
+    const { step, ledger, costs } = await claimed();
+    const { addCost } = await step("voice");
+    await run(addCost({ millicents: 100, providerId: "voice" }));
+    await run(addCost({ millicents: -30 }));
+    expect(costs).toEqual([["voice", 100, "voice"], ["voice", -30, undefined]]);
+    expect(ledger.owed()).toEqual([{ step: "voice", costMillicents: 70, providerId: "voice" }]);
+  });
+
   it("refuses a paid agent that the operator's list of providers leaves out, and asks one that costs nothing", async () => {
     fakeClaude();
     const { step } = await claimed({ spendLimits: { perRunMaxMillicents: null, allowedBilledProviders: ["elevenlabs"], runSpentMillicents: 0 } });
@@ -343,6 +405,49 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     await run(Fiber.interrupt(asking));
     expect(ledger.owed()).toEqual(owed);
+  });
+
+  /** A `pi` with a key, which prices each message on its own, and leaves the turn open unless it settles. */
+  const pricedPi = (...then: ReadonlyArray<string>) => {
+    const bin = tempDir();
+    const costs = (total: number) => JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Done" }], usage: { totalTokens: 1, cost: { total } } } });
+    fakeProgram(bin, "pi", [`echo '${costs(0.0003)}'`, `echo '${costs(0.00012)}'`, ...then]);
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    const elsewhere = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
+      new URL(input instanceof Request ? input.url : input).pathname.endsWith("/credentials/resolve")
+        ? Promise.resolve(Response.json({ providerId: "pi", authMode: "api_key", apiKey: "a-test-key" }))
+        : elsewhere(input, init),
+    );
+  };
+
+  // @spec INV-WF-090
+  it("keeps on disk what an agent says it cost while it works, and reports it once when the step is interrupted", async () => {
+    pricedPi("sleep 30");
+    const kept = () => makeOwedSpendStore("http://cp.test", `host-${process.pid}`).kept().flatMap(({ owed }) => owed);
+    const { step, ledger, costs, runId } = await claimed({
+      agents: ["agent:pi"],
+      onOwed: (owed) => makeOwedSpendStore("http://cp.test", `host-${process.pid}`).keep({ runId: "run_priced", attempt: 2, owed }),
+    });
+    const asking = Effect.runFork((await step("draft")).askAgent({ instanceId: "pi", prompt: "one" }));
+    const all = [{ step: "draft", costMillicents: 42, providerId: "pi" }];
+    // As a worker finds it that starts after this one was killed.
+    await vi.waitFor(() => expect(kept(), runId).toEqual(all), { timeout: 8_000 });
+    expect(costs).toEqual([]);
+    await run(Fiber.interrupt(asking));
+    expect(costs).toEqual([["draft", 42, "pi"]]);
+    expect(ledger.owed()).toEqual(all);
+    ledger.settle("draft", 42);
+    expect(kept()).toEqual([]);
+  });
+
+  // @spec INV-WF-090
+  it("counts what an agent said while it worked once, also when its turn ends", async () => {
+    pricedPi(`echo '{"type":"agent_settled","aborted":false}'`);
+    const { step, ledger, costs } = await claimed({ agents: ["agent:pi"] });
+    expect((await run((await step("draft")).askAgent({ instanceId: "pi", prompt: "one" }))).text).toBe("Done");
+    expect(costs).toEqual([["draft", 42, "pi"]]);
+    expect(ledger.total()).toBe(42);
   });
 
   // @spec INV-WF-056
@@ -384,7 +489,7 @@ it("gives every step of a run one folder, which no other run shares", async () =
   expect((await other.step("read")).folder).not.toBe(folder);
 });
 
-describe("carrying on a conversation", () => {
+describe("carrying on a conversation", { timeout: 30_000 }, () => {
   const Said = Schema.fromJsonString(Schema.Struct({ args: Schema.String, asked: Schema.String }));
   /** A `claude` that gives each conversation an id of its own. Answers with what it was asked so far, and how it was started. */
   const talking = (script = "") => {
@@ -429,6 +534,100 @@ describe("carrying on a conversation", () => {
     expect(agentThread.filter(({ session_id }) => session_id === shorter.thread.sessionId).map(({ content_text }) => content_text)[0]).toBe("Shorten it");
   });
 
+  // @spec INV-DISPATCH-060
+  it("still finds the agent's own conversation when the control plane's reply to a message was lost", async () => {
+    const said = talking();
+    const { step, thread: transcript, srv } = await claimed();
+    const elsewhere = globalThis.fetch;
+    const lost: Array<string> = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const response = await elsewhere(input, init);
+      const { pathname } = new URL(input instanceof Request ? input.url : input);
+      if (init?.method !== "POST" || !pathname.endsWith("/messages")) return response;
+      const role = /"role":"(\w+)"/.exec(typeof init.body === "string" ? init.body : "")?.[1] ?? "";
+      // The first reply to the question, and to the answer.
+      if (lost.includes(role)) return response;
+      lost.push(role);
+      throw new Error("socket hang up");
+    });
+    const { thread } = await run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    expect(lost).toEqual(["user", "assistant"]);
+    expect((await transcript()).agentThread.map(({ role, content_text }) => [role, content_text])).toEqual([["user", "Write"], ["assistant", "Answer 1"]]);
+    expect(srv.db.raw.prepare("SELECT COUNT(*) AS n FROM factory_events WHERE event_type = 'agent_message_recorded'").get()).toEqual({ n: 2 });
+    await run((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }));
+    expect(said().at(-1)?.args).toContain("--resume=native-1");
+  });
+
+  /** An agent that a key pays for, and a control plane that gives these answers to the agent's own messages before it takes one. */
+  const answersRefused = (statuses: ReadonlyArray<number>, onAnswer: () => void = () => undefined) => {
+    const elsewhere = globalThis.fetch;
+    const left = [...statuses];
+    const sent = { answers: 0 };
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input);
+      if (pathname.endsWith("/credentials/resolve")) return Promise.resolve(Response.json({ providerId: "claude", authMode: "api_key", apiKey: "a-test-key" }));
+      if (init?.method !== "POST" || !pathname.endsWith("/messages") || !(typeof init.body === "string" && init.body.includes('"role":"assistant"'))) return elsewhere(input, init);
+      sent.answers += 1;
+      onAnswer();
+      const status = left.shift();
+      return status === undefined ? elsewhere(input, init) : Promise.resolve(Response.json({ error: { code: "x", message: "Not taken" } }, { status }));
+    });
+    return sent;
+  };
+  const priced = 'console.log(JSON.stringify({type:"result",session_id:"native-"+n,result:"Answer "+n,total_cost_usd:0.02}));process.exit(0);';
+
+  // The step was saved as finished, with a conversation that no later step could find.
+  // @spec INV-DISPATCH-061
+  it("keeps trying to store an answer for as long as the step's outcome is tried", async () => {
+    const said = talking(priced);
+    const { step } = await claimed({ retryBaseMs: 1 });
+    const sent = answersRefused([503, 503, 503, 503, 503, 503]);
+    const { thread } = await run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    expect(sent.answers).toBe(7);
+    await run((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }));
+    expect(said().at(-1)?.args).toContain("--resume=native-1");
+  });
+
+  // @spec INV-DISPATCH-061
+  it.each([
+    ["cannot be reached, so the step may be tried again", 503, { sent: 7, retryable: true }],
+    ["refuses it for good, so another try would only be paid for too", 413, { sent: 1, retryable: undefined }],
+  ])("does not finish a step whose answer is not stored, and says what it cost: the control plane %s", async (_, status, expected) => {
+    talking(priced);
+    const { step, costs, sessions } = await claimed({ retryBaseMs: 1 });
+    const sent = answersRefused(Array.from({ length: 20 }, () => status));
+    const refused = await failureOf((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    expect(refused.signature).toBe("agent_session_unavailable");
+    expect({ sent: sent.answers, retryable: refused.retryable }).toEqual(expected);
+    expect(costs).toEqual([["draft", 2_000, "claude"]]);
+    expect([...sessions]).toEqual([]);
+  });
+
+  // @spec INV-DISPATCH-061
+  it("reports what a turn cost whose answer came after the lease had moved on, and stores nothing of it", async () => {
+    talking(priced);
+    const { step, costs, srv, runId, thread: transcript } = await claimed({ retryBaseMs: 1 });
+    answersRefused([], () => srv.db.raw.prepare("UPDATE factory_runs SET leased_by_worker = 'w2' WHERE id = ?").run(runId));
+    expect(await failureOf((await step("draft")).askAgent({ ...ask, prompt: "Write" }))).toMatchObject({ signature: "lease_lost" });
+    expect(costs).toEqual([["draft", 2_000, "claude"]]);
+    expect((await transcript()).agentThread.map(({ role }) => role)).toEqual(["user"]);
+  });
+
+  // An operator can write while the agent works, and the answer then comes after that message.
+  // @spec INV-DISPATCH-061
+  it("carries on from the answer itself when an operator wrote while the agent worked", async () => {
+    talking("Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500);");
+    const { step, client, runId, sessions, thread: transcript } = await claimed();
+    const asking = run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    await vi.waitFor(async () => expect((await transcript()).agentThread).toHaveLength(1));
+    const sessionId = must((await transcript()).agentThread[0], "the question").session_id;
+    await run(client.postAgentMessage(runId, { sessionId, stageId: "draft", role: "user", contentText: "Shorter, please" }));
+    const { thread } = await asking;
+    expect(sessions.get("draft")).toBe(sessionId);
+    expect(thread.turn).toBe(2);
+    expect((await run((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }))).text).toBe("Answer 2");
+  });
+
   // @spec INV-WF-035
   it("tells the agent what was said when its folder, and so its conversation, is gone", async () => {
     const said = talking();
@@ -460,6 +659,7 @@ describe("carrying on a conversation", () => {
     expect(asked).not.toContain("poem");
   });
 
+  // @spec INV-WF-035
   it("goes on in the same conversation with an agent that cannot copy it, for one step only", async () => {
     const bin = tempDir();
     fakeProgram(bin, "agy", [
@@ -540,7 +740,7 @@ describe("running a command", () => {
   });
 });
 
-describe("publishing a file", () => {
+describe("publishing a file", { timeout: 30_000 }, () => {
   // @spec INV-WF-033
   it("sends it through the control plane when the worker has nowhere of its own, and it is served at once", async () => {
     const { step, base, runId } = await claimed();
@@ -565,9 +765,74 @@ describe("publishing a file", () => {
     const { step } = await claimed({ artifactsRoot: true });
     const { publishFile, folder } = await step("page");
     writeFileSync(join(folder, "page.md"), "# Tea");
-    const { uri } = await run(publishFile("page.md"));
+    const { uri, ...facts } = await run(publishFile("page.md"));
     expect(uri).toMatch(/\/attempt-2\/page-page-[0-9a-f]{12}\.md$/);
     expect(readFileSync(uri.replace("file://", ""), "utf8")).toBe("# Tea");
+    expect(facts).toEqual({ sha256: sha256Hex("# Tea"), mimeType: "text/markdown", bytes: 5 });
+  });
+
+  // A film's tool may still have been writing when the step published it.
+  // @spec INV-WF-033
+  it("says the hash and the size of the copy, whatever becomes of the step's own file", async () => {
+    const { step } = await claimed({ artifactsRoot: true });
+    const { publishFile, folder } = await step("film");
+    const own = join(folder, "film.bin");
+    writeFileSync(own, "a".repeat(4 * 1024 * 1024));
+    const publishing = Effect.runFork(publishFile("film.bin"));
+    writeFileSync(own, "rewritten");
+    const { uri, sha256, bytes } = await run(Fiber.join(publishing));
+    const kept = readFileSync(uri.replace("file://", ""));
+    expect({ sha256, bytes }).toEqual({ sha256: sha256Hex(kept), bytes: kept.byteLength });
+    expect(uri).toContain(sha256.slice(0, 12));
+    expect(readdirSync(dirname(uri.replace("file://", "")))).toEqual([uri.split("/").at(-1)]);
+  });
+
+  /** Refuses these paths with this status, and hands everything else on. */
+  const refusing = (path: RegExp, status: number) => {
+    const elsewhere = globalThis.fetch;
+    const asked = { times: 0 };
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      if (init?.method !== "POST" || !path.test(new URL(input instanceof Request ? input.url : input).pathname)) return elsewhere(input, init);
+      asked.times += 1;
+      return Promise.resolve(Response.json({ error: { code: "x", message: "Not taken" } }, { status }));
+    });
+    return asked;
+  };
+
+  // Only the file a step returned was recorded. The others were found by their labels, which are extra.
+  // @spec INV-WF-043
+  it.each(["the shared folder", "R2"])("records every file it stores in %s, also when a file has no labels", async (where) => {
+    if (where === "R2") vi.stubGlobal("fetch", (await openFakeR2()).fetch);
+    refusing(/\/enrichments$/, 503);
+    const { step, srv, runId, base } = await claimed(where === "R2" ? { r2: true } : { artifactsRoot: true });
+    const { publishFile, folder } = await step("page");
+    const files = [["one.png", "same"], ["two.png", "same"], ["voice.flac", "sound"]] as const;
+    for (const [name, content] of files) writeFileSync(join(folder, name), content);
+    const published = await Promise.all(files.map(([name]) => run(publishFile(name))));
+    const recorded = await run(srv.runArtifacts.listForRun(runId));
+    expect(recorded.map(({ uri }) => uri).sort()).toEqual(published.map(({ uri }) => uri).sort());
+    if (where === "R2") return;
+    for (const [index, { uri }] of published.entries()) {
+      expect(await (await fetch(`${base}/v1/artifacts/${runId}/${uri.split("/").at(-1)}`)).text()).toBe(files[index]?.[1]);
+    }
+  });
+
+  // @spec INV-WF-043
+  it("may be tried again when the control plane cannot be told of the file", async () => {
+    const { step } = await claimed({ artifactsRoot: true, retryBaseMs: 1 });
+    const { publishFile, folder } = await step("page");
+    writeFileSync(join(folder, "page.md"), "# Tea");
+    const asked = refusing(/\/record-file$/, 503);
+    expect(await failureOf(publishFile("page.md"))).toMatchObject({ signature: "artifact_not_recorded", retryable: true });
+    expect(asked.times).toBe(7);
+  });
+
+  it("goes on with a control plane that has no records of files to add to", async () => {
+    const { step } = await claimed({ artifactsRoot: true });
+    const { publishFile, folder } = await step("page");
+    writeFileSync(join(folder, "page.md"), "# Tea");
+    refusing(/\/record-file$/, 404);
+    expect((await run(publishFile("page.md"))).bytes).toBe(5);
   });
 
   // @spec INV-WF-034
@@ -620,6 +885,25 @@ describe("publishing a file", () => {
     }
   });
 
+  // @spec INV-WF-034
+  it("fails for good when the file cannot be read, wherever it would go", async () => {
+    for (const options of [{}, { artifactsRoot: true }] as const) {
+      const { step } = await claimed(options);
+      const { publishFile, folder } = await step("page");
+      writeFileSync(join(folder, "page.md"), "# Tea");
+      chmodSync(join(folder, "page.md"), 0);
+      // The administrator can read every file.
+      if (process.getuid?.() === 0) {
+        expect((await run(publishFile("page.md"))).bytes).toBe(5);
+        continue;
+      }
+      const refused = await failureOf(publishFile("page.md"));
+      expect(refused).toMatchObject({ signature: "artifact_unreadable" });
+      expect(refused.retryable).toBeUndefined();
+    }
+  });
+
+  // @spec INV-WF-034
   it("fails for good when the control plane refuses the file", async () => {
     const { step, srv, runId } = await claimed();
     const { publishFile, folder } = await step("page");

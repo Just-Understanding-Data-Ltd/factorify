@@ -227,17 +227,17 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-033
-    rule: "A published file shall be stored under its run, attempt and step, so neither an attempt that has lost its lease nor another step can overwrite it, and the hash and size recorded shall be those of the bytes that were stored."
+    rule: "A published file shall be stored under its run, attempt and step, so that neither an attempt that has lost its lease nor another step can overwrite it, and the hash and size recorded shall be those of the copy that is kept, whatever becomes of the step's own file."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/worker/src/step-host.test.ts
   - id: INV-WF-034
-    rule: "A step shall publish only a regular file that is really inside the run's folder: a path or a link that leads outside it, a folder or a missing file shall fail the step. A step whose file could not be stored shall not finish; that failure is retryable."
+    rule: "A step shall publish only a regular file that is really inside the run's folder: a path or a link that leads outside it, a folder or a missing file shall fail the step. A step whose file could not be stored shall not finish. That failure shall be retryable, unless the control plane refused the file or the file could not be read, which another try would not change."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/worker/src/step-host.test.ts
   - id: INV-WF-035
-    rule: "A question that carries on a thread shall reach an agent that knows what was said up to the thread's answer and nothing said later, in the agent's own conversation when that ends there and is on this machine, and otherwise by being told of it. The thread that was carried on shall not change."
+    rule: "A question that carries on a thread shall reach an agent that knows what was said up to the thread's answer and nothing said later, in the agent's own conversation when that ends there and is on this machine, and otherwise by being told of it. What the thread holds up to its answer shall not change. An agent that cannot copy a conversation may go on in the thread's own, for one step only; any other step that carries the thread on shall be told of it instead."
     enforcement: integration_test
     subsystem: agents
     test_ref: packages/worker/src/step-host.test.ts
@@ -262,10 +262,10 @@ invariants:
     subsystem: leases
     test_ref: packages/worker/src/worker-loop.test.ts
   - id: INV-WF-040
-    rule: "A worker shall keep on its disk what its steps have spent and not yet reported, and shall report it when it starts again after it was killed. The control plane shall count it once."
+    rule: "A worker shall keep on its disk, in the user's own folder for state, what its steps have spent and not yet reported. When it starts again after it was killed, it shall report that, at each start until the control plane has answered, and the control plane shall count it once."
     enforcement: integration_test
     subsystem: spend
-    test_ref: packages/worker/src/owed-spend.test.ts
+    test_ref: packages/worker/src/create-worker.test.ts
   - id: INV-WF-041
     rule: "A run shall count as at most one trial of its arm, by how it last ended: when a person resumes a run that passed or failed, the control plane shall take back the trial, the success and the reward it had counted, and count it again when it ends again. It shall never take back more than decay has left."
     enforcement: integration_test
@@ -277,10 +277,10 @@ invariants:
     subsystem: checks
     test_ref: packages/application/src/control-plane/run-workflow/arm-reward.test.ts
   - id: INV-WF-043
-    rule: "Every picture, video or sound that a step published shall be served while the run's history is kept: also one the step did not return, a file published before the last, and one of an earlier attempt."
+    rule: "When a step publishes a file, the control plane shall have it on record before the step goes on, with its hash and size, whether or not the step returns it. Every picture, video or sound that a step published shall be served while the run's history is kept, also one that only an older worker's labels name."
     enforcement: integration_test
     subsystem: files
-    test_ref: packages/application/src/control-plane/artifacts.test.ts
+    test_ref: packages/worker/src/step-host.test.ts
   - id: INV-WF-044
     rule: "When a judge goes by criterion, the engine, not the judge, shall calculate the score, as the mean of the criteria's scores by weight, rounded exactly to one decimal, and count the failed hard blockers. A space around an id shall make no difference. An answer that leaves a criterion out, makes one up or gives one twice shall be tried again and never counted as 0, and a rubric whose criteria cannot be read shall fail the step for good before anything is asked. A judge that gives one score shall be as it is without this."
     enforcement: integration_test
@@ -322,7 +322,7 @@ invariants:
     subsystem: agents
     test_ref: packages/sdk/src/tool.test.ts
   - id: INV-WF-056
-    rule: "When an agent cannot be given tools, a step that gives it some shall fail before the agent is started, naming the agent and the tools. An agent's program that answered without having looked at its tools shall fail the step too."
+    rule: "When an agent cannot be given tools, a step that gives it some shall fail before the agent is started, naming the agent and the tools. An agent's program that answered without having looked at its tools shall fail the step too, and that failure may be tried again."
     enforcement: integration_test
     subsystem: agents
     test_ref: packages/worker/src/step-host.test.ts
@@ -456,6 +456,11 @@ invariants:
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
+  - id: INV-WF-090
+    rule: "While a turn runs that an agent's key pays for, the worker shall keep on its disk what the agent has said it cost so far, whether the agent names a running total or the cost of each part, and when the turn ends or is cut short the step shall report that cost once."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/worker/src/step-host.test.ts
 
 failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."
@@ -470,6 +475,8 @@ failure_modes:
   - "A machine sleeps all the same, as when its lid is closed (INV-WF-091): the lease runs out, the run goes back to the queue, and when the machine wakes, its worker stops the step that was under way (INV-WF-039). That step is done and paid for again."
   - "`factorify with-gpu` is killed with SIGKILL: its command goes on in its own process group but no longer counts (INV-WF-069), so another task may start beside it on the GPU until it ends."
   - "Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. When it leaves out something finished, that is recorded and shown, but the run goes on and may do paid work again (INV-WF-082). When nothing is left out, or while code of the workflow's own is under way, it is not seen, so docs/WORKFLOWS.md forbids it."
+  - "A worker is killed while an agent works that names its price only at the end of a turn, as Claude Code does: nothing is known of what that turn cost, so nothing is reported (INV-WF-090)."
+  - "A step publishes three files and returns the last: the others were found by labels that a worker adds only when it can, and only under names of a certain kind. Prevented by INV-WF-043."
 
 edge_cases:
   - "A passed run that nothing scored gives its arm the whole reward, as passing is all that is known of it."

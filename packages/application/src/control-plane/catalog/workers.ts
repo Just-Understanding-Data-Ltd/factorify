@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import {
+  ArtifactSchema,
   AskWaitInputSchema,
   FinishRunInputSchema,
   FinishStepInputSchema,
@@ -146,6 +147,15 @@ export const stopStep = contract({
   effects: WRITE,
 });
 
+export const recordFile = contract({
+  id: "workers.recordFile",
+  summary: "Record a file that a step published where the control plane can read it: in the artifacts folder or in R2. Telling it again changes nothing.",
+  auth: "worker-bearer",
+  http: { method: "POST", path: "/v1/workers/:workerId/record-file", otherStatuses: NOT_HELD },
+  input: Schema.Struct({ runId: Schema.String, attempt: Schema.Number, ...ArtifactSchema.fields, ...WorkerIdInput.fields }),
+  effects: WRITE,
+});
+
 export const askWait = contract({
   id: "workers.askWait",
   summary: "Start a review, timer, signal or child run of a typed workflow, or read its answer; asking again changes nothing.",
@@ -173,4 +183,4 @@ export const finishRun = contract({
   effects: WRITE,
 });
 
-export const contracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, resumeWorker, deregisterWorker, claimRun, completeStage, openRun, startStep, finishStep, stopStep, askWait, leaveRun, finishRun] as const;
+export const contracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, resumeWorker, deregisterWorker, claimRun, completeStage, openRun, startStep, finishStep, stopStep, recordFile, askWait, leaveRun, finishRun] as const;

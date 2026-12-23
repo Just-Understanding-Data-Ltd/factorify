@@ -188,7 +188,7 @@ describe("steps", () => {
     }).pipe(Effect.provide(Logger.layer([Logger.make(({ message }) => logged.push(String(message)))]))));
   });
 
-  // @spec INV-WF-007
+  // @spec INV-WF-007, INV-WF-040
   it("records what a stopped step had cost, once, and keeps no outcome for it", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
@@ -679,6 +679,7 @@ describe("control of a run", () => {
     expect(t.runRow("r1").status).toBe("passed");
   })));
 
+  // @spec INV-DISPATCH-065
   it("closes an operator's message that no step was left to answer, once its workflow has finished", () => Effect.runPromise(Effect.gen(function* () {
     const say = (sessionId: string, role: string, contentText: string, metadataJson?: string) =>
       t.deps.agentTranscripts.recordMessage("r1", { sessionId, stageId: sessionId, role, contentText, metadataJson });

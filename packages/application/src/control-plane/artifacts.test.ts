@@ -123,6 +123,18 @@ describe("locateRunArtifact", () => {
   });
 
   // @spec INV-WF-043
+  it.each(["take.mov", "voice.flac", `${"a".repeat(150)}-0123456789ab.png`])("serves %s, which was measured and not recorded", async (name) => {
+    const { deps, artifactsRoot, probe, startAttempt, close } = await setup();
+    const folder = join(artifactsRoot, "run1", "attempt-1");
+    mkdirSync(folder);
+    writeFileSync(join(folder, name), "media");
+    startAttempt(1, new Date(Date.now() - 1000).toISOString());
+    await probe([name]);
+    expect((await run(locateRunArtifact(deps, "run1", name))).source).toMatchObject({ kind: "local", size: 5 });
+    close();
+  });
+
+  // @spec INV-WF-043
   it.each([false, true])("looks for a file where its own attempt stored it, once a later attempt has stored others (R2: %s)", async (withR2) => {
     const { deps, artifactsRoot, addArtifact, probe, startAttempt, close } = await setup(withR2);
     const started = Date.now();

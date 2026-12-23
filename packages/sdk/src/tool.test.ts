@@ -162,6 +162,7 @@ describe("the tools of an agent", () => {
       }),
     ));
 
+  // @spec INV-WF-055
   it("cannot be set by an arm", () =>
     run(
       Effect.gen(function* () {
@@ -171,6 +172,7 @@ describe("the tools of an agent", () => {
       }),
     ));
 
+  // @spec INV-WF-055
   it("must have names of their own, that every agent takes, and an object for their input", () =>
     run(
       Effect.gen(function* () {
