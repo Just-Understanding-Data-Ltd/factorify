@@ -237,6 +237,20 @@ describe("an agent's turn", () => {
   });
 
   // A step that is tried again asks the whole question again, and the key pays for it again.
+  it("is not bought again when a program with a key crashed, whatever it had said by then", async () => {
+    const { answer } = fakeClaudeTurn(["cat > /dev/null", "exit 3"]);
+    const controlPlane = globalThis.fetch;
+    let credential: object = { providerId: "claude", authMode: "oauth" };
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
+      requestUrl(input).endsWith("/credentials/resolve") ? Promise.resolve(Response.json(credential)) : controlPlane(input, init),
+    );
+    expect(await answer()).toMatchObject({ errorSignature: "agent_exit_3", retryable: true });
+    credential = { providerId: "claude", authMode: "api_key", apiKey: "a-test-key" };
+    const onKey = await answer();
+    expect(onKey.errorSignature).toBe("agent_exit_3");
+    expect(onKey.retryable).toBeUndefined();
+  });
+
   it("may be tried again on a key only when nothing had been bought", async () => {
     const { answer } = fakeClaudeTurn([], { sessions: [session("s1", "openai-compat")] });
     const controlPlane = globalThis.fetch;
@@ -253,6 +267,9 @@ describe("an agent's turn", () => {
     const cutShort = await answer();
     expect(cutShort).toMatchObject({ ok: false, errorMessage: "The service stopped in the middle of its answer" });
     expect(cutShort.retryable).toBeUndefined();
+    // It was thinking, or about to call a tool: the key pays for that too, though no text came.
+    service = () => new Response('data: {"choices":[{"delta":{"reasoning_content":"Hm"}}]}\n\n');
+    expect((await answer()).retryable).toBeUndefined();
     service = () => new Promise(() => undefined);
     const late = await answer({ timeoutMs: 50 });
     expect(late).toMatchObject({ ok: false, errorSignature: "agent_timed_out" });

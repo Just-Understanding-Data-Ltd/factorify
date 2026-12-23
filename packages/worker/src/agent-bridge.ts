@@ -266,8 +266,8 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
     const answer = ok ? ended.success.text : (ended.failure.said ?? (log.answer() || ended.failure.message));
     const rateLimited = failure?.reason === "rate_limited";
     const facts = log.facts();
-    // A provider may say that the turn can work later, but what a key has paid for is not bought twice.
-    const isPaidFor = isPaid && (didSomething || failure?.reason === "timed_out" || (facts.costMillicents ?? 0) > 0);
+    // What a key has paid for is not bought twice. A program that crashed or was too slow may have asked its service before it said anything.
+    const isPaidFor = isPaid && (didSomething || failure?.reason !== "failed" || (facts.costMillicents ?? 0) > 0);
     const retryable = rateLimited || (failure?.retryable === true && !isPaidFor);
     const nativeSessionId = (startedAnew ? undefined : ownNativeId) ?? facts.nativeSessionId ?? null;
 
