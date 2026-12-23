@@ -80,6 +80,68 @@ describe("vertical plugin loading", () => {
     ]);
   });
 
+  it("validates improve.learnFrom and refuses it when reward has no metrics", () => {
+    const base = (id: string, extra: object) => ({
+      id,
+      name: id,
+      version: "1",
+      outputType: "text/markdown",
+      workflow: { name: "w", version: 1 },
+      agents: [{ name: "writer" }],
+      defaultRubricId: "rb",
+      approvalMode: "auto_approve",
+      ...extra,
+    });
+    const rewardWithMetric = { scoreWeight: 0, metrics: [{ metric: "stayed_pct", weight: 1, fullMarkAt: 100 }] };
+    const rewardNoMetrics = { scoreWeight: 1, metrics: [] };
+
+    const ok = checkVerticalPlugin("v/index.ts", {
+      id: "v",
+      name: "V",
+      version: "1",
+      rubrics: [],
+      arms: [],
+      factories: [
+        base("defaults", { reward: rewardWithMetric, improve: { agents: ["writer"], learnFrom: { by: "reward" } } }),
+        base("custom", { reward: rewardWithMetric, improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4, worst: 0.5, best: 0.5 } } }),
+      ],
+    });
+    expect(ok.warnings).toEqual([]);
+    expect(ok.plugin?.factories.map(({ id, improve }) => [id, improve?.learnFrom])).toEqual([
+      ["defaults", { by: "reward" }],
+      ["custom", { by: "reward", minRuns: 4, worst: 0.5, best: 0.5 }],
+    ]);
+
+    const bad = checkVerticalPlugin("v/index.ts", {
+      id: "v",
+      name: "V",
+      version: "1",
+      rubrics: [],
+      arms: [],
+      factories: [
+        base("no-reward", { improve: { agents: ["writer"], learnFrom: { by: "reward" } } }),
+        base("score-only", { reward: rewardNoMetrics, improve: { agents: ["writer"], learnFrom: { by: "reward" } } }),
+        base("too-few", { reward: rewardWithMetric, improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 3 } } }),
+        base("non-int", { reward: rewardWithMetric, improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4.5 } } }),
+        base("zero-worst", { reward: rewardWithMetric, improve: { agents: ["writer"], learnFrom: { by: "reward", worst: 0 } } }),
+        base("sum-over-one", { reward: rewardWithMetric, improve: { agents: ["writer"], learnFrom: { by: "reward", worst: 0.6, best: 0.5 } } }),
+        base("default-sum-over-one", { reward: rewardWithMetric, improve: { agents: ["writer"], learnFrom: { by: "reward", worst: 0.8 } } }),
+      ],
+    });
+    expect(bad.plugin?.factories.map(({ id, improve }) => [id, improve])).toEqual([
+      ["no-reward", undefined],
+      ["score-only", undefined],
+      ["too-few", undefined],
+      ["non-int", undefined],
+      ["zero-worst", undefined],
+      ["sum-over-one", undefined],
+      ["default-sum-over-one", undefined],
+    ]);
+    expect(bad.warnings).toHaveLength(7);
+    expect(bad.warnings[0]).toMatch(/no-reward.*reward.*metrics/i);
+    expect(bad.warnings[1]).toMatch(/score-only.*reward.*metrics/i);
+  });
+
   it("loads a vertical through a link, as a linked worktree has them", async () => {
     const [root, elsewhere] = [tempDir(), tempDir()];
     writeFileSync(join(elsewhere, "index.ts"), VERTICAL);

@@ -47,11 +47,48 @@ export const RewardFormulaSchema = Schema.Struct({
 );
 export type RewardFormula = typeof RewardFormulaSchema.Type;
 
+export const DEFAULT_LEARN_FROM = { minRuns: 20, worst: 0.25, best: 0.25 } as const;
+
+/** Learn from measured reward outcomes instead of judge scores and human verdicts. */
+export const LearnFromSchema = Schema.Struct({
+  by: Schema.Literal("reward"),
+  /** Minimum fully measured runs of the parent arm required before proposing. Default 20. */
+  minRuns: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(4)))),
+  /** Share of the ranked cohort taken as worst runs (traces). Default 0.25. */
+  worst: Schema.optionalKey(Share),
+  /** Share of the ranked cohort taken as best runs (good examples). Default 0.25. */
+  best: Schema.optionalKey(Share),
+}).pipe(
+  Schema.check(
+    Schema.makeFilter(({ worst = DEFAULT_LEARN_FROM.worst, best = DEFAULT_LEARN_FROM.best }) => {
+      if (worst + best > 1) return `learnFrom worst (${worst}) + best (${best}) must be at most 1`;
+      return undefined;
+    }),
+  ),
+);
+export type LearnFrom = typeof LearnFromSchema.Type;
+
+export interface ResolvedLearnFrom {
+  readonly by: "reward";
+  readonly minRuns: number;
+  readonly worst: number;
+  readonly best: number;
+}
+
+export const resolveLearnFrom = (learnFrom: LearnFrom): ResolvedLearnFrom => ({
+  by: learnFrom.by,
+  minRuns: learnFrom.minRuns ?? DEFAULT_LEARN_FROM.minRuns,
+  worst: learnFrom.worst ?? DEFAULT_LEARN_FROM.worst,
+  best: learnFrom.best ?? DEFAULT_LEARN_FROM.best,
+});
+
 export const ImproveSchema = Schema.Struct({
   /** Names of the factory's agents. */
   agents: Schema.Array(Schema.NonEmptyString),
   /** What a proposal must leave as it is, one rule each. The rubric's criteria always count among them. */
   keep: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  /** Optional outcome-based learning mode; omitted keeps judge-score and human-verdict mode. */
+  learnFrom: Schema.optionalKey(LearnFromSchema),
 });
 export type Improve = typeof ImproveSchema.Type;
 

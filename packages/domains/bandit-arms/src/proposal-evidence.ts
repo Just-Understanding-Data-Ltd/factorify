@@ -4,8 +4,16 @@
  */
 import { sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { ATTEMPT_ACTIVITY_KIND, listRunEntries } from "@domains/factory-runs";
+import {
+  ATTEMPT_ACTIVITY_KIND,
+  latestRewardMetricRecordedAt,
+  listRunEntries,
+  rewardMetricKeys,
+  type StrictReward,
+  strictRewardsForRuns,
+} from "@domains/factory-runs";
 import { decodeStrings, type ControlPlaneSqlite } from "@factorify/runtime";
+import type { ResolvedLearnFrom, RewardFormula } from "@factorify/sdk/factory-settings";
 import { answerIn, CriterionResultSchema, type RunEntry } from "@factorify/sdk/protocol";
 import { type ArmObjectives, harvestGoldenFewShots } from "./gepa";
 import { endedAt } from "./proposals";
@@ -15,6 +23,7 @@ import { endedAt } from "./proposals";
  * together. Counted as they are sent, since one character of text can take six there.
  */
 const TEXT_CHARS = 400;
+const FEEDBACK_CHARS = 1_000;
 const TITLE_CHARS = 200;
 const OUTPUT_CHARS = 2_000;
 const RUN_CHARS = 5_000;
@@ -38,13 +47,39 @@ type EvidenceTrace = {
   readonly notes: ReadonlyArray<string>;
   readonly output?: string;
 };
-type GoodExample = { readonly runId: string; readonly title: string; readonly output: string };
+type GoodExample = {
+  readonly runId: string;
+  readonly title: string;
+  readonly output: string;
+  readonly feedback?: string;
+};
 interface ProposalEvidence {
   readonly traces: ReadonlyArray<EvidenceTrace>;
   readonly goodExamples: ReadonlyArray<GoodExample>;
   /** When the newest of these runs ended or was last remarked on; undefined when there are none. */
   readonly newestLessonAt: string | undefined;
 }
+
+interface RewardEvidenceQuery {
+  readonly factoryId: string;
+  readonly arm: { readonly id: string; readonly slug: string };
+  readonly agent: string;
+  readonly formula: RewardFormula;
+  readonly learnFrom: ResolvedLearnFrom;
+  readonly maxTraces: number;
+  readonly sizeOf: (value: Schema.Json) => number;
+}
+
+type RewardProposalEvidence =
+  | { readonly kind: "not_enough_runs"; readonly measured: number; readonly required: number }
+  | { readonly kind: "nothing_to_learn"; readonly cohortSize: number; readonly reason: string }
+  | {
+      readonly kind: "ready";
+      readonly cohortSize: number;
+      readonly traces: ReadonlyArray<EvidenceTrace>;
+      readonly goodExamples: ReadonlyArray<GoodExample>;
+      readonly newestLessonAt: string;
+    };
 
 interface EvidenceQuery {
   readonly factoryId: string;
@@ -179,7 +214,225 @@ const fitted = (sizeOf: EvidenceQuery["sizeOf"], trace: EvidenceTrace): Evidence
   if (tooLong() && short.output !== undefined) short = { ...short, output: clip(sizeOf, short.output) };
   while (tooLong() && short.findings.length > 1) short = { ...short, findings: short.findings.slice(0, -1) };
   while (tooLong() && short.notes.length > 1) short = { ...short, notes: short.notes.slice(0, -1) };
+  if (tooLong()) short = { ...short, problem: clip(sizeOf, short.problem, TEXT_CHARS) };
   return short;
+};
+
+const fittedExample = (sizeOf: EvidenceQuery["sizeOf"], example: GoodExample): GoodExample => {
+  let short = example;
+  if (sizeOf(short) > RUN_CHARS && short.output) short = { ...short, output: clip(sizeOf, short.output) };
+  if (sizeOf(short) > RUN_CHARS && short.feedback !== undefined) short = { ...short, feedback: clip(sizeOf, short.feedback, TEXT_CHARS) };
+  return short;
+};
+
+const formatMetricNumber = (value: number): string => String(Number(value.toFixed(4)));
+
+const medianOf = (values: ReadonlyArray<number>): number => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const high = sorted[mid] ?? 0;
+  if (sorted.length % 2 === 1) return high;
+  return ((sorted[mid - 1] ?? 0) + high) / 2;
+};
+
+const metricLabels = (formula: RewardFormula): ReadonlyArray<string> => {
+  const counts = new Map<string, number>();
+  for (const { metric } of formula.metrics) counts.set(metric, (counts.get(metric) ?? 0) + 1);
+  return formula.metrics.map(({ metric, afterHours }) =>
+    (counts.get(metric) ?? 0) > 1 && afterHours ? `${metric} (${afterHours.from}-${afterHours.to}h)` : metric,
+  );
+};
+
+interface MeasuredCohortEntry {
+  readonly run: FinishedRun;
+  readonly strict: StrictReward;
+}
+
+/**
+ * Collect worst and best measured passed runs of one arm, ranked by strict reward.
+ * Never mixes arms, never ranks unmeasured runs, and lets human verdicts overrule metrics.
+ */
+export const collectRewardProposalEvidence = (db: ControlPlaneSqlite, query: RewardEvidenceQuery): RewardProposalEvidence => {
+  const { factoryId, arm, agent, formula, learnFrom, maxTraces, sizeOf } = query;
+  const distinctMetrics = [...new Set(formula.metrics.map(({ metric }) => metric))];
+  if (distinctMetrics.length === 0) {
+    return { kind: "nothing_to_learn", cohortSize: 0, reason: `Factory "${factoryId}" has no metrics in its reward formula` };
+  }
+
+  const hasAllMetrics = sql.join(
+    distinctMetrics.map((key) => sql`EXISTS (SELECT 1 FROM run_metrics m WHERE m.run_id = r.id AND m.metric_key = ${key})`),
+    sql` AND `,
+  );
+  const scoreRequired = formula.scoreWeight > 0 ? sql` AND r.rubric_score IS NOT NULL` : sql``;
+
+  const cohort: Array<MeasuredCohortEntry> = [];
+  for (let offset = 0; cohort.length < RECENT_RUNS; offset += RECENT_RUNS) {
+    const page = Schema.decodeUnknownSync(RunRows)(
+      db.all(sql`SELECT id, title, status, rubric_score AS score, human_verdict,
+          COALESCE(published_at, ${endedAt}, updated_at) AS ended_at
+        FROM factory_runs r
+        WHERE factory_id = ${factoryId} AND arm_id IN (${arm.id}, ${arm.slug}) AND status = 'passed'
+          AND ${hasAllMetrics}${scoreRequired}
+        ORDER BY COALESCE(published_at, updated_at) DESC, id DESC
+        LIMIT ${RECENT_RUNS} OFFSET ${offset}`),
+    );
+    if (page.length === 0) break;
+    const strictMap = strictRewardsForRuns(
+      db,
+      formula,
+      page.map((run) => ({ runId: run.id, score: run.score, endedAt: run.ended_at ?? "" })),
+    );
+    for (const run of page) {
+      const strict = strictMap.get(run.id);
+      if (strict) {
+        cohort.push({ run, strict });
+        if (cohort.length >= RECENT_RUNS) break;
+      }
+    }
+    if (page.length < RECENT_RUNS) break;
+  }
+
+  if (cohort.length < learnFrom.minRuns) {
+    return { kind: "not_enough_runs", measured: cohort.length, required: learnFrom.minRuns };
+  }
+
+  const labels = metricLabels(formula);
+  const medians = formula.metrics.map((_term, idx) => {
+    const values: Array<number> = [];
+    for (const entry of cohort) {
+      const measured = entry.strict.metrics[idx];
+      if (measured !== undefined) values.push(measured.measurement.value);
+    }
+    return medianOf(values);
+  });
+
+  const metricSummary = (entry: MeasuredCohortEntry): string =>
+    entry.strict.metrics
+      .map((measured, idx) => `${labels[idx] ?? measured.term.metric} ${formatMetricNumber(measured.measurement.value)} (median ${formatMetricNumber(medians[idx] ?? 0)})`)
+      .join("; ");
+
+  const ranked = [...cohort].sort((a, b) => a.strict.reward - b.strict.reward || (a.run.id < b.run.id ? -1 : a.run.id > b.run.id ? 1 : 0));
+  const worstCount = Math.max(1, Math.floor(ranked.length * learnFrom.worst));
+  const bestCount = Math.max(1, Math.floor(ranked.length * learnFrom.best));
+  const worstSlice = ranked.slice(0, worstCount);
+  const bestSlice = ranked.slice(ranked.length - bestCount).reverse();
+
+  // A person overrules the metrics: marked good is never a lesson; marked bad is never a good example.
+  const worstCandidates = worstSlice.filter(({ run }) => run.human_verdict !== "good");
+  const bestCandidates = bestSlice.filter(({ run }) => run.human_verdict === null || run.human_verdict === "good");
+
+  const builtTraces: Array<{ readonly trace: EvidenceTrace; readonly reward: number }> = [];
+  for (const entry of worstCandidates) {
+    if (builtTraces.length >= maxTraces) break;
+    const { run } = entry;
+    const remarks = remarksOn(db, run.id);
+    const { answer, verdict, lastScore } = workOf(listRunEntries(db, run.id), agent, false);
+    const text = answer ? clip(sizeOf, textOf(answer), OUTPUT_CHARS) : "";
+    const findings = verdict ? findingsOf(verdict).map((finding) => clip(sizeOf, finding)) : [];
+    const notes = remarks.map((remark) => clip(sizeOf, remark.text)).filter(Boolean).slice(0, MAX_NOTES);
+    if (!text && findings.length === 0 && notes.length === 0) continue;
+    const score = run.score ?? lastScore ?? verdict?.score ?? null;
+    const problem = clip(sizeOf, `low measured reward (${formatMetricNumber(entry.strict.reward)}): ${metricSummary(entry)}`, FEEDBACK_CHARS);
+    const trace = fitted(sizeOf, {
+      runId: run.id,
+      title: clip(sizeOf, run.title, TITLE_CHARS),
+      problem,
+      ...(score === null ? {} : { score }),
+      findings,
+      notes,
+      ...(text ? { output: text } : {}),
+    });
+    builtTraces.push({ trace, reward: entry.strict.reward });
+  }
+
+  const builtGoods: Array<{ readonly example: GoodExample; readonly reward: number }> = [];
+  for (const entry of bestCandidates) {
+    if (builtGoods.length >= maxTraces) break;
+    const { run } = entry;
+    const { answer } = workOf(listRunEntries(db, run.id), agent, false);
+    const output = answer ? clip(sizeOf, textOf(answer), OUTPUT_CHARS) : "";
+    if (!output) continue;
+    const feedback = clip(sizeOf, `high measured reward (${formatMetricNumber(entry.strict.reward)}): ${metricSummary(entry)}`, FEEDBACK_CHARS);
+    const example = fittedExample(sizeOf, {
+      runId: run.id,
+      title: clip(sizeOf, run.title, TITLE_CHARS),
+      output,
+      feedback,
+    });
+    builtGoods.push({ example, reward: entry.strict.reward });
+  }
+
+  // Alternate adding worst and best runs so long texts never starve either group, staying within 30,000 chars.
+  const traces: Array<EvidenceTrace> = [];
+  const goodExamples: Array<GoodExample> = [];
+  const traceRewards: Array<number> = [];
+  const goodRewards: Array<number> = [];
+  let traceIdx = 0;
+  let goodIdx = 0;
+  while (traceIdx < builtTraces.length || goodIdx < builtGoods.length) {
+    let added = false;
+    while (traceIdx < builtTraces.length) {
+      const next = builtTraces[traceIdx];
+      traceIdx += 1;
+      if (next && sizeOf([...traces, next.trace]) + sizeOf(goodExamples) <= EVIDENCE_CHARS) {
+        traces.push(next.trace);
+        traceRewards.push(next.reward);
+        added = true;
+        break;
+      }
+    }
+    while (goodIdx < builtGoods.length) {
+      const next = builtGoods[goodIdx];
+      goodIdx += 1;
+      if (next && sizeOf(traces) + sizeOf([...goodExamples, next.example]) <= EVIDENCE_CHARS) {
+        goodExamples.push(next.example);
+        goodRewards.push(next.reward);
+        added = true;
+        break;
+      }
+    }
+    if (!added) break;
+  }
+
+  if (traces.length === 0 || goodExamples.length === 0) {
+    return {
+      kind: "nothing_to_learn",
+      cohortSize: cohort.length,
+      reason: `There is nothing to learn from: arm "${arm.slug}" has no usable worst and best measured runs to compare`,
+    };
+  }
+
+  const minTraceReward = Math.min(...traceRewards);
+  const maxGoodReward = Math.max(...goodRewards);
+  if (minTraceReward >= maxGoodReward) {
+    return {
+      kind: "nothing_to_learn",
+      cohortSize: cohort.length,
+      reason: `There is nothing to learn from: the worst and best measured runs of arm "${arm.slug}" do not differ in reward`,
+    };
+  }
+
+  const winningMetricIds: Array<string> = [];
+  for (const { strict } of cohort) {
+    for (const { measurement } of strict.metrics) {
+      if (measurement.id !== undefined) winningMetricIds.push(measurement.id);
+    }
+  }
+  const recordedAt = latestRewardMetricRecordedAt(db, factoryId, {
+    runIds: cohort.map(({ run }) => run.id),
+    winningMetricIds,
+    metricKeys: rewardMetricKeys(formula),
+    includeScore: formula.scoreWeight > 0,
+  });
+  let newestLessonAt = "";
+  for (const { run } of cohort) {
+    const rec = recordedAt.get(run.id) ?? "";
+    const ended = run.ended_at ?? "";
+    const at = rec > ended ? rec : ended;
+    if (at > newestLessonAt) newestLessonAt = at;
+  }
+
+  return { kind: "ready", cohortSize: cohort.length, traces, goodExamples, newestLessonAt };
 };
 
 /** The latest runs of the arm whose work was not good enough, and some that went well. */
