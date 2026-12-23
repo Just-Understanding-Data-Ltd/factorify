@@ -78,7 +78,8 @@ const managerOf = Effect.fnUntraced(function* (machine: Machine, role: Role) {
 
 const isThere = (path: string) => FileSystem.FileSystem.pipe(Effect.flatMap((fs) => fs.exists(path)), Effect.orElseSucceed(() => false));
 
-const databaseOf = ({ home, checkout }: Machine, settings: Settings): string => {
+/** The database file of a control plane with these settings. */
+export const databaseOf = ({ home, checkout }: Machine, settings: Settings): string => {
   const path = (settings["FACTORIFY_SQLITE_PATH"] || CONTROL_PLANE_DEFAULTS.sqlitePath).replace(/^~(?=\/)/, home);
   return isAbsolute(path) ? path : join(checkout, path);
 };
