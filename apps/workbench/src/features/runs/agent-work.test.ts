@@ -4,7 +4,7 @@ import { called, did, ran, thought } from "../../testing/conversation";
 import { detailOf, stepOf, summaryOf, type WorkState } from "./agent-work";
 
 const told = (item: AgentStreamItemRow, state: WorkState = "done") => stepOf(item, state).line;
-const path = "/home/ada/work/notes/tides.md";
+const path = "/home/user/work/notes/tides.md";
 
 describe("a step of an agent", () => {
   it("says what was done in a line of plain words", () => {
@@ -32,7 +32,7 @@ describe("a step of an agent", () => {
 
   it("leaves out of a command what is not the command", () => {
     expect(told(ran("/bin/zsh -lc 'pnpm test --run'", 1, 2))).toBe("Ran pnpm test --run");
-    expect(told(ran('cd "/home/ada/my work" && pnpm test', 1, 2))).toBe("Ran pnpm test");
+    expect(told(ran('cd "/home/user/my work" && pnpm test', 1, 2))).toBe("Ran pnpm test");
     expect(told(ran("cat > a.txt <<'END'\none\ntwo\nEND", 1, 2))).toBe("Ran cat > a.txt <<'END'");
   });
 
@@ -73,7 +73,7 @@ describe("a step of an agent", () => {
 
 describe("what came of a step", () => {
   it("shows a command with what it printed", () => {
-    expect(detailOf(ran("cd /home/ada && pnpm test", 1, 2, "2 passed"))).toEqual({ kind: "command", command: "cd /home/ada && pnpm test", output: "2 passed" });
+    expect(detailOf(ran("cd /home/user && pnpm test", 1, 2, "2 passed"))).toEqual({ kind: "command", command: "cd /home/user && pnpm test", output: "2 passed" });
   });
 
   it("shows what a tool was given, each part by its name, and what it answered", () => {

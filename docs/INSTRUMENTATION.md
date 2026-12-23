@@ -94,7 +94,8 @@
         "run_history_pruned",
         "local_files_moved",
         "run_attempt_closed",
-        "replay_diverged"
+        "replay_diverged",
+        "run_stage_stopped"
       ]
     },
     "occurredAt": {

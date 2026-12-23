@@ -1434,6 +1434,32 @@
               "step",
               "eval"
             ]
+          },
+          "needs": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resources": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2128,6 +2154,16 @@
             "anyOf": [
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationMs": {
+            "anyOf": [
+              {
+                "type": "number"
               },
               {
                 "type": "null"
@@ -12078,7 +12114,8 @@
               "run_history_pruned",
               "local_files_moved",
               "run_attempt_closed",
-              "replay_diverged"
+              "replay_diverged",
+              "run_stage_stopped"
             ]
           },
           "occurredAt": {

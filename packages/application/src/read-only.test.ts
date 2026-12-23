@@ -149,6 +149,7 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
     durationMs: 1200,
     costMillicents: 40,
     providerId: "claude",
+    usage: [{ providerId: "claude", authMode: "oauth", ok: true, durationMs: 900 }],
     artifact: { uri: "file:///tmp/read.mp4", sha256: "abc", mimeType: "video/mp4", bytes: 10 },
     sessionId: IDS.sessionId,
   });
