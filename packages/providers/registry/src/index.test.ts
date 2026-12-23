@@ -28,23 +28,23 @@ describe("the built-in providers", () => {
   });
 
   // The workbench offers what the catalog says, and only a provider itself knows what it does with that.
-  it("are offered an API key and a settings folder where they take one, and nowhere else", () => {
+  it("are offered a sign-in, an API key and a settings folder where they take one, and nowhere else", () => {
     const isolatedHome = mkdtempSync(join(tmpdir(), "factorify-registry-"));
     onTestFinished(() => rmSync(isolatedHome, { recursive: true }));
     const instance = { setup: { homePath: "/elsewhere" }, host: { env: {}, home: "/home/user", isolatedHome } };
     // Nobody signs in to pi from the workbench, so one of its turns is asked instead.
     const turnOfPi = () => turnProcess(piAgent, { ...instance, turnId: "turn_1", model: "auto", prompt: "Go", workspacePath: isolatedHome, onOutput: () => undefined });
     for (const { info, missingSetup, signIn } of AGENT_PROVIDERS) {
-      const { takesApiKey, settingsFolder } = settingsForProtocol(info.protocol);
-      expect([info.id, takesApiKey]).toEqual([info.id, missingSetup({ apiKey: "a-key" }) === undefined]);
+      const { takesApiKey, takesSignIn, settingsFolder } = settingsForProtocol(info.protocol);
+      expect([info.id, takesApiKey, takesSignIn]).toEqual([info.id, missingSetup({ apiKey: "a-key" }) === undefined, signIn !== undefined]);
       // T3 Code has no program that Factorify starts: its own tests give it another folder.
       if (info.id === "t3") continue;
       const program = info.id === "pi" ? turnOfPi() : signIn?.login?.(instance.setup, instance.host);
       expect([info.id, settingsFolder !== undefined]).toEqual([info.id, Object.values(program?.env ?? {}).includes("/elsewhere")]);
     }
     expect(settingsForProtocol("t3-mcp").settingsFolder).toBe("~/.t3");
-    // One that this version does not know may take a key.
-    expect(settingsForProtocol("carrier-pigeon")).toEqual({ takesApiKey: true });
+    // One that this version does not know may take either.
+    expect(settingsForProtocol("carrier-pigeon")).toEqual({ takesApiKey: true, takesSignIn: true });
   });
 
   // Databases hold these. Changing one would leave its sessions and keys without a provider.

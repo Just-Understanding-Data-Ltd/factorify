@@ -51,23 +51,27 @@ export const infoForProtocol = (protocol: string): ProviderInfo | undefined => b
 export interface ProviderSettings {
   /** False for one that only uses the accounts it is signed in to itself. */
   readonly takesApiKey: boolean;
+  /** False for a service that has no accounts to sign in to, only keys. */
+  readonly takesSignIn: boolean;
   /** Where it keeps its account and settings, unless it is told of another folder. Absent when it takes no other. */
   readonly settingsFolder?: string;
 }
 
+const EITHER: ProviderSettings = { takesApiKey: true, takesSignIn: true };
+
 const SETTINGS: Readonly<Record<ProviderId, ProviderSettings>> = {
-  claude: { takesApiKey: true, settingsFolder: "~/.claude" },
-  codex: { takesApiKey: true, settingsFolder: "~/.codex" },
-  agy: { takesApiKey: true },
-  pi: { takesApiKey: true, settingsFolder: "~/.pi/agent" },
-  cursor: { takesApiKey: true, settingsFolder: "~/.cursor" },
-  kiro: { takesApiKey: true, settingsFolder: "~/.kiro" },
-  opencode: { takesApiKey: false },
-  t3: { takesApiKey: false, settingsFolder: "~/.t3" },
-  "openai-compat": { takesApiKey: true },
+  claude: { ...EITHER, settingsFolder: "~/.claude" },
+  codex: { ...EITHER, settingsFolder: "~/.codex" },
+  agy: EITHER,
+  pi: { ...EITHER, settingsFolder: "~/.pi/agent" },
+  cursor: { ...EITHER, settingsFolder: "~/.cursor" },
+  kiro: { ...EITHER, settingsFolder: "~/.kiro" },
+  opencode: { takesApiKey: false, takesSignIn: true },
+  t3: { takesApiKey: false, takesSignIn: true, settingsFolder: "~/.t3" },
+  "openai-compat": { takesApiKey: true, takesSignIn: false },
 };
 
 export const settingsForProtocol = (protocol: string): ProviderSettings => {
   const info = builtInFor(protocol);
-  return info ? SETTINGS[info.id] : { takesApiKey: true };
+  return info ? SETTINGS[info.id] : EITHER;
 };
