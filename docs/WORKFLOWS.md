@@ -17,7 +17,9 @@ export const note = workflow("note", { version: 1, input: Schema.Struct({ topic:
   }),
 );
 
-export default definePlugin({ id: "notes", factories: [defineFactory({ workflow: note })] });
+export const notes = defineFactory({ workflow: note });
+
+export default definePlugin({ id: "notes", factories: [notes] });
 ```
 
 Restart the control plane and the worker, then queue a run. `payloadJson` is the workflow's `input`:
@@ -458,16 +460,29 @@ To know before you deploy, give `replayRun` of `@factorify/sdk/testing` the chan
 ## Testing without a server
 
 ```ts
-import { testWorkflow } from "@factorify/sdk/testing";
+import { neverUsed, testFactory } from "@factorify/sdk/testing";
 
-const test = yield* testWorkflow(note, {
-  input: { topic: "tides" },
-  agent: { facts: "The moon pulls the sea.", write: ({ prompt }) => `Wrote: ${prompt}` },
-});
-expect(test.state()).toMatchObject({ status: "finished" });
+// Not enough to pass without a person.
+const verdict = { criteria: editorial.rubric.criteria.map(({ id }) => ({ id, score: 88, passed: true, evidence: "" })) };
+
+it("publishes what a person approved", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const test = yield* testFactory(editorial, { arm: "dry", title: "Tides", input: {}, agent: { writer: "A draft", critic: verdict } });
+      expect(test.state()).toEqual({ status: "waiting", waitingFor: ["approve"] });
+      expect(yield* test.approve("approve")).toMatchObject({ status: "finished" });
+    }),
+  ));
+
+// The last test of the file.
+it("uses all that the factory says", () => expect(neverUsed(editorial)).toEqual([]));
 ```
 
-It runs in memory, by the rules of the real thing: one suite of tests checks both. You answer for each agent, and for `command`, `file` and `media`. When the run waits, carry it on with `approve`, `sendBack`, `signal`, `finishChild` or `passTime`. Give the test the `passMark`, `approvalMode` and `autoApproveMinScore` of your factory. A run whose last verdict is below the pass mark (80 unless you say) ends as `failed`, as it does on the control plane, until a review approves it. To read the verdict itself, use `test.entries()`. See the [example's tests](../verticals/example/index.test.ts).
+The run gets from the factory what a real one would: the settings of the arm (the first one, unless you name another), the rubric, the pass mark and who approves. It is kept in memory, by the rules of the real thing: one suite of tests checks both. You answer for each agent, by its name or by the step that asks it, and for `command`, `file` and `media`. When the run waits, carry it on with `approve`, `sendBack`, `signal`, `finishChild` or `passTime`. A run whose last verdict turned the work down ends as `failed`, as it does on the control plane, until a review approves it. To read the verdict itself, use `test.entries()`. See the [example's tests](../verticals/example/index.test.ts).
+
+`neverUsed` keeps a factory honest. It goes by all the runs of the file, and names each criterion that no judge gave a result for and each setting that no code read, with what to do about it.
+
+`testWorkflow(articleV1, { input, arm: { tone: "dry" }, passMark: 85 })` runs a workflow without its factory, such as an earlier version of it.
 
 ## Starting a worker
 
