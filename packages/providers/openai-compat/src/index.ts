@@ -3,7 +3,6 @@ import {
   abortable,
   type AgentProvider,
   eventData,
-  imagesRefused,
   makeTurnLog,
   messageEvent,
   millicentsOf,
@@ -219,7 +218,7 @@ const fallbackOptions = [effortOption(REASONING_LEVELS)];
 
 export const openAiCompatProvider: AgentProvider = {
   info: openAiCompatInfo,
-  capabilities: { resume: false, fork: false, images: false, models: true, tools: true },
+  capabilities: { resume: false, fork: false, models: true, tools: true },
   // Without an address or a key there is nowhere this conversation was meant to go.
   missingSetup: ({ baseUrl, apiKey }) => (baseUrl || apiKey ? undefined : "it has no base URL or API key"),
   // There is no program to look for: a service can be called from any machine.
@@ -227,7 +226,6 @@ export const openAiCompatProvider: AgentProvider = {
   models,
   fallbackOptions,
   runTurn: (request) =>
-    imagesRefused(openAiCompatInfo.displayName, request.images) ??
     settingsFor({ displayName: openAiCompatInfo.displayName, models: models(request), fallbackOptions }, request.model, request).pipe(
       Effect.flatMap((settings) => abortable((signal) => ask(request, settings, signal))),
     ),

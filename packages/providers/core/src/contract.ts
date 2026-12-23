@@ -24,8 +24,6 @@ export interface ProviderCapabilities {
   readonly resume: boolean;
   /** Continues a copy and leaves the original alone. One that cannot starts a new conversation instead. */
   readonly fork: boolean;
-  /** Takes images with the prompt. One that cannot fails a turn that has some. */
-  readonly images: boolean;
   /** Runs the model a turn names. */
   readonly models: boolean;
   /** Lets the agent call the tools a turn brings, and nothing more than before. One that cannot fails a turn that has some. */
@@ -62,11 +60,6 @@ export interface ChatMessage {
   readonly content: string;
 }
 
-export interface TurnImage {
-  readonly path: string;
-  readonly mimeType: string;
-}
-
 /** What a tool made of a call. An error is for the agent to read, and does not end its turn. */
 export interface ToolAnswer {
   readonly text: string;
@@ -94,7 +87,6 @@ export interface TurnRequest extends ProviderInstance, WantedSettings {
   readonly conversation?: { readonly nativeSessionId: string; readonly fork?: boolean | undefined } | undefined;
   /** What was said before, oldest first, for a provider that keeps no conversation itself. */
   readonly history?: ReadonlyArray<ChatMessage> | undefined;
-  readonly images?: ReadonlyArray<TurnImage> | undefined;
   readonly tools?: ReadonlyArray<TurnTool> | undefined;
   /** The folder the agent works in. It must exist. */
   readonly workspacePath: string;

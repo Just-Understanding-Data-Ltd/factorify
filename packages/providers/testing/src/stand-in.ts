@@ -206,7 +206,7 @@ export const acpStandIn =
       ...(scene === "uses a tool" ? { tool: JSON.stringify(GIVEN_TOOL) } : {}),
       plan: JSON.stringify({ ...({
         protocolVersion: 1,
-        capabilities: { loadSession: true, promptCapabilities: { image: true } },
+        capabilities: { loadSession: true },
         session: {},
         settings: [],
         models: ACP_MODELS,

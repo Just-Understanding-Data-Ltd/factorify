@@ -3,7 +3,6 @@ import type { McpHttpServerConfig, ModelInfo, Options } from "@anthropic-ai/clau
 import {
   type AgentProvider,
   chosenModel,
-  imagesRefused,
   makeTurnLog,
   modelsPerInstance,
   type ProviderInstance,
@@ -177,14 +176,12 @@ const decodeAuthStatus = Schema.decodeUnknownOption(
 
 export const claudeProvider: AgentProvider = {
   info: claudeInfo,
-  capabilities: { resume: true, fork: true, images: false, models: true, tools: true },
+  capabilities: { resume: true, fork: true, models: true, tools: true },
   missingSetup: () => undefined,
   isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || BIN, host.env)),
   models,
   runTurn: (request) =>
     Effect.gen(function* () {
-      const refused = imagesRefused(displayName, request.images);
-      if (refused) return yield* refused;
       const settings = yield* settingsFor({ displayName, models: models(request) }, nameOf(request.model), request);
       return yield* withTools(displayName, request.tools, (tools) =>
         Effect.gen(function* () {

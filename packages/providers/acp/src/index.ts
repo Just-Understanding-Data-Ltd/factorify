@@ -3,12 +3,9 @@
  * reopen a conversation, given the prompt, and ended once it has answered. A new agent of this kind
  * needs only the facts in AcpAgent.
  */
-import { readFileSync } from "node:fs";
-import type { ContentBlock } from "@agentclientprotocol/sdk";
 import {
   type AgentProvider,
   checkSettings,
-  imagesRefused,
   makeTurnLog,
   modelsPerInstance,
   type ProviderInfo,
@@ -17,7 +14,6 @@ import {
   toolsRefused,
   type TurnFailure,
   turnFailure,
-  type TurnImage,
   type TurnLog,
   type TurnRequest,
   type TurnResult,
@@ -54,7 +50,6 @@ export interface AcpAgent {
   readonly bin: string;
   /** What starts it as an Agent Client Protocol server. */
   readonly args: ReadonlyArray<string>;
-  readonly images: boolean;
   /**
    * Whether it can be lent tools. The protocol has a way to, but a request for permission names a tool only
    * in words for a person, so an agent that asks before each call cannot be allowed ours and nothing more.
@@ -98,12 +93,6 @@ const stoppedShort = (stopReason: string, log: TurnLog): TurnFailure | undefined
   return turnFailure("failed", `The agent stopped before it was done (${stopReason})`, { ...log.facts(), said });
 };
 
-const imageBlocks = (images: ReadonlyArray<TurnImage>): Effect.Effect<ReadonlyArray<ContentBlock>, TurnFailure> =>
-  Effect.try({
-    try: () => images.map(({ path, mimeType }): ContentBlock => ({ type: "image", mimeType, data: readFileSync(path).toString("base64") })),
-    catch: (err) => turnFailure("failed", `Could not read an image for the prompt: ${String(err)}`),
-  });
-
 /** Open the conversation, set it up and put the prompt to it. */
 const converse = (agent: AcpAgent, request: TurnRequest, link: Connection, updates: UpdateReader, log: TurnLog): Effect.Effect<TurnResult, TurnFailure> => {
   const { displayName } = agent.info;
@@ -111,10 +100,6 @@ const converse = (agent: AcpAgent, request: TurnRequest, link: Connection, updat
 
   const prepare = gettingReady(displayName, Effect.gen(function* () {
     const can = yield* greet;
-    const images = request.images ?? [];
-    const refused = can.promptCapabilities?.image ? undefined : imagesRefused(displayName, images);
-    if (refused) return yield* refused;
-
     // The protocol's stable version has no fork, so a fork starts a new conversation.
     const continued = request.conversation?.fork ? undefined : request.conversation?.nativeSessionId;
     const method = can.sessionCapabilities?.resume ? "session/resume" : "session/load";
@@ -132,15 +117,14 @@ const converse = (agent: AcpAgent, request: TurnRequest, link: Connection, updat
         )
       : {};
     yield* applySafeguards(yield* applySettings(session, settings));
-    const words: ContentBlock = { type: "text", text: request.prompt };
-    return { id: session.id, isNew: continued === undefined, prompt: [words, ...(yield* imageBlocks(images))] };
+    return { id: session.id, isNew: continued === undefined };
   }));
 
   return Effect.gen(function* () {
-    const { id, isNew, prompt } = yield* prepare;
+    const { id, isNew } = yield* prepare;
     updates.begin({ id, isNew });
     log.add({ nativeSessionId: id, events: [] });
-    const answering = yield* Effect.forkChild(ask("session/prompt", { sessionId: id, prompt }));
+    const answering = yield* Effect.forkChild(ask("session/prompt", { sessionId: id, prompt: [{ type: "text", text: request.prompt }] }));
     const answered = yield* Fiber.join(answering).pipe(
       Effect.onInterrupt(() => {
         link.notify("session/cancel", { sessionId: id });
@@ -270,7 +254,7 @@ export const acpProvider = (agent: AcpAgent): AgentProvider => ({
   isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || agent.bin, host.env)),
   models: modelsPerInstance((instance) => listModels(agent, instance)),
   info: agent.info,
-  capabilities: { resume: true, fork: false, images: agent.images, models: true, tools: agent.tools },
+  capabilities: { resume: true, fork: false, models: true, tools: agent.tools },
   signIn: programSignIn(agent.bin, agent.homeVariable, agent.signIn),
   missingSetup: (setup) =>
     agent.keyVariable === undefined && configuredKey(setup) !== undefined

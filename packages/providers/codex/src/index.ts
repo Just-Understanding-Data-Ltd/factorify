@@ -3,7 +3,6 @@ import { join } from "node:path";
 import {
   type AgentProvider,
   chosenModel,
-  imagesRefused,
   makeTurnLog,
   modelsPerInstance,
   type ProviderInstance,
@@ -137,15 +136,13 @@ const models = modelsPerInstance(listModels);
 
 export const codexProvider: AgentProvider = {
   info: codexInfo,
-  capabilities: { resume: true, fork: true, images: false, models: true, tools: true },
+  capabilities: { resume: true, fork: true, models: true, tools: true },
   models,
   missingSetup: () => undefined,
   isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || BIN, host.env)),
   // No fallbackOptions: which levels there are depends on the model.
   runTurn: (request) =>
     Effect.gen(function* () {
-      const refused = imagesRefused(displayName, request.images);
-      if (refused) return yield* refused;
       const settings = yield* settingsFor({ displayName, models: models(request) }, chosenCodexModel(request.model), request);
       return yield* withTools(displayName, request.tools, (tools) => runTurn(request, settings, tools));
     }),

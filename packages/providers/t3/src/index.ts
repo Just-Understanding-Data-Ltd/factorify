@@ -3,7 +3,7 @@
  * thread that can be watched in T3. Factorify talks to the T3 server of its own machine, over MCP, and
  * asks for each model as "<T3's provider instance>/<model>".
  */
-import { type AgentProvider, chosenModel, imagesRefused, modelsPerInstance, type ProviderInstance, settingsFor, type SignInStatus, toolsRefused, turnFailure, type TurnRequest, wantsSettings } from "@factorify/provider-core";
+import { type AgentProvider, chosenModel, modelsPerInstance, type ProviderInstance, settingsFor, type SignInStatus, toolsRefused, turnFailure, type TurnRequest, wantsSettings } from "@factorify/provider-core";
 import { isInstalled } from "@factorify/provider-core/node";
 import { Effect } from "effect";
 import { t3Info } from "./info";
@@ -45,7 +45,7 @@ const findModels = (mcp: Mcp, model: string) =>
 
 const runTurn = (request: TurnRequest) =>
   Effect.gen(function* () {
-    const refused = imagesRefused(displayName, request.images) ?? toolsRefused(displayName, request.tools);
+    const refused = toolsRefused(displayName, request.tools);
     if (refused) return yield* refused;
     if (!isHere(request)) return yield* turnFailure("crashed", `${displayName}'s program "${programOf(request)}" is not on this machine`, { retryable: false });
     if (request.prompt.length > LONGEST_PROMPT) {
@@ -69,7 +69,7 @@ const runTurn = (request: TurnRequest) =>
 
 export const t3Provider: AgentProvider = {
   info: t3Info,
-  capabilities: { resume: true, fork: false, images: false, models: true, tools: false },
+  capabilities: { resume: true, fork: false, models: true, tools: false },
   signIn: {
     // Its first turn signs in by itself, so there is no login to start.
     hosts: [],

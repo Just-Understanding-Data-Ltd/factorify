@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import type { AgentProcess, AgentProvider, ProviderCapabilities, ProviderInfo, ProviderInstance, TurnRequest, TurnResult } from "./contract";
 import { TurnFailure } from "./contract";
 import { type AgentVariables, agentEnvironment, configuredKey, type IsolatedHome, noOtherAddress, type ProgramSignIn, programSignIn } from "./environment";
-import { imagesRefused, reasonOf, toolsRefused, turnFailure } from "./failure";
+import { reasonOf, toolsRefused, turnFailure } from "./failure";
 import { isInstalled, modelsFolder } from "./files";
 import { modelsPerInstance } from "./instance";
 import { type OptionDescriptor, type ProviderModel, settingsFor, type TurnSettings } from "./model";
@@ -31,7 +31,7 @@ export interface CliTurn {
 
 interface AgentProgram extends AgentVariables {
   readonly info: ProviderInfo;
-  readonly capabilities: Omit<ProviderCapabilities, "images">;
+  readonly capabilities: ProviderCapabilities;
   readonly bin: string;
   readonly signIn: ProgramSignIn;
   /** The model a turn names, as the program knows it. */
@@ -186,14 +186,14 @@ export const cliProvider = (agent: CliAgent | TalkingAgent): AgentProvider => {
     });
   const runTurn = (request: TurnRequest) =>
     Effect.gen(function* () {
-      const refused = imagesRefused(info.displayName, request.images) ?? (agent.capabilities.tools ? undefined : toolsRefused(info.displayName, request.tools));
+      const refused = agent.capabilities.tools ? undefined : toolsRefused(info.displayName, request.tools);
       if (refused) return yield* refused;
       const settings = yield* settingsFor({ displayName: info.displayName, models: models(request), fallbackOptions }, agent.chosenModel(request.model), request);
       return yield* withTools(info.displayName, request.tools, (tools) => converse(request, settings, tools));
     });
   return {
     info,
-    capabilities: { ...agent.capabilities, images: false },
+    capabilities: agent.capabilities,
     signIn: programSignIn(agent.bin, agent.homeVariable, agent.signIn),
     missingSetup: (setup) => noOtherAddress(info.displayName, setup),
     isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || agent.bin, host.env)),

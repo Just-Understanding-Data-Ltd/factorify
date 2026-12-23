@@ -10,7 +10,6 @@ const agent: AcpAgent = {
   info: { id: "example", displayName: "Example", protocol: "example-acp", defaultModel: "auto" },
   bin: "example",
   args: ["acp"],
-  images: true,
   tools: false,
   homeVariable: undefined,
   safeguards: [],
@@ -124,7 +123,7 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
   // Agents add fields and kinds of their own, and leave out some they must send.
   it("hears an agent that does not quite keep to the protocol", async () => {
     const trial = await turn({}, undefined, {
-      capabilities: { loadSession: "yes", promptCapabilities: 7, later: {} },
+      capabilities: { loadSession: "yes", sessionCapabilities: 7, later: {} },
       updates: [
         { sessionUpdate: "later", content: { type: "text", text: "not this" } },
         { sessionUpdate: "agent_message_chunk", content: 7 },
