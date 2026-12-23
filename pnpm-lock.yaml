@@ -403,6 +403,9 @@ importers:
       '@domains/annotations':
         specifier: workspace:*
         version: link:../annotations
+      '@domains/spend':
+        specifier: workspace:*
+        version: link:../spend
       '@factorify/optimizer':
         specifier: workspace:*
         version: link:../../optimizer

@@ -1,6 +1,7 @@
 /** What a run's stages cost: the spend ledger, and the totals kept on the run and on its arm. */
 import { eq, sql } from "drizzle-orm";
-import { type ControlPlaneSqlite, countOf } from "@factorify/runtime";
+import { spendEntries } from "@domains/spend/schema";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { factoryRuns } from "./schema";
 
 interface RunSpend {
@@ -17,7 +18,7 @@ const entryId = ({ runId, attempt, stageId }: Pick<RunSpend, "runId" | "attempt"
 
 /** Whether a stage of an attempt had a cost of its own. */
 export const hadCost = (db: ControlPlaneSqlite, stage: Parameters<typeof entryId>[0]): boolean =>
-  countOf(db, sql`SELECT COUNT(*) AS n FROM spend_entries WHERE id = ${entryId(stage)}`) > 0;
+  db.select({ id: spendEntries.id }).from(spendEntries).where(eq(spendEntries.id, entryId(stage))).get() !== undefined;
 
 /**
  * One spend row per (run, attempt, stage): a repeated or late report cannot count the same paid call
@@ -27,11 +28,20 @@ const recordSpendEntry = (db: ControlPlaneSqlite, spend: RunSpend, at: string): 
   spend.costMillicents !== undefined &&
   // Less than nothing corrects an estimate that was recorded before the real cost was known.
   spend.costMillicents !== 0 &&
-  Number(
-    db.run(sql`INSERT OR IGNORE INTO spend_entries (id, run_id, queue_id, factory_id, provider_id, cost_kind, millicents, units_json, created_at)
-      VALUES (${entryId(spend)}, ${spend.runId}, ${spend.queue_id}, ${spend.factory_id},
-        ${spend.providerId ?? "unknown"}, 'billed', ${spend.costMillicents}, '{}', ${at})`).changes,
-  ) > 0;
+  db
+    .insert(spendEntries)
+    .values({
+      id: entryId(spend),
+      run_id: spend.runId,
+      queue_id: spend.queue_id,
+      factory_id: spend.factory_id,
+      provider_id: spend.providerId ?? "unknown",
+      cost_kind: "billed",
+      millicents: spend.costMillicents,
+      created_at: at,
+    })
+    .onConflictDoNothing()
+    .run().changes > 0;
 
 /**
  * Record what a stage cost in the ledger, on the run and on its arm. Answers whether this report was

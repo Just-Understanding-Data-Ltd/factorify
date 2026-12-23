@@ -5,7 +5,7 @@
  * `pinRunManifest`. A worker that has that version carries the run out, so changing a factory or its
  * rubric never changes a run already in flight. Only the factory's rule for reviews is read as it stands.
  *
- * The domains of factories and rubrics depend on this one, so their tables are read here as SQL text.
+ * The domain of factories depends on this one, so its table is read here as SQL text, joined with that of its rubric.
  */
 import { asc, inArray, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
