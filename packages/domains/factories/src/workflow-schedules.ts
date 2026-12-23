@@ -5,7 +5,7 @@
  * same BEGIN IMMEDIATE transaction.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, lte, or } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { Data, Effect, Option } from "effect";
 import { resolveRunArm, seedFromKey } from "@domains/bandit-arms";
 import {
@@ -88,6 +88,7 @@ const cancelEarlierRuns = (
   });
 
 const MAX_BATCH = 50;
+const SMALL_STEP_MS = 3_600_000;
 
 const clampBatch = (size: number): number => Math.max(1, Math.min(MAX_BATCH, Math.floor(size)));
 
@@ -119,6 +120,19 @@ const selectSchedule = (db: ControlPlaneSqlite, id: string): WorkflowSchedule | 
 /** The view of a row a transaction wrote and read back; no row means it was deleted meanwhile. */
 const viewOrNotFound = (id: string, now: Date) => (row: WorkflowSchedule | undefined) =>
   row ? Effect.succeed(toView(row, now)) : Effect.fail(notFound(id));
+
+/** What stands for one run of a slot, so that the slot is fired once: the hash of it is the run's input. */
+const slotKey = (scheduleId: string, slot: string, i: number): string => `sched:${scheduleId}:${slot}:${i}`;
+const inputHashOf = (key: string): string => createHash("sha256").update(key).digest("hex").slice(0, 24);
+
+/** The first slot after `now` that has no run yet: one was fired already when the clock was ahead of what it is now. */
+const nextSlot = (db: ControlPlaneSqlite, row: WorkflowSchedule, now: Date): string => {
+  let slot = computeNextFireIso(row.cron_expr, row.timezone, now);
+  while (slot !== null && runExistsForInput(db, row.factory_id, inputHashOf(slotKey(row.id, slot, 0)))) {
+    slot = computeNextFireIso(row.cron_expr, row.timezone, new Date(slot));
+  }
+  return slot ?? new Date(now.getTime() + 60_000).toISOString();
+};
 
 const tickEventType = (outcome: ScheduleTriggerOutcome["outcome"]) =>
   outcome === "missed" ? "schedule_missed" : outcome === "skipped" ? "schedule_skipped" : "schedule_triggered";
@@ -152,9 +166,7 @@ const triggerInTx = (
     if (row.status !== "active" || (!slotDue && !bufferedFireReady)) return undefined;
   }
 
-  const nextRunAt = manual
-    ? row.next_run_at
-    : (computeNextFireIso(row.cron_expr, row.timezone, now) ?? new Date(now.getTime() + 60_000).toISOString());
+  const nextRunAt = manual ? row.next_run_at : nextSlot(tx, row, now);
   // Of the slots that passed since the last tick the latest is decided on, and each earlier one is counted as skipped.
   const due = !manual && slotDue ? computeDueSlots(row.cron_expr, row.timezone, row.next_run_at, now) : undefined;
 
@@ -236,10 +248,8 @@ const triggerInTx = (
   const createdRunIds: Array<string> = [];
 
   for (let i = 0; i < count; i += 1) {
-    const idemKey = manual
-      ? `sched:${row.id}:manual:${randomUUID().slice(0, 8)}:${i}`
-      : `sched:${row.id}:${scheduledKey}:${i}`;
-    const inputHash = createHash("sha256").update(idemKey).digest("hex").slice(0, 24);
+    const idemKey = slotKey(row.id, manual ? `manual:${randomUUID().slice(0, 8)}` : scheduledKey, i);
+    const inputHash = inputHashOf(idemKey);
     if (runExistsForInput(tx, row.factory_id, inputHash)) continue;
 
     const arm = resolveRunArm(tx, row.factory_id, row.arm_id, seedFromKey(idemKey));
@@ -295,6 +305,29 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
     inTransaction((tx) => triggerInTx(tx, scheduleId, now, mode)).pipe(
       Effect.flatMap((fired) => (fired instanceof WorkflowScheduleError ? Effect.fail(fired) : Effect.succeed(fired))),
     );
+
+  /**
+   * Put the next slot of a schedule back to the first one after `now` when it lies later: a clock that was
+   * ahead moved it on, and nothing would fire until then (INV-DISPATCH-057). A clock that was ahead by less
+   * than an hour has nothing to make up for: the slots until then were decided on, and one that was skipped
+   * or held back has left no run that says so.
+   */
+  const putBack = (row: WorkflowSchedule, now: Date) =>
+    Effect.gen(function* () {
+      const ahead = Date.parse(row.updated_at) - now.getTime();
+      if (ahead > 0 && ahead < SMALL_STEP_MS) return;
+      const nextRunAt = yield* attempt("get", () => nextSlot(db, row, now));
+      if (nextRunAt >= row.next_run_at) return;
+      const { changes } = yield* attempt("run", () =>
+        db
+          .update(workflowSchedules)
+          .set({ next_run_at: nextRunAt, updated_at: now.toISOString() })
+          // Not when somebody changed it since it was read.
+          .where(and(eq(workflowSchedules.id, row.id), eq(workflowSchedules.updated_at, row.updated_at)))
+          .run(),
+      );
+      if (Number(changes) > 0) yield* Effect.logWarning(`Schedule "${row.id}" waited for ${row.next_run_at}, as the clock was ahead. It goes on at ${nextRunAt}`);
+    });
 
   return {
     listSchedules: (): Effect.Effect<ReadonlyArray<WorkflowScheduleView>, WorkflowScheduleError> =>
@@ -399,7 +432,8 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
      * Fire every active schedule whose next_run_at has passed, plus those holding a buffered slot
      * whose earlier runs have all finished. Each candidate is checked again inside its firing
      * transaction, and a slot older than `catchUpWindowSec` is skipped as missed. One that cannot be
-     * fired is logged and stays due; the others still fire.
+     * fired is logged and stays due; the others still fire. The clock may have been ahead since the last
+     * tick, so the schedules that are not due are looked at as well.
      */
     tickDueSchedules: (
       now: Date,
@@ -407,24 +441,16 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
     ): Effect.Effect<ReadonlyArray<ScheduleTriggerOutcome>, WorkflowScheduleError> =>
       Effect.gen(function* () {
         const ts = now.toISOString();
-        const due = yield* attempt("all", () =>
-          db
-            .select({ id: workflowSchedules.id })
-            .from(workflowSchedules)
-            .where(
-              and(
-                eq(workflowSchedules.status, "active"),
-                or(lte(workflowSchedules.next_run_at, ts), eq(workflowSchedules.buffered_pending, 1)),
-              ),
-            )
-            .orderBy(asc(workflowSchedules.next_run_at))
-            .all(),
+        const active = yield* attempt("all", () =>
+          db.select().from(workflowSchedules).where(eq(workflowSchedules.status, "active")).orderBy(asc(workflowSchedules.next_run_at)).all(),
         );
         const outcomes: Array<ScheduleTriggerOutcome> = [];
-        for (const { id } of due) {
-          const fired = yield* fire(id, now, { kind: "tick", catchUpWindowSec }).pipe(
-            Effect.catch((error) => Effect.logWarning(`Schedule "${id}" could not be fired: ${error.message}`)),
-          );
+        for (const row of active) {
+          const fired = yield* Effect.gen(function* () {
+            const isDue = row.next_run_at <= ts;
+            if (!isDue) yield* putBack(row, now);
+            return isDue || row.buffered_pending === 1 ? yield* fire(row.id, now, { kind: "tick", catchUpWindowSec }) : undefined;
+          }).pipe(Effect.catch((error) => Effect.logWarning(`Schedule "${row.id}" could not be fired: ${error.message}`)));
           if (fired) outcomes.push(fired);
         }
         return outcomes;

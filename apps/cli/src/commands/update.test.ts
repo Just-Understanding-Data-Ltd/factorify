@@ -1,10 +1,12 @@
 /** Updating a machine whose control plane and worker are real, and answer over HTTP. Only pnpm and systemd are stand-ins. */
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { git, must, parseJson, writeFiles } from "@factorify/testing/testing";
 import { codeVersion } from "@factorify/config";
 import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
+import { MIGRATIONS } from "../machine/checkout";
 import type { Machine } from "../machine/machine";
 import { systemdFile } from "../machine/service-files";
 import { factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
@@ -21,11 +23,17 @@ interface Setup {
   readonly about?: Partial<Machine>;
   /** What the code in the checkout says of its verticals. */
   readonly verticals?: (commit: string) => ReadonlyArray<Vertical> | undefined;
+  /** The control plane has no place for copies of its database. */
+  readonly noCopies?: true;
 }
 
+/** The file that says which tables a version knows. */
+const tables = (version: number) => ({ [MIGRATIONS]: `export const SCHEMA_VERSION = ${version};\n` });
+const HOW_TO_RESTORE = "docs/ARCHITECTURE.md#going-back-after-an-update";
+
 /** A machine with a checkout of the first version, whose control plane and worker run as services. */
-const setup = async ({ programs = {}, about = {}, verticals = () => [] }: Setup = {}) => {
-  const remote = factorifyRemote({ "a.ts": "1" });
+const setup = async ({ programs = {}, about = {}, verticals = () => [], noCopies }: Setup = {}) => {
+  const remote = factorifyRemote({ "a.ts": "1", ...tables(1) });
   const folder = remote.checkout();
   writeFiles(folder, { "apps/workbench/dist/index.html": "page 1" });
   const head = () => git(folder, "rev-parse", "HEAD");
@@ -33,6 +41,7 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [] }: Setup 
   let plane = await open({ version: codeVersion(folder), webDistDir });
   const { port } = plane.srv;
   const { dir, base } = plane;
+  if (noCopies) writeFiles(dir, { backups: "a file" });
   const take = async () => (await plane.worker("w1", "studio", codeVersion(folder))).take();
   await plane.worker("w1", "studio", codeVersion(folder));
 
@@ -93,9 +102,14 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [] }: Setup 
   return { ...remote, folder, head, take, happened, pids, machine, ran, install, updating, update, page, statusOf, base, plane: () => plane, push: (runId: string, title?: string) => plane.push(runId, title) };
 };
 
-describe("factorify update", () => {
+/** Where the copy of the database is, from what was printed. */
+const copyIn = (lines: ReadonlyArray<string>) => /^Copied the database to (.+)$/m.exec(lines.join("\n"))?.[1] ?? "no copy";
+
+describe("factorify update", { timeout: 30_000 }, () => {
+  // @spec INV-DISPATCH-058, INV-DUR-054
   it("brings the checkout, the page and both services to the newest version, and says how to go back", async () => {
-    const { first, publish, folder, head, update, happened, page, statusOf, base } = await setup();
+    const { first, publish, folder, head, update, happened, page, statusOf, base, push, plane } = await setup();
+    await push("run_before");
     const newest = publish("second", { "a.ts": "2" });
     const { exitCode, stdout, stderr, lines } = await update();
     const [old, version] = [`1.4.0+${first.slice(0, 7)}`, `1.4.0+${newest.slice(0, 7)}`];
@@ -111,6 +125,7 @@ describe("factorify update", () => {
       `Restarting ${PLANE}`,
       `Restarting ${WORKER}`,
     ]);
+    const copy = copyIn(lines);
     expect(stdout.split("\n")).toEqual([
       `Updated to ${version}.`,
       "",
@@ -120,16 +135,50 @@ describe("factorify update", () => {
       `  w1 (studio)  online  ${version}  0 of 3 runs  article@1`,
       "",
       `To go back: pnpm factorify update --to ${first.slice(0, 12)}`,
+      `That keeps the database as it is. The copy from before this update: ${copy}`,
       "",
     ]);
+    const copied = new DatabaseSync(copy, { readOnly: true });
+    expect(copied.prepare("SELECT id FROM factory_runs").all()).toEqual([{ id: "run_before" }]);
+    copied.close();
     expect(happened).toEqual(["install", "build", `restart ${PLANE}`, `restart ${WORKER}`]);
     expect([head(), page(), git(folder, "status", "--porcelain")]).toEqual([newest, `page of ${newest}`, ""]);
 
-    // Going back is the same thing, the other way.
+    // Going back is the same thing, the other way, and what happened since is kept.
+    await push("run_after");
     happened.length = 0;
     expect(await update("--to", first.slice(0, 12))).toMatchObject({ exitCode: 0 });
     expect([head(), page(), await statusOf()]).toEqual([first, `page of ${first}`, ["online", old]]);
-  }, 20_000);
+    expect((await plane().cli("runs", "list")).stdout).toMatch(/run_after[^]*run_before/);
+  });
+
+  // @spec INV-DUR-054
+  it("says that going back needs the copy of the database when its tables are newer, before it stops anything", async () => {
+    const { first, publish, head, update, happened, pids, statusOf } = await setup();
+    const newest = publish("second", tables(2));
+    const { stdout, lines } = await update();
+    const copy = copyIn(lines);
+    expect(stdout.split("\n").slice(-4)).toEqual([
+      `To go back: pnpm factorify update --to ${first.slice(0, 12)}`,
+      "The older version cannot open the database once it has been used with this one, so put back the copy from before this update first.",
+      `The copy: ${copy}. How: ${HOW_TO_RESTORE}`,
+      "",
+    ]);
+
+    happened.length = 0;
+    const why = `1.4.0+${first.slice(0, 7)} knows the tables of the database up to version 1, and those that this one uses are of version 2, so its control plane would not start. Put back the copy of the database from before the update first: ${HOW_TO_RESTORE}`;
+    expect(await update("--to", first)).toMatchObject({ exitCode: 1, lines: [], stderr: `${why}\nTo restart it all the same: --now\n` });
+    expect([head(), happened, (await statusOf())?.[0]]).toEqual([newest, [], "online"]);
+    // As when the new version never got as far as to change it.
+    expect((await update("--to", first, "--now")).lines).toContain(why);
+    expect(head()).toBe(first);
+
+    // With the services stopped and the copy in its place, nothing is in the way.
+    await update();
+    for (const id of [PLANE, WORKER]) pids[id] = 0;
+    expect(await update("--to", first)).toMatchObject({ exitCode: 0 });
+    expect(head()).toBe(first);
+  });
 
   it("does nothing when nothing is new, and only what is missing when something is", async () => {
     const { first, folder, update, happened, install, pids, page } = await setup();
@@ -165,8 +214,9 @@ describe("factorify update", () => {
       exitCode: 1,
       stderr: 'There is no service "films" here. There are: control-plane, off, other, script and worker.\n',
     });
-  }, 20_000);
+  });
 
+  // @spec INV-DISPATCH-058
   it("lets a worker finish what it holds, says what that is, and puts everything back when it is stopped meanwhile", async () => {
     const { first, publish, head, updating, take, push, happened, page, statusOf } = await setup();
     const newest = publish("second", { "a.ts": "2" });
@@ -196,8 +246,9 @@ describe("factorify update", () => {
     await next.start("write");
     const now = await updating("--now", "--to", first).done;
     expect([now.exitCode, head()]).toEqual([0, first]);
-  }, 30_000);
+  });
 
+  // @spec INV-DISPATCH-058, INV-DUR-054
   it.each<[string, Setup, string, ReadonlyArray<string>]>([
     [
       "the packages cannot be installed",
@@ -218,6 +269,12 @@ describe("factorify update", () => {
       "the new code does not start",
       { programs: { node: () => said("", 1, "SyntaxError: Unexpected token") } },
       "The new version does not start:\n  SyntaxError: Unexpected token\n",
+      ["Everything is as it was, and nothing was restarted."],
+    ],
+    [
+      "no copy of the database can be made",
+      { noCopies: true },
+      expect.stringMatching(/^Local backup failed: .*EEXIST/),
       ["Everything is as it was, and nothing was restarted."],
     ],
   ])("puts the checkout back when %s", async (_, options, stderr, last) => {
@@ -249,7 +306,7 @@ describe("factorify update", () => {
     expect(done.lines).toContain("  verticals/news: factory films was skipped");
     expect(happened).toEqual(["install", "build", `restart ${PLANE}`, `restart ${WORKER}`]);
     expect((await update("--check")).exitCode).toBe(0);
-  }, 20_000);
+  });
 
   it("checks verticals that were changed also where there is no service to restart", async () => {
     const problem = { name: "news", holds: ["rubric rb"], problems: ["verticals/news: factory films was skipped"] };
@@ -309,6 +366,7 @@ describe("factorify update", () => {
         "  the end of the log",
         "",
         `To go back: pnpm factorify update --to ${first.slice(0, 12)} --now`,
+        `That keeps the database as it is. The copy from before this update: ${copyIn(failed.lines)}`,
         "",
       ].join("\n"),
     );
@@ -316,7 +374,7 @@ describe("factorify update", () => {
   });
 });
 
-describe("factorify update --check", () => {
+describe("factorify update --check", { timeout: 30_000 }, () => {
   it("changes nothing, says what is behind, and ends with 1 when something is", async () => {
     const { first, publish, folder, head, update, happened, install, pids } = await setup();
     const [version, exists] = [`1.4.0+${first.slice(0, 7)}`, existsSync(join(folder, "apps/workbench/dist/index.html"))];

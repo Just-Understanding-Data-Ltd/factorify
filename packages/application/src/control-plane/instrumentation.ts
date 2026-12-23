@@ -78,6 +78,7 @@ export const makeInstrumentation = (db: SqliteDb, bus: EventBus) => {
       readonly runId?: string;
       readonly factoryId?: string;
       readonly workerId?: string;
+      readonly upTo?: string;
       readonly cursor?: string;
       readonly limit?: number;
     }): Effect.Effect<

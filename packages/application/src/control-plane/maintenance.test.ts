@@ -28,6 +28,15 @@ const insertJournal = (db: SqliteDb, runId: string, status: string, wakeAt: stri
     )
     .run(`j-${runId}`, runId, `key-${runId}`, status, wakeAt);
 
+let recorded = 0;
+const insertEvent = (db: SqliteDb, type: string, at: string) =>
+  db.raw
+    .prepare(
+      `INSERT INTO factory_events (event_id, schema_version, event_type, occurred_at, source, actor, payload_json)
+       VALUES (?, '1.0.0', ?, ?, 'control-plane', 'test', '{}')`,
+    )
+    .run(`evt-${(recorded += 1)}`, type, at);
+
 const journalRuns = (db: SqliteDb): ReadonlyArray<string> =>
   db.raw
     .prepare(`SELECT run_id FROM workflow_journal ORDER BY run_id`)
@@ -98,6 +107,7 @@ describe("control-plane maintenance", () => {
     const config = { ...defaultFactorifyConfig, retention: { closedRunHistoryDays: 30 } };
     const { db, deps } = await Effect.runPromise(openFactoryTestDeps(fixedConfigStore(config)));
     const day1 = new Date("2026-06-01T00:00:00.000Z");
+    insertEvent(db, "worker_registered", "2026-05-31T12:00:00.000Z");
     insertRun(db, "closed-40d", "passed", "2026-04-22T00:00:00.000Z");
     insertRun(db, "closed-20d", "failed", "2026-05-12T00:00:00.000Z");
     insertRun(db, "open-40d", "waiting-human-review", "2026-04-22T00:00:00.000Z");
@@ -125,6 +135,27 @@ describe("control-plane maintenance", () => {
       [1, 30],
       [1, 30],
     ]);
+    await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DISPATCH-057
+  it("prunes nothing for an hour after the clock jumped ahead, and as usual when it was put right", async () => {
+    const { db, deps } = await Effect.runPromise(openFactoryTestDeps());
+    const sweep = (at: string) => Effect.runPromise(sweepControlPlane(deps, new Date(at))).then(() => journalRuns(db));
+    insertEvent(db, "worker_registered", "2026-06-01T09:00:00.000Z");
+    insertRun(db, "closed-10d", "passed", "2026-05-22T00:00:00.000Z");
+    insertRun(db, "closed-100d", "passed", "2026-02-21T00:00:00.000Z");
+    for (const id of ["closed-10d", "closed-100d"]) insertJournal(db, id, "completed");
+
+    // The machine started ten years ahead, and a schedule fired before the first sweep.
+    insertEvent(db, "schedule_missed", "2036-06-01T00:00:00.000Z");
+    expect(await sweep("2036-06-01T00:00:15.000Z")).toEqual(["closed-100d", "closed-10d"]);
+    expect(await sweep("2036-06-01T00:59:59.000Z")).toEqual(["closed-100d", "closed-10d"]);
+    // A pass from then is not the last one of today.
+    insertEvent(db, "run_history_pruned", "2036-06-01T00:59:59.000Z");
+    expect(await sweep("2026-06-01T10:00:00.000Z")).toEqual(["closed-10d"]);
+    // A clock that has been so for an hour is believed.
+    expect(await sweep("2036-06-02T01:00:00.000Z")).toEqual([]);
     await Effect.runPromise(db.close());
   });
 

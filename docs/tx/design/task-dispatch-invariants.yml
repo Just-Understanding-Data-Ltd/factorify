@@ -37,13 +37,15 @@ architecture: |
     packages/worker follows (INV-DISPATCH-012 to 018).
   - maintenance.ts: the periodic work: due schedules, lost leases, clocks, timeouts and retention.
 
+  In apps/cli/src/commands, update-here.ts brings a machine to another version (INV-DISPATCH-058).
+
   In packages/domains:
   - queues/src/control-plane-queues.ts: whether a queue admits another run, and its adaptive limit, which
     moves by the rules in adaptive.ts (INV-DISPATCH-008, 031 to 035).
   - hosts/src/worker-registry.ts: what a worker registered and how many runs it holds (INV-DISPATCH-006, 007).
   - factory-runs/src: run-attempts.ts (one record for each attempt), retry-policy.ts (the backoff) and
     run-retention.ts (INV-DISPATCH-003, 009, 010, 024, 025).
-  - factories/src/workflow-schedules.ts and schedule.ts (INV-DISPATCH-019 to 021, 028, 038 to 041).
+  - factories/src/workflow-schedules.ts and schedule.ts (INV-DISPATCH-019 to 021, 028, 038 to 041, 057).
 
   The settings are in the [retry], [schedules] and [retention] sections of config.toml.
 
@@ -161,7 +163,7 @@ invariants:
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
   - id: INV-DISPATCH-020
-    rule: "When slots of an active schedule are due, the control plane shall take the latest and skip it only if that slot itself is older than the catch-up window, and shall count every earlier one in skipped_runs (at most 1,000 at a time). It shall record what it did (as schedule_missed when the latest was too old) in the transaction that sets next_run_at to the first slot after now."
+    rule: "When slots of an active schedule are due, the control plane shall take the latest and skip it only if that slot itself is older than the catch-up window, and shall count every earlier one in skipped_runs (at most 1,000 at a time). It shall record what it did (as schedule_missed when the latest was too old) in the transaction that sets next_run_at to the first slot after now that it has not fired yet."
     enforcement: integration_test
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
@@ -206,7 +208,7 @@ invariants:
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
   - id: INV-DISPATCH-029
-    rule: "A webhook delivery whose signature covers only its body shall be taken once per trigger, whatever delivery id its headers claim, and one whose signature covers `<delivery id>.<body>` once per delivery id. What a signature covers shall be taken once however it is split into an id and a body, so that a captured delivery cannot be replayed. An operator's test shall not use up a real delivery."
+    rule: "When a signed webhook delivery arrives, the control plane shall take it once per trigger. It is a duplicate when what its signature covers was taken before, however that is split into an id and a body, so that a captured delivery cannot be replayed under another id. It is also a duplicate when its delivery id was taken before, whatever its body, so that a sender that changes a body and tries again makes no second run. One body shall be taken again for each new delivery id when the signature covers `<delivery id>.<body>`. An operator's test shall not use up a real delivery."
     enforcement: integration_test
     subsystem: webhooks
     test_ref: packages/application/src/control-plane/db/webhook-triggers.test.ts
@@ -275,6 +277,16 @@ invariants:
     enforcement: integration_test
     subsystem: schedules
     test_ref: packages/application/src/control-plane/maintenance.test.ts
+  - id: INV-DISPATCH-057
+    rule: "When the next slot of an active schedule lies later than its first slot after now, as after a clock that was ahead was put right, the control plane shall put it back to that slot, or to the first one after it that it has not fired yet. After a clock that was ahead by less than an hour it shall leave the next slot where it is, so that a slot that was skipped or held back meanwhile is not decided on again. When the clock has jumped ahead by two days or more, retention shall delete nothing for an hour, and a retention pass dated later than now shall not hold up the next."
+    enforcement: integration_test
+    subsystem: schedules
+    test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
+  - id: INV-DISPATCH-058
+    rule: "When Factorify is updated without --now, no service shall be restarted until every worker that is to be restarted has been drained and holds no run and, when a control plane is to be restarted, its database has been copied. When a step before the first restart fails or is stopped, those workers shall take work again, the checkout shall be put back, and nothing shall have been restarted."
+    enforcement: integration_test
+    subsystem: updates
+    test_ref: apps/cli/src/commands/update.test.ts
 
 failure_modes:
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."
@@ -285,9 +297,11 @@ failure_modes:
   - "The worker retries a 400 or 401 completion for a minute and keeps scratch it should have freed. Prevented by INV-DISPATCH-012."
   - "Renewal runs every 30 seconds against a 15 second TTL and the lease lapses during a step. Prevented by INV-DISPATCH-013."
   - "launchd kills the worker before it deregisters, so its runs wait for the reaper TTL. Prevented by INV-DISPATCH-014."
+  - "An update fails half way and leaves workers that take no work, or a checkout that is neither the old version nor the new one. Prevented by INV-DISPATCH-058."
   - "A paused schedule fires once more because the ticker read it before the pause. Prevented by INV-DISPATCH-019."
   - "After a weekend outage a schedule fires a stale Friday slot on Monday, or leaves out Monday's because Friday's was too old. Prevented by INV-DISPATCH-020."
   - "A cancel_other schedule starts its new run while the cancelled one is still publishing, and both write to one place. Prevented by INV-DISPATCH-021."
+  - "A machine starts with its clock years ahead: every schedule waits for a slot in that year, also when the clock was put right, and all closed history is deleted as too old. Prevented by INV-DISPATCH-057."
   - "Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024."
 
 edge_cases:
@@ -302,6 +316,7 @@ edge_cases:
   - "A schedule resumed from pause after the catch-up window starts from the next slot after now."
   - "Manual schedule triggers keep bypassing the overlap policy and the catch-up window."
   - "A pushed runId equal to an existing run of another factory is a conflict, not a duplicate."
+  - "Two days in which nothing was recorded, as when the machine was off, look like a jump of the clock: retention waits for an hour from the first event."
   - "Retention runs in bounded batches so one sweep never holds the write lock for long."
 
 retention: |

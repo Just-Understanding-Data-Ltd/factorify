@@ -74,7 +74,7 @@ A turn is checked against its own model before its prompt is sent, and a setting
 
 ## The database
 
-SQLite through `drizzle-orm/node-sqlite`, in WAL mode, written by the control plane alone, each commit through to the disk. Each table is declared once, in its owner's `schema.ts`, and `packages/application/src/control-plane/db/schema.ts` gathers them. `migrations.ts` creates and upgrades the live tables; `drizzle-parity.test.ts` holds the two equal. Raise its `SCHEMA_VERSION` with every migration: an older version then refuses to open the database, so going back after an update needs a backup from before it.
+SQLite through `drizzle-orm/node-sqlite`, in WAL mode, written by the control plane alone, each commit through to the disk. Each table is declared once, in its owner's `schema.ts`, and `packages/application/src/control-plane/db/schema.ts` gathers them. `migrations.ts` creates and upgrades the live tables; `drizzle-parity.test.ts` holds the two equal. Raise its `SCHEMA_VERSION` with every migration: an older version then refuses to open the database, so [going back after an update](#going-back-after-an-update) needs the copy from before it.
 
 A few older modules still use hand-written SQL. They are listed in `.oxlintrc.json`, and that list may only shrink. The tables they own (`factory_runs`, `queues`, `factories`, `rubrics`, `annotations`, `bandit_arms`, `spend_entries`, `audit_log`) get a Drizzle definition when they move.
 
@@ -153,3 +153,21 @@ Whoever runs two control planes can go on with one. `factorify import` brings th
 The import is all or nothing. It keeps a copy of the database in `backups/` beside it first, and it never writes to what it takes from. Where both have a factory, rubric, queue or the like of one name, the one here stays and the answer names those that differ. An arm that both have gets the trials of both, and the runs that were made with it there name the one here. A run that was under way goes on from its last finished step once its lease has ended. A second import takes only what the first did not. `import/tables.ts` says what becomes of each table.
 
 If it went wrong, stop the control plane, put the copy from `backups/` in the place of the database, and remove the database's `-wal` and `-shm` files.
+
+## Going back after an update
+
+`factorify update --to <commit>` takes the code back, and keeps the database as it is. That is enough unless the newer version has changed the tables. The older version then refuses to open the database, so the command says so and changes nothing.
+
+Before it restarts a control plane, `factorify update` copies the database and prints where the copy is: in `backups/` beside the database, or under `backups/sqlite/` in your bucket when R2 is set up. On the disk the newest 24 copies are kept. In the bucket later copies take its place within a day or so, so download it before that if you may need it. To go back with that copy:
+
+1. Stop the control plane and its workers: `systemctl --user stop factorify-control-plane.service factorify-worker.service`, or on a Mac `launchctl bootout gui/$(id -u)/com.factorify.control-plane`, and the same for `com.factorify.worker`.
+2. Put the copy in the place of the database, which is here unless your settings say otherwise, and remove the two files that belong to the old one. Whatever was done since the update is lost, so keep the old database until you are sure:
+
+   ```sh
+   cd ~/.local/state/factorify
+   mkdir replaced && mv factorify.db* replaced/
+   cp backups/factorify-<time of the update>.db factorify.db
+   ```
+
+3. Take the code back: `pnpm factorify update --to <commit>`.
+4. Start the control plane and then its workers: `systemctl --user start` with the same names, or on a Mac `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.factorify.control-plane.plist`, and the same for the worker.

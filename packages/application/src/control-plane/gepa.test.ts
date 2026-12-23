@@ -15,8 +15,9 @@ import { listBandits, setBanditArmStatus, triggerGepa } from "./use-cases/bandit
 import { createAnnotation } from "./use-cases/annotations";
 import { resolveApproval } from "./use-cases/approvals";
 import { listFactories } from "./use-cases/factories";
+import type { ControlPlaneDeps } from "./use-case";
 import { cancelRun } from "./use-cases/run-control";
-import { getRun, resumeRun } from "./use-cases/runs";
+import { getRun, resumeRun, spawnChildRun } from "./use-cases/runs";
 
 const NOW = new Date();
 
@@ -100,6 +101,26 @@ const news = async (gepa: Partial<FactorifyConfig["gepa"]> = { enabled: true }, 
   return { ...test, load, article, ask, asked, refused, inputOf, answer, sweep, arms, proposals, own, events };
 };
 
+const refusalOf = <A, E extends { readonly code: string }>(effect: Effect.Effect<A, E>) => run(Effect.flip(effect)).then(({ code }) => code);
+
+/** A control plane that is held up just before its first transaction, until `meanwhile` is over on another one. */
+const heldUp = (deps: ControlPlaneDeps, meanwhile: () => Promise<void>): ControlPlaneDeps => {
+  let isHeld = true;
+  const { withImmediateTx } = deps.db;
+  return {
+    ...deps,
+    db: {
+      ...deps.db,
+      withImmediateTx: (body) =>
+        Effect.suspend(() => {
+          if (!isHeld) return withImmediateTx(body);
+          isHeld = false;
+          return Effect.andThen(Effect.promise(meanwhile), withImmediateTx(body));
+        }),
+    },
+  };
+};
+
 describe("asking for a proposal", () => {
   // @spec INV-GEPA-001
   it("does nothing while it is off: no run, no factory, no arm, and it says what to switch on", async () => {
@@ -114,6 +135,23 @@ describe("asking for a proposal", () => {
     const { gepa } = await run(listBandits.run(off.deps, {}));
     expect(gepa.enabled).toBe(false);
     expect(gepa.howToEnable).toContain("[gepa]");
+  });
+
+  // @spec INV-GEPA-001
+  it("makes no arm of a proposal that has ended while it is off, and makes it once it is on again", async () => {
+    const path = join(tempDir(), "control-plane.db");
+    const on = await news({ enabled: true }, {}, path);
+    await on.article("bad", 40);
+    const { runId } = await on.asked();
+    await on.answer(runId);
+    const off = await news(defaultFactorifyConfig.gepa, {}, path);
+    const told = () => [...on.events("gepa_candidate_created"), ...on.events("gepa_candidate_refused"), ...on.events("gepa_proposal_skipped")];
+    await off.sweep();
+    expect([off.arms().length, told()]).toEqual([1, []]);
+    expect(await refusalOf(off.push("by_hand", PROPOSAL_FACTORY_ID))).toBe("bad_request");
+    await on.sweep();
+    expect([on.arms().length, told()]).toMatchObject([2, [{ run_id: runId }]]);
+    expect(on.proposals()).toBe(1);
   });
 
   // @spec INV-GEPA-001
@@ -356,6 +394,50 @@ describe("what limits proposals", () => {
   });
 
   // @spec INV-GEPA-004
+  it("checks its limits in the transaction that makes the run, so that another control plane cannot come between", async () => {
+    const other = factory("other", { defaultRubricId: "news-rubric", agents, improve: { agents: ["writer"] } });
+    const late = async (factoryId: string) => {
+      const path = join(tempDir(), "control-plane.db");
+      const a = await news({ enabled: true, maxPerDay: 1 }, {}, path);
+      const b = await news({ enabled: true, maxPerDay: factoryId === "news" ? 9 : 1 }, {}, path);
+      await run(registerVerticalPlugin(a.db, { id: "more", name: "M", version: "1", rubrics: [], factories: [other], arms: [{ id: "other-arm", factoryId: "other", slug: "a", status: "active", configJson: "{}" }] }));
+      for (const id of ["news", "other"]) await a.article(`${id}-bad`, 40, { factoryId: id });
+      const byB: Array<string> = [];
+      const deps = heldUp(a.deps, async () => void byB.push((await b.asked()).factoryId));
+      const { message } = await run(Effect.flip(requestProposal(deps, { factoryId, actor: "operator", now: NOW })));
+      expect([byB, a.proposals()]).toEqual([["news"], 1]);
+      return message;
+    };
+    expect(await late("news")).toContain("under way already");
+    expect(await late("other")).toContain("max_per_day");
+  });
+
+  // @spec INV-GEPA-004
+  it("is the only one that starts proposal runs: a push, a topic, a schedule, a webhook and a child run cannot", async () => {
+    const test = await news({ enabled: true, maxPerDay: 1 });
+    await test.article("bad", 40);
+    await test.answer((await test.asked()).runId);
+    await test.sweep();
+    const { deps } = test;
+    const factoryId = PROPOSAL_FACTORY_ID;
+    await run(test.push("parent", "news"));
+    await run(deps.schedules.createSchedule({ id: "sch", name: "Nightly", factoryId, cronExpr: "0 0 * * *" }));
+    const refusals = await Promise.all([
+      refusalOf(test.push("by_hand", factoryId)),
+      refusalOf(deps.enterpriseRepo.proposeUniqueTopics("default", { factoryId, topics: [{ title: "t", payloadJson: "{}" }] })),
+      refusalOf(deps.webhooks.createTrigger({ name: "Hook", factoryId })),
+      refusalOf(spawnChildRun.run(deps, { parentRunId: "parent", parentStageId: "draft", factoryId, title: "Child", payloadJson: "{}" })),
+      refusalOf(deps.schedules.triggerScheduleNow("sch")),
+    ]);
+    expect(refusals).toEqual(Array(5).fill("bad_request"));
+    test.db.raw.exec(`UPDATE workflow_schedules SET next_run_at = '2026-01-01T00:00:00.000Z'`);
+    const [tick] = await run(deps.schedules.tickDueSchedules(new Date("2026-01-01T00:00:01.000Z"), 60));
+    expect(tick).toMatchObject({ outcome: "skipped", createdRunIds: [] });
+    expect((await run(deps.schedules.getSchedule("sch")))?.last_error).toContain("asking for a proposal");
+    expect(test.proposals()).toBe(1);
+  });
+
+  // @spec INV-GEPA-004
   it("never resumes a proposal, whatever became of it, so none is paid for twice", async () => {
     const test = await news({ enabled: true, maxPerDay: 9 });
     await test.article("bad", 40);
@@ -492,9 +574,13 @@ describe("from an accepted proposal to its arm", () => {
     const listed = (await run(listBandits.run(test.deps, { factoryId: "news" }))).arms.find(({ id }) => id === `arm_${runId}`);
     expect(listed?.proposal).toMatchObject({ diagnosis: "The point comes late", before: "Write in Markdown.", after: "Write in Markdown. Lead with the point." });
 
-    // No new run uses it until somebody makes it active.
+    // Until somebody makes it active, only a run that names it is given it.
     await run(test.push("next", "news"));
     expect(test.db.raw.prepare(`SELECT arm_id FROM factory_runs WHERE id = 'next'`).get()).toMatchObject({ arm_id: "base" });
+    await run(test.deps.queueAndon.pushBatch("default", { factoryId: "news", armId: `arm_${runId}`, items: [{ runId: "tried", title: "tried", payloadJson: "{}" }] }));
+    const tried = test.db.raw.prepare(`SELECT arm_id, manifest_json FROM factory_runs WHERE id = 'tried'`).get();
+    expect(tried).toMatchObject({ arm_id: `arm_${runId}` });
+    expect(json(tried?.["manifest_json"])).toMatchObject({ config: { agents: { writer: { instructions: "Write in Markdown. Lead with the point." } } } });
     await run(setBanditArmStatus.run(test.deps, { armId: "base", status: "retired" }));
     await run(setBanditArmStatus.run(test.deps, { armId: `arm_${runId}`, status: "active" }));
     await run(test.push("after", "news"));
@@ -520,6 +606,19 @@ describe("from an accepted proposal to its arm", () => {
     expect(await lost((test) => test.db.raw.exec(`DELETE FROM factories WHERE id = 'news'`))).toContain("is gone");
     expect(await lost((test) => test.db.raw.exec(`UPDATE factories SET improve_json = NULL WHERE id = 'news'`))).toContain("no longer asks");
     expect(await lost((test) => test.load({ agents: [{ name: "writer" }] }).then(() => undefined))).toContain("critic");
+  });
+
+  // @spec INV-GEPA-003
+  it("refuses it once when two control planes look at it at the same time", async () => {
+    const path = join(tempDir(), "control-plane.db");
+    const a = await news({ enabled: true }, {}, path);
+    const b = await news({ enabled: true }, {}, path);
+    await a.article("bad", 40);
+    await a.answer((await a.asked()).runId);
+    a.db.raw.exec(`DELETE FROM bandit_arms`);
+    await run(sweepProposals(heldUp(a.deps, () => b.sweep()), NOW));
+    expect(a.events("gepa_candidate_refused")).toHaveLength(1);
+    expect(a.arms()).toEqual([]);
   });
 
   it("adds nothing for a proposal that failed its check, and another may then be asked for", async () => {

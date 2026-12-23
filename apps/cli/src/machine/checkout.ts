@@ -88,6 +88,16 @@ export const findTarget = Effect.fnUntraced(function* (machine: Machine, to: str
 /** What package.json holds at a commit. */
 export const packageAt = (machine: Machine, commit: string) => git(machine, "Reading its version", "show", `${commit}:package.json`);
 
+/** The file that holds SCHEMA_VERSION, which says up to where a version knows the tables of the database. */
+export const MIGRATIONS = "packages/application/src/control-plane/db/migrations.ts";
+
+/** Which tables of the database the code at a commit knows. Undefined for a version from before they had a number. */
+export const tablesAt = (machine: Machine, commit: string) =>
+  Effect.map(askGit(machine, "show", `${commit}:${MIGRATIONS}`), ({ stdout }) => {
+    const found = /^export const SCHEMA_VERSION = (\d+);$/m.exec(stdout)?.[1];
+    return found === undefined ? undefined : Number(found);
+  });
+
 /** Takes the branch and its files to another commit. Git refuses when that would overwrite a change. */
 export const moveTo = (machine: Machine, commit: string) => git(machine, "Changing to the other version", "reset", "--keep", "--quiet", commit);
 
