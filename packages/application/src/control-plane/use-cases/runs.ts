@@ -12,25 +12,14 @@ import type { ExecutionRepo } from "../db/execution-repo";
 import { diagnoseRun as diagnose } from "../diagnosis/run-diagnosis";
 import { waitingReviews } from "../diagnosis/waiting-reviews";
 import type { ControlPlaneError } from "../schemas";
-import { type ControlPlaneDeps, decodeUseCaseInput, refuse, useCase } from "../use-case";
+import { type ControlPlaneDeps, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/runs";
-import { RunIdInput } from "../catalog/runs";
 
 const noSuchRun = (runId: string): ControlPlaneError => refuse("not_found", `Run "${runId}" not found`);
 
 /** The run, or not_found: every run route answers 404 for a run that does not exist. */
 export const requireRun = (execRepo: ExecutionRepo, runId: string) =>
   execRepo.getRun(runId).pipe(Effect.flatMap((run) => (run ? Effect.succeed(run) : Effect.fail(noSuchRun(runId)))));
-
-/**
- * A use-case precondition for routes that write to a run: a missing run answers 404 before the
- * body is validated, as these routes always have.
- */
-export const runMustExist = (deps: Pick<ControlPlaneDeps, "execRepo">, raw: object): Effect.Effect<void, ControlPlaneError> =>
-  decodeUseCaseInput("runs", RunIdInput, raw).pipe(
-    Effect.flatMap(({ runId }) => requireRun(deps.execRepo, runId)),
-    Effect.asVoid,
-  );
 
 /** A transcript filter from optional query values; an empty value filters nothing. */
 export const transcriptFilter = (input: {

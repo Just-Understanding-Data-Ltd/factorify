@@ -5,14 +5,12 @@ import { sha256Hex } from "@domains/factory-runs";
 import { approvalGates } from "@domains/factory-runs/schema";
 import { createApprovalGatesFactory } from "@domains/factory-runs/testing";
 import { failureOf, run, tempDir } from "@factorify/testing/testing";
-import { decodeUseCaseInput } from "../use-case";
 import { listRunMessages, listRunStreamItems, recordRunMessage, recordRunStreamItem } from "./run-transcripts";
 import {
   getRun,
   getRunHierarchy,
   listRunAttachments,
   resumeRun,
-  runMustExist,
   spawnChildRun,
   uploadRunAttachment,
 } from "./runs";
@@ -23,15 +21,11 @@ import { execute } from "./testing";
 const setup = () => run(openQueuedRunTestDeps("run_root"));
 
 describe("run use cases", () => {
-  it("answers 404 for a missing run before it validates the body", async () => {
+  it("answers 404 for a missing run when the body is valid, and 400 when it is not", async () => {
     const { db, deps } = await setup();
-    const invalidBody = { signalName: 1 };
-    expect(sendRunSignal.precondition).toBe(runMustExist);
-    const missing = await failureOf(runMustExist(deps, { runId: "run_missing", ...invalidBody }));
-    expect(missing.code).toBe("not_found");
-    await run(runMustExist(deps, { runId: "run_root", ...invalidBody }));
-    const invalid = await failureOf(decodeUseCaseInput(sendRunSignal.id, sendRunSignal.input, { runId: "run_root", ...invalidBody }));
-    expect(invalid.code).toBe("bad_request");
+    const send = (body: object) => failureOf(execute(deps, sendRunSignal.id, { runId: "run_missing", ...body }));
+    expect((await send({ signalName: "go" })).code).toBe("not_found");
+    expect((await send({ signalName: 1 })).code).toBe("bad_request");
     db.raw.close();
   });
 

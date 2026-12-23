@@ -104,11 +104,6 @@ interface UseCaseSpec<K extends keyof ControlPlaneDeps, I, E, O extends S & A, S
   readonly output: Schema.Codec<A, object>;
   /** The services it uses. `run` receives exactly these, so a test supplies only them. */
   readonly deps: ReadonlyArray<K>;
-  /**
-   * Checked on the raw input before it is decoded, so for example a missing record answers 404
-   * whatever the body holds. It decodes whatever it reads.
-   */
-  readonly precondition?: (deps: Pick<ControlPlaneDeps, K>, raw: object) => Effect.Effect<void, ControlPlaneError>;
   readonly run: (deps: Pick<ControlPlaneDeps, K>, input: I) => Effect.Effect<O, ControlPlaneError>;
 }
 
@@ -123,11 +118,6 @@ export interface RegisteredUseCase {
   readonly effects: UseCaseEffects;
   readonly deps: ReadonlyArray<keyof ControlPlaneDeps>;
   readonly input: Schema.Top;
-  /**
-   * The precondition `execute` starts with, alone, for a transport that must reshape its input
-   * before `execute`: a missing record then still answers 404 rather than a complaint about the rest.
-   */
-  readonly checkPrecondition: (deps: ControlPlaneDeps, raw: object) => Effect.Effect<void, ControlPlaneError>;
   /**
    * Decode raw transport input (HTTP path and body, CLI flags, MCP arguments) with the use case's schema, then run it.
    * Only the fields that its contract declares come out, and an answer that is not as declared is a failure.
@@ -158,7 +148,6 @@ export const decodeUseCaseInput = <I, E>(
 export const useCase = <K extends keyof ControlPlaneDeps, I, E, O extends S & A, S extends object = object, A extends object = object>(
   spec: UseCaseSpec<K, I, E, O, S, A>,
 ): ControlPlaneUseCase<K, I, E, O, S, A> => {
-  const checkPrecondition = (deps: ControlPlaneDeps, raw: object) => spec.precondition?.(deps, raw) ?? Effect.void;
   const declared = (answer: O): Effect.Effect<A, ControlPlaneError> =>
     Schema.decodeUnknownEffect(spec.output)(answer).pipe(
       Effect.mapError((error) => refuse("external_error", `${spec.id}: the answer is not as declared: ${error.message}`)),
@@ -167,10 +156,8 @@ export const useCase = <K extends keyof ControlPlaneDeps, I, E, O extends S & A,
     ...spec,
     area: useCaseArea(spec.id),
     effects: spec.effects ?? READ,
-    checkPrecondition,
     execute: (deps, raw) =>
-      checkPrecondition(deps, raw).pipe(
-        Effect.andThen(decodeUseCaseInput(spec.id, spec.input, raw)),
+      decodeUseCaseInput(spec.id, spec.input, raw).pipe(
         Effect.flatMap((input) => spec.run(deps, input)),
         Effect.flatMap((answer) =>
           Effect.map(declared(answer), (output) => ({ output, httpStatus: spec.http.status?.(answer) ?? spec.http.successStatus ?? 200 })),

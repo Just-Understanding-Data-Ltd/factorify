@@ -80,7 +80,6 @@ export const makeUseCaseMcp = (
       Effect.mapError(
         () => refuse("bad_request", `${route.entry.id}: arguments must be a JSON object`),
       ),
-      Effect.tap((json) => route.useCase.checkPrecondition(deps, json)),
       Effect.flatMap((json) => decodeMcpArguments(route.entry, json)),
     );
     return runPromise(

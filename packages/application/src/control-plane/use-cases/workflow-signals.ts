@@ -6,7 +6,7 @@
 import { Effect } from "effect";
 import { useCase } from "../use-case";
 import * as contract from "../catalog/workflow-signals";
-import { requireRun, runMustExist } from "./runs";
+import { requireRun } from "./runs";
 
 export const listRunSignals = useCase({
   ...contract.listRunSignals,
@@ -17,7 +17,6 @@ export const listRunSignals = useCase({
 export const sendRunSignal = useCase({
   ...contract.sendRunSignal,
   deps: ["execRepo", "workflow", "auditLog", "instrumentation", "bus"],
-  precondition: runMustExist,
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
       const run = yield* requireRun(deps.execRepo, runId);

@@ -110,15 +110,18 @@ describe("control-plane MCP endpoint", () => {
     expect(Schema.decodeUnknownSync(Schema.fromJsonString(Refused))(refused.text).code).toBe("bad_request");
   });
 
-  it("answers 404 for a missing run before looking at the other arguments, as HTTP does", async () => {
+  it("answers 404 for a missing run and 400 for an invalid body, as HTTP does", async () => {
     const { base } = await boot();
-    for (const [tool, path] of [
-      ["signals_send", "signals"],
-      ["transcripts_recordMessage", "messages"],
+    const message = { sessionId: "ses_1", stageId: "draft", role: "assistant", contentText: "Hello" };
+    for (const [tool, path, valid] of [
+      ["signals_send", "signals", { signalName: "go" }],
+      ["transcripts_recordMessage", "messages", message],
     ] as const) {
-      const http = await httpAnswer(fetch(`${base}/v1/runs/missing/${path}`, { method: "POST", body: "{}" }));
-      expect(http.status, tool).toBe(404);
-      expect(await callTool(base, tool, { runId: "missing" }), tool).toEqual(http);
+      for (const [body, status] of [[valid, 404], [{}, 400]] as const) {
+        const http = await httpAnswer(fetch(`${base}/v1/runs/missing/${path}`, { method: "POST", body: JSON.stringify(body) }));
+        expect(http.status, tool).toBe(status);
+        expect(await callTool(base, tool, { runId: "missing", ...body }), tool).toEqual(http);
+      }
     }
   });
 

@@ -10,7 +10,7 @@ import { claimForW1, openFactoryTestDeps, openQueuedRunTestDeps, pushRun, regist
 import { addQueue, execute, failureCode, fixedConfigStore } from "./testing";
 import { registerWorker, renewWorkerLease } from "./workers";
 
-// Worker calls on a claimed run, run through each use case's full pipeline (precondition, input
+// Worker calls on a claimed run, run through each use case's full pipeline (input
 // decoding, handler) as every adapter runs them, against the exact production DDL.
 
 /** A hash of the rows of every table, or of every one but `except`, so "changed nothing" covers the whole database. */
