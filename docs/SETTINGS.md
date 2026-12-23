@@ -17,7 +17,7 @@ A queue under `[[queues]]` that does not exist yet is made at the start. One tha
 | `FACTORIFY_OPERATOR_TOKEN` | control plane and the CLI | Asked of operators and the workbench. Required beyond `127.0.0.1` |
 | `FACTORIFY_WORKER_TOKEN` | both, and the CLI | Shared token for worker calls |
 | `FACTORIFY_SECRETS_KEY` | control plane | The key that encrypts saved provider keys and webhook secrets, as 64 hex characters. Default: the file `~/.config/factorify/secrets.key`, made at the first start. With another key, what is already saved cannot be read |
-| `FACTORIFY_URL` | CLI, also `factorify worker start` | The control plane to talk to. It wins over `FACTORIFY_CONTROL_PLANE_URL` |
+| `FACTORIFY_URL` | CLI | The control plane to talk to. `factorify worker start` and `factorify install worker` take it too, before `FACTORIFY_CONTROL_PLANE_URL` |
 | `FACTORIFY_CONTROL_PLANE_URL` | worker | The control plane to work for, when `FACTORIFY_URL` is not set. Default `http://127.0.0.1:4310` |
 | `FACTORIFY_ARTIFACTS_ROOT` | both | Where finished files go without R2. The control plane's default is `artifacts` beside its database. Set it on a worker only when both share that folder |
 | `FACTORIFY_VERTICALS_DIR` | both | Where your factories live. Default `verticals` |
