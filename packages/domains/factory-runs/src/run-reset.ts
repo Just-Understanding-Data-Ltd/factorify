@@ -159,7 +159,8 @@ export const forgetPlanned = (
     const cancelled = cancelRunInTransaction(db, { runId: entry.child_run_id, ...by, reason: "parent_sent_back" });
     return cancelled instanceof ControlPlaneError ? [] : cancelled.events;
   });
-  const replacedWork = entries.some(({ status }) => status === "completed");
+  // A signal is no work, and a run that failed made nothing of it.
+  const replacedWork = entries.some(({ kind, status }) => status === "completed" && !(kind === "signal" && plan.fromStatus === "failed"));
   return { detail: { invalidatedJournalKeys: JSON.stringify(keys), replacedWork }, events };
 };
 

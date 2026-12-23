@@ -181,6 +181,26 @@ it("still counts what was measured of work that stands when only what failed is 
   expect(armReward()).toBeCloseTo(0.6);
 })));
 
+// @spec INV-WF-045
+it("still counts what was measured of work that stands when only a signal nobody could read is asked for again", () => Effect.runPromise(Effect.gen(function* () {
+  yield* useFormula(HALF);
+  yield* t.push("r1");
+  const first = yield* t.take("r1");
+  yield* first.step("write");
+  yield* first.judge("judge", 80);
+  yield* t.send("r1", "reply", 42);
+  yield* first.ask({ kind: "signal", name: "reply" });
+  expect(yield* first.finish({ ok: false, error: { signature: "value_unreadable", message: "It is no text", step: "reply" } })).toBe("failed");
+  yield* metric("r1", "hold", 0.4);
+  yield* hourLater;
+  yield* t.resume("r1");
+  yield* t.send("r1", "reply", "yes");
+  const second = yield* t.take("r1");
+  yield* second.ask({ kind: "signal", name: "reply" });
+  expect(yield* second.finish()).toBe("passed");
+  expect(armReward()).toBeCloseTo(0.6);
+})));
+
 // @spec INV-WF-041, INV-WF-045
 it("keeps the arm at the sum of what its runs earned through any order of events", () => Effect.runPromise(Effect.gen(function* () {
   let seed = 7;
