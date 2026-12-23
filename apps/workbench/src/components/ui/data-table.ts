@@ -29,6 +29,8 @@ interface TableOptions<Row, Msg> {
   readonly rowKey: (row: Row) => string;
   readonly columns: ReadonlyArray<DataTableColumn<Row, Msg>>;
   readonly onRowClick?: (row: Row) => Msg;
+  /** Puts the reader on a row: the arrow keys ask for the one above or below the row they are on. */
+  readonly onStep?: (row: Row) => Msg;
 }
 
 /** Which way a column is ordered now, if it is, and what asks for the other way. */
@@ -44,7 +46,7 @@ interface Order<Msg> {
  */
 export const RowsTable = <Row, Msg>(
   h: Html.H<Msg>,
-  { columns, onRowClick, orderOf = () => undefined, rowKey, rows }: TableOptions<Row, Msg> & { readonly orderOf?: (column: DataTableColumn<Row, Msg>) => Order<Msg> | undefined },
+  { columns, onRowClick, onStep, orderOf = () => undefined, rowKey, rows }: TableOptions<Row, Msg> & { readonly orderOf?: (column: DataTableColumn<Row, Msg>) => Order<Msg> | undefined },
 ) => {
   const heading = (col: DataTableColumn<Row, Msg>) => {
     const order = orderOf(col);
@@ -92,6 +94,14 @@ export const RowsTable = <Row, Msg>(
       .children(col.render(row));
   };
 
+  /** What an arrow key asks for on the row at `index`. */
+  const stepsFrom =
+    (index: number, onStepTo: (row: Row) => Msg) =>
+    ({ alt, ctrl, key, meta, shift }: Html.KeyPayload): Msg | undefined => {
+      const to = alt || ctrl || meta || shift ? undefined : key === "ArrowDown" ? rows[index + 1] : key === "ArrowUp" ? rows[index - 1] : undefined;
+      return to === undefined ? undefined : onStepTo(to);
+    };
+
   return h.div.class("@container/table text-xs").children(
     h.table.class("block w-full @min-[44rem]/table:table").children(
       TableHeader(h, {
@@ -107,7 +117,7 @@ export const RowsTable = <Row, Msg>(
           .children(columns.map(heading)),
       ),
       TableBody(h, { class: "block @min-[44rem]/table:table-row-group" }).children(
-        rows.map((row) => {
+        rows.map((row, index) => {
           const cells = TableRow(h, {
             class: cn(
               "grid grid-cols-2 gap-x-4 gap-y-2.5 px-3 py-3 hover:bg-transparent @min-[44rem]/table:table-row @min-[44rem]/table:last:*:first:rounded-bl-xl @min-[44rem]/table:last:*:last:rounded-br-xl",
@@ -115,8 +125,9 @@ export const RowsTable = <Row, Msg>(
             ),
           })
             .key(rowKey(row))
-            .children(columns.map((col, index) => cell(col, row, index === 0)));
-          return onRowClick ? cells.on("click", plainClick(onRowClick(row)), { preventDefault: true }) : cells;
+            .children(columns.map((col, place) => cell(col, row, place === 0)));
+          const opens = onRowClick ? cells.on("click", plainClick(onRowClick(row)), { preventDefault: true }) : cells;
+          return onStep ? opens.on("keydown", stepsFrom(index, onStep), { preventDefault: true }) : opens;
         }),
       ),
     ),

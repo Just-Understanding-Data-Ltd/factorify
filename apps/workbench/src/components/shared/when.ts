@@ -9,6 +9,6 @@ export const DayAndTime = <Msg>(h: Html.H<Msg>, iso: string) =>
     h.span.class("whitespace-nowrap").children(fmtShortTime(iso)),
   );
 
-/** How long ago something was, with the exact time for who points at it. */
-export const FromNow = <Msg>(h: Html.H<Msg>, iso: string, now: number) =>
-  h.time.attrs({ datetime: iso, title: fmtDateTime(iso) }).children(fmtFromNow(iso, now));
+/** How long ago something was, with the exact time for who points at it, or only that until the page knows what time it is. */
+export const FromNow = <Msg>(h: Html.H<Msg>, iso: string, now: number | null) =>
+  now === null ? DayAndTime(h, iso) : h.time.attrs({ datetime: iso, title: fmtDateTime(iso) }).class("whitespace-nowrap").children(fmtFromNow(iso, now));

@@ -188,7 +188,7 @@ export const QueuePage = Html.component({
             noun: "run",
             columns: [
               title,
-              standing,
+              standing(),
               rubric,
               updated,
               {

@@ -19,7 +19,7 @@ describe("the queue", () => {
   const open = (props: Partial<typeof later> = {}) => HtmlScene.start(QueuePage, props).loaded("factories", factories).loaded("runs", runsPage);
 
   it("lists where each run stands, with links to it and to its review", () => {
-    open().expect(row("Tides")).toHaveText(/Articles.*passed.*draft-1.*81\/100/).expect(text("Showing 2 of 40 runs")).toExist();
+    open().expect(row("Tides")).toHaveText(/Articles\s*passed\s*81\/100/).expect(text("Showing 2 of 40 runs")).toExist();
     open().expect(link("Moons")).toHaveAttribute("href", "/workflows/run_2").expect(link("Review it").pipe(inside(row("Moons")))).toHaveAttribute("href", "/annotate/run_2");
     open().click(button("Refresh")).expectHas(refresh("queue"));
   });

@@ -7,7 +7,7 @@ import { WorkbenchRoute } from "../lib/routes";
 import { inWorkbench, stubControlPlane } from "../testing";
 
 const pages = [
-  { path: "/workflows", link: "Workflows", field: HtmlLocator.placeholder("Search Run ID, title, or step...") },
+  { path: "/workflows", link: "Workflows", field: HtmlLocator.placeholder("Search by title, step or id") },
   { path: "/queue", link: "Queue", field: HtmlLocator.placeholder("Filter by Run ID, title, or step...") },
   { path: "/annotations", link: "Annotations", field: HtmlLocator.label("Search notes, tags, fields and runs...") },
 ];
