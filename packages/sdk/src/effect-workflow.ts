@@ -5,7 +5,7 @@
 import { Cause, Deferred, Duration, Effect, Exit, Option, Schema, type Scope } from "effect";
 import { WorkflowEngine, Workflow } from "effect/workflow";
 import type { Attempt } from "./attempt";
-import { describeFailure, MAX_MESSAGE_CHARS, WorkflowMistake } from "./failure";
+import { describeFailure, MAX_MESSAGE_CHARS } from "./failure";
 import { StepError } from "./journal";
 import type { EntryOutcome } from "./protocol";
 import { isJson, outcomeOf } from "./values";
@@ -45,12 +45,11 @@ const jsonOf = <A>(value: A): Effect.Effect<Schema.Json, StepError> => {
   return isJson(encoded) ? Effect.succeed(encoded) : new StepError({ signature: "value_not_json", message: "The value does not encode to JSON" });
 };
 
-const unsupported = (what: string) => Effect.die(new WorkflowMistake({ message: `${what} is not available here` }));
-
 /** Where the result of a deferred that the run completes itself is kept, apart from the signal of that name. */
 const resultName = (deferred: string) => `${deferred}/result`;
 
 export const makeWorkflowEngine = (attempt: Attempt, runId: string): WorkflowEngine.WorkflowEngine["Service"] => {
+  const unsupported = (what: string) => attempt.mistake(`${what} is not available here`);
   const clocks = new Map<string, number>();
   /** Deferreds the workflow awaits, with what completes them from inside the run. */
   const awaited = new Map<string, Deferred.Deferred<EntryOutcome>>();

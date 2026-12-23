@@ -82,10 +82,10 @@ invariants:
     subsystem: journal
     test_ref: packages/sdk/src/engine.test.ts
   - id: INV-WF-004
-    rule: "If a workflow uses one name for two entries in the same attempt, then the engine shall end the run as failed with a message that gives the name, and shall not run the second."
+    rule: "If a workflow makes a mistake (it uses one name for two entries in the same attempt, a name that cannot be used, or a step inside a step), then the engine shall end the run as failed with a message that gives the name, also when the workflow's code catches that failure or it was the loser of a race. It shall not run what was asked for, shall start nothing after it but compensations, and shall run those."
     enforcement: integration_test
     subsystem: journal
-    test_ref: packages/sdk/src/engine.test.ts
+    test_ref: packages/sdk/src/mistakes.test.ts
   - id: INV-WF-005
     rule: "When a step finishes, the control plane shall save its outcome, cost, score, blockers and file in one transaction, and shall refuse a value of more than 262,144 characters of JSON."
     enforcement: integration_test

@@ -3,7 +3,7 @@ import { Effect, Exit, Predicate, Schema, type Scope } from "effect";
 import { Workflow as EffectWorkflow, type WorkflowEngine } from "effect/workflow";
 import { describeFailure } from "./failure";
 import type { EntryOutcome, WorkflowRef } from "./protocol";
-import type { RunInfo, WorkflowRun } from "./runtime";
+import { type RunInfo, WorkflowRun } from "./runtime";
 import { outcomeOf, type SavedAs, savedJson, savedWith } from "./values";
 
 // A string rather than a symbol, so a plugin that loaded its own copy of this package is still recognised.
@@ -70,7 +70,8 @@ export function workflow<I, IEncoded, O, OEncoded, E>(
     output,
     [TypeId]: (given, run) =>
       input.decode(given, "input").pipe(
-        Effect.flatMap((decoded) => code(decoded, run)),
+        // The mistake first, so that code which makes one before it waits for anything is stopped there too.
+        Effect.flatMap((decoded) => WorkflowRun.use(({ mistaken }) => Effect.raceFirst(mistaken, code(decoded, run)))),
         Effect.flatMap(output.encode),
         // Runs compensations when the workflow failed, before its outcome is known to anyone.
         EffectWorkflow.intoResult,

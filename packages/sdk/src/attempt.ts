@@ -47,8 +47,6 @@ type Next = { readonly outcome: EntryOutcome } | { readonly blocked: Blocked };
 const isEntryName = Schema.is(EntryNameSchema);
 const InsideStep = Context.Reference<boolean>("@factorify/sdk/attempt/InsideStep", { defaultValue: () => false });
 
-const mistake = (message: string) => Effect.die(new WorkflowMistake({ message }));
-
 // Real time, so that a test's clock standing still cannot stop the engine from noticing things.
 const pause = (ms: number) =>
   Effect.callback<void>((resume) => {
@@ -57,6 +55,10 @@ const pause = (ms: number) =>
   });
 
 export interface Attempt {
+  /** Say what is wrong with the workflow's code. Ends that code at once, so that it cannot swallow it. */
+  readonly mistake: (message: string) => Effect.Effect<never>;
+  /** Dies with the first mistake there is. */
+  readonly mistaken: Effect.Effect<never>;
   /** Take a name for something in this run. Using one twice is a mistake: the second would get the first one's value. */
   readonly claim: (name: string) => Effect.Effect<void>;
   readonly step: (step: NamedStep) => Effect.Effect<EntryOutcome>;
@@ -85,6 +87,13 @@ export const makeAttempt = Effect.fnUntraced(function* (
   const blocked = new Set<Blocked>();
   let underWay = 0;
   let broken: JournalError | undefined;
+
+  const wrong = yield* Deferred.make<never>();
+  const mistake: Attempt["mistake"] = (message) => {
+    const error = new WorkflowMistake({ message });
+    // Compensations run after that code has ended, so theirs still have to fail here.
+    return Effect.andThen(Deferred.die(wrong, error), Effect.die(error));
+  };
 
   // Names.
 
@@ -503,5 +512,5 @@ export const makeAttempt = Effect.fnUntraced(function* (
     }
   });
 
-  return { claim, step, wait, record, recall, fibers, stopped: Effect.raceFirst(Deferred.await(over), nothingLeftToDo) };
+  return { mistake, mistaken: Deferred.await(wrong), claim, step, wait, record, recall, fibers, stopped: Effect.raceFirst(Deferred.await(over), nothingLeftToDo) };
 });

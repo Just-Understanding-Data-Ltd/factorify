@@ -55,6 +55,8 @@ export class WorkflowRun extends Context.Service<
   WorkflowRun,
   {
     readonly info: RunInfo;
+    /** Dies when something is wrong with the workflow's code. */
+    readonly mistaken: Effect.Effect<never>;
     readonly step: (step: NamedStep) => Effect.Effect<Schema.Json, StepFailed>;
     readonly wait: (wait: Wait) => Effect.Effect<Schema.Json, StepFailed>;
   }

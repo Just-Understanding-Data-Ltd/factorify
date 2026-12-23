@@ -9,7 +9,7 @@ export class StepFailed extends Schema.TaggedError<StepFailed>()("StepFailed", {
   message: Schema.String,
 }) {}
 
-/** The workflow's own code is wrong, for example two steps share a name. Raised as a defect: catching it would hide the mistake. */
+/** The workflow's own code is wrong, for example two steps share a name. The run ends with it, also when that code catches it. */
 export class WorkflowMistake extends Schema.TaggedError<WorkflowMistake>()("WorkflowMistake", {
   signature: Schema.tag("workflow_mistake"),
   message: Schema.String,
