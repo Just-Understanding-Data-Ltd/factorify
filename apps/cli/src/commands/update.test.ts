@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
 import type { Machine } from "../machine/machine";
 import { systemdFile } from "../machine/service-files";
-import { factorifyRemote, makeMachine, said, type StandInProgram } from "../machine/testing";
+import { factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
 import { cliTests } from "./testing";
 import type { Vertical } from "./verticals";
 
@@ -42,11 +42,9 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [] }: Setup 
   const { machine, ran } = makeMachine(
     { checkout: folder, ...about },
     {
-      corepack: (args) => {
-        const out = args[args.indexOf("--outDir") + 1];
-        if (args.includes("build") && out !== undefined) writeFiles(out, { "index.html": `page of ${head()}` });
+      corepack: (args, options) => {
         happened.push(args.includes("build") ? "build" : "install");
-        return said();
+        return pagePnpm(() => `page of ${head()}`)(args, options);
       },
       node: (args) => {
         expect(args.slice(0, 4)).toEqual(["--import", "tsx", "apps/cli/src/factorify-cli.ts", "verticals"]);

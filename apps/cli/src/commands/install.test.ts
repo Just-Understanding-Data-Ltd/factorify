@@ -1,6 +1,5 @@
 /** Installing on a machine whose control plane and workers are real, and answer over HTTP. Only pnpm and systemd are stand-ins. */
 import { chmodSync, existsSync, readdirSync, readFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { codeVersion } from "@factorify/config";
@@ -11,7 +10,7 @@ import { runFactorifyCli } from "../factorify-cli";
 import type { Machine } from "../machine/machine";
 import type { Settings } from "../machine/processes";
 import { readServiceFile } from "../machine/service-files";
-import { factorifyRemote, makeMachine, said, type StandInProgram } from "../machine/testing";
+import { factorifyRemote, freePort, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
 import { cliTests, inAMoment } from "./testing";
 
 const { open } = cliTests();
@@ -19,15 +18,6 @@ const { open } = cliTests();
 const PLANE = "factorify-control-plane.service";
 const WORKER_TOKEN = "worker-token-of-this-test";
 const OPERATOR_TOKEN = "operator-token-of-this-test";
-
-/** A port that nothing listens on. */
-const freePort = async (): Promise<number> => {
-  const server = createServer();
-  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
-  const address = server.address();
-  await new Promise((closed) => server.close(closed));
-  return must(typeof address === "object" ? address?.port : undefined, "a port");
-};
 
 interface Setup {
   /** The shell's settings. */
@@ -74,11 +64,7 @@ const setup = async ({ env = {}, about = {}, programs = {} }: Setup = {}) => {
   const { machine, ran } = makeMachine(
     { checkout: folder, ...about },
     {
-      corepack: (args) => {
-        const out = args[args.indexOf("--outDir") + 1];
-        if (args.includes("build") && out !== undefined) writeFiles(out, { "index.html": "page" });
-        return said();
-      },
+      corepack: pagePnpm(),
       sh: () => said("/usr/local/bin/node"),
       systemctl: ([, verb, ...rest]) => {
         const id = rest.at(-1) ?? "";

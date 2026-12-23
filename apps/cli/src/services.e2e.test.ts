@@ -5,12 +5,11 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { git, must, tempDir } from "@factorify/testing/testing";
+import { git, tempDir } from "@factorify/testing/testing";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { factorifyRemote } from "./machine/testing";
+import { factorifyRemote, freePort } from "./machine/testing";
 
 const HERE = fileURLToPath(new URL("../../..", import.meta.url));
 const STAND_INS = join(HERE, "packages/testing/src/stand-ins.ts");
@@ -49,14 +48,6 @@ const server = await Effect.runPromise(
 );
 process.on("SIGTERM", () => void Effect.runPromise(server.close()).finally(() => process.exit(0)));
 `;
-
-const freePort = async (): Promise<number> => {
-  const server = createServer();
-  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
-  const address = server.address();
-  await new Promise((closed) => server.close(closed));
-  return must(typeof address === "object" ? address?.port : undefined, "a port");
-};
 
 const setup = async () => {
   const [home, state, port] = [tempDir(), tempDir(), await freePort()];

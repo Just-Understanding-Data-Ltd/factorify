@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
 import { runProgram, type RunOptions } from "../machine/machine";
-import { factorifyRemote, makeMachine, said, type StandInProgram } from "../machine/testing";
+import { factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
 
 const MY_WORK = { name: "my-work", holds: ["factory films"], problems: [] };
 
@@ -21,18 +21,13 @@ const filesIn = (folder: string, without: ReadonlyArray<string>, below = ""): Re
 /** This machine, and others that it reaches over ssh by their name, each with a checkout of the same version. */
 const setup = (settings = "") => {
   const remote = factorifyRemote({ "a.ts": "1" });
-  const pnpm: StandInProgram = (args) => {
-    const out = args[args.indexOf("--outDir") + 1];
-    if (args.includes("build") && out !== undefined) writeFiles(out, { "index.html": "page" });
-    return said();
-  };
   const verticals = { ok: true };
   const node: StandInProgram = () => (verticals.ok ? said(JSON.stringify({ verticals: [MY_WORK] })) : said(JSON.stringify({ verticals: [{ ...MY_WORK, problems: ["verticals/my-work: factory films was skipped"] }] }), 1));
   /** A machine that ssh reaches, whose home has the checkout. */
   const other = () => {
     const home = tempDir();
     git(home, "clone", "--quiet", remote.remote, join(home, "factorify"));
-    const { machine, ran } = makeMachine({ checkout: join(home, "factorify"), home, host: "big-box" }, { corepack: pnpm, node });
+    const { machine, ran } = makeMachine({ checkout: join(home, "factorify"), home, host: "big-box" }, { corepack: pagePnpm(), node });
     writeFiles(machine.checkout, { "apps/workbench/dist/index.html": "page" });
     return { machine, ran, head: () => git(machine.checkout, "rev-parse", "HEAD"), folder: machine.checkout };
   };
