@@ -550,7 +550,7 @@ describe("control of a run", () => {
     expect(yield* t.code(listRunEntries.run(t.deps, { runId: "nope" }))).toBe("not_found");
   })));
 
-  // @spec INV-WF-086
+  // @spec INV-WF-093
   it.each([
     ["cancelled", () => cancelRun.run(t.deps, { runId: "r1" })],
     ["terminated", () => terminateRun.run(t.deps, { runId: "r1" })],

@@ -19,7 +19,7 @@ describe("replaying a run through changed code", () => {
       return { input: null, entries: test.entries() };
     });
 
-  // @spec INV-WF-085
+  // @spec INV-WF-092
   it("fits when the code asks for all of it, whether the run waits or has ended", () =>
     Effect.runPromise(
       Effect.gen(function* () {
@@ -32,7 +32,7 @@ describe("replaying a run through changed code", () => {
       }),
     ));
 
-  // @spec INV-WF-085
+  // @spec INV-WF-092
   it("names what is left out, and what comes instead of it", () =>
     Effect.runPromise(
       Effect.gen(function* () {
@@ -43,7 +43,7 @@ describe("replaying a run through changed code", () => {
       }),
     ));
 
-  // @spec INV-WF-085
+  // @spec INV-WF-092
   it("says what the run would fail with", () =>
     Effect.runPromise(
       Effect.gen(function* () {

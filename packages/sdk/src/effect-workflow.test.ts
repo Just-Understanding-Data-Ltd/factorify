@@ -296,7 +296,7 @@ describe("compensation", () => {
       }),
     ));
 
-  // @spec INV-WF-086
+  // @spec INV-WF-093
   it.each([
     ["does not begin when the run is cancelled while a step is under way that ends well", Effect.succeed("paid"), []],
     // The workflow has then failed, so what is no step of the compensation does run.
