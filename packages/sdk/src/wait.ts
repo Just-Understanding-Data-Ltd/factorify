@@ -4,7 +4,7 @@
  * and fail it as stuck after an hour.
  */
 import { Duration, Effect, type Schema } from "effect";
-import type { AnyFactory, Factory } from "./factory";
+import { armNamed, type Factory } from "./factory";
 import type { StepFailed } from "./failure";
 import { acceptedBy, type ParentClosePolicy, type ReviewValue, ReviewValueSchema } from "./protocol";
 import { WorkflowRun } from "./runtime";
@@ -57,12 +57,6 @@ interface OfWorkflow {
   readonly armId?: string | undefined;
 }
 
-/** The id of a factory's arm. One that is not there is a mistake in the calling workflow. */
-const armIdOf = ({ id, arms }: AnyFactory, arm: string | undefined): Effect.Effect<string | undefined> => {
-  const found = arms.find(({ slug }) => slug === arm);
-  return arm === undefined || found ? Effect.succeed(found?.id) : Effect.die(`The factory "${id}" has no arm "${arm}". Its arms: ${arms.map(({ slug }) => slug).join(", ") || "none"}`);
-};
-
 /**
  * Start a run of another factory, which any worker may take, and wait for what it produces:
  *
@@ -79,7 +73,7 @@ export const runChild = <I, O, ArmName extends string | undefined = undefined>(
   const { title, parentClosePolicy } = options;
   const { workflow, of } =
     "workflow" in child
-      ? { workflow: child.workflow, of: Effect.map(armIdOf(child, arm), (armId) => ({ factoryId: child.id, armId })) }
+      ? { workflow: child.workflow, of: arm === undefined ? Effect.succeed({ factoryId: child.id }) : Effect.map(armNamed(child, arm), ({ id }) => ({ factoryId: child.id, armId: id })) }
       : { workflow: child, of: Effect.succeed({ factoryId, armId }) };
   return Effect.gen(function* () {
     const run = yield* WorkflowRun;

@@ -1,21 +1,25 @@
 /**
- * Test a workflow without a server, a worker or an agent, and a review page without a run (`reviewProps`):
+ * Test a factory without a server, a worker or an agent, and a review page without a run (`reviewProps`):
  *
  * ```ts
- * const test = yield* testWorkflow(article, { input: { title: "Tides" }, agent: ({ prompt }) => `Answer to: ${prompt}` });
+ * const test = yield* testFactory(editorial, { arm: "dry", input: {}, agent: { writer: "A draft", critic: { score: 90 } } });
  * expect(test.state()).toEqual({ status: "waiting", waitingFor: ["approve"] });
  * expect(yield* test.approve("approve")).toEqual({ status: "finished", value: "..." });
  * ```
  *
- * The run is kept in memory by the rules of the real one, and replayed from the top each time it goes on.
+ * The run is kept in memory by the rules of the real one, and replayed from the top each time it goes on. What the
+ * factory says and no run used, `neverUsed(editorial)` tells at the end.
  */
 import type { MediaKind, MediaRequest } from "@factorify/media-core";
 import { type Duration, Effect, Schema } from "effect";
 import { choiceOf } from "./settings";
 import { runWorkflow } from "./engine";
+import { armNamed, type Factory } from "./factory";
 import { mimeTypeOf } from "./file-types";
 import { type AgentAsk, type AgentReply, type CommandRun, JournalError, type RunJournal, StepError, type StepHost, type HostTools } from "./journal";
 import { type MemoryEntry, memoryRun, type MemoryRunOptions } from "./memory-run";
+import { watch } from "./never-used";
+import { whatItShares } from "./plugin";
 import { type Artifact, type ComparedResult, DEFAULT_REVIEW_SETTINGS, type EntryError, type EntryKind, type EntryOutcome, type Remarks, type ReviewSettings, type ReviewSubject } from "./protocol";
 import type { CompareProps } from "./review/compare";
 import type { ReviewProps } from "./review/page";
@@ -23,6 +27,7 @@ import { waitForSignal } from "./wait";
 import { type AnyWorkflow, callWorkflow, type Workflow, workflow as makeWorkflow } from "./workflow";
 
 export { type MemoryEntry, type MemoryRun, memoryRun, type MemoryRunOptions, type MemoryRunStatus } from "./memory-run";
+export { neverUsed } from "./never-used";
 
 type Answer<A> = A | Effect.Effect<A, StepError>;
 
@@ -143,8 +148,10 @@ export interface WorkflowTest<O> {
   readonly rerun: Effect.Effect<TestState<O>>;
 }
 
+/** Test a workflow without its factory: an earlier version of it, or settings that no arm has. `testFactory` gives a run what its factory says. */
 export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOptions<I>): Effect.Effect<WorkflowTest<O>> =>
   Effect.gen(function* () {
+    const { shown, journal: note } = watch(workflow);
     const memory = memoryRun({ ...options, workflow, input: yield* Effect.orDie(workflow.input.encode(options.input)) });
     const asked: Array<AgentAsk & { readonly step: string }> = [];
     const machine = testHost(options);
@@ -162,7 +169,8 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
     };
 
     const carryOn = Effect.gen(function* () {
-      while (memory.status() === "queued") yield* Effect.orDie(runWorkflow(workflow, { journal: memory.claim(), host }));
+      while (memory.status() === "queued") yield* Effect.orDie(runWorkflow(workflow, { journal: memory.claim(), host, shown }));
+      note([...memory.forgotten(), ...memory.entries()]);
       const outcome = memory.outcome();
       if (memory.status() === "waiting" || outcome === undefined) return { status: "waiting", waitingFor: memory.waitingFor() } as const;
       if (!outcome.ok) return { status: "failed", error: outcome.error } as const;
@@ -208,6 +216,39 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
       passTime: (duration) => after(() => memory.passTime(duration)),
       rerun: after(memory.rerun),
     };
+  });
+
+/** What a test of a factory says. The rest comes from the factory. */
+export interface FactoryTestOptions<I, ArmName extends string> extends TestHostOptions, Pick<MemoryRunOptions, "runId" | "title" | "maxAttempts"> {
+  readonly input: I;
+  /** The arm that the run tries. The first one by default. */
+  readonly arm?: ArmName;
+}
+
+/**
+ * A run of a factory, with what the factory gives it: the settings of an arm, the rubric, the pass mark and who approves.
+ * The test plays the agents, by their names or by the names of the steps that ask them:
+ *
+ *     const test = yield* testFactory(editorial, { arm: "dry", input: { audience: "anglers" }, agent: { writer: "A draft" } });
+ */
+export const testFactory = <I, O, ArmName extends string>(
+  factory: Factory<I, O, ArmName>,
+  { arm, ...options }: FactoryTestOptions<I, NoInfer<ArmName>>,
+): Effect.Effect<WorkflowTest<O>> =>
+  Effect.gen(function* () {
+    const { workflow, rubric, arms, approvalMode, autoApproveMinScore } = factory;
+    const shared = whatItShares(factory);
+    if (shared !== undefined) return yield* Effect.die(shared);
+    const { id: armId, config } = (arm === undefined ? arms[0] : yield* armNamed(factory, arm)) ?? { id: "default", config: {} };
+    return yield* testWorkflow(workflow, {
+      ...options,
+      armId,
+      arm: config,
+      rubric: JSON.stringify(rubric.criteria),
+      passMark: rubric.passMark,
+      approvalMode,
+      ...(autoApproveMinScore === undefined ? {} : { autoApproveMinScore }),
+    });
   });
 
 /** What a run has done, as `runs.entries` or `memoryRun` lists it. */

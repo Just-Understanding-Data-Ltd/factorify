@@ -24,6 +24,9 @@ export interface Run<Settings> extends RunInfo {
   readonly settings: Settings;
 }
 
+/** Stands between a workflow's code and the settings it is given: the same settings, so that a test can tell which of them are read. */
+export type Shown = <A extends object>(settings: A) => A;
+
 /** What a step's handler may use while it runs. */
 export class StepContext extends Context.Service<
   StepContext,

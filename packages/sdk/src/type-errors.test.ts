@@ -9,6 +9,7 @@ const tsc = join(dirname(createRequire(import.meta.url).resolve("typescript/pack
 
 const SETUP = `import { Effect, Schema } from "effect";
 import { Agent, type Criteria, defineFactory, judge, runChild, workflow } from "../../src/index";
+import { testFactory } from "../../src/testing";
 const [Writer, Critic] = [Agent("writer"), Agent("critic")];
 const settings = { tone: Schema.Literals(["direct", "dry"]), words: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(300))) };
 const input = Schema.Struct({ audience: Schema.optionalKey(Schema.String) });
@@ -37,6 +38,9 @@ const SLIPS = {
   "a setting that the code reads and nobody declared": ['workflow("a", { version: 1, input, settings }, (_, run) => Effect.succeed(run.settings.tonne));', `Property 'tonne' does not exist on type '{ readonly tone: "direct" | "dry"; readonly words: number; }'. Did you mean 'tone'?`],
   "an arm of a child run that its factory does not have": ['export const a = runChild("a", editorial, { title, input: {}, arm: "drry" });', `Type '"drry"' is not assignable to type '"direct" | "dry" | undefined'. Did you mean '"dry"'?`],
   "an input that a child run does not take": ['export const b = runChild("b", editorial, { title, input: { audiense: "anglers" } });', "'audiense' does not exist in type '{ readonly audience?: string; }'. Did you mean to write 'audience'?"],
+  "an arm in a test that the factory does not have": ['export const f = testFactory(editorial, { arm: "wet", input: {} });', `Type '"wet"' is not assignable to type '"direct" | "dry"'`],
+  "an input in a test that a run does not take": ['export const g = testFactory(editorial, { input: { audience: 3 } });', "Type 'number' is not assignable to type 'string'"],
+  "what a test takes from the factory": ['export const h = testFactory(editorial, { input: {}, passMark: 90 });', "'passMark' does not exist in type 'FactoryTestOptions<{ readonly audience?: string; }, \"direct\" | \"dry\">'"],
   "a child's workflow without its factory": ['export const c = runChild("c", article, { title, input: {} });', "Property 'factoryId' is missing in type"],
   "somebody who does not approve": ['defineFactory({ ...workflow_, arms: { dry: { settings: { tone: "dry" } } }, approval: "never" });', `Type '"never"' is not assignable to type '"afterwards" | "auto" | "person" | { readonly from: number; }'`],
   "what a criterion does not say": ['defineFactory({ ...workflow_, arms: { dry: { settings: { tone: "dry" } } }, rubric: { passMark: 85, criteria: { facts: { label: "True", hardBlocker: true } } } });', "'hardBlocker' does not exist in type 'Criterion'"],

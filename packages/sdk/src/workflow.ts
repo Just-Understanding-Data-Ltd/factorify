@@ -1,12 +1,12 @@
 /** Defining a workflow: ordinary Effect code whose named steps and waits are remembered. */
-import { Effect, Exit, Predicate, Schema, type Scope } from "effect";
+import { Effect, Exit, identity, Predicate, Schema, type Scope } from "effect";
 import { Workflow as EffectWorkflow, type WorkflowEngine } from "effect/workflow";
 import { type AcceptedValue, acceptedBy } from "./accepted-value";
 import type { Agent } from "./agent";
 import { readSettings, type Settings } from "./arm-settings";
 import { describeFailure } from "./failure";
 import { type EntryOutcome, workflowKey, type WorkflowRef } from "./protocol";
-import { type Run, type RunInfo, WorkflowRun } from "./runtime";
+import { type Run, type RunInfo, type Shown, WorkflowRun } from "./runtime";
 import { outcomeOf, type SavedAs, savedJson, savedWith } from "./values";
 
 // A string rather than a symbol, so a plugin that loaded its own copy of this package is still recognised.
@@ -26,7 +26,7 @@ export interface WorkflowSchemas {
 
 /** A workflow whose input and output are not known, as a registry holds it. */
 export interface AnyWorkflow extends WorkflowRef {
-  readonly [TypeId]: (input: Schema.Json, run: RunInfo) => Effect.Effect<EntryOutcome, never, EngineServices>;
+  readonly [TypeId]: (input: Schema.Json, run: RunInfo, shown?: Shown) => Effect.Effect<EntryOutcome, never, EngineServices>;
   readonly agents?: ReadonlyArray<Agent>;
   readonly schemas?: () => WorkflowSchemas;
 }
@@ -43,7 +43,7 @@ export interface Workflow<Input, Output, ArmSettings extends object = object, Ag
 export const isWorkflow = <A>(value: A): value is A & AnyWorkflow => Predicate.hasProperty(value, TypeId);
 
 /** Call the workflow once, from the top. Only the engine does this. */
-export const callWorkflow = (workflow: AnyWorkflow, input: Schema.Json, run: RunInfo) => workflow[TypeId](input, run);
+export const callWorkflow = (workflow: AnyWorkflow, input: Schema.Json, run: RunInfo, shown?: Shown) => workflow[TypeId](input, run, shown);
 
 export interface WorkflowOptions<I, IEncoded, O = Schema.Json, OEncoded = Schema.Json, AgentName extends string = never, S extends Settings = Record<never, never>> {
   /** Raise it when a change to the steps would confuse runs under way; they keep the version they began with. */
@@ -96,11 +96,12 @@ export function workflow<I, IEncoded, E, O, OEncoded, AgentName extends string, 
       output: options.output && acceptedBy(options.output),
       settings: settings && acceptedBy(Schema.Struct(settings)),
     }),
-    [TypeId]: (given, info) =>
+    [TypeId]: (given, info, shown = identity) =>
       Effect.gen(function* () {
         const decoded = yield* input.decode(given, "input");
         // By the schemas of this version, which is the one that the run was created for.
-        const run = { ...info, settings: settings ? yield* readSettings(settings, workflowKey({ name, version }), info) : {} };
+        const read = settings ? yield* readSettings(settings, workflowKey({ name, version }), info) : {};
+        const run = { ...info, arm: shown(info.arm), settings: shown(read) };
         const { mistaken } = yield* WorkflowRun;
         // The mistake first, so that code which makes one before it waits for anything is stopped there too.
         return yield* Effect.raceFirst(mistaken, code(decoded, run));

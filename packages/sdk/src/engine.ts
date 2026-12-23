@@ -1,12 +1,12 @@
 /** Runs a workflow for one attempt: from the top, up to its end or to where the run must be put down. */
-import { Duration, Effect, Exit, Fiber, Schema, Scope } from "effect";
+import { Duration, Effect, Exit, Fiber, identity, Schema, Scope } from "effect";
 import { DurableClock, Workflow as EffectWorkflow, WorkflowEngine } from "effect/workflow";
 import { makeAttempt, type Stop } from "./attempt";
 import { makeWorkflowEngine } from "./effect-workflow";
 import { describeFailure, StepFailed } from "./failure";
 import { JournalError, type RunJournal, type StepHost } from "./journal";
 import { ArtifactSchema, type EntryOutcome, type OpenRun, workflowKey, type WorkflowRef } from "./protocol";
-import { type RunInfo, WorkflowRun } from "./runtime";
+import { type RunInfo, type Shown, WorkflowRun } from "./runtime";
 import { type AnyWorkflow, callWorkflow } from "./workflow";
 
 export type AttemptEnd =
@@ -17,6 +17,7 @@ export type AttemptEnd =
 interface Machine {
   readonly journal: RunJournal;
   readonly host: StepHost;
+  readonly shown?: Shown;
 }
 
 const isArtifact = Schema.is(ArtifactSchema);
@@ -33,6 +34,7 @@ const valueOf = (step: string, outcome: EntryOutcome): Effect.Effect<Schema.Json
 /** Call the workflow, and answer once it ended or can go no further. By then everything it started has stopped. */
 const callOnce = (workflow: AnyWorkflow, open: OpenRun, machine: Machine): Effect.Effect<Ended | Stop, JournalError> => {
   const { runId } = machine.journal;
+  const { shown = identity } = machine;
   const info: RunInfo = { runId, title: open.title, arm: open.arm, armId: open.armId, rubric: open.rubric, passMark: open.passMark };
   const definition = EffectWorkflow.make(workflow.name, { payload: {}, idempotencyKey: () => runId });
   return Effect.acquireUseRelease(
@@ -43,8 +45,8 @@ const callOnce = (workflow: AnyWorkflow, open: OpenRun, machine: Machine): Effec
     })),
     ({ scope, instance }) =>
       Effect.gen(function* () {
-        const attempt = yield* makeAttempt(machine, open, scope);
-        const call = callWorkflow(workflow, open.input, info).pipe(
+        const attempt = yield* makeAttempt(machine, { ...open, arm: shown(open.arm) }, scope);
+        const call = callWorkflow(workflow, open.input, info, shown).pipe(
           Effect.provideService(WorkflowRun, {
             info,
             mistaken: attempt.mistaken,

@@ -1,6 +1,6 @@
 /** A factory: a workflow, what its work is judged by, and the ways of doing it that are tried. Checked against the workflow, with everything filled in that it leaves out. */
 import type { ReasoningLevel } from "@factorify/provider-core/model";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import type { Agent } from "./agent";
 import { type ApprovalMode, type ArmStatus, type Improve, inWords, type RewardFormula } from "./factory-settings";
 import type { CommonFileType } from "./file-types";
@@ -160,6 +160,12 @@ export interface Factory<Input, Output, ArmName extends string> extends AnyFacto
   /** For the type checker alone: the names of its arms. */
   readonly "~arms"?: ArmName;
 }
+
+/** One of a factory's arms. A name that none of them has is a mistake in the code that gives it. */
+export const armNamed = ({ id, arms }: Pick<Factory<never, never, never>, "id" | "arms">, name: string) => {
+  const found = arms.find(({ slug }) => slug === name);
+  return found ? Effect.succeed(found) : Effect.die(`The factory "${id}" has no arm "${name}". Its arms: ${arms.map(({ slug }) => slug).join(", ") || "none"}`);
+};
 
 const FIRST_VERSION = "1.0.0";
 /** The score from which work passes when no rubric says so, in the control plane too. */

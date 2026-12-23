@@ -1,6 +1,6 @@
 /** A vertical: the factories a deployment adds, each with its workflow, rubric and arms in one place. */
 import { type AnyFactory, complete, type OutputType } from "./factory";
-import { type FactorifyVerticalPlugin, inWords, type VerticalFactorySpec } from "./factory-settings";
+import { type FactorifyVerticalPlugin, inWords, sharedId, type VerticalFactorySpec } from "./factory-settings";
 import type { AgentSchema } from "./settings";
 import type { AnyWorkflow } from "./workflow";
 
@@ -27,8 +27,19 @@ export interface VerticalPlugin extends Omit<FactorifyVerticalPlugin, "factories
   >;
 }
 
+/** What to say of the factories that have the id of another one in their vertical. */
+const sharing = new WeakMap<AnyFactory, string>();
+export const whatItShares = (factory: AnyFactory): string | undefined => sharing.get(factory);
+
+/** By its arms too: without a name of its own it is called what the other one is. */
+const called = ({ name, arms }: AnyFactory): string => `"${name}" (arms: ${arms.map(({ slug }) => slug).join(", ") || "none"})`;
+
 /** The vertical's default export. */
 export const definePlugin = ({ id, name = inWords(id), version = "1.0.0", factories }: PluginDefinition): VerticalPlugin => {
+  for (const [place, second] of factories.entries()) {
+    const first = factories.slice(0, place).find((factory) => factory.id === second.id && factory !== second);
+    if (first) for (const factory of [first, second]) sharing.set(factory, sharedId(second.id, called(first), called(second)));
+  }
   const whole = factories.map((factory) => complete(factory));
   return {
     id,

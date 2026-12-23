@@ -541,6 +541,11 @@ invariants:
     enforcement: integration_test
     subsystem: files
     test_ref: packages/sdk/src/factory.test.ts
+  - id: INV-WF-123
+    rule: "After the runs that a test file made of a factory's workflow, `neverUsed` shall name each criterion of the factory's rubric that no judge gave a result for, and each setting of its arms, or with a default in its workflow, that the workflow's code read in none of them. It shall name nothing that one of those runs used, nor a setting that it could not follow."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/sdk/src/testing.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test

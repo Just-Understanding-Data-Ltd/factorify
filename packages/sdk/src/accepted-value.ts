@@ -14,6 +14,12 @@ const decodeAccepted = Schema.decodeUnknownOption(AcceptedValueSchema);
 export const acceptedBy = <A, I>(schema: Schema.Codec<A, I>): AcceptedValue | undefined =>
   Option.getOrUndefined(Option.flatMap(Option.liftThrowable(() => Schema.toJsonSchemaDocument(schema))(), decodeAccepted));
 
+const readFields = Schema.decodeUnknownOption(Schema.Struct({ properties: Schema.Record(Schema.String, Schema.Json) }));
+
+/** The names of the fields that an object may have, as far as its JSON Schema lists them. */
+export const fieldsOf = ({ schema }: AcceptedValue): ReadonlyArray<string> =>
+  Option.match(readFields(schema), { onNone: () => [], onSome: ({ properties }) => Object.keys(properties) });
+
 /**
  * Why a value does not fit what is accepted, or undefined when it fits as far as can be told here. JSON Schema says
  * less than the workflow's own schema, which has the last word: a value that is right must never be refused here.
