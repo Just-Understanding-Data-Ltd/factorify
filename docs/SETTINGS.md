@@ -78,6 +78,8 @@ They share its GPU and its memory, whatever control planes they work for. There 
 
 Workers of different users, in different containers or with another `XDG_STATE_HOME` do not see each other. If several machines share your home folder, set `FACTORIFY_MACHINE_DIR` to a folder that each has for itself.
 
+Beside that folder, in `~/.local/state/factorify/owed-spend`, a worker keeps what its steps have spent and the control plane has not heard of. A worker that was killed tells it when it starts again, so keep `~/.local/state` when a worker runs in a container that is made anew.
+
 ### Your own work on the GPU
 
 ```sh

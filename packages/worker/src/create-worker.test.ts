@@ -308,7 +308,7 @@ describe("a run of a typed workflow", () => {
     expect(completions(cp)).toMatchObject([{ stageId: "voice", costMillicents: 70, providerId: "voice", errorSignature: "worker_shutdown" }]);
   });
 
-  // @spec INV-DISPATCH-016
+  // @spec INV-DISPATCH-016, INV-WF-040
   it("tells what a worker that was killed still owed when it starts again, and tells it once", async () => {
     const killed = await shift({ jobs: [claimedRun("run_a")], engine: paidStep(Effect.never) });
     await killed.until(() => expect(killed.cp.sent("start-step")).toHaveLength(1));

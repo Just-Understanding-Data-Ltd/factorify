@@ -127,7 +127,7 @@ describe("steps", () => {
     expect(t.runRow("r1")).toMatchObject({ rubric_score: 71, blocker_count: 2, cost_millicents: 120 });
   })));
 
-  // @spec INV-WF-007
+  // @spec INV-WF-007, INV-WF-040
   it("records what a stopped step had cost, once, and keeps no outcome for it", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");

@@ -262,10 +262,10 @@ invariants:
     subsystem: leases
     test_ref: packages/worker/src/worker-loop.test.ts
   - id: INV-WF-040
-    rule: "A worker shall keep on its disk what its steps have spent and not yet reported, and shall report it when it starts again after it was killed. The control plane shall count it once."
+    rule: "A worker shall keep on its disk, in the user's own folder for state, what its steps have spent and not yet reported. When it starts again after it was killed, it shall report that, at each start until the control plane has answered, and the control plane shall count it once."
     enforcement: integration_test
     subsystem: spend
-    test_ref: packages/worker/src/owed-spend.test.ts
+    test_ref: packages/worker/src/create-worker.test.ts
   - id: INV-WF-041
     rule: "A run shall count as at most one trial of its arm, by how it last ended: when a person resumes a run that passed or failed, the control plane shall take back the trial, the success and the reward it had counted, and count it again when it ends again. It shall never take back more than decay has left."
     enforcement: integration_test
@@ -391,6 +391,11 @@ invariants:
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
+  - id: INV-WF-090
+    rule: "While a turn runs that an agent's key pays for, the worker shall keep on its disk what the agent has said it cost so far, whether the agent names a running total or the cost of each part, and when the turn ends or is cut short the step shall report that cost once."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/worker/src/step-host.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."
@@ -399,6 +404,7 @@ failure_modes:
   - "A step that must not be retried failed: the run fails, and a person can run it again from that step (INV-WF-020)."
   - "A worker hangs while it has the GPU, and goes on after the others stopped counting it (INV-WF-068): its task then runs beside theirs until it ends. They count it again from its next renewal."
   - "Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. Nothing detects this, so docs/WORKFLOWS.md forbids it."
+  - "A worker is killed while an agent works that names its price only at the end of a turn, as Claude Code does: nothing is known of what that turn cost, so nothing is reported (INV-WF-090)."
 
 edge_cases:
   - "A passed run that nothing scored gives its arm the whole reward, as passing is all that is known of it."

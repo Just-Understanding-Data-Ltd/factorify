@@ -13,6 +13,7 @@ import { readJson, testServers } from "@factorify/control-plane/testing";
 import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
 import { makeQueueKeeper } from "./queue-keeper";
+import { makeOwedSpendStore } from "./owed-spend";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
 import { askAgent as askAgentOf } from "./step-work";
@@ -40,7 +41,7 @@ const Enrichments = Schema.Struct({
 let runs = 0;
 
 /** A run that worker w1 holds, and its steps' tools. */
-const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string>; readonly queues?: WorkerQueueSettings; readonly retryBaseMs?: number } = {}) => {
+const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string>; readonly queues?: WorkerQueueSettings; readonly retryBaseMs?: number; readonly onOwed?: Parameters<typeof makeSpendLedger>[0] } = {}) => {
   const { srv, base, dir } = await boot();
   const runId = `run_host_${process.pid}_${(runs += 1)}`;
   await Effect.runPromise(srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId, title: "Tea", payloadJson: "{}" }] }));
@@ -54,7 +55,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   if (!read.ok) throw new Error(read.message);
   const clock = { atMs: 0 };
   const queues = makeQueueKeeper(read.queues, { unlimited: options.agents ?? ["agent:claude", "agent:claude-b", "agent:openai-compat"], clock: () => clock.atMs });
-  const ledger = makeSpendLedger();
+  const ledger = makeSpendLedger(options.onOwed);
   const abort = new AbortController();
   const host = makeStepHost({
     run: { id: runId, factory_id: "example-editorial", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts },
@@ -345,6 +346,49 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     await run(Fiber.interrupt(asking));
     expect(ledger.owed()).toEqual(owed);
+  });
+
+  /** A `pi` with a key, which prices each message on its own, and leaves the turn open unless it settles. */
+  const pricedPi = (...then: ReadonlyArray<string>) => {
+    const bin = tempDir();
+    const costs = (total: number) => JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Done" }], usage: { totalTokens: 1, cost: { total } } } });
+    fakeProgram(bin, "pi", [`echo '${costs(0.0003)}'`, `echo '${costs(0.00012)}'`, ...then]);
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    const elsewhere = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
+      new URL(input instanceof Request ? input.url : input).pathname.endsWith("/credentials/resolve")
+        ? Promise.resolve(Response.json({ providerId: "pi", authMode: "api_key", apiKey: "a-test-key" }))
+        : elsewhere(input, init),
+    );
+  };
+
+  // @spec INV-WF-090
+  it("keeps on disk what an agent says it cost while it works, and reports it once when the step is interrupted", async () => {
+    pricedPi("sleep 30");
+    const kept = () => makeOwedSpendStore("http://cp.test", `host-${process.pid}`).kept().flatMap(({ owed }) => owed);
+    const { step, ledger, costs, runId } = await claimed({
+      agents: ["agent:pi"],
+      onOwed: (owed) => makeOwedSpendStore("http://cp.test", `host-${process.pid}`).keep({ runId: "run_priced", attempt: 2, owed }),
+    });
+    const asking = Effect.runFork((await step("draft")).askAgent({ instanceId: "pi", prompt: "one" }));
+    const all = [{ step: "draft", costMillicents: 42, providerId: "pi" }];
+    // As a worker finds it that starts after this one was killed.
+    await vi.waitFor(() => expect(kept(), runId).toEqual(all), { timeout: 8_000 });
+    expect(costs).toEqual([]);
+    await run(Fiber.interrupt(asking));
+    expect(costs).toEqual([["draft", 42, "pi"]]);
+    expect(ledger.owed()).toEqual(all);
+    ledger.settle("draft", 42);
+    expect(kept()).toEqual([]);
+  });
+
+  // @spec INV-WF-090
+  it("counts what an agent said while it worked once, also when its turn ends", async () => {
+    pricedPi(`echo '{"type":"agent_settled","aborted":false}'`);
+    const { step, ledger, costs } = await claimed({ agents: ["agent:pi"] });
+    expect((await run((await step("draft")).askAgent({ instanceId: "pi", prompt: "one" }))).text).toBe("Done");
+    expect(costs).toEqual([["draft", 42, "pi"]]);
+    expect(ledger.total()).toBe(42);
   });
 
   // @spec INV-WF-056

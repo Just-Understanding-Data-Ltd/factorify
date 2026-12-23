@@ -40,9 +40,6 @@ export interface WorkSite {
   readonly retryBaseMs: number;
 }
 
-/** Told what work had said it spent when it was stopped before its end. */
-type OnCutShort = (spend: Spend) => Effect.Effect<void>;
-
 export interface WorkFailure extends Spend {
   readonly errorSignature: string;
   readonly errorMessage: string;
@@ -77,7 +74,8 @@ export interface AgentQuestion extends WantedSettings {
   readonly spendLimits: ClaimSpendLimits | undefined;
   /** Claims a message for this question, to answer it or to carry on right after it; false when another question has it. */
   readonly takeWaiting: (message: AgentMessage) => boolean;
-  readonly onCutShort?: OnCutShort | undefined;
+  /** Told what the question has cost so far, each time its agent names a price. */
+  readonly onSpend?: ((spend: Spend) => void) | undefined;
 }
 
 export interface AgentAnswer {
@@ -184,7 +182,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         signal,
         retryBaseMs: site.retryBaseMs,
         spendLimits: question.spendLimits,
-        onCutShort: question.onCutShort,
+        onSpend: question.onSpend,
         stage: {
           holdsGpu: site.holdsGpu,
           timeoutMs: (question.timeoutSec ?? AGENT_TIMEOUT_SEC) * 1000,
@@ -225,7 +223,8 @@ export const runCommand = (
     readonly command: readonly [string, ...ReadonlyArray<string>];
     readonly stdin?: string | undefined;
     readonly timeoutSec?: number | undefined;
-    readonly onCutShort?: OnCutShort | undefined;
+    /** Told what the command had said it spent when it was stopped before its end. */
+    readonly onCutShort?: ((spend: Spend) => Effect.Effect<void>) | undefined;
   },
 ): Effect.Effect<Work<string>> =>
   Effect.gen(function* () {

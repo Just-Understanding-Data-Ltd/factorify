@@ -40,14 +40,27 @@ export const makeStepHost = (job: {
     const site: WorkSite = { run, stageId: name, holdsGpu: queues.takesGpu(needs), folder, client, runtime, signal, retryBaseMs };
     let asked = 0;
     const onRateLimit = () => queues.rateLimited(holding.flat());
-    const record = (spend: Spend): Effect.Effect<void> => {
-      const { costMillicents, providerId } = spend;
-      if (costMillicents === undefined && providerId === undefined) return Effect.void;
-      ledger.add(name, spend);
-      return report.addCost({ millicents: costMillicents ?? 0, providerId });
+    /** The bill of one piece of work. The ledger has it as it grows, and the step's report once it is final. */
+    const openBill = () => {
+      let kept: Spend = {};
+      const keep = (spend: Spend): void => {
+        const { costMillicents: before = 0 } = kept;
+        const { costMillicents: total = 0 } = spend;
+        if (total <= before) return;
+        ledger.add(name, { ...spend, costMillicents: total - before });
+        kept = spend;
+      };
+      const close = (spend: Spend): Effect.Effect<void> => {
+        const { costMillicents, providerId } = spend;
+        if (costMillicents === undefined && providerId === undefined) return Effect.void;
+        keep(spend);
+        return report.addCost({ millicents: costMillicents ?? 0, providerId });
+      };
+      return { keep, close, cutShort: Effect.suspend(() => close(kept)) };
     };
+    const record = (spend: Spend) => openBill().close(spend);
     /** Costs count whether or not the work succeeded. */
-    const settle = <A>(work: Work<A>): Effect.Effect<A, StepError> => {
+    const settle = <A>(work: Work<A>, record: (spend: Spend) => Effect.Effect<void>): Effect.Effect<A, StepError> => {
       if (work.ok) return Effect.as(record(work.spend), work.value);
       const { errorSignature, errorMessage, retryable } = work.failure;
       if (errorSignature.startsWith("provider_rate_limit_")) onRateLimit();
@@ -68,6 +81,7 @@ export const makeStepHost = (job: {
           asked += 1;
           // ":" cannot be in a step's name, so no two questions of a run share a conversation.
           const sessionId = `${run.id}:${name}:${run.attempts}:${asked}`;
+          const bill = openBill();
           return askAgent(site, {
             prompt,
             provider: instanceId,
@@ -79,24 +93,26 @@ export const makeStepHost = (job: {
             tools,
             sessionId,
             spendLimits: spendLimits ? { ...spendLimits, runSpentMillicents: ledger.total() } : undefined,
-            onCutShort: record,
+            onSpend: bill.keep,
             takeWaiting: (message) => {
               const key = `${message.session_id}#${message.turn_index}`;
               if (answering.has(key)) return false;
               answering.add(key);
               return true;
             },
-          });
+          }).pipe(
+            Effect.onInterrupt(() => bill.cutShort),
+            Effect.tap((work) => (work.ok ? report.setSession(work.value.sessionId) : Effect.void)),
+            Effect.flatMap((work) => settle(work, bill.close)),
+          );
         }).pipe(
-          Effect.tap((work) => (work.ok ? report.setSession(work.value.sessionId) : Effect.void)),
-          Effect.flatMap(settle),
           Effect.map(({ text, sessionId, turn, choice }) => ({ text, thread: { ...choiceOf({ ...choice, agent }), sessionId, turn } })),
         ),
       runCommand: ({ command, stdin, timeoutSec }) =>
-        Effect.flatMap(runCommand(site, { command, stdin, timeoutSec, onCutShort: record }), settle),
+        Effect.flatMap(runCommand(site, { command, stdin, timeoutSec, onCutShort: record }), (work) => settle(work, record)),
       generateMedia: mediaTool({ runtime, run, client, step: name, folder, feedback, notes, spendLimits, ledger, onRateLimit }),
       publishFile: (path) =>
-        Effect.flatMap(publishFile(site, path), settle).pipe(Effect.tap((artifact) => labelMedia(site, path, artifact))),
+        Effect.flatMap(publishFile(site, path), (work) => settle(work, record)).pipe(Effect.tap((artifact) => labelMedia(site, path, artifact))),
     };
   };
 

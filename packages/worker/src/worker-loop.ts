@@ -18,7 +18,7 @@ import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeQueueKeeper } from "./queue-keeper";
 import type { runWorkflow, WorkflowRegistry } from "@factorify/sdk/engine";
 import { makeHostLoadReader } from "./telemetry";
-import { makeOwedSpendStore, OWED_SPEND_ROOT } from "./owed-spend";
+import { makeOwedSpendStore } from "./owed-spend";
 import { runWorkflowAttempt } from "./workflow-run";
 
 /** How long a run may keep the next claim waiting for its first step to take room. */
@@ -305,7 +305,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     // A run's folder is removed once nothing has touched it for a week, so the disk cannot fill up.
     const sweepScratch = () =>
       runPromise(
-        Effect.sync(() => sweepStaleScratch([DEFAULT_AGENT_WORKSPACE_ROOT, OWED_SPEND_ROOT], SCRATCH_MAX_AGE_MS, Date.now())).pipe(
+        Effect.sync(() => sweepStaleScratch([DEFAULT_AGENT_WORKSPACE_ROOT], SCRATCH_MAX_AGE_MS, Date.now())).pipe(
           Effect.tap((removed) =>
             removed.length > 0 ? Effect.log(`Removed ${removed.length} old run folders`) : Effect.void,
           ),

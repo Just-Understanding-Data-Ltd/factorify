@@ -47,8 +47,8 @@ interface AgentTurn {
   /** The first wait before the control plane is asked again to store the answer. */
   readonly retryBaseMs: number;
   readonly spendLimits?: ClaimSpendLimits | undefined;
-  /** Told what the agent had said it cost when the turn was interrupted. */
-  readonly onCutShort?: ((spend: Spend) => Effect.Effect<void>) | undefined;
+  /** Told what the turn has cost so far, each time the agent names a price. */
+  readonly onSpend?: ((spend: Spend) => void) | undefined;
   /** The step whose work the turn is. */
   readonly stage: WantedSettings & {
     /** Whether the step has the GPU, so that the agent's own commands need not wait for it. */
@@ -66,14 +66,6 @@ interface AgentTurn {
  * normalized T3 items live back to the control plane, and persist the final assistant reply.
  */
 export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =>
-  Effect.suspend(() => {
-    let billed: Spend = {};
-    return answerTurn(turn, (spend) => {
-      billed = spend;
-    }).pipe(Effect.onInterrupt(() => turn.onCutShort?.(billed) ?? Effect.void));
-  });
-
-const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.Effect<AgentTurnOutcome> =>
   Effect.gen(function* () {
     const { run, client, conversations, message: latestMsg, session, workspacePath, signal, stage } = turn;
     const t0 = Date.now();
@@ -201,7 +193,8 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
     /** The agent no longer had the conversation, so it was told of it in a new one. */
     let startedAnew = false;
     const onOutput = (output: TurnOutput) => {
-      if (isPaid && output.costMillicents !== undefined) onBilled({ costMillicents: output.costMillicents, providerId });
+      const names = output.costMillicents !== undefined || output.addedCostMillicents !== undefined;
+      if (names) turn.onSpend?.({ costMillicents: costSoFar(), providerId });
       didSomething ||= output.events.some(({ itemType, status }) => itemType !== "token_usage" && status !== "failed");
       if (output.nativeSessionId && (ownNativeId === undefined || startedAnew) && !reportedNativeId) {
         reportedNativeId = true;
@@ -221,6 +214,8 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
     };
 
     let log = makeTurnLog(onOutput);
+    /** An agent also prices the turns its own sign-in pays for, and nobody is billed for those. */
+    const costSoFar = () => (isPaid ? (log.facts().costMillicents ?? 0) : 0);
     const said = saidUpTo(conversations, sessionId, latestMsg.turn_index - 1);
     const ask = (nativeId: string | undefined) => {
       const conversation = nativeId !== undefined && provider.capabilities.resume ? { nativeSessionId: nativeId, fork: ownNativeId === undefined } : undefined;
@@ -244,7 +239,7 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
       ask(carriesOn).pipe(
         Effect.catch((failure) => {
           // An agent also removes old conversations itself, and then stops before it does anything.
-          const isGone = carriesOn !== undefined && !didSomething && !failure.costMillicents;
+          const isGone = carriesOn !== undefined && !didSomething && !failure.costMillicents && !log.facts().costMillicents;
           if (!isGone || (failure.reason !== "crashed" && failure.reason !== "failed")) return Effect.fail(failure);
           startedAnew = true;
           reportedNativeId = false;
@@ -255,13 +250,13 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
       { timeoutMs: stage.timeoutMs, signal },
     ).pipe(Effect.result);
 
-    if (signal.aborted) return leaseLost();
+    if (signal.aborted) return leaseLost(costSoFar());
 
     // Let the streamed events land before the final message: bounded (well inside the worker's
     // stop grace) and cut short by a lost lease, after which this attempt writes nothing.
     yield* Effect.promise(() => streamPosts).pipe(Effect.raceFirst(untilAborted(signal)), Effect.timeout(Duration.seconds(5)), Effect.ignore);
     streamClosed = true;
-    if (signal.aborted) return leaseLost();
+    if (signal.aborted) return leaseLost(costSoFar());
 
     const durationMs = Date.now() - t0;
     const ok = ended._tag === "Success";
@@ -315,8 +310,7 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
       })
       .pipe(Effect.ignore);
 
-    // An agent also prices the turns its own sign-in pays for, and nobody is billed for those.
-    const costMillicents = isPaid ? (facts.costMillicents ?? 0) : 0;
+    const costMillicents = costSoFar();
     if (ok && stored._tag === "Failure") {
       if (stored.failure.status === 409) return leaseLost(costMillicents);
       return {

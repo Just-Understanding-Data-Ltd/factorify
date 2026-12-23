@@ -74,11 +74,13 @@ const heardOf = ({ queues, sinceMs }: (typeof TasksSchema.Type)[number]): Machin
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
+/** A folder of this user's that outlives a restart of the machine. */
+export const stateFolder = (name: string, { XDG_STATE_HOME: state = "" }: Environment = process.env): string =>
+  join(isAbsolute(state) ? state : join(homedir(), ".local", "state"), "factorify", name);
+
 /** The folder that all workers of this user on this machine share. */
-export const machineFolder = (env: Environment = process.env): string => {
-  const { FACTORIFY_MACHINE_DIR: chosen, XDG_STATE_HOME: state = "" } = env;
-  return chosen ? resolve(chosen) : join(isAbsolute(state) ? state : join(homedir(), ".local", "state"), "factorify", "machine");
-};
+export const machineFolder = (env: Environment = process.env): string =>
+  env["FACTORIFY_MACHINE_DIR"] ? resolve(env["FACTORIFY_MACHINE_DIR"]) : stateFolder("machine", env);
 
 /**
  * This process's environment, for a program it runs for a step. One that has the GPU already must not wait for it

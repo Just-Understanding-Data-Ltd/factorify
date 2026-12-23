@@ -126,6 +126,22 @@ describe("an agent's turn", () => {
     expect(await answer()).toMatchObject({ ok: true, costMillicents: 2_000 });
   });
 
+  // @spec INV-WF-090
+  it("says what it had cost when the lease was lost while it ran", async () => {
+    const mark = join(tempDir(), "priced");
+    const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo '{"type":"result","result":"Done","total_cost_usd":0.02}'`, `touch '${mark}'`, "sleep 30"]);
+    const controlPlane = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
+      requestUrl(input).endsWith("/credentials/resolve") ? Promise.resolve(Response.json({ providerId: "claude", authMode: "api_key", apiKey: "a-test-key" })) : controlPlane(input, init),
+    );
+    const lost = new AbortController();
+    const asking = answer({ signal: lost.signal });
+    await vi.waitFor(() => expect(existsSync(mark)).toBe(true), { timeout: 4_000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    lost.abort();
+    expect(await asking).toMatchObject({ ok: false, errorSignature: "lease_lost", costMillicents: 2_000 });
+  });
+
   // On the machine's own sign-in it would be another account, address or model than the operator chose.
   it("starts no agent whose settings it cannot read, and asks for them again through a short outage", async () => {
     const marker = join(tempDir(), "ran");
