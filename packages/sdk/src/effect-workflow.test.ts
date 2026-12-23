@@ -2,7 +2,7 @@ import { Effect, Schedule, Schema } from "effect";
 import { Activity, DurableClock, DurableDeferred, Workflow } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { type AnyWorkflow, humanReview, step, StepError, workflow } from "./index";
+import { type AnyWorkflow, humanReview, step, StepError, waitForSignal, workflow } from "./index";
 import { MAX_ENTRY_VALUE_CHARS } from "./protocol";
 import { memoryRun, testHost } from "./testing";
 
@@ -276,6 +276,22 @@ describe("compensation", () => {
         expect(yield* again).toEqual({ end: "finished", status: "failed" });
         expect(memory.outcome()).toMatchObject({ error: { signature: "declined" } });
         expect(tries).toBe(2);
+      }),
+    ));
+
+  it("puts the run down while it waits for a signal", () =>
+    run(
+      Effect.gen(function* () {
+        const flow = workflow("w", options, () =>
+          Effect.andThen(
+            step("reserve", Effect.succeed("seat")).pipe(Workflow.withCompensation(() => Effect.ignore(waitForSignal("returned", Schema.String)))),
+            step("pay", new StepError({ signature: "declined", message: "no" })),
+          ),
+        );
+        const { memory, go, again } = makeDriver(flow);
+        expect(yield* go).toMatchObject({ end: "released", reason: "waiting" });
+        memory.answer("returned", { ok: true, value: "yes" });
+        expect(yield* again).toEqual({ end: "finished", status: "failed" });
       }),
     ));
 

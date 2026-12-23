@@ -449,7 +449,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
       // One that ended before this attempt is answered in its turn, like everything that did.
       if (!kept.has(name)) unanswered.add(mine);
       return Effect.ensuring(
-        Effect.raceFirst(Effect.interruptible(Deferred.await(mine.told)), answer(name, saving.withPermit(ask))),
+        // Also inside a compensation, where the two would run on when the attempt ends.
+        Effect.interruptible(Effect.raceFirst(Deferred.await(mine.told), answer(name, saving.withPermit(ask)))),
         Effect.sync(() => unanswered.delete(mine)),
       );
     });
