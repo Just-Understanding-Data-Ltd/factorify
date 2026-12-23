@@ -95,6 +95,14 @@ export const someWorkerOffers = (db: ControlPlaneSqlite, { workflow, capability 
         Option.exists(decodeStrings(worker.workflows), (names) => names.includes(workflow)),
     );
 
+/** Whether any registered worker lists this workflow, as `name@version`, also one that is away for now. */
+export const someWorkerHas = (db: ControlPlaneSqlite, workflow: string): boolean =>
+  db
+    .select({ workflows: workers.workflows_json })
+    .from(workers)
+    .all()
+    .some((worker) => Option.exists(decodeStrings(worker.workflows), (names) => names.includes(workflow)));
+
 /**
  * The workers that still count as live (online or draining) but last beat before `cutoff`.
  * Joins the caller's transaction.

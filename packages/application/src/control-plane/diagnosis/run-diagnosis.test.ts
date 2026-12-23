@@ -506,6 +506,7 @@ describe("a run that ended", () => {
     expect(yield* said("r1")).toEqual([workerLost(' at "draw"', 3)]);
   }));
 
+  // @spec INV-DUR-059
   test("failed with a child run, which is where to look", () => Effect.gen(function* () {
     const parent = yield* t.begin("r1");
     yield* parent.ask({ kind: "child", name: "pictures", factoryId: "auto", title: "The pictures", input: {} });
@@ -521,9 +522,12 @@ describe("a run that ended", () => {
       {
         code: "failed",
         text: `It failed a moment ago, with its child run ${job?.id}: No brief (bad_input).`,
-        todo: `See what that one ran into: pnpm factorify diagnose ${job?.id}. Then carry on from there: ${resume}`,
+        todo: `See what that one ran into, and put it right: pnpm factorify diagnose ${job?.id}. Then have both go on where they were: ${resume}`,
       },
     ]);
+    yield* t.resume(job?.id ?? "");
+    yield* (yield* t.take(job?.id ?? "")).finish();
+    expect(yield* said("r1")).toMatchObject([{ todo: `That one has passed since. Go on with what it made: ${resume}` }]);
   }));
 
   // @spec INV-DUR-053

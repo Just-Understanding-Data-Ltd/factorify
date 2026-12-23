@@ -187,10 +187,15 @@ invariants:
     subsystem: child-runs
     test_ref: packages/domains/factory-runs/src/child-runs.test.ts
   - id: INV-DUR-024
-    rule: "When a child spawn repeats an earlier spawn (the same child runId with the same input, or, without a runId, the same parent, parent step and input hash), the control plane shall return the existing child and its activity and create nothing, also when the parent has ended since; the same runId with different input shall be a conflict. Each start of a workflow's child entry names a runId of its own, so an entry started again after a rewind gets a new child."
+    rule: "When a child spawn repeats an earlier spawn (the same child runId with the same input, or, without a runId, the same parent, parent step and input hash), the control plane shall return the existing child and its activity and create nothing, also when the parent has ended since; the same runId with different input shall be a conflict. A workflow's child entry names a runId of its own each time it starts, so one that is done anew after a rewind gets a new child, unless INV-DUR-059 says that it goes on with the one it had."
     enforcement: integration_test
     subsystem: child-runs
     test_ref: packages/domains/factory-runs/src/child-runs.test.ts
+  - id: INV-DUR-059
+    rule: "When a resumed run asks again, with the same wait, for a child run that did not pass, or that ended with it, the control plane shall let it go on with that same child in the same transaction: one that is open shall be waited for, one that failed or was stopped shall be resumed with its finished entries kept, and one that passed since shall give its value from its journal. The same shall hold for a child of that child. A new child shall start when the run was sent back to something that had finished before the child started, or to the wait itself while it was open, and when the child cannot go on: its history was deleted, or no registered worker has its workflow and a new child would have another version of it."
+    enforcement: integration_test
+    subsystem: child-runs
+    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
   - id: INV-DUR-025
     rule: "When a child run reaches any terminal status (worker completion, approval, rejection, cancel, termination, timeout or dead-letter), the control plane shall settle its parent's child_workflow activity in the same transaction, exactly once: settleChildActivity changes only an activity that is not yet finished."
     enforcement: integration_test
@@ -292,6 +297,7 @@ failure_modes:
   - "An operator cancels a running run but the worker is gone: the lease expires and task-dispatch INV-DISPATCH-004 ends it cancelled instead of requeueing it."
   - "A client retries a signal after a timeout and the run receives it twice. Prevented by INV-DUR-013."
   - "A person sends a signal with a typing mistake: the run would fail, and fail again with the same value when it is resumed. Prevented by INV-DUR-052 and INV-DUR-053."
+  - "A child makes a film and fails at the upload, its parent fails with it, and resuming the parent starts another child, which pays for the film again. Prevented by INV-DUR-059."
   - "A child dead-letters and its parent waits on the child activity forever. Prevented by INV-DUR-025."
   - "A runaway parent spawns unbounded children or a client floods a run with signals. Prevented by INV-DUR-015 and INV-DUR-022."
   - "The power goes after a paid step was answered as stored, and the step is paid for again. Prevented by INV-DUR-034."

@@ -13,6 +13,7 @@ import {
   liveEntries,
   pendingCancelRequest,
   pinnedWorkflow,
+  runStatus,
   stepsUnderWay,
   unreadSignal,
   usualStepMs,
@@ -195,7 +196,10 @@ const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
       return {
         code: "failed",
         text: `It failed ${when}, with its child run ${cause.child_run_id}: ${sentence(error)}`,
-        todo: `See what that one ran into: pnpm factorify diagnose ${cause.child_run_id}. Then ${again}`,
+        todo:
+          runStatus(orm, cause.child_run_id) === "passed"
+            ? `That one has passed since. Go on with what it made: ${resumeCommand(run.id)}`
+            : `See what that one ran into, and put it right: pnpm factorify diagnose ${cause.child_run_id}. Then have both go on where they were: ${resumeCommand(run.id)}`,
         since: at,
       };
     }

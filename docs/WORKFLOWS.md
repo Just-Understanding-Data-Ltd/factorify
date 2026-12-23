@@ -333,6 +333,8 @@ const clip = yield* runChild("clip", clipWorkflow, { factoryId: "clips", title: 
 
 This queues a run of another factory and waits for what it returns. Any worker may take it, so children spread over your machines. If the child fails, `runChild` fails.
 
+When you resume a run that failed with its child, or that was cancelled, it goes on with that same child: the child tries again what failed, and its finished steps keep their values. A child that you resumed yourself, and that has passed since, gives its value. One that a judge turned down has nothing to try again: resume that child from one of its steps first. A new child starts when you send the run back to a step before the child, when the child's input has changed, or when the child cannot go on, because its history was deleted or no worker has its version any more.
+
 ## Files
 
 Commands and agents start in the run's folder. **Do not count on a file from an earlier step:** another worker starts with an empty folder. Make and publish a file in one step, and pass on its address:
