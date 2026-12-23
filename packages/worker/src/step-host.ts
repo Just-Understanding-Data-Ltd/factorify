@@ -1,5 +1,5 @@
 /** This machine, as the steps of one attempt at a typed workflow use it. */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, utimesSync } from "node:fs";
 import { type ClaimSpendLimits, runFolderPath } from "@factorify/application/control-plane/worker";
 import { StepError, type StepHost, type HostTools } from "@factorify/sdk";
 import { agentCapability, choiceOf } from "@factorify/sdk/settings";
@@ -116,10 +116,15 @@ export const makeStepHost = (job: {
     tools: (step) =>
       Effect.suspend(() => {
         ledger.known(step.runSpentMillicents);
-        const folder = runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, run.id);
+        const folder = runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, { controlPlaneUrl: client.baseUrl, runId: run.id });
         if (folder === undefined) return new StepError({ signature: "invalid_run_id", message: "Rejected unsafe run id on worker" });
         return Effect.try({
-          try: () => mkdirSync(folder, { recursive: true }),
+          try: () => {
+            mkdirSync(folder, { recursive: true });
+            // Used from here on: the sweep removes what nothing has touched for a week.
+            const now = new Date();
+            utimesSync(folder, now, now);
+          },
           catch: (err) => new StepError({ signature: "no_folder", message: `Could not make the run's folder: ${String(err)}`, retryable: true }),
         }).pipe(Effect.as(toolsFor(step, folder)));
       }),

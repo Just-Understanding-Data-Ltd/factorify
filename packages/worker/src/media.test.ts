@@ -32,13 +32,14 @@ let runs = 0;
 const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readonly spendLimits?: ClaimSpendLimits; readonly runtime?: Partial<WorkerRuntimeConfig>; readonly url?: string }) => {
   const dir = tempDir();
   const runId = `run_media_${process.pid}_${(runs += 1)}`;
-  dirs.push(runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, runId) ?? dir);
+  const baseUrl = options.url ?? "http://127.0.0.1:1";
+  dirs.push(runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, { controlPlaneUrl: baseUrl, runId }) ?? dir);
   const ledger = makeSpendLedger();
   const { media } = options;
   const host = makeStepHost({
     run: { id: runId, factory_id: "f", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 1 },
     // Without a control plane a file has no labels, and nothing else is missing.
-    client: makeControlPlaneClient({ baseUrl: options.url ?? "http://127.0.0.1:1", bearerToken: "", workerId: "w1" }),
+    client: makeControlPlaneClient({ baseUrl, bearerToken: "", workerId: "w1" }),
     runtime: { artifactsRoot: join(dir, "artifacts"), media, ...options.runtime },
     queues: makeQueueKeeper([], { unlimited: mediaCapabilities(media) }),
     signal: new AbortController().signal,

@@ -16,6 +16,8 @@ import {
   computeTopicHash,
   findCompletingRun,
   findRunInput,
+  findTwin,
+  twinRefusal,
   finishCancelRequest,
   inputFinder,
   isSafeRunId,
@@ -177,6 +179,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           // A named runId is idempotent: the same factory, input and arm again is a duplicate, while any
           // other use of the id refuses the whole batch before anything is written.
           const namedInputs = new Map<string, string>();
+          /** The ids of this batch by how a disk that ignores case tells them apart. */
+          const byFoldedId = new Map<string, string>();
           const takenIds = new Set<string>();
           for (const item of items) {
             if (item.runId === undefined) continue;
@@ -186,7 +190,13 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               (named !== undefined && named !== item.hash) ||
               (existing !== undefined &&
                 (existing.factory_id !== body.factoryId || existing.input_sha256 !== item.hash || (namedArm !== null && existing.arm_id !== namedArm)));
-            if (clashes) return { kind: "conflict" as const, runId: item.runId };
+            if (clashes) {
+              return { kind: "conflict" as const, message: `Run "${item.runId}" already exists with another factory, input or arm; nothing in this batch was queued` };
+            }
+            const inBatch = byFoldedId.get(item.runId.toLowerCase()) ?? item.runId;
+            const twin = existing ? undefined : inBatch === item.runId ? findTwin(deps.db.orm, item.runId) : inBatch;
+            if (twin !== undefined) return { kind: "conflict" as const, message: twinRefusal(item.runId, twin) };
+            byFoldedId.set(item.runId.toLowerCase(), item.runId);
             namedInputs.set(item.runId, item.hash);
             if (existing !== undefined) takenIds.add(item.runId);
           }
@@ -246,12 +256,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           return { kind: "ok" as const, enqueued, duplicateRunIds };
         });
         if (result.kind === "refused") return yield* new ControlPlaneError({ code: "bad_request", message: result.message });
-        if (result.kind === "conflict") {
-          return yield* new ControlPlaneError({
-            code: "conflict",
-            message: `Run "${result.runId}" already exists with another factory, input or arm; nothing in this batch was queued`,
-          });
-        }
+        if (result.kind === "conflict") return yield* new ControlPlaneError({ code: "conflict", message: result.message });
         const skippedDuplicates = result.duplicateRunIds.length;
 
         for (const item of result.enqueued) {

@@ -150,7 +150,7 @@ invariants:
     subsystem: worker-runtime
     test_ref: packages/application/src/control-plane/worker-runtime.test.ts
   - id: INV-DISPATCH-017
-    rule: "When the worker prepares the folder a run's steps work in, the runtime policy shall key it by run id alone, so a later step or attempt finds the files an earlier one left and no two runs share a folder, and shall refuse an unsafe run id."
+    rule: "When the worker prepares the folder a run's steps work in, the runtime policy shall key it by control plane and run id alone, so that a later step or attempt on that machine finds the files an earlier one left until the folder is swept, and no two runs share one, and shall refuse an unsafe run id. The sweep, which removes folders that nothing has touched for a week, shall count the start of a step as a touch."
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/application/src/control-plane/worker-runtime.test.ts
@@ -175,7 +175,7 @@ invariants:
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
   - id: INV-DISPATCH-022
-    rule: "When a queue push names a runId that already exists, the control plane shall report it as a duplicate and create nothing if the existing run has the same factory, input hash and, when the push names an arm, that arm, and shall refuse the whole batch with conflict naming the id otherwise, never failing with a server error. When the runId is new, INV-DISPATCH-026 says whether the input is queued."
+    rule: "When a queue push names a runId that already exists, the control plane shall report it as a duplicate and create nothing if the existing run has the same factory, input hash and, when the push names an arm, that arm, and shall refuse the whole batch with conflict naming the id otherwise, never failing with a server error. A new id that differs from another run's only in case, in a push or for a child run, shall be refused with conflict, since a disk may keep both runs' files in one folder. When the runId is new, INV-DISPATCH-026 says whether the input is queued."
     enforcement: integration_test
     subsystem: api-idempotency
     test_ref: packages/application/src/control-plane/queues-andon.test.ts
@@ -326,6 +326,7 @@ edge_cases:
   - "A completion that both lost its lease and carries cost: refused with conflict, spend recorded once, attempt record closed timed_out."
   - "A schedule resumed from pause after the catch-up window starts from the next slot after now."
   - "Manual schedule triggers keep bypassing the overlap policy and the catch-up window."
+  - "Two runs whose ids differ only in case, from before such ids were refused, keep them, and each may be pushed again as a duplicate."
   - "A pushed runId equal to an existing run of another factory is a conflict, not a duplicate."
   - "Retention runs in bounded batches so one sweep never holds the write lock for long."
 

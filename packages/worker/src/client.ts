@@ -248,6 +248,9 @@ export const makeControlPlaneClient = (cfg: {
   };
 
   return {
+    /** The control plane this asks. */
+    baseUrl: cfg.baseUrl,
+
     register: (worker: InputOf<typeof workers.registerWorker>) => send(workers.registerWorker, { workerId, instanceId, ...worker }),
 
     /** When the control plane last heard of a worker of this name; undefined when it knows none. */

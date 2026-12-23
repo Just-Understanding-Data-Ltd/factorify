@@ -168,16 +168,19 @@ describe("paidCallRefusal", () => {
 describe("runFolderPath", () => {
   const root = join("/tmp", "factorify-agent-workspaces");
 
+  const at = (runId: string, controlPlaneUrl = "http://127.0.0.1:4320") => runFolderPath(root, { controlPlaneUrl, runId });
+
   // @spec INV-DISPATCH-017
-  it("gives a run one folder under the root, which no other run shares", () => {
-    const folder = runFolderPath(root, "run_abc");
-    expect(folder?.startsWith(`${root}${sep}run_abc${sep}`)).toBe(true);
-    expect(runFolderPath(root, "run_abc")).toBe(folder);
-    expect(runFolderPath(root, "run_other")).not.toBe(folder);
+  it("gives a run one folder under the root, which no other run shares, nor a run of that id on another control plane", () => {
+    const folder = at("run_abc");
+    expect(folder?.startsWith(`${root}${sep}`)).toBe(true);
+    expect(at("run_abc")).toBe(folder);
+    expect(at("run_other")).not.toBe(folder);
+    expect(at("run_abc", "http://127.0.0.1:4420")).not.toBe(folder);
   });
 
   // @spec INV-DISPATCH-017
   it("refuses an unsafe run id", () => {
-    for (const runId of [".", "..", "a/b", "../escape", "", ".hidden"]) expect(runFolderPath(root, runId), runId).toBeUndefined();
+    for (const runId of [".", "..", "a/b", "../escape", "", ".hidden"]) expect(at(runId), runId).toBeUndefined();
   });
 });

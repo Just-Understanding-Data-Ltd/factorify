@@ -17,6 +17,7 @@ import {
   type RunBreadcrumbNode,
 } from "./control-plane-runs";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
+import { findTwin, twinRefusal } from "./run-inputs";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
 import { isTerminalRunStatus, type ParentClosePolicy, type RunPriority } from "./run-status";
 import { factoryRefusal, pinRunManifest } from "./run-version-pin";
@@ -206,6 +207,8 @@ export const spawnChildRun = (
   if (spawn.runId !== undefined && idsOf(db, sql`SELECT id FROM factory_runs WHERE id = ${spawn.runId}`).length > 0) {
     return { ok: false, code: "conflict", message: `Run "${spawn.runId}" already exists with another parent or input` };
   }
+  const twin = spawn.runId === undefined ? undefined : findTwin(db, spawn.runId);
+  if (spawn.runId !== undefined && twin !== undefined) return { ok: false, code: "conflict", message: twinRefusal(spawn.runId, twin) };
 
   // Nothing would ever carry the child out, and its parent would wait for good.
   const refusal = factoryRefusal(db, spawn.factoryId);

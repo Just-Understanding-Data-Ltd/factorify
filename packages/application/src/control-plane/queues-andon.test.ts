@@ -649,6 +649,25 @@ describe("pushing an input that has already run", () => {
   });
 
   // @spec INV-DISPATCH-022
+  it("refuses a new runId that differs from another only in case, in a push, in one batch and for a child run", async () => {
+    const { db, deps, push, runCount } = await setup();
+    const items = (...ids: ReadonlyArray<string>) => ({ factoryId: FACTORY, items: ids.map((runId) => ({ runId, title: runId, payloadJson: "{}" })) });
+    const twin = { code: "conflict", message: 'Run id "film-1" differs from "Film-1" only in case, and a disk may keep the files of both in one folder. Give it another id' };
+    expect(await failureOf(deps.queueAndon.pushBatch("default", items("other", "Film-1", "film-1")))).toMatchObject(twin);
+    expect(runCount()).toBe(0);
+    await push("Film-1");
+    expect(await failureOf(deps.queueAndon.pushBatch("default", items("other", "film-1")))).toMatchObject(twin);
+    await push("parent");
+    const child = { parentStageId: "a", factoryId: FACTORY, runId: "film-1", title: "C", payloadJson: "{}" };
+    expect(await failureOf(deps.queueAndon.spawnChildWorkflow("parent", child))).toMatchObject(twin);
+    expect(runCount()).toBe(2);
+
+    // Two that are there already keep their ids, so each may be pushed again.
+    db.raw.prepare(`UPDATE factory_runs SET id = 'FILM-1' WHERE id = 'parent'`).run();
+    expect(await push("Film-1")).toMatchObject({ duplicateRunIds: ["Film-1"] });
+  });
+
+  // @spec INV-DISPATCH-022
   it("refuses a runId that another arm's run of it has", async () => {
     const { pushRivers, runCount } = await withTwoArms();
     await run(pushRivers("bold", "r1"));

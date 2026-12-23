@@ -1,5 +1,5 @@
 /** The tools of a workflow's steps against a real control plane, with small programs for commands and agents. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type ClaimSpendLimits, readWorkerQueues, type WorkerQueueSettings } from "@factorify/application/control-plane/worker";
 import { memoryNotes, tinyFile } from "@factorify/media-core/testing";
@@ -13,6 +13,7 @@ import { readJson, testServers } from "@factorify/control-plane/testing";
 import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
 import { makeQueueKeeper } from "./queue-keeper";
+import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
 import { askAgent as askAgentOf } from "./step-work";
@@ -97,6 +98,23 @@ const fakeClaude = (script = `printf '{"type":"result","session_id":"native-%s",
   vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
   return join(bin, "calls");
 };
+
+// @spec INV-DISPATCH-017
+it("keeps the folder of a run whose next step has begun, however long the run waited before it", async () => {
+  const { step } = await claimed();
+  const { folder } = await step("draft");
+  const sweep = () => sweepStaleScratch([dirname(dirname(folder))], SCRATCH_MAX_AGE_MS, Date.now());
+  const waited = () => {
+    const eightDaysAgo = Date.now() / 1000 - 8 * 86_400;
+    for (const path of [folder, dirname(folder)]) utimesSync(path, eightDaysAgo, eightDaysAgo);
+  };
+  waited();
+  expect((await step("publish")).folder).toBe(folder);
+  expect(sweep()).toEqual([]);
+  expect(existsSync(folder)).toBe(true);
+  waited();
+  expect(sweep()).toEqual([dirname(folder)]);
+});
 
 describe("asking an agent", { timeout: 30_000 }, () => {
   // Both steps looked for the latest message of the whole run, so each could answer the other's question.

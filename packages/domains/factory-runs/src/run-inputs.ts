@@ -2,7 +2,7 @@
  * Whether a factory has already run an input. A push or a proposal asks for up to 500 inputs inside one write
  * transaction, so each finder prepares its statement once and answers from an index.
  */
-import { and, asc, desc, eq, inArray, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { UNSUCCESSFUL_RUN_STATUSES } from "./run-status";
 import { factoryRuns } from "./schema";
@@ -14,6 +14,18 @@ export const findRunInput = (db: ControlPlaneSqlite, runId: string) =>
     .from(factoryRuns)
     .where(eq(factoryRuns.id, runId))
     .get();
+
+/** The run whose id is this one but for its case. */
+export const findTwin = (db: ControlPlaneSqlite, runId: string): string | undefined =>
+  db
+    .select({ id: factoryRuns.id })
+    .from(factoryRuns)
+    .where(and(sql`${factoryRuns.id} COLLATE NOCASE = ${runId}`, ne(factoryRuns.id, runId)))
+    .limit(1)
+    .get()?.id;
+
+export const twinRefusal = (runId: string, twin: string): string =>
+  `Run id "${runId}" differs from "${twin}" only in case, and a disk may keep the files of both in one folder. Give it another id`;
 
 /**
  * Finds the first run of a factory that holds an input, of any arm when `armId` is null. A run that a topic proposal

@@ -5,6 +5,7 @@
  * reports for an aborted attempt, which folder a run's steps work in and which operator turn
  * is pending are all decided here.
  */
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { isSafeRunId } from "@domains/factory-runs";
 import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
@@ -198,9 +199,12 @@ export const paidCallRefusal = (
   return refusal && { errorSignature: `${SPEND_REFUSED_PREFIX}${refusal.trippedCap}`, errorMessage: refusal.reason };
 };
 
+/** Where the folders of one control plane's runs are: another one, whose worker is on this host too, may have a run of the same id. */
+export const runFoldersOf = (root: string, controlPlaneUrl: string): string => join(root, createHash("sha256").update(controlPlaneUrl).digest("hex").slice(0, 16));
+
 /**
- * The folder a run's steps work in on this host: <root>/<runId>/stages. Every step and attempt of the
- * run shares it, so a later step finds the files an earlier one wrote. An unsafe run id gets no folder.
+ * The folder a run's steps work in on this host. Every step and attempt of the run shares it, so a
+ * later step finds the files an earlier one wrote. An unsafe run id gets no folder.
  */
-export const runFolderPath = (root: string, runId: string): string | undefined =>
-  isSafeRunId(runId) ? join(root, runId, "stages") : undefined;
+export const runFolderPath = (root: string, { controlPlaneUrl, runId }: { readonly controlPlaneUrl: string; readonly runId: string }): string | undefined =>
+  isSafeRunId(runId) ? join(runFoldersOf(root, controlPlaneUrl), runId, "stages") : undefined;

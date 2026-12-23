@@ -6,6 +6,7 @@ import {
   type AttemptAbortReason,
   leaseRenewalAbort,
   nextRenewDelayMs,
+  runFoldersOf,
   shutdownBudget,
   type WorkerQueue,
   workerQueueText,
@@ -341,10 +342,12 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       void runPromise(pollOnce());
     }, opts.pollIntervalMs);
 
-    // A run's folder is removed once nothing has touched it for a week, so the disk cannot fill up.
+    // A run's folder is removed once nothing has touched it for a week, so the disk cannot fill up. So is that of a
+    // control plane whose worker has gone from this machine, with all its runs.
+    const swept = [runFoldersOf(DEFAULT_AGENT_WORKSPACE_ROOT, opts.controlPlaneUrl), DEFAULT_AGENT_WORKSPACE_ROOT, OWED_SPEND_ROOT];
     const sweepScratch = () =>
       runPromise(
-        Effect.sync(() => sweepStaleScratch([DEFAULT_AGENT_WORKSPACE_ROOT, OWED_SPEND_ROOT], SCRATCH_MAX_AGE_MS, Date.now())).pipe(
+        Effect.sync(() => sweepStaleScratch(swept, SCRATCH_MAX_AGE_MS, Date.now())).pipe(
           Effect.tap((removed) =>
             removed.length > 0 ? Effect.log(`Removed ${removed.length} old run folders`) : Effect.void,
           ),
