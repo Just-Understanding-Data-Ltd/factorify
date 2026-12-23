@@ -72,7 +72,7 @@ export const openDurableWorkflowDb = () => {
   raw.exec(`
     CREATE TABLE factories (
       id TEXT PRIMARY KEY, default_rubric_id TEXT NOT NULL DEFAULT 'default', version TEXT NOT NULL DEFAULT '1',
-      workflow_name TEXT, workflow_version INTEGER
+      workflow_name TEXT, workflow_version INTEGER, payload_schema_json TEXT NOT NULL DEFAULT '[]'
     );
     CREATE TABLE rubrics (id TEXT PRIMARY KEY, pass_threshold REAL NOT NULL DEFAULT 85, criteria_json TEXT NOT NULL DEFAULT '[]');
   `);

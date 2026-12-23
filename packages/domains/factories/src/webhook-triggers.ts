@@ -12,7 +12,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { currentPacing, type PacingSettings, resolveRunArm, seedFromKey } from "@domains/bandit-arms";
-import { factoryRefusal, insertQueuedRootRun } from "@domains/factory-runs";
+import { factoryRefusal, inputMisfit, insertQueuedRootRun } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
 import {
   attempt,
@@ -26,6 +26,7 @@ import {
 } from "@factorify/runtime";
 import { webhookDeliveries, webhookTriggers } from "./schema";
 import type { CreateWebhookTriggerInput, UpdateWebhookTriggerInput } from "./trigger-inputs";
+import { payloadMapMisfit } from "./trigger-fit";
 import { targetAfter } from "./trigger-target";
 import { matchesWebhookFilters } from "./webhook-filter";
 import { mapWebhookToFactoryPayload, verifyWebhookHmacSha256 } from "./webhook-trigger";
@@ -59,6 +60,10 @@ const filterRulesOf = (row: WebhookTrigger): ReadonlyArray<WebhookFilterRule> =>
 const payloadMapOf = (row: WebhookTrigger): ReadonlyArray<WebhookPayloadMapEntry> =>
   Option.getOrElse(decodePayloadMap(row.payload_map_json), () => []);
 
+/** Why nothing that a trigger is sent could run in this factory. */
+const obstacleOf = (db: ControlPlaneSqlite, factoryId: string, map: ReadonlyArray<WebhookPayloadMapEntry>): string | undefined =>
+  factoryRefusal(db, factoryId) ?? payloadMapMisfit(db, factoryId, map);
+
 const toView = (db: ControlPlaneSqlite, row: WebhookTrigger): WebhookTriggerView => ({
   id: row.id,
   name: row.name,
@@ -77,7 +82,7 @@ const toView = (db: ControlPlaneSqlite, row: WebhookTrigger): WebhookTriggerView
   ingestPath: `/v1/webhooks/${encodeURIComponent(row.id)}/ingest`,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
-  obstacle: factoryRefusal(db, row.factory_id) ?? null,
+  obstacle: obstacleOf(db, row.factory_id, payloadMapOf(row)) ?? null,
 });
 
 const selectTrigger = (db: ControlPlaneSqlite, id: string): WebhookTrigger | undefined =>
@@ -130,13 +135,16 @@ const ingestInTx = (
     };
   }
 
-  // Refused before anything is recorded, so the sender's next try is not taken for a duplicate.
-  const refusal = factoryRefusal(tx, trigger.factory_id);
-  if (refusal !== undefined) return refuse("bad_request", refusal);
-
   // Filters and payload mapping read fields, so anything but a JSON object counts as {}.
   const payload = parseJsonObject(params.rawBody);
   const filterCheck = matchesWebhookFilters(payload, filterRulesOf(trigger));
+  const mapped = mapWebhookToFactoryPayload(payload, payloadMapOf(trigger));
+
+  // Refused before anything is recorded, so the sender's next try is not taken for a duplicate.
+  const refusal = factoryRefusal(tx, trigger.factory_id);
+  if (refusal !== undefined) return refuse("bad_request", refusal);
+  const misfit = filterCheck.matched ? inputMisfit(tx, trigger.factory_id)(mapped) : undefined;
+  if (misfit !== undefined) return refuse("bad_request", `This delivery ${misfit}`);
 
   tx.update(webhookTriggers)
     .set({ total_deliveries: sql`${webhookTriggers.total_deliveries} + 1`, last_delivery_at: now, updated_at: now })
@@ -162,8 +170,6 @@ const ingestInTx = (
     log("filtered", null, detail);
     return { status: "filtered", detail };
   }
-
-  const mapped = mapWebhookToFactoryPayload(payload, payloadMapOf(trigger));
 
   // 'auto' samples the factory's active arms the way schedules do, seeded by the delivery.
   // The arm's config travels with the run so the worker applies the arm's treatment.
@@ -235,7 +241,7 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
       const unusable = [signatureHeader, idempotencyHeader].find((header) => !isHeaderName(header));
       if (unusable !== undefined) return refuse("bad_request", `"${unusable}" cannot be the name of a header`);
       // A trigger for a factory that cannot run would accept deliveries for nothing.
-      const refusal = factoryRefusal(tx, factoryId);
+      const refusal = obstacleOf(tx, factoryId, input.payloadMap ?? []);
       if (refusal !== undefined) return refuse("bad_request", refusal);
       const now = new Date().toISOString();
       const signingSecret =
@@ -272,7 +278,7 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
       if (!existing) return undefined;
       const target = targetAfter(existing, patch);
       // One whose factory is gone can still be renamed, paused or moved, only not to another that cannot run.
-      const refusal = target.factory_id === existing.factory_id ? undefined : factoryRefusal(tx, target.factory_id);
+      const refusal = target.factory_id === existing.factory_id ? undefined : obstacleOf(tx, target.factory_id, payloadMapOf(existing));
       if (refusal !== undefined) return refuse("bad_request", refusal);
       tx.update(webhookTriggers)
         .set({

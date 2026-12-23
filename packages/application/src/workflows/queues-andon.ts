@@ -22,6 +22,7 @@ import {
   hadCost,
   twinRefusal,
   inputFinder,
+  inputMisfit,
   inputRefusal,
   isSafeRunId,
   leaseFence,
@@ -215,20 +216,28 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             if (existing !== undefined) takenIds.add(item.runId);
           }
 
+          const findInput = inputFinder(tx, { factoryId: body.factoryId, armId: namedArm });
+          /** The run that has this item already, so that it makes none. */
+          const duplicateOf = ({ runId, title, payloadJson, hash }: (typeof items)[number]): string | undefined =>
+            runId !== undefined && takenIds.has(runId) ? runId : findInput({ inputSha256: hash, topicHash: computeTopicHash(body.factoryId, title, payloadJson) });
+          const misfit = inputMisfit(tx, body.factoryId);
+          for (const [index, item] of items.entries()) {
+            const why = misfit(parseJsonObject(item.payloadJson));
+            if (why !== undefined && duplicateOf(item) === undefined) {
+              return refuse("bad_request", `Item ${index + 1} ("${item.title}") ${why}. Nothing in this batch was queued`);
+            }
+          }
+
           // Only here, because a refusal that is returned keeps what was written before it.
           ensureIntakeQueue(tx, { id: queueId, updatedAt: ts });
-          const findInput = inputFinder(tx, { factoryId: body.factoryId, armId: namedArm });
           const enqueued: Array<{ readonly runId: string; readonly title: string; readonly runConfigSha256: string; readonly armId: string }> = [];
           const duplicateRunIds: Array<string> = [];
 
           for (const item of items) {
             const { hash } = item;
-            const duplicateOf =
-              item.runId !== undefined && takenIds.has(item.runId)
-                ? item.runId
-                : findInput({ inputSha256: hash, topicHash: computeTopicHash(body.factoryId, item.title, item.payloadJson) });
-            if (duplicateOf !== undefined) {
-              duplicateRunIds.push(duplicateOf);
+            const existing = duplicateOf(item);
+            if (existing !== undefined) {
+              duplicateRunIds.push(existing);
               continue;
             }
             const runId = item.runId ?? newId("run");

@@ -1,8 +1,8 @@
 /** Queueing topics: a run for each one that its factory has not had, in any case or spacing. */
-import { Effect, Option } from "effect";
+import { Effect, Option, type Schema } from "effect";
 import { currentPacing, resolveRunArm } from "@domains/bandit-arms";
 import { hashRunConfig } from "@domains/factories";
-import { computeTopicHash, factoryRefusal, insertQueuedRootRun, topicFinder, topicTitle } from "@domains/factory-runs";
+import { computeTopicHash, factoryRefusal, inputMisfit, insertQueuedRootRun, topicFinder, topicTitle } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
 import { type ControlPlaneError, decodeJson, inTransaction, newId, refuse } from "@factorify/runtime";
 import { MAX_BATCH_ITEMS, type TopicProposalInput } from "../platform/schemas";
@@ -17,6 +17,12 @@ interface TopicsProposed {
   }>;
 }
 
+/** The input that a topic gives its run. Text that is not JSON is kept as it is; JSON that is not an object or a list says nothing a run can use. */
+const inputOf = (payloadJson: string): Schema.Json => {
+  const parsed = Option.getOrElse(decodeJson(payloadJson), () => ({ raw: payloadJson }));
+  return typeof parsed === "object" && parsed !== null ? parsed : {};
+};
+
 export const proposeUniqueTopics = (
   { db, configStore }: Pick<ControlPlaneDeps, "db" | "configStore">,
   queueId: string,
@@ -27,15 +33,13 @@ export const proposeUniqueTopics = (
     return yield* inTransaction(db.orm, (tx): TopicsProposed | ControlPlaneError => {
       const refusal = factoryRefusal(tx, factoryId);
       if (refusal !== undefined) return refuse("bad_request", refusal);
-      const createdAt = new Date().toISOString();
-      ensureIntakeQueue(tx, { id: queueId, updatedAt: createdAt });
       const existingRunOf = topicFinder(tx, factoryId);
-      const pacing = currentPacing(tx, configStore.getConfig().providerPacing);
-      const accepted: Array<TopicsProposed["accepted"][number]> = [];
+      const misfit = inputMisfit(tx, factoryId);
+      const fresh: Array<{ readonly title: string; readonly topicHash: string; readonly payload: Schema.Json }> = [];
       const rejected: Array<TopicsProposed["rejected"][number]> = [];
-      /** The hashes and titles of the topics that this proposal has queued. */
+      /** The hashes and titles of the topics that this proposal queues. */
       const inBatch = new Set<string>();
-      for (const { title, payloadJson } of topics) {
+      for (const [index, { title, payloadJson }] of topics.entries()) {
         const topicHash = computeTopicHash(factoryId, title, payloadJson);
         const comparedTitle = topicTitle(title);
         if (inBatch.has(topicHash) || inBatch.has(comparedTitle)) {
@@ -47,13 +51,21 @@ export const proposeUniqueTopics = (
           rejected.push({ title, reason: "duplicate_existing", existingRunId });
           continue;
         }
+        const payload = inputOf(payloadJson);
+        const wrong = misfit(payload);
+        if (wrong !== undefined) return refuse("bad_request", `Topic ${index + 1} ("${title}") ${wrong}. Nothing in this proposal was queued`);
         inBatch.add(topicHash).add(comparedTitle);
+        fresh.push({ title, topicHash, payload });
+      }
+
+      // Only here, because a refusal that is returned keeps what was written before it.
+      const createdAt = new Date().toISOString();
+      ensureIntakeQueue(tx, { id: queueId, updatedAt: createdAt });
+      const pacing = currentPacing(tx, configStore.getConfig().providerPacing);
+      const accepted = fresh.map(({ title, topicHash, payload }) => {
         const runId = newId("run");
         const { armId, config, why } = resolveRunArm(tx, factoryId, armRef, pacing);
         const runConfig = { factoryId, armId, topicHash, title };
-        // Text that is not JSON is kept as it is; JSON that is not an object or a list says nothing a run can use.
-        const parsed = Option.getOrElse(decodeJson(payloadJson), () => ({ raw: payloadJson }));
-        const payload = typeof parsed === "object" && parsed !== null ? parsed : {};
         insertQueuedRootRun(tx, {
           id: runId,
           factoryId,
@@ -65,8 +77,8 @@ export const proposeUniqueTopics = (
           manifestJson: JSON.stringify({ runId, factoryId, armId, ...why, topicHash, runConfig, runConfigSha256: hashRunConfig(runConfig), config, payload }),
           createdAt,
         });
-        accepted.push({ runId, title, topicHash });
-      }
+        return { runId, title, topicHash };
+      });
       return { accepted, rejected };
     });
   });

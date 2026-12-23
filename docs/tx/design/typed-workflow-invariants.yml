@@ -556,6 +556,11 @@ invariants:
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/application/src/workflows/plugins.test.ts
+  - id: INV-WF-126
+    rule: "A run that its factory's workflow could only fail to read shall be refused when it is asked for: by a push, a topic, a schedule, a webhook or a parent run. The refusal shall say all that is wrong with the input, and nothing shall be written. A schedule or a webhook of which no run could ever be read shall be refused when it is saved, and shall say so when a new version of the workflow makes it so. No input that the workflow can read shall be refused, none that makes no new run, and none while it is not known what the workflow takes."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/workflows/run-workflow/creation.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test

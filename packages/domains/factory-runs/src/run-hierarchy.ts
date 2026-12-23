@@ -9,6 +9,7 @@ import { type Effect, Option, Schema } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeJson, newHexId, refuse } from "@factorify/runtime";
 import type { ParentClosePolicy } from "@factorify/sdk/protocol";
 import { listRunAttachmentArtifacts, type RunArtifact } from "./run-artifacts";
+import { inputMisfit } from "./factory-schemas";
 import { NEW_RUN_STAGE, countChildRuns, descendantRuns, runBreadcrumb, runStatus } from "./control-plane-runs";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import { findTwin, twinRefusal } from "./run-inputs";
@@ -119,8 +120,8 @@ const payloadOf = (payloadJson: string): Schema.Json =>
  * Create a queued child run under a parent run's stage and the parent's child_workflow activity
  * that waits on it, in the caller's transaction. The child is pinned to its factory's definition
  * and stores its parent-close policy (the configured default unless the spawn names one).
- * A finished parent spawns nothing new (conflict); a spawn of a factory without a workflow, past
- * MAX_WORKFLOW_DEPTH or past the per-parent maximum is a bad_request. A repeat (the same child id and input, or no id and the same parent
+ * A finished parent spawns nothing new (conflict); a spawn of a factory without a workflow, with an input that
+ * the workflow cannot read, past MAX_WORKFLOW_DEPTH or past the per-parent maximum is a bad_request. A repeat (the same child id and input, or no id and the same parent
  * stage and input) returns the child it made, whatever its status, and creates nothing; the same
  * id with another input is a conflict.
  */
@@ -185,6 +186,8 @@ export const spawnChildRun = (
   // Nothing would ever carry the child out, and its parent would wait for good.
   const refusal = factoryRefusal(db, spawn.factoryId);
   if (refusal !== undefined) return refuse("bad_request", refusal);
+  const misfit = inputMisfit(db, spawn.factoryId)(Option.getOrElse(decodeJson(spawn.payloadJson), () => ({})));
+  if (misfit !== undefined) return refuse("bad_request", `The input ${misfit}`);
   if (depth > MAX_WORKFLOW_DEPTH) {
     return refuse("bad_request", `Sub-workflow depth ${depth} exceeds maximum allowed depth (${MAX_WORKFLOW_DEPTH})`);
   }

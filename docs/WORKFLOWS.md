@@ -29,7 +29,7 @@ pnpm factorify cp queues.push --queueId default \
   --json '{"factoryId":"note","items":[{"title":"Tides","payloadJson":"{\"topic\":\"tides\"}"}]}'
 ```
 
-When the input of one item is not a JSON object, the whole push is refused, and the answer names the item. Send a long id as text: JSON changes the last digits of a whole number above 9007199254740991.
+When the input of one item is not a JSON object, or the workflow could not read it, the whole push is refused, and the answer names the item and all that is wrong with it. A schedule, a webhook's delivery and a child run are refused in the same way. Send a long id as text: JSON changes the last digits of a whole number above 9007199254740991.
 
 An item with the title and the input of an earlier run of the factory is skipped, and `duplicateRunIds` names that run. It is queued again when that run failed, timed out, was cancelled or was terminated, or when you name an arm that has not made it yet.
 

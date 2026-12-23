@@ -7,10 +7,11 @@ import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
 import { Array as Arr } from "effect";
 import { factoryRefusal, OPEN_RUN_STATUSES } from "@domains/factory-runs";
 import { factoryRuns } from "@domains/factory-runs/schema";
-import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { type ControlPlaneSqlite, parseJsonObject } from "@factorify/runtime";
 import { computeNextFire, computeUpcomingFireIsos } from "./schedule";
 import type { ScheduledRun, ScheduleObstacle, WorkflowScheduleView } from "./schedule-schema";
 import { workflowSchedules } from "./schema";
+import { scheduleMisfit } from "./trigger-fit";
 
 export type WorkflowSchedule = typeof workflowSchedules.$inferSelect;
 
@@ -74,16 +75,18 @@ export const scheduleViewer = (db: ControlPlaneSqlite, rows: ReadonlyArray<Workf
       .all(),
     ({ scheduleId }) => scheduleId,
   );
-  const factoryObstacles = new Map([...new Set(rows.map((row) => row.factory_id))].map((id) => [id, factoryRefusal(db, id)] as const));
+  /** Why a factory can run nothing, and what it says of the values that a schedule has. */
+  const factories = new Map([...new Set(rows.map((row) => row.factory_id))].map((id) => [id, { refusal: factoryRefusal(db, id), misfit: scheduleMisfit(db, id) }] as const));
   return (row: WorkflowSchedule): WorkflowScheduleView => {
     const openRuns = open[row.id] ?? [];
     const [oldest] = openRuns;
+    const factory = factories.get(row.factory_id);
     return {
       ...row,
       upcomingRuns: row.status === "active" ? computeUpcomingFireIsos(row.cron_expr, row.timezone, 3, now) : [],
       lastRuns: (last[row.id] ?? []).map(runOf),
       openRuns: { count: openRuns.length, oldest: oldest ? runOf(oldest) : null },
-      obstacle: obstacleOf(row, factoryObstacles.get(row.factory_id), oldest !== undefined, now),
+      obstacle: obstacleOf(row, factory?.refusal ?? factory?.misfit(parseJsonObject(row.payload_json)), oldest !== undefined, now),
     };
   };
 };

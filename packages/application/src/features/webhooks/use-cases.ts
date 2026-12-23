@@ -17,6 +17,10 @@ const deliver = (deps: Pick<ControlPlaneDeps, "webhooks" | "bus">, delivery: Par
         if (result.status === "filtered") deps.bus.emit("webhook.updated", { triggerId: delivery.triggerId });
       }),
     ),
+    // Nothing is kept of a delivery that is refused, and its sender may be a service that tells nobody.
+    Effect.tapError(({ code, message }) =>
+      code === "bad_request" && delivery.testKey === undefined ? Effect.logWarning(`Webhook "${delivery.triggerId}" refused a delivery: ${message}`) : Effect.void,
+    ),
   );
 
 const triggerNotFound = () => refuse("not_found", "Webhook trigger not found");

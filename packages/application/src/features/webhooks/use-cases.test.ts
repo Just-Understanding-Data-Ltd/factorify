@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Logger } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeAuditLog } from "@domains/audit";
 import { pacingOff } from "@domains/bandit-arms/testing";
@@ -70,6 +70,20 @@ describe("webhook use cases", () => {
     expect(deliveries.map((d) => [d.delivery_key, d.status, d.enqueued_run_id])).toEqual([
       ["d-1", "enqueued", enqueued.runId],
     ]);
+  });
+
+  it("writes to the log why a delivery was refused, since its sender alone is told and nothing is kept of it", async () => {
+    const { db, deps, trigger, signingSecretOnce } = await setup();
+    db.raw.exec(`UPDATE factories SET workflow_name = NULL, workflow_version = NULL`);
+    const logged: Array<string> = [];
+    const refused = <A, E>(call: Effect.Effect<A, E>) =>
+      Effect.runPromise(Effect.flip(call).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([Logger.make(({ message }) => logged.push(String(message)))]))));
+    const headers = { "x-factorify-signature": signWebhookPayload("{}", signingSecretOnce) };
+    const { message } = await refused(ingestWebhook.run(deps, { triggerId: trigger.id, rawBody: "{}", headers }));
+    expect(logged).toEqual([`Webhook "${trigger.id}" refused a delivery: ${message}`]);
+    // Whoever tests it is told.
+    await refused(testWebhook.run(deps, { triggerId: trigger.id, rawBody: "{}" }));
+    expect(logged).toHaveLength(1);
   });
 
   it("announces a delivery that its filter left out, so that a page that shows the trigger reads it again", async () => {

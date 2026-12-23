@@ -26,6 +26,7 @@ import type { ScheduleFiringSchema, WorkflowScheduleView } from "./schedule-sche
 import { LEFT_OUT, MISSED, scheduleViewer, type WorkflowSchedule } from "./schedule-views";
 import { workflowSchedules } from "./schema";
 import { type CreateScheduleInput, MAX_BATCH_SIZE, type UpdateScheduleInput } from "./trigger-inputs";
+import { scheduleMisfit } from "./trigger-fit";
 import { targetAfter } from "./trigger-target";
 
 export type ScheduleTriggerOutcome = typeof ScheduleFiringSchema.Type & {
@@ -64,6 +65,16 @@ const payloadText = (raw: string): string | ControlPlaneError => {
   const text = raw.trim() || "{}";
   const refusal = inputRefusal(text);
   return refusal === undefined ? text : refuse("bad_request", refusal);
+};
+
+/**
+ * Why its runs could only fail, where something of that has changed: a schedule that did not fit before can still be
+ * paused or renamed. One of a factory that can run nothing is saved, and says so.
+ */
+const misfitOf = (db: ControlPlaneSqlite, { factory_id, payload_json }: Pick<WorkflowSchedule, "factory_id" | "payload_json">, before?: WorkflowSchedule): ControlPlaneError | undefined => {
+  if ((before?.factory_id === factory_id && before.payload_json === payload_json) || factoryRefusal(db, factory_id) !== undefined) return undefined;
+  const why = scheduleMisfit(db, factory_id)(parseJsonObject(payload_json));
+  return why === undefined ? undefined : refuse("bad_request", why);
 };
 
 /** When a schedule with these times is first due after `now`, or the refusal of one that never is. */
@@ -184,7 +195,8 @@ const triggerInTx = (
   const earlier = due?.earlier ?? 0;
 
   // A schedule outlives its factory's workflow: an operator is told at once, a tick says so on the schedule.
-  const refusal = factoryRefusal(tx, row.factory_id);
+  const schedulePayload = parseJsonObject(row.payload_json);
+  const refusal = factoryRefusal(tx, row.factory_id) ?? scheduleMisfit(tx, row.factory_id)(schedulePayload);
   if (refusal !== undefined) {
     if (manual) return refuse("bad_request", refusal);
     return settle("skipped", earlier + (due ? 1 : 0) + row.buffered_pending, { last_error: refusal, buffered_pending: 0 });
@@ -210,7 +222,6 @@ const triggerInTx = (
 
   const scheduledKey = manual ? ts : (due?.latest ?? `buffered:${ts}`);
   const count = clampBatch(row.batch_size);
-  const schedulePayload = parseJsonObject(row.payload_json);
   const pacing = currentPacing(tx, pacingSettings, now.getTime());
   const createdRunIds: Array<string> = [];
 
@@ -316,6 +327,8 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite, pacingSettings: ()
         if (nextRunAt instanceof ControlPlaneError) return nextRunAt;
         const payloadJson = payloadText(input.payloadJson ?? "{}");
         if (payloadJson instanceof ControlPlaneError) return payloadJson;
+        const misfit = misfitOf(tx, { factory_id: factoryId, payload_json: payloadJson });
+        if (misfit) return misfit;
 
         const queueId = input.queueId?.trim() || "default";
         ensureIntakeQueue(tx, { id: queueId, updatedAt: ts });
@@ -358,10 +371,13 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite, pacingSettings: ()
         if (nextRunAt instanceof ControlPlaneError) return nextRunAt;
         const payloadJson = patch.payloadJson !== undefined ? payloadText(patch.payloadJson) : existing.payload_json;
         if (payloadJson instanceof ControlPlaneError) return payloadJson;
+        const target = targetAfter(existing, patch);
+        const misfit = misfitOf(tx, { ...target, payload_json: payloadJson }, existing);
+        if (misfit) return misfit;
         const row = {
           ...existing,
           name: patch.name?.trim() || existing.name,
-          ...targetAfter(existing, patch),
+          ...target,
           cron_expr: cronExpr,
           timezone,
           status: patch.status ?? existing.status,

@@ -4,16 +4,17 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { signWebhookPayload } from "@domains/factories";
 import { pinnedWorkflow } from "@domains/factory-runs";
+import { acceptedBy } from "@factorify/sdk/protocol";
 import { runMigrations } from "../../platform/db/migrations";
 import { openTestDb } from "../../platform/testing";
 import { checkVerticalPlugin, registerVerticalPlugin } from "../plugins";
 import { addStagesFactory, ARTICLE, factory, ok, openWorkflowTest, T0, type WorkflowTest } from "./testing";
 import { resolveApproval } from "../../features/approvals/use-cases";
 import { addBenchmarkCase, replayBenchmark } from "../../features/benchmarks/use-cases";
-import { proposeTopics } from "../../features/queues/use-cases";
+import { proposeTopics, pushCsvToQueue } from "../../features/queues/use-cases";
 import { resumeRun, spawnChildRun } from "../../features/runs/use-cases";
-import { createSchedule, triggerSchedule } from "../../features/schedules/use-cases";
-import { createWebhook, ingestWebhook } from "../../features/webhooks/use-cases";
+import { createSchedule, triggerSchedule, updateSchedule } from "../../features/schedules/use-cases";
+import { createWebhook, ingestWebhook, listWebhooks, testWebhook, updateWebhook } from "../../features/webhooks/use-cases";
 
 const rubricOf = (manifestJson: SQLOutputValue | undefined) =>
   Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ rubric: Schema.Json })))(manifestJson).rubric;
@@ -50,12 +51,13 @@ it("pins the factory's workflow and rubric on a run however it is created, over 
   expect([...pins.keys()].some((id) => id.startsWith("whrun"))).toBe(true);
 })));
 
+const runs = (t: WorkflowTest) => t.db.raw.prepare(`SELECT id FROM factory_runs ORDER BY id`).all().map((row) => row["id"]);
+/** What a refused call said. */
+const refusal = <A, E extends { readonly code: string; readonly message: string }, R>(call: Effect.Effect<A, E, R>) =>
+  call.pipe(Effect.match({ onSuccess: () => "queued", onFailure: ({ code, message }) => `${code}: ${message}` }));
+
 describe("a factory that cannot run", () => {
   const cannotRun = ["old", "no-such-factory"];
-  const runs = (t: WorkflowTest) => t.db.raw.prepare(`SELECT id FROM factory_runs ORDER BY id`).all().map((row) => row["id"]);
-  /** What a refused call said. */
-  const refusal = <A, E extends { readonly code: string; readonly message: string }, R>(call: Effect.Effect<A, E, R>) =>
-    call.pipe(Effect.match({ onSuccess: () => "queued", onFailure: ({ code, message }) => `${code}: ${message}` }));
 
   it("has every way of queueing a run refused as a bad request that names it", () => Effect.runPromise(Effect.gen(function* () {
     const t = yield* openWorkflowTest();
@@ -116,6 +118,123 @@ describe("a factory that cannot run", () => {
     yield* registerVerticalPlugin(t.db, { id: "test", name: "Test", version: "2", rubrics: [], arms: [], factories: [factory("fac")] });
     expect(yield* deliver).toMatchObject({ status: "enqueued" });
     vi.useRealTimers();
+  })));
+});
+
+describe("an input that its factory's workflow cannot read", () => {
+  const Article = Schema.Struct({ topic: Schema.String, words: Schema.optionalKey(Schema.Int) });
+  const settings = acceptedBy(Schema.Struct({ tone: Schema.Literals(["direct", "dry"]) }));
+  const takes = <A, I>(t: WorkflowTest, input: Schema.Codec<A, I>) =>
+    registerVerticalPlugin(t.db, { id: "strict", name: "Strict", version: "1", rubrics: [], arms: [{ id: "strict-dry", factoryId: "strict", slug: "dry", status: "active", configJson: '{"tone":"dry"}' }], factories: [factory("strict", { schemas: { input: acceptedBy(input), settings } })] });
+  const open = Effect.gen(function* () {
+    const t = yield* openWorkflowTest();
+    yield* takes(t, Article);
+    const queue = { queueId: "typo", factoryId: "strict" };
+    return {
+      ...t,
+      items: (...given: ReadonlyArray<Schema.JsonObject>) =>
+        t.deps.queueAndon.pushBatch("typo", { factoryId: "strict", items: given.map((input, index) => ({ title: `Article ${index + 1}`, payloadJson: JSON.stringify(input) })) }),
+      topics: (...given: ReadonlyArray<readonly [title: string, input: Schema.JsonObject]>) =>
+        proposeTopics.run(t.deps, { ...queue, topics: given.map(([title, input]) => ({ title, payloadJson: JSON.stringify(input) })) }),
+      csv: (csv: string) => pushCsvToQueue.run(t.deps, { ...queue, csv }),
+      schedule: (input: Schema.JsonObject) => createSchedule.run(t.deps, { name: "Hourly", factoryId: "strict", cronExpr: "0 * * * *", payloadJson: JSON.stringify(input) }),
+      queues: () => t.db.raw.prepare(`SELECT id FROM queues ORDER BY id`).all().map((row) => row["id"]),
+    };
+  });
+
+  // @spec INV-WF-126
+  it("is refused whichever way a run is asked for, in words that say all that is wrong, and nothing is written", () => Effect.runPromise(Effect.gen(function* () {
+    const t = yield* open;
+    yield* t.push("parent");
+    const why = `does not fit what "strict" takes: Missing key at ["topic"], Expected number at ["words"]`;
+    const bad = { words: "many" };
+    const spawn = spawnChildRun.run(t.deps, { parentRunId: "parent", parentStageId: "a", factoryId: "strict", title: "C", payloadJson: JSON.stringify(bad) });
+    const before = t.queues();
+    expect(yield* refusal(t.items({ topic: "Tea" }, bad))).toBe(`bad_request: Item 2 ("Article 2") ${why}. Nothing in this batch was queued`);
+    expect(yield* refusal(t.csv("title,words\nTea,many"))).toBe(`bad_request: Item 1 ("Tea") ${why}. Nothing in this batch was queued`);
+    expect(yield* refusal(t.topics(["Tea", { topic: "Tea" }], ["Coffee", bad]))).toBe(`bad_request: Topic 2 ("Coffee") ${why}. Nothing in this proposal was queued`);
+    expect(yield* refusal(t.schedule(bad))).toBe(`bad_request: What it starts its runs with ${why}`);
+    expect(yield* refusal(spawn)).toBe(`bad_request: The input ${why}`);
+    expect(t.queues()).toEqual(before);
+    expect(runs(t)).toEqual(["parent"]);
+    const parent = yield* t.take("parent");
+    expect(yield* parent.ask({ kind: "child", name: "part", factoryId: "strict", title: "Part", input: "Tea" })).toEqual({
+      state: "ready",
+      outcome: { ok: false, error: { signature: "child_refused", message: `The input does not fit what "strict" takes: Expected object` } },
+    });
+  })));
+
+  // @spec INV-WF-126
+  it("is told from one that fits, from one that was there before, and from what nobody can know", () => Effect.runPromise(Effect.gen(function* () {
+    const t = yield* open;
+    // What the workflow does not name is no mistake: it takes no notice of it.
+    const first = yield* t.items({ topic: "Tea", words: 3, extra: "more" });
+    expect(first.enqueued).toHaveLength(1);
+    expect((yield* t.topics(["Coffee", { topic: "Coffee" }])).accepted).toHaveLength(1);
+    // Its next version needs more. A run that is there is not made again, so what it was given is as good as it was.
+    yield* takes(t, Schema.Struct({ ...Article.fields, audience: Schema.String }));
+    expect(yield* t.items({ topic: "Tea", words: 3, extra: "more" })).toMatchObject({ enqueued: [], duplicateRunIds: first.enqueued });
+    expect(yield* t.topics(["coffee", {}])).toMatchObject({ accepted: [], rejected: [{ title: "coffee", reason: "duplicate_existing" }] });
+    expect(yield* refusal(t.items({ topic: "Cake" }))).toContain(`Missing key at ["audience"]`);
+    // The factory "fac" says nothing of what it takes.
+    expect((yield* t.push("anything", "fac", { words: "many" })).enqueued).toEqual(["anything"]);
+  })));
+
+  // @spec INV-WF-126
+  it("is refused of a schedule when it is saved, set off or due, and the schedule can still be paused, renamed and mended", () => Effect.runPromise(Effect.gen(function* () {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+    const t = yield* open;
+    // What it starts its runs with also changes the settings of their arm.
+    expect(yield* refusal(t.schedule({ topic: "Tea", tone: "bold" }))).toBe(`bad_request: What it starts its runs with does not fit the settings of "strict": Expected "direct" | "dry" at ["tone"]`);
+    const { schedule } = yield* t.schedule({ topic: "Tea", tone: "direct" });
+    expect(schedule.obstacle).toBeNull();
+    const change = (patch: Omit<Parameters<typeof updateSchedule.run>[1], "scheduleId">) => updateSchedule.run(t.deps, { scheduleId: schedule.id, ...patch });
+    const mistake = `What it starts its runs with does not fit what "strict" takes: Missing key at ["topic"]`;
+    expect(yield* refusal(change({ payloadJson: "{}" }))).toBe(`bad_request: ${mistake}`);
+
+    yield* takes(t, Schema.Struct({ ...Article.fields, audience: Schema.String }));
+    const outdated = `What it starts its runs with does not fit what "strict" takes: Missing key at ["audience"]`;
+    expect(yield* refusal(triggerSchedule.run(t.deps, { scheduleId: schedule.id }))).toBe(`bad_request: ${outdated}`);
+    expect(yield* t.deps.schedules.tickDueSchedules(new Date(schedule.next_run_at), 3_600)).toMatchObject([{ outcome: "skipped", createdRunIds: [] }]);
+    expect(yield* t.deps.schedules.getSchedule(schedule.id)).toMatchObject({ last_error: outdated, obstacle: { kind: "factory", message: outdated } });
+    expect((yield* change({ name: "Now and then", status: "paused" })).schedule).toMatchObject({ name: "Now and then", status: "paused" });
+    expect((yield* change({ payloadJson: '{"topic":"Tea","audience":"cooks"}', status: "active" })).schedule).toMatchObject({ obstacle: null });
+    expect((yield* triggerSchedule.run(t.deps, { scheduleId: schedule.id })).createdRunIds).toHaveLength(1);
+    // Another factory takes something else.
+    const elsewhere = yield* createSchedule.run(t.deps, { name: "Other", factoryId: "fac", cronExpr: "0 * * * *" });
+    expect(yield* refusal(updateSchedule.run(t.deps, { scheduleId: elsewhere.schedule.id, factoryId: "strict" }))).toContain(`Missing key at ["topic"], Missing key at ["audience"]`);
+    vi.useRealTimers();
+  })));
+
+  // @spec INV-WF-126
+  it("is refused of a webhook when no delivery could fit, and of a delivery that does not, which is taken once it does", () => Effect.runPromise(Effect.gen(function* () {
+    const t = yield* open;
+    const hook = (payloadMap: Parameters<typeof createWebhook.run>[1]["payloadMap"], factoryId = "strict") => createWebhook.run(t.deps, { name: "Hook", factoryId, ...(payloadMap ? { payloadMap } : {}) });
+    const topic = { targetField: "topic", sourcePath: "title" };
+    const words = { targetField: "words", sourcePath: "length" };
+    expect(yield* refusal(hook([words]))).toBe(`bad_request: Its payload map gives no "topic", which "strict" needs`);
+    expect(yield* refusal(hook([topic, { ...words, fallback: "many" }]))).toBe(`bad_request: The fallback of "words" in its payload map does not fit what "strict" takes: Expected number`);
+    const loose = yield* hook([words], "fac");
+    expect(yield* refusal(updateWebhook.run(t.deps, { triggerId: loose.trigger.id, factoryId: "strict" }))).toBe(`bad_request: Its payload map gives no "topic", which "strict" needs`);
+
+    const { trigger, signingSecretOnce } = yield* hook([topic, { ...words, fallback: 300 }]);
+    expect(trigger.obstacle).toBeNull();
+    const deliver = (body: Schema.JsonObject, id: string) => {
+      const rawBody = JSON.stringify(body);
+      return ingestWebhook.run(t.deps, { triggerId: trigger.id, rawBody, headers: { "x-factorify-signature": signWebhookPayload(rawBody, signingSecretOnce), "x-delivery-id": id } });
+    };
+    expect(yield* refusal(deliver({ length: 12 }, "d-1"))).toBe(`bad_request: This delivery does not fit what "strict" takes: Missing key at ["topic"]`);
+    expect(yield* refusal(testWebhook.run(t.deps, { triggerId: trigger.id, rawBody: '{"title":7}' }))).toContain(`Expected string at ["topic"]`);
+    expect(yield* deliver({ title: "Tea" }, "d-2")).toMatchObject({ status: "enqueued" });
+
+    yield* takes(t, Schema.Struct({ ...Article.fields, audience: Schema.String }));
+    expect((yield* listWebhooks.run(t.deps, {})).triggers.find(({ id }) => id === trigger.id)?.obstacle).toBe(`Its payload map gives no "audience", which "strict" needs`);
+    expect(yield* refusal(deliver({ title: "Cake" }, "d-3"))).toContain(`Missing key at ["audience"]`);
+    yield* takes(t, Article);
+    // Nothing was kept of the one that was refused, so that the sender's next try is not taken for a duplicate.
+    expect(yield* deliver({ title: "Cake" }, "d-3")).toMatchObject({ status: "enqueued" });
+    expect(t.db.raw.prepare(`SELECT total_deliveries, matched_deliveries FROM webhook_triggers WHERE id = ?`).get(trigger.id)).toEqual({ total_deliveries: 2, matched_deliveries: 2 });
   })));
 });
 

@@ -27,6 +27,7 @@ export * from "./run-reviews";
 export * from "./run-comparisons";
 export * from "./run-reward";
 export * from "./run-version-pin";
+export * from "./factory-schemas";
 export * from "./run-reset";
 export * from "./stage-run-retirement";
 export * from "./run-retention";
