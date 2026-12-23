@@ -416,6 +416,11 @@ invariants:
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
+  - id: INV-WF-085
+    rule: "When a test replays a run's history through a workflow with `replayRun`, no step shall be carried out, and the answer shall name the earliest finished entry that was left out, what the workflow asks for next, and what the run would fail with."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/sdk/src/replay-run.test.ts
 
 failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."
