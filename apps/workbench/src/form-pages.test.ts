@@ -139,9 +139,9 @@ describe("the signed webhooks", () => {
       .sent(ToastProvider, toast.warning({ id: "wh-Webhook trigger is paused", title: "Webhook trigger is paused" }));
   });
 
-  it("are read again without the rest of the page when they could not be read", () => {
-    HtmlScene.start(WebhooksSection, {}).loadFailed("webhooks", busy).loaded("factories", factories)
-      .click(button("Retry")).expectHas(RefreshTagsCommand.make({ scope: "webhooks" }).pipe(Command.asNoop));
+  it("are read again together with the factories that a new one needs", () => {
+    HtmlScene.start(WebhooksSection, {}).loadFailed("webhooks", busy).loadFailed("factories", busy)
+      .click(button("Retry")).expectHas(RefreshTagsCommand.make({ scope: "all" }).pipe(Command.asNoop));
   });
 
   it("are made from the form, and show their secret once", () => {

@@ -87,7 +87,8 @@ export const BanditsPage = Html.component({
   head: () => [Head.title("Bandits & GEPA · Factorify")],
   update: ($, message) =>
     BanditsMsg.match(message, {
-      Refresh: () => $.run(refresh("bandits")),
+      // The page also shows the factories and what people said, which are read by themselves.
+      Refresh: () => $.run(refresh("all")),
       TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Bandits({ search: mergeUrlSearch($.props, change.search) }))),
       SampleArm: ({ factoryId, pacingEnabled }) =>
         $.evolve({ busy: true }).run(

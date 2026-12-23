@@ -121,7 +121,8 @@ export const WebhooksSection = Html.component({
         $.evolve({ busy: true }).run(
           DeleteWebhookCommand.make({ id }).pipe(ends(() => did("Deleted webhook trigger"))),
         ),
-      Refresh: () => $.run(refresh("webhooks")),
+      // The form needs the factories too, and they may have failed together with the webhooks.
+      Refresh: () => $.run(refresh("all")),
       Done: ({ tone, message: text }) =>
         $.send(ToastProvider, toast[tone]({ id: `wh-${text}`, title: text })).evolve({ busy: false }),
       Failed: ({ error }) =>

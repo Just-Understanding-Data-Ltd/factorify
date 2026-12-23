@@ -23,7 +23,7 @@ const { AnnotateRun, Annotations, Audit, Bandits, Events, Queue, Sessions, Workf
 const row = (words: string) =>
   Locator.make(`the row of ${words}`, (root) => Locator.all(root, tag("tr")).filter((tr) => Locator.textOf(tr).includes(words)));
 const inspect = (runId: string) => navigatePush(WorkflowDetail({ params: { runId }, search: {} }));
-const refresh = (scope: "queue" | "workflows") => RefreshTagsCommand.make({ scope }).pipe(Command.asNoop);
+const refresh = (scope: "queue" | "workflows" | "all") => RefreshTagsCommand.make({ scope }).pipe(Command.asNoop);
 
 const busy = new WorkbenchApiError({ status: 500, message: "Busy", path: "/" });
 const factories = [factoryRow("articles"), factoryRow("clips")];
@@ -266,7 +266,7 @@ describe("the arms", () => {
     providerPacing: { weights: [], config: { enabled: false, reserveFloorPct: 0 } },
   };
   const said = { annotations: [], total: 8, hasMore: false, nextCursor: null, alignment: { cohensKappa: 0.61, totalPairs: 8, agreementRate: 0.75 } };
-  const open = (props: { readonly factory?: string | undefined; readonly q?: string; readonly page?: string } = {}) => 
+  const open = (props: { readonly factory?: string | undefined; readonly q?: string; readonly page?: string } = {}) =>
     HtmlScene.start(BanditsPage, { factory: "articles", ...props }).loaded("data", data).loaded("factories", factories).loaded("annotations", said).loaded("providers", []);
 
   it("show how each does, by any word of the arm", () => {
@@ -288,6 +288,12 @@ describe("the arms", () => {
     open().expect(text("Human-vs-AI kappa: 0.61 (8 paired annotations, 75% agreement).")).toExist();
     HtmlScene.start(BanditsPage, {}).loaded("data", data).loaded("factories", factories).loaded("providers", []).loadFailed("annotations", busy)
       .expect(row("dry")).toExist().expect(text("Human-vs-AI kappa: -.")).toExist();
+  });
+
+  // Without the factories no arm can be drawn, so reading only the arms again would not be enough.
+  it("are read again together with the factories and the annotations when they could not be read", () => {
+    HtmlScene.start(BanditsPage, {}).loadFailed("data", busy).loadFailed("factories", busy).loadFailed("annotations", busy).loaded("providers", [])
+      .click(button("Retry")).expectHas(refresh("all"));
   });
 
   // Saving a percentage once overwrote the reset time and the reserve floor that the server had stored.
