@@ -5,7 +5,8 @@
  */
 import { Effect, Struct } from "effect";
 import { declaredAgents } from "@domains/bandit-arms";
-import { approvalOf, type ApprovalRule, chooseApproval, FactorySchema, inferPayloadFields } from "@domains/factories";
+import { approvalOf, type ApprovalRule, chooseApproval, FactorySchema, payloadFieldsOf } from "@domains/factories";
+import { declaredSchemas } from "@domains/factory-runs";
 import { optimizerPlugin, PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { attempt } from "@factorify/runtime";
 import { countWaiting, letWaitingRunsGo } from "../../workflows/review-rule";
@@ -25,7 +26,7 @@ export const listFactories = useCase({
           ...Struct.pick(factory, Struct.keys(FactorySchema.fields)),
           approval: approvalOf(factory),
           agents: declaredAgents(factory.agents_json),
-          payloadFields: inferPayloadFields(arms.filter((arm) => arm.factory_id === factory.id).map((arm) => arm.config_json)),
+          payloadFields: payloadFieldsOf(declaredSchemas(factory.payload_schema_json), arms.filter((arm) => arm.factory_id === factory.id).map((arm) => arm.config_json)),
         })),
         rubrics: (yield* deps.rubrics.list()).filter(({ id }) => !optimizerPlugin.rubrics.some((rubric) => rubric.id === id)),
       };

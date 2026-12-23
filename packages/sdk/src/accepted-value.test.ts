@@ -90,6 +90,8 @@ describe("the fields of an object", () => {
     ];
     expect(fieldsOf(accepted(Topic))).toEqual(fields);
     expect(fieldsOf(accepted(Topic.annotate({ identifier: "Topic" })))).toEqual(fields);
+    // So is one whose schema has a name of its own.
+    expect(fieldsOf(accepted(Schema.Struct({ topic: Schema.String.annotate({ identifier: "Name" }) })))).toEqual([{ name: "topic", schema: { type: "string" }, isRequired: true }]);
     // Whatever else is accepted has no fields that anybody could name.
     for (const schema of [Schema.String, Schema.Json, Schema.Struct({}), Schema.Record(Schema.String, Schema.String), Schema.Union([Topic, Schema.String])]) {
       expect(fieldsOf(accepted(schema))).toEqual([]);

@@ -43,7 +43,8 @@ interface Field {
 export const fieldsOf = (accepted: AcceptedValue): ReadonlyArray<Field> =>
   Option.match(readFields(itself(accepted)), {
     onNone: () => [],
-    onSome: ({ properties, required = [] }) => Object.entries(properties).map(([name, schema]) => ({ name, schema, isRequired: required.includes(name) })),
+    onSome: ({ properties, required = [] }) =>
+      Object.entries(properties).map(([name, schema]) => ({ name, schema: itself({ ...accepted, schema }), isRequired: required.includes(name) })),
   });
 
 /** What is accepted of an object as long as fields may still be missing. */
