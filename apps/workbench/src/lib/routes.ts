@@ -92,6 +92,17 @@ const reviewPage = (runId: string, entry?: string) => WorkbenchRoute.AnnotateRun
 export const openRun = (runId: string) => navigatePush(runPage(runId));
 export const reviewRun = (runId: string, entry?: string) => navigatePush(reviewPage(runId, entry));
 export const openComparisonPage = (comparisonId: string) => navigatePush(WorkbenchRoute.Comparison({ params: { comparisonId } }));
+interface ConversationPlace {
+  readonly runId: string;
+  readonly stageId: string | null;
+  readonly sessionId: string;
+}
+/** The page of a run, with one of its conversations open over it. */
+const conversationPage = ({ runId, stageId, sessionId }: ConversationPlace) =>
+  WorkbenchRoute.WorkflowDetail({ params: { runId }, search: filled({ stage: stageId, session: sessionId }) });
+export const openConversation = (place: ConversationPlace) => navigatePush(conversationPage(place));
+/** Where a link to a conversation leads. */
+export const conversationHref = (place: ConversationPlace): string => WorkbenchRoute.print(conversationPage(place));
 /** Where a link to a run leads. */
 export const runHref = (runId: string): string => WorkbenchRoute.print(runPage(runId));
 /** Where a link to the review of a run leads. */

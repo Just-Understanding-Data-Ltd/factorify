@@ -20,6 +20,8 @@ export type AgentStreamItemRow = RunHierarchy["streamItems"][number];
 export type WorkflowSignalRow = RunHierarchy["signals"][number];
 export type AgentMessageRow = RunHierarchy["agentThread"][number];
 export type SessionRow = RunHierarchy["sessions"][number];
+/** A session in the list of all, with the run it is of and how far it has come. */
+export type ListedSessionRow = AnswerOf<typeof cp.sessions.listSessions>["sessions"][number];
 export type ApprovalRow = RunHierarchy["pendingApprovals"][number];
 export type FactoryEventRow = RunHierarchy["events"][number];
 export type RunsPageData = AnswerOf<typeof cp.runTelemetry.listRuns>;

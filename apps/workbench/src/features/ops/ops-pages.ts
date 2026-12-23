@@ -1,19 +1,16 @@
-import { Schema } from "effect";
-import { Head, UiSchema } from "effect/ui";
+import { Clock, Schema, Stream } from "effect";
+import { Head, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shared/query-view";
-import { CopyableId, CopyIdByName } from "@wb/components/shared/copyable-id";
 import { PageHeader } from "@wb/components/shared/page-title";
-import { ProviderLogo } from "@wb/components/shared/provider-logo";
-import { StatusBadge } from "@wb/components/shared/status-badge";
 import { DayAndTime } from "@wb/components/shared/when";
-import { Button } from "@wb/components/ui/button";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/lib/table-url-state";
-import type { AuditRow, FactoryEventRow, SessionRow } from "@wb/lib/types";
+import type { AuditRow, FactoryEventRow, ListedSessionRow } from "@wb/lib/types";
 import { AuditLogQuery, EventsLogQuery, SessionsListQuery } from "@wb/features/ops/queries";
+import { sessionColumns, sessionWords } from "@wb/features/ops/session-rows";
 import { refresh } from "@wb/lib/queries";
-import { navigatePush, navigateTable, runHref, WorkbenchRoute } from "@wb/lib/routes";
+import { navigatePush, navigateTable, openConversation, openRun, runHref, WorkbenchRoute } from "@wb/lib/routes";
 
 const EventsMsg = UiSchema.TaggedEnum({
   Refresh: {},
@@ -96,106 +93,67 @@ export const EventsPage = Html.component({
 });
 
 const SessionsMsg = UiSchema.TaggedEnum({
+  /** The clock went on, so that the times stay true. */
+  Ticked: { now: Schema.Number },
   Refresh: {},
   TableChanged: { change: TableChange },
-  OpenSessionInWorkflow: { runId: Schema.String, stageId: Schema.NullOr(Schema.String), sessionId: Schema.String },
+  Opened: { runId: Schema.NullOr(Schema.String), stageId: Schema.NullOr(Schema.String), sessionId: Schema.String },
+  OpenedRun: { runId: Schema.String },
 });
 
 export const SessionsPage = Html.component({
   name: "SessionsPage",
   props: WorkbenchRoute.cases.Sessions.fields.search,
-  model: Schema.Struct({}),
+  /** Null until the clock was read. */
+  model: Schema.Struct({ now: Schema.NullOr(Schema.Number) }),
   message: SessionsMsg,
   queries: {
     sessions: { query: SessionsListQuery, args: ({ props }) => ({ runId: props.runId }) },
   },
 }).make({
-  init: () => ({}),
-  head: () => [Head.title("Agent Sessions · Factorify")],
+  init: () => ({ now: null }),
+  head: () => [Head.title("Agent sessions · Factorify")],
+  subscriptions: () => [
+    Subscription.make(
+      "workbench/SessionsClock",
+      Stream.tick("5 seconds").pipe(Stream.mapEffect(() => Clock.currentTimeMillis), Stream.map((now) => SessionsMsg.Ticked({ now }))),
+    ),
+  ],
   update: ($, msg) =>
     SessionsMsg.match(msg, {
+      Ticked: ({ now }) => $.evolve({ now }),
       Refresh: () => $.run(refresh("sessions")),
       TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Sessions({ search: mergeUrlSearch($.props, change.search) }))),
-      OpenSessionInWorkflow: ({ runId, stageId, sessionId }) =>
-        $.run(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: { ...(stageId ? { stage: stageId } : {}), session: sessionId } }))),
+      // One without a run has no page that could show it.
+      Opened: ({ runId, stageId, sessionId }) => (runId === null ? $.model : $.run(openConversation({ runId, stageId, sessionId }))),
+      OpenedRun: ({ runId }) => $.run(openRun(runId)),
     }),
-  view: (h) => {
+  view: (h, { now }) => {
+    const opened = ({ run_id: runId, stage_id: stageId, session_id: sessionId }: ListedSessionRow) => SessionsMsg.Opened({ runId, stageId, sessionId });
     return h.div.class("space-y-4").children(
       PageHeader(h, {
-        title: "Agent Sessions",
+        title: "Agent sessions",
         // The control plane answers no more than these, unless it is asked for the sessions of one run.
         text: h.props.runId ? `The sessions of the run ${h.props.runId}.` : "The 100 sessions that were used last.",
         onRefresh: SessionsMsg.Refresh(),
       }),
       QueryView(h, h.queries.sessions, {
+        errorTitle: "The sessions can't be read",
         onRetry: SessionsMsg.Refresh(),
-        emptyTitle: "No agent sessions recorded yet",
+        emptyTitle: "No agent has worked yet",
+        emptyDescription: "A session begins when a step of a run asks an agent.",
         isEmpty: (rows) => rows.length === 0,
-        render: (rows) => {
-          const columns: ReadonlyArray<DataTableColumn<SessionRow, typeof SessionsMsg.Type>> = [
-            {
-              id: "session_id",
-              header: "Session",
-              sortValue: (s) => s.session_id,
-              render: (s) =>
-                h.div.class("flex flex-col items-start gap-0.5").children(
-                  CopyableId(h, s.session_id),
-                  s.native_session_id ? CopyIdByName(h, s.native_session_id, "Agent's own id") : null,
-                ),
-            },
-            {
-              id: "protocol",
-              header: "Agent",
-              sortValue: (s) => `${s.protocol}:${s.provider_id}`,
-              render: ({ protocol, provider_id: providerId }) =>
-                h.div.class("flex items-start gap-2").children(
-                  ProviderLogo(h, { protocol, name: providerId }, { class: "mt-0.5" }),
-                  h.div.class("min-w-0").children(providerId, h.div.class("text-muted-foreground").children(protocol)),
-                ),
-            },
-            {
-              id: "status",
-              header: "Status",
-              sortValue: (s) => s.status,
-              render: (s) => StatusBadge(h, s.status),
-            },
-            {
-              id: "run",
-              header: "Run",
-              sortValue: (s) => s.run_id,
-              render: ({ run_id: runId, stage_id: stageId }) => (runId ? RunLink(h, runId, stageId) : null),
-            },
-            { id: "used", header: "Last used", sortValue: (s) => s.updated_at, cellClass: "text-muted-foreground", render: (s) => DayAndTime(h, s.updated_at) },
-            {
-              id: "thread",
-              header: "What to do",
-              headerHidden: true,
-              align: "right",
-              render: ({ run_id: runId, stage_id: stageId, session_id: sessionId }) =>
-                runId
-                  ? Button(h, { variant: "outline", size: "xs" })
-                      .on("click", () =>
-                        SessionsMsg.OpenSessionInWorkflow({
-                          runId,
-                          stageId,
-                          sessionId,
-                        }),
-                      )
-                      .children("Open thread")
-                  : null,
-            },
-          ];
-
-          return DataTable(h, {
+        render: (rows) =>
+          DataTable(h, {
             rows,
-            rowKey: (s) => s.session_id,
+            rowKey: (session) => session.session_id,
             noun: "session",
-            columns,
-            search: { placeholder: "Search by session, agent or run", words: (s) => [s.session_id, s.protocol, s.provider_id, s.run_id] },
-            url: readTableUrlState(h.props, "status", "asc"),
+            columns: sessionColumns(h, { now, onOpen: opened, onOpenRun: (runId) => SessionsMsg.OpenedRun({ runId }) }),
+            onRowClick: opened,
+            search: { placeholder: "Search by step, run or agent", words: sessionWords },
+            url: readTableUrlState(h.props, "used"),
             onChange: (change) => SessionsMsg.TableChanged({ change }),
-          });
-        },
+          }),
       }),
     );
   },
