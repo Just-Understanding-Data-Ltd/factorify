@@ -156,7 +156,7 @@ export const reviewRun = useCase({
       if (!subject) return yield* noSuchRun(runId);
       const { annotations } = yield* deps.annotations.list({ runId }, { limit: MOST_ANNOTATIONS });
       return { ...subject, ...(yield* deps.runComparisons.others(runId)), annotations, settings: yield* deps.reviewSettings.get(subject.run.factoryId) };
-    }).pipe(Effect.mapError(fromDomainError)),
+    }),
 });
 
 export const diagnoseRun = useCase({

@@ -1,6 +1,2 @@
-import { Data } from "effect";
-
-export class DurableWorkflowError extends Data.TaggedError("DurableWorkflowError")<{
-  readonly code: "bad_request" | "not_found" | "conflict" | "payload_too_large" | "db_error";
-  readonly message: string;
-}> {}
+/** The name that durable-workflow.ts has for the control plane's own error. */
+export { ControlPlaneError as DurableWorkflowError } from "@factorify/runtime";

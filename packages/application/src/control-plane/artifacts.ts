@@ -140,7 +140,6 @@ export const locateComparedFile = (
 ): Effect.Effect<LocatedArtifact, ControlPlaneError> => {
   const missing = refuse("not_found", `Comparison ${comparisonId} has no file ${side}/${n} to send`);
   return deps.runComparisons.file(comparisonId, side, n).pipe(
-    Effect.mapError(fromDomainError),
     Effect.flatMap(({ runId, filename }) => locateRunArtifact(deps, runId, filename)),
     Effect.mapError(({ code }) => (code === "not_found" ? missing : refuse(code, `File ${side}/${n} of comparison ${comparisonId} cannot be read`))),
     // A record is sent as it is stored, with the run's id in it.

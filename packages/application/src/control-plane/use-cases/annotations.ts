@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { computeJudgeAlignment } from "@domains/rubrics";
 import { encodeKeysetCursor, readKeysetCursor } from "../db/keyset";
 import type { AnnotationVerdict } from "@factorify/sdk/protocol";
-import { type ControlPlaneDeps, fromDomainError, useCase } from "../use-case";
+import { type ControlPlaneDeps, useCase } from "../use-case";
 import * as contract from "../catalog/annotations";
 
 const MOST_PER_PAGE = 200;
@@ -45,7 +45,7 @@ export const createAnnotation = useCase({
   deps: ["runReviews", "enterpriseRepo", "instrumentation", "bus"],
   run: (deps, input) =>
     Effect.gen(function* () {
-      const kept = yield* deps.runReviews.annotate(input).pipe(Effect.mapError(fromDomainError));
+      const kept = yield* deps.runReviews.annotate(input);
       yield* announceAnnotation(deps, input);
       return { ok: true as const, ...kept };
     }),
