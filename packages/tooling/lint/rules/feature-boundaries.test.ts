@@ -43,6 +43,7 @@ new RuleTester({ cwd: root }).run("feature-boundaries", rule, {
       { filename: web("features/dashboard/queries.ts"), code: "import type { Run } from '@wb/features/runs/components/queries';" },
       { filename: web("features/dashboard/dashboard-page.ts"), code: "const page = import('../runs/run-page');" },
       { filename: web("features/dashboard/dashboard-page.ts"), code: "export * from '@wb/features/runs';" },
+      { filename: web("features/dashboard/dashboard-page.ts"), code: "import { RunPage } from '@wb/lib/../features/runs/run-page';" },
     ]),
     ...errors("webShared", [
       { filename: web("components/shared/run-link.ts"), code: "import { runQuery } from '@wb/features/runs/queries';" },
@@ -54,6 +55,8 @@ new RuleTester({ cwd: root }).run("feature-boundaries", rule, {
       { filename: web("components/shared/run-link.ts"), code: "import { App } from '../../app/app';" },
       { filename: web("lib/routes.ts"), code: "import { App } from '@wb/app/app';" },
       { filename: web("features/runs/run-page.ts"), code: "import '@wb/main';" },
+      { filename: web("lib/routes.ts"), code: "import { button } from '../testing';" },
+      { filename: web("features/runs/run-page.ts"), code: "import { factoryRow } from '@wb/testing/fixtures';" },
     ]),
   ],
 });

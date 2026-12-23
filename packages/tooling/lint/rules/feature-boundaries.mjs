@@ -6,7 +6,8 @@ const APPLICATION_FEATURE = /^packages\/application\/src\/features\/([^/]+)\//;
 const APPLICATION_SHARED = /^packages\/application\/src\/(?:platform|workflows)\//;
 const WEB_FEATURE = /^apps\/workbench\/src\/features\/([^/]+)\//;
 const WEB_SHARED = /^apps\/workbench\/src\/(?:components|lib)\//;
-const WEB_APP = /^apps\/workbench\/src\/(?:app|main)\//;
+/** All else is the app: `app`, `main`, and any file beside them. */
+const WEB_APP = /^apps\/workbench\/src\/(?!(?:features|components|lib)\/)/;
 const WEB_QUERIES = /^apps\/workbench\/src\/features\/[^/]+\/queries(?:\.ts)?\/$/;
 /** A test may set up its case through another feature. */
 const TEST_FILE = /\.test\.ts$|\/testing(?:\/[^/]+)?\.ts$/;
@@ -25,7 +26,7 @@ const rule = {
       applicationShared: "platform and workflows do not import a feature ({{specifier}}): features are built on them.",
       web: "A feature of the workbench imports only the queries of another, not {{specifier}}. Shared parts of a page belong in components/shared.",
       webShared: "components and lib do not import a feature ({{specifier}}). Pass what they need as arguments.",
-      app: "Only the app itself imports from app ({{specifier}}). Imports go from app to features to components and lib.",
+      app: "Features, components and lib do not import the app or test helpers ({{specifier}}). Imports go from app to features to components and lib.",
     },
   },
   create(context) {
@@ -36,9 +37,10 @@ const rule = {
 
     /** @param {string} specifier */
     const destinationOf = (specifier) => {
-      if (specifier.startsWith("@wb/")) return `apps/workbench/src/${specifier.slice(4)}`;
-      if (!specifier.startsWith(".")) return undefined;
-      return relative(root, resolve(root, path, "..", specifier)).split(sep).join("/");
+      const inWorkbench = specifier.startsWith("@wb/");
+      if (!inWorkbench && !specifier.startsWith(".")) return undefined;
+      const file = inWorkbench ? resolve(root, "apps/workbench/src", specifier.slice(4)) : resolve(root, path, "..", specifier);
+      return relative(root, file).split(sep).join("/");
     };
 
     /** @param {string} target ends in a slash, so that a feature's folder matches as a file in it does */
