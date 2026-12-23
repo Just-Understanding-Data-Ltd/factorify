@@ -27,8 +27,9 @@ export const PageHeader = <Msg>(
   h: Html.H<Msg>,
   { onRefresh, actions, ...title }: PageTitleOptions & { readonly onRefresh: Msg; readonly actions?: ReadonlyArray<View.Content<Msg> | null> },
 ) =>
-  h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-    PageTitle(h, title),
+  h.div.class("flex flex-wrap items-center justify-between gap-x-4 gap-y-2").children(
+    // A long text takes another line, rather than the place of the buttons beside it.
+    h.div.class("min-w-0 flex-1 basis-60").children(PageTitle(h, title)),
     h.div.class("flex flex-wrap items-center gap-2").children(
       Button(h, { variant: "outline", size: "xs" })
         .on("click", onRefresh)
