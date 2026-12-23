@@ -154,8 +154,8 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | --- | --- | --- |
 | `POST /v1/workers/credentials/resolve` | worker | Give a worker a provider's decrypted credentials |
 | `POST /v1/workers/oauth/poll` | worker | Hand a worker the sign-in flows waiting for it, the codes operators have submitted, and the enabled providers |
-| `POST /v1/workers/oauth/update` | worker | Record a worker's progress on a sign-in flow and the sign-in state and models it found for each provider |
-| `GET /v1/providers` | operator or worker | List every provider with its sign-in state and its models, each with the settings it takes. Keys appear only as a masked hint |
+| `POST /v1/workers/oauth/update` | worker | Record a worker's progress on a sign-in flow, and for each provider the sign-in state, the models and what is left of the limits it found |
+| `GET /v1/providers` | operator or worker | List every provider with its sign-in state, what is left of its limits and its models, each with the settings it takes. Keys appear only as a masked hint |
 | `POST /v1/providers` | operator | Add a custom provider, optionally with an API key stored encrypted |
 | `POST /v1/providers/{providerId}/oauth/start` | operator | Start a sign-in flow for a provider, for the named worker to pick up and drive, or else any |
 | `GET /v1/providers/{providerId}/oauth/flows/{flowId}` | operator | Read a sign-in flow: its status, sign-in URL and the worker's last message |
@@ -202,9 +202,11 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `POST /v1/alerts/{alertId}/ack` | operator | Acknowledge an alert so it stops showing as open |
 | `GET /v1/bandits` | operator | List the arms with how well each does, how sure that is, and which to retire, factory by factory |
 | `POST /v1/bandits/arms` | operator | Create a bandit arm from an operator-typed config, stamped with its role and config hash |
-| `POST /v1/bandits/select` | operator | Select an active arm for a factory |
+| `POST /v1/bandits/select` | operator | Select an active arm for a factory, as for a run that names none |
 | `POST /v1/bandits/decay` | operator | Decay the evidence of active arms (default factor 0.95), for one factory or all |
 | `POST /v1/bandits/{armId}/status` | operator | Activate, park as candidate, or retire a bandit arm |
+| `GET /v1/bandits/pacing` | operator | Read whether provider pacing is on, and what it does to the arms of each agent whose limits are known |
+| `PUT /v1/bandits/pacing` | operator | Turn provider pacing on or off, from the next run on |
 | `POST /v1/proposals` | operator | Ask an agent for better instructions for one of a factory's agents, learnt from its runs. Answers with the proposal, which becomes a candidate arm |
 | `POST /v1/proposals/preview` | operator | Show what a proposal would be made from now, or why it would be refused, without making one |
 | `GET /v1/proposals` | operator | List proposals of better instructions, the newest first |

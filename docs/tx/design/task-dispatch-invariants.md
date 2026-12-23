@@ -41,6 +41,8 @@ In packages/application/src/workflows:
 - run-workflow: when a run is left for another worker, keeps what its next step needs (INV-DISPATCH-006).
 - worker-runtime.ts: the worker's rules for renewals, aborts, folders and shutdown, which
   packages/worker follows (INV-DISPATCH-013 to 018).
+- queues-andon.ts, propose-topics.ts and child-spawn.ts: the arm of a run that a push, a topic, another run or
+  a workflow starts, as the domain of arms chooses it (INV-DISPATCH-088 to 091).
 - maintenance.ts: the periodic work: due schedules, lost leases, clocks, timeouts and retention.
 
 In apps/control-plane/src, http-security.ts: who may call, and from which page (INV-DISPATCH-078 to 081).
@@ -60,8 +62,10 @@ In packages/domains:
   agent-sessions.ts (INV-DISPATCH-060, 063, 065). A trigger in the application layer's db/migrations.ts closes
   what an attempt left open (INV-DISPATCH-064).
 - factories/src/workflow-schedules.ts and schedule.ts (INV-DISPATCH-019 to 021, 028, 038 to 041, 057).
+- bandit-arms/src: run-arm.ts, the only place where an arm is chosen, and pacing.ts, what is left of the
+  limits of each arm's agents (INV-DISPATCH-088 to 091).
 
-The settings are in the [retry], [schedules] and [retention] sections of config.toml.
+The settings are in the [retry], [schedules], [retention] and [provider_pacing] sections of config.toml.
 
 ## Also held, without an id
 - A lease's length is kept within bounds, whatever the worker asks for.
@@ -159,6 +163,11 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-071 | When the cap of the day or of a run's queue refuses a paid call of the run, the control plane shall put the run back on its queue, and shall not lease it again that UTC day, unless the cap was spent and is raised. The run shall then go on with its finished steps. That shall use up no try, unless the step that was refused had already paid for something: it buys that again when it is done again. (spend) | integration_test | packages/application/src/workflows/run-workflow/spend-caps.test.ts |
 | INV-DISPATCH-072 | When a limit in [spend] or a queue's spend_cap_millicents is written in quotes in config.toml, the control plane shall take it for what it says. While one of them cannot be read, it shall start all the same, count a limit as 0, a flag as on and a list of providers as one that allows nobody, and say so in the configuration's warnings. (spend) | integration_test | packages/config/src/config-warnings.test.ts |
 | INV-DISPATCH-073 | While a cap on spend is on, when an agent's key has paid for an answer that came without a price, the worker shall refuse the attempt's next paid call to that provider for good, and say that the cap cannot be kept with a provider that names no price. A turn that the agent's own sign-in covers shall never be refused. (spend) | integration_test | packages/worker/src/step-host.test.ts |
+| INV-DISPATCH-088 | While pacing is on, when a schedule, a webhook, a push, a proposal of topics, another run or a workflow starts a run and names no arm, the control plane shall multiply the draw of each arm by how well the limits of its agents last until they start again, and shall leave out an arm that uses up a limit of which only the reserve is left, while it can choose another. The run's manifest shall say why it got its arm, and what pacing did. (pacing) | integration_test | packages/application/src/workflows/provider-pacing.test.ts |
+| INV-DISPATCH-089 | When every active arm of a factory uses up a limit of which only the reserve is left, the control plane shall start its runs all the same, each with the arm that it would get without pacing. (pacing) | integration_test | packages/application/src/workflows/provider-pacing.test.ts |
+| INV-DISPATCH-090 | Pacing shall go only by what a worker told of an agent's limits within the last hour. An arm of whose agents nothing is known shall be weighed as without pacing. (pacing) | integration_test | packages/application/src/workflows/provider-pacing.test.ts |
+| INV-DISPATCH-091 | Pacing shall never change an arm that is named, and the same key shall choose the same arm as long as the arms, their runs and the limits are as they were. (pacing) | integration_test | packages/application/src/workflows/provider-pacing.test.ts |
+| INV-DISPATCH-092 | When an operator switches pacing on or off, the control plane shall write it to config.toml and go by it from the next run on, without a restart. If it cannot write the file, then it shall refuse, saying so, and pacing shall stay as it was. (pacing) | integration_test | packages/application/src/features/bandits/pacing.test.ts |
 
 ## Failure Modes
 
@@ -196,6 +205,8 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | An operator who is signed in over plain http opens a page of somebody else, which pauses the queues or adds a program for workers to start through that browser. Prevented by INV-DISPATCH-078. | - |
 | - | The database is locked for longer than a write waits, just when a worker with its own service account saves a step it paid for: it is told 401, and gives the step up. Prevented by INV-DISPATCH-079. | - |
 | - | A token has leaked, and whoever has it keeps an event stream open after its service account was revoked. Prevented by INV-DISPATCH-080. | - |
+| - | The best arm uses up the week of its agent's subscription by Wednesday, and every run after that fails or waits. Made less likely by INV-DISPATCH-088 while pacing is on and another arm uses another agent. | - |
+| - | A worker is switched off with little left of its agent's limits, and the arms of that agent get no more runs, also after the limits started again. Prevented by INV-DISPATCH-090. | - |
 
 ## Edge Cases
 
@@ -216,6 +227,8 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | A pushed runId equal to an existing run of another factory is a conflict, not a duplicate. |
 | - | Two days in which nothing was recorded, as when the machine was off, look like a jump of the clock: retention waits for an hour from the first event. |
 | - | Retention runs in bounded batches so one sweep never holds the write lock for long. |
+| - | A limit whose time to start again has passed counts as full until a worker tells of it again. |
+| - | An arm short of its minimum share still goes first while pacing holds it back, but not when only the reserve is left. |
 
 ## Retention
 

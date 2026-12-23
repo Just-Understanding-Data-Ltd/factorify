@@ -12559,6 +12559,74 @@
               ],
               "additionalProperties": true
             }
+          },
+          "providerLimits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "providerId": {
+                  "type": "string"
+                },
+                "limits": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "models": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "words": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "isUsual": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "words"
+                        ],
+                        "additionalProperties": true
+                      },
+                      "periodMinutes": {
+                        "type": "number",
+                        "minimum": 1,
+                        "maximum": 527040
+                      },
+                      "remainingPct": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "resetsAt": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "periodMinutes",
+                      "remainingPct"
+                    ],
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "required": [
+                "providerId",
+                "limits"
+              ],
+              "additionalProperties": true
+            }
           }
         },
         "required": []
@@ -13026,6 +13094,82 @@
                   "fallbackOptions",
                   "reportedAt",
                   "workerId"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "limits": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "models": {
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "string"
+                            },
+                            "words": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "isUsual": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "label",
+                            "words"
+                          ],
+                          "additionalProperties": true
+                        },
+                        "periodMinutes": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 527040
+                        },
+                        "remainingPct": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "resetsAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "periodMinutes",
+                        "remainingPct"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "reportedAt": {
+                    "type": "string"
+                  },
+                  "isCurrent": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "limits",
+                  "reportedAt",
+                  "isCurrent"
                 ],
                 "additionalProperties": true
               },
@@ -14806,6 +14950,30 @@
                 ],
                 "additionalProperties": true
               },
+              "providerPacing": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "reserveFloorPct": {
+                    "type": "number"
+                  },
+                  "maxBoostMultiplier": {
+                    "type": "number"
+                  },
+                  "minThrottleMultiplier": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "enabled",
+                  "reserveFloorPct",
+                  "maxBoostMultiplier",
+                  "minThrottleMultiplier"
+                ],
+                "additionalProperties": true
+              },
               "adaptiveQueues": {
                 "type": "object",
                 "properties": {
@@ -14996,6 +15164,7 @@
               "spend",
               "alerts",
               "workers",
+              "providerPacing",
               "adaptiveQueues",
               "gepa",
               "runs",
@@ -15881,6 +16050,34 @@
               },
               "draw": {
                 "type": "number"
+              },
+              "pacing": {
+                "type": "object",
+                "properties": {
+                  "multiplier": {
+                    "type": "number"
+                  },
+                  "leftOut": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "insteadOf": {
+                    "type": "string"
+                  },
+                  "allAtReserve": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  }
+                },
+                "required": [
+                  "multiplier",
+                  "leftOut"
+                ],
+                "additionalProperties": true
               }
             },
             "required": [
@@ -15987,6 +16184,104 @@
           "ok",
           "armId",
           "status"
+        ],
+        "additionalProperties": true
+      },
+      "BanditsGetPacingOutput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "reserveFloorPct": {
+            "type": "number"
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "providerId": {
+                  "type": "string"
+                },
+                "paces": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "models": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "effect": {
+                        "type": "string",
+                        "enum": [
+                          "more",
+                          "usual",
+                          "less",
+                          "left_out"
+                        ]
+                      },
+                      "until": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "models",
+                      "effect"
+                    ],
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "required": [
+                "providerId",
+                "paces"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "enabled",
+          "reserveFloorPct",
+          "providers"
+        ],
+        "additionalProperties": true
+      },
+      "BanditsSetPacingInput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "BanditsSetPacingOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "enabled"
         ],
         "additionalProperties": true
       },
@@ -22536,7 +22831,7 @@
         "tags": [
           "Providers"
         ],
-        "summary": "Record a worker's progress on a sign-in flow and the sign-in state and models it found for each provider.",
+        "summary": "Record a worker's progress on a sign-in flow, and for each provider the sign-in state, the models and what is left of the limits it found.",
         "description": "Needs the worker Bearer token.",
         "security": [
           {
@@ -22581,7 +22876,7 @@
         "tags": [
           "Providers"
         ],
-        "summary": "List every provider with its sign-in state and its models, each with the settings it takes. Keys appear only as a masked hint.",
+        "summary": "List every provider with its sign-in state, what is left of its limits and its models, each with the settings it takes. Keys appear only as a masked hint.",
         "description": "For operators: needs the operator token when the control plane has one. Workers may call it too, with their own token.",
         "security": [
           {
@@ -24217,8 +24512,8 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Select an active arm for a factory.",
-        "description": "An arm with less than `minShareFloor` of the posts (10% unless told otherwise) goes first; otherwise the choice is by Thompson sampling. For operators: needs the operator token when the control plane has one.",
+        "summary": "Select an active arm for a factory, as for a run that names none.",
+        "description": "An arm with less than `minShareFloor` of the runs (10% unless told otherwise) goes first; otherwise the choice is by Thompson sampling. While pacing is on (`[provider_pacing]`), what is left of the limits of each arm's agents counts too, and `pacing` says what that did. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -24353,6 +24648,92 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BanditsSetArmStatusOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/bandits/pacing": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Read whether provider pacing is on, and what it does to the arms of each agent whose limits are known.",
+        "description": "While it is off, `providers` says what it would do. An agent of which no worker has told for an hour is left out: pacing does nothing to its arms. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsGetPacingOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Turn provider pacing on or off, from the next run on.",
+        "description": "It is written to `[provider_pacing]` in config.toml. If the file cannot be written, nothing changes. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BanditsSetPacingInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsSetPacingOutput"
                 }
               }
             }
