@@ -101,3 +101,27 @@ export const checkDependencyCycles = (
   for (const name of Object.keys(graph)) visit(name);
   return failures;
 };
+
+type SourceFile = { readonly path: string; readonly text: string };
+
+/** The test that a written rule names has to name the rule, and `// @spec` can name only a rule that exists. */
+export const checkInvariants = (designs: ReadonlyArray<SourceFile>, code: ReadonlyArray<SourceFile>) => {
+  const rules = designs.flatMap(({ path, text }) =>
+    text.split(/^ *- id: (?=INV-)/m).slice(1).map((rule) => ({
+      path,
+      id: /^\S+/.exec(rule)?.[0] ?? "",
+      test: /^ *test_ref: (\S+)/m.exec(rule)?.[1],
+    })),
+  );
+  const ids = new Set(rules.map(({ id }) => id));
+  const named = new Map(
+    code.map(({ path, text }) => [path, new Set([...text.matchAll(/^ *\/\/ @spec (.+)$/gm)].flatMap(([, list = ""]) => list.match(/INV-[\w-]+/g) ?? []))]),
+  );
+  return [
+    ...rules.flatMap(({ path, id, test }, index) => [
+      ...(rules.findIndex((other) => other.id === id) < index ? [`${path}: ${id} is there twice`] : []),
+      ...(test !== undefined && !named.get(test)?.has(id) ? [`${path}: ${id} names ${test}, which has no "// @spec ${id}"`] : []),
+    ]),
+    ...[...named].flatMap(([path, specs]) => [...specs].filter((id) => !ids.has(id)).map((id) => `${path}: there is no rule ${id} in docs/tx/design`)),
+  ];
+};

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { checkDependencyCycles, checkDomainNames, checkOwnership, schemaTables } from "./project";
+import { checkDependencyCycles, checkDomainNames, checkInvariants, checkOwnership, schemaTables } from "./project";
 
 it("discovers multiline renamed and namespaced table factories for ownership comparison", () => {
   const path = "packages/domains/notes/src/schema.ts";
@@ -55,4 +55,18 @@ it("rejects cyclic declared dependencies, even if their schema-only edges have n
   expect(checkDependencyCycles({ queues: ["queues"] })).toEqual([
     "Circular package dependency: queues -> queues",
   ]);
+});
+it("rejects a rule that its test does not name, and a test that names no rule", () => {
+  const design = "docs/tx/design/notes.yml";
+  const test = "packages/domains/notes/src/notes.test.ts";
+  const rule = (id: string, ref = test) => `  - id: ${id}\n    rule: "Notes are kept."\n    test_ref: ${ref}\n`;
+  const check = (rules: string, source: string) =>
+    checkInvariants([{ path: design, text: `invariants:\n${rules}\nretention: |\n  None.\n` }], [{ path: test, text: source }]);
+
+  expect(check(rule("INV-NOTES-001") + rule("INV-NOTES-002"), "  // @spec INV-NOTES-001, INV-NOTES-002\nit()")).toEqual([]);
+  // Mentioning a rule does not prove it.
+  expect(check(rule("INV-NOTES-001"), "// See INV-NOTES-001.")).toEqual([`${design}: INV-NOTES-001 names ${test}, which has no "// @spec INV-NOTES-001"`]);
+  expect(check(rule("INV-NOTES-001", "gone.test.ts"), "// @spec INV-NOTES-001")).toEqual([`${design}: INV-NOTES-001 names gone.test.ts, which has no "// @spec INV-NOTES-001"`]);
+  expect(check(rule("INV-NOTES-001"), "// @spec INV-NOTES-001\n// @spec INV-NOTES-009")).toEqual([`${test}: there is no rule INV-NOTES-009 in docs/tx/design`]);
+  expect(check(rule("INV-NOTES-001") + rule("INV-NOTES-001"), "// @spec INV-NOTES-001")).toEqual([`${design}: INV-NOTES-001 is there twice`]);
 });
