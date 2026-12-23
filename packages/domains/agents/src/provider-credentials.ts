@@ -294,8 +294,8 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
             home_path: homePath,
             base_url: baseUrl,
             default_model: nextText(input.defaultModel, existing.default_model),
-            // Who was signed in there says nothing of who is here.
-            ...(isElsewhere ? { oauth_status: "unknown" as const, oauth_account: null } : {}),
+            // Who was signed in there says nothing of who is here, and neither does what was left of their limits.
+            ...(isElsewhere ? { oauth_status: "unknown" as const, oauth_account: null, limits_json: null, limits_reported_at: null } : {}),
             updated_at: new Date().toISOString(),
           })
           .where(eq(providerCredentials.provider_id, providerId))

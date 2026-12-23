@@ -51,6 +51,18 @@ describe("what is left of a provider's limits", () => {
     expect((await viewOf("claude"))?.remaining).toMatchObject({ limits: [] });
   });
 
+  it("is forgotten when the settings folder or the program changes, as another account may be signed in there", async () => {
+    const { service, viewOf, report } = setup();
+    await run(service.ensureDefaults());
+    for (const elsewhere of [{ homePath: "~/.claude-team" }, { binaryPath: "/opt/claude" }]) {
+      await report("claude", [later]);
+      await run(service.updateProvider("claude", { defaultModel: "opus" }));
+      expect((await viewOf("claude"))?.remaining).toMatchObject({ limits: [later] });
+      await run(service.updateProvider("claude", elsewhere));
+      expect((await viewOf("claude"))?.remaining).toBeNull();
+    }
+  });
+
   it("is told as it is now, and says nothing about now once it is an hour old", async () => {
     const { db, viewOf } = setup();
     const reportedAgo = (minutes: number, limits: string) =>
