@@ -405,7 +405,7 @@ export const WorkflowDetailPage = Html.component({
               })
             : null,
 
-          RunDivergedNotice(h, data.events),
+          RunDivergedNotice(h, data.diverged),
 
           WorkflowDetailTabBar(h, {
             tabs,

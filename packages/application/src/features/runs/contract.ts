@@ -67,6 +67,8 @@ export const getRunHierarchy = contract({
     events: Schema.Array(FactoryEventRowSchema),
     /** Whether the run has older events than these. Absent from an older control plane. */
     moreEvents: Schema.optionalKey(Schema.Boolean),
+    /** Where its changed workflow first left out something that it had finished. */
+    diverged: Schema.optionalKey(Schema.Struct({ name: Schema.String, insteadOf: Schema.String, at: Schema.String })),
     sessions: Schema.Array(AgentSessionSchema),
     agentThread: Schema.Array(AgentMessageSchema),
     streamItems: Schema.Array(AgentStreamItemSchema),

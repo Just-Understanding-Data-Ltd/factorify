@@ -67,6 +67,23 @@ describe("run use cases", () => {
     expect(await listed(300)).toEqual({ listed: before.listed + 201, moreEvents: false });
   });
 
+  // The page looked for it among the events it was sent, so one long answer of an agent was enough to lose it.
+  // @spec INV-WF-082
+  it("says where a changed workflow first left something out, however much has happened since", async () => {
+    const { deps } = await setup();
+    const divergedOn = (runId: string) => run(getRunHierarchy.run(deps, { runId, eventLimit: 10 })).then(({ diverged, events }) => ({ diverged, listed: events.some(({ event_type }) => event_type === "replay_diverged") }));
+    await run(claimForW1(deps));
+    const step = { runId: "run_root", attempt: 1, kind: "step" } as const;
+    for (const name of ["draft", "charge"]) {
+      await run(deps.runWorkflow.startStep("w1", { ...step, name }));
+      await run(deps.runWorkflow.finishStep("w1", { ...step, name, outcome: { ok: true, value: name }, durationMs: 1 }));
+    }
+    expect(await divergedOn("run_root")).toEqual({ diverged: undefined, listed: false });
+    await run(deps.runWorkflow.startStep("w1", { ...step, name: "charge-card", insteadOf: "charge" }));
+    for (let index = 0; index < 11; index += 1) await run(deps.instrumentation.emit({ eventType: "metric_recorded", actor: "w1", runId: "run_root", payload: { index } }));
+    expect(await divergedOn("run_root")).toMatchObject({ diverged: { name: "charge-card", insteadOf: "charge" }, listed: false });
+  });
+
   it("narrows the transcript to one session, from any surface", async () => {
     const { deps, events } = await setup();
     for (const sessionId of ["s1", "s2"]) {

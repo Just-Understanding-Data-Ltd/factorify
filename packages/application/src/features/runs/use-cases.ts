@@ -4,7 +4,7 @@
  * activities; an operator spawns children, uploads attachments and resumes.
  */
 import { Effect } from "effect";
-import { artifactUrl, type RunActivity } from "@domains/factory-runs";
+import { artifactUrl, firstDivergence, type RunActivity } from "@domains/factory-runs";
 import { newHexId } from "@factorify/runtime";
 import type { ReviewSubject } from "@factorify/sdk/protocol";
 import { storeRunBytes } from "../../workflows/artifacts";
@@ -53,6 +53,7 @@ export const getRun = useCase({
 export const getRunHierarchy = useCase({
   ...contract.getRunHierarchy,
   deps: [
+    "db",
     "dispatch",
     "agentSessions",
     "workflowViews",
@@ -73,6 +74,7 @@ export const getRunHierarchy = useCase({
       const journal = yield* deps.workflow.listJournalForRun(runId);
       const spans = yield* deps.runSpans.listForRun(runId);
       const { events, hasMore: moreEvents } = yield* deps.instrumentation.listEventsKeyset({ runId, limit });
+      const diverged = firstDivergence(deps.db.orm, runId);
       const sessions = yield* deps.agentSessions.list(runId);
       const agentThread = yield* deps.agentTranscripts.listMessages(runId, filter);
       const streamItems = yield* deps.agentTranscripts.listStreamItems(runId, filter);
@@ -90,6 +92,7 @@ export const getRunHierarchy = useCase({
         spans,
         events,
         moreEvents,
+        ...(diverged ? { diverged } : {}),
         sessions,
         agentThread,
         streamItems,
