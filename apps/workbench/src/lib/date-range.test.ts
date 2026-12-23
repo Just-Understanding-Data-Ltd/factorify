@@ -4,6 +4,7 @@ import {
   comparedInWords,
   type DateRange,
   dateRangeSearch,
+  dayIn,
   daysInWords,
   isUnderWay,
   lastDayShown,
@@ -11,7 +12,6 @@ import {
   rangeBefore,
   rangeInWords,
   readDateRange,
-  todayIn,
   USUAL_RANGES,
   withDay,
 } from "./date-range";
@@ -25,11 +25,11 @@ const ends = (days: { readonly from: string | null; readonly to: string } | null
 describe("today", () => {
   it("is the day that it is where the reader is", () => {
     const lateInLondon = Date.parse("2026-12-23T23:30:00Z");
-    expect(["Europe/London", "Asia/Kolkata", "America/New_York", "Pacific/Kiritimati"].map((zone) => todayIn(lateInLondon, zone))).toEqual([
+    expect(["Europe/London", "Asia/Kolkata", "America/New_York", "Pacific/Kiritimati"].map((zone) => dayIn(lateInLondon, zone))).toEqual([
       "2026-12-23", "2026-12-24", "2026-12-23", "2026-12-24",
     ]);
     // A summer evening in London is a day further than in UTC.
-    expect(todayIn(Date.parse("2026-07-01T23:30:00Z"), "Europe/London")).toBe("2026-07-02");
+    expect(dayIn(Date.parse("2026-07-01T23:30:00Z"), "Europe/London")).toBe("2026-07-02");
   });
 });
 
@@ -208,6 +208,11 @@ describe("the words", () => {
       daysInWords({ from: "2026-11-28", to: "2026-12-04" }),
       daysInWords({ from: "2025-12-28", to: "2026-01-03" }),
     ]).toEqual(["Wed 23 Dec 2026", "17 to 23 Dec 2026", "28 Nov to 4 Dec 2026", "28 Dec 2025 to 3 Jan 2026"]);
+    expect([
+      daysInWords({ from: "2026-12-23", to: "2026-12-23" }, { year: false }),
+      daysInWords({ from: "2026-11-28", to: "2026-12-04" }, { year: false }),
+      daysInWords({ from: "2025-12-28", to: "2026-01-03" }, { year: false }),
+    ]).toEqual(["Wed 23 Dec", "28 Nov to 4 Dec", "28 Dec 2025 to 3 Jan 2026"]);
   });
 
   it("on the button are the name and the days until today, or the days alone", () => {

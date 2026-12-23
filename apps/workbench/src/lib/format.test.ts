@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fmtDayAndTime, fmtDuration, fmtFromNow, fmtUsd } from "./format";
+import { fmtDayAndTime, fmtDuration, fmtFromNow, fmtNumber, fmtUsd } from "./format";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -90,8 +90,14 @@ describe("a day and a time", () => {
   });
 });
 
+describe("a number", () => {
+  it("has a comma for each thousand, and one decimal where there is one", () => {
+    expect([12, 1284, 86.44, 86].map(fmtNumber)).toEqual(["12", "1,284", "86.4", "86"]);
+  });
+});
+
 describe("an amount of money", () => {
   it("has the decimals that say something", () => {
-    expect([null, 0, 40, 994, 995, 1_000, 123_456, 500_000].map(fmtUsd)).toEqual(["Unlimited", "$0.00", "$0.0004", "$0.0099", "$0.01", "$0.01", "$1.23", "$5.00"]);
+    expect([null, 0, 40, 994, 995, 1_000, 123_456, 500_000, 123_456_789].map(fmtUsd)).toEqual(["Unlimited", "$0.00", "$0.0004", "$0.0099", "$0.01", "$0.01", "$1.23", "$5.00", "$1,234.57"]);
   });
 });

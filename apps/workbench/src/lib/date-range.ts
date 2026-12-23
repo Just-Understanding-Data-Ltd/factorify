@@ -6,8 +6,8 @@ import { DateTime, Schema } from "effect";
 import { type CalendarDays, CalendarDaySchema, countDays, daysAround, moveDay } from "@factorify/application/control-plane/schemas";
 import { optStr } from "./field-schemas";
 
-/** What day it is in a time zone. */
-export const todayIn = (now: number, timeZone: string): string => DateTime.formatIsoDate(DateTime.makeZonedUnsafe(now, { timeZone }));
+/** What day it is in a time zone at an instant. */
+export const dayIn = (at: number | string, timeZone: string): string => DateTime.formatIsoDate(DateTime.makeZonedUnsafe(at, { timeZone }));
 
 const RANGE_NAMES = ["today", "yesterday", "this-week", "last-7-days", "last-week", "last-14-days", "this-month", "last-30-days", "last-month", "all-time"] as const;
 const RangeNameSchema = Schema.Literals(RANGE_NAMES);
@@ -170,23 +170,29 @@ export const withDay = (range: DateRange, end: "from" | "to", day: string, today
   return { name: null, ...days, compare: range.compare };
 };
 
-const inWords = (options: Intl.DateTimeFormatOptions) => {
+/** Says a day with these parts of it. */
+export const dayFormat = (options: Intl.DateTimeFormatOptions) => {
   // Its parts are put together here, because their order and commas are not the same everywhere.
   const format = new Intl.DateTimeFormat("en-GB", { ...options, timeZone: "UTC" });
   return (day: string): string => format.formatToParts(DateTime.makeUnsafe(day).epochMilliseconds).filter(({ type }) => type !== "literal").map(({ value }) => value).join(" ");
 };
-const dayAlone = inWords({ day: "numeric" });
-const dayAndMonth = inWords({ day: "numeric", month: "short" });
-const dayMonthYear = inWords({ day: "numeric", month: "short", year: "numeric" });
-const withWeekday = inWords({ weekday: "short", day: "numeric", month: "short", year: "numeric" });
-const monthAndYear = inWords({ month: "long", year: "numeric" });
+const dayAlone = dayFormat({ day: "numeric" });
+const dayAndMonth = dayFormat({ day: "numeric", month: "short" });
+const dayMonthYear = dayFormat({ day: "numeric", month: "short", year: "numeric" });
+const weekdayAndMonth = dayFormat({ weekday: "short", day: "numeric", month: "short" });
+const weekdayMonthYear = dayFormat({ weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const monthAndYear = dayFormat({ month: "long", year: "numeric" });
 
-/** "17 to 23 Dec 2026", or "Wed 23 Dec 2026" for one day. */
-export const daysInWords = ({ from, to }: CalendarDays): string => {
-  if (from === to) return withWeekday(to);
-  const first = from.slice(0, 7) === to.slice(0, 7) ? dayAlone(from) : from.slice(0, 4) === to.slice(0, 4) ? dayAndMonth(from) : dayMonthYear(from);
-  return `${first} to ${dayMonthYear(to)}`;
+/** "17 to 23 Dec 2026", or "Wed 23 Dec 2026" for one day. Without the `year` where it is plain which one it is. */
+export const daysInWords = ({ from, to }: CalendarDays, { year = true }: { readonly year?: boolean } = {}): string => {
+  if (from === to) return (year ? weekdayMonthYear : weekdayAndMonth)(to);
+  if (from.slice(0, 4) !== to.slice(0, 4)) return `${dayMonthYear(from)} to ${dayMonthYear(to)}`;
+  const first = from.slice(0, 7) === to.slice(0, 7) ? dayAlone(from) : dayAndMonth(from);
+  return `${first} to ${(year ? dayMonthYear : dayAndMonth)(to)}`;
 };
+
+/** The name of the month that these days are, as in "December 2026", or else the days. */
+export const monthInWords = (days: CalendarDays): string => (wholeMonths(days) === 1 ? monthAndYear(days.from) : daysInWords(days));
 
 /** What a range is called, and its days until today where that does not say them. */
 export const rangeInWords = (range: DateRange, today: string): { readonly title: string; readonly days: string | null } => {
@@ -194,7 +200,7 @@ export const rangeInWords = (range: DateRange, today: string): { readonly title:
   if (from === null) return { title: TITLES["all-time"], days: null };
   const days = daysInWords({ from, to: lastDayShown(range, today) });
   if (name !== null) return { title: TITLES[name], days };
-  return { title: wholeMonths({ from, to: range.to }) === 1 ? monthAndYear(from) : days, days: null };
+  return { title: monthInWords({ from, to: range.to }), days: null };
 };
 
 /** What the compared days are called after "than", or null when there are none. */

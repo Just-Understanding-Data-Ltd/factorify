@@ -3,8 +3,13 @@ import { DateTime, Option, Schema } from "effect";
 /** Two decimals, and four for what is less than a cent. */
 export const fmtUsd = (millicents: number | null | undefined): string => {
   if (millicents === null || millicents === undefined) return "Unlimited";
-  return `$${(millicents / 100_000).toFixed(millicents > 0 && millicents < 995 ? 4 : 2)}`;
+  const decimals = millicents > 0 && millicents < 995 ? 4 : 2;
+  return `$${(millicents / 100_000).toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
 };
+
+const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
+/** A count, a share or a score: "1,284", "86.4". */
+export const fmtNumber = (value: number): string => number.format(value);
 
 export const fmtDuration = (ms: number | null | undefined): string => {
   if (ms === null || ms === undefined || ms < 0) return "-";
