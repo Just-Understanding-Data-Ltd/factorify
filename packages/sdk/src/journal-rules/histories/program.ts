@@ -251,9 +251,12 @@ export const flowOf = (ref: { readonly name: string; readonly version: number },
           return run(part.part, given, suffix, within).pipe(Effect.catchTag("StepFailed", ({ message }) => run(part.instead, digest(message, given), suffix, within)));
         case "undo": {
           const name = `${part.step.id}${suffix}`;
-          const waited = part.waits ? waitForSignal(`${undoName(name)}-now`, Schema.String) : Effect.void;
+          const undo = (made: string): Code => {
+            const work = doWork({ kind: "step", id: undoName(name), fails: 0, paid: false }, made, "", within);
+            return part.waits ? Effect.andThen(waitForSignal(`${undoName(name)}-now`, Schema.String), work) : work;
+          };
           return run(part.step, given, suffix, within).pipe(
-            Workflow.withCompensation((made) => Effect.ignore(Effect.andThen(waited, doWork({ kind: "step", id: undoName(name), fails: 0, paid: false }, made, "", within)))),
+            Workflow.withCompensation((made) => Effect.ignore(undo(made))),
             Effect.tap(() => Effect.sync(() => watch.undoable(name))),
           );
         }
