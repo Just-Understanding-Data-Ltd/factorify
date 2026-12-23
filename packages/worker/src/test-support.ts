@@ -1,4 +1,5 @@
 /** What the worker's tests share: programs that stand in for real ones, and a control plane that answers as told. */
+import { spawnSync } from "node:child_process";
 import { rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -24,6 +25,9 @@ export const fakeProgram = (folder: string, name: string, lines: ReadonlyArray<s
   symlinkSync(RUNS_THE_SCRIPT_BESIDE_IT, path);
   return path;
 };
+
+/** One that has ended stays listed for a moment, as exiting (`E`, on a Mac) or as a zombie (`Z`) until its parent hears of it. */
+export const isAlive = (pid: number): boolean => /^[^Z][^E]*$/.test(spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim());
 
 export const tea = workflow("tea", { version: 1, input: Schema.Struct({}) }, () => Effect.succeed("done"));
 

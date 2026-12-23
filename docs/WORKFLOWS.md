@@ -381,6 +381,12 @@ process.once("SIGINT", () => Effect.runFork(Fiber.interrupt(worker)));
 
 A worker on another machine sets `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`. Two on one machine need different names. [Settings](SETTINGS.md#worker-queues) explains `queues`.
 
+### On a laptop
+
+While a worker has a run, it keeps its machine from falling asleep by itself, on macOS and on Linux with systemd. The screen may still turn off. A desktop with power settings of its own may not follow this: turn its automatic sleep off.
+
+**Closing the lid still puts the machine to sleep.** If it sleeps for longer than the run's lease (90 seconds, `lease_reclaim_ttl_sec` in `config.toml`), the run goes back to the queue. When the machine wakes, its worker stops the step that was under way. Finished steps keep their values, but that step is done and paid for again, and it has used one of its tries.
+
 ### In a project of your own
 
 Workflows and workers can live in any folder. The packages are not on npm yet, so link them from a checkout of Factorify where you ran `pnpm install`:

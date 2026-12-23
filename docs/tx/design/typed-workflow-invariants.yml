@@ -391,6 +391,11 @@ invariants:
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
+  - id: INV-WF-091
+    rule: "While a worker holds a run, it shall keep its machine from falling asleep by itself, with one program of the system for all its runs: `caffeinate` on macOS and `systemd-inhibit` on Linux. It shall stop that program when its last run has ended, and tell it to end with the worker's process. Where there is no such program the worker shall go on without it."
+    enforcement: integration_test
+    subsystem: leases
+    test_ref: packages/worker/src/machine-awake.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."
@@ -398,6 +403,7 @@ failure_modes:
   - "A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-WF-023, INV-WF-024)."
   - "A step that must not be retried failed: the run fails, and a person can run it again from that step (INV-WF-020)."
   - "A worker hangs while it has the GPU, and goes on after the others stopped counting it (INV-WF-068): its task then runs beside theirs until it ends. They count it again from its next renewal."
+  - "A machine sleeps all the same, as when its lid is closed (INV-WF-091): the lease runs out, the run goes back to the queue, and when the machine wakes, its worker stops the step that was under way (INV-WF-039). That step is done and paid for again."
   - "Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. Nothing detects this, so docs/WORKFLOWS.md forbids it."
 
 edge_cases:

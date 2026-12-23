@@ -13,6 +13,7 @@ import {
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import { createWorkerOAuthManager } from "./oauth-driver";
 import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
+import { makeMachineAwake } from "./machine-awake";
 import { openMachineShare } from "./machine-share";
 import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeQueueKeeper } from "./queue-keeper";
@@ -68,6 +69,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       },
     });
     const readHostLoad = makeHostLoadReader();
+    const awake = makeMachineAwake();
     const activeAborts = new Set<(reason: AttemptAbortReason) => void>();
     // A job stopped by shutdown still holds its lease, so it reports its spend once deregister
     // has released the lease (a failed completion before then would fail the run).
@@ -181,6 +183,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         // A claim answered after stop() began starts nothing; deregister releases its lease.
         if (!claimed.job || draining) return;
         gotWork = true;
+        awake.hold();
 
         const job = claimed.job;
         const abortCtrl = new AbortController();
@@ -292,6 +295,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
             stopRenewing();
             clearTimeout(placingTimer);
             claimSettled();
+            if (gotWork) awake.letGo();
             inFlight = Math.max(0, inFlight - 1);
             // The slot this job leaves goes to the next one at once rather than at the next poll.
             if (gotWork && !draining) void runPromise(pollOnce());
