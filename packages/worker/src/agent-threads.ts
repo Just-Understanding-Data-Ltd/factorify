@@ -3,6 +3,7 @@ import { statSync } from "node:fs";
 import { hostname } from "node:os";
 import type { ChatMessage } from "@factorify/provider-core";
 import type { AgentThread } from "@factorify/sdk/protocol";
+import { pendingOperatorTurn } from "@factorify/application/control-plane/worker";
 import { Option, Schema } from "effect";
 import type { AgentMessage, Conversations } from "./client";
 
@@ -10,6 +11,38 @@ import type { AgentMessage, Conversations } from "./client";
 export const placeOf = (folder: string): string => `${hostname()}:${statSync(folder, { throwIfNoEntry: false })?.ino ?? "gone"}`;
 
 const decodeAnswerPlace = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ place: Schema.String })));
+
+/** Marks a question the factory asked itself, so that it is never taken for an operator's message. */
+export const FACTORY_QUESTION = JSON.stringify({ askedBy: "factory" });
+
+const decodeFailedTurn = Schema.decodeUnknownOption(
+  // Workers that do not say `failedForNow` still say when it was for want of room.
+  Schema.fromJsonString(Schema.Struct({ failedForNow: Schema.optionalKey(Schema.Boolean), rateLimited: Schema.optionalKey(Schema.Boolean) })),
+);
+const failedForNow = ({ role, metadata_json }: AgentMessage): boolean => {
+  const turn = role === "assistant" ? Option.getOrUndefined(decodeFailedTurn(metadata_json)) : undefined;
+  return turn?.failedForNow === true || turn?.rateLimited === true;
+};
+
+/** The conversations as they were before turns that failed for now, which answered nothing. */
+export const withoutFailedTurns = (conversations: Conversations): Conversations => ({
+  ...conversations,
+  messages: conversations.messages.filter((message) => !failedForNow(message)),
+});
+
+/**
+ * What an operator wrote to a step and has no answer to, oldest first: every message since the last answer in
+ * the conversation they wrote to last. Empty when the last message of the step's conversations is no operator's.
+ */
+export const waitingFor = ({ messages }: Conversations, stageId: string): ReadonlyArray<AgentMessage> => {
+  const ofStep = messages.filter((message) => message.stage_id === stageId);
+  const isOperators = (message: AgentMessage) => pendingOperatorTurn([message]) !== undefined && message.metadata_json !== FACTORY_QUESTION;
+  const last = ofStep.at(-1);
+  if (last === undefined || !isOperators(last)) return [];
+  const inConversation = messages.filter(({ session_id }) => session_id === last.session_id);
+  const answered = Math.max(-1, ...inConversation.filter(({ role }) => role !== "user").map(({ turn_index }) => turn_index));
+  return inConversation.filter((message) => message.turn_index > answered && message.stage_id === stageId && isOperators(message));
+};
 
 /** What was said in a session up to a turn, oldest first. A copy starts with its parent's conversation, up to the turn it was made at. */
 export const saidUpTo = (

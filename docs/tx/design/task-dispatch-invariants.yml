@@ -155,10 +155,10 @@ invariants:
     subsystem: worker-runtime
     test_ref: packages/application/src/control-plane/worker-runtime.test.ts
   - id: INV-DISPATCH-018
-    rule: "When the latest message of a run is an operator's with attachments and no text, the worker runtime shall treat it as a turn that waits for an answer, and shall not finish the step that asks the agent without giving it one."
+    rule: "When a step asks its agent and the latest message of that step's conversations is an operator's that waits for an answer, with text or with attachments alone, the worker runtime shall have that message answered, once, in place of one of the step's own questions, and shall leave the messages for other steps alone."
     enforcement: integration_test
     subsystem: worker-runtime
-    test_ref: packages/application/src/control-plane/worker-runtime.test.ts
+    test_ref: packages/worker/src/step-host.test.ts
   - id: INV-DISPATCH-019
     rule: "When the scheduler fires a schedule automatically, the control plane shall recheck inside the firing transaction that the schedule still exists, is active and is due (next_run_at at or before now, or a buffered fire with no active runs), and shall create no runs otherwise."
     enforcement: integration_test
@@ -289,6 +289,11 @@ invariants:
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-DISPATCH-062
+    rule: "When a step answers its operator, the worker shall give the agent every message the operator wrote in that conversation since its last answer, in order; a turn that failed for now shall not count as an answer."
+    enforcement: integration_test
+    subsystem: worker-runtime
+    test_ref: packages/worker/src/step-host.test.ts
   - id: INV-DISPATCH-063
     rule: "When a worker names the attempt it writes for and no longer holds the run's lease for it, the control plane shall refuse its message, stream item or session with conflict and store nothing."
     enforcement: integration_test
@@ -311,6 +316,7 @@ failure_modes:
   - "The reply to an agent's answer is lost and the worker sends it again: the operator reads it twice, and the next step no longer finds the agent's own conversation. Prevented by INV-DISPATCH-060."
   - "A laptop sleeps while it answers an operator, wakes after another worker took the run, and adds a second answer. Prevented by INV-DISPATCH-063."
   - "The control plane is away for longer than an answer is tried: the step fails for now with agent_session_unavailable and its cost, and the turn runs again when the step is tried again."
+  - "An operator resumes a run twice before a worker takes it, or the agent has no room when it comes to answer: an instruction is lost while it looks answered. Prevented by INV-DISPATCH-062."
 
 edge_cases:
   - "A worker that registered no capabilities can only take runs whose next step needs none."

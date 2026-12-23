@@ -40,6 +40,8 @@ interface AgentTurn {
   readonly client: ControlPlaneClient;
   readonly conversations: Conversations;
   readonly message: AgentMessage;
+  /** What the operator wrote before it in the same conversation and has no answer to, oldest first. */
+  readonly earlier?: ReadonlyArray<AgentMessage> | undefined;
   /** The conversation the message belongs to. */
   readonly session: AgentSession | undefined;
   readonly workspacePath: string;
@@ -99,11 +101,15 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     const cred = resolved.success;
     const authMode = cred.authMode === "api_key" && cred.apiKey ? "api_key" : "oauth";
 
-    const promptParts = [latestMsg.content_text.trim()];
-    if (latestMsg.attachments_json && latestMsg.attachments_json !== "[]") {
-      promptParts.push(`Attached media metadata: ${latestMsg.attachments_json}`);
-    }
-    const fullPrompt = promptParts.filter(Boolean).join("\n\n");
+    const asked = [...(turn.earlier ?? []), latestMsg];
+    const isFork = asked.some(({ mode }) => mode === "fork");
+    const fullPrompt = asked
+      .flatMap(({ content_text, attachments_json }) => [
+        content_text.trim(),
+        attachments_json && attachments_json !== "[]" ? `Attached media metadata: ${attachments_json}` : "",
+      ])
+      .filter(Boolean)
+      .join("\n\n");
 
     const modelToUse =
       stage.model ??
@@ -116,7 +122,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     const ownNativeId =
       session?.native_session_id && session.native_session_id !== sessionId ? session.native_session_id : undefined;
     const parentSession =
-      provider.capabilities.fork && latestMsg.mode === "fork" && ownNativeId === undefined && session?.parent_session_id
+      provider.capabilities.fork && isFork && ownNativeId === undefined && session?.parent_session_id
         ? conversations.sessions.find((s) => s.session_id === session.parent_session_id && providerForProtocol(s.protocol) === provider)
         : undefined;
     // A native fork copies the parent's whole conversation, so it is used only when the fork
@@ -216,7 +222,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     let log = makeTurnLog(onOutput);
     /** An agent also prices the turns its own sign-in pays for, and nobody is billed for those. */
     const costSoFar = () => (isPaid ? (log.facts().costMillicents ?? 0) : 0);
-    const said = saidUpTo(conversations, sessionId, latestMsg.turn_index - 1);
+    const said = saidUpTo(conversations, sessionId, (asked[0] ?? latestMsg).turn_index - 1);
     const ask = (nativeId: string | undefined) => {
       const conversation = nativeId !== undefined && provider.capabilities.resume ? { nativeSessionId: nativeId, fork: ownNativeId === undefined } : undefined;
       return provider.runTurn({
@@ -286,7 +292,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
       sessionId,
       stageId,
       role: "assistant",
-      mode: latestMsg.mode === "fork" ? "fork" : "resume",
+      mode: isFork ? "fork" : "resume",
       contentText: answer,
       metadataJson: JSON.stringify({
         protocol,
@@ -294,6 +300,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
         authMode,
         nativeSessionId,
         rateLimited,
+        failedForNow: retryable,
         durationMs,
         place: placeOf(workspacePath),
       }),

@@ -33,7 +33,6 @@ export const makeStepHost = (job: {
   const { room: takeRoom, end } = queues.forRun();
   /** The worker queues this run's steps hold now, one entry for each hold. */
   const holding: Array<ReadonlyArray<string>> = [];
-  /** Messages that a question of this attempt answers or carries on from. */
   const answering = new Set<string>();
 
   const toolsFor = ({ name, needs, feedback, report, notes }: Parameters<StepHost["tools"]>[0], folder: string): HostTools => {
@@ -94,12 +93,7 @@ export const makeStepHost = (job: {
             sessionId,
             spendLimits: spendLimits ? { ...spendLimits, runSpentMillicents: ledger.total() } : undefined,
             onSpend: bill.keep,
-            takeWaiting: (message) => {
-              const key = `${message.session_id}#${message.turn_index}`;
-              if (answering.has(key)) return false;
-              answering.add(key);
-              return true;
-            },
+            answering,
           }).pipe(
             Effect.onInterrupt(() => bill.cutShort),
             Effect.tap((work) => (work.ok ? report.setSession(work.value.sessionId) : Effect.void)),

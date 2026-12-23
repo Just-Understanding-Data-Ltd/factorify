@@ -130,6 +130,7 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect(new Set(answers.map(({ thread }) => thread.sessionId)).size).toBe(2);
   });
 
+  // @spec INV-DISPATCH-018
   it("answers an operator who wrote to the step instead, once, and carries on that conversation", async () => {
     const calls = fakeClaude();
     const { step, client, runId, thread } = await claimed();
@@ -149,6 +150,52 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect((await run(askAgent({ instanceId: "claude", prompt: "Write it again" }))).text).toBe("Answer to: Write it again");
     expect(readFileSync(calls, "utf8").match(/native-before/g)).toHaveLength(1);
     expect((await thread()).agentThread.filter(({ session_id }) => session_id === "ops-draft").map(({ role }) => role)).toEqual(["user", "assistant"]);
+  });
+
+  /** An operator's messages, two of them with a file, that wait in a conversation the agent has as "native-before", or does not have. */
+  const wroteAgain = async ({ client, runId, srv }: Pick<Awaited<ReturnType<typeof claimed>>, "client" | "runId" | "srv">, native: string) => {
+    await run(client.upsertSession({ sessionId: "ops", runId, stageId: "draft", protocol: "claude-agent-rpc", providerId: "claude", nativeSessionId: native, status: "active" }));
+    const say = (role: "user" | "assistant", contentText: string) => run(client.postAgentMessage(runId, { sessionId: "ops", stageId: "draft", role, contentText }));
+    const attach = (turn: number, text: string, filename: string) =>
+      srv.db.raw.prepare("UPDATE agent_messages SET content_text = ?, attachments_json = ? WHERE session_id = 'ops' AND turn_index = ?").run(text, JSON.stringify([{ filename }]), turn);
+    await say("user", "Write about tea");
+    await say("assistant", "Tea is nice");
+    for (const text of ["Use metric units", "A picture", "And make it shorter"]) await say("user", text);
+    attach(2, "Use metric units", "units.png");
+    attach(3, "", "cup.png");
+  };
+
+  // Both show in the conversation, and the first one counted as answered though the agent never saw it.
+  // @spec INV-DISPATCH-062, INV-DISPATCH-018
+  it.each([
+    ["one it still has", "native-before", /--resume=native-before/],
+    ["one it is told of", "ops", /^(?!.*--resume)/],
+  ])("answers everything an operator wrote since the last answer, in order and each once: a conversation the agent has, %s", async (_, native, args) => {
+    const calls = fakeClaude(`printf '%s' "$q" | tr '\n' ' ' > "\${0%/*}/asked"; echo '{"type":"result","session_id":"n","result":"Done"}'`);
+    const claim = await claimed();
+    await wroteAgain(claim, native);
+    const { thread } = await run((await claim.step("draft")).askAgent({ instanceId: "claude", prompt: "Write the draft" }));
+    expect(thread).toMatchObject({ sessionId: "ops", turn: 5 });
+    expect(readFileSync(calls, "utf8")).toMatch(args);
+    const asked = readFileSync(join(dirname(calls), "asked"), "utf8");
+    expect(asked).toMatch(/Use metric units .*units\.png.*cup\.png.*And make it shorter$/);
+    expect(asked.match(/metric/g)).toHaveLength(1);
+    expect(asked.match(/shorter/g)).toHaveLength(1);
+    expect(asked.includes("Tea is nice")).toBe(native === "ops");
+  });
+
+  // The error was stored like an answer, so the step asked its own question when it was tried again.
+  // @spec INV-DISPATCH-062
+  it("answers an operator when the step is tried again after a turn that failed for now", async () => {
+    fakeClaude(`printf '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}\n'`);
+    const claim = await claimed();
+    await run(claim.client.postAgentMessage(claim.runId, { sessionId: "ops", stageId: "draft", role: "user", contentText: "Make it shorter" }));
+    const { askAgent } = await claim.step("draft");
+    const ask = () => askAgent({ instanceId: "claude", prompt: "Write the draft" });
+    expect(await failureOf(ask())).toMatchObject({ signature: "provider_rate_limit_claude", retryable: true });
+    fakeClaude();
+    expect((await run(ask())).text).toBe("Answer to: Make it shorter");
+    expect((await run(ask())).text).toBe("Answer to: Write the draft");
   });
 
   it("asks anew what an earlier attempt asked and never had answered", async () => {
@@ -242,7 +289,7 @@ describe("asking an agent", { timeout: 30_000 }, () => {
             signal: new AbortController().signal,
             retryBaseMs: 1,
           },
-          { prompt: "one", provider: "claude", sessionId: "s1", spendLimits: undefined, takeWaiting: () => true },
+          { prompt: "one", provider: "claude", sessionId: "s1", spendLimits: undefined, answering: new Set() },
         ),
       );
     };

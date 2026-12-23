@@ -14,7 +14,7 @@ import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHAR
 import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
-import { answerOf, isAtHand } from "./agent-threads";
+import { answerOf, FACTORY_QUESTION, isAtHand, waitingFor, withoutFailedTurns } from "./agent-threads";
 import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
 import { programEnvironment } from "./machine-share";
 import type { Spend, WorkerRuntimeConfig } from "./runtime-config";
@@ -50,15 +50,6 @@ export type Work<A> = { readonly ok: true; readonly value: A; readonly spend: Sp
 
 const failed = (failure: WorkFailure) => ({ ok: false as const, failure });
 
-/** Marks a question the factory asked itself, so that it is never taken for an operator's message. */
-const FACTORY_QUESTION = JSON.stringify({ askedBy: "factory" });
-
-/** The operator's message a stage has not answered yet: the last message of its conversations, when a person wrote it. */
-const waitingOperatorMessage = (messages: ReadonlyArray<AgentMessage>, stageId: string): AgentMessage | undefined => {
-  const waiting = pendingOperatorTurn(messages.filter((message) => message.stage_id === stageId));
-  return waiting?.metadata_json === FACTORY_QUESTION ? undefined : waiting;
-};
-
 /** `reasoning` and `options` are checked against the model that answers. */
 export interface AgentQuestion extends WantedSettings {
   readonly prompt: string;
@@ -72,8 +63,8 @@ export interface AgentQuestion extends WantedSettings {
   readonly thread?: AgentThread | undefined;
   readonly tools?: ReadonlyArray<TurnTool> | undefined;
   readonly spendLimits: ClaimSpendLimits | undefined;
-  /** Claims a message for this question, to answer it or to carry on right after it; false when another question has it. */
-  readonly takeWaiting: (message: AgentMessage) => boolean;
+  /** The messages that the attempt's questions answer or carry on from, so that no two take the same one. */
+  readonly answering: Set<string>;
   /** Told what the question has cost so far, each time its agent names a price. */
   readonly onSpend?: ((spend: Spend) => void) | undefined;
 }
@@ -112,9 +103,17 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
 
       const before = yield* patiently(client.getConversations(run.id)).pipe(Effect.result);
       if (before._tag === "Failure") return unavailable("read the run's conversation")(before.failure);
-      const waiting = waitingOperatorMessage(before.success.messages, stageId);
-      const operators = waiting !== undefined && question.takeWaiting(waiting) ? waiting : undefined;
-      let conversations = before.success;
+      let conversations = withoutFailedTurns(before.success);
+      const keyOf = ({ session_id, turn_index }: AgentMessage) => `${session_id}#${turn_index}`;
+      const take = (message: AgentMessage): boolean => {
+        const isFree = !question.answering.has(keyOf(message));
+        question.answering.add(keyOf(message));
+        return isFree;
+      };
+      const waiting = waitingFor(conversations, stageId);
+      const latest = waiting.at(-1);
+      const operators = latest !== undefined && take(latest) ? latest : undefined;
+      const earlier = operators === undefined ? [] : waiting.slice(0, -1).filter(take);
       const { thread } = operators === undefined ? question : {};
       const last = thread && answerOf(conversations, thread);
       if (thread !== undefined && last === undefined) {
@@ -122,7 +121,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       }
       const atHand = last !== undefined && isAtHand(conversations, last, folder);
       // An agent that can copy a conversation always gets a copy, so the thread stays as it was for others to carry on.
-      const goesOn = atHand && provider.capabilities.resume && !provider.capabilities.fork && question.takeWaiting(last);
+      const goesOn = atHand && provider.capabilities.resume && !provider.capabilities.fork && take(last);
       const isCopy = thread !== undefined && !goesOn;
       const sessionId = operators?.session_id ?? (goesOn ? last.session_id : question.sessionId);
       if (operators === undefined) {
@@ -157,7 +156,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
           Effect.result,
         );
         if (asked._tag === "Failure") return unavailable("start the agent's conversation")(asked.failure);
-        conversations = asked.success;
+        conversations = withoutFailedTurns(asked.success);
       }
       // Looked up by conversation: other steps of the run may be asking their own questions now.
       const message = operators ?? pendingOperatorTurn(conversations.messages.filter(({ session_id }) => session_id === sessionId));
@@ -177,6 +176,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         client,
         conversations,
         message,
+        earlier,
         session,
         workspacePath: folder,
         signal,
@@ -192,6 +192,8 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
           replay: isCopy && !(atHand && provider.capabilities.fork),
         },
       });
+      // The next question may answer the operator, when this one could not for now.
+      if (turn.retryable && operators !== undefined) for (const each of [...earlier, operators]) question.answering.delete(keyOf(each));
       const spend: Spend = { costMillicents: turn.costMillicents, providerId: turn.providerId };
       const choice = choiceOf({ instanceId: turn.providerId ?? providerId, model: turn.model, ...settings });
       if (turn.answer !== undefined) return { ok: true as const, value: { ...turn.answer, sessionId, choice }, spend };
