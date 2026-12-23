@@ -1,7 +1,7 @@
 /** Codex's home for background use: the user's sign-in, and of their settings only which model answers. */
-import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type IsolatedHome, makeIsolatedHome, safeCopyIfNotDesktop, writeKept } from "@factorify/provider-core/node";
+import { type IsolatedHome, leadsToDesktop, makeIsolatedHome, safeCopyIfNotDesktop, writeKept } from "@factorify/provider-core/node";
 
 const KEPT_SETTING = /^\s*(?:model|model_reasoning_effort|service_tier|model_provider|openai_base_url)\s*=/;
 /** Where a service other than OpenAI's own is described. */
@@ -21,9 +21,8 @@ export const modelSettings = (toml: string): string => {
   return kept.map((line) => `${line}\n`).join("");
 };
 
-/** The user's file; nothing when there is none, or when it is a link to the Desktop, which macOS asks about. */
-const readSettings = (file: string): string =>
-  !existsSync(file) || (lstatSync(file).isSymbolicLink() && readlinkSync(file).includes("/Desktop/")) ? "" : readFileSync(file, "utf8");
+/** The user's file; nothing when there is none, or when it is a link to the Desktop. */
+const readSettings = (file: string): string => (!existsSync(file) || leadsToDesktop(file) ? "" : readFileSync(file, "utf8"));
 
 export const isolateHome = (realHome: string, isolatedHome: string): IsolatedHome => {
   makeIsolatedHome(realHome, isolatedHome, [".codex"]);

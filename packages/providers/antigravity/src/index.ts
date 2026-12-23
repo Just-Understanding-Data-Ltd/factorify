@@ -1,8 +1,8 @@
 /** Antigravity: `agy --output-format stream-json`. */
-import { existsSync, lstatSync, readdirSync, readlinkSync, symlinkSync } from "node:fs";
+import { existsSync, readdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { chosenModel, REASONING_LEVELS, reasoningOption } from "@factorify/provider-core";
-import { type CliAgent, cliProvider, installedStatus, makeIsolatedHome } from "@factorify/provider-core/node";
+import { type CliAgent, cliProvider, installedStatus, leadsToDesktop, makeIsolatedHome } from "@factorify/provider-core/node";
 import { antigravityInfo } from "./info";
 import { readLine } from "./lines";
 
@@ -15,8 +15,7 @@ const linkEntries = (from: string, to: string): void => {
     for (const entry of readdirSync(from)) {
       const source = join(from, entry);
       const target = join(to, entry);
-      if (entry === "GEMINI.md" || entry === "config" || existsSync(target)) continue;
-      if (lstatSync(source).isSymbolicLink() && readlinkSync(source).includes("/Desktop/")) continue;
+      if (entry === "GEMINI.md" || entry === "config" || existsSync(target) || leadsToDesktop(source)) continue;
       symlinkSync(source, target);
     }
   } catch {
