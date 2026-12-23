@@ -121,7 +121,6 @@ describe("provider credentials service", () => {
     expect(await run(service.updateProvider("missing", { displayName: "M" }))).toBeNull();
   });
 
-  // Antigravity was "acp" before the Agent Client Protocol had providers of its own, and callers still say so.
   // Workers only look in an agent's own folder, so nothing would ever put right what was known of the other one.
   it("forgets who is signed in when the settings folder or the program changes, and only then", async () => {
     const { service } = setup();
@@ -137,6 +136,7 @@ describe("provider credentials service", () => {
     expect(await run(service.updateProvider("claude", { binaryPath: "/opt/claude" }))).toMatchObject(nobodyKnows);
   });
 
+  // Antigravity was "acp" before the Agent Client Protocol had providers of its own, and callers still say so.
   it("stores a provider made with the old name of a protocol under the new one", async () => {
     const { service } = setup();
     const provider = await run(service.createProvider({ providerId: "second-agy", displayName: "Second", protocol: "acp" }));
