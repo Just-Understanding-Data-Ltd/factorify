@@ -22,7 +22,7 @@ const ARM = {
 type FactoryArm = Pick<typeof banditArms.$inferSelect, keyof typeof ARM>;
 
 /** The arm of a factory that a run names by its id or its slug. */
-const armNamed = (factoryId: string, armRef: string) => and(eq(banditArms.factory_id, factoryId), or(eq(banditArms.id, armRef), eq(banditArms.slug, armRef)));
+export const armNamed = (factoryId: string, armRef: string) => and(eq(banditArms.factory_id, factoryId), or(eq(banditArms.id, armRef), eq(banditArms.slug, armRef)));
 
 /** A stable 32-bit seed from a key, so one delivery or schedule slot always samples the same way. */
 export const seedFromKey = (key: string): number => {

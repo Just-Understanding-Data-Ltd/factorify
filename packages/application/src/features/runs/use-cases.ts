@@ -47,6 +47,8 @@ export const getRunHierarchy = useCase({
   deps: [
     "db",
     "dispatch",
+    "factoryDefinitions",
+    "arms",
     "agentSessions",
     "workflowViews",
     "runSpans",
@@ -60,6 +62,8 @@ export const getRunHierarchy = useCase({
       const run = yield* deps.dispatch.requireRun(runId);
       const limit = Math.max(10, Math.min(1000, eventLimit));
       const filter = { sessionId };
+      const factory = yield* deps.factoryDefinitions.find(run.factory_id);
+      const arm = yield* deps.arms.find(run.factory_id, run.arm_id);
       const breadcrumb = yield* deps.runHierarchy.breadcrumb(runId);
       const childrenTree = yield* deps.runHierarchy.childrenTree(runId);
       const activities = yield* deps.runHierarchy.listActivities(runId);
@@ -74,6 +78,8 @@ export const getRunHierarchy = useCase({
       const pendingApprovals = yield* deps.workflow.listPendingApprovals(runId);
       return {
         run,
+        ...(factory ? { factoryName: factory.name } : {}),
+        ...(arm ? { armSlug: arm.slug } : {}),
         breadcrumb,
         childrenTree,
         activities,

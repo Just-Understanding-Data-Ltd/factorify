@@ -3,7 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId } from "@factorify/runtime";
 import type { TwoLevelArmState } from "./arm-schema";
-import { setArmStatus } from "./run-arm";
+import { armNamed, setArmStatus } from "./run-arm";
 import { banditArms } from "./schema";
 
 export type BanditArmRow = typeof banditArms.$inferSelect;
@@ -27,6 +27,10 @@ export const makeArms = (db: ControlPlaneSqlite) => ({
         .orderBy(banditArms.factory_id, desc(banditArms.reward_sum))
         .all(),
     ),
+
+  /** The arm that a run of this factory was made with, by the id or the slug that the run has. */
+  find: (factoryId: string, armRef: string): Effect.Effect<BanditArmRow | undefined, ControlPlaneError> =>
+    attempt("get", () => db.select().from(banditArms).where(armNamed(factoryId, armRef)).get()),
 
   create: (arm: {
     readonly factoryId: string;

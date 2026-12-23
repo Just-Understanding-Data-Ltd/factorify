@@ -14,6 +14,7 @@ import {
   spawnChildRun,
   uploadRunAttachment,
 } from "./use-cases";
+import { createBanditArm } from "../bandits/use-cases";
 import { sendRunSignal } from "../workflow-signals/use-cases";
 import { claimForW1, openQueuedRunTestDeps } from "../../workflows/run-workflow/testing";
 import { execute } from "../../platform/testing";
@@ -54,6 +55,16 @@ describe("run use cases", () => {
 
     const detail = await run(getRun.run(deps, { runId: "run_child" }));
     expect(detail.run.id).toBe("run_child");
+  });
+
+  it("says what the factory of a run and the arm it was made with are called, when it was made with one", async () => {
+    const { db, deps } = await setup();
+    const named = (runId: string) => run(getRunHierarchy.run(deps, { runId, eventLimit: 10 })).then(({ factoryName, armSlug }) => ({ factoryName, armSlug }));
+    db.raw.exec(`UPDATE factories SET name = 'Weekly letter'`);
+    expect(await named("run_root")).toEqual({ factoryName: "Weekly letter", armSlug: undefined });
+    const { arm } = await run(createBanditArm.run(deps, { factoryId: "example-editorial", slug: "warm-tone", configJson: "{}" }));
+    db.raw.prepare(`UPDATE factory_runs SET arm_id = ?`).run(arm.id);
+    expect(await named("run_root")).toEqual({ factoryName: "Weekly letter", armSlug: "warm-tone" });
   });
 
   it("says when the run has more events than it lists", async () => {

@@ -46,6 +46,13 @@ describe("arms", () => {
     });
   });
 
+  it("are found by the id or the slug that a run of their factory has, and by no other factory's", async () => {
+    const { arms } = setup({ id: "arm_1", slug: "bold" }, { id: "arm_2", slug: "bold", factory_id: "sport" });
+    const found = async (factoryId: string, name: string) => (await run(arms.find(factoryId, name)))?.id;
+    expect([await found("news", "arm_1"), await found("news", "bold"), await found("sport", "bold")]).toEqual(["arm_1", "arm_1", "arm_2"]);
+    expect([await found("news", "arm_2"), await found("news", "default")]).toEqual([undefined, undefined]);
+  });
+
   it("say whether there was one to give a status", async () => {
     const { arms, arm } = setup({ id: "a%", updated_at: "then" }, { id: "ab", updated_at: "then" });
     expect(await run(arms.setStatus("a%", "retired"))).toBe(true);

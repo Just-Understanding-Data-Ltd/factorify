@@ -57,6 +57,9 @@ export const getRunHierarchy = contract({
   }),
   output: Schema.Struct({
     run: RunWithPassMarkSchema,
+    /** What its factory is called, and the arm it was made with, if there was one. Absent from an older control plane. */
+    factoryName: Schema.optionalKey(Schema.String),
+    armSlug: Schema.optionalKey(Schema.String),
     breadcrumb: Schema.Array(RunBreadcrumbNode),
     childrenTree: Schema.Array(ChildWorkflowNodeSchema),
     activities: Activities,
