@@ -11,7 +11,8 @@ import { requestProposal, sweepProposals } from "./gepa";
 import { registerVerticalPlugin } from "./plugins";
 import { factory, failed, ok, openWorkflowTest, type WorkflowTest } from "./run-workflow/testing";
 import type { VerticalFactorySpec } from "./schemas";
-import { listBandits, setBanditArmStatus, triggerGepa } from "./use-cases/bandits";
+import { listBandits, setBanditArmStatus } from "./use-cases/bandits";
+import { createProposal } from "./use-cases/proposals";
 import { createAnnotation } from "./use-cases/annotations";
 import { resolveApproval } from "./use-cases/approvals";
 import { listFactories } from "./use-cases/factories";
@@ -161,7 +162,17 @@ describe("asking for a proposal", () => {
     await test.article("good", 95, { text: "Short and clear" });
     await run(test.register("able", { workflows: ["factorify-gepa@1"], capabilities: ["agent:claude"] }));
     const { runId, ...made } = await test.asked();
-    expect(made).toEqual({ factoryId: "news", parentArmId: "base", agent: "writer", learntFromRuns: 1, notice: null });
+    expect(made).toEqual({
+      proposalId: runId,
+      status: "queued",
+      factoryId: "news",
+      parentArmId: "base",
+      agent: "writer",
+      learntFromRuns: 1,
+      cohortSize: 2,
+      created: true,
+      notice: null,
+    });
     const { payload, runConfigSha256 } = test.inputOf(runId);
     expect(payload).toEqual({
       targetFactoryId: "news",
@@ -543,8 +554,8 @@ describe("the bandit list and the operator's request", () => {
     const { arms, gepa } = await run(listBandits.run(test.deps, { factoryId: "news" }));
     expect(arms).toMatchObject([{ id: "base", onFrontier: true, proposal_json: null }]);
     expect(gepa).toEqual({ enabled: true, howToEnable: null, factories: [{ factoryId: "news", agents: ["writer"], proposal: null }] });
-    const made = await run(triggerGepa.run(test.deps, { factoryId: "news" }));
-    expect(made).toMatchObject({ ok: true, agent: "writer" });
+    const made = await run(createProposal.run(test.deps, { factoryId: "news" }));
+    expect(made).toMatchObject({ ok: true, agent: "writer", status: "queued" });
     expect(made.runId).toMatch(/^run_gepa_/);
   });
 
@@ -591,7 +602,7 @@ describe("proposals among everything else", () => {
     await test.answer(runId);
     await test.sweep();
     expect(await seen()).toEqual(before);
-    expect((await run(test.deps.enterpriseRepo.listRunsKeyset({}))).runs.map(({ id }) => id)).toContain(runId);
+    expect((await run(test.deps.enterpriseRepo.listRunsKeyset({}))).runs.map(({ id }) => id)).not.toContain(runId);
     expect((await run(test.deps.enterpriseRepo.listRunsKeyset({ factoryId: PROPOSAL_FACTORY_ID }))).runs.map(({ id }) => id)).toEqual([runId]);
     expect((await run(getRun.run(test.deps, { runId }))).run.id).toBe(runId);
   });

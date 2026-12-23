@@ -197,7 +197,28 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
   db.raw
     .prepare(`UPDATE provider_oauth_flows SET created_at = '2026-01-01T00:00:00Z', updated_at = '2026-01-01T00:00:00Z'`)
     .run();
-  return { ...IDS, suiteId: suite.id, triggerId: trigger.id, flowId: flow.flowId };
+  const proposalId = "run_gepa_read";
+  db.raw
+    .prepare(
+      `INSERT INTO factory_runs (id, factory_id, queue_id, arm_id, title, input_sha256, manifest_json, status, current_stage, priority, created_at, updated_at)
+       VALUES (?, 'factorify-gepa', 'factorify-gepa', 'default', 'Better instructions for writer', 'sha-gepa', ?, 'queued', '', 'normal', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
+    )
+    .run(
+      proposalId,
+      JSON.stringify({
+        payload: {
+          targetFactoryId: IDS.factoryId,
+          parentArmId: "arm-read",
+          agent: "writer",
+          instructions: "Write plainly.",
+          keep: [],
+          traces: [],
+          goodExamples: [],
+          proposer: { instanceId: "claude" },
+        },
+      }),
+    );
+  return { ...IDS, proposalId, suiteId: suite.id, triggerId: trigger.id, flowId: flow.flowId };
 };
 
 describe("GET use cases are read-only", () => {

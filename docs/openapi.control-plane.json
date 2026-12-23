@@ -2269,7 +2269,49 @@
         ],
         "additionalProperties": true
       },
-      "GepaTriggerInput": {
+      "ProposalCreateInput": {
+        "type": "object",
+        "properties": {
+          "factoryId": {
+            "type": "string"
+          },
+          "parentArmId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "idempotencyKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "factoryId"
+        ],
+        "additionalProperties": true
+      },
+      "ProposalPreviewInput": {
         "type": "object",
         "properties": {
           "factoryId": {
@@ -2298,6 +2340,38 @@
         },
         "required": [
           "factoryId"
+        ],
+        "additionalProperties": true
+      },
+      "ProposalCancelInput": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "ProposalDecideInput": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "activate",
+              "retire"
+            ]
+          }
+        },
+        "required": [
+          "decision"
         ],
         "additionalProperties": true
       },
@@ -6758,13 +6832,13 @@
         }
       }
     },
-    "/v1/bandits/gepa/trigger": {
+    "/v1/proposals": {
       "post": {
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Ask an agent for better instructions for one of a factory's agents (GEPA)",
-        "description": "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. Answers with the run that learns from the factory's runs that went wrong. When it passes, its answer becomes a candidate arm, which no run uses until it is activated. Refused with 409 while one is under way or the day's limit is reached, and with 400 when there is nothing to learn from. `notice` says when the run waits because no online worker can ask the provider.",
+        "summary": "Create a GEPA instruction proposal for one of a factory's agents",
+        "description": "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. Answers with the proposal (id = run id). Supports an optional `idempotencyKey`: the same key and input returns the first proposal, while a different input is a conflict. When it passes, its answer becomes a candidate arm, which no run uses until decided. Refused with 409 while one is under way or the day's limit is reached, and with 400 when there is nothing to learn from.",
         "security": [
           {
             "operatorBearer": []
@@ -6779,13 +6853,254 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/GepaTriggerInput"
+                "$ref": "#/components/schemas/ProposalCreateInput"
               }
             }
           }
         },
         "responses": {
           "201": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "List GEPA proposals newest first",
+        "description": "Lists proposals with their derived status, optionally filtered by target factory or status, paginated by cursor.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "query",
+            "required": false,
+            "description": "Filter by target factory id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by derived proposal status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Keyset cursor from previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum results per page (default 25)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/proposals/preview": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Preview the evidence a GEPA proposal would send, or why it would be refused",
+        "description": "Runs the exact same planning and limits check as `proposals.create` without writing or spending anything.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalPreviewInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/proposals/{proposalId}": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Inspect a GEPA proposal",
+        "description": "Returns derived status, target factory, agent, parent arm, evidence, diagnosis, before and after instructions, cost, candidate arm, trigger, and journal pruning state.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/proposals/{proposalId}/cancel": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Cancel a queued or running GEPA proposal",
+        "description": "Cancels a proposal only while its derived status is `queued` or `running`.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalCancelInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/proposals/{proposalId}/decide": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Activate or retire a waiting GEPA candidate arm",
+        "description": "Safe to repeat with the same decision (no-op); a different decision after deciding returns 409 conflict.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalDecideInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
             "description": "Success"
           },
           "400": {

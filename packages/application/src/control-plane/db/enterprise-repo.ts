@@ -64,8 +64,8 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
         if (params.factoryId) {
           baseClauses.push("factory_id = ?");
           baseParams.push(params.factoryId);
-        } else if (params.bucket || params.unannotatedOnly || params.onlyDisagreements) {
-          // What the review queue and the annotation pages ask for.
+        } else {
+          // Proposals have their own resource (`proposals.list` / `proposals.get`) and stay out of ordinary run lists.
           baseClauses.push(NOT_A_PROPOSAL);
         }
         if (params.status) {

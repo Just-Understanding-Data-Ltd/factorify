@@ -12,6 +12,7 @@ import { benchmarkUseCases } from "./benchmarks";
 import { enrichmentUseCases } from "./enrichments";
 import { eventUseCases } from "./events";
 import { factoryUseCases } from "./factories";
+import { proposalUseCases } from "./proposals";
 import { providerUseCases } from "./providers";
 import { queueUseCases } from "./queues";
 import { quotaUseCases } from "./quotas";
@@ -31,6 +32,7 @@ export * from "./admin";
 export * from "./approvals";
 export * from "./benchmarks";
 export * from "./events";
+export * from "./proposals";
 export * from "./providers";
 export * from "./queues";
 export * from "./run-transcripts";
@@ -51,6 +53,7 @@ export const controlPlaneUseCases: ReadonlyArray<RegisteredUseCase> = [
   ...factoryUseCases,
   ...annotationUseCases,
   ...banditUseCases,
+  ...proposalUseCases,
   ...quotaUseCases,
   ...serviceAccountUseCases,
   ...enrichmentUseCases,

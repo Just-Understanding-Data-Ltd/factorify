@@ -482,7 +482,7 @@ export const GepaStateSchema = Schema.Struct({
 });
 export type GepaState = typeof GepaStateSchema.Type;
 
-/** POST /v1/bandits/gepa/trigger: the run that makes the proposal. */
+/** POST /v1/proposals: the run that makes the proposal. */
 export const GepaAskedSchema = Schema.Struct({ runId: Schema.String, factoryId: Schema.String, agent: Schema.String, notice: NullableString });
 
 export const BanditsPageDataSchema = Schema.Struct({

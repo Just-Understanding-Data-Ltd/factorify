@@ -94,12 +94,12 @@ every_runs = 0       # 0 waits for you to ask; 20 also asks by itself after ever
 
 The second is [`improve` on the factory](WORKFLOWS.md#trying-other-agents), which names the agents. To learn from measured reward metrics instead of judge scores and human verdicts, set `learnFrom: { by: "reward", minRuns: 20, worst: 0.25, best: 0.25 }` on `improve` (requires at least one metric in the factory's `reward`; defaults are `minRuns: 20`, `worst: 0.25`, `best: 0.25`). When posting happens after the run ends, pass `lagHours` measured from posting when recording metrics so `afterHours` windows line up cleanly.
 
-Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify cp bandits.triggerGepa --factoryId my-factory`. The proposal is a run like any other, on its own queue `factorify-gepa`, so any worker with that provider carries it out. It becomes a candidate arm, and the page shows what went wrong and the instructions before and after. No run uses a candidate until you activate it.
+Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify cp proposals.create --factoryId my-factory`. You can preview what evidence would be sent without writing or spending anything with `proposals.preview`, list proposals with `proposals.list`, inspect one with `proposals.get`, cancel while queued or running with `proposals.cancel`, and activate or retire a waiting candidate with `proposals.decide`. The proposal is a run like any other, on its own queue `factorify-gepa`, so any worker with that provider carries it out. It becomes a candidate arm, and the page shows what went wrong and the instructions before and after. No run uses a candidate until you activate it.
 
 - **One at a time.** A factory gets its next proposal once the last one has ended. With `every_runs`, score mode needs a run that ended or was remarked on since the last proposal, and reward mode counts runs that received a reward metric since the last proposal or skip (using when the metric was recorded, not backdated `observed_at`), waiting without recording a skip while fewer than `minRuns` runs are fully measured.
 - **Never resumed.** A proposal that failed or was cancelled stays as it is. Ask for a new one, which counts towards `max_per_day`.
 - **Waiting.** When no online worker can ask the provider, the proposal is queued, and the page says why it waits. A provider that is turned off is refused.
-- **Out of the way.** Proposals show under Workflows and on the Bandits page. They are not in the factory list, the review queue or the dashboard's figures.
+- **Out of the way.** Proposals are managed via `proposals.*` and shown on the Bandits page. They stay out of the ordinary factory and run lists, the review queue and the dashboard's figures.
 
 ## Where finished files go
 

@@ -50,7 +50,7 @@ describe("GEPA, end to end", () => {
     await lab.until("run_one", "failed");
 
     const { runId, notice } = await readJson(
-      fetch(`${lab.base}/v1/bandits/gepa/trigger`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ factoryId: "notes" }) }),
+      fetch(`${lab.base}/v1/proposals`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ factoryId: "notes" }) }),
       Asked,
     );
     expect(notice).toBeNull();

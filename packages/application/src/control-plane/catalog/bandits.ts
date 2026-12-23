@@ -4,7 +4,6 @@ import {
   BanditDecayInputSchema,
   BanditSelectInputSchema,
   FunnelEvalInputSchema,
-  GepaTriggerInputSchema,
 } from "../schemas";
 import { BanditArmCreateInputSchema } from "../schemas-execution";
 import { contract } from "./contract";
@@ -69,12 +68,4 @@ export const setBanditArmStatus = contract({
   effects: { idempotent: true },
 });
 
-export const triggerGepa = contract({
-  id: "bandits.triggerGepa",
-  summary: "Ask an agent for better instructions for one of a factory's agents, learnt from its runs that went wrong. Answers with the run that proposes them as a candidate arm.",
-  auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/bandits/gepa/trigger", successStatus: 201 },
-  input: GepaTriggerInputSchema,
-});
-
-export const banditContracts = [listBandits, listFunnelTemplates, evaluateFunnel, createBanditArm, selectBanditArm, decayBandits, setBanditArmStatus, triggerGepa] as const;
+export const banditContracts = [listBandits, listFunnelTemplates, evaluateFunnel, createBanditArm, selectBanditArm, decayBandits, setBanditArmStatus] as const;

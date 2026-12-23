@@ -7,13 +7,78 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
-import { OPEN_RUN_STATUSES } from "@factorify/factory-runs";
+import { isRunStatus, OPEN_RUN_STATUSES, type RunStatus } from "@factorify/factory-runs";
 import { type ControlPlaneSqlite, countOf, isJsonObject } from "@factorify/runtime";
 
 const target = sql`json_extract(r.manifest_json, '$.payload.targetFactoryId')`;
 
 /** The arm of a proposal run has an id made from the run's, so a second one cannot be inserted. */
-const proposedArmId = (runId: string): string => `arm_${runId}`;
+export const proposedArmId = (runId: string): string => `arm_${runId}`;
+
+export const PROPOSAL_STATUSES = [
+  "queued",
+  "running",
+  "collecting",
+  "awaiting_decision",
+  "activated",
+  "retired",
+  "refused",
+  "failed",
+  "cancelled",
+] as const;
+export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
+export const ProposalStatusSchema = Schema.Literals(PROPOSAL_STATUSES);
+
+export type CandidateArmStatus = "candidate" | "active" | "retired" | null;
+
+export interface ProposalStatusInput {
+  readonly runStatus: RunStatus;
+  readonly armStatus: CandidateArmStatus;
+  readonly refused: boolean;
+}
+
+/**
+ * Derive a proposal's single status purely from its run status, candidate arm status, and whether
+ * candidate creation was refused. Exhaustive over every RunStatus.
+ */
+export const deriveProposalStatus = ({ runStatus, armStatus, refused }: ProposalStatusInput): ProposalStatus => {
+  switch (runStatus) {
+    case "queued":
+    case "sleeping":
+    case "paused":
+    case "waiting-human-review":
+      return "queued";
+    case "running":
+      return "running";
+    case "cancelled":
+    case "terminated":
+      return "cancelled";
+    case "failed":
+    case "rejected":
+    case "timed_out":
+      return "failed";
+    case "passed": {
+      if (armStatus === "active") return "activated";
+      if (armStatus === "retired") return "retired";
+      if (armStatus === "candidate") return "awaiting_decision";
+      if (refused) return "refused";
+      return "collecting";
+    }
+  }
+};
+
+const toCandidateArmStatus = (status: string | null): CandidateArmStatus =>
+  status === "candidate" || status === "active" || status === "retired" ? status : null;
+
+/** Derive proposal status from raw database column strings, mapping unknown run statuses explicitly to failed. */
+export const deriveProposalStatusFromRow = (row: {
+  readonly runStatus: string;
+  readonly armStatus: string | null;
+  readonly refused: boolean;
+}): ProposalStatus =>
+  isRunStatus(row.runStatus)
+    ? deriveProposalStatus({ runStatus: row.runStatus, armStatus: toCandidateArmStatus(row.armStatus), refused: row.refused })
+    : "failed";
 
 /** The run in scope has its arm, or it was recorded that it gets none. */
 const settled = sql`(EXISTS (SELECT 1 FROM bandit_arms a WHERE a.id = 'arm_' || r.id)
@@ -23,11 +88,20 @@ const ENDED = sql`('run_passed', 'run_failed', 'run_rejected')`;
 /** When the run in scope last ended. Its row does not say: a later annotation or score changes `updated_at`. */
 export const endedAt = sql`(SELECT MAX(e.occurred_at) FROM factory_events e WHERE e.run_id = r.id AND e.event_type IN ${ENDED})`;
 
-const ProposalRows = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String, instance_id: Schema.String, settled: Schema.Number }));
+const ProposalRows = Schema.Array(
+  Schema.Struct({
+    id: Schema.String,
+    status: Schema.String,
+    instance_id: Schema.String,
+    settled: Schema.Number,
+    arm_status: Schema.NullOr(Schema.String),
+    refused: Schema.Number,
+  }),
+);
 
 export interface ProposalRun {
   readonly runId: string;
-  readonly status: string;
+  readonly status: ProposalStatus;
   /** The provider instance that proposes. */
   readonly instanceId: string;
   /** Not finished yet, or its answer has not been looked at. */
@@ -37,12 +111,126 @@ export interface ProposalRun {
 /** The last proposal for this factory. There is one at a time, so no other can be under way. */
 export const latestProposal = (db: ControlPlaneSqlite, proposalFactoryId: string, factoryId: string): ProposalRun | undefined => {
   const [run] = Schema.decodeUnknownSync(ProposalRows)(
-    db.all(sql`SELECT r.id, r.status, COALESCE(json_extract(r.manifest_json, '$.payload.proposer.instanceId'), '') AS instance_id, ${settled} AS settled
+    db.all(sql`SELECT r.id, r.status, COALESCE(json_extract(r.manifest_json, '$.payload.proposer.instanceId'), '') AS instance_id,
+        ${settled} AS settled,
+        (SELECT a.status FROM bandit_arms a WHERE a.id = 'arm_' || r.id) AS arm_status,
+        EXISTS (SELECT 1 FROM factory_events e WHERE e.run_id = r.id AND e.event_type = 'gepa_candidate_refused') AS refused
       FROM factory_runs r WHERE r.factory_id = ${proposalFactoryId} AND ${target} = ${factoryId} ORDER BY r.rowid DESC LIMIT 1`),
   );
   if (!run) return undefined;
-  const { id: runId, status, instance_id: instanceId } = run;
-  return { runId, status, instanceId, underWay: OPEN_RUN_STATUSES.some((open) => open === status) || (status === "passed" && run.settled === 0) };
+  const { id: runId, status: runStatus, instance_id: instanceId } = run;
+  return {
+    runId,
+    status: deriveProposalStatusFromRow({ runStatus, armStatus: run.arm_status, refused: run.refused !== 0 }),
+    instanceId,
+    underWay: OPEN_RUN_STATUSES.some((open) => open === runStatus) || (runStatus === "passed" && run.settled === 0),
+  };
+};
+
+const IdempotentProposalRows = Schema.Array(
+  Schema.Struct({
+    id: Schema.String,
+    status: Schema.String,
+    manifest_json: Schema.String,
+    arm_status: Schema.NullOr(Schema.String),
+    refused: Schema.Number,
+  }),
+);
+
+export interface IdempotentProposalMatch {
+  readonly runId: string;
+  readonly status: ProposalStatus;
+  readonly manifestJson: string;
+}
+
+/** Find an existing proposal run created with the given idempotency key. */
+export const findProposalByIdempotencyKey = (
+  db: ControlPlaneSqlite,
+  proposalFactoryId: string,
+  idempotencyKey: string,
+): IdempotentProposalMatch | undefined => {
+  const [row] = Schema.decodeUnknownSync(IdempotentProposalRows)(
+    db.all(sql`SELECT r.id, r.status, r.manifest_json,
+        (SELECT a.status FROM bandit_arms a WHERE a.id = 'arm_' || r.id) AS arm_status,
+        EXISTS (SELECT 1 FROM factory_events e WHERE e.run_id = r.id AND e.event_type = 'gepa_candidate_refused') AS refused
+      FROM factory_runs r
+      WHERE r.factory_id = ${proposalFactoryId}
+        AND json_extract(r.manifest_json, '$.proposalIdempotency.key') = ${idempotencyKey}
+      ORDER BY r.rowid ASC LIMIT 1`),
+  );
+  if (!row) return undefined;
+  return {
+    runId: row.id,
+    status: deriveProposalStatusFromRow({ runStatus: row.status, armStatus: row.arm_status, refused: row.refused !== 0 }),
+    manifestJson: row.manifest_json,
+  };
+};
+
+const ProposalDetailRowSchema = Schema.Struct({
+  id: Schema.String,
+  status: Schema.String,
+  manifest_json: Schema.String,
+  cost_millicents: Schema.Number,
+  last_error: Schema.NullOr(Schema.String),
+  created_at: Schema.String,
+  updated_at: Schema.String,
+  published_at: Schema.NullOr(Schema.String),
+  triggered_by: Schema.NullOr(Schema.String),
+  refusal_reason: Schema.NullOr(Schema.String),
+  had_stage_activity: Schema.Number,
+  arm_id: Schema.NullOr(Schema.String),
+  arm_slug: Schema.NullOr(Schema.String),
+  arm_status: Schema.NullOr(Schema.String),
+  arm_parent_id: Schema.NullOr(Schema.String),
+  arm_config_json: Schema.NullOr(Schema.String),
+  arm_proposal_json: Schema.NullOr(Schema.String),
+  arm_trials: Schema.NullOr(Schema.Number),
+  arm_successes: Schema.NullOr(Schema.Number),
+  arm_reward_sum: Schema.NullOr(Schema.Number),
+});
+export type ProposalDetailRow = typeof ProposalDetailRowSchema.Type;
+
+const proposalSelectSql = sql`SELECT
+    r.id, r.status, r.manifest_json, r.cost_millicents, r.last_error, r.created_at, r.updated_at, r.published_at,
+    (SELECT e.actor FROM factory_events e WHERE e.run_id = r.id AND e.event_type = 'run_created' ORDER BY e.rowid ASC LIMIT 1) AS triggered_by,
+    (SELECT json_extract(e.payload_json, '$.reason') FROM factory_events e WHERE e.run_id = r.id AND e.event_type = 'gepa_candidate_refused' ORDER BY e.rowid DESC LIMIT 1) AS refusal_reason,
+    EXISTS (SELECT 1 FROM factory_events e WHERE e.run_id = r.id AND e.event_type IN ('run_stage_started', 'run_stage_completed', 'run_passed', 'run_failed')) AS had_stage_activity,
+    a.id AS arm_id, a.slug AS arm_slug, a.status AS arm_status, a.parent_arm_id AS arm_parent_id,
+    a.config_json AS arm_config_json, a.proposal_json AS arm_proposal_json,
+    a.trials AS arm_trials, a.successes AS arm_successes, a.reward_sum AS arm_reward_sum
+  FROM factory_runs r
+  LEFT JOIN bandit_arms a ON a.id = 'arm_' || r.id`;
+
+/** Read one proposal run joined with its candidate arm and key events. */
+export const getProposalRecord = (
+  db: ControlPlaneSqlite,
+  proposalFactoryId: string,
+  proposalId: string,
+): ProposalDetailRow | undefined =>
+  Schema.decodeUnknownSync(Schema.Array(ProposalDetailRowSchema))(
+    db.all(sql`${proposalSelectSql} WHERE r.factory_id = ${proposalFactoryId} AND r.id = ${proposalId} LIMIT 1`),
+  )[0];
+
+/** Read a keyset page of proposal runs newest first, optionally filtered by target factory. */
+export const listProposalRecords = (
+  db: ControlPlaneSqlite,
+  proposalFactoryId: string,
+  query: {
+    readonly factoryId?: string | undefined;
+    readonly after?: { readonly createdAt: string; readonly id: string } | undefined;
+    readonly limit: number;
+  },
+): ReadonlyArray<ProposalDetailRow> => {
+  const factoryClause = query.factoryId !== undefined ? sql` AND ${target} = ${query.factoryId}` : sql``;
+  const cursorClause = query.after !== undefined ? sql` AND (r.created_at, r.id) < (${query.after.createdAt}, ${query.after.id})` : sql``;
+  return Schema.decodeUnknownSync(Schema.Array(ProposalDetailRowSchema))(
+    db.all(
+      sql`${proposalSelectSql}
+        WHERE r.factory_id = ${proposalFactoryId}${factoryClause}${cursorClause}
+        ORDER BY r.created_at DESC, r.id DESC
+        LIMIT ${query.limit}`,
+    ),
+  );
 };
 
 const AtRows = Schema.Array(Schema.Struct({ at: Schema.NullOr(Schema.String) }));
@@ -165,4 +353,13 @@ export const insertProposedArm = (db: ControlPlaneSqlite, { factoryId, parent, c
     VALUES (${armId}, ${factoryId}, ${slug}, 'candidate', ${parent.id}, 'gepa', ${configJson}, ${JSON.stringify(proposal)}, ${at})
     ON CONFLICT(id) DO NOTHING`);
   return Number(added.changes) > 0 ? { armId, slug } : undefined;
+};
+
+/** Move a waiting candidate arm to `active` or `retired` inside the caller's transaction. Returns true if updated. */
+export const decideCandidateArm = (
+  db: ControlPlaneSqlite,
+  { armId, status, at }: { readonly armId: string; readonly status: "active" | "retired"; readonly at: string },
+): boolean => {
+  const updated = db.run(sql`UPDATE bandit_arms SET status = ${status}, updated_at = ${at} WHERE id = ${armId} AND status = 'candidate'`);
+  return Number(updated.changes) > 0;
 };

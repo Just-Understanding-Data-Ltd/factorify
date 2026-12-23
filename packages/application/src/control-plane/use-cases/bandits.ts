@@ -20,10 +20,10 @@ import {
 } from "@factorify/bandit-arms";
 import { factoryPassMark } from "@factorify/factory-runs";
 import { checkArmAgents, declaredAgents } from "../arm-agents";
-import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, PROPOSAL_DEPS, proposalOf, requestProposal } from "../gepa";
+import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, proposalOf } from "../gepa";
 import { decodeJson, isJsonObject } from "@factorify/runtime";
 import { ControlPlaneError } from "../schemas";
-import { fromDomainError, refuse, useCase } from "../use-case";
+import { type ControlPlaneDeps, fromDomainError, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/bandits";
 import { toQuotaSnapshot } from "./quotas";
 
@@ -226,6 +226,26 @@ export const decayBandits = useCase({
     }),
 });
 
+/** Record audit and event for a bandit arm status transition. Shared with `proposals.decide`. */
+export const recordBanditArmStatusChange = (
+  deps: Pick<ControlPlaneDeps, "enterpriseRepo" | "instrumentation">,
+  { armId, status }: { readonly armId: string; readonly status: "active" | "candidate" | "retired" },
+): Effect.Effect<void, ControlPlaneError> =>
+  Effect.gen(function* () {
+    yield* deps.enterpriseRepo.recordAudit({
+      actor: "operator",
+      action: "bandit.status_updated",
+      resourceType: "bandit",
+      resourceId: armId,
+      detail: { status },
+    });
+    yield* deps.instrumentation.emit({
+      eventType: "bandit_arm_status_changed",
+      actor: "operator",
+      payload: { armId, status },
+    });
+  });
+
 export const setBanditArmStatus = useCase({
   ...contract.setBanditArmStatus,
   deps: ["telRepo", "enterpriseRepo", "instrumentation"],
@@ -235,26 +255,9 @@ export const setBanditArmStatus = useCase({
       if (updated.changes === 0) {
         return yield* new ControlPlaneError({ code: "not_found", message: `Bandit arm "${armId}" not found` });
       }
-      yield* deps.enterpriseRepo.recordAudit({
-        actor: "operator",
-        action: "bandit.status_updated",
-        resourceType: "bandit",
-        resourceId: armId,
-        detail: { status },
-      });
-      yield* deps.instrumentation.emit({
-        eventType: "bandit_arm_status_changed",
-        actor: "operator",
-        payload: { armId, status },
-      });
+      yield* recordBanditArmStatusChange(deps, { armId, status });
       return { ok: true as const, armId, status };
     }),
-});
-
-export const triggerGepa = useCase({
-  ...contract.triggerGepa,
-  deps: PROPOSAL_DEPS,
-  run: (deps, input) => Effect.map(requestProposal(deps, { ...input, actor: "operator", now: new Date() }), (asked) => ({ ok: true as const, ...asked })),
 });
 
 export const banditUseCases = [
@@ -265,5 +268,4 @@ export const banditUseCases = [
   selectBanditArm,
   decayBandits,
   setBanditArmStatus,
-  triggerGepa,
 ] as const;

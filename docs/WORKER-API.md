@@ -37,7 +37,12 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | --- | --- | --- |
 | `GET /health` | operator | Whether the control plane is up, and how many workers are online |
 | `POST /v1/sessions` | worker | Record a conversation of an agent |
-| `POST /v1/bandits/gepa/trigger` | operator | Ask an agent for better instructions for one of a factory's agents (GEPA) |
+| `POST /v1/proposals` | operator | Create a GEPA instruction proposal for one of a factory's agents |
+| `POST /v1/proposals/preview` | operator | Preview the evidence a GEPA proposal would send, or why it would be refused |
+| `GET /v1/proposals` | operator | List GEPA proposals newest first |
+| `GET /v1/proposals/{proposalId}` | operator | Inspect a GEPA proposal |
+| `POST /v1/proposals/{proposalId}/cancel` | operator | Cancel a queued or running GEPA proposal |
+| `POST /v1/proposals/{proposalId}/decide` | operator | Activate or retire a waiting GEPA candidate arm |
 | `GET /v1/bandits/funnel-templates` | operator | List the example funnel templates |
 | `POST /v1/bandits/funnel` | operator | Find where a funnel of your metrics loses most |
 | `POST /v1/bandits/select` | operator | Pick the next arm (Thompson Sampling; each arm keeps at least 10%) |

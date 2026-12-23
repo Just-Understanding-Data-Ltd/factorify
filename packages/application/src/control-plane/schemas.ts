@@ -208,14 +208,44 @@ export type TopicProposalInput = typeof TopicProposalInputSchema.Type;
 
 export * from "./schemas-execution";
 
-export const GepaTriggerInputSchema = Schema.Struct({
+export const ProposalStatusSchema = Schema.Literals([
+  "queued",
+  "running",
+  "collecting",
+  "awaiting_decision",
+  "activated",
+  "retired",
+  "refused",
+  "failed",
+  "cancelled",
+]);
+export type ProposalStatusValue = typeof ProposalStatusSchema.Type;
+
+export const ProposalPreviewInputSchema = Schema.Struct({
   factoryId: Schema.String,
   /** The arm to improve; by default the best one that is active. */
   parentArmId: Schema.optional(Schema.String),
   /** One of the factory's `improve.agents`; by default they take turns. */
   agent: Schema.optional(Schema.String),
 });
-export type GepaTriggerInput = typeof GepaTriggerInputSchema.Type;
+export type ProposalPreviewInput = typeof ProposalPreviewInputSchema.Type;
+
+export const ProposalCreateInputSchema = Schema.Struct({
+  ...ProposalPreviewInputSchema.fields,
+  /** Optional idempotency key: the same key and input returns the first proposal; a different input is a conflict. */
+  idempotencyKey: Schema.optional(Schema.String),
+});
+export type ProposalCreateInput = typeof ProposalCreateInputSchema.Type;
+
+export const ProposalCancelInputSchema = Schema.Struct({
+  reason: Schema.optional(Schema.String),
+});
+export type ProposalCancelInput = typeof ProposalCancelInputSchema.Type;
+
+export const ProposalDecideInputSchema = Schema.Struct({
+  decision: Schema.Literals(["activate", "retire"]),
+});
+export type ProposalDecideInput = typeof ProposalDecideInputSchema.Type;
 
 export const BanditSelectInputSchema = Schema.Struct({
   factoryId: Schema.String,

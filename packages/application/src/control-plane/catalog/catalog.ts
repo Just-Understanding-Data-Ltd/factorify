@@ -11,6 +11,7 @@ import * as benchmarks from "./benchmarks";
 import * as enrichments from "./enrichments";
 import * as events from "./events";
 import * as factories from "./factories";
+import * as proposals from "./proposals";
 import * as providers from "./providers";
 import * as queues from "./queues";
 import * as quotas from "./quotas";
@@ -36,6 +37,7 @@ export const controlPlaneContracts = {
   enrichments,
   events,
   factories,
+  proposals,
   providers,
   queues,
   quotas,
@@ -60,6 +62,7 @@ const contracts: ReadonlyArray<UseCaseContract> = [
   ...factories.factoryContracts,
   ...annotations.annotationContracts,
   ...bandits.banditContracts,
+  ...proposals.proposalContracts,
   ...quotas.quotaContracts,
   ...serviceAccounts.serviceAccountContracts,
   ...enrichments.enrichmentContracts,

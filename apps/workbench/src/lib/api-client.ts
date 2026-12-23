@@ -285,7 +285,7 @@ const makeClient = () => {
     upsertProviderQuota: (p: Input<typeof cp.quotas.upsertProviderQuota>) => call(ApiAckResponseSchema, cp.quotas.upsertProviderQuota, p),
     createBanditArm: (p: Input<typeof cp.bandits.createBanditArm>) => call(CreateBanditArmResponseSchema, cp.bandits.createBanditArm, p),
     setBanditArmStatus: (p: Input<typeof cp.bandits.setBanditArmStatus>) => call(ApiAckResponseSchema, cp.bandits.setBanditArmStatus, p),
-    triggerGepa: (factoryId: string) => call(GepaAskedSchema, cp.bandits.triggerGepa, { factoryId }),
+    triggerGepa: (factoryId: string) => call(GepaAskedSchema, cp.proposals.createProposal, { factoryId }),
 
     listProviders: () =>
       call(Schema.Struct({ providers: Schema.Array(ProviderCredentialViewSchema) }), cp.providers.listProviders, {}).pipe(

@@ -14,10 +14,12 @@ import {
   countRewardRunsSinceProposal,
   countRunsSinceProposal,
   countUndecidedProposals,
+  findProposalByIdempotencyKey,
   insertProposedArm,
   lastProposedAt,
   latestProposal,
   measureArms,
+  type ProposalStatus,
   unsettledProposals,
   withInstructions,
 } from "@factorify/bandit-arms";
@@ -45,6 +47,14 @@ export const HOW_TO_ENABLE_GEPA = "GEPA is off. Set enabled = true under [gepa] 
 const decodeImprove = Schema.decodeUnknownOption(Schema.fromJsonString(ImproveSchema));
 const decodeReward = Schema.decodeUnknownOption(Schema.fromJsonString(RewardFormulaSchema));
 const decodeInput = Schema.decodeUnknownOption(Schema.fromJsonString(ProposalInput));
+const decodeStoredManifest = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      payload: ProposalInput,
+      proposalIdempotency: Schema.optionalKey(Schema.Struct({ key: Schema.String, requestSha256: Schema.String })),
+    }),
+  ),
+);
 const decodeArmProposal = Schema.decodeUnknownOption(Schema.fromJsonString(ArmProposalSchema));
 const decodeProposal = Schema.decodeUnknownOption(Proposal);
 /** A rubric's criteria as `defineFactory` writes them, or as plain sentences. */
@@ -53,35 +63,48 @@ const decodeCriteria = Schema.decodeUnknownOption(
 );
 
 /** Why no proposal was made. `later`: asking again may work without anything having been learnt or changed. */
-interface Refusal {
+export interface Refusal {
   readonly code: "bad_request" | "not_found" | "conflict";
   readonly message: string;
   readonly later?: true;
+  readonly cohortSize?: number;
 }
-const refuse = (code: Refusal["code"], message: string): Refusal => ({ code, message });
-const notYet = (message: string): Refusal => ({ code: "conflict", message, later: true });
+const refuse = (code: Refusal["code"], message: string, cohortSize?: number): Refusal =>
+  cohortSize === undefined ? { code, message } : { code, message, cohortSize };
+const notYet = (message: string, cohortSize?: number): Refusal =>
+  cohortSize === undefined ? { code: "conflict", message, later: true } : { code: "conflict", message, later: true, cohortSize };
 
-interface ProposalRequest {
+export interface ProposalRequest {
   readonly factoryId: string;
   readonly parentArmId?: string | undefined;
   readonly agent?: string | undefined;
+  readonly idempotencyKey?: string | undefined;
   readonly actor: string;
   readonly now: Date;
   /** Nobody asked for it: it waits until enough runs have finished, and while candidates are undecided. */
   readonly automatic?: boolean;
 }
 
-interface AskedProposal {
+export interface AskedProposal {
+  readonly proposalId: string;
   readonly runId: string;
+  readonly status: ProposalStatus;
   readonly factoryId: string;
   readonly parentArmId: string;
   readonly agent: string;
   readonly learntFromRuns: number;
+  readonly cohortSize: number | null;
+  readonly created: boolean;
   /** Why the run waits, when no worker can carry it out now. */
   readonly notice: string | null;
 }
 
-const noticeOf = (db: ProposalDeps["db"], instanceId: string): string | null =>
+interface PlannedProposal {
+  readonly input: ProposalInput;
+  readonly cohortSize: number;
+}
+
+export const noticeOf = (db: ProposalDeps["db"], instanceId: string): string | null =>
   someWorkerOffers(db.orm, { workflow: workflowKey(improveInstructions), capability: agentCapability(instanceId) })
     ? null
     : `No online worker can ask "${instanceId}", so it waits until one can`;
@@ -105,7 +128,7 @@ export const proposalOf = (arm: BanditArmRow) =>
   );
 
 /** The instructions an agent is given under an arm. */
-const instructionsUnder = (arm: Schema.JsonObject, agent: NamedAgent): string =>
+export const instructionsUnder = (arm: Schema.JsonObject, agent: NamedAgent): string =>
   Result.match(choose(arm, { agent }), { onFailure: () => "", onSuccess: ({ instructions = "" }) => instructions });
 
 /** The rules the new instructions must respect: the rubric's criteria, and what the factory asks to keep. */
@@ -127,14 +150,14 @@ const runsSinceLastProposal = (
   return countRunsSinceProposal(db.orm, PROPOSAL_FACTORY_ID, factoryId);
 };
 
-/** Everything that decides whether there is a proposal, and its input. Reads only; the caller holds the write lock. */
+/** Everything that decides whether there is a proposal, and its input. Reads only; create holds the write lock and preview calls it read-only. */
 const planProposal = (
   { db, configStore }: ProposalDeps,
   factory: FactoryRow,
   criteriaJson: string | undefined,
   proposer: ProposalInput["proposer"],
   { parentArmId, agent: wanted, now, automatic = false }: ProposalRequest,
-): Refusal | ProposalInput => {
+): Refusal | PlannedProposal => {
   const { orm } = db;
   const { everyRuns, maxPerDay, maxOpenCandidates, maxTraces } = configStore.getConfig().gepa;
   const improve = Option.getOrUndefined(decodeImprove(factory.improve_json));
@@ -191,24 +214,27 @@ const planProposal = (
       sizeOf: promptChars,
     });
     if (collected.kind === "not_enough_runs") {
-      return notYet(`${collected.measured} of ${collected.required} runs measured for arm "${parent.slug}"`);
+      return notYet(`${collected.measured} of ${collected.required} runs measured for arm "${parent.slug}"`, collected.measured);
     }
     if (collected.kind === "nothing_to_learn") {
-      return refuse("bad_request", collected.reason);
+      return refuse("bad_request", collected.reason, collected.cohortSize);
     }
     if (automatic && collected.newestLessonAt <= (lastProposedAt(orm, PROPOSAL_FACTORY_ID, { factoryId: factory.id, armId: parent.armId, agent: agent.name }) ?? "")) {
-      return refuse("bad_request", `There is nothing new to learn from since the last proposal for "${agent.name}" under arm "${parent.slug}"`);
+      return refuse("bad_request", `There is nothing new to learn from since the last proposal for "${agent.name}" under arm "${parent.slug}"`, collected.cohortSize);
     }
     return {
-      targetFactoryId: factory.id,
-      parentArmId: parent.armId,
-      agent: agent.name,
-      instructions: instructionsUnder(parseJsonObject(parent.config_json), agent),
-      keep: rulesToKeep(criteriaJson, improve.keep ?? []),
-      traces: collected.traces,
-      goodExamples: collected.goodExamples,
-      learnFrom: "reward",
-      proposer,
+      cohortSize: collected.cohortSize,
+      input: {
+        targetFactoryId: factory.id,
+        parentArmId: parent.armId,
+        agent: agent.name,
+        instructions: instructionsUnder(parseJsonObject(parent.config_json), agent),
+        keep: rulesToKeep(criteriaJson, improve.keep ?? []),
+        traces: collected.traces,
+        goodExamples: collected.goodExamples,
+        learnFrom: "reward",
+        proposer,
+      },
     };
   }
 
@@ -221,25 +247,62 @@ const planProposal = (
     sizeOf: promptChars,
   });
   if (newestLessonAt === undefined) {
-    return refuse("bad_request", `There is nothing to learn from: no recent run of arm "${parent.slug}" was turned down, sent back or marked bad`);
+    return refuse("bad_request", `There is nothing to learn from: no recent run of arm "${parent.slug}" was turned down, sent back or marked bad`, 0);
   }
   // A person may want another answer to the same question; nobody else pays for one twice.
   if (automatic && newestLessonAt <= (lastProposedAt(orm, PROPOSAL_FACTORY_ID, { factoryId: factory.id, armId: parent.armId, agent: agent.name }) ?? "")) {
-    return refuse("bad_request", `There is nothing new to learn from since the last proposal for "${agent.name}" under arm "${parent.slug}"`);
+    return refuse("bad_request", `There is nothing new to learn from since the last proposal for "${agent.name}" under arm "${parent.slug}"`, evidence.traces.length + evidence.goodExamples.length);
   }
   return {
-    targetFactoryId: factory.id,
-    parentArmId: parent.armId,
-    agent: agent.name,
-    instructions: instructionsUnder(parseJsonObject(parent.config_json), agent),
-    keep: rulesToKeep(criteriaJson, improve.keep ?? []),
-    ...evidence,
-    proposer,
+    cohortSize: evidence.traces.length + evidence.goodExamples.length,
+    input: {
+      targetFactoryId: factory.id,
+      parentArmId: parent.armId,
+      agent: agent.name,
+      instructions: instructionsUnder(parseJsonObject(parent.config_json), agent),
+      keep: rulesToKeep(criteriaJson, improve.keep ?? []),
+      ...evidence,
+      proposer,
+    },
+  };
+};
+
+const requestFingerprint = (request: Pick<ProposalRequest, "factoryId" | "agent" | "parentArmId">): string =>
+  sha256Hex(JSON.stringify({ factoryId: request.factoryId, agent: request.agent ?? null, parentArmId: request.parentArmId ?? null }));
+
+const lookupIdempotentProposal = (
+  db: ProposalDeps["db"],
+  key: string,
+  fingerprint: string,
+): Refusal | AskedProposal | undefined => {
+  const found = findProposalByIdempotencyKey(db.orm, PROPOSAL_FACTORY_ID, key);
+  if (!found) return undefined;
+  const manifest = Option.getOrUndefined(decodeStoredManifest(found.manifestJson));
+  if (!manifest || manifest.proposalIdempotency?.requestSha256 !== fingerprint) {
+    return refuse("conflict", `Idempotency key "${key}" was already used for a different proposal request`);
+  }
+  const { payload } = manifest;
+  return {
+    proposalId: found.runId,
+    runId: found.runId,
+    status: found.status,
+    factoryId: payload.targetFactoryId,
+    parentArmId: payload.parentArmId,
+    agent: payload.agent,
+    learntFromRuns: payload.traces.length,
+    cohortSize: null,
+    created: false,
+    notice: found.status === "queued" ? noticeOf(db, payload.proposer.instanceId) : null,
   };
 };
 
 /** Queue the run that carries the proposal out, with its factory and queue. Joins the caller's transaction. */
-const insertProposalRun = ({ db }: ProposalDeps, input: ProposalInput, now: Date) => {
+const insertProposalRun = (
+  { db }: ProposalDeps,
+  input: ProposalInput,
+  now: Date,
+  idempotency?: { readonly key: string; readonly requestSha256: string },
+) => {
   const runId = newHexId("run_gepa");
   const runConfig = { ...input, factoryId: PROPOSAL_FACTORY_ID, armId: "default", priority: "normal", schemaVersion: "1.0.0" };
   const runConfigSha256 = hashRunConfig(runConfig);
@@ -254,19 +317,38 @@ const insertProposalRun = ({ db }: ProposalDeps, input: ProposalInput, now: Date
     title: `Better instructions for ${input.agent} in ${input.targetFactoryId}`,
     inputSha256,
     priority: "normal",
-    manifestJson: JSON.stringify({ runId, factoryId: PROPOSAL_FACTORY_ID, armId: "default", inputSha256, runConfig, runConfigSha256, config: {}, payload: input }),
+    manifestJson: JSON.stringify({
+      runId,
+      factoryId: PROPOSAL_FACTORY_ID,
+      armId: "default",
+      inputSha256,
+      runConfig,
+      runConfigSha256,
+      config: {},
+      payload: input,
+      ...(idempotency ? { proposalIdempotency: idempotency } : {}),
+    }),
     createdAt: now.toISOString(),
   });
   return { runId, runConfigSha256 };
 };
 
-/** Make a proposal, or say why there is none. The limits are checked in the transaction that creates the run. */
-const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<Refusal | AskedProposal, ControlPlaneError> =>
+interface ProposalContext {
+  readonly factory: FactoryRow;
+  readonly criteriaJson: string | undefined;
+  readonly proposer: ProposalInput["proposer"];
+}
+
+/** Shared validation for preview, create, and automatic sweep so they can never disagree. */
+const prepareProposalContext = (
+  deps: ProposalDeps,
+  factoryId: string,
+): Effect.Effect<Refusal | ProposalContext, ControlPlaneError> =>
   Effect.gen(function* () {
     const { enabled, provider, model, reasoning } = deps.configStore.getConfig().gepa;
     if (!enabled) return refuse("bad_request", HOW_TO_ENABLE_GEPA);
-    const factory = yield* deps.telRepo.getFactory(request.factoryId);
-    if (!factory) return refuse("not_found", `There is no factory "${request.factoryId}"`);
+    const factory = yield* deps.telRepo.getFactory(factoryId);
+    if (!factory) return refuse("not_found", `There is no factory "${factoryId}"`);
 
     const providers = yield* deps.providerCredentials.listProviders().pipe(Effect.mapError(fromDomainError));
     const proposer = providers.find(({ providerId }) => providerId === provider);
@@ -278,16 +360,85 @@ const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<Re
       Effect.result,
     );
     if (Result.isFailure(chosen)) return refuse("bad_request", `[gepa] in config.toml cannot be used: ${chosen.failure}`);
-
     const criteriaJson = (yield* deps.telRepo.listRubrics()).find(({ id }) => id === factory.default_rubric_id)?.criteria_json;
+    return { factory, criteriaJson, proposer: chosen.success.choice };
+  });
+
+/** Preview what `proposals.create` would send, or why it would refuse. Writes nothing and spends nothing. */
+export const previewProposalPlan = (deps: ProposalDeps, request: ProposalRequest) =>
+  Effect.gen(function* () {
+    const prepared = yield* prepareProposalContext(deps, request.factoryId);
+    if ("code" in prepared) {
+      return {
+        ok: true as const,
+        canPropose: false as const,
+        refusal: { code: prepared.code, message: prepared.message, later: prepared.later === true },
+        cohortSize: prepared.cohortSize ?? null,
+      };
+    }
+    const planned = planProposal(deps, prepared.factory, prepared.criteriaJson, prepared.proposer, request);
+    if ("code" in planned) {
+      return {
+        ok: true as const,
+        canPropose: false as const,
+        refusal: { code: planned.code, message: planned.message, later: planned.later === true },
+        cohortSize: planned.cohortSize ?? null,
+      };
+    }
+    const { input, cohortSize } = planned;
+    return {
+      ok: true as const,
+      canPropose: true as const,
+      factoryId: input.targetFactoryId,
+      agent: input.agent,
+      parentArmId: input.parentArmId,
+      mode: input.learnFrom === "reward" ? ("reward" as const) : ("score" as const),
+      cohortSize,
+      traces: input.traces,
+      goodExamples: input.goodExamples,
+      instructions: input.instructions,
+      keep: input.keep,
+      proposer: input.proposer,
+      notice: noticeOf(deps.db, input.proposer.instanceId),
+    };
+  });
+
+/** Make a proposal, or say why there is none. The limits and idempotency key are checked in the transaction that creates the run. */
+const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<Refusal | AskedProposal, ControlPlaneError> =>
+  Effect.gen(function* () {
+    const rawKey = request.idempotencyKey;
+    const idempotencyKey = rawKey === undefined ? undefined : rawKey.trim();
+    if (idempotencyKey === "") return refuse("bad_request", "idempotencyKey must not be empty");
+    const fingerprint = idempotencyKey !== undefined ? requestFingerprint(request) : undefined;
+    if (idempotencyKey !== undefined && fingerprint !== undefined) {
+      const existing = lookupIdempotentProposal(deps.db, idempotencyKey, fingerprint);
+      if (existing) return existing;
+    }
+
+    const prepared = yield* prepareProposalContext(deps, request.factoryId);
+    if ("code" in prepared) return prepared;
+
     const made = yield* deps.db.withImmediateTx(() => {
-      const input = planProposal(deps, factory, criteriaJson, chosen.success.choice, request);
-      return "code" in input ? input : { input, ...insertProposalRun(deps, input, request.now) };
+      if (idempotencyKey !== undefined && fingerprint !== undefined) {
+        const existing = lookupIdempotentProposal(deps.db, idempotencyKey, fingerprint);
+        if (existing) return existing;
+      }
+      const planned = planProposal(deps, prepared.factory, prepared.criteriaJson, prepared.proposer, request);
+      if ("code" in planned) return planned;
+      const inserted = insertProposalRun(
+        deps,
+        planned.input,
+        request.now,
+        idempotencyKey !== undefined && fingerprint !== undefined ? { key: idempotencyKey, requestSha256: fingerprint } : undefined,
+      );
+      return { planned, ...inserted };
     });
     if ("code" in made) return made;
+    if ("proposalId" in made) return made;
 
-    const { runId, runConfigSha256, input } = made;
-    const asked = { factoryId: factory.id, parentArmId: input.parentArmId, agent: input.agent, learntFromRuns: input.traces.length };
+    const { runId, runConfigSha256, planned } = made;
+    const { input, cohortSize } = planned;
+    const asked = { factoryId: prepared.factory.id, parentArmId: input.parentArmId, agent: input.agent, learntFromRuns: input.traces.length };
     yield* deps.enterpriseRepo.recordAudit({ actor: request.actor, action: "gepa.triggered", resourceType: "gepa", resourceId: runId, detail: asked });
     yield* deps.instrumentation.emit({
       eventType: "run_created",
@@ -295,10 +446,18 @@ const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<Re
       runId,
       factoryId: PROPOSAL_FACTORY_ID,
       queueId: PROPOSAL_QUEUE_ID,
-      payload: { armId: "default", priority: "normal", runConfigSha256, targetFactoryId: factory.id },
+      payload: { armId: "default", priority: "normal", runConfigSha256, targetFactoryId: prepared.factory.id },
     });
     deps.bus.emit("queue.pushed", { queueId: PROPOSAL_QUEUE_ID, count: 1 });
-    return { runId, ...asked, notice: noticeOf(deps.db, input.proposer.instanceId) };
+    return {
+      proposalId: runId,
+      runId,
+      status: "queued" as const,
+      ...asked,
+      cohortSize,
+      created: true,
+      notice: noticeOf(deps.db, input.proposer.instanceId),
+    };
   });
 
 /** Ask for a proposal now. Fails with what to switch on, or with why there can be none at the moment. */
