@@ -69,6 +69,14 @@ export const renderDocumentedConfigToml = (
     "# Below this much free disk, files of closed runs move whatever their age. 0 looks at age alone.",
     `local_files_min_free_gb = ${cfg.storage.localFilesMinFreeGb}`,
     "",
+    "[backups]",
+    "# Needs R2: a checked copy of the database goes there this often, counted from the last one, from 5 minutes to",
+    "# 10080 (a week). 0 makes none until you ask with `factorify backup-db`.",
+    `every_minutes = ${cfg.backups.everyMinutes}`,
+    "# Older copies are deleted, except the newest of each of the last keep_hourly hours and keep_daily days that have one.",
+    `keep_hourly = ${cfg.backups.keepHourly}`,
+    `keep_daily = ${cfg.backups.keepDaily}`,
+    "",
     "[spend]",
     "# Spend caps are OFF by default. Set enforced = true and uncomment caps to enforce hard limits.",
     spendCapLines,
@@ -337,6 +345,7 @@ export const parseFactorifyConfigToml = (
   const { sections, queues } = scanConfigToml(tomlText);
   const cp = sections["control_plane"] ?? {};
   const st = sections["storage"] ?? {};
+  const bk = sections["backups"] ?? {};
   const sp = sections["spend"] ?? {};
   const al = sections["alerts"] ?? {};
   const wk = sections["workers"] ?? {};
@@ -360,6 +369,7 @@ export const parseFactorifyConfigToml = (
     Array.isArray(v) ? v.filter((x) => typeof x === "string") : fallback;
 
   const whole = (v: TomlVal, fallback: number, min: number, max: number): number => Math.floor(clampNum(num(v, fallback), min, max));
+  const backupMinutes = num(bk["every_minutes"], base.backups.everyMinutes);
   const slowStepFactor = num(aq["slow_step_factor"], base.adaptiveQueues.slowStepFactor);
 
   // 0 s makes a requeued run claimable at once.
@@ -394,6 +404,13 @@ export const parseFactorifyConfigToml = (
       // A day at least: a run that only just closed may still be looked at or done again.
       localFilesMaxAgeDays: clampNum(num(st["local_files_max_age_days"], base.storage.localFilesMaxAgeDays), 1, 3650),
       localFilesMinFreeGb: Math.max(0, num(st["local_files_min_free_gb"], base.storage.localFilesMinFreeGb)),
+    },
+    backups: {
+      // Each one copies and uploads the whole database, so 5 minutes is the shortest wait.
+      everyMinutes: backupMinutes > 0 ? whole(backupMinutes, base.backups.everyMinutes, 5, 10_080) : 0,
+      // One at least: otherwise a backup would delete itself.
+      keepHourly: whole(bk["keep_hourly"], base.backups.keepHourly, 1, 8760),
+      keepDaily: whole(bk["keep_daily"], base.backups.keepDaily, 1, 3650),
     },
     spend: {
       enforced: bool(sp["enforced"], base.spend.enforced),

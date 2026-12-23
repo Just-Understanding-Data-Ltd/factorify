@@ -152,6 +152,17 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
         ],
       ),
 
+    /** When the newest backup kept under this prefix was made, leaving out any dated after `now`. */
+    lastBackupUnder: (prefix: string, now: Date) =>
+      db
+        .get(
+          Schema.Struct({ at: Schema.NullOr(Schema.String) }),
+          `SELECT MAX(created_at) AS at FROM audit_log
+           WHERE action = 'backup.completed' AND created_at <= ? AND substr(resource_id, 1, length(?)) = ?`,
+          [now.toISOString(), prefix, prefix],
+        )
+        .pipe(Effect.map((row) => (row?.at ? new Date(row.at) : null))),
+
     listAuditKeyset: (params: { readonly cursor?: string; readonly limit?: number }) =>
       Effect.gen(function* () {
         const limit = Math.max(1, Math.min(200, params.limit ?? 30));

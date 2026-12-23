@@ -22,6 +22,14 @@ export interface FactorifyConfig {
     /** Below this much free disk, files of closed runs move whatever their age. 0 looks at age alone. */
     readonly localFilesMinFreeGb: number;
   };
+  /** Copies of the database in R2. Needs R2. */
+  readonly backups: {
+    /** Minutes from one copy to the next. 0 makes none by itself. */
+    readonly everyMinutes: number;
+    /** The newest copy of each of this many hours stays, and of each of `keepDaily` days. */
+    readonly keepHourly: number;
+    readonly keepDaily: number;
+  };
   readonly spend: {
     /** Spend caps are OFF by default; set enforced = true in config.toml to activate hard caps. */
     readonly enforced: boolean;
@@ -135,6 +143,11 @@ export const defaultFactorifyConfig: FactorifyConfig = {
     localFilesMaxAgeDays: 30,
     localFilesMinFreeGb: 0,
   },
+  backups: {
+    everyMinutes: 60,
+    keepHourly: 24,
+    keepDaily: 30,
+  },
   spend: {
     enforced: false,
     perRunMaxMillicents: null,
@@ -207,6 +220,7 @@ export const mergeFactorifyConfig = (
   overrides: Partial<{
     readonly controlPlane: Partial<FactorifyConfig["controlPlane"]>;
     readonly storage: Partial<FactorifyConfig["storage"]>;
+    readonly backups: Partial<FactorifyConfig["backups"]>;
     readonly spend: Partial<FactorifyConfig["spend"]>;
     readonly alerts: Partial<FactorifyConfig["alerts"]>;
     readonly workers: Partial<FactorifyConfig["workers"]>;
@@ -222,6 +236,7 @@ export const mergeFactorifyConfig = (
 ): FactorifyConfig => ({
   controlPlane: { ...defaultFactorifyConfig.controlPlane, ...overrides.controlPlane },
   storage: { ...defaultFactorifyConfig.storage, ...overrides.storage },
+  backups: { ...defaultFactorifyConfig.backups, ...overrides.backups },
   spend: { ...defaultFactorifyConfig.spend, ...overrides.spend },
   alerts: { ...defaultFactorifyConfig.alerts, ...overrides.alerts },
   workers: { ...defaultFactorifyConfig.workers, ...overrides.workers },

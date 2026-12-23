@@ -705,7 +705,7 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     tag: "Sessions, Bandits & Admin",
     extraStatuses: { "409": { description: "Backup already in progress" } },
     summary: "Back the database up to R2 and remove expired backups",
-    description: "Uses private 0o700 temp directory, PRAGMA integrity_check, and 24 hourly / 30 daily R2 retention.",
+    description: "Uses private 0o700 temp directory, PRAGMA integrity_check, and the R2 retention set in [backups].",
     auth: "tailscale-operator",
     curlExample: "curl -X POST $FACTORIFY_URL/v1/admin/backup-db",
     responseExample: '{"ok":true,"integrityOk":true,"r2Key":"backups/sqlite/factorify.db","prunedCount":0}',

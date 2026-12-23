@@ -16,6 +16,7 @@ import {
   type R2S3Config,
   recordRunMetric,
   refuse,
+  runDatabaseBackups,
   runLocalFileMover,
   runMigrations,
   runScheduleTicker,
@@ -183,7 +184,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       // A lookup that fails admits nobody.
       accountRole: (token) => Option.getOrUndefined(runSync(Effect.option(useCaseDeps.serviceAccounts.authenticate(token))))?.role,
     };
-    const { execRepo, runtimeMetrics, backup: runBackup } = useCaseDeps;
+    const { execRepo, runtimeMetrics } = useCaseDeps;
     // Seeds the built-in providers too.
     const providers = yield* useCaseDeps.providerCredentials.listProviders().pipe(
       Effect.mapError(({ code, message }) => refuse(code, message)),
@@ -336,18 +337,9 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       );
     }, configStore.getConfig().workers.heartbeatIntervalSec * 1000);
 
-    const backupTimer = opts.r2Config
-      ? setInterval(() => {
-          void runPromise(
-            runBackup("system:hourly-backup").pipe(
-              Effect.catchCause((cause) => Effect.logWarning("Hourly SQLite backup failed", Cause.pretty(cause))),
-            ),
-          );
-        }, 3_600_000)
-      : undefined;
-
     const schedulerFiber = yield* runScheduleTicker(useCaseDeps).pipe(Effect.forkDetach);
     const localFilesFiber = yield* runLocalFileMover(useCaseDeps).pipe(Effect.forkDetach);
+    const backupsFiber = yield* runDatabaseBackups(useCaseDeps).pipe(Effect.forkDetach);
 
     yield* Effect.callback<void>((resume) => {
       server.listen(opts.port, opts.host, () => resume(Effect.void));
@@ -364,7 +356,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
           clearInterval(reaperTimer);
           yield* Fiber.interrupt(schedulerFiber);
           yield* Fiber.interrupt(localFilesFiber);
-          if (backupTimer) clearInterval(backupTimer);
+          yield* Fiber.interrupt(backupsFiber);
           for (const sseRes of Array.from(activeSseResponses)) {
             endSseSafely(sseRes);
           }

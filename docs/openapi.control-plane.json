@@ -7775,7 +7775,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Back the database up to R2 and remove expired backups",
-        "description": "Uses private 0o700 temp directory, PRAGMA integrity_check, and 24 hourly / 30 daily R2 retention.",
+        "description": "Uses private 0o700 temp directory, PRAGMA integrity_check, and the R2 retention set in [backups].",
         "security": [
           {
             "operatorBearer": []

@@ -2,13 +2,20 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Cause, Clock, type Duration, Effect, Schedule } from "effect";
 import { deleteR2Object, listR2Objects, selectExpiredSqliteBackups } from "@factorify/factory-runs";
 import { type R2S3Config, uploadFileToR2S3 } from "./adapters";
+import type { ConfigStore } from "./config-store";
 import type { EnterpriseRepo } from "./db/enterprise-repo";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
 import { ControlPlaneError } from "./schemas";
+
+/** Where copies of the database are in the bucket. */
+const R2_BACKUPS_PREFIX = "backups/sqlite/";
+
+/** A backup that failed is tried again after this long, or sooner when backups are more frequent. */
+const RETRY_FAILED_AFTER_MS = 3_600_000;
 
 /** Local snapshots kept when R2 is not configured. */
 const LOCAL_BACKUPS_KEPT = 24;
@@ -43,6 +50,8 @@ export type BackupRunner = (actor: string) => Effect.Effect<BackupResult, Contro
 
 export const makeBackupRunner = (deps: {
   readonly db: SqliteDb;
+  /** `[backups]` says how many copies stay in R2. */
+  readonly configStore: ConfigStore;
   readonly r2Config?: R2S3Config;
   /** Where snapshots are kept when R2 is not configured; without either, backup fails. */
   readonly localBackupsDir?: string;
@@ -66,7 +75,7 @@ export const makeBackupRunner = (deps: {
         });
       }
       // A throw here (tmp disk full, EACCES) must be a typed failure, not a defect that
-      // escapes the hourly timer, and must not leave inFlight set.
+      // stops the backups that follow, and must not leave inFlight set.
       const tmpDir = yield* Effect.try({
         try: () => {
           const dir = mkdtempSync(join(tmpdir(), "factorify-bkp-"));
@@ -100,14 +109,15 @@ export const makeBackupRunner = (deps: {
           const up = yield* uploadFileToR2S3({
             cfg: deps.r2Config,
             localPath: tmpSnap,
-            key: `backups/sqlite/factorify-${stamp}.db`,
+            key: `${R2_BACKUPS_PREFIX}factorify-${stamp}.db`,
             contentType: "application/vnd.sqlite3",
           });
           r2Key = up.key;
-          const listed = yield* listR2Objects({ cfg: deps.r2Config, prefix: "backups/sqlite/" }).pipe(
+          const listed = yield* listR2Objects({ cfg: deps.r2Config, prefix: R2_BACKUPS_PREFIX }).pipe(
             Effect.catch(() => Effect.succeed([])),
           );
-          const expired = selectExpiredSqliteBackups(listed);
+          const { keepHourly, keepDaily } = deps.configStore.getConfig().backups;
+          const expired = selectExpiredSqliteBackups(listed, { hourly: keepHourly, daily: keepDaily });
           for (const key of expired) {
             yield* deleteR2Object({ cfg: deps.r2Config, key }).pipe(Effect.ignore);
             prunedCount += 1;
@@ -136,3 +146,39 @@ export const makeBackupRunner = (deps: {
       );
     });
 };
+
+/**
+ * Back the database up to R2 as often as `[backups]` says, for as long as it runs. The wait counts from
+ * the last copy that reached R2, whoever asked for it, so restarts neither put a backup off nor add one.
+ * It first looks a minute after the start, when the control plane has settled.
+ */
+export const runDatabaseBackups = (
+  deps: {
+    readonly backup: BackupRunner;
+    readonly configStore: ConfigStore;
+    readonly enterpriseRepo: EnterpriseRepo;
+    readonly r2Config?: R2S3Config;
+  },
+  checkEvery: Duration.Input = "1 minute",
+) =>
+  Effect.suspend(() => {
+    let failedAt = Number.NEGATIVE_INFINITY;
+    return Effect.gen(function* () {
+      const waitMs = deps.configStore.getConfig().backups.everyMinutes * 60_000;
+      if (waitMs === 0 || !deps.r2Config) return;
+      const now = yield* Clock.currentTimeMillis;
+      if (now - failedAt < Math.min(waitMs, RETRY_FAILED_AFTER_MS)) return;
+      const last = yield* deps.enterpriseRepo.lastBackupUnder(R2_BACKUPS_PREFIX, new Date(now));
+      if (last !== null && now - last.getTime() < waitMs) return;
+      yield* deps.backup("system:backup");
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.gen(function* () {
+          failedAt = yield* Clock.currentTimeMillis;
+          yield* Effect.logWarning("Could not back up the database", Cause.pretty(cause));
+        }),
+      ),
+      Effect.repeat(Schedule.spaced(checkEvery)),
+      Effect.delay(checkEvery),
+    );
+  });

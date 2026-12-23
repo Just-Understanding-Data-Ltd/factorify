@@ -101,6 +101,23 @@ Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify c
 - **Waiting.** When no online worker can ask the provider, the proposal is queued, and the page says why it waits. A provider that is turned off is refused.
 - **Out of the way.** Proposals are managed via `proposals.*` and shown on the Bandits page. They stay out of the ordinary factory and run lists, the review queue and the dashboard's figures.
 
+## Database backups
+
+With [R2 set up](#where-finished-files-go), the control plane copies its database there every hour, checks that the copy is sound, and deletes old ones. To change how often, and how many stay:
+
+```toml
+[backups]
+every_minutes = 60  # 5 to 10080 (a week). 0 makes none by itself
+keep_hourly = 24    # the newest of each of the last 24 hours that have one
+keep_daily = 30     # and of each of the last 30 days
+```
+
+Restart the control plane after a change. The wait counts from the last copy that reached R2, so a restart does not put a backup off. One that fails is tried again within the hour.
+
+`pnpm factorify backup-db` makes one now. Without R2 it is the only way to get one: it goes to `backups/` beside the database, where the newest 24 stay, so it does not help when the disk fails.
+
+To go back to a copy, stop the control plane, remove the `-wal` and `-shm` files beside the database, and put the copy in its place. The file `~/.config/factorify/secrets.key` is not in it: keep that somewhere safe as well, or provider keys saved in the workbench have to be entered again.
+
 ## Where finished files go
 
 They go through the control plane into its artifacts folder, each of up to `worker_upload_max_mb` (2048).
