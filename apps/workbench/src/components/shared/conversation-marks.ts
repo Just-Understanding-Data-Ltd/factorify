@@ -29,7 +29,7 @@ export const ContextMeter = <Msg>(h: Html.H<Msg>, use: ContextUse | null, option
     .class(looks)
     .attr("title", `Context used: ${text}`)
     .children(
-      Meter(h, { key: options.key, label: "Context used", percent, text, class: "w-12", tone: percent >= 90 ? "bg-rose-400" : percent >= 80 ? "bg-amber-400" : "bg-foreground/60" }),
+      Meter(h, { key: options.key, label: "Context used", percent, text, class: "w-12 max-sm:w-8", tone: percent >= 90 ? "bg-rose-400" : percent >= 80 ? "bg-amber-400" : "bg-foreground/60" }),
       `${percent}%`,
     );
 };

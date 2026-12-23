@@ -216,7 +216,7 @@ export const ConversationComposer = Html.component({
             h.div.class("relative flex min-w-0 items-center").attr("title", "Who answers").children(
               ProviderLogo(h, { protocol }, { class: "pointer-events-none absolute left-2 z-10" }),
               NativeSelect(h, {
-                class: "h-8 w-auto max-w-44 [field-sizing:content] border-transparent bg-transparent pr-7 pl-8 text-foreground/80 hover:bg-accent dark:bg-transparent dark:hover:bg-accent",
+                class: "h-8 w-auto max-w-[min(11rem,100%)] [field-sizing:content] border-transparent bg-transparent pr-7 pl-8 text-foreground/80 hover:bg-accent dark:bg-transparent dark:hover:bg-accent",
                 value: protocol,
                 onChange: ({ value }) => Message.PickedAgent({ protocol: value }),
               })
