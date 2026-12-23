@@ -12,8 +12,8 @@ import { Button } from "@wb/components/ui/button";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/components/ui/native-select";
-import { NullableString, optStr } from "@wb/domain/field-schemas";
-import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange, turnPage } from "@wb/domain/table-url-state";
+import { NullableString } from "@wb/domain/field-schemas";
+import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/domain/table-url-state";
 import type { AnnotationsPageData } from "@wb/domain/types";
 import { fmtDateTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
@@ -50,7 +50,7 @@ const summaryOf = ({ alignment, total }: AnnotationsPageData): string => {
 
 export const AnnotationsPage = Html.component({
   name: "AnnotationsPage",
-  props: Schema.Struct({ ...TABLE_URL_SEARCH_FIELDS, factory: optStr, run: optStr, verdict: optStr, tag: optStr }),
+  props: WorkbenchRoute.cases.Annotations.fields.search,
   model: Schema.Struct({ history: Schema.Array(Schema.String) }),
   message: Message,
   queries: {

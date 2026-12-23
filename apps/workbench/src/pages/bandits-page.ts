@@ -8,7 +8,7 @@ import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
-import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange } from "@wb/domain/table-url-state";
+import { mergeUrlSearch, readTableUrlState, TableChange } from "@wb/domain/table-url-state";
 import { ArmAgentsModal } from "@wb/components/workflows/arm-agents-modal";
 import { GepaPanel } from "@wb/components/workflows/gepa-panel";
 import { armAgentsLine, armBelief, armLike } from "@wb/domain/arm-agents";
@@ -61,10 +61,7 @@ const did = (message: string) => BanditsMsg.ActionSucceeded({ message });
 
 export const BanditsPage = Html.component({
   name: "BanditsPage",
-  props: Schema.Struct({
-    ...TABLE_URL_SEARCH_FIELDS,
-    factory: Schema.optional(Schema.String),
-  }),
+  props: WorkbenchRoute.cases.Bandits.fields.search,
   model: Schema.Struct({
     providerDraft: Schema.String,
     weeklyPctDraft: Schema.String,
@@ -74,10 +71,7 @@ export const BanditsPage = Html.component({
   }),
   message: BanditsMsg,
   queries: {
-    data: {
-      query: BanditsQuery,
-      args: ({ props }) => (props.factory ? { factoryId: props.factory } : {}),
-    },
+    data: { query: BanditsQuery, args: ({ props }) => ({ factoryId: props.factory }) },
     factories: { query: FactoriesQuery, args: () => ({}) },
     /** Only for how often the judge agrees with people, which comes with any page of them. */
     annotations: { query: AnnotationsQuery, args: ({ props }) => ({ factoryId: props.factory, limit: "1" }) },

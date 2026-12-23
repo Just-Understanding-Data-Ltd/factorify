@@ -28,7 +28,7 @@ import {
   refresh,
   loadedOr,
 } from "@wb/queries";
-import { openRun } from "@wb/routes";
+import { openRun, WorkbenchRoute } from "@wb/routes";
 
 const BenchMsg = UiSchema.TaggedEnum({
   SelectSuite: { suiteId: Schema.String },
@@ -56,7 +56,7 @@ const shownSuiteId = (picked: string, suites: ReadonlyArray<{ readonly id: strin
 
 export const BenchmarksPage = Html.component({
   name: "OfflineBenchmarksPage",
-  props: Schema.Struct({ suiteId: Schema.optional(Schema.String) }),
+  props: WorkbenchRoute.cases.Benchmarks.fields.search,
   model: Schema.Struct({
     selectedSuiteId: Schema.String,
     selectedArmIds: Schema.Array(Schema.String),

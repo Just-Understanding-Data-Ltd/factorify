@@ -12,7 +12,7 @@ import { Card, CardContent } from "@wb/components/ui/card";
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
-import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange, turnPage } from "@wb/domain/table-url-state";
+import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/domain/table-url-state";
 import type { RunRow } from "@wb/domain/types";
 import { fmtDateTime, fmtDuration, fmtUsd } from "@wb/lib/format";
 import { GitBranchIcon } from "@wb/lib/icons";
@@ -33,12 +33,7 @@ const WorkflowsMsg = UiSchema.TaggedEnum({
 
 export const WorkflowsPage = Html.component({
   name: "WorkflowsPage",
-  props: Schema.Struct({
-    ...TABLE_URL_SEARCH_FIELDS,
-    factory: Schema.optional(Schema.String),
-    status: Schema.optional(Schema.String),
-    rootsOnly: Schema.optional(Schema.String),
-  }),
+  props: WorkbenchRoute.cases.Workflows.fields.search,
   model: Schema.Struct({
     cursorHistory: Schema.Array(Schema.String),
     autoRefresh: Schema.Boolean,
@@ -50,11 +45,11 @@ export const WorkflowsPage = Html.component({
       query: RunsListQuery,
       debounce: "250 millis",
       args: ({ props }) => ({
-        ...(props.factory ? { factoryId: props.factory } : {}),
-        ...(props.status ? { status: props.status } : {}),
-        ...(props.q?.trim() ? { search: props.q.trim() } : {}),
-        ...(props.cursor ? { cursor: props.cursor } : {}),
-        ...(props.rootsOnly === "true" ? { rootsOnly: true } : {}),
+        factoryId: props.factory,
+        status: props.status,
+        search: props.q?.trim() || undefined,
+        cursor: props.cursor,
+        rootsOnly: props.rootsOnly === "true",
         limit: 30,
       }),
     },

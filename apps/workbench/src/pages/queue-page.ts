@@ -11,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect } from "@wb/components/ui/native-select";
 import { DataTable } from "@wb/components/ui/data-table";
-import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange, turnPage } from "@wb/domain/table-url-state";
+import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/domain/table-url-state";
 import { Textarea } from "@wb/components/ui/textarea";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { Icon } from "@wb/lib/icon";
@@ -49,12 +49,7 @@ const ends = answeredBy((message) => QueueMsg.ActionFailed({ message }));
 
 export const QueuePage = Html.component({
   name: "QueuePage",
-  props: Schema.Struct({
-    ...TABLE_URL_SEARCH_FIELDS,
-    bucket: Schema.optional(Schema.String),
-    factory: Schema.optional(Schema.String),
-    stage: Schema.optional(Schema.String),
-  }),
+  props: WorkbenchRoute.cases.Queue.fields.search,
   model: Schema.Struct({
     cursorHistory: Schema.Array(Schema.String),
     showCsv: Schema.Boolean,
@@ -71,10 +66,10 @@ export const QueuePage = Html.component({
       debounce: "250 millis",
       args: ({ props }) => ({
         bucket: props.bucket ?? WAITING_FOR_A_PERSON,
-        ...(props.factory ? { factoryId: props.factory } : {}),
-        ...(props.stage ? { stage: props.stage } : {}),
-        ...(props.q?.trim() ? { search: props.q.trim() } : {}),
-        ...(props.cursor ? { cursor: props.cursor } : {}),
+        factoryId: props.factory,
+        stage: props.stage,
+        search: props.q?.trim() || undefined,
+        cursor: props.cursor,
         limit: 30,
       }),
     },
