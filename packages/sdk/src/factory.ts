@@ -61,6 +61,12 @@ interface ListedArm<ArmName extends string, AgentName extends string> {
   readonly config: ArmConfig<AgentName>;
 }
 
+/**
+ * A list, as the older form has it. It is not said as a `ReadonlyArray`, because beside one of those the type checker
+ * reports a mistake in the newer form on the whole of a field that can be left out, and not where it is.
+ */
+type ListOf<A> = ArrayLike<A>;
+
 interface Rubric {
   /** `<factory id>-rubric` by default. Two factories may give the same rubric, under one id. */
   readonly id?: string;
@@ -73,7 +79,7 @@ interface Rubric {
    * What the score is made of, each under its id. Only a judge that goes by criterion reads them: leave them out when
    * the judge gives one score for the whole work, because nothing would check them.
    */
-  readonly criteria?: Criteria | ReadonlyArray<RubricCriterion>;
+  readonly criteria?: Criteria | ListOf<RubricCriterion>;
 }
 
 /** What the old form said here, and the workflow or another field says now. It still counts where it is given. */
@@ -128,7 +134,7 @@ interface HasArms<S, AgentName extends string, ArmName extends string> {
    */
   readonly arms:
     | { readonly [Name in ArmName]: ArmItself & SetsAgentsOf<NoInfer<AgentName>> & SetsSettingsOf<NoInfer<S>> }
-    | ReadonlyArray<ListedArm<ArmName, NoInfer<AgentName>>>;
+    | ListOf<ListedArm<ArmName, NoInfer<AgentName>>>;
 }
 /** What `defineFactory` takes. Its arms can be left out when the workflow has no setting without a default. */
 export type FactoryDefinition<I, O, S extends object, AgentName extends string, ArmName extends string> = FactoryItself<I, O, S, AgentName> &
@@ -179,7 +185,7 @@ interface GivenArm extends ArmItself {
   readonly settings?: object;
   readonly agents?: object;
 }
-type GivenArms = { readonly [name: string]: GivenArm } | AnyFactory["arms"];
+type GivenArms = { readonly [name: string]: GivenArm } | ListOf<AnyFactory["arms"][number]>;
 /** Either form, once its types have been checked. */
 interface Given extends OldFields<string>, Pick<FactoryItself<never, never, never, string>, "id" | "name" | "version" | "approval" | "rubric" | "previousWorkflows" | "reward" | "review" | "unit"> {
   readonly improve?: Improve;
@@ -198,7 +204,7 @@ const armsOf = (factoryId: string, arms: GivenArms) =>
     return { slug, id, status, config: readConfig(JSON.stringify(config)) };
   });
 
-const criteriaOf = (criteria: Criteria | ReadonlyArray<RubricCriterion>): ReadonlyArray<RubricCriterion> =>
+const criteriaOf = (criteria: Criteria | ListOf<RubricCriterion>): ReadonlyArray<RubricCriterion> =>
   Object.entries<Criterion | RubricCriterion>(criteria).map(([id, given]) =>
     "hardBlocker" in given ? given : { id, label: given.label, weight: given.weight ?? 1, hardBlocker: given.blocker ?? false },
   );
