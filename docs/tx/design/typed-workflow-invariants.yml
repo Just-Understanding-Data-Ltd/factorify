@@ -112,7 +112,7 @@ invariants:
     subsystem: retries
     test_ref: packages/sdk/src/engine.test.ts
   - id: INV-WF-010
-    rule: "The retry limit shall count only failed and timed-out attempts since the run last finished an entry (a step's note is not one); an attempt that ended by waiting or by moving to another worker shall not count."
+    rule: "The retry limit shall count only failed and timed-out attempts since the run last finished an entry (a step's note is not one); an attempt that ended by waiting, by moving to another worker or because its worker was stopped (INV-DISPATCH-009) shall not count."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts

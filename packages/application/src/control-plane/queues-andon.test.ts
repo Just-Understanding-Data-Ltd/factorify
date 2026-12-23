@@ -248,6 +248,33 @@ describe("completeWorkerRun retries", () => {
   });
 });
 
+describe("completeWorkerRun of a worker that stops", () => {
+  // @spec INV-DISPATCH-009
+  // @spec INV-WF-010
+  it("queues the run at once and counts nothing, also when it had used every other try", async () => {
+    const { push, claim, complete, row, attemptRecord, eventsOf, spendOf } = await setup();
+    await push("r1");
+    const { maxAttempts } = defaultFactorifyConfig.retry;
+    for (let attempt = 1; attempt < maxAttempts; attempt += 1) {
+      await claim();
+      await run(complete({ runId: "r1", attempt, ok: false, retryable: true, errorSignature: `flaky ${attempt}` }));
+      vi.setSystemTime(Date.parse(String(row("r1")?.["not_before"])));
+    }
+    const stopped = { ok: false, retryable: true, errorSignature: "worker_shutdown", errorMessage: "The worker was stopped" } as const;
+    for (const attempt of [maxAttempts, maxAttempts + 1]) {
+      await claim();
+      expect((await run(complete({ runId: "r1", attempt, ...stopped, costMillicents: 10 }))).status).toBe("queued");
+      // What failed before is still what its last error says.
+      expect(row("r1")).toMatchObject({ status: "queued", not_before: null, last_error: `flaky ${maxAttempts - 1}` });
+      expect(attemptRecord("r1", attempt)).toEqual({ status: "cancelled", output_json: '{"outcome":"released"}', failure_json: null });
+    }
+    expect(eventsOf("r1", "run_transitioned").at(-1)).toMatchObject({ toStatus: "queued", reason: "worker_shutdown", outcome: "released", notBefore: null });
+    expect(spendOf("r1")).toBe(20);
+    await claim();
+    expect((await run(complete({ runId: "r1", attempt: maxAttempts + 2, ok: false, retryable: true }))).status).toBe("failed");
+  });
+});
+
 describe("completeWorkerRun under a cancel request", () => {
   it("ends the run cancelled without counting a bandit trial, a success or a reward, whatever the attempt reports, and keeps its cost", async () => {
     const { db, push, claim, complete, row } = await setup();
@@ -290,10 +317,10 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
 
   it("neither slows the queue nor tries the arm when attempts are cut short by a worker restart", async () => {
     const { push, claim, complete, arm, queue } = await withArm();
-    for (const runId of ["r1", "r2", "r3"]) {
-      await push(runId);
-      await claim();
-      await run(complete({ runId, attempt: 1, ok: false, retryable: true, errorSignature: "worker_shutdown", costMillicents: 10 }));
+    await push("r1");
+    for (let stop = 0; stop < 3; stop += 1) {
+      const job = await claim();
+      await run(complete({ runId: job.id, attempt: job.attempts, ok: false, retryable: true, errorSignature: "worker_shutdown", costMillicents: 10 }));
     }
     expect(queue()).toEqual({ status: "active", consecutive_failures: 0 });
     expect(arm()).toEqual({ trials: 0 });

@@ -38,7 +38,7 @@ import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
 import { adaptQueueLimit, overloadSignal } from "./queue-limit";
-import { completionFailureKind } from "./worker-runtime";
+import { completionFailureKind, SHUTDOWN_SIGNATURE } from "./worker-runtime";
 import { ControlPlaneError, type ChildWorkflowSpawnInput, type QueuePushBody, type WorkerCompleteInput } from "./schemas";
 
 const MAX_BATCH_ITEMS = 500;
@@ -327,13 +327,13 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           const cancelRequest = pendingCancelRequest(deps.db.orm, input.runId);
           // A failure the worker calls retryable goes back on its queue after the retry backoff
           // while the run has attempts left; any other failure, or the last attempt's, fails it.
+          // A worker that was stopped, and could not deregister, hands the run back like one that did.
+          const mayRetry = cancelRequest === undefined && !input.ok && input.retryable === true;
+          const isReleased = mayRetry && input.errorSignature === SHUTDOWN_SIGNATURE;
           const used = attemptsUsed(deps.db.orm, input.runId);
-          const retryAt =
-            cancelRequest === undefined && !input.ok && input.retryable === true && used < retry.maxAttempts
-              ? nextNotBefore(used, retry, new Date(ts))
-              : null;
+          const retryAt = mayRetry && !isReleased && used < retry.maxAttempts ? nextNotBefore(used, retry, new Date(ts)) : null;
           const nextStatus =
-            cancelRequest !== undefined ? "cancelled" : input.ok ? "passed" : retryAt !== null ? "queued" : "failed";
+            cancelRequest !== undefined ? "cancelled" : input.ok ? "passed" : isReleased || retryAt !== null ? "queued" : "failed";
           // Only a run that passed or failed is a trial of its arm. A requeued run has not finished,
           // and a cancelled one was stopped from outside, as was one whose worker stopped or whose
           // spend was refused: each records the attempt's cost only.
@@ -357,20 +357,22 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             actor: cancelRequest?.sender ?? `worker:${workerId}`,
             ...(cancelRequest !== undefined
               ? { reason: cancelRequest.note ?? "cancel_requested" }
-              : retryAt !== null
-                ? { reason: "retryable_failure" }
-                : {}),
+              : isReleased
+                ? { reason: SHUTDOWN_SIGNATURE }
+                : retryAt !== null
+                  ? { reason: "retryable_failure" }
+                  : {}),
             set: {
               ...CLEAR_RUN_LEASE,
               // A retried run stays at the step it reached.
-              ...(retryAt === null ? { current_stage: input.stageId } : {}),
+              ...(nextStatus === "queued" ? {} : { current_stage: input.stageId }),
               ...reportedResult({
                 rubricScore: input.rubricScore0to100,
                 blockerCount: input.blockerCount,
                 artifactUri,
                 artifactSha256: input.artifactSha256,
               }),
-              last_error: input.ok ? null : (input.errorMessage ?? input.errorSignature ?? "stage_failed"),
+              ...(isReleased ? {} : { last_error: input.ok ? null : (input.errorMessage ?? input.errorSignature ?? "stage_failed") }),
               ...(nextStatus === "passed" ? { published_at: ts } : {}),
               arm_reward: armReward,
               ...(retryAt !== null ? { not_before: retryAt } : {}),
@@ -394,7 +396,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               workerId,
               // The attempt's outcome, and for a failure what failed and whether it may be retried.
               detail: {
-                outcome: nextStatus === "queued" ? "requeued" : nextStatus,
+                outcome: isReleased ? "released" : nextStatus === "queued" ? "requeued" : nextStatus,
                 durationMs: input.durationMs,
                 costMillicents: input.costMillicents ?? 0,
                 artifactSha256: input.artifactSha256 ?? null,
@@ -432,9 +434,9 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             stageId: input.stageId,
             attempt: input.attempt,
             workerId,
-            outcome: nextStatus === "queued" ? "retried" : nextStatus,
+            outcome: isReleased ? "released" : nextStatus === "queued" ? "retried" : nextStatus,
             failure:
-              nextStatus === "queued" || nextStatus === "failed"
+              retryAt !== null || nextStatus === "failed"
                 ? { errorSignature: input.errorSignature, errorMessage: input.errorMessage }
                 : undefined,
             actor: `worker:${workerId}`,

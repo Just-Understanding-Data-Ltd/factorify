@@ -94,6 +94,9 @@ export const leaseRenewalAbort = (reply: {
 }): AttemptAbortReason | undefined =>
   !reply.renewed ? "lease_lost" : reply.cancelRequested === true ? "cancel_requested" : undefined;
 
+/** What a worker that stops says of an attempt it gives back. */
+export const SHUTDOWN_SIGNATURE = "worker_shutdown";
+
 const ABORT_SIGNATURE: Record<AttemptAbortReason, { readonly errorSignature: string; readonly errorMessage: string }> = {
   lease_lost: {
     errorSignature: "lease_lost",
@@ -104,7 +107,7 @@ const ABORT_SIGNATURE: Record<AttemptAbortReason, { readonly errorSignature: str
     errorMessage: "Attempt stopped: the run's cancellation was requested",
   },
   shutdown: {
-    errorSignature: "worker_shutdown",
+    errorSignature: SHUTDOWN_SIGNATURE,
     errorMessage: "Attempt aborted after it incurred cost: the worker was stopped",
   },
 };

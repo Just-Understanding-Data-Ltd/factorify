@@ -16,6 +16,8 @@ import { type AnyWorkflow, workflow } from "../workflow";
 export interface JournalTrial {
   /** Take up the queued run. When an attempt still holds it, its worker has died. If that ended the run, the journal is refused everything. */
   readonly claim: Effect.Effect<RunJournal>;
+  /** The worker that holds the run is stopped on purpose, and hands it back. */
+  readonly handBack: Effect.Effect<void>;
   readonly status: Effect.Effect<MemoryRunStatus>;
   readonly passTime: (ms: number) => Effect.Effect<void>;
   readonly signal: (name: string, value: string) => Effect.Effect<void>;
@@ -44,6 +46,7 @@ export const openMemoryTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial
     return {
       memory,
       claim: Effect.sync(memory.claim),
+      handBack: Effect.sync(memory.handBack),
       status: Effect.sync(memory.status),
       passTime: (ms) => Effect.sync(() => memory.passTime(ms)),
       signal: (name, value) => Effect.sync(() => memory.signal(name, value)),
@@ -237,6 +240,26 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* reviewed.sendBack("ok", "draft", "again");
       same(yield* failForNow(yield* reviewed.claim, "draft"), "retry", "sent back by a reviewer");
       same(yield* failForNow(yield* reviewed.claim, "draft"), "continue", "sent back by a reviewer");
+    }),
+  },
+  {
+    rule: "a worker that is stopped hands the run back, which is no try, unless the run is to be cancelled",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      yield* start(yield* trial.claim, "write");
+      for (let stop = 0; stop <= TRIAL.maxAttempts; stop += 1) {
+        const run = yield* trial.claim;
+        yield* start(run, "write");
+        yield* trial.handBack;
+        same(yield* trial.status, "queued");
+        same(yield* refusal(start(run, "write")), "lease_lost");
+      }
+      // The first of three died.
+      same(yield* failForNow(yield* trial.claim, "write"), "retry");
+      same(yield* failForNow(yield* trial.claim, "write"), "continue");
+      yield* trial.requestCancel;
+      yield* trial.handBack;
+      same(yield* trial.status, "cancelled");
     }),
   },
   {

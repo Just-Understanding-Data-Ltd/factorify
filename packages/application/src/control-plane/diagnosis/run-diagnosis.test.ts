@@ -80,6 +80,17 @@ describe("a queued run", () => {
     ]);
   }));
 
+  test("was handed back by a worker that stopped, which costs it nothing", () => Effect.gen(function* () {
+    yield* t.push("r1");
+    yield* (yield* t.take("r1")).startStep("write");
+    yield* execute(t.deps, "workers.deregister", { workerId: "w1" });
+    yield* t.register("w2");
+    const handedBack = { code: "handed_back", text: "Its worker, w1, stopped and gave it back at \"write\". That does not count as a try." };
+    expect(yield* said("r1")).toEqual([handedBack, { code: "next_in_line", text: "Nothing is in its way: the next worker that asks for work takes it." }]);
+    setQueue("status = 'paused'");
+    expect((yield* said("r1")).map(({ code }) => code)).toEqual(["queue_paused", "handed_back"]);
+  }));
+
   test("says what its queue does", () => Effect.gen(function* () {
     yield* t.push("r1");
     const todo = "Resume it: pnpm factorify cp queues.resume --queueId default";

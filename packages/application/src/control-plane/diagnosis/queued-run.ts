@@ -105,6 +105,15 @@ const workers = (run: FactoryRunRow, why: ClaimExplanation, workflow: string, re
   return kept.includes(undefined) ? [] : kept.flatMap((finding) => finding ?? []);
 };
 
+/** That its last attempt was cut short by a worker that was stopped, which a reader would otherwise take for a failure. */
+const handedBack = (deps: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow) =>
+  attempt("read how the last attempt of a run ended", (): ReadonlyArray<Finding> => {
+    const last = endedAttempts(deps.db.orm, run.id).at(-1);
+    if (last?.outcome !== "released") return [];
+    const step = run.current_stage === "" ? "" : ` at "${run.current_stage}"`;
+    return [{ code: "handed_back", text: `Its worker, ${last.workerId ?? "unknown"}, stopped and gave it back${step}. That does not count as a try.` }];
+  });
+
 /** Everything that keeps a queued run from being claimed now. */
 export const queuedRun = Effect.fnUntraced(function* (
   deps: Pick<ControlPlaneDeps, "db" | "configStore" | "execRepo">,
@@ -126,5 +135,5 @@ export const queuedRun = Effect.fnUntraced(function* (
     ...(why.retryAt === undefined ? [] : [yield* retry(deps, run, why.retryAt, config, now)]),
     ...(why.ahead > 0 ? [{ code: "queued_behind", text: `${counted(why.ahead, "run")} ${why.ahead === 1 ? "is" : "are"} ahead of it.` }] : []),
   ];
-  return findings.length > 0 ? findings : [{ code: "next_in_line", text: "Nothing is in its way: the next worker that asks for work takes it." }];
+  return [...(yield* handedBack(deps, run)), ...(findings.length > 0 ? findings : [{ code: "next_in_line", text: "Nothing is in its way: the next worker that asks for work takes it." }])];
 });

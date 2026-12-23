@@ -66,8 +66,8 @@ export const lastSentBack = (db: ControlPlaneSqlite, runId: string): Omit<Feedba
 
 /**
  * How many attempts count against the retry limit. A run gets the full number at each step, and again
- * when an operator resumes it. An attempt that ended at a wait or handed the run on is no failure, so
- * a run a reviewer sends back many times does not use up its retries.
+ * when an operator resumes it. An attempt that ended at a wait, handed the run on or was released by a
+ * worker that stopped is no failure, so a run a reviewer sends back many times does not use up its retries.
  */
 export const attemptsUsed = (db: ControlPlaneSqlite, runId: string): number => {
   const lastDone = db

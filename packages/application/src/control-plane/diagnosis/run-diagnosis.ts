@@ -154,7 +154,7 @@ const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
     const when = ago(at, now);
     const step = run.current_stage;
     const again = `carry on from there: ${resumeCommand(run.id)}`;
-    const latest = [...endedAttempts(orm, run.id)].reverse();
+    const latest = endedAttempts(orm, run.id).filter(({ outcome }) => outcome !== "released").reverse();
     const last = latest[0];
     /** How many attempts in a row came to nothing, the last one included. */
     const isWasted = ({ outcome }: { readonly outcome: string }) => WASTED.has(outcome);

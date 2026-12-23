@@ -17,14 +17,16 @@ export const ATTEMPT_ACTIVITY_KIND = "attempt";
 
 /**
  * How an attempt ended. A lost lease requeues or dead-letters the run; a completion passes or fails
- * it, or reports a retryable failure that requeues it (retried). An attempt that reached a review
- * (suspended) or a stage for another worker (handed_on) did its part.
+ * it, or reports a retryable failure that requeues it (retried). A worker that is stopped hands it back
+ * (released). An attempt that reached a review (suspended) or a stage for another worker (handed_on) did
+ * its part.
  */
-export type AttemptOutcome = "requeued" | "dead_lettered" | "retried" | "cancelled" | "passed" | "failed" | "suspended" | "handed_on";
+export type AttemptOutcome = "requeued" | "dead_lettered" | "released" | "retried" | "cancelled" | "passed" | "failed" | "suspended" | "handed_on";
 
 const ATTEMPT_STATUS: { readonly [Outcome in AttemptOutcome]: "timed_out" | "cancelled" | "completed" | "failed" } = {
   requeued: "timed_out",
   dead_lettered: "timed_out",
+  released: "cancelled",
   retried: "failed",
   cancelled: "cancelled",
   passed: "completed",

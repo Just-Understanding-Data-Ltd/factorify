@@ -147,7 +147,7 @@ export const renderDocumentedConfigToml = (
     "",
     "[retry]",
     "# A retryable failure or a lost lease waits min(max_interval_sec, initial_interval_sec x backoff_coefficient^(n - 1))",
-    "# before attempt n + 1; after max_attempts claims the run fails or is dead-lettered instead. 0 s retries at once.",
+    "# before attempt n + 1; after max_attempts tries the run fails or is dead-lettered instead. 0 s retries at once.",
     `initial_interval_sec = ${cfg.retry.initialIntervalSec}`,
     `backoff_coefficient = ${cfg.retry.backoffCoefficient}`,
     `max_interval_sec = ${cfg.retry.maxIntervalSec}`,

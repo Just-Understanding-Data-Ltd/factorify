@@ -60,10 +60,10 @@ export interface LeaseRelease {
 /**
  * Take running runs off their worker (deregister, offline worker or expired lease), each through
  * the run state machine. A run holding a pending cancel request ends cancelled with reason
- * cancel_requested and its scope closed (INV-DISPATCH-004); otherwise a run at the retry policy's
- * attempt limit is dead-lettered with max_attempts_exceeded, and every other one goes back on its
- * queue, claimable again after the retry backoff (not_before). Each released attempt is closed
- * with its outcome and its own event.
+ * cancel_requested and its scope closed (INV-DISPATCH-004). A worker that is stopped releases its runs,
+ * which may be claimed again at once. A lost lease is a try: at the retry policy's attempt limit the run
+ * is dead-lettered with max_attempts_exceeded, and otherwise it waits for the retry backoff (not_before).
+ * Each attempt is closed with its outcome and its own event.
  */
 export const releaseRuns = (
   db: ControlPlaneSqlite,
@@ -76,6 +76,7 @@ export const releaseRuns = (
   }: {
     /** The runs one worker holds, or those whose lease had expired at an instant. */
     readonly held: { readonly by: string } | { readonly expiredAt: string };
+    /** A worker that is stopped releases them; from one that is gone they are reclaimed. */
     readonly kind: "release" | "reclaim";
     readonly actor: string;
     readonly retry: RetryPolicy;
@@ -95,13 +96,14 @@ export const releaseRuns = (
     .from(factoryRuns)
     .where(and(eq(factoryRuns.status, "running"), "by" in held ? eq(factoryRuns.leased_by_worker, held.by) : lte(factoryRuns.lease_expires_at, held.expiredAt)))
     .all();
-  const counts = { requeued: 0, dead_lettered: 0, cancelled: 0 };
+  const counts = { requeued: 0, released: 0, dead_lettered: 0, cancelled: 0 };
   const events: Array<FactoryEventEnvelope> = [];
   for (const { id: runId, holder, ...run } of running) {
     const workerId = holder ?? "unknown";
     const cancelRequest = pendingCancelRequest(db, runId);
     const used = attemptsUsed(db, runId);
-    const outcome = cancelRequest !== undefined ? "cancelled" : used >= retry.maxAttempts ? "dead_lettered" : "requeued";
+    const outcome =
+      cancelRequest !== undefined ? "cancelled" : kind === "release" ? "released" : used >= retry.maxAttempts ? "dead_lettered" : "requeued";
     const result = transitionRun(db, {
       runId,
       from: ["running"],
@@ -116,7 +118,7 @@ export const releaseRuns = (
         ? { to: "cancelled", kind, reason: "cancel_requested", set: CLEAR_RUN_LEASE }
         : outcome === "dead_lettered"
           ? { to: "failed", kind: "dead_letter", set: { ...CLEAR_RUN_LEASE, last_error: "max_attempts_exceeded" } }
-          : { to: "queued", kind, set: { ...CLEAR_RUN_LEASE, not_before: nextNotBefore(used, retry, now) } }),
+          : { to: "queued", kind, set: { ...CLEAR_RUN_LEASE, not_before: outcome === "released" ? null : nextNotBefore(used, retry, now) } }),
     });
     if (!result.ok) continue;
     counts[outcome] += 1;
@@ -128,7 +130,7 @@ export const releaseRuns = (
     );
     if (outcome === "cancelled") finishCancelRequest(db, runId, at);
   }
-  return { requeued: counts.requeued, deadLettered: counts.dead_lettered, cancelled: counts.cancelled, events };
+  return { requeued: counts.requeued + counts.released, deadLettered: counts.dead_lettered, cancelled: counts.cancelled, events };
 };
 
 /** A run that a worker holds, and the step it is at. */

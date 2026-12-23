@@ -57,6 +57,8 @@ export interface MemoryRunOptions {
 export interface MemoryRun {
   /** Take up the run. Whoever held it before has lost its lease, which ends a run that is to be cancelled or has no try left. */
   readonly claim: () => RunJournal;
+  /** The worker that holds the run is stopped on purpose and hands it back, which is no failed try. */
+  readonly handBack: () => void;
   readonly status: () => MemoryRunStatus;
   /** What the run waits for, when its status is "waiting". */
   readonly waitingFor: () => ReadonlyArray<string>;
@@ -306,6 +308,9 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
 
   return {
     claim,
+    handBack: () => {
+      if (status === "running") status = cancelling ? "cancelled" : "queued";
+    },
     status: () => status,
     waitingFor: () => (status === "waiting" ? waitingFor : []),
     outcome: () => ended,

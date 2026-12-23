@@ -62,7 +62,7 @@ data_model: |
   |--------------|--------|---------|
   | factory_runs.not_before | ISO-8601 UTC, or NULL | A queued run is claimable only when it is NULL or at or before now (INV-DISPATCH-009) |
   | factory_runs.required_capabilities | JSON list, or NULL | What the run's next step needs; NULL means any worker (INV-DISPATCH-006) |
-  | run_activities.activity_kind | attempt | One row for each claimed attempt; a lost lease closes it timed_out (INV-DISPATCH-003) |
+  | run_activities.activity_kind | attempt | One row for each claimed attempt; a lost lease closes it timed_out, and a worker that is stopped closes it cancelled (INV-DISPATCH-003) |
 
   A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 
@@ -78,7 +78,7 @@ invariants:
     subsystem: leases
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
   - id: INV-DISPATCH-003
-    rule: "When a run is claimed, the control plane shall open one run_activities attempt record (attempt number, worker id, started_at) in the claim transaction; when that attempt completes, is released or is reclaimed, it shall close the record with its outcome and write one per-run event naming the attempt, the previous worker and the outcome (requeued, dead_lettered, cancelled, passed or failed) in the same transaction."
+    rule: "When a run is claimed, the control plane shall open one run_activities attempt record (attempt number, worker id, started_at) in the claim transaction; when that attempt completes, is released or is reclaimed, it shall close the record with its outcome and write one per-run event naming the attempt, the previous worker and the outcome (released when its worker was stopped, requeued or dead_lettered when its lease was lost, retried, cancelled, passed or failed) in the same transaction."
     enforcement: integration_test
     subsystem: leases
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
@@ -108,12 +108,12 @@ invariants:
     subsystem: workers
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
   - id: INV-DISPATCH-009
-    rule: "When a lease is lost (reclaim, expiry or deregistration) and the run is requeued, the control plane shall set not_before to now plus min(max_interval, initial_interval x coefficient^(attempts - 1)), and claim shall not lease a queued run whose not_before is later than now."
+    rule: "When a lease is lost (it expired, or its worker sent no heartbeat) and the run is requeued, the control plane shall set not_before to now plus min(max_interval, initial_interval x coefficient^(used - 1)), where used is how many of its attempts count (INV-WF-010), this one included, and claim shall not lease a queued run whose not_before is later than now. When a worker that is stopped hands a run back, by deregistering or by a completion that says worker_shutdown, the control plane shall queue the run with no wait, however many tries it has used."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
   - id: INV-DISPATCH-010
-    rule: "When a worker completes an attempt with ok false and retryable true and the run's attempts are below max_attempts, the control plane shall requeue the run with the retry backoff and record the failure on the attempt (INV-WF-010 says which attempts count); when retryable is false or absent, or the limit is reached, it shall fail the run at once."
+    rule: "Unless the run holds a pending cancel request, which ends it cancelled whatever is reported (INV-DUR-007), or the worker reports that it was stopped (INV-DISPATCH-009), when a worker completes an attempt with ok false and retryable true and fewer than max_attempts of the run's attempts count, this one included (INV-WF-010), the control plane shall requeue the run with the retry backoff and record the failure on the attempt; when retryable is false or absent, or the limit is reached, it shall fail the run at once."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/queues-andon.test.ts
@@ -283,6 +283,7 @@ failure_modes:
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."
   - "A worker that over-polls, or a queue with a spend cap, takes more runs than allowed. Prevented by INV-DISPATCH-007 and 008."
   - "A worker paused by a long GC completes after its lease expired, racing the next holder. Prevented by INV-DISPATCH-002 and 011."
+  - "A worker is updated five times during a step of six hours, and the run fails though nothing went wrong with it. Prevented by INV-DISPATCH-009. A worker that is killed, or whose deregister and report never arrive, still costs the run a try."
   - "A crashing run is reclaimed and reclaimed again in a tight loop, burning all five attempts in minutes. Prevented by INV-DISPATCH-009."
   - "An operator cancels a running run and the worker vanishes: the reaper would requeue it. Prevented by INV-DISPATCH-004."
   - "The worker retries a 400 or 401 completion for a minute and keeps scratch it should have freed. Prevented by INV-DISPATCH-012."
@@ -299,7 +300,7 @@ edge_cases:
   - "A queue whose spend_cap_millicents is NULL has no cap; a cap of 0 admits nothing."
   - "max_concurrency counts only status running, not queued or waiting-human-review runs."
   - "not_before equal to now is claimable; a resume clears not_before."
-  - "A run requeued at the last allowed attempt is dead-lettered by the next lease loss."
+  - "A run requeued with one try left is dead-lettered by the next lease loss, unless it finishes a step first."
   - "Renewal exactly at lease_expires_at is refused (the boundary belongs to expiry)."
   - "A completion that both lost its lease and carries cost: refused with conflict, spend recorded once, attempt record closed timed_out."
   - "A schedule resumed from pause after the catch-up window starts from the next slot after now."

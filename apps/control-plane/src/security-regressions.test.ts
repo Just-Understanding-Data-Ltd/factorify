@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import { signWebhookPayload } from "@domains/factories/testing";
 import { describe, expect, it, vi } from "vitest";
+import { sweepControlPlane } from "@factorify/application/control-plane";
 import { must } from "@factorify/testing/testing";
 import { addFactories, Claimed, Enqueued, postJson, readJson, Refused, testServers, WebhookCreated } from "./test-http";
 
@@ -67,19 +68,19 @@ describe("control plane security regressions", () => {
     expect(triggered).toEqual([false, true]);
   });
 
-  // A run caught by repeated worker restarts must not be billed again without end.
-  it("a run released by deregistering workers stops after the attempt limit", async () => {
+  // A run whose workers keep dying must not be billed again without end.
+  it("a run whose lease runs out again and again stops after the attempt limit", async () => {
     const { base, srv } = await bootWithoutBackoff();
-    await claimRun(base, "run_dereg_loop");
+    await claimRun(base, "run_lost_loop");
     for (let i = 0; i < 6; i += 1) {
-      const dereg = await postJson(`${base}/v1/workers/w1/deregister`, {}, auth);
-      expect(dereg.status).toBe(200);
+      srv.db.raw.prepare("UPDATE factory_runs SET lease_expires_at = '2000-01-01' WHERE status = 'running'").run();
+      await Effect.runPromise(sweepControlPlane(srv, new Date()));
       await registerW1(base);
       await postJson(`${base}/v1/workers/w1/claim`, {}, auth);
     }
     const run = Schema.decodeUnknownSync(
       Schema.Struct({ status: Schema.String, attempts: Schema.Number, last_error: Schema.NullOr(Schema.String) }),
-    )(srv.db.raw.prepare("SELECT status, attempts, last_error FROM factory_runs WHERE id = ?").get("run_dereg_loop"));
+    )(srv.db.raw.prepare("SELECT status, attempts, last_error FROM factory_runs WHERE id = ?").get("run_lost_loop"));
     expect(run.status).toBe("failed");
     expect(run.last_error).toBe("max_attempts_exceeded");
     expect(run.attempts).toBe(5);

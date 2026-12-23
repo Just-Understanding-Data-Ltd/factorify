@@ -177,7 +177,7 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     tag: "Workers",
     summary: "Sign the worker off and give its runs back at once",
     description:
-      "Called on graceful SIGTERM/SIGINT after draining in-flight work. Each released run goes back on its queue after the retry backoff, is dead-lettered at the attempt limit, or ends cancelled when it holds a pending cancel request.",
+      "Called on graceful SIGTERM/SIGINT after draining in-flight work. Each run the worker still held goes back on its queue at once, and that attempt does not count towards the attempt limit. A run with a pending cancel request ends cancelled instead.",
     auth: "worker-bearer",
     curlExample: `curl -X POST $FACTORIFY_URL/v1/workers/worker-01/deregister -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN"`,
     responseExample: '{"ok":true,"deregistered":"worker-01","releasedRuns":0,"deadLetteredRuns":0,"cancelledRuns":0}',
