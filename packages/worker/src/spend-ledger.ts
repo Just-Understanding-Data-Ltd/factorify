@@ -7,22 +7,21 @@ import type { Spend } from "./runtime-config";
  * ends or is stopped; until then it is owed, and the worker must still report it if the attempt ends first.
  */
 export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void = () => undefined) => {
-  // What the control plane says the run has cost can hold a step's cost before the worker hears that it was taken.
-  // So the two figures are kept apart, and the higher one counts.
-  let told = 0;
-  let atStart: number | undefined;
+  // The control plane's total can hold a step's cost before the worker hears that it was taken. So what this
+  // attempt spent is counted here, and the total only tells what the run had cost besides.
+  let besides = 0;
   let settled = 0;
   let spendLimit: PaidCallLimits["spendLimit"];
   const unpriced = new Set<string>();
   const owed = new Map<string, { readonly costMillicents: number; readonly providerId?: string | undefined }>();
   const stillOwed = (): ReadonlyArray<OwedSpend> => [...owed].flatMap(([step, spend]) => (spend.costMillicents !== 0 ? [{ step, ...spend }] : []));
-  const total = (): number => [...owed.values()].reduce((sum, { costMillicents }) => sum + costMillicents, Math.max(told, (atStart ?? 0) + settled));
+  const spent = (): number => [...owed.values()].reduce((sum, { costMillicents }) => sum + costMillicents, settled);
+  const total = (): number => besides + spent();
   return {
     /** The control plane's own total, and what it lets the run spend now, given when a step starts. */
     known: (runSpentMillicents: number, limit?: PaidCallLimits["spendLimit"]): void => {
       spendLimit = limit;
-      atStart ??= runSpentMillicents;
-      told = Math.max(told, runSpentMillicents);
+      besides = Math.max(besides, runSpentMillicents - spent());
     },
     /** This provider was paid for something, and did not say how much. */
     namedNoPrice: (providerId: string): void => void unpriced.add(providerId),

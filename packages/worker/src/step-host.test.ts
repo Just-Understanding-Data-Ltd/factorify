@@ -394,9 +394,12 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     const { addCost } = await step("voice");
     await run(addCost({ millicents: 200 }));
     const { askAgent } = await step("draft", 200);
+    // It gets as far as its settings.
+    const ask = async () => expect(await failureOf(askAgent({ instanceId: "openai-compat", prompt: "one" }))).toMatchObject({ signature: "agent_not_configured" });
+    await ask();
     // As workflow-run does once finishStep is answered.
     ledger.settle("voice", 200);
-    expect(await failureOf(askAgent({ instanceId: "openai-compat", prompt: "one" }))).toMatchObject({ signature: "agent_not_configured" });
+    await ask();
     expect(ledger.total()).toBe(200);
   });
 
