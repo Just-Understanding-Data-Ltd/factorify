@@ -13,7 +13,6 @@ import {
   CheckIcon,
   FileTextIcon,
   GlobeIcon,
-  ImageIcon,
   LoaderIcon,
   RotateCcwIcon,
   ShieldAlertIcon,
@@ -27,7 +26,7 @@ export const isWorkLogItem = (item: AgentStreamItemRow): boolean => item.item_ty
 
 const iconForItem = (item: AgentStreamItemRow) => {
   if (item.status === "inProgress") return { icon: LoaderIcon, cls: "size-3.5 text-sky-400 animate-spin" };
-  if (item.status === "failed" || item.status === "declined") return { icon: AlertCircleIcon, cls: "size-3.5 text-rose-400" };
+  if (item.status === "failed") return { icon: AlertCircleIcon, cls: "size-3.5 text-rose-400" };
   switch (item.item_type) {
     case "reasoning":
       return { icon: SparklesIcon, cls: "size-3.5 text-violet-400" };
@@ -37,8 +36,6 @@ const iconForItem = (item: AgentStreamItemRow) => {
       return { icon: FileTextIcon, cls: "size-3.5 text-sky-400" };
     case "web_search":
       return { icon: GlobeIcon, cls: "size-3.5 text-amber-300" };
-    case "image_view":
-      return { icon: ImageIcon, cls: "size-3.5 text-emerald-300" };
     default:
       return { icon: CheckIcon, cls: "size-3.5 text-emerald-400" };
   }
@@ -51,8 +48,6 @@ const labelPrefixForType = (t: string): string => {
     case "file_change": return "Edited";
     case "mcp_tool_call": return "MCP";
     case "web_search": return "Searched";
-    case "image_view": return "Inspected";
-    case "collab_agent_tool_call": return "Subagent";
     default: return "Tool";
   }
 };

@@ -15,9 +15,7 @@ const TOOL_ITEM_TYPES = new Set([
   "file_change",
   "mcp_tool_call",
   "dynamic_tool_call",
-  "collab_agent_tool_call",
   "web_search",
-  "image_view",
 ]);
 
 export const isToolUse = ({ item_type }: AgentStreamItemRow): boolean => TOOL_ITEM_TYPES.has(item_type);

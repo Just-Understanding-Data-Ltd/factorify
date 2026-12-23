@@ -79,7 +79,7 @@ const buildT3Timeline = (
     ...messages.map((msg) => ({ kind: "message" as const, ts: msg.created_at, msg })),
     ...streamItems
       .filter((it) => {
-        if (it.item_type === "token_usage" || it.item_type === "approval_request") return false;
+        if (it.item_type === "token_usage") return false;
         if (
           it.item_type === "message_delta" &&
           it.status !== "inProgress" &&
