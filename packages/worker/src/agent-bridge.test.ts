@@ -16,6 +16,7 @@ const decodeChat = Schema.decodeSync(
 const decodeStreamEvent = Schema.decodeSync(
   Schema.fromJsonString(
     Schema.Struct({
+      itemId: Schema.optional(Schema.String),
       itemType: Schema.String,
       status: Schema.String,
       appendDelta: Schema.optional(Schema.Boolean),
@@ -363,6 +364,37 @@ describe("what a turn streams", () => {
     await vi.waitFor(() => expect(posted.some(({ path, body }) => isPiece(path, body))).toBe(true), { timeout: 6_000 });
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(hung).toBe(1);
+  }, 20_000);
+});
+
+describe("what an agent does in a turn", () => {
+  const works = `echo '${JSON.stringify({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", id: "tool_1", name: "Bash", input: { command: "ls" } }, { type: "tool_use", id: "tool_2", name: "Read", input: { file_path: "notes.md" } }] },
+  })}'`;
+  const thinks = `echo '${JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Hm" } } })}'`;
+  const oneEnds = `echo '${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tool_2", content: "Notes" }] } })}'`;
+  /** The last that was posted of each thing, but for the answer. */
+  const lastPosted = (posted: ReturnType<typeof fakeClaudeTurn>["posted"]) => {
+    const events = posted.flatMap(({ path, body }) => (path.endsWith("/stream-events") ? [decodeStreamEvent(body)] : []));
+    // Nothing comes after the final message.
+    expect(events.at(-1)).toMatchObject({ itemType: "message_delta", appendDelta: false });
+    return [...new Map(events.filter(({ itemType }) => itemType !== "message_delta").map(({ itemId, status, detailText }) => [itemId, [status, detailText]])).values()];
+  };
+
+  // An agent that never said how a command ended left it running for ever, also in a turn that was long over.
+  // @spec INV-DISPATCH-094
+  it("is over when the turn is, whether the agent says so or not", async () => {
+    const { answer, posted } = fakeClaudeTurn(["cat > /dev/null", works, thinks, oneEnds, `echo '{"type":"result","result":"Done"}'`]);
+    expect(await answer()).toMatchObject({ ok: true });
+    expect(lastPosted(posted)).toEqual([["completed", undefined], ["completed", "Notes"], ["completed", undefined]]);
+  }, 20_000);
+
+  // @spec INV-DISPATCH-094
+  it("is said to be cut short when the turn ends badly", async () => {
+    const { answer, posted } = fakeClaudeTurn(["cat > /dev/null", works, thinks, oneEnds, "exit 3"]);
+    expect(await answer()).toMatchObject({ ok: false });
+    expect(lastPosted(posted)).toEqual([["failed", "Cut short: the turn ended first."], ["completed", "Notes"], ["completed", undefined]]);
   }, 20_000);
 });
 

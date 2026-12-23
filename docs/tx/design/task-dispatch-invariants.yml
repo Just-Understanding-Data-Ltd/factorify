@@ -370,6 +370,11 @@ invariants:
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/worker/src/agent-bridge.test.ts
+  - id: INV-DISPATCH-094
+    rule: "When an agent's turn ends, the worker shall end everything the agent began in it and never said the end of, before it posts the turn's final message: as completed when the turn answered, and otherwise as failed and cut short, but for a thought, which only ends."
+    enforcement: integration_test
+    subsystem: worker-runtime
+    test_ref: packages/worker/src/agent-bridge.test.ts
   - id: INV-DISPATCH-067
     rule: "When the control plane goes away for less than a minute and is back before the lease of a run under way has run out, the run shall go on without repeating a step or using a try. When the lease has run out by then, the run shall go on from its last finished step in another attempt."
     enforcement: integration_test

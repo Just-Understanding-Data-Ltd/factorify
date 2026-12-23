@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type PaidCallLimits, paidCallRefusal } from "@factorify/application/control-plane/worker";
 import { rateLimitSignature } from "@factorify/media-core";
-import { boundedTurn, makeTurnLog, type TurnFailure, type TurnOutput, type TurnTool, untilAborted, type WantedSettings } from "@factorify/provider-core";
+import { boundedTurn, makeTurnLog, type NormalizedStreamEvent, type TurnFailure, type TurnOutput, type TurnTool, untilAborted, type WantedSettings } from "@factorify/provider-core";
 import { providerForProtocol } from "@factorify/provider-registry";
 import { Duration, Effect } from "effect";
 import { placeOf, saidUpTo, withConversation } from "./agent-threads";
@@ -35,6 +35,12 @@ const signatureOf = ({ reason, exitCode }: TurnFailure, providerId: string): str
   if (reason === "unsupported") return "agent_setting_unsupported";
   return exitCode ? `agent_exit_${exitCode}` : "agent_error_result";
 };
+
+/** How something ends that the agent began and never said the end of: nothing goes on after its turn. What is left out stays. */
+const endOf = ({ itemId, itemType, detailText }: NormalizedStreamEvent, turnEndedWell: boolean) =>
+  turnEndedWell || itemType === "reasoning"
+    ? ({ itemId, itemType, status: "completed" } as const)
+    : ({ itemId, itemType, status: "failed", detailText: `${detailText ? "\n\n" : ""}Cut short: the turn ended first.`, appendDelta: true } as const);
 
 /** One message of a run's conversation for an agent to answer. */
 interface AgentTurn {
@@ -265,6 +271,9 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
 
     if (signal.aborted) return leaseLost(costSoFar());
 
+    for (const begun of log.unfinished()) {
+      if (begun.itemId !== answerItem.itemId) postStreamInOrder({ ...endOf(begun, ended._tag === "Success"), ...place });
+    }
     // Let the streamed events land before the final message: bounded (well inside the worker's
     // stop grace) and cut short by a lost lease, after which this attempt writes nothing.
     yield* Effect.promise(() => streamPosts).pipe(Effect.raceFirst(untilAborted(signal)), Effect.timeout(Duration.seconds(5)), Effect.ignore);
