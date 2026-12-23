@@ -56,12 +56,16 @@ interface PreparedRequest {
   readonly body: string | undefined;
 }
 
+const decodeJsonObject = Schema.decodeEffect(Schema.fromJsonString(Schema.JsonObject));
 const decodeJsonText = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
 const decodeErrorMessage = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.String }));
 
 /** A path parameter or query value as the text the server receives; undefined for anything else. */
 const scalarText = (value: Schema.Json): string | undefined =>
   typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : undefined;
+
+/** A value as one part of a URL's path. None for a value that every URL leaves out: the request would reach another operation. */
+export const pathSegment = (value: string): string | undefined => (/^\.{0,2}$/.test(value) ? undefined : encodeURIComponent(value));
 
 /** Fill the request from the input, and check the input exactly as the server will decode it. */
 const prepare = (
@@ -86,9 +90,10 @@ const prepare = (
       const name = segment.slice(1);
       const value = fields.get(name);
       const text = value === undefined ? undefined : scalarText(value);
-      if (!text) return yield* refuse(`${entry.id}: path parameter ${name} needs a value`);
+      const part = text === undefined ? undefined : pathSegment(text);
+      if (text === undefined || part === undefined) return yield* refuse(`${entry.id}: path parameter ${name} needs a value, and not "." or ".."`);
       pathParams[name] = text;
-      segments.push(encodeURIComponent(text));
+      segments.push(part);
       fields.delete(name);
     }
 
@@ -172,7 +177,8 @@ export const makeControlPlaneClient = (options: ControlPlaneClientOptions) => {
           body: Option.getOrUndefined(decodeJsonText(text)),
           message,
         });
-      const fields = yield* Schema.decodeUnknownEffect(Schema.JsonObject)(input).pipe(
+      // As text first: JSON leaves out a field without a value, wherever it is.
+      const fields = yield* decodeJsonObject(JSON.stringify(input)).pipe(
         Effect.mapError(() => fail("input", 0, "", `${entry.id}: input must be a JSON object`)),
       );
       const request = yield* prepare(baseUrl, entry, fields, options.headers ?? {});

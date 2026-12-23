@@ -173,6 +173,8 @@ const askOnce = (request: TurnRequest, settings: TurnSettings, signal: AbortSign
       });
       return yield* refusedBy(response.status, `HTTP ${response.status}: ${withoutKey(setup, complaint) || "no answer"}`);
     }
+    // It has taken the question, which is what a key pays for, also when it stops before it says a word.
+    log.add({ events: [messageEvent(turnId, "", { append: true })] });
     yield* Stream.fromReadableStream({ evaluate: () => body, onError: requestError }).pipe(
       Stream.decodeText(),
       Stream.splitLines,

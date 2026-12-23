@@ -1,12 +1,12 @@
 /** Making images, video and audio for a run's steps, with the providers this worker has keys for. */
-import { buildR2SignedRequest, type ClaimSpendLimits, isRetryableStatus, paidCallRefusal } from "@factorify/application/control-plane/worker";
+import { buildR2SignedRequest, type ClaimSpendLimits, paidCallRefusal } from "@factorify/application/control-plane/worker";
 import { callProvider, mediaCapability, type MediaProvider, MediaProviderError } from "@factorify/media-core";
 import { makeMedia, type MediaFailure } from "@factorify/media-core/node";
 import { elevenLabs } from "@factorify/media-elevenlabs";
 import { StepError, type StepNotes, type StepTools } from "@factorify/sdk";
 import { type Feedback, noteName } from "@factorify/sdk/protocol";
 import { Effect, Redacted, type Schema } from "effect";
-import type { ClaimedRun, ControlPlaneClient } from "./client";
+import { type ClaimedRun, type ControlPlaneClient, isTransient } from "./client";
 import type { WorkerRuntimeConfig } from "./runtime-config";
 import type { SpendLedger } from "./spend-ledger";
 
@@ -41,7 +41,7 @@ const readPublished =
   (uri: string): Effect.Effect<Uint8Array, MediaProviderError> => {
     if (uri.startsWith("file://")) {
       return client.readPublishedFile({ runId: run.id, attempt: run.attempts, uri }).pipe(
-        Effect.mapError(({ status, message }) => unreadable(`This worker cannot read ${uri}: ${message}`, isRetryableStatus(status))),
+        Effect.mapError((error) => unreadable(`This worker cannot read ${uri}: ${error.message}`, isTransient(error))),
       );
     }
     const cfg = runtime.r2;

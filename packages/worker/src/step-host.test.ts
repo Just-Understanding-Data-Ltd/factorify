@@ -227,27 +227,26 @@ describe("asking an agent", { timeout: 30_000 }, () => {
   it("does not start an agent when it cannot read what the operator wrote", async () => {
     const calls = fakeClaude();
     const ask = async (answer: FakeAnswer) => {
-      const cp = await fake((operation) => (operation === "hierarchy" ? answer : undefined));
+      const cp = await fake((operation, body) => (operation === "messages" && body === null ? answer : undefined));
       return run(
         askAgentOf(
           {
             run: { id: "run_a", factory_id: "f", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 1 },
             stageId: "draft",
             holdsGpu: false,
-            arm: {},
             folder: tempDir(),
             client: makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "", workerId: "w1" }),
             runtime: {},
             signal: new AbortController().signal,
           },
-          { prompt: "one", sessionId: "s1", spendLimits: undefined, takeWaiting: () => true },
+          { prompt: "one", provider: "claude", sessionId: "s1", spendLimits: undefined, takeWaiting: () => true },
         ),
       );
     };
     const [busy, refused, misshapen] = await Promise.all([ask({ status: 503 }), ask({ status: 403 }), ask({ body: { sessions: [] } })]);
     expect(busy).toMatchObject({ ok: false, failure: { errorSignature: "agent_session_unavailable", retryable: true } });
     expect(refused).toMatchObject({ ok: false, failure: { errorSignature: "agent_session_unavailable", retryable: false } });
-    expect(misshapen).toMatchObject({ ok: false, failure: { errorSignature: "agent_session_unavailable" } });
+    expect(misshapen).toMatchObject({ ok: false, failure: { errorSignature: "agent_session_unavailable", retryable: false } });
     expect(misshapen.ok ? "" : misshapen.failure.errorMessage).toContain("Invalid response");
     expect(existsSync(calls)).toBe(false);
   }, 20_000);
@@ -256,6 +255,17 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     fakeClaude(`printf '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}\\n'`);
     const { step } = await claimed();
     expect(await failureOf((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }))).toMatchObject({ signature: "provider_rate_limit_claude", retryable: true });
+  });
+
+  it("says whether a failed turn may work later, as the agent's provider does", async () => {
+    fakeClaude("echo 'Out of memory' >&2; exit 3");
+    const { step } = await claimed();
+    const { askAgent } = await step("draft");
+    expect(await failureOf(askAgent({ instanceId: "claude", prompt: "one" }))).toMatchObject({ signature: "agent_exit_3", retryable: true });
+    fakeClaude("echo 'Not logged in. Please run /login' >&2; exit 1");
+    const signedOut = await failureOf(askAgent({ instanceId: "claude", prompt: "two" }));
+    expect(signedOut.signature).toBe("agent_signed_out");
+    expect(signedOut.retryable).toBeUndefined();
   });
 
   // @spec INV-WF-036

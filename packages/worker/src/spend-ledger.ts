@@ -1,5 +1,5 @@
 import type { OwedSpend } from "./owed-spend";
-import type { Spend } from "./step-work";
+import type { Spend } from "./runtime-config";
 
 /**
  * What one attempt's steps have spent. Each step's cost reaches the control plane when the step

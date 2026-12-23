@@ -1,10 +1,9 @@
 /** The worker itself: it registers, claims runs, keeps their leases, and reports how they went. */
-import { Deferred, Effect, Schedule } from "effect";
-import { type ControlPlaneClient, makeControlPlaneClient } from "./client";
+import { Deferred, Effect } from "effect";
+import { type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
 import {
   abortedAttemptReport,
   type AttemptAbortReason,
-  isRetryableStatus,
   leaseRenewalAbort,
   nextRenewDelayMs,
   shutdownBudget,
@@ -17,7 +16,7 @@ import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
 import { openMachineShare } from "./machine-share";
 import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeQueueKeeper } from "./queue-keeper";
-import { runWorkflow, type WorkflowRegistry } from "@factorify/sdk/engine";
+import type { runWorkflow, WorkflowRegistry } from "@factorify/sdk/engine";
 import { makeHostLoadReader } from "./telemetry";
 import { makeOwedSpendStore, OWED_SPEND_ROOT } from "./owed-spend";
 import { runWorkflowAttempt } from "./workflow-run";
@@ -25,24 +24,21 @@ import { runWorkflowAttempt } from "./workflow-run";
 /** How long a run may keep the next claim waiting for its first step to take room. */
 const PLACING_TIMEOUT_MS = 1_000;
 
-const NO_WORKFLOWS: WorkflowRegistry = { keys: [], find: () => undefined };
-
 export interface WorkerLoopOptions {
+  readonly client: ControlPlaneClient;
+  /** Tell the control plane who this worker is, and what it offers at that moment. */
+  readonly register: Effect.Effect<void, WorkerClientError>;
   readonly controlPlaneUrl: string;
-  readonly bearerToken: string;
   readonly workerId: string;
   readonly hostSlug: string;
-  readonly name: string;
-  /** Which code it runs. */
-  readonly version: string;
   /** What this worker can do, and how much of each at once. */
   readonly queues: ReadonlyArray<WorkerQueue>;
   /** What else it can do, without a limit of its own. */
-  readonly capabilities?: ReadonlyArray<string>;
+  readonly capabilities: ReadonlyArray<string>;
   /** The typed workflows it can carry out. */
-  readonly workflows?: WorkflowRegistry;
-  /** Runs one attempt of a workflow; the SDK's engine unless a test gives another. */
-  readonly runWorkflow?: typeof runWorkflow;
+  readonly workflows: WorkflowRegistry;
+  /** Runs one attempt of a workflow: the SDK's engine, unless a test gives another. */
+  readonly runWorkflow: typeof runWorkflow;
   readonly pollIntervalMs: number;
   readonly heartbeatIntervalMs: number;
   readonly runtime: WorkerRuntimeConfig;
@@ -56,20 +52,13 @@ export interface WorkerLoopOptions {
 
 export const startWorker = (opts: WorkerLoopOptions) =>
   Effect.gen(function* () {
-    const client = makeControlPlaneClient({
-      baseUrl: opts.controlPlaneUrl,
-      bearerToken: opts.bearerToken,
-      workerId: opts.workerId,
-    });
-
-    const workflows = opts.workflows ?? NO_WORKFLOWS;
-    const unlimited = opts.capabilities ?? [];
+    const { client, register } = opts;
     let draining = false;
     let inFlight = 0;
     let claiming = false;
     const maxConcurrency = opts.queues.reduce((sum, { slots }) => sum + slots, 0);
     const queues = makeQueueKeeper(opts.queues, {
-      unlimited,
+      unlimited: opts.capabilities,
       machine: openMachineShare({ onTrouble: (message) => void process.stdout.write(`Warning: ${message}\n`) }),
       onBackOff: (resource, from, to) => {
         process.stdout.write(`No room (${resource}): ${from} -> ${to} tasks at once\n`);
@@ -83,24 +72,16 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     let awaitingDeregister = 0;
     let heartbeatRunning = false;
 
-    const registerOnce = () =>
-      client.register({
-        hostSlug: opts.hostSlug,
-        name: opts.name,
-        capabilities: [...opts.queues.map(({ name }) => name), ...unlimited],
-        maxConcurrency,
-        version: opts.version,
-        ...(workflows.keys.length > 0 ? { workflows: workflows.keys } : {}),
-      });
-
     let toldUnreachable = false;
-    yield* registerOnce().pipe(
-      Effect.tapError(({ status, message }) => {
-        if (toldUnreachable || !isRetryableStatus(status)) return Effect.void;
-        toldUnreachable = true;
-        return Effect.logWarning(`${opts.controlPlaneUrl} does not answer yet (${message}); trying for about two minutes`);
-      }),
-      Effect.retry({ schedule: Schedule.exponential("500 millis"), times: 8, while: (err) => isRetryableStatus(err.status) }),
+    yield* patiently(
+      register.pipe(
+        Effect.tapError((error) => {
+          if (toldUnreachable || !isTransient(error)) return Effect.void;
+          toldUnreachable = true;
+          return Effect.logWarning(`${opts.controlPlaneUrl} does not answer yet (${error.message}); trying for about two minutes`);
+        }),
+      ),
+      { times: 8 },
     );
     yield* client
       .emitEvent({
@@ -132,7 +113,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         .pipe(
           // Only auto-re-register on HTTP 404 (never un-drain a worker on transient 5xx!), and not when it is
           // this worker that has just deregistered.
-          Effect.catch((err) => (err.status === 404 && !draining ? registerOnce() : Effect.void)),
+          Effect.catch((err) => (err.status === 404 && !draining ? register : Effect.void)),
           Effect.ensuring(Effect.sync(() => { heartbeatRunning = false; })),
           Effect.ignore,
         );
@@ -159,14 +140,9 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     // Retry complete() with bounded exponential backoff, only while the failure is retryable.
     // Answers whether the control plane has heard it.
     const completeWithRetry = (payload: Parameters<ControlPlaneClient["complete"]>[0]) =>
-      client.complete(payload).pipe(
-        Effect.retry({
-          schedule: Schedule.exponential(`${opts.completeRetryBaseMs ?? 1000} millis`),
-          times: 6,
-          while: (err) => isRetryableStatus(err.status),
-        }),
+      patiently(client.complete(payload), { baseMs: opts.completeRetryBaseMs ?? 1000, times: 6 }).pipe(
         // Refused for good, or out of reach for too long: the lease runs out and the control plane decides.
-        Effect.match({ onSuccess: () => true, onFailure: ({ status }) => !isRetryableStatus(status) }),
+        Effect.match({ onSuccess: () => true, onFailure: (error) => !isTransient(error) }),
       );
 
     const pollOnce = (): Effect.Effect<void> => {
@@ -250,8 +226,8 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         placingTimer = setTimeout(onPlaced, PLACING_TIMEOUT_MS);
         const { outcome, owed, ended } = yield* runWorkflowAttempt({
           run: job,
-          registry: workflows,
-          runWorkflow: opts.runWorkflow ?? runWorkflow,
+          registry: opts.workflows,
+          runWorkflow: opts.runWorkflow,
           client,
           runtime: opts.runtime,
           queues,

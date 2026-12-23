@@ -39,7 +39,6 @@ export type WorkerRegisterInput = typeof WorkerRegisterInputSchema.Type;
 export const WorkerHeartbeatInputSchema = Schema.Struct({
   inFlight: Schema.Number,
   cwnd: Schema.optional(Schema.Number),
-  rttEwmaMs: Schema.optional(Schema.Number),
   ramFreeGb: Schema.optional(Schema.Number),
   swapUsedMb: Schema.optional(Schema.Number),
   diskFreeGb: Schema.optional(Schema.Number),

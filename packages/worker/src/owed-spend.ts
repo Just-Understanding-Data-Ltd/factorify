@@ -3,9 +3,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isRetryableStatus } from "@factorify/application/control-plane/worker";
 import { Effect, Option, Schema } from "effect";
-import { type ControlPlaneClient, patiently } from "./client";
+import { type ControlPlaneClient, isTransient, patiently } from "./client";
 
 export const OWED_SPEND_ROOT = join(tmpdir(), "factorify-owed-spend");
 
@@ -47,7 +46,7 @@ export const makeOwedSpendStore = (controlPlaneUrl: string, workerId: string) =>
       ({ runId, attempt, owed }) =>
         Effect.filter(owed, ({ step, ...spend }) =>
           patiently(client.stopStep({ runId, attempt, name: step, ...spend })).pipe(
-            Effect.match({ onSuccess: () => false, onFailure: ({ status, undecodable }) => !undecodable && isRetryableStatus(status) }),
+            Effect.match({ onSuccess: () => false, onFailure: isTransient }),
           ),
         ).pipe(Effect.map((untold) => keep({ runId, attempt, owed: untold }))),
       { discard: true },

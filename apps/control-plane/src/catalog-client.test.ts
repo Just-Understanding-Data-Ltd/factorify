@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
+  controlPlaneCatalog,
   controlPlaneContracts as cp,
   findCatalogEntry,
   makeControlPlaneClient,
@@ -105,6 +106,30 @@ describe("control-plane client against the HTTP adapter", () => {
       Effect.flip(client.call(must(findCatalogEntry("runs.list"), "runs.list"), { factoryId: ["a", "b"] })),
     );
     expect(nestedQuery.reason).toBe("input");
+    expect(sent).toEqual([]);
+  });
+
+  it("leaves out a field without a value, also inside another, as JSON does", async () => {
+    const { base } = await boot();
+    const client = makeControlPlaneClient({ baseUrl: base });
+    await Effect.runPromise(client.call(cp.workers.registerWorker, { workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: [], version: undefined }));
+    const beat = await Effect.runPromise(client.call(cp.workers.heartbeatWorker, { workerId: "w1", inFlight: 0, load: { queues: [], cpuBusy: 0.5, gpuBusy: undefined } }));
+    expect(beat.status).toBe(200);
+  });
+
+  // A URL leaves out "." and "..", so `DELETE /v1/providers/./key` would delete a provider called "key".
+  it.each(["", ".", ".."])("refuses the path value %j, which would lead to another operation", async (value) => {
+    const { sent, fetchImpl } = recordingFetch();
+    const client = makeControlPlaneClient({ baseUrl: "http://127.0.0.1:9", fetch: fetchImpl });
+    const entries = controlPlaneCatalog.filter(({ http }) => http.path.includes("/:"));
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      const names = [...entry.http.path.matchAll(/\/:(\w+)/g)].map(([, name = ""]) => name);
+      for (const unsafe of names) {
+        const error = await failureOf(client.call(entry, Object.fromEntries(names.map((name) => [name, name === unsafe ? value : "x"]))));
+        expect(error, entry.id).toMatchObject({ reason: "input", message: `${entry.id}: path parameter ${unsafe} needs a value, and not "." or ".."` });
+      }
+    }
     expect(sent).toEqual([]);
   });
 

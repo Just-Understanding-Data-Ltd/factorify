@@ -86,8 +86,8 @@ export const workerIdOf = (host: string, name: string | undefined): string =>
 
 const startError =
   (url: string) =>
-  ({ status, message }: WorkerClientError): WorkerStartError =>
-    status === undefined
+  ({ status, undecodable, message }: WorkerClientError): WorkerStartError =>
+    status === undefined && !undecodable
       ? new WorkerStartError({ reason: "unreachable", message: `No control plane answers at ${url} (${message})` })
       : status === 401
         ? new WorkerStartError({ reason: "token_refused", message: `The control plane at ${url} refused the worker token` })
@@ -118,33 +118,34 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
       const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 15_000;
 
       const client = makeControlPlaneClient({ baseUrl: url, bearerToken: options.token ?? "", workerId });
+      /** `refresh`: it was already running, and only changed what it offers. When it was drained, it stays drained. */
+      const register = (offered: ReadonlyArray<string>, refresh?: true) =>
+        client.register({
+          hostSlug: host,
+          name: name ?? "Worker",
+          capabilities: [...queues.map(({ name }) => name), ...offered],
+          maxConcurrency: queues.reduce((sum, { slots }) => sum + slots, 0),
+          version,
+          workflows: registry.keys,
+          refresh,
+        });
       const offer = makeOffer({
         client,
         host: thisHost(),
         queues,
         others: extra,
-        registerAgain: (capabilities) =>
-          client.register({
-            hostSlug: host,
-            name: name ?? "Worker",
-            capabilities: [...queues.map(({ name }) => name), ...capabilities],
-            maxConcurrency: queues.reduce((sum, { slots }) => sum + slots, 0),
-            version,
-            workflows: registry.keys,
-            refresh: true,
-          }),
+        registerAgain: (offered) => register(offered, true),
       });
       yield* offer.look;
       return yield* Effect.scoped(
         Effect.gen(function* () {
           yield* Effect.acquireRelease(
             startWorker({
+              client,
+              register: Effect.suspend(() => register(offer.capabilities)),
               controlPlaneUrl: url,
-              bearerToken: options.token ?? "",
               workerId,
               hostSlug: host,
-              name: name ?? "Worker",
-              version,
               queues,
               capabilities: offer.capabilities,
               workflows: registry,

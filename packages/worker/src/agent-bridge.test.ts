@@ -50,7 +50,7 @@ const session = (session_id: string, protocol: string, extra: Readonly<Record<st
 
 interface Conversation {
   readonly sessions?: ReadonlyArray<ReturnType<typeof session>>;
-  readonly agentThread?: ReadonlyArray<ReturnType<typeof message>>;
+  readonly messages?: ReadonlyArray<ReturnType<typeof message>>;
 }
 
 /** A `claude` that carries out these lines, and a control plane that holds this conversation. */
@@ -60,10 +60,11 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
   fakeClaude(bin, script);
   vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
   const posted: Array<{ readonly path: string; readonly body: string }> = [];
-  const { sessions = [], agentThread = [message("s1", 1, "user", "Do it")] } = conversation;
+  const { sessions = [], messages = [message("s1", 1, "user", "Do it")] } = conversation;
   vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
     const { pathname: path } = new URL(requestUrl(input));
-    if (path.endsWith("/hierarchy")) return Promise.resolve(Response.json({ sessions, agentThread }));
+    if (init?.method === "GET") return Promise.resolve(Response.json(path.endsWith("/sessions") ? { sessions } : { messages }));
+    if (path.endsWith("/credentials/resolve")) return Promise.resolve(Response.json({ providerId: "claude", authMode: "oauth" }));
     const body = typeof init?.body === "string" ? init.body : "";
     const record = () => {
       posted.push({ path, body });
@@ -75,13 +76,13 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
   const client = makeControlPlaneClient({ baseUrl: "http://cp.test", bearerToken: "t", workerId: "w1" });
   const run = { id: "run_fake", factory_id: "f", queue_id: "default", arm_id: "default", title: "t", current_stage: "build", manifest_json: "{}", attempts: 1 };
   /** Answer the message that waits in the conversation. */
-  const answer = (options: { readonly signal?: AbortSignal; readonly spendLimits?: ClaimSpendLimits } = {}): Promise<AgentTurnOutcome> =>
+  const answer = ({ timeoutMs = 180_000, ...options }: { readonly signal?: AbortSignal; readonly spendLimits?: ClaimSpendLimits; readonly timeoutMs?: number } = {}): Promise<AgentTurnOutcome> =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const hierarchy = yield* client.getRunHierarchy(run.id);
-        const waiting = must(pendingOperatorTurn(hierarchy.agentThread), "a message to answer");
-        const its = hierarchy.sessions.find(({ session_id }) => session_id === waiting.session_id);
-        return yield* runAgentTurn({ run, client, hierarchy, message: waiting, session: its, workspacePath, ...options });
+        const conversations = yield* client.getConversations(run.id);
+        const waiting = must(pendingOperatorTurn(conversations.messages), "a message to answer");
+        const its = conversations.sessions.find(({ session_id }) => session_id === waiting.session_id);
+        return yield* runAgentTurn({ run, client, conversations, message: waiting, session: its, workspacePath, signal: new AbortController().signal, stage: { timeoutMs, model: undefined }, ...options });
       }),
     );
   return { bin, answer, posted, transcript: () => posted.filter(({ path }) => path.endsWith("/messages") || path.endsWith("/sessions")) };
@@ -102,13 +103,13 @@ describe("an agent's turn", () => {
 
   it("reports a CLI that exits before reading its prompt, instead of crashing with EPIPE", async () => {
     // Far larger than a pipe buffer, so the write is still pending when the CLI exits.
-    const { bin, answer } = fakeClaudeTurn([], { agentThread: [message("s1", 1, "user", "x".repeat(4 * 1024 * 1024))] });
+    const { bin, answer } = fakeClaudeTurn([], { messages: [message("s1", 1, "user", "x".repeat(4 * 1024 * 1024))] });
     fakeProgram(bin, "claude", ["exit 3"]);
     expect(await answer()).toMatchObject({ ok: false, errorSignature: "agent_exit_3" });
   });
 
   it("is refused for a protocol this worker does not know, rather than given to another agent", async () => {
-    const { answer } = fakeClaudeTurn(["echo ran"], { sessions: [session("s1", "future-agent")], agentThread: [message("s1", 1, "user", "Go")] });
+    const { answer } = fakeClaudeTurn(["echo ran"], { sessions: [session("s1", "future-agent")], messages: [message("s1", 1, "user", "Go")] });
     expect(await answer()).toMatchObject({ ok: false, errorSignature: "unknown_agent_protocol" });
   });
 
@@ -122,6 +123,25 @@ describe("an agent's turn", () => {
     );
     expect(await answer()).toMatchObject({ ok: true, costMillicents: 0 });
     credential = { providerId: "claude", authMode: "api_key", apiKey: "a-test-key" };
+    expect(await answer()).toMatchObject({ ok: true, costMillicents: 2_000 });
+  });
+
+  // On the machine's own sign-in it would be another account, address or model than the operator chose.
+  it("starts no agent whose settings it cannot read, and asks for them again through a short outage", async () => {
+    const marker = join(tempDir(), "ran");
+    const { answer } = fakeClaudeTurn(["cat > /dev/null", `touch '${marker}'`, `echo '{"type":"result","result":"Done","total_cost_usd":0.02}'`]);
+    const controlPlane = globalThis.fetch;
+    const answers: Array<() => Response> = [() => new Response("", { status: 403 })];
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      const next = requestUrl(input).endsWith("/credentials/resolve") ? answers.shift() : undefined;
+      return next ? Promise.resolve(next()) : controlPlane(input, init);
+    });
+    const refused = await answer();
+    expect(refused).toMatchObject({ ok: false, errorSignature: "agent_not_configured" });
+    expect(refused.retryable).toBeUndefined();
+    expect(existsSync(marker)).toBe(false);
+
+    answers.push(() => new Response("", { status: 503 }), () => Response.json({ providerId: "claude", authMode: "api_key", apiKey: "a-test-key" }));
     expect(await answer()).toMatchObject({ ok: true, costMillicents: 2_000 });
   });
 
@@ -169,7 +189,7 @@ describe("an agent's turn", () => {
     const marker = join(tempDir(), "ran");
     const attachments_json = JSON.stringify([{ artifactId: "art_1", mimeType: "image/png", filename: "att_1-ref.png" }]);
     const { answer } = fakeClaudeTurn([`cat > '${marker}'`, `echo '{"type":"result","result":"looked at it"}'`], {
-      agentThread: [message("s1", 1, "user", "", { mode: "resume", attachments_json })],
+      messages: [message("s1", 1, "user", "", { mode: "resume", attachments_json })],
     });
     expect(await answer()).toMatchObject({ ok: true, answer: "looked at it" });
     expect(readFileSync(marker, "utf8")).toContain("att_1-ref.png");
@@ -178,7 +198,7 @@ describe("an agent's turn", () => {
   it("sends an OpenAI-compatible service the whole conversation at its own address, and nothing when it has none", async () => {
     const { answer, posted } = fakeClaudeTurn([], {
       sessions: [session("s0", "openai-compat"), session("s1", "openai-compat", { parent_session_id: "s0", forked_from_turn: 1 })],
-      agentThread: [
+      messages: [
         message("s0", 1, "user", "First question"),
         message("s0", 1, "assistant", "First answer"),
         message("s0", 2, "user", "Asked after the fork"),
@@ -215,6 +235,46 @@ describe("an agent's turn", () => {
     expect(messages[2]?.content).toContain("Follow up");
     expect(posted.some(({ path, body }) => path.endsWith("/messages") && body.includes("Done"))).toBe(true);
   });
+
+  // A step that is tried again asks the whole question again, and the key pays for it again.
+  it("is not bought again when a program with a key crashed, whatever it had said by then", async () => {
+    const { answer } = fakeClaudeTurn(["cat > /dev/null", "exit 3"]);
+    const controlPlane = globalThis.fetch;
+    let credential: object = { providerId: "claude", authMode: "oauth" };
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
+      requestUrl(input).endsWith("/credentials/resolve") ? Promise.resolve(Response.json(credential)) : controlPlane(input, init),
+    );
+    expect(await answer()).toMatchObject({ errorSignature: "agent_exit_3", retryable: true });
+    credential = { providerId: "claude", authMode: "api_key", apiKey: "a-test-key" };
+    const onKey = await answer();
+    expect(onKey.errorSignature).toBe("agent_exit_3");
+    expect(onKey.retryable).toBeUndefined();
+  });
+
+  it("may be tried again on a key only when nothing had been bought", async () => {
+    const { answer } = fakeClaudeTurn([], { sessions: [session("s1", "openai-compat")] });
+    const controlPlane = globalThis.fetch;
+    let service: () => Response | Promise<Response> = () => new Response("", { status: 503 });
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      const url = requestUrl(input);
+      if (url.endsWith("/chat/completions")) return Promise.resolve(service());
+      return url.endsWith("/credentials/resolve")
+        ? Promise.resolve(Response.json({ providerId: "openai-compat", authMode: "api_key", apiKey: "k", baseUrl: "http://gateway.test/v1" }))
+        : controlPlane(input, init);
+    });
+    expect(await answer()).toMatchObject({ ok: false, retryable: true });
+    service = () => new Response('data: {"choices":[{"delta":{"content":"Half of"}}]}\n\n');
+    const cutShort = await answer();
+    expect(cutShort).toMatchObject({ ok: false, errorMessage: "The service stopped in the middle of its answer" });
+    expect(cutShort.retryable).toBeUndefined();
+    // It was thinking, or about to call a tool: the key pays for that too, though no text came.
+    service = () => new Response('data: {"choices":[{"delta":{"reasoning_content":"Hm"}}]}\n\n');
+    expect((await answer()).retryable).toBeUndefined();
+    service = () => new Promise(() => undefined);
+    const late = await answer({ timeoutMs: 50 });
+    expect(late).toMatchObject({ ok: false, errorSignature: "agent_timed_out" });
+    expect(late.retryable).toBeUndefined();
+  });
 });
 
 describe("a fork of a conversation", () => {
@@ -227,7 +287,7 @@ describe("a fork of a conversation", () => {
     const args = join(tempDir(), "args");
     const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo "$@" > '${args}'`, `echo '{"type":"result","result":"forked"}'`], {
       sessions: [startsWith("claude-parent-native"), session("s_fork", "claude-agent-rpc", { native_session_id: "", parent_session_id: "s_parent" })],
-      agentThread: [
+      messages: [
         message("s_parent", 1, "user", "Start"),
         message("s_parent", 2, "assistant", "Ok", { mode: "resume" }),
         message("s_fork", 3, "user", "Try another way", { mode: "fork" }),
@@ -244,7 +304,7 @@ describe("a fork of a conversation", () => {
     const args = join(tempDir(), "args");
     const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo "$@" > '${args}'`, `echo '{"type":"result","result":"ok"}'`], {
       sessions: [startsWith("claude-parent-native"), session("s_fork", "claude-agent-rpc", { native_session_id: "", parent_session_id: "s_parent", forked_from_turn: 1 })],
-      agentThread: [
+      messages: [
         message("s_parent", 1, "user", "x"),
         message("s_parent", 2, "assistant", "x", { mode: "resume" }),
         message("s_parent", 3, "user", "x", { mode: "resume" }),

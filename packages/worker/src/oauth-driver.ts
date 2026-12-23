@@ -57,7 +57,7 @@ const extractDeviceUserCode = (raw: string): string | undefined => {
 };
 
 /** Whether each of these agents is signed in on this machine by default, without reading any ~/Desktop symlink or secret. */
-export const probeLocalProviderOAuthStatuses = (asks: (providerId: string) => Effect.Effect<boolean> = () => Effect.succeed(true)): Effect.Effect<ReadonlyArray<SignInStatus & { readonly providerId: string }>> =>
+export const probeLocalProviderOAuthStatuses = (asks: (providerId: string) => Effect.Effect<boolean>): Effect.Effect<ReadonlyArray<SignInStatus & { readonly providerId: string }>> =>
   Effect.forEach(
     AGENT_PROVIDERS.flatMap(({ info, signIn }) => (signIn ? [{ providerId: info.id, signIn }] : [])),
     ({ providerId, signIn }) =>
@@ -137,7 +137,7 @@ export const createWorkerOAuthManager = (
 
   const pollAndDrive = (): Effect.Effect<void> =>
     Effect.gen(function* () {
-      const poll = yield* client.pollOAuthFlows(workerId).pipe(Effect.orElseSucceed(() => null));
+      const poll = yield* client.pollOAuthFlows().pipe(Effect.orElseSucceed(() => null));
       if (!poll) return;
       // Programs take seconds to answer, and a sign-in must not wait for them.
       runBg(reportModels(poll.instances ?? []));

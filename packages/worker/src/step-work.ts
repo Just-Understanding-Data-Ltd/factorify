@@ -3,7 +3,6 @@ import { copyFileSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import {
   type ClaimSpendLimits,
-  isRetryableStatus,
   pendingOperatorTurn,
   putR2File,
   sha256OfFile,
@@ -11,14 +10,14 @@ import {
 import { buildSanitizedOAuthEnv, runProcess } from "@factorify/provider-core/node";
 import { providerById, providerForProtocol } from "@factorify/provider-registry";
 import type { TurnTool, WantedSettings } from "@factorify/provider-core";
-import { type AgentChoice, type AgentThread as CarriedThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf } from "@factorify/sdk/protocol";
+import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf } from "@factorify/sdk/protocol";
 import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
 import { answerOf, isAtHand } from "./agent-threads";
-import { type AgentThread, type ClaimedRun, type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
+import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
 import { programEnvironment } from "./machine-share";
-import type { WorkerRuntimeConfig } from "./runtime-config";
+import type { Spend, WorkerRuntimeConfig } from "./runtime-config";
 
 const AGENT_TIMEOUT_SEC = 900;
 const COMMAND_TIMEOUT_SEC = 3600;
@@ -32,18 +31,11 @@ export interface WorkSite {
   readonly stageId: string;
   /** Whether that step has the GPU, or a part of it. */
   readonly holdsGpu: boolean;
-  /** The run's arm, whose `provider` and `model` are the defaults for its agents. */
-  readonly arm: Schema.JsonObject;
   readonly folder: string;
   readonly client: ControlPlaneClient;
   readonly runtime: WorkerRuntimeConfig;
   /** Fires when the attempt ends early. */
   readonly signal: AbortSignal;
-}
-
-export interface Spend {
-  readonly costMillicents?: number | undefined;
-  readonly providerId?: string | undefined;
 }
 
 /** Told what work had said it spent when it was stopped before its end. */
@@ -59,14 +51,12 @@ export type Work<A> = { readonly ok: true; readonly value: A; readonly spend: Sp
 
 const failed = (failure: WorkFailure) => ({ ok: false as const, failure });
 
-const nonBlank = (value: Schema.Json | undefined): string | undefined => (typeof value === "string" && value.trim() ? value.trim() : undefined);
-
 /** Marks a question the factory asked itself, so that it is never taken for an operator's message. */
 const FACTORY_QUESTION = JSON.stringify({ askedBy: "factory" });
 
 /** The operator's message a stage has not answered yet: the last message of its conversations, when a person wrote it. */
-const waitingOperatorMessage = (thread: AgentThread, stageId: string): AgentThread[number] | undefined => {
-  const waiting = pendingOperatorTurn(thread.filter((message) => message.stage_id === stageId));
+const waitingOperatorMessage = (messages: ReadonlyArray<AgentMessage>, stageId: string): AgentMessage | undefined => {
+  const waiting = pendingOperatorTurn(messages.filter((message) => message.stage_id === stageId));
   return waiting?.metadata_json === FACTORY_QUESTION ? undefined : waiting;
 };
 
@@ -74,17 +64,17 @@ const waitingOperatorMessage = (thread: AgentThread, stageId: string): AgentThre
 export interface AgentQuestion extends WantedSettings {
   readonly prompt: string;
   /** A configured provider: a built-in one, or one with its own sign-in, home or address. */
-  readonly provider?: string | undefined;
+  readonly provider: string;
   readonly model?: string | undefined;
   readonly timeoutSec?: number | undefined;
   /** The conversation the question starts. No two questions may share one: a session has one answer at a time. */
   readonly sessionId: string;
   /** A conversation to carry on. What was said in it after the thread's last answer is left out. */
-  readonly thread?: CarriedThread | undefined;
+  readonly thread?: AgentThread | undefined;
   readonly tools?: ReadonlyArray<TurnTool> | undefined;
   readonly spendLimits: ClaimSpendLimits | undefined;
   /** Claims a message for this question, to answer it or to carry on right after it; false when another question has it. */
-  readonly takeWaiting: (message: AgentThread[number]) => boolean;
+  readonly takeWaiting: (message: AgentMessage) => boolean;
   readonly onCutShort?: OnCutShort | undefined;
 }
 
@@ -108,11 +98,10 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
     const own = new AbortController();
     const signal = AbortSignal.any([site.signal, own.signal]);
     return Effect.gen(function* () {
-      const { run, stageId, arm, client, folder } = site;
-      const armProvider = nonBlank(arm["provider"]);
-      const providerId = question.provider ?? armProvider ?? "claude";
+      const { run, stageId, client, folder } = site;
+      const { provider: providerId } = question;
       const unavailable = (doing: string) => (err: WorkerClientError) =>
-        failed({ retryable: isRetryableStatus(err.status), errorSignature: "agent_session_unavailable", errorMessage: `Could not ${doing}: ${err.message}` });
+        failed({ retryable: isTransient(err), errorSignature: "agent_session_unavailable", errorMessage: `Could not ${doing}: ${err.message}` });
       const builtIn = providerById(providerId);
       const instance = builtIn ? undefined : yield* patiently(client.resolveProviderCredential(providerId)).pipe(Effect.result);
       if (instance?._tag === "Failure") return unavailable(`look up the agent "${providerId}"`)(instance.failure);
@@ -121,17 +110,17 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         return failed({ errorSignature: "unknown_agent_provider", errorMessage: `"${stageId}" names the agent "${providerId}", which this worker does not have` });
       }
 
-      const before = yield* patiently(client.getRunHierarchy(run.id)).pipe(Effect.result);
+      const before = yield* patiently(client.getConversations(run.id)).pipe(Effect.result);
       if (before._tag === "Failure") return unavailable("read the run's conversation")(before.failure);
-      const waiting = waitingOperatorMessage(before.success.agentThread, stageId);
+      const waiting = waitingOperatorMessage(before.success.messages, stageId);
       const operators = waiting !== undefined && question.takeWaiting(waiting) ? waiting : undefined;
-      let hierarchy = before.success;
+      let conversations = before.success;
       const { thread } = operators === undefined ? question : {};
-      const last = thread && answerOf(hierarchy, thread);
+      const last = thread && answerOf(conversations, thread);
       if (thread !== undefined && last === undefined) {
         return failed({ errorSignature: "agent_thread_missing", errorMessage: `The conversation "${thread.sessionId}" up to turn ${thread.turn} is not one of this run's` });
       }
-      const atHand = last !== undefined && isAtHand(hierarchy, last, folder);
+      const atHand = last !== undefined && isAtHand(conversations, last, folder);
       // An agent that can copy a conversation always gets a copy, so the thread stays as it was for others to carry on.
       const goesOn = atHand && provider.capabilities.resume && !provider.capabilities.fork && question.takeWaiting(last);
       const isCopy = thread !== undefined && !goesOn;
@@ -144,7 +133,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
             stageId,
             protocol: provider.info.protocol,
             providerId,
-            nativeSessionId: (goesOn ? hierarchy.sessions.find(({ session_id }) => session_id === sessionId)?.native_session_id : undefined) ?? sessionId,
+            nativeSessionId: (goesOn ? conversations.sessions.find(({ session_id }) => session_id === sessionId)?.native_session_id : undefined) ?? sessionId,
             workspacePath: folder,
             ...(isCopy ? { parentSessionId: thread.sessionId, forkedFromTurn: thread.turn } : {}),
             status: "active",
@@ -160,30 +149,29 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
               metadataJson: FACTORY_QUESTION,
             }),
           ),
-          Effect.andThen(patiently(client.getRunHierarchy(run.id))),
+          Effect.andThen(patiently(client.getConversations(run.id))),
           Effect.result,
         );
         if (asked._tag === "Failure") return unavailable("start the agent's conversation")(asked.failure);
-        hierarchy = asked.success;
+        conversations = asked.success;
       }
       // Looked up by conversation: other steps of the run may be asking their own questions now.
-      const message = operators ?? pendingOperatorTurn(hierarchy.agentThread.filter(({ session_id }) => session_id === sessionId));
+      const message = operators ?? pendingOperatorTurn(conversations.messages.filter(({ session_id }) => session_id === sessionId));
       if (message === undefined) {
         return failed({ retryable: true, errorSignature: "agent_turn_missing", errorMessage: "The question was not found in the run's conversation" });
       }
-      const session = hierarchy.sessions.find(({ session_id }) => session_id === sessionId);
+      const session = conversations.sessions.find(({ session_id }) => session_id === sessionId);
       // A model belongs to its provider, and an operator may be talking to another one.
       const answers = session?.provider_id && session.provider_id !== "agent-bridge" ? session.provider_id : undefined;
       const sameAgent =
         answers !== undefined
           ? answers === providerId
           : session === undefined ? provider.info.id === "claude" : providerForProtocol(session.protocol) === provider;
-      const model = question.model ?? (providerId === (armProvider ?? "claude") ? nonBlank(arm["model"]) : undefined);
       const settings: WantedSettings = sameAgent ? { reasoning: question.reasoning, options: question.options } : {};
       const turn = yield* runAgentTurn({
         run,
         client,
-        hierarchy,
+        conversations,
         message,
         session,
         workspacePath: folder,
@@ -193,7 +181,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         stage: {
           holdsGpu: site.holdsGpu,
           timeoutMs: (question.timeoutSec ?? AGENT_TIMEOUT_SEC) * 1000,
-          model: sameAgent ? model : undefined,
+          model: sameAgent ? question.model : undefined,
           ...settings,
           tools: question.tools,
           replay: isCopy && !(atHand && provider.capabilities.fork),
@@ -202,12 +190,11 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       const spend: Spend = { costMillicents: turn.costMillicents, providerId: turn.providerId };
       const choice = choiceOf({ instanceId: turn.providerId ?? providerId, model: turn.model, ...settings });
       if (turn.ok && turn.answer !== undefined) return { ok: true as const, value: { text: turn.answer, sessionId, turn: message.turn_index + 1, choice }, spend };
-      const errorSignature = turn.errorSignature ?? "agent_error_result";
       return failed({
         ...spend,
-        errorSignature,
+        errorSignature: turn.errorSignature ?? "agent_error_result",
         errorMessage: turn.errorMessage ?? "The agent gave no answer",
-        ...(errorSignature.startsWith("provider_rate_limit_") ? { retryable: true } : {}),
+        ...(turn.retryable ? { retryable: true } : {}),
       });
     }).pipe(Effect.onInterrupt(() => Effect.sync(() => own.abort())));
   });

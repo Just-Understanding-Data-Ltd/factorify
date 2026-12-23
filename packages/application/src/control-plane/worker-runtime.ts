@@ -170,14 +170,15 @@ export const abortedAttemptReport = (
 };
 
 /** The spend limits a claim carries while [spend] enforced = true; absent when nothing is enforced. */
-export interface ClaimSpendLimits {
+export const ClaimSpendLimitsSchema = Schema.Struct({
   /** [spend] per_run_max_millicents; null for no cap. */
-  readonly perRunMaxMillicents: number | null;
+  perRunMaxMillicents: Schema.NullOr(Schema.Number),
   /** [spend] allowed_billed_providers; empty allows every provider. */
-  readonly allowedBilledProviders: ReadonlyArray<string>;
+  allowedBilledProviders: Schema.Array(Schema.String),
   /** What the run had already cost, over every earlier attempt, when it was claimed. */
-  readonly runSpentMillicents: number;
-}
+  runSpentMillicents: Schema.Number,
+});
+export type ClaimSpendLimits = typeof ClaimSpendLimitsSchema.Type;
 
 /**
  * Why a worker must not make a paid provider call, or undefined when it may. Checked before the

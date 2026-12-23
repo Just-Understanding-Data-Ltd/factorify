@@ -128,7 +128,7 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     description: `Call every ${defaultFactorifyConfig.workers.heartbeatIntervalSec}s. Stores a rolling telemetry sample in worker_heartbeats, and the latest load on the worker. Returns 404 if the worker was pruned, instructing it to re-register.`,
     auth: "worker-bearer",
     requestSchemaName: "WorkerHeartbeatInput",
-    curlExample: `curl -X POST $FACTORIFY_URL/v1/workers/worker-01/heartbeat -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d '{"inFlight":1,"cwnd":3,"rttEwmaMs":42,"ramFreeGb":64.2,"swapUsedMb":0,"diskFreeGb":240.5,"load":{"queues":[{"name":"film","resource":"gpu","limit":1,"slots":2,"running":1,"waiting":2}],"cpuBusy":0.31,"gpuBusy":0.84}}'`,
+    curlExample: `curl -X POST $FACTORIFY_URL/v1/workers/worker-01/heartbeat -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d '{"inFlight":1,"cwnd":3,"ramFreeGb":64.2,"swapUsedMb":0,"diskFreeGb":240.5,"load":{"queues":[{"name":"film","resource":"gpu","limit":1,"slots":2,"running":1,"waiting":2}],"cpuBusy":0.31,"gpuBusy":0.84}}'`,
     responseExample: '{"ok":true}',
   },
   {

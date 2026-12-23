@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 import type { ChatMessage } from "@factorify/provider-core";
 import type { AgentThread } from "@factorify/sdk/protocol";
 import { Option, Schema } from "effect";
-import type { RunHierarchy } from "./client";
+import type { AgentMessage, Conversations } from "./client";
 
 /** A folder on this machine. One removed and made again at the same path is another place. */
 export const placeOf = (folder: string): string => `${hostname()}:${statSync(folder, { throwIfNoEntry: false })?.ino ?? "gone"}`;
@@ -13,35 +13,35 @@ const decodeAnswerPlace = Schema.decodeUnknownOption(Schema.fromJsonString(Schem
 
 /** What was said in a session up to a turn, oldest first. A copy starts with its parent's conversation, up to the turn it was made at. */
 export const saidUpTo = (
-  hierarchy: RunHierarchy,
+  conversations: Conversations,
   sessionId: string,
   turn: number,
   /** Sessions already read, so that a loop in the data ends. */
   read: ReadonlyArray<string> = [],
 ): ReadonlyArray<ChatMessage> => {
   if (read.includes(sessionId)) return [];
-  const session = hierarchy.sessions.find(({ session_id }) => session_id === sessionId);
+  const session = conversations.sessions.find(({ session_id }) => session_id === sessionId);
   return [
     ...(session?.parent_session_id
-      ? saidUpTo(hierarchy, session.parent_session_id, session.forked_from_turn ?? Number.POSITIVE_INFINITY, [...read, sessionId])
+      ? saidUpTo(conversations, session.parent_session_id, session.forked_from_turn ?? Number.POSITIVE_INFINITY, [...read, sessionId])
       : []),
-    ...hierarchy.agentThread.flatMap(({ session_id, role, content_text: content, turn_index }): ReadonlyArray<ChatMessage> =>
+    ...conversations.messages.flatMap(({ session_id, role, content_text: content, turn_index }): ReadonlyArray<ChatMessage> =>
       session_id === sessionId && turn_index <= turn && (role === "user" || role === "assistant") && content.trim() ? [{ role, content }] : [],
     ),
   ];
 };
 
 /** The message a thread ends with; undefined when the run has no such conversation. */
-export const answerOf = ({ agentThread }: RunHierarchy, { sessionId, turn }: AgentThread): RunHierarchy["agentThread"][number] | undefined =>
-  agentThread.find((message) => message.session_id === sessionId && message.turn_index === turn && message.role === "assistant");
+export const answerOf = ({ messages }: Conversations, { sessionId, turn }: AgentThread): AgentMessage | undefined =>
+  messages.find((message) => message.session_id === sessionId && message.turn_index === turn && message.role === "assistant");
 
 /**
  * Whether the agent's own record of a conversation ends where the thread does, and is within reach. An
  * agent keeps its conversations on its machine and by the folder it worked in.
  */
-export const isAtHand = ({ agentThread }: RunHierarchy, answer: RunHierarchy["agentThread"][number], folder: string): boolean => {
+export const isAtHand = ({ messages }: Conversations, answer: AgentMessage, folder: string): boolean => {
   const place = Option.getOrUndefined(decodeAnswerPlace(answer.metadata_json))?.place;
-  return place === placeOf(folder) && !agentThread.some(({ session_id, turn_index }) => session_id === answer.session_id && turn_index > answer.turn_index);
+  return place === placeOf(folder) && !messages.some(({ session_id, turn_index }) => session_id === answer.session_id && turn_index > answer.turn_index);
 };
 
 /** A question with the conversation before it, for an agent that no longer has it, or never did. */

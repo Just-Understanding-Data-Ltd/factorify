@@ -6,6 +6,7 @@ export const listSessions = contract({
   id: "sessions.list",
   summary: "List agent sessions, optionally for one run.",
   auth: "tailscale-operator",
+  alsoFor: "workers",
   http: { method: "GET", path: "/v1/sessions" },
   input: Schema.Struct({ runId: Schema.optional(Schema.String) }),
 });

@@ -16,7 +16,7 @@ A self-hosted factory for repeatable, reviewed work: a control plane, workers an
 - **The application layer** holds one use case per operation. The HTTP routes, MCP tools, `factorify cp` commands and API reference are all derived from its catalog, so add a use case, not a route.
 - **Apps** are thin: transport, process start-up and platform calls. They never import a domain.
 - **The SDK** (`packages/sdk`) is what workflows are written with, and the engine that runs them. Only it imports `effect/workflow`. Workers and the control plane share its `/protocol`.
-- **The worker** (`packages/worker`) carries runs out: `createWorker`. It stands where an app does: it uses the application layer's `/control-plane/worker` entry, never a domain or the database. `factorify worker start` only loads the plugins and starts it. It connects out to the control plane, which alone starts runs: nothing calls a worker.
+- **The worker** (`packages/worker`) carries runs out: `createWorker`. It stands where an app does: it uses the application layer's `/control-plane/worker` entry and calls the control plane through its catalog, never a domain or the database. `factorify worker start` only loads the plugins and starts it. It connects out to the control plane, which alone starts runs: nothing calls a worker.
 - **Agent providers** (`packages/providers/*`) each run one agent behind the contract in `provider-core`. Only the worker runs them, through `provider-registry`; everything else uses their names (`provider-registry/catalog`) and the shape of a model's settings (`provider-core/model`). [Adding one](docs/ARCHITECTURE.md#agent-providers) needs no change outside `packages/providers`.
 - Prefer fewer layers. No ports, repositories or services for a single use case.
 

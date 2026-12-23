@@ -157,7 +157,7 @@ describe("provider sign-in status probe", () => {
     }
     vi.stubEnv("PATH", `${dir}:/usr/bin:/bin`);
     vi.stubEnv("HOME", dir);
-    const statuses = await Effect.runPromise(probeLocalProviderOAuthStatuses());
+    const statuses = await Effect.runPromise(probeLocalProviderOAuthStatuses(() => Effect.succeed(true)));
     expect(statuses.find((s) => s.providerId === "agy")?.oauthStatus).toBe("unknown");
   });
 });

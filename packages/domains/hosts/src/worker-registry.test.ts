@@ -49,7 +49,7 @@ describe("worker registry", () => {
   it("a heartbeat brings an offline worker online, keeps a draining one draining and keeps omitted measurements", async () => {
     const { db, registry, statusOf } = setup();
     await run(registry.register(register));
-    await run(registry.heartbeat("w1", { inFlight: 1, cwnd: 3, rttEwmaMs: 40, ramFreeGb: 8, swapUsedMb: 10, diskFreeGb: 100 }));
+    await run(registry.heartbeat("w1", { inFlight: 1, cwnd: 3, ramFreeGb: 8, swapUsedMb: 10, diskFreeGb: 100 }));
     markWorkerOffline(db, "w1");
 
     expect(await run(registry.heartbeat("w1", { inFlight: 2 }))).toBe(true);
@@ -57,7 +57,6 @@ describe("worker registry", () => {
       status: "online",
       in_flight: 2,
       cwnd: 3,
-      rtt_ewma_ms: 40,
       ram_free_gb: 8,
       swap_used_mb: 10,
       disk_free_gb: 100,

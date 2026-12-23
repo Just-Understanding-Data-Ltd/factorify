@@ -9,6 +9,7 @@ import { type runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect, type Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
 import { makeOwedSpendStore } from "./owed-spend";
 import { claimedRun, type FakeAnswer, fakeControlPlanes, tea } from "./test-support";
@@ -45,20 +46,22 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
     if (answer) return answer;
     if (operation === "claim") return { body: { job: queue.shift() ?? null } };
     if (operation === "finish-run") return { body: { status: "passed" } };
-    if (operation === "hierarchy") {
+    // Without a body it is a question, and not a report.
+    if (operation === "sessions" && body === null) return { body: { sessions: [] } };
+    if (operation === "messages" && body === null) {
       const waiting = { session_id: "s1", stage_id: "tea", turn_index: 1, role: "user", mode: "normal", content_text: "Do it", attachments_json: "[]" };
-      return { body: { sessions: [], agentThread: [waiting] } };
+      return { body: { messages: [waiting] } };
     }
     return undefined;
   });
+  const client = makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "t", workerId: "w1" });
   const worker = await Effect.runPromise(
     startWorker({
+      client,
+      register: client.register({ hostSlug: "studio", name: "Studio", capabilities: ["agent", "agent:claude"] }),
       controlPlaneUrl: cp.url,
-      bearerToken: "t",
       workerId: "w1",
       hostSlug: "studio",
-      name: "Studio",
-      version: "1.4.0",
       queues: [workerQueue("agent", 1)],
       capabilities: ["agent:claude"],
       workflows: await Effect.runPromise(workflowRegistry([tea])),

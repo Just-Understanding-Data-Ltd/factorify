@@ -6,12 +6,12 @@ import { agentCapability, choiceOf } from "@factorify/sdk/settings";
 import { Effect } from "effect";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
-import type { WorkerRuntimeConfig } from "./runtime-config";
+import type { Spend, WorkerRuntimeConfig } from "./runtime-config";
 import type { QueueKeeper } from "./queue-keeper";
 import { mediaTool } from "./media";
 import { labelMedia } from "./media-labels";
 import type { SpendLedger } from "./spend-ledger";
-import { askAgent, publishFile, runCommand, type Spend, type Work, type WorkSite } from "./step-work";
+import { askAgent, publishFile, runCommand, type Work, type WorkSite } from "./step-work";
 
 export const makeStepHost = (job: {
   readonly run: ClaimedRun;
@@ -35,8 +35,7 @@ export const makeStepHost = (job: {
   const answering = new Set<string>();
 
   const toolsFor = ({ name, needs, feedback, report, notes }: Parameters<StepHost["tools"]>[0], folder: string): HostTools => {
-    // The SDK has settled who answers, so the arm has no more say.
-    const site: WorkSite = { run, stageId: name, holdsGpu: queues.takesGpu(needs), arm: {}, folder, client, runtime, signal };
+    const site: WorkSite = { run, stageId: name, holdsGpu: queues.takesGpu(needs), folder, client, runtime, signal };
     let asked = 0;
     const onRateLimit = () => queues.rateLimited(holding.flat());
     const record = (spend: Spend): Effect.Effect<void> => {
