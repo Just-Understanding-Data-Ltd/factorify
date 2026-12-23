@@ -162,11 +162,15 @@ every_hours = 24  # 1 to 168 (a week). 0 makes none by itself
 keep_latest = 3   # how many copies stay in the bucket
 ```
 
-Restart the control plane after a change. The wait counts from the last copy that reached R2, so a restart does not put a backup off. One that fails is tried again after an hour. An old copy is deleted only once a new one is there, so when backups stop, the copies you have stay. Do not set a lifecycle rule on the bucket for this: it goes by age, and would delete them all. Give each control plane a bucket of its own, because each deletes all but the newest copies in its bucket, whoever made them.
+Restart the control plane after a change. The wait counts from the last copy that reached R2, so a restart does not put a backup off. One that fails is tried again after an hour. An old copy is deleted only once a new one is there, so when backups stop, the copies you have stay. Do not set a lifecycle rule on the bucket for this: it goes by age, and would delete them all.
 
-`pnpm factorify backup-db` makes one now, and so does `factorify update` before it restarts the control plane. Both count towards the copies that stay, so keep more than 3 if you update often. Without R2 there are no others: they go to `backups/` beside the database, where the newest 24 stay, so they do not help when the disk fails.
+It deletes only copies that its own database says it made. What another control plane put in the bucket stays, and so do copies made after the one that you went back to: delete those yourself when you no longer need them.
 
-To go back to a copy, stop the control plane, remove the `-wal` and `-shm` files beside the database, and put the copy in its place. The file `~/.config/factorify/secrets.key` is not in it: keep that somewhere safe as well, or provider keys saved in the workbench have to be entered again.
+`pnpm factorify backup-db` makes a copy now, and so does `factorify update` before it restarts the control plane. Both count towards the copies that stay, so keep more than 3 if you update often. Without R2 there are no others: they go to `backups/` beside the database, where the newest 24 stay, so they do not help when the disk fails.
+
+A version from before these settings kept up to 54 copies in R2. The first copy after the update deletes all of them but the newest `keep_latest`, so set that before you update if you want more to stay.
+
+To go back to a copy, follow the steps in [Going back after an update](ARCHITECTURE.md#going-back-after-an-update), without the one that changes the code. The file `~/.config/factorify/secrets.key` is not in the copy, so keep that somewhere safe as well. Without it, provider keys saved in the workbench have to be entered again, and webhooks made again.
 
 ## Where finished files go
 

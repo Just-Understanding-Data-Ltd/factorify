@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import { signWebhookPayload } from "@domains/factories/testing";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { sweepControlPlane } from "@factorify/application/control-plane";
 import { fakeR2Config, interceptFetch, must, tempDir } from "@factorify/testing/testing";
 import { addFactories, boot as bootPlane, Claimed, Enqueued, postJson, readJson, Refused, WebhookCreated } from "./testing";
@@ -281,14 +281,13 @@ describe("control plane security regressions", () => {
     expect(body.r2Key).toBeNull();
     expect(body.localPath).not.toBeNull();
     expect(existsSync(body.localPath ?? "")).toBe(true);
-    expect(readdirSync(join(dir, "backups"))).toHaveLength(1);
+    const backups = join(dir, "backups");
+    expect(readdirSync(backups)).toHaveLength(1);
 
-    vi.stubEnv("TMPDIR", join(dir, "missing", "tmp"));
-    try {
-      expect((await backup()).status).toBeGreaterThanOrEqual(500);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    rmSync(backups, { recursive: true });
+    writeFileSync(backups, "not a folder");
+    expect((await backup()).status).toBeGreaterThanOrEqual(500);
+    rmSync(backups);
     expect((await backup()).status).toBe(200);
   });
 

@@ -1,14 +1,13 @@
-import { randomUUID } from "node:crypto";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { Cause, Clock, type Duration, Effect, Option, Schedule, Schema } from "effect";
+import { basename, dirname, join } from "node:path";
+import { Cause, Clock, type Duration, Effect, Option, Schedule, Schema, Semaphore } from "effect";
 import type { AuditLog } from "@domains/audit";
-import { deleteR2Object, listR2Objects, putR2File, type R2S3Config, sha256OfFile } from "@domains/factory-runs";
+import { deleteR2Object, keepFile, keysOfBackups, listR2Objects, putR2File, type R2S3Config, sha256OfFile } from "@domains/factory-runs";
 import type { Instrumentation } from "../platform/instrumentation";
 import type { SqliteDb } from "../platform/db/sqlite";
 import type { ControlPlaneDeps } from "../platform/use-case";
-import { type ControlPlaneError, isRecent, refuse } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, isRecent, refuse } from "@factorify/runtime";
 
 /** Where copies of the database are in the bucket. */
 const R2_BACKUPS_PREFIX = "backups/sqlite/";
@@ -19,34 +18,71 @@ const ON_THIS_DISK = "local";
 /** A backup that failed is tried again after an hour, however rare backups are. */
 const HOUR_MS = 3_600_000;
 
-/** Local snapshots kept when R2 is not configured. */
+/** Local copies kept when R2 is not configured. */
 const LOCAL_BACKUPS_KEPT = 24;
 
-/** The copies that may go, oldest first: all but the `keepLatest` newest. The bucket holds finished files too, and none of those is ever among them. */
-const expiredCopies = (listed: Effect.Success<ReturnType<typeof listR2Objects>>, keepLatest: number): ReadonlyArray<string> =>
+/** What a copy is called: by when it was made, so names sort by time. */
+const nameNow = (): string => `factorify-${new Date().toISOString().replace(/[:.]/g, "-")}.db`;
+const COPY = /^factorify-\d{4}(-\d\d){2}T(\d\d-){3}\d{3}Z\.db$/;
+
+/**
+ * The older copies in the bucket that may go now that there is a new one, the oldest first: all but the newest of
+ * those that `made` names. Whatever else is there is somebody else's, or was made after the copy that this database
+ * was put back from.
+ */
+const expiredCopies = (listed: Effect.Success<ReturnType<typeof listR2Objects>>, made: ReadonlySet<string>, keepLatest: number): ReadonlyArray<string> =>
   listed
-    .filter(({ key }) => key.startsWith(R2_BACKUPS_PREFIX) && key.endsWith(".db"))
+    .filter(({ key }) => made.has(key))
     .sort((one, other) => other.lastModifiedIso.localeCompare(one.lastModifiedIso) || other.key.localeCompare(one.key))
-    .slice(keepLatest)
+    .slice(keepLatest - 1)
     .map(({ key }) => key)
     .reverse();
 
-/** Copy a snapshot into the local backups folder and keep only the newest ones (names sort by time). */
-const keepLocalSnapshot = (snapshot: string, backupsDir: string, name: string): Effect.Effect<{ readonly path: string; readonly pruned: number }, ControlPlaneError> =>
-  Effect.try({
-    try: () => {
-      mkdirSync(backupsDir, { recursive: true, mode: 0o700 });
-      const target = join(backupsDir, name);
-      copyFileSync(snapshot, target);
-      const old = readdirSync(backupsDir)
-        .filter((f) => f.startsWith("factorify-") && f.endsWith(".db"))
-        .sort()
-        .slice(0, -LOCAL_BACKUPS_KEPT);
-      for (const f of old) rmSync(join(backupsDir, f), { force: true });
-      return { path: target, pruned: old.length };
-    },
-    catch: (err) => refuse("external_error", `Local backup failed: ${String(err)}`),
+/** Where a copy went, and how many older ones went for it. */
+type Kept = { readonly prunedCount: number } & (
+  | { readonly r2Key: string; readonly localPath: null }
+  | { readonly r2Key: null; readonly localPath: string }
+);
+
+/** Does something with files. `what` begins the message of a failure. */
+const onDisk = <A>(what: string, work: () => A): Effect.Effect<A, ControlPlaneError> =>
+  Effect.try({ try: work, catch: (err) => refuse("external_error", `${what}: ${String(err)}`) });
+
+/**
+ * An empty folder to make a copy in. It is always the same one beside the database, so what is left of a copy that
+ * was cut short, as by a kill, goes with the next.
+ */
+const emptyFolder = (dbPath: string) =>
+  onDisk("Cannot make a folder for the backup", () => {
+    if (dbPath === ":memory:") return mkdtempSync(join(tmpdir(), "factorify-bkp-"));
+    const folder = join(dirname(dbPath), `.${basename(dbPath)}.part`);
+    rmSync(folder, { recursive: true, force: true });
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    return folder;
   });
+
+/** Put a copy into the local backups folder, whole or not at all, and keep only the newest there: this one, and those before it. */
+const keepLocally = (copy: string, folder: string): Effect.Effect<Kept, ControlPlaneError> => {
+  const name = basename(copy);
+  const failed = "Local backup failed";
+  /** Remove these of the files that are there. */
+  const clear = (choose: (files: ReadonlyArray<string>) => ReadonlyArray<string>) =>
+    onDisk(failed, () => {
+      const gone = choose(readdirSync(folder));
+      for (const file of gone) rmSync(join(folder, file), { force: true });
+      return gone.length;
+    });
+  return Effect.gen(function* () {
+    yield* onDisk(failed, () => mkdirSync(folder, { recursive: true, mode: 0o700 }));
+    // Of a copy that was cut short.
+    yield* clear((files) => files.filter((file) => file.startsWith(".") && file.endsWith(".part")));
+    const { path } = yield* keepFile(folder, (partial) => Effect.as(onDisk(failed, () => copyFileSync(copy, partial)), { name })).pipe(
+      Effect.mapError((err) => (typeof err === "string" ? refuse("external_error", `${failed}: ${err}`) : err)),
+    );
+    const prunedCount = yield* clear((files) => files.filter((file) => COPY.test(file) && file !== name).sort().slice(0, 1 - LOCAL_BACKUPS_KEPT));
+    return { r2Key: null, localPath: path, prunedCount };
+  });
+};
 
 /** Snapshot the SQLite database (one at a time), keep it in R2 or locally, prune old copies, and audit it. */
 export const makeBackupRunner = (deps: {
@@ -58,82 +94,60 @@ export const makeBackupRunner = (deps: {
   readonly auditLog: AuditLog;
   readonly instrumentation: Instrumentation;
 }) => {
-  let inFlight = false;
+  const oneAtATime = Semaphore.makeUnsafe(1);
+
+  /** Send a copy to R2, and then delete the older ones that need not stay. */
+  const sendToR2 = ({ config: cfg, keepLatest }: NonNullable<typeof deps.r2>, copy: string): Effect.Effect<Kept, ControlPlaneError> =>
+    Effect.gen(function* () {
+      const key = `${R2_BACKUPS_PREFIX}${basename(copy)}`;
+      const sha256 = yield* sha256OfFile(copy).pipe(Effect.mapError((message) => refuse("external_error", message)));
+      const bytes = yield* onDisk("Cannot read the backup", () => statSync(copy).size);
+      yield* putR2File({ cfg, key, path: copy, sha256, bytes, contentType: "application/vnd.sqlite3" }).pipe(
+        Effect.mapError(({ message }) => refuse("external_error", message)),
+      );
+      const made = yield* attempt("all", () => keysOfBackups(deps.db.orm));
+      const listed = yield* listR2Objects({ cfg, prefix: R2_BACKUPS_PREFIX }).pipe(Effect.catch(() => Effect.succeed([])));
+      const deleted = yield* Effect.filter(expiredCopies(listed, made, keepLatest()), (old) => Effect.isSuccess(deleteR2Object({ cfg, key: old })));
+      if (deleted.length > 1) yield* Effect.logInfo(`Deleted ${deleted.length} older copies of the database in R2. How many stay is keep_latest under [backups]`);
+      return { r2Key: key, localPath: null, prunedCount: deleted.length };
+    });
+
+  const make = (actor: string) =>
+    Effect.gen(function* () {
+      const { r2, localBackupsDir } = deps;
+      const send = r2 ? (copy: string) => sendToR2(r2, copy) : localBackupsDir ? (copy: string) => keepLocally(copy, localBackupsDir) : undefined;
+      if (!send) return yield* refuse("bad_request", "No backup target: configure R2 or run with a file database");
+      const kept = yield* Effect.acquireUseRelease(
+        emptyFolder(deps.db.path),
+        (folder) =>
+          Effect.gen(function* () {
+            const copy = join(folder, nameNow());
+            const { integrityOk } = yield* deps.db.vacuumBackup(copy);
+            return integrityOk ? yield* send(copy) : yield* refuse("db_error", "SQLite PRAGMA integrity_check failed on snapshot");
+          }),
+        (folder) => Effect.ignore(onDisk("Cannot remove it", () => rmSync(folder, { recursive: true, force: true }))),
+      );
+      const { r2Key, localPath, prunedCount } = kept;
+      yield* deps.auditLog.record({
+        actor,
+        action: "backup.completed",
+        resourceType: "backup",
+        resourceId: r2Key ?? localPath,
+        detail: { integrityOk: true, prunedCount },
+      });
+      yield* deps.instrumentation.emit({
+        eventType: "backup_completed",
+        actor,
+        payload: { integrityOk: true, r2Key: r2Key ?? ON_THIS_DISK, prunedCount },
+      });
+      return { ok: true as const, integrityOk: true as const, ...kept };
+    });
 
   return (actor: string) =>
-    Effect.gen(function* () {
-      if (inFlight) {
-        return yield* refuse("conflict", "SQLite backup already in progress");
-      }
-      if (!deps.r2 && !deps.localBackupsDir) {
-        return yield* refuse("bad_request", "No backup target: configure R2 or run with a file database");
-      }
-      // A throw here (tmp disk full, EACCES) must be a typed failure, not a defect that
-      // stops the backups that follow, and must not leave inFlight set.
-      const tmpDir = yield* Effect.try({
-        try: () => {
-          const dir = mkdtempSync(join(tmpdir(), "factorify-bkp-"));
-          chmodSync(dir, 0o700);
-          return dir;
-        },
-        catch: (err) =>
-          refuse("external_error", `Cannot create a backup temp folder: ${String(err)}`),
-      });
-      inFlight = true;
-      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-      const tmpSnap = join(tmpDir, `factorify-${stamp}-${randomUUID().slice(0, 6)}.db`);
-
-      return yield* Effect.gen(function* () {
-        const backup = yield* deps.db.vacuumBackup(tmpSnap);
-        if (!backup.integrityOk) {
-          return yield* refuse("db_error", "SQLite PRAGMA integrity_check failed on snapshot");
-        }
-        let r2Key: string | null = null;
-        let localPath: string | null = null;
-        let prunedCount = 0;
-        if (!deps.r2 && deps.localBackupsDir) {
-          const kept = yield* keepLocalSnapshot(tmpSnap, deps.localBackupsDir, `factorify-${stamp}.db`);
-          localPath = kept.path;
-          prunedCount = kept.pruned;
-        }
-        if (deps.r2) {
-          const cfg = deps.r2.config;
-          const failed = (message: string) => refuse("external_error", message);
-          const key = `${R2_BACKUPS_PREFIX}factorify-${stamp}.db`;
-          const sha256 = yield* sha256OfFile(tmpSnap).pipe(Effect.mapError(failed));
-          const bytes = yield* Effect.try({ try: () => statSync(tmpSnap).size, catch: (err) => failed(String(err)) });
-          yield* putR2File({ cfg, key, path: tmpSnap, sha256, bytes, contentType: "application/vnd.sqlite3" }).pipe(
-            Effect.mapError(({ message }) => failed(message)),
-          );
-          r2Key = key;
-          const listed = yield* listR2Objects({ cfg, prefix: R2_BACKUPS_PREFIX }).pipe(Effect.catch(() => Effect.succeed([])));
-          for (const old of expiredCopies(listed, deps.r2.keepLatest())) {
-            const deleted = yield* deleteR2Object({ cfg, key: old }).pipe(Effect.isSuccess);
-            if (deleted) prunedCount += 1;
-          }
-        }
-        yield* deps.auditLog.record({
-          actor,
-          action: "backup.completed",
-          resourceType: "backup",
-          resourceId: r2Key ?? localPath ?? "local",
-          detail: { integrityOk: true, prunedCount },
-        });
-        yield* deps.instrumentation.emit({
-          eventType: "backup_completed",
-          actor,
-          payload: { integrityOk: true, r2Key: r2Key ?? ON_THIS_DISK, prunedCount },
-        });
-        return { ok: true as const, integrityOk: true as const, r2Key, localPath, prunedCount };
-      }).pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            inFlight = false;
-            rmSync(tmpDir, { recursive: true, force: true });
-          }),
-        ),
-      );
-    });
+    make(actor).pipe(
+      oneAtATime.withPermitsIfAvailable(1),
+      Effect.flatMap(Option.match({ onNone: () => Effect.fail(refuse("conflict", "SQLite backup already in progress")), onSome: Effect.succeed })),
+    );
 };
 
 export type BackupRunner = ReturnType<typeof makeBackupRunner>;

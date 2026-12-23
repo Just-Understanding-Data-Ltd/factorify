@@ -1,9 +1,13 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Schema } from "effect";
-import { describe, expect, it } from "vitest";
-import { tempDir } from "@factorify/testing/testing";
+import { Effect, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
+import { startControlPlaneServer } from "./index";
 import { boot, readJson } from "./testing";
+
+afterEach(() => vi.unstubAllGlobals());
 
 const Config = Schema.Struct({
   config: Schema.Struct({ workers: Schema.Struct({ leaseReclaimTtlSec: Schema.Number }) }),
@@ -82,6 +86,31 @@ describe("the workbench's page", () => {
 it("says which address is taken, and starts nothing", async () => {
   const { srv } = await boot();
   await expect(boot({ port: srv.port })).rejects.toThrow(`Cannot listen on 127.0.0.1:${srv.port}: `);
+});
+
+describe("what the control plane does by itself", () => {
+  // @spec INV-DUR-060
+  it("is to copy its database to R2, from a minute after it starts until it stops", async () => {
+    const r2 = await openFakeR2();
+    vi.stubGlobal("fetch", r2.fetch);
+    const dir = tempDir();
+    const copies = (count: number) => Effect.promise(() => vi.waitFor(() => expect(r2.uploads()).toHaveLength(count), { timeout: 5_000 }));
+    await Effect.gen(function* () {
+      const srv = yield* startControlPlaneServer({ host: "127.0.0.1", port: 0, dbPath: join(dir, "control-plane.db"), secretsKeyPath: join(dir, "secrets.key"), r2Config: fakeR2Config });
+      yield* TestClock.adjust("1 minute");
+      yield* copies(1);
+      yield* srv.close();
+      yield* TestClock.adjust("3 days");
+      yield* copies(1);
+    }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
+  });
+
+  it("is to move finished files to R2 when it is told to, for which it needs R2", async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "config.toml"), "[storage]\nmove_local_files_to_r2 = true\n");
+    const { log } = await boot({ dir });
+    await vi.waitFor(() => expect(log).toContainEqual(expect.stringContaining("move_local_files_to_r2 is on, but this control plane has no R2")));
+  });
 });
 
 describe("the control plane's version", () => {

@@ -3,7 +3,7 @@
  * DDL reject UPDATE and DELETE), one row per event id, read back newest first by keyset paging.
  * Announcing a recorded event is the caller's job; `record` says whether the event was new.
  */
-import { and, count, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
@@ -77,6 +77,19 @@ export const appendFactoryEvent = (
     .onConflictDoNothing()
     .run();
   return { event, inserted: Number(result.changes) > 0 };
+};
+
+/** Where every copy of the database is that was sent to R2, by what the log says: of this one, and of any that was imported into it. */
+export const keysOfBackups = (db: ControlPlaneSqlite): ReadonlySet<string> => {
+  const key = sql`json_extract(${factoryEvents.payload_json}, '$.r2Key')`.mapWith(String);
+  return new Set(
+    db
+      .select({ key })
+      .from(factoryEvents)
+      .where(and(eq(factoryEvents.event_type, "backup_completed"), isNotNull(key)))
+      .all()
+      .map((row) => row.key),
+  );
 };
 
 /** The event log service on the control-plane database. */

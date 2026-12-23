@@ -1,6 +1,6 @@
 /** Helpers for running control-plane use cases straight against an in-memory database in tests. */
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Effect } from "effect";
 import type { R2S3Config } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
@@ -57,7 +57,7 @@ export const fixedConfigStore = (config: FactorifyConfig = defaultFactorifyConfi
   syncQueueToToml: () => Effect.void,
 });
 
-/** Every control-plane service, built the way the server builds them, over an in-memory database. */
+/** Every control-plane service, built the way the server builds them, over a database in memory unless it is given a file. */
 export const openUseCaseTestDeps = Effect.fnUntraced(function* (
   configStore: ConfigStore = fixedConfigStore(),
   {
@@ -77,6 +77,7 @@ export const openUseCaseTestDeps = Effect.fnUntraced(function* (
     artifactsRoot,
     build,
     ...(r2Config ? { r2Config } : {}),
+    ...(dbPath === ":memory:" ? {} : { localBackupsDir: join(dirname(dbPath), "backups") }),
   });
   // The server does this when it starts.
   yield* deps.providerCredentials.ensureDefaults();
