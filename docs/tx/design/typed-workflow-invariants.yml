@@ -531,6 +531,11 @@ invariants:
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/factory.test.ts
+  - id: INV-WF-121
+    rule: "When two factories have one id, within a vertical or in two of them, loading shall name both and say what to write. It shall refuse neither for that: the last one takes the place of the first, as it did before."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/workflows/plugins.test.ts
   - id: INV-WF-122
     rule: "A run whose workflow says of which types its file may be shall fail when it ends with a file of another type."
     enforcement: integration_test

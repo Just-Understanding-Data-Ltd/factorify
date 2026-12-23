@@ -12,6 +12,10 @@ export const inWords = (id: string): string =>
     .trim()
     .replace(/^./, (letter) => letter.toUpperCase());
 
+/** What to say of two factories that have one id. */
+export const sharedId = (id: string, first: string, second: string): string =>
+  `${second} has the id "${id}", which ${first} has too. They become one factory, with the arms of both and all else from the last one. Give one an id of its own: defineFactory({ id: "${id}-2", ... })`;
+
 const Share = Schema.Finite.pipe(Schema.check(Schema.isGreaterThan(0)));
 
 /** The metric that is the run's own score, 0 to 100: recording it scores the run, whether or not a step did. */

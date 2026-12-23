@@ -25,7 +25,7 @@ it("says what each vertical holds, and ends with 0 when all of them load", async
     stderr: "",
   });
   const { stdout } = await runFactorifyCli(["verticals", "--folder", folder, "--json"]);
-  expect(readVerticals(`something that a vertical prints\n${stdout}`)).toEqual([{ name: "news", holds: ["factory news-films", "rubric rb"], problems: [] }]);
+  expect(readVerticals(`something that a vertical prints\n${stdout}`)).toEqual([{ name: "news", holds: ["factory news-films", "rubric rb"], problems: [], hints: [] }]);
 });
 
 it("lists every workflow that a worker with them has, its own included", async () => {
@@ -53,6 +53,16 @@ it("ends with 1 when one does not load, or something in it has to be left out, a
   const json = await runFactorifyCli(["verticals", "--json"], { env });
   expect(json.exitCode).toBe(1);
   expect(readVerticals(json.stdout)?.map(({ name, holds }) => [name, holds])).toEqual([["broken", []], ["empty", []], ["half", ["rubric rb"]]]);
+});
+
+it("ends with 0 when something in one works but is likely a mistake, which it says all the same", async () => {
+  const folder = tempDir();
+  writeFiles(folder, { "a/index.mjs": plugin("news"), "b/index.mjs": plugin("news") });
+  const { exitCode, stdout } = await runFactorifyCli(["verticals", "--folder", folder]);
+  expect(exitCode).toBe(0);
+  expect(stdout).toContain('\n  ! verticals/b: "Films" has the id "news-films", which "Films" in verticals/a has too.');
+  // An older version does not speak of hints.
+  expect(readVerticals('{"verticals":[{"name":"news","holds":[],"problems":[]}]}')).toEqual([{ name: "news", holds: [], problems: [] }]);
 });
 
 it("says so when there is none, or no such folder", async () => {

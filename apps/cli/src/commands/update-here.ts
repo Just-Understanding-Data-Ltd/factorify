@@ -24,13 +24,14 @@ const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: Comman
     print("  This version cannot check them");
     return undefined;
   }
-  for (const { name, holds, problems } of now) {
+  for (const { name, holds, problems, hints = [] } of now) {
     const earlier = before?.find((vertical) => vertical.name === name);
     const lost = earlier === undefined ? (holds.length === 0 ? ["anything"] : []) : earlier.holds.filter((item) => !holds.includes(item));
     const words = problems.map((problem) => `  ${problem}`).join("\n");
     if (lost.length > 0) return yield* refuse(`The new version does not take ${listed(lost, 8)} of verticals/${name}:\n${words}`);
     if (fresh.includes(name) && problems.length > 0) return yield* refuse(`verticals/${name} has a problem:\n${words}`);
     if (problems.length > 0) print(words);
+    for (const hint of hints) print(`  ${hint}`);
   }
   return readWorkflows(ran.stdout);
 });

@@ -12,7 +12,10 @@ const Vertical = Schema.Struct({
   name: Schema.String,
   /** What can be used of it, such as `factory films`. Empty when it does not load. */
   holds: Schema.Array(Schema.String),
+  /** What had to be left out, and why. */
   problems: Schema.Array(Schema.String),
+  /** What works, but is likely a mistake. An older version does not say. */
+  hints: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type Vertical = typeof Vertical.Type;
 
@@ -42,18 +45,20 @@ const checkVerticals = Effect.fnUntraced(function* (folder: string) {
     ...(await import("@factorify/application/control-plane")),
     ...(await import("@factorify/application/control-plane/worker")),
   }));
+  const taken = new Map<string, string>();
   return (yield* importPluginFiles(folder)).map(({ source, exported, problem }): Vertical => {
     const name = source.replace(/^verticals\//, "");
     if (problem !== undefined) return { name, holds: [], problems: [problem] };
-    const { plugin, warnings } = checkVerticalPlugin(source, exported);
+    const { plugin, warnings, hints } = checkVerticalPlugin(source, exported, taken);
     const kinds = [["factory", plugin?.factories], ["rubric", plugin?.rubrics], ["arm", plugin?.arms]] as const;
-    return { name, holds: kinds.flatMap(([kind, all = []]) => all.map(({ id }) => `${kind} ${id}`)), problems: warnings };
+    return { name, holds: kinds.flatMap(([kind, all = []]) => all.map(({ id }) => `${kind} ${id}`)), problems: warnings, hints };
   });
 });
 
-const describe = ({ name, holds, problems }: Vertical): ReadonlyArray<string> => [
+const describe = ({ name, holds, problems, hints = [] }: Vertical): ReadonlyArray<string> => [
   `verticals/${name} ${holds.length === 0 ? "does not load" : `holds ${listed(holds, 8)}`}.`,
   ...problems.map((problem) => `  !! ${problem.trimEnd().replaceAll("\n", "\n     ")}`),
+  ...hints.map((hint) => `  ! ${hint}`),
 ];
 
 export const verticals: Command = {
@@ -61,7 +66,8 @@ export const verticals: Command = {
     "Usage: factorify verticals [--folder <folder>] [--json]",
     "",
     "Loads every vertical as the control plane does, and says what each holds and what is wrong with it.",
-    "It ends with 1 when something is wrong. factorify update runs it before it restarts anything.",
+    "It ends with 1 when something had to be left out (!!), and not for what works but is likely a mistake (!).",
+    "factorify update runs it before it restarts anything.",
     "",
     "  --folder <folder>  Where they are. Default: FACTORIFY_VERTICALS_DIR or ./verticals",
   ],

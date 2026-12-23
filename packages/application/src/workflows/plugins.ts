@@ -11,6 +11,7 @@ import {
   measuredLearning,
   type RewardFormula,
   RewardFormulaSchema,
+  sharedId,
   VerticalArmSpecSchema,
   VerticalFactoryCoreSchema,
   type VerticalFactorySpec,
@@ -96,21 +97,29 @@ const readImprove = (
   return Result.map(measuredLearning(improve.success, reward), () => improve.success);
 };
 
+interface CheckedVertical {
+  readonly plugin: FactorifyVerticalPlugin | null;
+  /** What had to be left out, and why. */
+  readonly warnings: ReadonlyArray<string>;
+  /** What works, but is likely a mistake. */
+  readonly hints: ReadonlyArray<string>;
+}
+
 /**
  * Vertical modules are imported code, so their shape is checked here, item by item. A vertical
  * is plain data, so it is checked through JSON. A broken item is skipped with a warning naming
  * it, and a setting that makes no sense is left out, so one typo never hides a whole vertical or stores
  * what cannot be used.
+ *
+ * `taken` says who has each factory id. Verticals that are loaded together share it.
  */
-export const checkVerticalPlugin = (
-  source: string,
-  candidate: object | undefined,
-): { readonly plugin: FactorifyVerticalPlugin | null; readonly warnings: ReadonlyArray<string> } => {
+export const checkVerticalPlugin = (source: string, candidate: object | undefined, taken = new Map<string, string>()): CheckedVertical => {
   const header = decodeHeader(JSON.stringify(candidate ?? null, workflowAsRef));
   if (Option.isNone(header)) {
     return {
       plugin: null,
       warnings: [`${source}: export a plugin with id, name, version, factories, rubrics and arms`],
+      hints: [],
     };
   }
   const { id, name, version, factories, rubrics, arms } = header.value;
@@ -154,9 +163,15 @@ export const checkVerticalPlugin = (
     (item, index, why) => `${source}: arm ${itemId(item, index)} is not a valid arm and was skipped: ${why}`,
     warnings,
   );
+  const hints = checkedFactories.flatMap((factory) => {
+    const first = taken.get(factory.id);
+    taken.set(factory.id, `"${factory.name}" in ${source}`);
+    return first === undefined ? [] : [`${source}: ${sharedId(factory.id, first, `"${factory.name}"`)}`];
+  });
   return {
     plugin: { id, name, version, factories: checkedFactories, rubrics: checkedRubrics, arms: checkedArms },
     warnings,
+    hints,
   };
 };
 
@@ -199,10 +214,9 @@ export const registerVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPl
   return inTransaction(db.orm, () => writeVerticalPlugin(db, plugin));
 };
 
-interface LoadedVerticalPlugin {
+interface LoadedVerticalPlugin extends Pick<CheckedVertical, "warnings" | "hints"> {
   readonly pluginId: string;
   readonly factoriesCount: number;
-  readonly warnings: ReadonlyArray<string>;
 }
 
 /** The plugin without the arms that its factories' agents cannot run with, each named in a warning. */
@@ -238,16 +252,17 @@ export const loadVerticalPluginsFromDir = (
 ): Effect.Effect<ReadonlyArray<LoadedVerticalPlugin>, ControlPlaneError> =>
   Effect.gen(function* () {
     const loaded: Array<LoadedVerticalPlugin> = [];
+    const taken = new Map<string, string>();
     for (const { source, exported, problem } of yield* importPluginFiles(verticalsDir)) {
       if (problem !== undefined) {
         yield* Effect.logError(problem);
         continue;
       }
-      const checked = checkVerticalPlugin(source, exported);
+      const { hints, ...checked } = checkVerticalPlugin(source, exported, taken);
       const usable = checked.plugin ? yield* withoutUnusableArms(source, checked.plugin, providers) : undefined;
       const warnings = [...checked.warnings, ...(usable?.warnings ?? [])];
-      for (const warning of warnings) yield* Effect.logWarning(warning);
-      if (usable) loaded.push({ ...(yield* registerVerticalPlugin(db, usable.plugin)), warnings });
+      for (const warning of [...warnings, ...hints]) yield* Effect.logWarning(warning);
+      if (usable) loaded.push({ ...(yield* registerVerticalPlugin(db, usable.plugin)), warnings, hints });
     }
     return loaded;
   });

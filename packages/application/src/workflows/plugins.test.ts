@@ -270,6 +270,23 @@ describe("vertical plugin loading", () => {
     }
   });
 
+  // @spec INV-WF-121
+  it("names two factories that have one id, says what to write, and takes the last one as before", async () => {
+    const vertical = (id: string, names: ReadonlyArray<string>) => ({ id, name: id, version: "1", rubrics: [], arms: [], factories: names.map((name) => factory("article", { name })) });
+    const root = tempDir();
+    writeVertical(root, "a-news", `export default ${JSON.stringify(vertical("news", ["Article", "Short notes"]))}`);
+    writeVertical(root, "b-notes", `export default ${JSON.stringify(vertical("notes", ["Long notes"]))}`);
+    const db = await Effect.runPromise(openTestDb());
+    const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+    const and = 'has too. They become one factory, with the arms of both and all else from the last one. Give one an id of its own: defineFactory({ id: "article-2", ... })';
+    expect(loaded.map(({ hints }) => hints)).toEqual([
+      [`verticals/a-news: "Short notes" has the id "article", which "Article" in verticals/a-news ${and}`],
+      [`verticals/b-notes: "Long notes" has the id "article", which "Short notes" in verticals/a-news ${and}`],
+    ]);
+    expect(loaded.flatMap(({ warnings }) => warnings)).toEqual([]);
+    expect(db.raw.prepare(`SELECT id, name FROM factories WHERE id = 'article'`).all()).toMatchObject([{ id: "article", name: "Long notes" }]);
+  });
+
   // Otherwise a syntax error in one vertical would keep the whole control plane from starting.
   it("a vertical that fails to import is skipped, and the others still load", async () => {
     const root = tempDir();
