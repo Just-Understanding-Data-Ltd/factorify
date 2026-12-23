@@ -28,7 +28,7 @@ import {
 } from "@domains/factory-runs";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, registeredByAnother, removeWorker, staleWorkerIds, workerClaimProfile } from "@domains/hosts";
-import { attempt, type ControlPlaneError, decodeStrings, refuse, utcDayStart } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, decodeStrings, inTransaction, refuse, utcDayStart } from "@factorify/runtime";
 import { type ClaimLimits, type QueuedRun, type WorkerLack, workerLack, type WorkerStop, workerStop } from "../claim-rules";
 import type { SqliteDb } from "./sqlite";
 
@@ -69,7 +69,7 @@ export interface UnservedRuns {
   readonly runIds: ReadonlyArray<string>;
 }
 
-const NOTHING_TO_CLAIM = { leased: undefined, passedOver: undefined };
+const NOTHING_TO_CLAIM = { claimed: undefined, passedOver: undefined };
 /** After every retry that waits. */
 const WHENEVER = "9999-12-31T23:59:59.999Z";
 
@@ -146,9 +146,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       readonly maxConcurrency: number;
       readonly spendCapMillicents: number | null;
     }) =>
-      db
-        .withImmediateTx(() => upsertQueue(db.orm, params, nowIso()))
-        .pipe(Effect.filterOrFail((queue) => queue !== undefined, () => refuse("db_error", `The queue "${params.id}" was not saved`))),
+      inTransaction(db.orm, (tx) => upsertQueue(tx, params, nowIso()) ?? refuse("db_error", `The queue "${params.id}" was not saved`)),
 
     /** Every queue, with how many of its runs are queued, how many run now and may, and whether that limit adapts. */
     listQueues: (rules: QueueRules) =>
@@ -162,10 +160,10 @@ export const makeExecutionRepo = (db: SqliteDb) => {
 
     /** Remove a worker after a graceful shutdown, releasing the runs it still held. Undefined, and nothing changes, when another process has its name. */
     deregisterWorker: (workerId: string, retry: RetryPolicy, now: Date, instanceId?: string) =>
-      db.withImmediateTx(() => {
-        if (registeredByAnother(db.orm, workerId, instanceId)) return undefined;
-        const released = releaseRuns(db.orm, { held: { by: workerId }, kind: "release", actor: `worker:${workerId}`, retry, now });
-        removeWorker(db.orm, workerId);
+      inTransaction(db.orm, (tx) => {
+        if (registeredByAnother(tx, workerId, instanceId)) return undefined;
+        const released = releaseRuns(tx, { held: { by: workerId }, kind: "release", actor: `worker:${workerId}`, retry, now });
+        removeWorker(tx, workerId);
         return released;
       }),
 
@@ -174,12 +172,12 @@ export const makeExecutionRepo = (db: SqliteDb) => {
      * release every other run whose own lease has expired (even when its worker restarted in time).
      */
     reclaimStaleWorkers: ({ ttlSec, retry, now }: { readonly ttlSec: number; readonly retry: RetryPolicy; readonly now: Date }) =>
-      db.withImmediateTx(() => {
+      inTransaction(db.orm, (tx) => {
         const reclaim = (held: { readonly by: string } | { readonly expiredAt: string }) =>
-          releaseRuns(db.orm, { held, kind: "reclaim", actor: "system:reaper", retry, now });
-        const stale = staleWorkerIds(db.orm, new Date(now.getTime() - ttlSec * 1000).toISOString());
+          releaseRuns(tx, { held, kind: "reclaim", actor: "system:reaper", retry, now });
+        const stale = staleWorkerIds(tx, new Date(now.getTime() - ttlSec * 1000).toISOString());
         const released = stale.map((workerId) => {
-          markWorkerOffline(db.orm, workerId);
+          markWorkerOffline(tx, workerId);
           return reclaim({ by: workerId });
         });
         released.push(reclaim({ expiredAt: now.toISOString() }));
@@ -210,43 +208,34 @@ export const makeExecutionRepo = (db: SqliteDb) => {
         readonly now: Date;
       },
     ): Effect.Effect<RunClaim, ControlPlaneError> =>
-      db
-        .withImmediateTx(() => {
-          const worker = registeredByAnother(db.orm, workerId, params.instanceId) ? undefined : workerClaimProfile(db.orm, workerId);
-          if (worker === undefined || workerStop(worker) !== undefined || reachedDailyCap(params) !== undefined) return NOTHING_TO_CLAIM;
-          const at = params.now.toISOString();
-          const { candidate, passedOver } = nextClaimable({ ...worker, withRoom: capabilitiesWithRoom(worker.capabilities, params.available) }, params);
-          if (!candidate) return { leased: undefined, passedOver };
-          const attempt = candidate.attempts + 1;
-          const claimed = transitionRun(db.orm, {
-            runId: candidate.id,
-            from: ["queued"],
-            to: "running",
-            kind: "claim",
-            actor: `worker:${workerId}`,
-            set: {
-              leased_by_worker: workerId,
-              lease_expires_at: new Date(params.now.getTime() + params.leaseTtlSec * 1000).toISOString(),
-              attempts: attempt,
-              not_before: null,
-              required_capabilities: null,
-            },
-            at,
-            event: { stageId: candidate.stage, workerId, detail: { leaseTtlSec: params.leaseTtlSec } },
-          });
-          if (!claimed.ok) return NOTHING_TO_CLAIM;
-          openAttempt(db.orm, { runId: candidate.id, attempt, workerId, stageId: candidate.stage, at });
-          return { leased: { runId: candidate.id, event: claimed.event }, passedOver };
-        })
-        .pipe(
-          Effect.flatMap(({ leased, passedOver }) =>
-            leased
-              ? attempt("get", () => findRunRow(db.orm, leased.runId)).pipe(
-                  Effect.map((job) => ({ claimed: job && { job, event: leased.event }, passedOver })),
-                )
-              : Effect.succeed({ claimed: undefined, passedOver }),
-          ),
-        ),
+      inTransaction(db.orm, (tx) => {
+        const worker = registeredByAnother(tx, workerId, params.instanceId) ? undefined : workerClaimProfile(tx, workerId);
+        if (worker === undefined || workerStop(worker) !== undefined || reachedDailyCap(params) !== undefined) return NOTHING_TO_CLAIM;
+        const at = params.now.toISOString();
+        const { candidate, passedOver } = nextClaimable({ ...worker, withRoom: capabilitiesWithRoom(worker.capabilities, params.available) }, params);
+        if (!candidate) return { claimed: undefined, passedOver };
+        const attempt = candidate.attempts + 1;
+        const claimed = transitionRun(tx, {
+          runId: candidate.id,
+          from: ["queued"],
+          to: "running",
+          kind: "claim",
+          actor: `worker:${workerId}`,
+          set: {
+            leased_by_worker: workerId,
+            lease_expires_at: new Date(params.now.getTime() + params.leaseTtlSec * 1000).toISOString(),
+            attempts: attempt,
+            not_before: null,
+            required_capabilities: null,
+          },
+          at,
+          event: { stageId: candidate.stage, workerId, detail: { leaseTtlSec: params.leaseTtlSec } },
+        });
+        if (!claimed.ok) return NOTHING_TO_CLAIM;
+        openAttempt(tx, { runId: candidate.id, attempt, workerId, stageId: candidate.stage, at });
+        const job = findRunRow(tx, candidate.id);
+        return { claimed: job && { job, event: claimed.event }, passedOver };
+      }),
 
     /** Why no claim takes this queued run now, by the rules `claimNextRun` follows for these workers. Changes nothing. */
     explainClaim: (
@@ -332,7 +321,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       workerId: string,
       params: { readonly runId: string; readonly attempt: number; readonly leaseTtlSec: number; readonly now: Date },
     ): Effect.Effect<LeaseRenewal, ControlPlaneError> =>
-      db.withImmediateTx(() => renewRunLease(db.orm, workerId, params)),
+      inTransaction(db.orm, (tx) => renewRunLease(tx, workerId, params)),
 
     getRun,
 

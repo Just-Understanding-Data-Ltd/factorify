@@ -30,7 +30,7 @@ import { ImproveSchema } from "@factorify/sdk/factory-settings";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { agentCapability, choose, type NamedAgent } from "@factorify/sdk/settings";
 import { Effect, Option, Result, Schema } from "effect";
-import { newHexId, parseJsonObject, utcDayStart } from "@factorify/runtime";
+import { inTransaction, newHexId, parseJsonObject, utcDayStart } from "@factorify/runtime";
 import { checkArmAgents, declaredAgents } from "./arm-agents";
 import { writeVerticalPlugin } from "./plugins";
 import { ControlPlaneError } from "./schemas";
@@ -206,11 +206,11 @@ const propose = (deps: ProposalDeps, request: ProposalRequest) =>
     if (Result.isFailure(chosen)) return refuse("bad_request", `[gepa] in config.toml cannot be used: ${chosen.failure}`);
 
     const criteriaJson = (yield* deps.rubrics.list()).find(({ id }) => id === factory.default_rubric_id)?.criteria_json;
-    const made = yield* deps.db.withImmediateTx(() => {
+    const made = yield* inTransaction(deps.db.orm, () => {
       const input = planProposal(deps, factory, criteriaJson, chosen.success.choice, request);
-      return input instanceof ControlPlaneError ? input : { input, ...insertProposalRun(deps, input, request.now) };
+      return input instanceof ControlPlaneError ? { refused: input } : { input, ...insertProposalRun(deps, input, request.now) };
     });
-    if (made instanceof ControlPlaneError) return made;
+    if ("refused" in made) return made.refused;
 
     const { runId, runConfigSha256, input } = made;
     const asked = { factoryId: factory.id, parentArmId: input.parentArmId, agent: input.agent, learntFromRuns: input.traces.length };
@@ -262,14 +262,14 @@ const collectProposals = (deps: ProposalDeps, now: Date): Effect.Effect<void, Co
     const at = now.toISOString();
     for (const run of unsettledProposals(deps.db.orm, PROPOSAL_FACTORY_ID)) {
       const found = yield* armOfProposal(deps, run).pipe(Effect.catch((why) => (typeof why === "string" ? Effect.succeed({ refused: why }) : Effect.fail(why))));
-      const event = yield* deps.db.withImmediateTx(() => {
+      const event = yield* inTransaction(deps.db.orm, (tx) => {
         // Another control plane on this database may have settled it meanwhile.
-        if (isSettled(deps.db.orm, run.runId)) return undefined;
+        if (isSettled(tx, run.runId)) return undefined;
         const record = (of: Pick<Parameters<typeof makeFactoryEventEnvelope>[0], "eventType" | "factoryId" | "payload">) =>
-          appendFactoryEvent(deps.db.orm, makeFactoryEventEnvelope({ ...of, actor: "system:gepa", runId: run.runId, occurredAt: at })).event;
+          appendFactoryEvent(tx, makeFactoryEventEnvelope({ ...of, actor: "system:gepa", runId: run.runId, occurredAt: at })).event;
         if ("refused" in found) return record({ eventType: "gepa_candidate_refused", payload: { reason: found.refused } });
         const { factoryId, parent, proposal } = found;
-        const added = insertProposedArm(deps.db.orm, { ...found, at });
+        const added = insertProposedArm(tx, { ...found, at });
         return record({ eventType: "gepa_candidate_created", factoryId, payload: { ...added, parentArmId: parent.id, agent: proposal.agent } });
       });
       if (!event) continue;

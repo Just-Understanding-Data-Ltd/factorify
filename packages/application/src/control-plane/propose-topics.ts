@@ -4,8 +4,7 @@ import { resolveRunArm } from "@domains/bandit-arms";
 import { hashRunConfig } from "@domains/factories";
 import { computeTopicHash, factoryRefusal, insertQueuedRootRun, topicFinder, topicTitle } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
-import { type ControlPlaneError, decodeJson, newId, refuse } from "@factorify/runtime";
-import type { SqliteDb } from "./db/sqlite";
+import { type ControlPlaneError, type ControlPlaneSqlite, decodeJson, inTransaction, newId, refuse } from "@factorify/runtime";
 import { MAX_BATCH_ITEMS, type TopicProposalInput } from "./schemas";
 
 interface TopicsProposed {
@@ -18,18 +17,18 @@ interface TopicsProposed {
 }
 
 export const proposeUniqueTopics = (
-  db: SqliteDb,
+  db: ControlPlaneSqlite,
   queueId: string,
   { factoryId, armId: armRef = "auto", topics }: TopicProposalInput,
 ): Effect.Effect<TopicsProposed, ControlPlaneError> =>
   Effect.gen(function* () {
     if (topics.length > MAX_BATCH_ITEMS) return yield* refuse("bad_request", `Topic proposal exceeds maximum of ${MAX_BATCH_ITEMS} items per request`);
-    const proposed = yield* db.withImmediateTx((): TopicsProposed | string => {
-      const refusal = factoryRefusal(db.orm, factoryId);
-      if (refusal !== undefined) return refusal;
+    return yield* inTransaction(db, (tx): TopicsProposed | ControlPlaneError => {
+      const refusal = factoryRefusal(tx, factoryId);
+      if (refusal !== undefined) return refuse("bad_request", refusal);
       const createdAt = new Date().toISOString();
-      ensureIntakeQueue(db.orm, { id: queueId, updatedAt: createdAt });
-      const existingRunOf = topicFinder(db.orm, factoryId);
+      ensureIntakeQueue(tx, { id: queueId, updatedAt: createdAt });
+      const existingRunOf = topicFinder(tx, factoryId);
       const accepted: Array<TopicsProposed["accepted"][number]> = [];
       const rejected: Array<TopicsProposed["rejected"][number]> = [];
       /** The hashes and titles of the topics that this proposal has queued. */
@@ -48,12 +47,12 @@ export const proposeUniqueTopics = (
         }
         inBatch.add(topicHash).add(comparedTitle);
         const runId = newId("run");
-        const { armId, config } = resolveRunArm(db.orm, factoryId, armRef);
+        const { armId, config } = resolveRunArm(tx, factoryId, armRef);
         const runConfig = { factoryId, armId, topicHash, title };
         // Text that is not JSON is kept as it is; JSON that is not an object or a list says nothing a run can use.
         const parsed = Option.getOrElse(decodeJson(payloadJson), () => ({ raw: payloadJson }));
         const payload = typeof parsed === "object" && parsed !== null ? parsed : {};
-        insertQueuedRootRun(db.orm, {
+        insertQueuedRootRun(tx, {
           id: runId,
           factoryId,
           queueId,
@@ -68,5 +67,4 @@ export const proposeUniqueTopics = (
       }
       return { accepted, rejected };
     });
-    return typeof proposed === "string" ? yield* refuse("bad_request", proposed) : proposed;
   });

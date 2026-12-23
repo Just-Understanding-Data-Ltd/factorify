@@ -1,6 +1,7 @@
 /** The [[queues]] of config.toml, which say how a queue starts. Once it is there, the database says what it may do. */
 import type { ConfigWarning } from "@factorify/config";
 import { ensureIntakeQueue } from "@domains/queues";
+import { inTransaction } from "@factorify/runtime";
 import { Effect } from "effect";
 import { queueRules } from "./queue-limit";
 import type { ControlPlaneDeps } from "./use-case";
@@ -16,7 +17,7 @@ export const createConfiguredQueues = Effect.fnUntraced(function* ({ configStore
   for (const queue of configStore.getConfig().queues) {
     if ((yield* execRepo.getQueue(queue.id)) === undefined) yield* execRepo.createOrUpdateQueue(queue);
   }
-  yield* db.withImmediateTx(() => ensureIntakeQueue(db.orm, { id: DEFAULT_QUEUE, updatedAt: new Date().toISOString() }));
+  yield* inTransaction(db.orm, (tx) => ensureIntakeQueue(tx, { id: DEFAULT_QUEUE, updatedAt: new Date().toISOString() }));
 });
 
 /** All that config.toml says and that does nothing, by line: also what a queue does otherwise than its block says. */

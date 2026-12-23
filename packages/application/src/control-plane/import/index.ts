@@ -7,7 +7,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { getTableName } from "drizzle-orm";
 import { Effect } from "effect";
-import { type ControlPlaneError, newId, refuse } from "@factorify/runtime";
+import { type ControlPlaneError, inTransaction, newId, refuse } from "@factorify/runtime";
 import { makeAuditLog } from "@domains/audit";
 import { storedRowWriter } from "@domains/factory-runs";
 import { makeEventBus } from "../adapters";
@@ -92,7 +92,7 @@ export const importControlPlane = (input: ImportInput): Effect.Effect<ImportRepo
         yield* copyFiles(folder, artifactsRoot, files);
       }
       tell("Writing to the database ...");
-      yield* to.withImmediateTx(() => {
+      yield* inTransaction(to.orm, () => {
         const at = new Date().toISOString();
         const written = carryRows(databases, runs, at);
         storedRowWriter(to.orm, controlPlaneSchema.auditLog)({

@@ -5,6 +5,7 @@
 import { Effect } from "effect";
 import { correctArmReward } from "@domains/bandit-arms";
 import { insertRunMetric, isRunBucket, rescoreRun, RUN_BUCKETS, settleRunReward, toOtlpExport } from "@domains/factory-runs";
+import { inTransaction } from "@factorify/runtime";
 import { SCORE_METRIC } from "@factorify/sdk/factory-settings";
 import { keysetPage, readKeysetCursor } from "../db/keyset";
 import { refuse, useCase } from "../use-case";
@@ -48,14 +49,13 @@ export const recordRunMetric = useCase({
       if (isScore && !(input.value >= 0 && input.value <= 100)) {
         return yield* refuse("bad_request", "A run's score is a number from 0 to 100");
       }
-      const { orm } = deps.db;
-      const id = yield* deps.db.withImmediateTx(() => {
+      const id = yield* inTransaction(deps.db.orm, (tx) => {
         const of = { factoryId: run.factory_id, armId: run.arm_id };
         const at = new Date().toISOString();
-        const recorded = insertRunMetric(orm, { runId, ...of, input });
-        if (isScore) rescoreRun(orm, { runId, score: input.value, at });
-        const change = settleRunReward(orm, { runId, factoryId: run.factory_id, metricKey: input.metricKey });
-        if (change !== 0) correctArmReward(orm, { ...of, change, at });
+        const recorded = insertRunMetric(tx, { runId, ...of, input });
+        if (isScore) rescoreRun(tx, { runId, score: input.value, at });
+        const change = settleRunReward(tx, { runId, factoryId: run.factory_id, metricKey: input.metricKey });
+        if (change !== 0) correctArmReward(tx, { ...of, change, at });
         return recorded;
       });
       yield* deps.instrumentation.emit({

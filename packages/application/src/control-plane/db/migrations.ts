@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { PLACE_SQL, retireStageRuns, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
-import { attempt, type ControlPlaneError } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, inTransaction } from "@factorify/runtime";
 import type { SqliteDb } from "./sqlite";
 
 const DDL = `
@@ -778,7 +778,7 @@ const ensureColumns = (
   tableName: string,
   columns: ReadonlyArray<readonly [string, string]>,
 ): Effect.Effect<void, ControlPlaneError> =>
-  db.withImmediateTx(() => {
+  inTransaction(db.orm, () => {
     const existing = columnsOf(db, tableName);
     for (const [col, def] of columns) {
       if (!existing.has(col)) {
@@ -792,7 +792,7 @@ const ensureColumns = (
  * transaction: whether it is there says whether this has been done.
  */
 const notePrunedRuns = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
-  db.withImmediateTx(() => {
+  inTransaction(db.orm, () => {
     if (columnsOf(db, "factory_runs").has("history_pruned_at")) return;
     db.raw.exec(`ALTER TABLE factory_runs ADD COLUMN history_pruned_at TEXT;
       UPDATE factory_runs SET history_pruned_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -806,7 +806,7 @@ const notePrunedRuns = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
  * whether this has been done.
  */
 const removeStages = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
-  db.withImmediateTx(() => {
+  inTransaction(db.orm, () => {
     if (!columnsOf(db, "factories").has("stages_json")) return;
     retireStageRuns(db.orm, new Date().toISOString());
     db.raw.exec(`ALTER TABLE factories DROP COLUMN stages_json`);
@@ -845,7 +845,7 @@ export const SCHEMA_VERSION = 1;
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
     // One commit for them all: each commit waits for the disk, and a new database has some 150 statements.
-    yield* db.withImmediateTx(() => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL));
+    yield* inTransaction(db.orm, () => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL));
     yield* ensureColumns(db, "factory_runs", FACTORY_RUNS_EXTRA_COLUMNS);
     yield* notePrunedRuns(db);
     yield* ensureColumns(db, "queues", QUEUES_EXTRA_COLUMNS);
@@ -859,7 +859,7 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* ensureColumns(db, "webhook_deliveries", WEBHOOK_DELIVERIES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workflow_signals", WORKFLOW_SIGNALS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "provider_credentials", PROVIDER_CREDENTIALS_EXTRA_COLUMNS);
-    yield* db.withImmediateTx(() => db.raw.exec(POST_MIGRATION_INDEXES + DATA_REPAIRS + SPEND_GUARDS));
+    yield* inTransaction(db.orm, () => db.raw.exec(POST_MIGRATION_INDEXES + DATA_REPAIRS + SPEND_GUARDS));
     yield* removeStages(db);
     yield* attempt("exec", () => db.raw.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`));
   });

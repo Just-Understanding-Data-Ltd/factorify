@@ -97,21 +97,18 @@ const news = async (gepa: Partial<FactorifyConfig["gepa"]> = { enabled: true }, 
   return { ...test, load, article, ask, asked, refused, inputOf, answer, sweep, arms, proposals, own, events };
 };
 
-/** A control plane that is held up just before its first transaction, until `meanwhile` is over on another one. */
+/** A control plane that is held up once it has read all it needs, just before it writes, until `meanwhile` is over on another one. */
 const heldUp = (deps: ControlPlaneDeps, meanwhile: () => Promise<void>): ControlPlaneDeps => {
   let isHeld = true;
-  const { withImmediateTx } = deps.db;
+  const untilThen = Effect.suspend(() => {
+    if (!isHeld) return Effect.void;
+    isHeld = false;
+    return Effect.promise(meanwhile);
+  });
   return {
     ...deps,
-    db: {
-      ...deps.db,
-      withImmediateTx: (body) =>
-        Effect.suspend(() => {
-          if (!isHeld) return withImmediateTx(body);
-          isHeld = false;
-          return Effect.andThen(Effect.promise(meanwhile), withImmediateTx(body));
-        }),
-    },
+    rubrics: { ...deps.rubrics, list: () => Effect.tap(deps.rubrics.list(), () => untilThen) },
+    arms: { ...deps.arms, list: (factoryId) => Effect.tap(deps.arms.list(factoryId), () => untilThen) },
   };
 };
 
@@ -418,7 +415,7 @@ describe("what limits proposals", () => {
     await run(deps.schedules.createSchedule({ id: "sch", name: "Nightly", factoryId, cronExpr: "0 0 * * *" }));
     const refusals = await Promise.all([
       failureCode(test.push("by_hand", factoryId)),
-      failureCode(proposeUniqueTopics(deps.db, "default", { factoryId, topics: [{ title: "t", payloadJson: "{}" }] })),
+      failureCode(proposeUniqueTopics(deps.db.orm, "default", { factoryId, topics: [{ title: "t", payloadJson: "{}" }] })),
       failureCode(deps.webhooks.createTrigger({ name: "Hook", factoryId })),
       failureCode(spawnChildRun.run(deps, { parentRunId: "parent", parentStageId: "draft", factoryId, title: "Child", payloadJson: "{}" })),
       failureCode(deps.schedules.triggerScheduleNow("sch")),

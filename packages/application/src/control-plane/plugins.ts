@@ -16,7 +16,7 @@ import {
 } from "@factorify/sdk/factory-settings";
 import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
 import { checkArmAgents } from "./arm-agents";
-import { isJsonObject, parseJsonObject } from "@factorify/runtime";
+import { inTransaction, isJsonObject, parseJsonObject } from "@factorify/runtime";
 import { ControlPlaneError } from "./schemas";
 import { importPluginFiles } from "./plugin-files";
 import type { SqliteDb } from "./db/sqlite";
@@ -181,7 +181,7 @@ export const writeVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugi
 };
 
 export const registerVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugin): Effect.Effect<ReturnType<typeof writeVerticalPlugin>, ControlPlaneError> =>
-  db.withImmediateTx(() => writeVerticalPlugin(db, plugin));
+  inTransaction(db.orm, () => writeVerticalPlugin(db, plugin));
 
 interface LoadedVerticalPlugin {
   readonly pluginId: string;
