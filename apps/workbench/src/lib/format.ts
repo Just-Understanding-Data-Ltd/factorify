@@ -40,19 +40,6 @@ export const fmtDay = fmtInstant(dayOf);
 export const fmtHour = fmtInstant((instant) => String(instant.getHours()).padStart(2, "0"));
 export const fmtDateTime = fmtInstant((instant) => `${dayOf(instant)} ${timeOf(instant)}`);
 
-const UNITS = [["day", 86_400_000], ["hour", 3_600_000], ["minute", 60_000]] as const;
-const fromNow = new Intl.RelativeTimeFormat("en");
-
-/** How long ago an instant was, or how long it is until then: "5 minutes ago", "in 3 hours". */
-export const fmtFromNow = (iso: string | null | undefined, now: number): string =>
-  fmtInstant((instant) => {
-    const away = instant.getTime() - now;
-    const unit = UNITS.find(([, length]) => Math.abs(away) >= length);
-    if (unit === undefined) return away > 0 ? "in a moment" : "just now";
-    const [name, length] = unit;
-    return fromNow.format(Math.trunc(away / length), name);
-  })(iso);
-
 /** Their names by number, as a clock counts them: a week from Sunday, which is 0, and a year from January, which is the first. */
 export const WEEKDAYS: ReadonlyArray<string> = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export const MONTHS: ReadonlyArray<string> = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -61,30 +48,57 @@ export const MONTHS: ReadonlyArray<string> = ["January", "February", "March", "A
 export const clockTime = (hour: number, minute: number): string => `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 
 /** What the clock and the calendar of a zone say at an instant: the reader's own when the zone is not known. */
-const inZone = (instant: number, timezone: string | undefined): DateTime.DateTime.PartsWithWeekday =>
+const inZone = (instant: number, timezone?: string): DateTime.DateTime.PartsWithWeekday =>
   DateTime.toParts(
     DateTime.makeZonedUnsafe(instant, {
       timeZone: Option.getOrElse(timezone === undefined ? Option.none() : DateTime.zoneFromString(timezone), () => DateTime.zoneMakeLocal()),
     }),
   );
-const dayNumber = ({ year, month, day }: DateTime.DateTime.Parts): number => Date.UTC(year, month - 1, day) / 86_400_000;
+const [MINUTE, HOUR, DAY] = [60_000, 3_600_000, 86_400_000];
+/** The day that the calendar of a zone shows at an instant, as a number that goes up by one a day. */
+const dayIn = (instant: number, timezone?: string): number => {
+  const { year, month, day } = inZone(instant, timezone);
+  return Date.UTC(year, month - 1, day) / DAY;
+};
+
+const fromNow = new Intl.RelativeTimeFormat("en");
+
+/**
+ * How long ago an instant was, or how long it is until then: "5 minutes ago", "in 3 hours". What is past is told
+ * in full units, as an age is, and what is to come by the nearest. The days until then are those of the reader's
+ * calendar, so that they fit a day that is named beside them.
+ */
+export const fmtFromNow = (iso: string | null | undefined, now: number): string =>
+  fmtInstant((instant) => {
+    const away = instant.getTime() - now;
+    const ahead = away > 0;
+    const count = (unit: number) => (ahead ? Math.round(away / unit) : Math.trunc(away / unit));
+    if (count(MINUTE) === 0) return ahead ? "in a moment" : "just now";
+    if (Math.abs(count(MINUTE)) < 60) return fromNow.format(count(MINUTE), "minute");
+    if (Math.abs(count(HOUR)) < 24) return fromNow.format(count(HOUR), "hour");
+    return fromNow.format(ahead ? Math.max(1, dayIn(instant.getTime()) - dayIn(now)) : count(DAY), "day");
+  })(iso);
 
 /**
  * An instant as a person names it, by the reader's own clock or that of a zone: "today at 19:00",
- * "Friday at 07:00", "Mon 4 January at 07:00".
+ * "Friday at 07:00", "Mon 4 January at 07:00". Where it is another day than where the reader is,
+ * nothing is "today": nobody could tell whose.
  */
 export const fmtDayAndTime = (iso: string, now: number, timezone?: string): string =>
   fmtInstant((instant) => {
     const then = inZone(instant.getTime(), timezone);
-    const today = inZone(now, timezone);
-    const away = dayNumber(then) - dayNumber(today);
+    const today = dayIn(now, timezone);
+    const away = dayIn(instant.getTime(), timezone) - today;
     const weekday = WEEKDAYS[then.weekDay] ?? "";
     // Nobody has to think which year a month of the last or the next ten is in.
     const year = Math.abs(away) > 300 ? ` ${then.year}` : "";
-    const near = { "-1": "yesterday", "0": "today", "1": "tomorrow" }[String(away)];
+    const near = today === dayIn(now) ? { "-1": "yesterday", "0": "today", "1": "tomorrow" }[String(away)] : undefined;
     const day = near ?? (Math.abs(away) < 7 ? weekday : `${weekday.slice(0, 3)} ${then.day} ${MONTHS[then.month - 1]}${year}`);
     return `${day} at ${clockTime(then.hour, then.minute)}`;
   })(iso);
+
+/** As a sentence starts. */
+export const capitalised = (text: string): string => `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
 
 /** Decode a JSON string with `schema`, or `fallback` when it is empty, malformed or another shape. */
 export const parseJsonSafe = <A>(schema: Schema.Decoder<A>, raw: string | null | undefined, fallback: NoInfer<A>): A =>

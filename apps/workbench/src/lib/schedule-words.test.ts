@@ -70,6 +70,12 @@ describe("when a schedule runs, in words", () => {
     },
   );
 
+  it("names no zone when it is given none", () => {
+    expect(["0 7 * * 1-5", "*/15 9-17 * * 1-5", "0 * * * *", "61 * * * *"].map((cronExpr) => timingInWords(cronExpr))).toEqual([
+      "Every weekday at 07:00", "Every 15 minutes from 09:00 to 17:45 on weekdays", "Every hour", undefined,
+    ]);
+  });
+
   it("says nothing in a zone that nobody knows", () => {
     expect(timingInWords("0 7 * * *", "Mars/Olympus")).toBeUndefined();
   });
@@ -89,6 +95,10 @@ describe("a zone in words", () => {
     expect(["Europe/London", "America/New_York", "America/Argentina/Buenos_Aires", "UTC", "utc", "Etc/UTC", "Etc/GMT+5", "+05:30", "EST"].map(zoneInWords)).toEqual([
       "London time", "New York time", "Buenos Aires time", "UTC", "UTC", "UTC", "GMT+5", "UTC+05:30", "EST",
     ]);
+  });
+
+  it("is written as it is when nobody knows it", () => {
+    expect(["Mars/Olympus_Mons", "London", ""].map(zoneInWords)).toEqual(["Mars/Olympus_Mons", "London", ""]);
   });
 });
 

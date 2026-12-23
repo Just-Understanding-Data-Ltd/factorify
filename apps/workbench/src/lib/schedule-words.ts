@@ -4,7 +4,8 @@
  * short sentence gets none: whoever shows it shows the expression.
  */
 import { parseCronExpression, takesEitherDay } from "@factorify/application/control-plane/schemas";
-import { clockTime, MONTHS, WEEKDAYS } from "./format";
+import { DateTime, Option } from "effect";
+import { capitalised, clockTime, MONTHS, WEEKDAYS } from "./format";
 
 const listed = new Intl.ListFormat("en-GB");
 const list = (words: Iterable<string>): string => listed.format(words);
@@ -18,8 +19,9 @@ const ENDINGS = { zero: "th", one: "st", two: "nd", few: "rd", many: "th", other
 /** 1st, 2nd, 3rd, 11th. */
 export const inOrdinal = (day: number): string => `${day}${ENDINGS[ordinals.select(day)]}`;
 
-/** "London time", "UTC", "UTC+05:30". */
+/** "London time", "UTC", "UTC+05:30", and a zone that nobody knows as it is written. */
 export const zoneInWords = (timezone: string): string => {
+  if (Option.isNone(DateTime.zoneFromString(timezone))) return timezone;
   if (/^[+-]\d/.test(timezone)) return `UTC${timezone}`;
   const city = (timezone.split("/").at(-1) ?? timezone).replaceAll("_", " ");
   if (city.toUpperCase() === "UTC") return "UTC";
@@ -77,8 +79,6 @@ const withinDay = (minutes: ReadonlyArray<number>, hours: ReadonlyArray<number>)
   return span && { over: `Every hour from ${clockTime(span[0], minute)} to ${clockTime(span[1], minute)}`, names: true };
 };
 
-const capitalised = (text: string): string => `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
-
 /** Days of the week, as "every" goes before them ("weekday") and as a sentence goes on with them ("on weekdays"). */
 const weekdaysInWords = (weekdays: ReadonlyArray<number>): { readonly every: string; readonly on: string } => {
   if (weekdays.length === 0) return { every: "day", on: "" };
@@ -119,8 +119,11 @@ const daysInWords = (
   return months.length === 0 ? { start: `${capitalised(monthly)} and every ${weekly.every}`, on: `${monthly} and ${weekly.on}` } : undefined;
 };
 
-/** "Every weekday at 07:00, London time", or undefined for an expression that has no short sentence or cannot be read. */
-export const timingInWords = (cronExpr: string, timezone: string): string | undefined => {
+/**
+ * "Every weekday at 07:00, London time", and without its end when no zone is given. Undefined for an expression
+ * that has no short sentence or cannot be read.
+ */
+export const timingInWords = (cronExpr: string, timezone?: string): string | undefined => {
   const parsed = parseCronExpression(cronExpr, timezone);
   if (!parsed.ok) return undefined;
   const { cron } = parsed;
@@ -139,7 +142,8 @@ export const timingInWords = (cronExpr: string, timezone: string): string | unde
   const within = withinDay(minutes, hours);
   if (days === undefined || within === undefined) return undefined;
 
-  if ("at" in within) return `${days.start} ${within.at}, ${zoneInWords(timezone)}`;
+  const zone = timezone === undefined ? "" : `, ${zoneInWords(timezone)}`;
+  if ("at" in within) return `${days.start} ${within.at}${zone}`;
   const sentence = days.on === "" ? within.over : `${within.over} ${days.on}`;
-  return within.names || days.on !== "" ? `${sentence}, ${zoneInWords(timezone)}` : sentence;
+  return within.names || days.on !== "" ? `${sentence}${zone}` : sentence;
 };
