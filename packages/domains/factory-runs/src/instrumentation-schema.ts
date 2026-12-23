@@ -32,6 +32,7 @@ export const FactoryEventTypeSchema = Schema.Literals([
   "worker_booted",
   "worker_registered",
   "worker_heartbeat",
+  // Written at every renewal, before only a lost lease was an event.
   "worker_lease_renewed",
   "worker_lease_lost",
   "worker_drained",
@@ -86,6 +87,7 @@ export const FactoryEventTypeSchema = Schema.Literals([
   "schedule_skipped",
   "schedule_missed",
   "schedule_deleted",
+  // Written for every piece of an agent's answer, before they were left out of the log.
   "agent_stream_item",
   "run_history_pruned",
   "local_files_moved",

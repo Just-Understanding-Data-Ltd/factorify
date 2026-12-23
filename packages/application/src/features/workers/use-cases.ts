@@ -77,13 +77,9 @@ export const renewWorkerLease = useCase({
         leaseTtlSec,
         now: new Date(),
       });
-      yield* deps.instrumentation.emit({
-        eventType: renewal.renewed ? "worker_lease_renewed" : "worker_lease_lost",
-        actor: `worker:${workerId}`,
-        workerId,
-        runId: input.runId,
-        payload: { renewed: renewal.renewed, leaseTtlSec },
-      });
+      if (!renewal.renewed) {
+        yield* deps.instrumentation.emit({ eventType: "worker_lease_lost", actor: `worker:${workerId}`, workerId, runId: input.runId, payload: { leaseTtlSec } });
+      }
       // A pending cancel request tells the worker to stop the attempt and report it (INV-DISPATCH-005).
       return { ok: true as const, renewed: renewal.renewed, leaseTtlSec, leaseExpiresAt: renewal.leaseExpiresAt, cancelRequested: renewal.cancelRequested };
     }),

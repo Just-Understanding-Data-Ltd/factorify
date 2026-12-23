@@ -11,6 +11,7 @@ import { listApprovals, resolveApproval } from "./features/approvals/use-cases";
 import { listRuns } from "./features/run-telemetry/use-cases";
 import { eventLog, ingestEvent } from "./features/events/use-cases";
 import { createQueue, drainQueue, listQueues, pauseQueue, pushCsvToQueue, resumeQueue } from "./features/queues/use-cases";
+import { recordRunStreamItem } from "./features/run-transcripts/use-cases";
 import {
   claimRun,
   deregisterWorker,
@@ -273,6 +274,27 @@ describe("event use cases", () => {
     expect(page.countsByType).toContainEqual({ event_type: "ui_page_viewed", cnt: 3 });
     await run(ingestEvent.run(deps, { ...envelope("workbench", "ui_verdict_clicked"), caller: "operator" }));
     expect((await run(eventLog.run(deps, { eventType: "ui_verdict_clicked, ui_page_viewed", limit: 50 }))).events).toHaveLength(4);
+  });
+
+  // The log is kept for ever, and a run's page shows its newest: these came every few seconds, and hid whatever else happened.
+  it("logs no piece of an answer and no renewal of a lease, but that a lease was lost", async () => {
+    const { deps, events } = await setup();
+    await run(registerWorker.run(deps, register));
+    await run(deps.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId: "r1", title: "R", payloadJson: "{}" }] }));
+    const attempt = (await run(claimRun.run(deps, { workerId: "w1" }))).job?.attempts ?? 0;
+    const logged = async () => (await run(eventLog.run(deps, { limit: 200 }))).events.map(({ event_type }) => event_type);
+    const before = await logged();
+    // One of each every 30 seconds, for an hour.
+    for (let n = 0; n < 120; n += 1) {
+      await run(recordRunStreamItem.run(deps, { runId: "r1", sessionId: "s1", stageId: "draft", itemId: "answer", itemType: "message_delta", detailText: "word ", appendDelta: true }));
+      expect(await run(renewWorkerLease.run(deps, { workerId: "w1", runId: "r1", attempt }))).toMatchObject({ renewed: true });
+    }
+    expect(await logged()).toEqual(before);
+    // An open page still hears of each piece.
+    expect(events.filter(({ type }) => type === "agent.stream")).toHaveLength(120);
+
+    expect(await run(renewWorkerLease.run(deps, { workerId: "w1", runId: "r1", attempt: attempt + 1 }))).toMatchObject({ renewed: false });
+    expect(await logged()).toEqual(["worker_lease_lost", ...before]);
   });
 });
 

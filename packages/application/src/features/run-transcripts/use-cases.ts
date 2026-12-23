@@ -45,20 +45,11 @@ export const listRunStreamItems = useCase({
 
 export const recordRunStreamItem = useCase({
   ...contract.recordRunStreamItem,
-  deps: ["dispatch", "agentTranscripts", "instrumentation", "bus"],
+  deps: ["dispatch", "agentTranscripts", "bus"],
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
-      const run = yield* deps.dispatch.requireRun(runId);
+      yield* deps.dispatch.requireRun(runId);
       const item = yield* deps.agentTranscripts.upsertStreamItem(runId, input);
-      yield* deps.instrumentation.emit({
-        eventType: "agent_stream_item",
-        actor: `agent:${item.protocol}`,
-        runId,
-        factoryId: run.factory_id,
-        stageId: item.stage_id,
-        sessionId: item.session_id,
-        payload: { itemId: item.id, itemType: item.item_type, status: item.status, title: item.title },
-      });
       deps.bus.emit("agent.stream", {
         runId,
         sessionId: item.session_id,
