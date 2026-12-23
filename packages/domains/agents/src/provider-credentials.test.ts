@@ -235,14 +235,35 @@ describe("provider credentials service", () => {
       }),
     );
     const signedOut = (await run(service.listProviders())).find((p) => p.providerId === "claude");
-    expect(signedOut).toMatchObject({ oauthStatus: "unauthenticated", oauthAccount: "me@example.com" });
+    expect(signedOut).toMatchObject({ oauthStatus: "unauthenticated", oauthAccount: null });
   });
 
 /** The provider as an operator sees it. */
   const viewOf = async (service: ReturnType<typeof setup>["service"], providerId: string) =>
     must((await run(service.listProviders())).find((view) => view.providerId === providerId), providerId);
-  const status = (providerId: string, oauthStatus: "authenticated" | "unauthenticated", oauthAccount?: string) => ({
+  const status = (providerId: string, oauthStatus: "authenticated" | "unauthenticated" | "unknown", oauthAccount?: string | null) => ({
     providerStatuses: [{ providerId, oauthStatus, ...(oauthAccount === undefined ? {} : { oauthAccount }) }],
+  });
+
+  // T3 Code says that it signs in by itself, and after its first turn only that somebody is signed in.
+  it("takes nothing for the account that was said before the sign-in changed", async () => {
+    const { service } = setup();
+    await run(service.ensureDefaults());
+    const after = async (oauthStatus: "authenticated" | "unauthenticated" | "unknown", oauthAccount?: string | null) => {
+      await run(service.updateOAuthFlowFromWorker(status("t3", oauthStatus, oauthAccount)));
+      const known = await viewOf(service, "t3");
+      return [known.oauthStatus, known.oauthAccount];
+    };
+    expect(await after("unknown", "signs in by itself")).toEqual(["unknown", "signs in by itself"]);
+    expect(await after("unknown")).toEqual(["unknown", "signs in by itself"]);
+    expect(await after("authenticated")).toEqual(["authenticated", null]);
+    expect(await after("authenticated", "me@example.com")).toEqual(["authenticated", "me@example.com"]);
+    expect(await after("authenticated")).toEqual(["authenticated", "me@example.com"]);
+    // Somebody is, and the agent does not say who: not the one from before.
+    expect(await after("authenticated", null)).toEqual(["authenticated", null]);
+    await after("authenticated", "me@example.com");
+    expect(await after("unauthenticated")).toEqual(["unauthenticated", null]);
+    expect(await after("unknown")).toEqual(["unknown", null]);
   });
 
   // It was called signed out after a wrong code, and stayed "pending" for ever after a cancel.

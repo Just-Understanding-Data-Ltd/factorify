@@ -4,7 +4,7 @@
  * drives. The caller hands in the cipher; plaintext keys reach only `resolveForWorker`, and no
  * view, log line or error carries a key or its ciphertext.
  */
-import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, or } from "drizzle-orm";
 import type { Effect } from "effect";
 import { currentProtocol, infoForProtocol, PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, refuse, type SecretsCipher } from "@factorify/runtime";
@@ -462,21 +462,15 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
       inTransaction(db, (tx) => {
         const ts = new Date().toISOString();
         if (input.flowId) applyFlowReport(tx, input.flowId, input, ts);
-        for (const st of input.providerStatuses ?? []) {
+        for (const { providerId, oauthStatus, oauthAccount } of input.providerStatuses ?? []) {
+          const known = selectProvider(tx, providerId);
           // "unknown" means that the worker could not tell, as an agent did not answer or has no way to ask, so it
-          // never undoes a completed sign-in. A missing account keeps the one on record. updated_at stays, as below.
-          tx.update(providerCredentials)
-            .set({
-              oauth_status: st.oauthStatus,
-              ...(typeof st.oauthAccount === "string" ? { oauth_account: st.oauthAccount } : {}),
-            })
-            .where(
-              and(
-                eq(providerCredentials.provider_id, st.providerId),
-                st.oauthStatus === "unknown" ? ne(providerCredentials.oauth_status, "authenticated") : undefined,
-              ),
-            )
-            .run();
+          // never undoes a completed sign-in.
+          if (!known || (oauthStatus === "unknown" && known.oauth_status === "authenticated")) continue;
+          // Without a word on the account the one on record stays, but only while the state is the one it was said with.
+          const account = oauthAccount !== undefined ? oauthAccount : known.oauth_status === oauthStatus ? known.oauth_account : null;
+          // updated_at stays, as below.
+          tx.update(providerCredentials).set({ oauth_status: oauthStatus, oauth_account: account }).where(eq(providerCredentials.provider_id, providerId)).run();
         }
         storeReports(tx, input, ts);
       }),
