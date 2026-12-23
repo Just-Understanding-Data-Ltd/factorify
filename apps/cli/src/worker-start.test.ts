@@ -7,7 +7,6 @@ import { e2e, WORKER_TOKEN } from "@factorify/worker/testing";
 import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "./factorify-cli";
-import { runWorkerCommand } from "./worker-start";
 
 const { openLab } = e2e();
 /** A vertical whose one workflow makes a page. */
@@ -71,7 +70,7 @@ const run = async (args: ReadonlyArray<string>, env: Readonly<Record<string, str
     lines.push(line);
     if (line.startsWith("Worker ")) stopping.abort();
   };
-  const result = await runWorkerCommand(["start", ...args], { env, baseUrl, print, stop: stopping.signal });
+  const result = await runFactorifyCli(["worker", "start", ...args], { env, baseUrl, print, stop: stopping.signal });
   return { ...result, lines };
 };
 
@@ -141,7 +140,7 @@ describe("factorify worker start", () => {
   const carryPage = async (lab: Awaited<ReturnType<typeof openLab>>, settings: Readonly<Record<string, string>>) => {
     await lab.push("pages", "run_page");
     const stopping = new AbortController();
-    const worker = runWorkerCommand(["start", "--verticals", PAGES], {
+    const worker = runFactorifyCli(["worker", "start", "--verticals", PAGES], {
       env: { ...project().env, ...settings, PATH: process.env["PATH"], FACTORIFY_WORKER_TOKEN: WORKER_TOKEN },
       baseUrl: lab.base,
       print: () => undefined,

@@ -1,8 +1,3 @@
-/** `--name value` and `--name=value` arguments, or the sentence that says which one is wrong. */
-type Flags =
-  | { readonly ok: true; readonly values: ReadonlyMap<string, string> }
-  | { readonly ok: false; readonly message: string };
-
 /** What a command line may hold. */
 export interface Takes {
   /** How many arguments that belong to no flag, such as a run's id: the fewest and the most. */
@@ -65,20 +60,4 @@ export const readCommandLine = (
   if (words.length > most) return { ok: false, message: `Unexpected argument: ${words[most]}` };
   if (words.length < least) return { ok: false, message: "Something is missing" };
   return { ok: true, line: { words, values, switches } };
-};
-
-/** Every argument must be a flag with a value. The last of two flags with one name wins. */
-export const readFlags = (args: ReadonlyArray<string>): Flags => {
-  const values = new Map<string, string>();
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i] ?? "";
-    if (!arg.startsWith("--")) return { ok: false, message: `Unexpected argument: ${arg}` };
-    const flag = readFlag(arg);
-    const value = valueOf(flag, args[i + 1]);
-    // Only the name: what follows "=" may be a token.
-    if (!flag.name || value === undefined) return { ok: false, message: `--${flag.name} needs a value` };
-    if (flag.inline === undefined) i += 1;
-    values.set(flag.name, value);
-  }
-  return { ok: true, values };
 };

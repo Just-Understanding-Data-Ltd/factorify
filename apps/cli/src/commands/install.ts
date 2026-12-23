@@ -156,7 +156,7 @@ export const install: Command = {
     const settings = Option.isSome(kept) ? yield* readSettings(envFile) : yield* gather(role, typed, context);
     const other = FLAGS.find(({ setting }) => typed[setting] !== undefined && typed[setting] !== settings[setting]);
     if (other) return yield* refuse(`${envFile} is there already and is used as it is, but it does not say ${other.setting}=${typed[other.setting]}. Change it there, or leave --${other.flag} out.`);
-    const [running] = yield* runningOf([{ id, pid: undefined, code: { role, folder: checkout, settings }, isOurs: true }], context);
+    const [running] = yield* runningOf([{ id, pid: undefined, code: { role, folder: checkout, settings } }], context);
     if (running) yield* checkPlane(running);
 
     if (Option.isSome(kept)) {

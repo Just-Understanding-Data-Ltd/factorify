@@ -5,7 +5,7 @@ import { programEnvironment, readWorkerQueues, takeGpu } from "@factorify/worker
 import { Effect, Layer, Queue, type Scope } from "effect";
 import { ChildProcess } from "effect/process";
 import type { CommandResult } from "./commands/command";
-import { readFlags } from "./flags";
+import { readCommandLine } from "./flags";
 
 /** How long what the command started may take to end once it is told to. */
 const GRACE_MS = 10_000;
@@ -105,11 +105,9 @@ export const runWithGpu = async (
   if (args.length === 0 || options.some((arg) => arg === "--help" || arg === "-h")) return { exitCode: 0, stdout: `${usage}\n`, stderr: "" };
   const [program, ...rest] = end === -1 ? [] : args.slice(end + 1);
   if (program === undefined) return mistake("Write the command to run after --");
-  const flags = readFlags(options);
-  if (!flags.ok) return mistake(flags.message);
-  const { queue, memory, ...others } = Object.fromEntries(flags.values);
-  const [unknown] = Object.keys(others);
-  if (unknown !== undefined) return mistake(`Unknown option: --${unknown}`);
+  const read = readCommandLine(options, { words: [0, 0], values: ["queue", "memory"], switches: [] });
+  if (!read.ok) return mistake(read.message);
+  const { queue, memory } = Object.fromEntries(read.line.values);
   const memoryGb = memory === undefined ? undefined : Number(/^(\d+(?:\.\d+)?)gb$/i.exec(memory)?.[1] ?? 0);
   if (memoryGb === 0) return mistake(`--memory takes a size like 20gb, not ${memory}`);
   const named = queue === undefined ? undefined : readWorkerQueues({ [queue]: 1 });

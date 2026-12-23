@@ -13,7 +13,7 @@ import { attempt, carryOut, makeMachine, said } from "./testing";
 
 const { open } = cliTests();
 
-const service = (role: Role, settings: Settings, id = `factorify-${role}.service`): KnownService => ({ id, pid: 1, code: { role, folder: "/opt/factorify", settings }, isOurs: false });
+const service = (role: Role, settings: Settings, id = `factorify-${role}.service`): KnownService => ({ id, pid: 1, code: { role, folder: "/opt/factorify", settings } });
 
 /** A machine, and a shell on it with these settings. */
 const setup = (env: Settings = {}, shell = "http://127.0.0.1:4310") => {
@@ -34,7 +34,7 @@ describe("what speaks for a service", () => {
       service("worker", { FACTORIFY_WORKER_NAME: "Film worker", FACTORIFY_CONTROL_PLANE_URL: "http://elsewhere:4310/" }),
       service("worker", { FACTORIFY_HOST_SLUG: "Big-Box.lan", FACTORIFY_URL: "http://one:1", FACTORIFY_CONTROL_PLANE_URL: "http://two:2" }),
       service("worker", { FACTORIFY_WORKER_ID: "mine" }),
-      { id: "factorify-script.service", pid: 7, code: undefined, isOurs: false },
+      { id: "factorify-script.service", pid: 7, code: undefined },
     );
     expect(found).toMatchObject([
       { role: "control-plane", plane: { baseUrl: "http://127.0.0.1:4999" } },

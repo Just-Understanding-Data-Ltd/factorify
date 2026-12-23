@@ -268,7 +268,7 @@ describe("factorify cp", () => {
   });
 
   it("calls any use case from flags and --json, with the worker token", async () => {
-    const r = { ...recorder(), bearerToken: "tok" };
+    const r = { ...recorder(), env: { FACTORIFY_WORKER_TOKEN: "tok" } };
     expect((await runFactorifyCli(["cp", "schedules.get", "--scheduleId", "sch 1"], r)).exitCode).toBe(0);
     expect(r.sent[0]).toMatchObject({ method: "GET", url: "http://cp.local/v1/schedules/sch%201", body: "" });
     expect(r.sent[0]?.headers.get("authorization")).toBe("Bearer tok");

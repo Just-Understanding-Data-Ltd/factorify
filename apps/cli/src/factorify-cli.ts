@@ -1,5 +1,4 @@
 import { resolve } from "node:path";
-import { codeVersion } from "@factorify/config";
 import type { ControlPlaneFetch } from "@factorify/application/control-plane/catalog";
 import { cancel } from "./commands/cancel";
 import { type Command, type CommandResult, printed, runCommand } from "./commands/command";
@@ -15,7 +14,7 @@ import { watch } from "./commands/watch";
 import { makeControlPlane, planeAddress } from "./control-plane";
 import { type Machine, thisMachine } from "./machine/machine";
 import { runWithGpu } from "./with-gpu";
-import { runWorkerCommand } from "./worker-start";
+import { worker } from "./worker-start";
 
 /** The commands by what is typed, one word or two. */
 const COMMANDS: ReadonlyMap<string, Command> = new Map([
@@ -31,6 +30,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map([
   ["install", install],
   ["update", update],
   ["uninstall", uninstall],
+  ["worker", worker],
   ...SHORTCUTS,
   ["cp list", cpList],
   ["cp", cpCall],
@@ -38,8 +38,6 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map([
 
 interface FactorifyCliOptions {
   readonly baseUrl?: string;
-  readonly bearerToken?: string;
-  readonly operatorToken?: string;
   readonly fetchImpl?: ControlPlaneFetch;
   /** The settings, instead of this process's own. */
   readonly env?: Readonly<Record<string, string | undefined>>;
@@ -56,11 +54,10 @@ export const runFactorifyCli = async (
   opts: FactorifyCliOptions = {},
 ): Promise<CommandResult> => {
   const { env = process.env, machine = thisMachine() } = opts;
-  const baseUrl = opts.baseUrl || planeAddress(env);
   const plane = makeControlPlane({
-    baseUrl,
-    workerToken: opts.bearerToken ?? env["FACTORIFY_WORKER_TOKEN"] ?? "",
-    operatorToken: opts.operatorToken ?? env["FACTORIFY_OPERATOR_TOKEN"] ?? "",
+    baseUrl: opts.baseUrl || planeAddress(env),
+    workerToken: env["FACTORIFY_WORKER_TOKEN"] ?? "",
+    operatorToken: env["FACTORIFY_OPERATOR_TOKEN"] ?? "",
     fetch: opts.fetchImpl,
   });
   const [group] = argv;
@@ -101,16 +98,6 @@ export const runFactorifyCli = async (
   if (command) return runCommand(command, argv.slice(name.split(" ").length), { env, plane, machine, print: opts.print ?? (() => undefined), stop: opts.stop });
 
   if (group === "with-gpu") return runWithGpu(argv.slice(1));
-
-  if (group === "worker") {
-    return runWorkerCommand(argv.slice(1), {
-      env,
-      baseUrl,
-      version: codeVersion(machine.checkout),
-      print: opts.print ?? (() => undefined),
-      ...(opts.stop ? { stop: opts.stop } : {}),
-    });
-  }
 
   return { exitCode: 2, stdout: "", stderr: `Unknown factorify command: ${argv.join(" ")}\n` };
 };

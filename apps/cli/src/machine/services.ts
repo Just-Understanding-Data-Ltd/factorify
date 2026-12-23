@@ -147,8 +147,6 @@ export const serviceManager = (machine: Machine): ServiceManager | undefined =>
 export interface KnownService extends Service {
   /** What it runs. Undefined when that is nothing of ours, or cannot be told because it does not run. */
   readonly code: Code | undefined;
-  /** Whether `factorify install` wrote its file. */
-  readonly isOurs: boolean;
 }
 
 /** Every service that is called Factorify's, and what each runs. */
@@ -163,10 +161,10 @@ export const findServices = Effect.fnUntraced(function* (machine: Machine) {
       const ours = Option.isSome(file) ? readServiceFile(file.value) : undefined;
       if (ours) {
         const settings = yield* readSettings(ours.envFile);
-        return { ...service, code: { role: ours.role, folder: ours.checkout, settings }, isOurs: true } satisfies KnownService;
+        return { ...service, code: { role: ours.role, folder: ours.checkout, settings } } satisfies KnownService;
       }
       const code = service.pid === undefined ? undefined : yield* codeOf(machine, service.pid);
-      return { ...service, code, isOurs: false } satisfies KnownService;
+      return { ...service, code } satisfies KnownService;
     }),
   );
 });

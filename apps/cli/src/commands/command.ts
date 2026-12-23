@@ -34,6 +34,8 @@ export interface CommandContext {
 export interface Command {
   readonly usage: ReadonlyArray<string>;
   readonly takes: Takes;
+  /** What it answers when it is stopped. By default nothing, with the exit code 130 of a program that Ctrl-C ended. */
+  readonly stopped?: CommandResult;
   readonly run: (line: CommandLine, context: CommandContext) => Effect.Effect<CommandResult, CommandFailure, NodeServices.NodeServices>;
 }
 
@@ -52,7 +54,7 @@ export const runCommand = (
   if (!read.ok) return Promise.resolve({ exitCode: 2, stdout: "", stderr: `${read.message}\n${usage}\n` });
   const { stop } = context;
   const stopped = Effect.callback<CommandResult>((resume) => {
-    const answer = () => resume(Effect.succeed({ exitCode: 130, stdout: "", stderr: "" }));
+    const answer = () => resume(Effect.succeed(command.stopped ?? { exitCode: 130, stdout: "", stderr: "" }));
     if (stop?.aborted) answer();
     else stop?.addEventListener("abort", answer, { once: true });
   });
