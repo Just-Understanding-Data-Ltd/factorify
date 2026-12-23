@@ -116,6 +116,17 @@ describe("the provider settings", () => {
     expect(signingIn(null).subscription("workbench/ProvidersPoll", { _tag: "PollTick" }).pending).toEqual([]);
   });
 
+  it("keep the other saved values when one is changed before the provider is clicked", () => {
+    const saved = { baseUrl: "https://api.example.com", defaultModel: "sonnet", homePath: "/h" };
+    const open = (authMode: "oauth" | "api_key") => HtmlScene.start(ProvidersPage, {}).loaded("providers", [providerView("claude", { ...saved, authMode })]);
+    const saves = (changed: { readonly authMode: "oauth" | "api_key"; readonly baseUrl?: string; readonly homePath?: string }) =>
+      UpdateProviderCommand.make({ providerId: "claude", ...saved, ...changed }).pipe(anyAnswer);
+    const save = button("Save Provider Settings");
+    open("oauth").click(button(/^BYOK API Key/)).click(save).expectHas(saves({ authMode: "api_key" }));
+    open("api_key").type(HtmlLocator.placeholder("https://openrouter.ai/api/v1"), "https://b.example.com").click(save).expectHas(saves({ authMode: "api_key", baseUrl: "https://b.example.com" }));
+    open("oauth").type(HtmlLocator.placeholder("Leave blank for default CLI home"), "/other").click(save).expectHas(saves({ authMode: "oauth", homePath: "/other" }));
+  });
+
   it("name the page in the browser's tab", () => {
     expect(Story.head(HtmlScene.start(ProvidersPage, {}).current)).toEqual([Head.title("Providers · Factorify")]);
   });
