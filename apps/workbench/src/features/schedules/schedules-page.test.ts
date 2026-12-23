@@ -52,6 +52,8 @@ describe("the schedules", () => {
     open({ ...tides, factory_id: "gone", obstacle: { kind: "factory", message: 'Factory "gone" does not exist' } })
       .expect(text("gone", { exact: true })).toExist()
       .click(button("Choose another factory")).childEmit(ScheduleForm, "schedule form", ScheduleFormEvents.Closed());
+    open({ ...tides, obstacle: { kind: "values", message: "What it starts its runs with does not fit" } }).expect(text("No next run")).toExist().click(button("Change the start values"))
+      .childEmit(ScheduleForm, "schedule form", ScheduleFormEvents.Closed());
     open({ ...tides, timezone: "Mars/Base", obstacle: { kind: "timing", message: 'There is no time zone "Mars/Base"' } }).expect(text("No next run")).toExist().click(button("Choose other times"))
       .childEmit(ScheduleForm, "schedule form", ScheduleFormEvents.Closed());
   });

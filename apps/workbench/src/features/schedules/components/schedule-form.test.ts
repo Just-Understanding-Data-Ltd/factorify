@@ -165,6 +165,12 @@ describe("the form of a schedule", () => {
     form.childEmit(...unfolded).expect(select("Queue")).toHaveValue("closed").expect(select("Arm")).toHaveValue("arm-9");
   });
 
+  it("opens at the start values when those are what has to be put right, and says why", () => {
+    const misfit = { ...saved, obstacle: { kind: "values", message: 'What it starts its runs with does not fit what "articles" takes' } } as const;
+    open(misfit, [misfit]).expect(text('What it starts its runs with does not fit what "articles" takes. It starts nothing until that is put right.')).toExist().expect(box("Topic")).toHaveValue("Tides");
+    open(saved).expect(text("until that is put right")).toBeAbsent().expect(box("Topic")).toBeAbsent();
+  });
+
   it("says when somebody else has changed the schedule since, and overwrites only what was changed here", () => {
     const changed = text("This schedule was changed while the form was open");
     open(saved, [{ ...saved, skipped_runs: 2, updated_at: "2026-12-21T07:01:00.000Z" }]).expect(changed).toBeAbsent();

@@ -10,8 +10,15 @@ interface Said {
   readonly detail?: string;
 }
 
-/** Whether something has to be put right before it can start anything at all. */
-export const isStopped = ({ obstacle }: WorkflowScheduleRow): boolean => obstacle?.kind === "timing" || obstacle?.kind === "factory";
+/** What to do about each obstacle with which it starts nothing at all. The others pass by themselves. */
+const REMEDIES: Readonly<Partial<Record<NonNullable<WorkflowScheduleRow["obstacle"]>["kind"], string>>> = {
+  timing: "Choose other times",
+  factory: "Choose another factory",
+  values: "Change the start values",
+};
+
+/** What somebody has to do before it can start anything, or undefined. */
+export const remedyFor = ({ obstacle }: WorkflowScheduleRow): string | undefined => (obstacle ? REMEDIES[obstacle.kind] : undefined);
 
 const isDue = ({ next_run_at }: WorkflowScheduleRow, now: number): boolean => Date.parse(next_run_at) <= now;
 
@@ -21,7 +28,7 @@ export const nextInWords = (schedule: WorkflowScheduleRow, now: number): string 
 
 export const nextOf = (schedule: WorkflowScheduleRow, now: number): Said => {
   if (schedule.status === "paused") return { text: "Off" };
-  if (isStopped(schedule)) return { text: "No next run" };
+  if (remedyFor(schedule) !== undefined) return { text: "No next run" };
   if (isDue(schedule, now)) return { text: "Next run any moment now" };
   const here = fmtDayAndTime(schedule.next_run_at, now);
   const elsewhere = here !== fmtDayAndTime(schedule.next_run_at, now, schedule.timezone);

@@ -26,12 +26,13 @@ describe("when a schedule runs next", () => {
     expect(nextOf(row({ timezone: "Europe/Lisbon" }), now).detail).toBe("Today at 07:00");
   });
 
-  it("is any moment when it is due, and never while it is off, its times cannot be read or its factory cannot run", () => {
+  it("is any moment when it is due, and never while it is off or something has to be put right first", () => {
     expect(nextOf(row({ next_run_at: "2026-12-21T06:00:00.000Z" }), now)).toEqual({ text: "Next run any moment now" });
     expect(nextInWords(row({ next_run_at: "2026-12-21T05:59:58.000Z" }), now)).toBe("any moment now");
     expect(nextOf(row({ status: "paused" }), now)).toEqual({ text: "Off" });
-    expect(nextOf(row({ obstacle: { kind: "timing", message: "There is no time zone" } }), now)).toEqual({ text: "No next run" });
-    expect(nextOf(row({ obstacle: { kind: "factory", message: "There is no factory" } }), now)).toEqual({ text: "No next run" });
+    for (const kind of ["timing", "factory", "values"] as const) expect(nextOf(row({ obstacle: { kind, message: "It cannot run" } }), now)).toEqual({ text: "No next run" });
+    // These pass by themselves.
+    for (const kind of ["skipping", "waiting", "missed"] as const) expect(nextOf(row({ obstacle: { kind, message: "Not yet" } }), now)).toMatchObject({ text: "Next run in 1 hour" });
   });
 });
 

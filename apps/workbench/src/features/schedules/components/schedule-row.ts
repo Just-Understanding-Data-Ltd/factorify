@@ -5,7 +5,7 @@ import { Button } from "@wb/components/ui/button";
 import type { MenuAction } from "@wb/components/ui/menu";
 import { FactoryLine, ListRow, type RowControls, RowWarning } from "@wb/features/schedules/components/list-row";
 import { RunLink } from "@wb/features/schedules/components/run-link";
-import { isStopped, lastInWords, nextOf, type Tone } from "@wb/features/schedules/schedule-row-words";
+import { lastInWords, nextOf, remedyFor, type Tone } from "@wb/features/schedules/schedule-row-words";
 import { fmtAgo } from "@wb/lib/format";
 import { PencilIcon, PlayIcon, Trash2Icon } from "@wb/lib/icons";
 import { timingInWords, zoneInWords } from "@wb/lib/schedule-words";
@@ -38,16 +38,14 @@ const Timing = <Msg>(h: Html.H<Msg>, { cron_expr, timezone, batch_size }: Workfl
 const Obstacle = <Msg>(h: Html.H<Msg>, { schedule, now, onEdit }: { readonly schedule: WorkflowScheduleRow; readonly now: number; readonly onEdit: Msg }) => {
   const { obstacle, openRuns, skipped_runs: skipped } = schedule;
   if (!obstacle) return null;
-  const stopped = isStopped(schedule);
+  const remedy = remedyFor(schedule);
   const run = obstacle.kind === "skipping" || obstacle.kind === "waiting" ? openRuns?.oldest : undefined;
   return RowWarning(
     h,
-    { stopped },
+    { stopped: remedy !== undefined },
     `${obstacle.message}.${obstacle.kind === "skipping" && skipped > 0 ? ` ${counted(skipped, "time")} so far.` : ""} `,
     run ? RunLink(h, { class: "font-medium text-foreground underline", runId: run.id }).children(`Open that run, from ${fmtAgo(run.created_at, now)}`) : null,
-    stopped
-      ? Button(h, { variant: "link", class: "h-auto p-0 text-xs font-medium text-foreground underline" }).on("click", () => onEdit).children(obstacle.kind === "timing" ? "Choose other times" : "Choose another factory")
-      : null,
+    remedy === undefined ? null : Button(h, { variant: "link", class: "h-auto p-0 text-xs font-medium text-foreground underline" }).on("click", () => onEdit).children(remedy),
   );
 };
 

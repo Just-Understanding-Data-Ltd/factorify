@@ -20,11 +20,12 @@ export type ScheduledRun = typeof ScheduledRunSchema.Type;
 
 /**
  * Why a schedule starts nothing, or has left a time out: its times cannot be read (`timing`), its factory
- * cannot run (`factory`), it leaves times out while a run of it is open (`skipping`), one waits for that run
- * (`waiting`), or Factorify was not running when it was last due (`missed`).
+ * cannot run (`factory`) or cannot read what the schedule starts its runs with (`values`), it leaves times out
+ * while a run of it is open (`skipping`), one waits for that run (`waiting`), or Factorify was not running when
+ * it was last due (`missed`).
  */
 export const ScheduleObstacleSchema = Schema.Struct({
-  kind: Schema.Literals(["timing", "factory", "skipping", "waiting", "missed"]),
+  kind: Schema.Literals(["timing", "factory", "values", "skipping", "waiting", "missed"]),
   message: Schema.String,
 });
 export type ScheduleObstacle = typeof ScheduleObstacleSchema.Type;

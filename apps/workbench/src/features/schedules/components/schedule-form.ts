@@ -62,6 +62,9 @@ const subject = (
   };
 };
 
+/** Why its factory cannot read what a saved schedule starts its runs with, or undefined. */
+const misfitOf = (saved: WorkflowScheduleRow | null): string | undefined => (saved?.obstacle?.kind === "values" ? saved.obstacle.message : undefined);
+
 export const ScheduleForm = Html.component({
   name: "ScheduleForm",
   props: Schema.Struct({
@@ -87,7 +90,7 @@ export const ScheduleForm = Html.component({
     queues: { query: IntakeQueuesQuery, args: () => ({}) },
   },
 }).make({
-  init: ({ props: { saved, timing } }) => ({ draft: saved === null ? newDraft(timing, ownZone()) : draftOf(saved), restOpen: false, busy: false, refusal: null }),
+  init: ({ props: { saved, timing } }) => ({ draft: saved === null ? newDraft(timing, ownZone()) : draftOf(saved), restOpen: misfitOf(saved) !== undefined, busy: false, refusal: null }),
   update: {
     Changed: ($, { change: changed }) => $.evolve({ draft: { ...$.model.draft, ...changed }, refusal: null }),
     PickedFactory: ($, { factoryId }) => $.evolve({ draft: withFactory($.model.draft, factoryId, $.props.saved && draftOf($.props.saved)), refusal: null }),
@@ -122,11 +125,12 @@ export const ScheduleForm = Html.component({
     const factoryId = draft.factoryId || (factory?.id ?? "");
     const name = draft.name ?? suggestedName;
     const arms = lastLoaded(h.queries.bandits)?.arms ?? [];
+    const misfit = misfitOf(saved);
     const notice = deleted
       ? "This schedule was deleted while the form was open. You can create it again from what is here."
       : changedSince
         ? "This schedule was changed while the form was open. What you leave alone here stays as it is there."
-        : undefined;
+        : misfit && `${misfit}. It starts nothing until that is put right.`;
     // What is wrong is said at its field, and here when that cannot be seen.
     const lacks = factories === null ? "The factories are still loading" : answer.ok || answer.about === "when" || (answer.about === "rest" && restOpen) ? undefined : answer.message;
 

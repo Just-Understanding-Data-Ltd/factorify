@@ -197,7 +197,7 @@ describe("an input that its factory's workflow cannot read", () => {
     const outdated = `What it starts its runs with does not fit what "strict" takes: Missing key at ["audience"]`;
     expect(yield* refusal(triggerSchedule.run(t.deps, { scheduleId: schedule.id }))).toBe(`bad_request: ${outdated}`);
     expect(yield* t.deps.schedules.tickDueSchedules(new Date(schedule.next_run_at), 3_600)).toMatchObject([{ outcome: "skipped", createdRunIds: [] }]);
-    expect(yield* t.deps.schedules.getSchedule(schedule.id)).toMatchObject({ last_error: outdated, obstacle: { kind: "factory", message: outdated } });
+    expect(yield* t.deps.schedules.getSchedule(schedule.id)).toMatchObject({ last_error: outdated, obstacle: { kind: "values", message: outdated } });
     expect((yield* change({ name: "Now and then", status: "paused" })).schedule).toMatchObject({ name: "Now and then", status: "paused" });
     expect((yield* change({ payloadJson: '{"topic":"Tea","audience":"cooks"}', status: "active" })).schedule).toMatchObject({ obstacle: null });
     expect((yield* triggerSchedule.run(t.deps, { scheduleId: schedule.id })).createdRunIds).toHaveLength(1);

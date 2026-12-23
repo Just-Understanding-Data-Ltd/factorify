@@ -32,10 +32,15 @@ const inOrder = asc(sql`${factoryRuns}.rowid`);
 
 const runOf = ({ id, status, created_at, updated_at }: ScheduledRun): ScheduledRun => ({ id, status, created_at, updated_at });
 
-const obstacleOf = (row: WorkflowSchedule, factoryObstacle: string | undefined, hasOpenRun: boolean, now: Date): ScheduleObstacle | null => {
+/** Why a factory can run nothing, and what it says of the values that a schedule has. */
+const factoryChecks = (db: ControlPlaneSqlite, id: string) => ({ refusal: factoryRefusal(db, id), misfit: scheduleMisfit(db, id) });
+
+const obstacleOf = (row: WorkflowSchedule, { refusal, misfit }: ReturnType<typeof factoryChecks>, hasOpenRun: boolean, now: Date): ScheduleObstacle | null => {
   const next = computeNextFire(row.cron_expr, row.timezone, now);
   if (!next.ok) return { kind: "timing", message: next.message };
-  if (factoryObstacle !== undefined) return { kind: "factory", message: factoryObstacle };
+  if (refusal !== undefined) return { kind: "factory", message: refusal };
+  const unread = misfit(parseJsonObject(row.payload_json));
+  if (unread !== undefined) return { kind: "values", message: unread };
   if (row.status === "paused") return null;
   if (row.buffered_pending === 1) return { kind: "waiting", message: "It was due while its last run was going, and starts as soon as that has ended" };
   if (row.last_error === LEFT_OUT && row.overlap_policy === "skip" && hasOpenRun) {
@@ -75,18 +80,16 @@ export const scheduleViewer = (db: ControlPlaneSqlite, rows: ReadonlyArray<Workf
       .all(),
     ({ scheduleId }) => scheduleId,
   );
-  /** Why a factory can run nothing, and what it says of the values that a schedule has. */
-  const factories = new Map([...new Set(rows.map((row) => row.factory_id))].map((id) => [id, { refusal: factoryRefusal(db, id), misfit: scheduleMisfit(db, id) }] as const));
+  const factories = new Map([...new Set(rows.map((row) => row.factory_id))].map((id) => [id, factoryChecks(db, id)] as const));
   return (row: WorkflowSchedule): WorkflowScheduleView => {
     const openRuns = open[row.id] ?? [];
     const [oldest] = openRuns;
-    const factory = factories.get(row.factory_id);
     return {
       ...row,
       upcomingRuns: row.status === "active" ? computeUpcomingFireIsos(row.cron_expr, row.timezone, 3, now) : [],
       lastRuns: (last[row.id] ?? []).map(runOf),
       openRuns: { count: openRuns.length, oldest: oldest ? runOf(oldest) : null },
-      obstacle: obstacleOf(row, factory?.refusal ?? factory?.misfit(parseJsonObject(row.payload_json)), oldest !== undefined, now),
+      obstacle: obstacleOf(row, factories.get(row.factory_id) ?? factoryChecks(db, row.factory_id), oldest !== undefined, now),
     };
   };
 };
