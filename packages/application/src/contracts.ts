@@ -9,6 +9,7 @@ import * as approvals from "./features/approvals/contract";
 import * as bandits from "./features/bandits/contract";
 import * as benchmarks from "./features/benchmarks/contract";
 import * as comparisons from "./features/comparisons/contract";
+import * as economics from "./features/economics/contract";
 import * as enrichments from "./features/enrichments/contract";
 import * as events from "./features/events/contract";
 import * as factories from "./features/factories/contract";
@@ -36,6 +37,7 @@ export const controlPlaneContracts = {
   workflowSignals,
   studio,
   factories,
+  economics,
   annotations,
   comparisons,
   bandits,

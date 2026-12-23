@@ -1,5 +1,5 @@
 /** What a run's stages cost: the spend ledger, and the totals kept on the run and on its arm. */
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { spendEntries } from "@domains/spend/schema";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { factoryRuns } from "./schema";
@@ -15,6 +15,43 @@ interface RunSpend {
 }
 
 const entryId = ({ runId, attempt, stageId }: Pick<RunSpend, "runId" | "attempt" | "stageId">) => `spd_${runId}_a${attempt}_${stageId}`;
+
+/** The stage of an attempt that an entry is for, as `entryId` has it. */
+const stageOf = (id: string, runId: string): { readonly attempt: number; readonly stageId: string } | undefined => {
+  const start = `spd_${runId}_a`;
+  const [, attempt, stageId] = (id.startsWith(start) ? /^(\d+)_(.*)$/su.exec(id.slice(start.length)) : null) ?? [];
+  return attempt === undefined || stageId === undefined ? undefined : { attempt: Number(attempt), stageId };
+};
+
+/** All that was paid for these runs, each amount with the stage of an attempt that it was for, if its entry names one. */
+export const billedOfRuns = (db: ControlPlaneSqlite, runIds: ReadonlyArray<string>) =>
+  db
+    .select({ id: spendEntries.id, runId: spendEntries.run_id, millicents: spendEntries.millicents })
+    .from(spendEntries)
+    .where(and(inArray(spendEntries.run_id, [...runIds]), eq(spendEntries.cost_kind, "billed")))
+    .all()
+    .flatMap(({ id, runId, millicents }) => (runId === null ? [] : [{ runId, millicents, stage: stageOf(id, runId) }]));
+
+/** What was paid for the runs of a factory from one instant until another, which is left out, whenever each run started. */
+export const billedOfFactory = (
+  db: ControlPlaneSqlite,
+  { factoryId, armRefs, from, until }: { readonly factoryId: string; readonly armRefs?: ReadonlyArray<string> | undefined; readonly from?: string | undefined; readonly until?: string | undefined },
+): number =>
+  db
+    .select({ total: sql`COALESCE(SUM(${spendEntries.millicents}), 0)`.mapWith(Number) })
+    .from(spendEntries)
+    .where(
+      and(
+        eq(spendEntries.factory_id, factoryId),
+        eq(spendEntries.cost_kind, "billed"),
+        from === undefined ? undefined : gte(spendEntries.created_at, from),
+        until === undefined ? undefined : lt(spendEntries.created_at, until),
+        armRefs === undefined
+          ? undefined
+          : inArray(spendEntries.run_id, db.select({ id: factoryRuns.id }).from(factoryRuns).where(and(eq(factoryRuns.factory_id, factoryId), inArray(factoryRuns.arm_id, [...armRefs])))),
+      ),
+    )
+    .get()?.total ?? 0;
 
 /** Whether a stage of an attempt had a cost of its own. */
 export const hadCost = (db: ControlPlaneSqlite, stage: Parameters<typeof entryId>[0]): boolean =>

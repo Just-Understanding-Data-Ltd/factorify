@@ -1,5 +1,7 @@
 /** The control plane, open to be looked at while a random history is carried out on it. */
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
+import { readEconomics } from "@domains/factory-runs";
+import { TotalsSum } from "@domains/spend";
 import type { OpenHistoryTrial } from "@factorify/sdk/journal-rules/histories/testing";
 import { HUMAN_APPROVAL_SIGNAL } from "@factorify/sdk/protocol";
 import { resolveApproval } from "../../../features/approvals/use-cases";
@@ -74,6 +76,24 @@ const audit = (): ReadonlyArray<string> => {
   ];
 };
 
+const Paid = Schema.Struct({ all: Schema.Number, kept: Schema.Number });
+/** All that the run paid, and what of it was for the work that its journal has at the end. */
+const PAID = `SELECT COALESCE(SUM(s.millicents), 0) AS "all", COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN s.millicents END), 0) AS kept
+  FROM spend_entries s LEFT JOIN workflow_journal j
+    ON j.run_id = s.run_id AND s.id = 'spd_r1_a' || j.attempt || '_' || j.activity_name AND j.status <> 'invalidated' AND json_extract(j.result_json, '$.ok')
+  WHERE s.run_id = 'r1'`;
+
+/** The events of a run tell what its work cost for as long as anybody asks. As long as there is a journal, it has to say the same. */
+const costs = Effect.gen(function* () {
+  const { byArm } = yield* readEconomics(t.db.orm, { factoryId: "trial" });
+  const { making, rework, scrap, stopped, open } = TotalsSum.combineAll(byArm.values()).lines;
+  const told = [making, rework, scrap, stopped, open].map(({ known }) => Option.getOrElse(known.billed, () => 0)).join();
+  const [{ all, kept } = { all: 0, kept: 0 }] = rows(Paid, PAID);
+  const { status } = t.runRow("r1");
+  const right = (status === "passed" ? [kept, all - kept, 0, 0, 0] : status === "cancelled" ? [0, 0, 0, all, 0] : [0, 0, all, 0, 0]).join();
+  return told === right ? [] : [`the run is ${status}, and making, rework, scrap, stopped and open cost ${told}, not ${right}`];
+});
+
 /** Calls that come too late, or from somebody they are not for. Answers with those that were taken all the same. */
 const stray = Effect.gen(function* () {
   const status = yield* statusOf("r1");
@@ -117,7 +137,7 @@ export const openHistory: OpenHistoryTrial = (rule) =>
       };
     }).pipe(Effect.orDie),
     stray: Effect.orDie(stray),
-    audit: Effect.sync(audit),
+    audit: Effect.orDie(Effect.map(costs, (wrong) => [...audit(), ...wrong])),
     ledger: Effect.sync(
       () =>
         new Map(

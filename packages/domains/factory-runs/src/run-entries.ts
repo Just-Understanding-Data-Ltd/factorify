@@ -38,7 +38,7 @@ export const asEntryRow = (row: JournalRow | undefined): RunEntryRow | undefined
   return kind !== null && started_seq !== null ? { ...row, kind, started_seq } : undefined;
 };
 
-const entryKey = (runId: string, name: string): string => `step:${runId}:${name}`;
+export const entryKey = (runId: string, name: string): string => `step:${runId}:${name}`;
 
 const OutcomeJson = Schema.fromJsonString(EntryOutcomeSchema);
 const decodeOutcome = Schema.decodeUnknownOption(OutcomeJson);

@@ -327,8 +327,26 @@ invariants:
     enforcement: integration_test
     subsystem: run-lifecycle
     test_ref: packages/application/src/workflows/run-workflow/closings.test.ts
+  - id: INV-DUR-075
+    rule: "The system shall tell what the work of a factory cost from the ledger alone, to the millicent, with each amount on one line: `making` or `rework` for a run that passed and was not called bad since, `scrap` for one that failed, was rejected, ran out of time or was called bad afterwards, `stopped` for one that somebody cancelled or terminated, and `open` for one that has not ended. Rework is each try of a step that failed, was cut off or was sent back, and what a step noted that it had bought counts by itself. A good run is one unit of what its factory says that one makes, and the units shall be told apart by who approved them, or that nobody has looked at them yet. One unit costs what all runs that ended did, divided by the units, and is no number while there are none. What nobody knows shall be told as such, with how many tries it is of, and never as free. The answer shall be the same once the history of the runs is deleted."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/application/src/features/economics/use-cases.test.ts
+  - id: INV-DUR-076
+    rule: "What a run cost shall include every run below it, however deep, while each run by itself counts once, for its own factory. What became of a run decides for all below it: what was made for one that came to nothing is lost with it. Below a good run, one that came to nothing is rework, and so is a good one whose work was thrown away when the run above it was sent back past it. That one shall count as replaced for its own factory, and make no unit. Runs that one of the same factory started shall make one unit together with it."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/application/src/features/economics/use-cases.test.ts
+  - id: INV-DUR-077
+    rule: "The cost of some days shall be that of the runs that started in them, whatever those cost or came to since, where a day begins and ends at midnight in the time zone that is asked for. It shall be told arm by arm, by whichever of its two names a run has for its arm. What was paid on those days, whichever run it was for, shall stand beside it as a number of its own."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/application/src/features/economics/use-cases.test.ts
 
 failure_modes:
+  - "A run that began in May ends in June, and its cost is in neither month, or in both. Prevented by INV-DUR-077."
+  - "An article pays for ten pictures in runs of their own. It is said to have cost what its own steps did, or the total of all factories has each picture twice. Prevented by INV-DUR-076."
+  - "A reviewer has an article written three times, half of the runs beside it fail, and nobody names a price for the checks. The report has what the last writing cost, and calls that the price of an article. Prevented by INV-DUR-075."
   - "A rubric's pass mark is raised in June, and nobody can say any more what the work of May was held to, or whether a person ever looked at it. Prevented by INV-DUR-074."
   - "The worker with the only GPU is killed three times in the middle of a film. The fourth try succeeds, and nothing says that the machine was held for the three before it. Prevented by INV-DUR-073."
   - "A key pays a provider that names no price. Every new attempt, every other worker and every other run of the day has not heard of that and pays it once more, while the books say 0 and no cap is ever reached. Prevented by INV-DUR-072."

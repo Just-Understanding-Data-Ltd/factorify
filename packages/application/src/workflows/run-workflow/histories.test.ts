@@ -13,7 +13,7 @@ import { trialConfig } from "./trial/testing";
 
 useWorkflowTest(() => trialConfig);
 
-// @spec INV-WF-007, INV-WF-013, INV-WF-017, INV-WF-019, INV-WF-020, INV-WF-021, INV-WF-029, INV-WF-038, INV-WF-072, INV-DUR-003, INV-DUR-011
+// @spec INV-WF-007, INV-WF-013, INV-WF-017, INV-WF-019, INV-WF-020, INV-WF-021, INV-WF-029, INV-WF-038, INV-WF-072, INV-DUR-003, INV-DUR-011, INV-DUR-075
 it("a run ends the same whatever goes wrong on the way", { timeout: 86_400_000 }, async () => {
   expect(await Effect.runPromise(searchHistories(openHistory, 100, "packages/application/src/workflows/run-workflow/histories.test.ts"))).toBe("");
 });

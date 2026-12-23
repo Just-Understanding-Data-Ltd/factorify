@@ -1,6 +1,6 @@
 /** What the steps of runs used, whoever paid for it. The ledger beside it holds only what was paid. */
 import type { ControlPlaneSqlite } from "@factorify/runtime";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { stepUsage } from "./schema";
 
 /** The table of `stepUsage`, for the database to be made with. */
@@ -71,6 +71,20 @@ export const recordStepUsage = (
   }));
   db.insert(stepUsage).values(rows).onConflictDoNothing().run();
 };
+
+/** What each step of these runs used, a row for each answer. */
+export const usageOfRuns = (db: ControlPlaneSqlite, runIds: ReadonlyArray<string>) =>
+  db
+    .select({
+      runId: stepUsage.run_id,
+      attempt: stepUsage.attempt,
+      step: stepUsage.step,
+      authMode: stepUsage.auth_mode,
+      listPriceMillicents: stepUsage.list_price_millicents,
+    })
+    .from(stepUsage)
+    .where(inArray(stepUsage.run_id, [...runIds]))
+    .all();
 
 /** What a cap counts: one run, or everything since then, in one queue when it is that queue's. */
 export type Counted = { readonly runId: string } | { readonly since: string; readonly queueId?: string };
