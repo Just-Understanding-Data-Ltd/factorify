@@ -20,8 +20,18 @@ describe("a typed workflow's entries", () => {
   it("knows what going back to an entry does again: what started after it finished", () => {
     const [facts, long] = [entry("facts", 1, 4), entry("long", 2, 9)];
     const entries = [facts, long, entry("draft", 5, 6), entry("judge", 7, 8)];
-    expect(names(doneAgainWith(entries, facts))).toEqual(["draft", "judge"]);
-    expect(doneAgainWith(entries, long)).toEqual([]);
+    expect(names(doneAgainWith(entries, facts, "waiting-human-review"))).toEqual(["draft", "judge"]);
+    expect(doneAgainWith(entries, long, "waiting-human-review")).toEqual([]);
+  });
+
+  // The page left these out, though a step that is tried again is paid for again.
+  // @spec INV-WF-020
+  it("knows that a run that ended without passing also tries again what failed, whenever that was", () => {
+    const [music, caption] = [entry("music", 1, 2, { status: "failed" }), entry("caption", 5, 6)];
+    const entries = [music, entry("cut", 3, 4), caption];
+    for (const status of ["failed", "rejected", "cancelled", "timed_out"]) expect(names(doneAgainWith(entries, caption, status)), status).toEqual(["music"]);
+    for (const status of ["passed", "waiting-human-review", "queued"]) expect(doneAgainWith(entries, caption, status), status).toEqual([]);
+    expect(names(doneAgainWith(entries, music, "failed"))).toEqual(["cut", "caption"]);
   });
 
   it("looks first at what the run is doing, then at what it waits for, then at the last thing it did", () => {

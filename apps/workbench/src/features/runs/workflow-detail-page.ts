@@ -361,6 +361,7 @@ export const WorkflowDetailPage = Html.component({
         const historyDeleted = data.run.history_pruned_at != null;
         const groups = entries ? [] : buildCompactGroups(data);
         const entryActions: EntryActions<typeof DetailMsg.Type> = {
+          runStatus: data.run.status,
           resuming: model.resuming,
           onRewind: (name) => DetailMsg.RewindTo({ name, withNote: effectiveTab === "dag" }),
           onOpenRun: (runId) => DetailMsg.GoWorkflow({ runId }),

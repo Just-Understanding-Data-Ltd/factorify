@@ -1,5 +1,5 @@
-import { artifactUrl } from "@factorify/application/control-plane/schemas";
-import type { RunEntry } from "@factorify/sdk/protocol";
+import { artifactUrl, listed } from "@factorify/application/control-plane/schemas";
+import { isNote, type RunEntry } from "@factorify/sdk/protocol";
 import type { Html } from "effect/ui/html";
 import { JsonViewer } from "@wb/features/runs/components/json-viewer";
 import { Badge } from "@wb/components/ui/badge";
@@ -16,6 +16,7 @@ const storedFilename = (uri: string): string => uri.slice(uri.lastIndexOf("/") +
 
 /** What an entry's page offers to do, shared by the entry list and the graph. */
 export interface EntryActions<Msg> {
+  readonly runStatus: string;
   readonly resuming: boolean;
   readonly onRewind: (name: string) => Msg;
   readonly onOpenRun: (runId: string) => Msg;
@@ -24,11 +25,12 @@ export interface EntryActions<Msg> {
   readonly onOpenAgent: (name: string, sessionId: string) => Msg;
 }
 
-const rewindHint = (entries: ReadonlyArray<RunEntry>, entry: RunEntry): string => {
-  const others = doneAgainWith(entries, entry).length;
-  return others === 0
-    ? "Does this entry again."
-    : `Does this entry again, and the ${others === 1 ? "one that" : `${others} that`} started after it finished.`;
+/** How many entries the hint names. */
+const NAMED = 8;
+
+const rewindHint = (entries: ReadonlyArray<RunEntry>, entry: RunEntry, runStatus: string): string => {
+  const others = doneAgainWith(entries, entry, runStatus).flatMap(({ name }) => (isNote(name) ? [] : [name]));
+  return others.length === 0 ? "Does this entry again." : `Does this entry again, and ${listed(others, NAMED)}.`;
 };
 
 /** Everything the journal holds on one entry, and what can be done with it. */
@@ -153,7 +155,7 @@ export const EntryDetail = <Msg>(
                 .attr("placeholder", "What should it do differently? (optional)")
             : null,
           h.div.class("flex flex-wrap items-center justify-end gap-3").children(
-            h.span.class("text-[11px] text-muted-foreground").children(rewindHint(opts.entries, entry)),
+            h.span.class("text-[11px] text-muted-foreground").children(rewindHint(opts.entries, entry, actions.runStatus)),
             Button(h, { variant: "outline", size: "sm", props: { disabled: actions.resuming } })
               .on("click", () => actions.onRewind(entry.name))
               .children(Icon(h, RotateCcwIcon, { class: "size-3.5" }), actions.resuming ? "Rewinding..." : `Rewind to ${entry.name}`),

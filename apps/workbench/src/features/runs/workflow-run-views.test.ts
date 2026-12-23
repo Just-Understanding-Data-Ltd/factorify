@@ -128,6 +128,14 @@ describe("a run's page", () => {
     open(waitingRun).click(row("approve@10")).expect(button(/^Rewind to/)).toBeAbsent();
   });
 
+  it("says what going back does again, so that a person can tell what it costs", () => {
+    const entries = [entry("music", 1, 2, { status: "failed" }), entry("cut", 3, 4), entry("cut##job", 3, 4), entry("caption", 5, 6)];
+    const saysOf = (status: string, key: string) => open(workflowRunData(entries, { run: { status } })).click(row(key));
+    saysOf("failed", "caption@5").expect(text("Does this entry again, and music.")).toExist();
+    saysOf("failed", "music@1").expect(text("Does this entry again, and cut and caption.")).toExist();
+    saysOf("passed", "caption@5").expect(text("Does this entry again.")).toExist();
+  });
+
   it("draws the entries so far, and opens the one that is picked", () => {
     const node = attr("data-graph-node");
     const scene = open(waitingRun, { tab: "dag" });

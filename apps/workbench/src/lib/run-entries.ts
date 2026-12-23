@@ -1,5 +1,6 @@
 /** Reading a typed workflow's run: its journal's entries, in the order they started. */
 import { Schema } from "effect";
+import { isTerminalRunStatus } from "@factorify/application/control-plane/schemas";
 import { criteriaIn, type CriterionResult, isNote, type RunEntry, WorkflowRefSchema, type WorkflowRef } from "@factorify/sdk/protocol";
 import { parseJsonSafe } from "./format";
 
@@ -25,10 +26,16 @@ export const forgottenEntries = (entries: ReadonlyArray<RunEntry>): ReadonlyArra
 /** Whether a run can go back to this entry: only what finished can be done again, and never a step's note by itself. */
 export const canRewindTo = ({ status, name }: RunEntry): boolean => (status === "completed" || status === "failed") && !isNote(name);
 
-/** What going back to `entry` does again besides itself: everything that started after it finished. */
-export const doneAgainWith = (entries: ReadonlyArray<RunEntry>, entry: RunEntry): ReadonlyArray<RunEntry> => {
+/**
+ * What going back to `entry` does again besides itself, as the control plane decides it (INV-WF-020): everything that
+ * started after it finished, and in a run that ended without passing also what failed.
+ */
+export const doneAgainWith = (entries: ReadonlyArray<RunEntry>, entry: RunEntry, runStatus: string): ReadonlyArray<RunEntry> => {
   const { finishedSeq } = entry;
-  return finishedSeq === null ? [] : currentEntries(entries).filter((other) => other.startedSeq > finishedSeq);
+  const failedToo = runStatus !== "passed" && isTerminalRunStatus(runStatus);
+  return currentEntries(entries).filter(
+    (other) => other.name !== entry.name && ((finishedSeq !== null && other.startedSeq > finishedSeq) || (failedToo && other.status === "failed")),
+  );
 };
 
 /** The entry to look at first: what the run is doing or waiting for now, else the last thing it did. */
