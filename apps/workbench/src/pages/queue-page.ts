@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { EXAMPLE_FACTORY } from "@wb/domain/factory-choice";
+import { chosenFactory } from "@wb/domain/factory-choice";
 import { QueryView } from "@wb/components/shell/query-view";
 import { FactoryFilter, factoryOptions } from "@wb/components/shared/factory-filter";
 import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
@@ -16,7 +16,7 @@ import { Textarea } from "@wb/components/ui/textarea";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { Icon } from "@wb/lib/icon";
 import { BadgeCheckIcon, GitBranchIcon, UploadIcon } from "@wb/lib/icons";
-import { answeredBy, FactoriesQuery, loadedOr, PushCsvCommand, refresh, RunsListQuery } from "@wb/queries";
+import { answeredBy, FactoriesQuery, lastLoaded, PushCsvCommand, refresh, RunsListQuery } from "@wb/queries";
 import { navigatePush, navigateReplace, navigateTable, openRun, reviewRun, WorkbenchRoute } from "@wb/routes";
 
 const WAITING_FOR_A_PERSON = "human-approval";
@@ -60,6 +60,7 @@ export const QueuePage = Html.component({
     cursorHistory: Schema.Array(Schema.String),
     showCsv: Schema.Boolean,
     csvDraft: Schema.String,
+    /** Empty until one is picked: the batch is for the factory that the list is filtered to. */
     csvFactoryId: Schema.String,
     pushing: Schema.Boolean,
   }),
@@ -84,7 +85,7 @@ export const QueuePage = Html.component({
     cursorHistory: [],
     showCsv: false,
     csvDraft: 'title,payload\nSample Run 1,{"topic":"intro"}',
-    csvFactoryId: $.props.factory ?? EXAMPLE_FACTORY,
+    csvFactoryId: "",
     pushing: false,
   }),
   head: () => [Head.title("Queue | Factorify")],
@@ -107,14 +108,15 @@ export const QueuePage = Html.component({
       ToggleCsvPush: () => $.evolve({ showCsv: !$.model.showCsv }),
       CsvDraftChanged: ({ value }) => $.evolve({ csvDraft: value }),
       CsvFactoryChanged: ({ value }) => $.evolve({ csvFactoryId: value }),
-      SubmitCsv: () =>
-        $.evolve({ pushing: true }).run(
-          PushCsvCommand.make({
-            queueId: "default",
-            factoryId: $.model.csvFactoryId || EXAMPLE_FACTORY,
-            csvText: $.model.csvDraft,
-          }).pipe(ends(() => QueueMsg.ActionSucceeded({ message: "CSV batch pushed to default queue" }))),
-        ),
+      SubmitCsv: () => {
+        const factory = chosenFactory($.model.csvFactoryId || $.props.factory, lastLoaded($.queries.factories) ?? []);
+        if (!factory) return $;
+        return $.evolve({ pushing: true }).run(
+          PushCsvCommand.make({ queueId: "default", factoryId: factory.id, csvText: $.model.csvDraft }).pipe(
+            ends(() => QueueMsg.ActionSucceeded({ message: "CSV batch pushed to default queue" })),
+          ),
+        );
+      },
       OpenReview: ({ runId }) => $.run(reviewRun(runId)),
       OpenWorkflow: ({ runId }) => $.run(openRun(runId)),
       ActionSucceeded: ({ message: text }) =>
@@ -130,7 +132,8 @@ export const QueuePage = Html.component({
   },
   view: (h, model) => {
     const activeBucket = h.props.bucket ?? WAITING_FOR_A_PERSON;
-    const factories = loadedOr(h.queries.factories, []);
+    const factories = lastLoaded(h.queries.factories) ?? [];
+    const csvFactory = chosenFactory(model.csvFactoryId || h.props.factory, factories);
 
     return h.div.class("space-y-4").children(
       h.div.class("flex flex-wrap items-center justify-between gap-2").children(
@@ -150,7 +153,7 @@ export const QueuePage = Html.component({
               NativeSelect(h, {
                 size: "sm",
                 class: "w-56 text-xs",
-                value: model.csvFactoryId,
+                value: csvFactory?.id ?? "",
                 onChange: ({ value }) => QueueMsg.CsvFactoryChanged({ value }),
               }).children(factoryOptions(h, factories)),
               Textarea(h, {
@@ -158,7 +161,7 @@ export const QueuePage = Html.component({
                 props: { value: model.csvDraft },
                 onUpdate: ({ value }) => QueueMsg.CsvDraftChanged({ value }),
               }),
-              Button(h, { size: "sm", props: { disabled: model.pushing } })
+              Button(h, { size: "sm", props: { disabled: model.pushing || !csvFactory } })
                 .on("click", () => QueueMsg.SubmitCsv())
                 .children(model.pushing ? "Pushing..." : "Push Batch"),
             ),

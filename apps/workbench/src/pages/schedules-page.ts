@@ -13,9 +13,9 @@ import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { Textarea } from "@wb/components/ui/textarea";
 import { ArmBuilderStateSchema, ArmPayloadSelector, initialArmBuilderState } from "@wb/components/workflows/arm-payload-selector";
 import { scheduleTriggerToast } from "@wb/domain/action-outcome";
-import { EXAMPLE_FACTORY } from "@wb/domain/factory-choice";
+import { chosenFactory } from "@wb/domain/factory-choice";
 import { serializeTypedDraftToJson } from "@wb/domain/typed-draft";
-import type { FactoryRow, WorkflowScheduleRow } from "@wb/domain/types";
+import type { WorkflowScheduleRow } from "@wb/domain/types";
 import { fmtDateTime, isJson } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import {
@@ -37,6 +37,7 @@ import {
   TriggerScheduleCommand,
   UpdateScheduleCommand,
   answeredBy,
+  lastLoaded,
   refresh,
   loadedOr,
 } from "@wb/queries";
@@ -79,12 +80,6 @@ const SchedMsg = UiSchema.TaggedEnum({
 const ends = answeredBy((message) => SchedMsg.ActionError({ message }));
 const did = (message: string) => SchedMsg.ActionDone({ message });
 
-/** The factory a schedule is for: the first there is while none is picked. */
-const pickedFactory = (picked: string, factories: ReadonlyArray<FactoryRow>) => {
-  const factory = factories.find(({ id }) => id === picked) ?? factories[0];
-  return { id: factory?.id ?? (picked || EXAMPLE_FACTORY), payloadFields: factory?.payloadFields ?? [] };
-};
-
 const statusBadgeTone = (status: WorkflowScheduleRow["status"]): string =>
   status === "active"
     ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
@@ -96,6 +91,7 @@ export const SchedulesPage = Html.component({
   model: Schema.Struct({
     showCreate: Schema.Boolean,
     name: Schema.String,
+    /** Empty until one is picked. */
     factoryId: Schema.String,
     armId: Schema.String,
     armBuilder: ArmBuilderStateSchema,
@@ -129,8 +125,9 @@ export const SchedulesPage = Html.component({
     busy: false,
   }),
   head: () => [Head.title("Schedules · Factorify")],
-  update: ($, message) =>
-    SchedMsg.match(message, {
+  update: ($, message) => {
+    const factory = chosenFactory($.model.factoryId, lastLoaded($.queries.factories) ?? []);
+    return SchedMsg.match(message, {
       Refresh: () => $.run(refresh("all")),
       ToggleCreateForm: () => $.evolve({ showCreate: !$.model.showCreate }),
       NameChanged: ({ value }) => $.evolve({ name: value }),
@@ -144,15 +141,14 @@ export const SchedulesPage = Html.component({
       ArmBuilderChanged: ({ builder }) => $.evolve({ armBuilder: builder }),
       SubmitCreateArm: () => {
         const b = $.model.armBuilder;
-        if (!b.slug.trim()) return $;
-        const factory = pickedFactory($.model.factoryId, loadedOr($.queries.factories, []));
+        if (!b.slug.trim() || !factory) return $;
         return $.evolve({ armBuilder: { ...b, creating: true } }).run(
           CreateBanditArmCommand.make({
             factoryId: factory.id,
             slug: b.slug.trim(),
             role: b.role,
             status: b.status,
-            configJson: serializeTypedDraftToJson(factory.payloadFields, b.values),
+            configJson: serializeTypedDraftToJson(factory.payloadFields ?? [], b.values),
           }).pipe(ends((res) => SchedMsg.ArmCreated({ armId: res.arm.id, slug: res.arm.slug }))),
         );
       },
@@ -169,12 +165,12 @@ export const SchedulesPage = Html.component({
       PayloadChanged: ({ value }) => $.evolve({ payloadJson: value }),
       SubmitCreate: () => {
         const m = $.model;
-        if (!m.name.trim() || !m.cronExpr.trim()) return $;
+        if (!m.name.trim() || !m.cronExpr.trim() || !factory) return $;
         const batchNum = Math.max(1, Math.min(50, Number.parseInt(m.batchSize, 10) || 1));
         return $.evolve({ busy: true }).run(
           CreateScheduleCommand.make({
             name: m.name.trim(),
-            factoryId: m.factoryId.trim() || loadedOr($.queries.factories, [])[0]?.id || EXAMPLE_FACTORY,
+            factoryId: factory.id,
             queueId: m.queueId.trim() || "default",
             armId: m.armId || "auto",
             cronExpr: m.cronExpr.trim(),
@@ -215,10 +211,11 @@ export const SchedulesPage = Html.component({
           busy: false,
           armBuilder: { ...$.model.armBuilder, creating: false },
         }),
-    }),
+    });
+  },
   view: (h, model) => {
-    const factories = loadedOr(h.queries.factories, []);
-    const factory = pickedFactory(model.factoryId, factories);
+    const factories = lastLoaded(h.queries.factories) ?? [];
+    const factory = chosenFactory(model.factoryId, factories);
     const allArms = loadedOr(h.queries.bandits, null)?.arms ?? [];
     const payloadValid = isJson(model.payloadJson.trim() || "{}");
 
@@ -302,10 +299,10 @@ export const SchedulesPage = Html.component({
                       NativeSelect(h, {
                         size: "sm",
                         class: "h-8 w-full text-xs font-mono bg-zinc-900",
-                        value: factory.id,
+                        value: factory?.id ?? "",
                         onChange: ({ value }) => SchedMsg.FactoryChanged({ value }),
                       }).children(
-                        nativeSelectOptions(h, factories.length > 0 ? factories.map(({ id }) => id) : [EXAMPLE_FACTORY]),
+                        nativeSelectOptions(h, factories.map(({ id }) => id)),
                       ),
                     ),
                     TextField(h, { label: "Intake Queue", value: model.queueId, onChange: SchedMsg.QueueChanged, placeholder: "default", mono: true }),
@@ -326,10 +323,10 @@ export const SchedulesPage = Html.component({
                   ),
 
                   ArmPayloadSelector(h, {
-                    factoryId: factory.id,
+                    factoryId: factory?.id ?? "",
                     selectedArmId: model.armId,
                     arms: allArms,
-                    payloadFields: factory.payloadFields,
+                    payloadFields: factory?.payloadFields ?? [],
                     builder: model.armBuilder,
                     onSelectArm: (value) => SchedMsg.ArmChanged({ value }),
                     onBuilderChange: (builder) => SchedMsg.ArmBuilderChanged({ builder }),
@@ -367,7 +364,7 @@ export const SchedulesPage = Html.component({
               Button(h, { variant: "outline", size: "sm" })
                 .on("click", () => SchedMsg.ToggleCreateForm())
                 .children("Cancel"),
-              Button(h, { size: "sm", props: { disabled: model.busy || !model.name.trim() || !model.cronExpr.trim() || !payloadValid } })
+              Button(h, { size: "sm", props: { disabled: model.busy || !model.name.trim() || !model.cronExpr.trim() || !payloadValid || !factory } })
                 .on("click", () => SchedMsg.SubmitCreate())
                 .children(model.busy ? "Saving..." : "Create Schedule"),
             ),

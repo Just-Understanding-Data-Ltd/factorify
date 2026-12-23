@@ -45,6 +45,11 @@ const factories = [
   factoryRow("articles", { name: "Articles", payloadFields: [{ key: "topic", label: "Topic", type: "string" }, { key: "count", label: "Count", type: "number", defaultValue: 3 }] }),
   factoryRow("clips", { name: "Clips" }),
 ];
+/** What a select shows, by the label above it. */
+const under = (label: string) =>
+  Locator.make(`the select under ${label}`, (root) =>
+    Locator.all(root, Locator.tag("div")).filter((div) => Locator.textOf(div).startsWith(label)).slice(-1).flatMap((div) => Locator.all(div, Locator.tag("select"))),
+  );
 const bandits: BanditsPageData = {
   arms: [armRow(), armRow({ id: "arm-2", slug: "warm" })],
   gepa: { enabled: false, howToEnable: null, factories: [] },
@@ -95,6 +100,14 @@ describe("the schedules", () => {
     form().type(placeholder('{"topicSource": "generator"}'), "{").expect(text("Invalid JSON")).toExist().expect(button("Create Schedule")).toBeDisabled();
   });
 
+  it("are for the first factory while none is picked, also when the factories could not be read again", () => {
+    const form = open().click(button("New Schedule")).type(placeholder("e.g. Daily Morning Batch"), "Nightly").loadFailed("factories", busy);
+    form.expect(under("Factory")).toHaveValue("articles").click(button("Create Schedule")).expectHas(
+      CreateScheduleCommand.make({ name: "Nightly", factoryId: "articles", queueId: "default", armId: "auto", cronExpr: "0 7 * * *", timezone: "Europe/London", overlapPolicy: "skip", batchSize: 1, payloadJson: "{}" }).pipe(anyAnswer),
+    );
+    open().click(button("New Schedule")).type(placeholder("e.g. Daily Morning Batch"), "Nightly").loaded("factories", []).expect(button("Create Schedule")).toBeDisabled();
+  });
+
   it("can have an arm made for them, with the values typed for the factory's fields", () => {
     open()
       .click(button("New Schedule"))
@@ -137,6 +150,19 @@ describe("the signed webhooks", () => {
       .click(button("Dismiss"))
       .expect(text("the-secret")).toBeAbsent()
       .expect(button("Create Webhook")).toBeAbsent();
+  });
+
+  // One that was opened before the factories had loaded once named the example factory.
+  it("are for the first factory while none is picked, also when the form was opened before they loaded", () => {
+    const form = HtmlScene.start(WebhooksSection, {})
+      .loaded("webhooks", [])
+      .keepPending("factories")
+      .click(button("New Webhook"))
+      .type(placeholder("e.g. CMS Publish or Sentry Fatal"), "Alerts")
+      .expect(button("Create Webhook")).toBeDisabled()
+      .loaded("factories", factories);
+    form.expect(under("Target Factory")).toHaveValue("articles").click(button("Create Webhook"))
+      .expectHas(CreateWebhookCommand.make({ name: "Alerts", factoryId: "articles", queueId: "default", armId: "auto" }).pipe(anyAnswer));
   });
 
   it("keep their form open, with its words, when the control plane refuses", () => {
@@ -203,6 +229,18 @@ describe("the offline benchmarks", () => {
       .fail(CreateBenchmarkSuiteCommand, busy)
       .sent(ToastProvider, toast.error({ id: "bench-fail", title: "Benchmark action failed", description: "Busy" }))
       .expect(name).toHaveValue("Silver");
+  });
+
+  it("are for the first factory each time the form is opened, until another is picked", () => {
+    const form = open()
+      .click(button("New Suite"))
+      .change(choice("clips"), "clips")
+      .click(button("Cancel"))
+      .click(button("New Suite"))
+      .type(placeholder("e.g. Golden 20 Production Runs"), "Silver");
+    form.expect(choice("clips")).toHaveValue("articles").click(button("Create Suite"))
+      .expectHas(CreateBenchmarkSuiteCommand.make({ name: "Silver", factoryId: "articles", description: "" }).pipe(anyAnswer));
+    form.loaded("factories", []).expect(button("Create Suite")).toBeDisabled();
   });
 
   // The arms that were picked for one suite were once replayed on the next.

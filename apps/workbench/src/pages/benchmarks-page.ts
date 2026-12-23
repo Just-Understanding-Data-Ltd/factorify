@@ -3,7 +3,7 @@ import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { TextField, SelectField, FormActions } from "@wb/components/ui/form-field";
 import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
-import { factoryChoices, EXAMPLE_FACTORY } from "@wb/domain/factory-choice";
+import { chosenFactory, factoryChoices } from "@wb/domain/factory-choice";
 import { QueryView } from "@wb/components/shell/query-view";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
@@ -24,6 +24,7 @@ import {
   RemoveBenchmarkCaseCommand,
   RunBenchmarkSuiteCommand,
   answeredBy,
+  lastLoaded,
   refresh,
   loadedOr,
 } from "@wb/queries";
@@ -61,6 +62,7 @@ export const BenchmarksPage = Html.component({
     selectedArmIds: Schema.Array(Schema.String),
     createOpen: Schema.Boolean,
     name: Schema.String,
+    /** Empty until one is picked. */
     factoryId: Schema.String,
     description: Schema.String,
     busy: Schema.Boolean,
@@ -111,18 +113,18 @@ export const BenchmarksPage = Html.component({
           RemoveBenchmarkCaseCommand.make({ suiteId, caseId }).pipe(ends(() => BenchMsg.Done({ message: "Removed benchmark case" }))),
         ),
       OpenRun: ({ runId }) => $.run(openRun(runId)),
-      OpenCreate: () =>
-        $.evolve({ createOpen: true, name: "", factoryId: loadedOr($.queries.factories, [])[0]?.id ?? EXAMPLE_FACTORY, description: "" }),
+      OpenCreate: () => $.evolve({ createOpen: true, name: "", factoryId: "", description: "" }),
       CloseCreate: () => $.evolve({ createOpen: false }),
       NameChanged: ({ value }) => $.evolve({ name: value }),
       FactoryChanged: ({ value }) => $.evolve({ factoryId: value }),
       DescChanged: ({ value }) => $.evolve({ description: value }),
       SubmitCreate: () => {
-        if (!$.model.name.trim()) return $;
+        const factory = chosenFactory($.model.factoryId, lastLoaded($.queries.factories) ?? []);
+        if (!$.model.name.trim() || !factory) return $;
         return $.evolve({ busy: true }).run(
           CreateBenchmarkSuiteCommand.make({
             name: $.model.name.trim(),
-            factoryId: $.model.factoryId.trim() || EXAMPLE_FACTORY,
+            factoryId: factory.id,
             description: $.model.description.trim(),
           }).pipe(ends(({ suite }) => BenchMsg.SuiteCreated({ suiteId: suite.id, name: suite.name }))),
         );
@@ -149,7 +151,8 @@ export const BenchmarksPage = Html.component({
       render: (suites) => {
         const activeSuiteId = shownSuiteId(model.selectedSuiteId, suites);
         const allArms = loadedOr(h.queries.bandits, null)?.arms ?? [];
-        const factories = loadedOr(h.queries.factories, []);
+        const factories = lastLoaded(h.queries.factories) ?? [];
+        const factory = chosenFactory(model.factoryId, factories);
 
         return h.div.class("space-y-5").children(
           h.div.class("flex flex-wrap items-center justify-between gap-3").children(
@@ -393,10 +396,10 @@ export const BenchmarksPage = Html.component({
             onClose: BenchMsg.CloseCreate(),
             body: h.div.class("space-y-3").children(
               TextField(h, { label: "Suite Name", value: model.name, onChange: BenchMsg.NameChanged, placeholder: "e.g. Golden 20 Production Runs" }),
-              SelectField(h, { label: "Factory", value: model.factoryId, onChange: BenchMsg.FactoryChanged, options: factoryChoices(factories) }),
+              SelectField(h, { label: "Factory", value: factory?.id ?? "", onChange: BenchMsg.FactoryChanged, options: factoryChoices(factories) }),
               TextField(h, { label: "Description", value: model.description, onChange: BenchMsg.DescChanged, placeholder: "What regression or quality bar this suite measures" }),
             ),
-            footer: FormActions(h, { onCancel: BenchMsg.CloseCreate(), onSubmit: BenchMsg.SubmitCreate(), submit: "Create Suite", disabled: model.busy || !model.name.trim() }),
+            footer: FormActions(h, { onCancel: BenchMsg.CloseCreate(), onSubmit: BenchMsg.SubmitCreate(), submit: "Create Suite", disabled: model.busy || !model.name.trim() || !factory }),
           }),
         );
       },

@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { TextField, SelectField, FormActions } from "@wb/components/ui/form-field";
-import { factoryChoices, EXAMPLE_FACTORY } from "@wb/domain/factory-choice";
+import { chosenFactory, factoryChoices } from "@wb/domain/factory-choice";
 import { QueryView } from "@wb/components/shell/query-view";
 import { CopyableId } from "@wb/components/shared/copyable-id";
 import { Badge } from "@wb/components/ui/badge";
@@ -23,7 +23,7 @@ import {
   WebhooksListQuery,
   answeredBy,
   refresh,
-  loadedOr,
+  lastLoaded,
 } from "@wb/queries";
 
 const WebhookMsg = UiSchema.TaggedEnum({
@@ -50,7 +50,7 @@ const WebhookMsg = UiSchema.TaggedEnum({
 const ends = answeredBy((error) => WebhookMsg.Failed({ error }));
 const did = (message: string) => WebhookMsg.Done({ message });
 
-const EMPTY_FORM = { name: "", queueId: "default", armId: "auto", filterPath: "", filterValue: "" };
+const EMPTY_FORM = { name: "", factoryId: "", queueId: "default", armId: "auto", filterPath: "", filterValue: "" };
 
 export const WebhooksSection = Html.component({
   name: "SignedWebhooksSection",
@@ -58,6 +58,7 @@ export const WebhooksSection = Html.component({
   model: Schema.Struct({
     createOpen: Schema.Boolean,
     name: Schema.String,
+    /** Empty until one is picked. */
     factoryId: Schema.String,
     queueId: Schema.String,
     armId: Schema.String,
@@ -75,16 +76,12 @@ export const WebhooksSection = Html.component({
   init: () => ({
     createOpen: false,
     ...EMPTY_FORM,
-    factoryId: "",
     busy: false,
     newSecretBanner: null,
   }),
   update: ($, message) =>
     WebhookMsg.match(message, {
-      OpenCreate: () => {
-        const factoryId = $.model.factoryId || loadedOr($.queries.factories, [])[0]?.id || EXAMPLE_FACTORY;
-        return $.evolve({ ...EMPTY_FORM, createOpen: true, factoryId });
-      },
+      OpenCreate: () => $.evolve({ ...EMPTY_FORM, createOpen: true }),
       CloseCreate: () => $.evolve({ createOpen: false }),
       NameChanged: ({ value }) => $.evolve({ name: value }),
       FactoryChanged: ({ value }) => $.evolve({ factoryId: value }),
@@ -93,11 +90,12 @@ export const WebhooksSection = Html.component({
       FilterPathChanged: ({ value }) => $.evolve({ filterPath: value }),
       FilterValueChanged: ({ value }) => $.evolve({ filterValue: value }),
       SubmitCreate: () => {
-        if (!$.model.name.trim()) return $;
+        const factory = chosenFactory($.model.factoryId, lastLoaded($.queries.factories) ?? []);
+        if (!$.model.name.trim() || !factory) return $;
         return $.evolve({ busy: true }).run(
           CreateWebhookCommand.make({
             name: $.model.name.trim(),
-            factoryId: $.model.factoryId.trim(),
+            factoryId: factory.id,
             queueId: $.model.queueId.trim() || "default",
             armId: $.model.armId.trim() || "auto",
             ...($.model.filterPath.trim() ? { filterPath: $.model.filterPath.trim() } : {}),
@@ -144,7 +142,8 @@ export const WebhooksSection = Html.component({
       errorTitle: "Unable to load signed webhooks",
       onRetry: WebhookMsg.Refresh(),
       render: (triggers) => {
-        const factories = loadedOr(h.queries.factories, []);
+        const factories = lastLoaded(h.queries.factories) ?? [];
+        const factory = chosenFactory(model.factoryId, factories);
         return h.div.class("space-y-4").children(
           h.div.class("flex flex-wrap items-center justify-between gap-2").children(
             h.div.children(
@@ -234,7 +233,7 @@ export const WebhooksSection = Html.component({
             body: h.div.class("space-y-3").children(
               h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
                 TextField(h, { label: "Trigger Name", value: model.name, onChange: WebhookMsg.NameChanged, placeholder: "e.g. CMS Publish or Sentry Fatal" }),
-                SelectField(h, { label: "Target Factory", value: model.factoryId, onChange: WebhookMsg.FactoryChanged, options: factoryChoices(factories) }),
+                SelectField(h, { label: "Target Factory", value: factory?.id ?? "", onChange: WebhookMsg.FactoryChanged, options: factoryChoices(factories) }),
               ),
               h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
                 TextField(h, { label: "Intake Queue", value: model.queueId, onChange: WebhookMsg.QueueChanged, placeholder: "default", mono: true }),
@@ -245,7 +244,7 @@ export const WebhooksSection = Html.component({
                 TextField(h, { label: "Must Equal Value", value: model.filterValue, onChange: WebhookMsg.FilterValueChanged, placeholder: "e.g. post.published", mono: true }),
               ),
             ),
-            footer: FormActions(h, { onCancel: WebhookMsg.CloseCreate(), onSubmit: WebhookMsg.SubmitCreate(), submit: "Create Webhook", disabled: model.busy || !model.name.trim() }),
+            footer: FormActions(h, { onCancel: WebhookMsg.CloseCreate(), onSubmit: WebhookMsg.SubmitCreate(), submit: "Create Webhook", disabled: model.busy || !model.name.trim() || !factory }),
           }),
         );
       },

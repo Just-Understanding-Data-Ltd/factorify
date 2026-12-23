@@ -25,6 +25,7 @@ const row = (words: string) =>
 const inspect = (runId: string) => navigatePush(WorkflowDetail({ params: { runId }, search: {} }));
 const refresh = (scope: "queue" | "workflows") => RefreshTagsCommand.make({ scope }).pipe(Command.asNoop);
 
+const busy = new WorkbenchApiError({ status: 500, message: "Busy", path: "/" });
 const factories = [factoryRow("articles"), factoryRow("clips")];
 const runs = {
   runs: [
@@ -68,17 +69,25 @@ describe("the queue", () => {
   });
 
   it("offers to try again when the runs could not be read", () => {
-    HtmlScene.start(QueuePage, {}).loaded("factories", factories).loadFailed("runs", new WorkbenchApiError({ status: 500, message: "Busy", path: "/" }))
+    HtmlScene.start(QueuePage, {}).loaded("factories", factories).loadFailed("runs", busy)
       .expect(text("Busy")).toExist().click(button("Retry")).expectHas(refresh("queue"));
   });
 
-  it("pushes a batch for a factory", () => {
-    open()
-      .click(button("Bulk CSV Push"))
-      .type(tag("textarea"), "title\nOne")
-      .change(choice("clips"), "clips")
-      .click(button("Push Batch"))
-      .expectHas(PushCsvCommand.make({ queueId: "default", factoryId: "clips", csvText: "title\nOne" }).pipe(anyAnswer));
+  describe("take a batch", () => {
+    const pushed = (factoryId: string) => PushCsvCommand.make({ queueId: "default", factoryId, csvText: "title\nOne" }).pipe(anyAnswer);
+    const typed = (props: Partial<typeof later> = {}) => open(props).click(button("Bulk CSV Push")).type(tag("textarea"), "title\nOne");
+
+    it("for the factory that is picked", () => {
+      typed().change(choice("clips"), "clips").click(button("Push Batch")).expectHas(pushed("clips"));
+    });
+
+    // It once went to the example factory, whatever was installed.
+    it("for the one the list is filtered to while none is picked, else for the first", () => {
+      typed().expect(choice("clips")).toHaveValue("articles").click(button("Push Batch")).expectHas(pushed("articles"));
+      typed({ factory: "clips" }).click(button("Push Batch")).expectHas(pushed("clips"));
+      typed().loadFailed("factories", busy).click(button("Push Batch")).expectHas(pushed("articles"));
+      typed().loaded("factories", []).expect(button("Push Batch")).toBeDisabled();
+    });
   });
 });
 
