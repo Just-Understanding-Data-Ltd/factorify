@@ -46,6 +46,13 @@ describe("the settings offered for a new arm", () => {
       { key: "openEnd", label: "Open End", type: "boolean", defaultValue: true },
       { key: "greeting", label: "Greeting", type: "string" },
     ]);
+    // What it is when it is left out comes before what an arm set it to.
+    const usual = { type: "string", description: "Where it is read", default: "at home" } as const;
+    const words = { anyOf: [{ type: "integer" }, { type: "null" }], default: null } as const;
+    expect(payloadFieldsOf({ settings: { schema: { properties: { tone: usual, maxWords: words } }, definitions: {} } }, arms).slice(3)).toEqual([
+      { key: "tone", label: "Tone", type: "string", description: "Where it is read", defaultValue: "at home" },
+      { key: "maxWords", label: "Max Words", type: "number", defaultValue: 300 },
+    ]);
     // One that declares none has none.
     expect(payloadFieldsOf({ settings: acceptedBy(Schema.Struct({})) }, arms)).toHaveLength(3);
   });

@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { acceptedBy, alternativesOf, fieldsOf, inPart, jsonSchemaOf, whyItDoesNotFit } from "./accepted-value";
 
@@ -80,6 +80,8 @@ describe("what a signal's wait accepts", () => {
 });
 
 const accepted = <A, I>(schema: Schema.Codec<A, I>) => acceptedBy(schema) ?? { schema: {}, definitions: {} };
+/** What is said of each field, by its name. */
+const saidOf = <A, I>(schema: Schema.Codec<A, I>) => Object.fromEntries(fieldsOf(accepted(schema)).map(({ name, schema: { description } }) => [name, description]));
 
 describe("the fields of an object", () => {
   const Topic = Schema.Struct({ topic: Schema.String, words: Schema.optionalKey(Schema.Finite) });
@@ -99,6 +101,26 @@ describe("the fields of an object", () => {
     }
   });
 
+  it("say what is written of them, whatever stands for them in JSON", () => {
+    const said = (description: string) => ({ description });
+    const Shot = Schema.Struct({
+      seconds: Schema.Number.annotate(said("How long")),
+      at: Schema.optional(Schema.Date.annotate(said("When"))),
+      share: Schema.NullOr(Schema.Number.annotate(said("How much"))),
+      look: Schema.String.annotate(said("How it looks")).pipe(Schema.withDecodingDefaultKey(Effect.succeed("warm"))),
+      size: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(3))).annotate(said("How large")),
+      // The words of one kind are not those of the other.
+      either: Schema.Union([Schema.Number.annotate(said("A number")), Schema.Boolean]),
+      plain: Schema.Number,
+    });
+    const words = { seconds: "How long", at: "When", share: "How much", look: "How it looks", size: "How large", either: undefined, plain: undefined };
+    expect(saidOf(Shot)).toEqual(words);
+    expect(saidOf(Shot.annotate({ identifier: "Shot" }))).toEqual(words);
+    // It is said once where JSON Schema has it already, and a field that is called something else in JSON is left as it is.
+    expect(accepted(Schema.Struct({ note: Schema.optional(Schema.String.annotate(said("Why"))) })).schema.properties).toEqual({ note: { anyOf: [{ type: "string", description: "Why" }, { type: "null" }] } });
+    expect(saidOf(Schema.Struct({ a: Schema.Number.annotate(said("A")), b: Schema.Number }).pipe(Schema.encodeKeys({ a: "b", b: "a" })))).toEqual({ a: undefined, b: undefined });
+  });
+
   it("can be asked about before all of them are there", () => {
     for (const whole of [accepted(Topic), accepted(Topic.annotate({ identifier: "Topic" }))]) {
       expect(whyItDoesNotFit(whole, {})).toBe('Missing key at ["topic"]');
@@ -116,6 +138,23 @@ describe("what is accepted, for whoever reads it", () => {
     expect(jsonSchemaOf(accepted(Schema.String))).toEqual({ type: "string" });
     expect(jsonSchemaOf(accepted(Name))).toEqual({ $ref: "#/$defs/Name", $defs: { Name: { type: "string" } } });
     expect(jsonSchemaOf(accepted(Schema.Struct({}).annotate({ description: "Nothing" })))).toEqual({ type: "object", description: "Nothing" });
+  });
+
+  it("says of a number just that, however deep it is, and not the words for those that JSON lacks", () => {
+    const Page = Schema.Struct({ length: Schema.Number.annotate({ description: "In words" }), parts: Schema.Array(Schema.Struct({ share: Schema.optional(Schema.Number) })) });
+    const size = { type: "number", description: "In words" };
+    const parts = { type: "array", items: { type: "object", properties: { share: { anyOf: [{ type: "number" }, { type: "null" }] } }, additionalProperties: true } };
+    const page = { type: "object", properties: { length: size, parts }, required: ["length", "parts"], additionalProperties: true };
+    expect(jsonSchemaOf(accepted(Schema.Number))).toEqual({ type: "number" });
+    expect(jsonSchemaOf(accepted(Page))).toEqual(page);
+    expect(jsonSchemaOf(accepted(Page.annotate({ identifier: "Page" })))).toEqual({ $ref: "#/$defs/Page", $defs: { Page: page } });
+    expect(jsonSchemaOf(accepted(Schema.Int.annotate({ description: "How many" })))).toEqual({ type: "integer", description: "How many" });
+    // Bounds and words that somebody asked for are there, and so is a value that only looks like a schema.
+    expect(jsonSchemaOf(accepted(Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 5 })))))).toEqual({ type: "integer", minimum: 1, maximum: 5 });
+    expect(jsonSchemaOf(accepted(Schema.Int.pipe(Schema.check(Schema.isGreaterThan(3)))))).toEqual({ type: "integer", exclusiveMinimum: 3 });
+    expect(jsonSchemaOf(accepted(Schema.Literals(["NaN", "none"])))).toEqual({ type: "string", enum: ["NaN", "none"] });
+    const odd = { default: { anyOf: [{ a: 1 }] }, properties: { anyOf: { type: "string" }, minimum: { type: "null" } } };
+    expect(jsonSchemaOf({ schema: odd, definitions: {} })).toEqual(odd);
   });
 
   it("is taken apart where it is a choice, without the words for numbers that JSON lacks", () => {

@@ -39,10 +39,10 @@ describe("one factory as one document", () => {
     "town-guide",
     {
       version: 3,
-      input: Schema.Struct({ place: Place, days: Schema.optionalKey(Schema.Finite) }),
+      input: Schema.Struct({ place: Place, days: Schema.optionalKey(Schema.Number.annotate({ description: "How long they stay" })) }),
       output: TextOf("text/html"),
       agents: [Agent("writer", { model: "sonnet", instructions: "Write plainly." }), Agent("critic")],
-      settings: { tone: Schema.Literals(["direct", "dry"]).annotate({ description: "How it speaks" }) },
+      settings: { tone: Schema.Literals(["direct", "dry"]).annotate({ description: "How it speaks" }), words: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(300))).annotate({ description: "How long it is" }) },
     },
     () => Effect.succeed("<p>Go there.</p>"),
   );
@@ -70,7 +70,7 @@ describe("one factory as one document", () => {
       workflow: { name: "town-guide", version: 3 },
       input: {
         type: "object",
-        properties: { place: { $ref: "#/$defs/Place" }, days: { type: "number" } },
+        properties: { place: { $ref: "#/$defs/Place" }, days: { type: "number", description: "How long they stay" } },
         required: ["place"],
         additionalProperties: true,
         $defs: { Place: { type: "object", properties: { town: { type: "string" } }, required: ["town"], additionalProperties: true } },
@@ -79,7 +79,7 @@ describe("one factory as one document", () => {
       unit: { name: "guide" },
       settings: {
         type: "object",
-        properties: { tone: { type: "string", enum: ["direct", "dry"], description: "How it speaks" } },
+        properties: { tone: { type: "string", enum: ["direct", "dry"], description: "How it speaks" }, words: { type: "integer", description: "How long it is", default: 300 } },
         required: ["tone"],
         additionalProperties: true,
       },

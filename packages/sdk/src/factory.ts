@@ -122,9 +122,9 @@ interface FactoryItself<I, O, S extends object, AgentName extends string> extend
 }
 interface HasArms<S, AgentName extends string, ArmName extends string> {
   /**
-   * The ways of doing the work that are tried, by their names. More runs go to the arms that do better. Without any
-   * named here there is one, "baseline", that changes nothing. An arm that is stored keeps its settings, because results
-   * were counted for them: to change them, name another arm.
+   * The ways of doing the work that are tried, by their names. More runs go to the arms that do better. When this is left
+   * out there is one, "baseline", that changes nothing. With `{}` there is none. An arm that is stored keeps its settings,
+   * because results were counted for them: to change them, name another arm.
    */
   readonly arms:
     | { readonly [Name in ArmName]: ArmItself & SetsAgentsOf<NoInfer<AgentName>> & SetsSettingsOf<NoInfer<S>> }

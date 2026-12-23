@@ -4,12 +4,13 @@ import { inWords } from "@factorify/sdk/factory-settings";
 import { type AcceptedValue, alternativesOf, fieldsOf, type WorkflowSchemas } from "@factorify/sdk/protocol";
 import { Array as Arr, Option, Schema } from "effect";
 
+const PlainValue = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean]);
 export const FactoryPayloadFieldSchema = Schema.Struct({
   key: Schema.String,
   label: Schema.String,
   type: Schema.Literals(["string", "number", "boolean", "enum"]),
   options: Schema.optional(Schema.Array(Schema.String)),
-  defaultValue: Schema.optional(Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])),
+  defaultValue: Schema.optional(PlainValue.annotate({ description: "What it is when it is left out, where the workflow says so, or else a value that fits" })),
   description: Schema.optional(Schema.String),
 });
 export type FactoryPayloadField = typeof FactoryPayloadFieldSchema.Type;
@@ -31,6 +32,7 @@ const PlainSchema = Schema.Struct({
 });
 const readPlain = Schema.decodeUnknownOption(Schema.Array(PlainSchema));
 const readDescription = Schema.decodeUnknownOption(Schema.Struct({ description: Schema.String }));
+const readDefault = Schema.decodeUnknownOption(Schema.Struct({ default: PlainValue }));
 
 /** The field that a form shows for a value. A list, an object or a mixture of kinds has none. */
 export const fieldFor = (key: string, value: AcceptedValue): FactoryPayloadField | undefined => {
@@ -47,13 +49,14 @@ export const fieldFor = (key: string, value: AcceptedValue): FactoryPayloadField
     label: inWords(key),
     ...(type === "string" && choices.length > 0 ? { type: "enum", options: choices } : { type }),
     ...(description === "" ? {} : { description }),
+    ...Option.match(readDefault(value.schema), { onNone: () => ({}), onSome: (said) => ({ defaultValue: said.default }) }),
   };
 };
 
 /**
- * What a new arm of a factory can set: the settings for its agents, and those that its workflow declares, each with a
- * value that an arm has. While the workflow declares none, they are every text, number or yes/no that the arms set
- * already (INV-WF-128).
+ * What a new arm of a factory can set: the settings for its agents, and those that its workflow declares, each with what
+ * it is when an arm leaves it out, or else a value that an arm has. While the workflow declares none, they are every
+ * text, number or yes/no that the arms set already (INV-WF-128).
  */
 export const payloadFieldsOf = ({ settings }: WorkflowSchemas, armConfigsJson: ReadonlyArray<string>): ReadonlyArray<FactoryPayloadField> => {
   const examples = new Map<string, string | number | boolean>();
@@ -69,6 +72,6 @@ export const payloadFieldsOf = ({ settings }: WorkflowSchemas, armConfigsJson: R
   const fields = settings ? fieldsOf(settings).flatMap(({ name, schema }) => Arr.fromNullishOr(fieldFor(name, { ...settings, schema }))) : guessed;
   return [
     ...AGENT_FIELDS,
-    ...fields.filter(({ key }) => !forAgents.has(key)).map((field) => ({ ...field, ...(examples.has(field.key) ? { defaultValue: examples.get(field.key) } : {}) })),
+    ...fields.filter(({ key }) => !forAgents.has(key)).map((field) => ({ ...(examples.has(field.key) ? { defaultValue: examples.get(field.key) } : {}), ...field })),
   ];
 };

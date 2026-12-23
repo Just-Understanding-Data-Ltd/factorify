@@ -3,7 +3,7 @@ import { Effect, Exit, identity, Predicate, Schema, type Scope } from "effect";
 import { Workflow as EffectWorkflow, type WorkflowEngine } from "effect/workflow";
 import { acceptedBy, type WorkflowSchemas } from "./accepted-value";
 import type { Agent } from "./agent";
-import { readSettings, type Settings } from "./arm-settings";
+import { acceptedSettings, readSettings, type Settings } from "./arm-settings";
 import { describeFailure } from "./failure";
 import { type EntryOutcome, workflowKey, type WorkflowRef } from "./protocol";
 import { type Run, type RunInfo, type Shown, WorkflowRun } from "./runtime";
@@ -52,7 +52,8 @@ export interface WorkflowOptions<I, IEncoded, O = Schema.Json, OEncoded = Schema
   readonly agents?: ReadonlyArray<Agent<AgentName>>;
   /**
    * What an arm may vary, each with its schema: `{ tone: Schema.Literals(["direct", "dry"]) }`. The code finds them in
-   * `run.settings`. An arm must set each one that has no default, which `Schema.withDecodingDefaultKey` gives.
+   * `run.settings`. An arm must set each one that has no default. A default comes after the schema:
+   * `.pipe(Schema.withDecodingDefaultKey(Effect.succeed("direct")))`.
    */
   readonly settings?: S;
 }
@@ -87,7 +88,7 @@ export function workflow<I, IEncoded, E, O, OEncoded, AgentName extends string, 
     schemas: () => ({
       input: acceptedBy(options.input),
       output: options.output && acceptedBy(options.output),
-      settings: settings && acceptedBy(Schema.Struct(settings)),
+      settings: settings && acceptedSettings(settings),
     }),
     [TypeId]: (given, info, shown = identity) =>
       Effect.gen(function* () {

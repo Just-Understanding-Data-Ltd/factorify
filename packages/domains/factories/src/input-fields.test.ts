@@ -13,14 +13,14 @@ describe("what a run of a factory is given", () => {
     const Source = Schema.Struct({ url: Schema.String, pages: Schema.optionalKey(Schema.Int) });
     const Article = Schema.Struct({
       topic: Schema.String.annotate({ description: "What it is about", examples: ["Tides"] }),
-      audience: Schema.optionalKey(Schema.String),
+      audience: Schema.optionalKey(Schema.String.annotate({ default: "everybody", examples: ["sailors"] })),
       wordCount: Schema.optional(Schema.Int),
       tone: Schema.Literals(["direct", "dry"]),
       sources: Schema.Array(Source).annotate({ description: "Pages to take the facts from" }),
     });
     expect(fieldsFor(Article)).toEqual([
       { key: "topic", label: "Topic", type: "string", description: "What it is about", isRequired: true, defaultValue: "Tides", example: "Tides" },
-      { key: "audience", label: "Audience", type: "string", isRequired: false, example: "An example" },
+      { key: "audience", label: "Audience", type: "string", isRequired: false, defaultValue: "everybody", example: "sailors" },
       { key: "wordCount", label: "Word Count", type: "number", isRequired: false, example: 1 },
       { key: "tone", label: "Tone", type: "enum", options: ["direct", "dry"], isRequired: true, example: "direct" },
       { key: "sources", label: "Sources", type: "json", description: "Pages to take the facts from", isRequired: true, example: [{ url: "An example" }] },

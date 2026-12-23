@@ -80,7 +80,7 @@ export const inputFieldsOf = ({ input }: WorkflowSchemas): ReadonlyArray<Factory
         return {
           ...(plain ?? { key: name, label: inWords(name), type: "json" as const, ...(node.description === undefined ? {} : { description: node.description }) }),
           isRequired,
-          ...(plain && isPlain(said) ? { defaultValue: said } : {}),
+          ...(plain && plain.defaultValue === undefined && isPlain(said) ? { defaultValue: said } : {}),
           ...(Option.isNone(example) ? {} : { example: example.value }),
         };
       });

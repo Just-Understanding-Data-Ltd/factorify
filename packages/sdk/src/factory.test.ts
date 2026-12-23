@@ -1,6 +1,8 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { Agent, ArtifactSchema, defineFactory, definePlugin, type Factory, FileOf, humanReview, isWorkflow, runChild, type StepFailed, TextOf, workflow, type WorkflowRun } from "./index";
+import type { Settings } from "./arm-settings";
+import { fieldsOf, whyItDoesNotFit } from "./protocol";
 import { testWorkflow, type WorkflowTest } from "./testing";
 
 const run = Effect.runPromise;
@@ -140,6 +142,41 @@ describe("a factory as data", () => {
     // A workflow made with an older copy of the SDK says nothing.
     const { schemas: _schemas, ...before } = plain;
     expect(loaded(defineFactory({ workflow: before })).factories[0]).not.toHaveProperty("schemas");
+  });
+
+  const settingsOf = (settings: Settings) => workflow("varied", { version: 1, input: Schema.Null, settings }, () => Effect.succeed("done")).schemas?.().settings;
+
+  // @spec INV-WF-124
+  it("says what each setting is when an arm leaves it out, and what is written of it, before its default or after", () => {
+    const Letter = Schema.Literals(["a", "b"]).annotate({ identifier: "Letter" });
+    const settings = settingsOf({
+      tone: Schema.Literals(["direct", "dry"]).annotate({ description: "How it sounds" }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("direct"))),
+      words: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(300))).annotate({ description: "How long it is" }),
+      pages: Schema.NumberFromString.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(3))),
+      first: Letter.pipe(Schema.withDecodingDefaultKey(Effect.succeed("a"))),
+      last: Letter,
+      note: Schema.optionalKey(Schema.String),
+    });
+    const fields = settings ? fieldsOf(settings) : [];
+    expect(Object.fromEntries(fields.map(({ name, schema }) => [name, [schema["default"], schema["description"]]]))).toEqual({
+      tone: ["direct", "How it sounds"],
+      words: [300, "How long it is"],
+      pages: ["3", undefined],
+      first: ["a", undefined],
+      last: [undefined, undefined],
+      note: [undefined, undefined],
+    });
+    // An arm must still set the one that has none, and no more is asked of it than before.
+    expect(fields.flatMap(({ name, isRequired }) => (isRequired ? [name] : []))).toEqual(["last"]);
+    expect(settings && whyItDoesNotFit(settings, { last: "b" })).toBeUndefined();
+    expect(settings && whyItDoesNotFit(settings, { last: "b", tone: "bold" })).toBe('Expected "direct" | "dry" at ["tone"]');
+    expect(settingsOf({})).toEqual({ schema: { not: { type: "null" } }, definitions: {} });
+  });
+
+  it("does without a default that is worked out when a run begins", () => {
+    const later = Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.promise(() => Promise.resolve("later"))));
+    expect(settingsOf({ later, tone: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("dry"))) })?.schema).toMatchObject({ properties: { later: { type: "string" }, tone: { type: "string", default: "dry" } } });
+    expect(settingsOf({ later })?.schema["properties"]).toEqual({ later: { type: "string" } });
   });
 });
 

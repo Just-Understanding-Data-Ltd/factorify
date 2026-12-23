@@ -547,7 +547,7 @@ invariants:
     subsystem: checks
     test_ref: packages/sdk/src/testing.test.ts
   - id: INV-WF-124
-    rule: "The control plane shall keep with each factory what its workflow says of a run's input, of its output and of an arm's settings, as the vertical said it when it was last loaded. What a workflow does not say, or no JSON Schema can, is not known, and nothing shall be refused or warned of for its sake."
+    rule: "The control plane shall keep with each factory what its workflow says of a run's input, of its output and of an arm's settings, as the vertical said it when it was last loaded: with what is written of each field, and with what a setting is when an arm leaves it out, unless that is only known as a run begins. What a workflow does not say, or no JSON Schema can, is not known, and nothing shall be refused or warned of for its sake."
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/application/src/workflows/plugins.test.ts
@@ -567,7 +567,7 @@ invariants:
     subsystem: checks
     test_ref: packages/application/src/features/bandits/use-cases.test.ts
   - id: INV-WF-128
-    rule: "What a new arm of a factory is offered to set (`payloadFields`) shall be the settings that its workflow declares, each with its choices and what the workflow says of it. Only while the workflow declares none shall it be guessed from what the factory's arms set already."
+    rule: "What a new arm of a factory is offered to set (`payloadFields`) shall be the settings that its workflow declares, each with its choices, with what the workflow says of it, and with what it is when an arm leaves it out, or else with a value that an arm has. Only while the workflow declares none shall it be guessed from what the factory's arms set already."
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/domains/factories/src/payload-schema.test.ts

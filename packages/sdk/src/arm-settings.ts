@@ -1,6 +1,6 @@
 /** What a workflow lets an arm vary, and what an arm says of it. */
-import { Effect, Result, Schema } from "effect";
-import { faultsOf } from "./accepted-value";
+import { Effect, Option, Record, Result, Schema } from "effect";
+import { type AcceptedValue, acceptedBy, faultsOf, sayingMore } from "./accepted-value";
 import type { ARM_WORDS } from "./factory-settings";
 import { StepFailed } from "./failure";
 import type { RunInfo } from "./runtime";
@@ -13,6 +13,24 @@ export type Setting = Schema.Top & { readonly Encoded: Schema.Json | undefined; 
 type SettingsByName = { readonly [name: string]: Setting };
 /** Settings by their names. */
 export type Settings = SettingsByName & { readonly [Word in ArmWord]?: `${Word} means something else in an arm: give this setting another name` };
+
+const readObject = Schema.decodeUnknownOption(Schema.JsonObject);
+
+/** What an arm that leaves a setting out could as well have written. None when it must set it, or when its default is only known as a run begins. */
+const whenLeftOut = (name: string, setting: Setting): Option.Option<Schema.Json> => {
+  const written = Option.liftThrowable(() => {
+    const alone = Schema.toCodecJson(Schema.Struct({ [name]: setting }));
+    return Option.flatMap(Schema.decodeUnknownOption(alone)({}), Schema.encodeOption(alone));
+  })();
+  return Option.flatten(written).pipe(Option.flatMap(readObject), Option.flatMap(Record.get(name)));
+};
+
+/** What an arm can set, said as data, with what each setting is when it is left out. */
+export const acceptedSettings = (settings: SettingsByName): AcceptedValue | undefined => {
+  const accepted = acceptedBy(Schema.Struct(settings));
+  const defaults = Object.entries(settings).flatMap(([name, setting]) => Option.toArray(Option.map(whenLeftOut(name, setting), (value) => [name, { default: value }] as const)));
+  return accepted && sayingMore(accepted, new Map(defaults));
+};
 
 /** The most characters of a value that a message repeats. */
 const MAX_SHOWN = 80;
