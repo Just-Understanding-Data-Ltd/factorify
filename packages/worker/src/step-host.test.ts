@@ -259,6 +259,17 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect(await failureOf((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }))).toMatchObject({ signature: "provider_rate_limit_claude", retryable: true });
   });
 
+  it("says whether a failed turn may work later, as the agent's provider does", async () => {
+    fakeClaude("echo 'Out of memory' >&2; exit 3");
+    const { step } = await claimed();
+    const { askAgent } = await step("draft");
+    expect(await failureOf(askAgent({ instanceId: "claude", prompt: "one" }))).toMatchObject({ signature: "agent_exit_3", retryable: true });
+    fakeClaude("echo 'Not logged in. Please run /login' >&2; exit 1");
+    const signedOut = await failureOf(askAgent({ instanceId: "claude", prompt: "two" }));
+    expect(signedOut.signature).toBe("agent_signed_out");
+    expect(signedOut.retryable).toBeUndefined();
+  });
+
   // @spec INV-WF-036
   it("gives the queues in use less when a provider has no room, and no others", async () => {
     fakeClaude(`printf '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}\\n'`);

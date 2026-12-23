@@ -201,12 +201,11 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       const spend: Spend = { costMillicents: turn.costMillicents, providerId: turn.providerId };
       const choice = choiceOf({ instanceId: turn.providerId ?? providerId, model: turn.model, ...settings });
       if (turn.ok && turn.answer !== undefined) return { ok: true as const, value: { text: turn.answer, sessionId, turn: message.turn_index + 1, choice }, spend };
-      const errorSignature = turn.errorSignature ?? "agent_error_result";
       return failed({
         ...spend,
-        errorSignature,
+        errorSignature: turn.errorSignature ?? "agent_error_result",
         errorMessage: turn.errorMessage ?? "The agent gave no answer",
-        ...(errorSignature.startsWith("provider_rate_limit_") ? { retryable: true } : {}),
+        ...(turn.retryable ? { retryable: true } : {}),
       });
     }).pipe(Effect.onInterrupt(() => Effect.sync(() => own.abort())));
   });

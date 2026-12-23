@@ -215,6 +215,25 @@ describe("an agent's turn", () => {
     expect(messages[2]?.content).toContain("Follow up");
     expect(posted.some(({ path, body }) => path.endsWith("/messages") && body.includes("Done"))).toBe(true);
   });
+
+  // A step that is tried again asks the whole question again, and the key pays for it again.
+  it("may be tried again on a key only when nothing had been bought", async () => {
+    const { answer } = fakeClaudeTurn([], { sessions: [session("s1", "openai-compat")] });
+    const controlPlane = globalThis.fetch;
+    let service = () => new Response("", { status: 503 });
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      const url = requestUrl(input);
+      if (url.endsWith("/chat/completions")) return Promise.resolve(service());
+      return url.endsWith("/credentials/resolve")
+        ? Promise.resolve(Response.json({ providerId: "openai-compat", authMode: "api_key", apiKey: "k", baseUrl: "http://gateway.test/v1" }))
+        : controlPlane(input, init);
+    });
+    expect(await answer()).toMatchObject({ ok: false, retryable: true });
+    service = () => new Response('data: {"choices":[{"delta":{"content":"Half of"}}]}\n\n');
+    const cutShort = await answer();
+    expect(cutShort).toMatchObject({ ok: false, errorMessage: "The service stopped in the middle of its answer" });
+    expect(cutShort.retryable).toBeUndefined();
+  });
 });
 
 describe("a fork of a conversation", () => {

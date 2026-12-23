@@ -288,6 +288,9 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
     const answer = ok ? ended.success.text : (ended.failure.said ?? (log.answer() || ended.failure.message));
     const rateLimited = failure?.reason === "rate_limited";
     const facts = log.facts();
+    // A provider may say that the turn can work later, but what a key has paid for is not bought twice.
+    const isPaidFor = isPaid && (didSomething || failure?.reason === "timed_out" || (facts.costMillicents ?? 0) > 0);
+    const retryable = rateLimited || (failure?.retryable === true && !isPaidFor);
     const nativeSessionId = (startedAnew ? undefined : ownNativeId) ?? facts.nativeSessionId ?? null;
 
     yield* client
@@ -337,6 +340,6 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
       costMillicents: isPaid ? (facts.costMillicents ?? 0) : 0,
       model: modelToUse,
       ...(ok ? { answer } : {}),
-      ...(failure ? { errorSignature: signatureOf(failure, providerId), errorMessage: failure.message } : {}),
+      ...(failure ? { errorSignature: signatureOf(failure, providerId), errorMessage: failure.message, ...(retryable ? { retryable } : {}) } : {}),
     };
   });
