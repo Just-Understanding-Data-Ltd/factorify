@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./components/shared/markdown.css";
 
 /* What review pages are built from. The pages themselves are added by vite.config.ts. */
 @source "../../../packages/sdk/src/review";
