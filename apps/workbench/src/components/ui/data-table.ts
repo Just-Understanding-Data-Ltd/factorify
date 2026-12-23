@@ -6,8 +6,8 @@ import { Card, CardContent } from "@wb/components/ui/card";
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
-import { paginateOffsetRows, rowsMatching, sortDataTableRows, type SortableColumn } from "@wb/domain/data-table-utils";
-import type { TableChange, TableUrlState } from "@wb/domain/table-url-state";
+import { paginateOffsetRows, rowsMatching, sortDataTableRows, type SortableColumn } from "@wb/lib/data-table-utils";
+import type { TableChange, TableUrlState } from "@wb/lib/table-url-state";
 import { Icon } from "@wb/lib/icon";
 import {
   ChevronDownIcon,

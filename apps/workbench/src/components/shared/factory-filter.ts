@@ -1,7 +1,7 @@
 import type { Html } from "effect/ui/html";
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/components/ui/native-select";
-import type { FactoryRow } from "@wb/domain/types";
+import type { FactoryRow } from "@wb/lib/types";
 
 export const factoryOptions = <Msg>(h: Html.H<Msg>, factories: ReadonlyArray<FactoryRow>) =>
   nativeSelectOptions(h, factories.map(({ id, name }) => ({ value: id, label: name })));

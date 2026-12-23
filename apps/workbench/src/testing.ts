@@ -6,9 +6,9 @@ import { Command, Router, UiSchema } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestHtmlHost } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { vi } from "vitest";
-import { App } from "./app";
+import { App } from "./app/app";
 import { WorkbenchServicesLayer } from "./queries";
-import { WorkbenchRoute } from "./routes";
+import { WorkbenchRoute } from "./lib/routes";
 import { factoryRow, runRow } from "./testing/fixtures";
 
 export const button = (name: string | RegExp) => HtmlLocator.role("button", { name });

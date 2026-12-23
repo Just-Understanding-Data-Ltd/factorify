@@ -14,7 +14,7 @@ new RuleTester({ cwd: root }).run("workspace-escape", rule, {
     { filename: resolve(root, "apps/cli/src/factorify-cli.ts"), code: "import { makeControlPlaneClient } from '@factorify/application/control-plane/catalog';" },
     // A config file at the repository root is not another workspace package.
     { filename: resolve(root, "packages/config/src/index.ts"), code: "export { config } from '../../../factorify.config.ts';" },
-    { filename: resolve(root, "apps/workbench/src/pages/runs.ts"), code: "import { Card } from '../components/card';" },
+    { filename: resolve(root, "apps/workbench/src/features/runs/workflows-page.ts"), code: "import { Card } from '../../components/ui/card';" },
   ],
   invalid: [
     { filename: resolve(root, "apps/cli/src/factorify-cli.ts"), code: "const client = import('../../control-plane/src/client');" },

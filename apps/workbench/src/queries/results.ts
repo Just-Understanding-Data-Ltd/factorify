@@ -1,9 +1,9 @@
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command } from "effect/ui";
-import type { WorkbenchApiError } from "@wb/domain/errors";
+import type { WorkbenchApiError } from "@wb/lib/errors";
 import { RefreshTagsCommand } from "./commands";
-import type { RefreshScope } from "./tags";
+import type { RefreshScope } from "../lib/tags";
 
 /** What a query has loaded, or `otherwise` while it has not. */
 export const loadedOr = <A, E, B>(result: AsyncResult.AsyncResult<A, E>, otherwise: B): A | B =>

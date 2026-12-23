@@ -2,8 +2,8 @@ import type { Html } from "effect/ui/html";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import type { DataTableColumn } from "@wb/components/ui/data-table";
-import { currentStep } from "@wb/domain/run-status";
-import type { RunRow } from "@wb/domain/types";
+import { currentStep } from "@wb/lib/run-status";
+import type { RunRow } from "@wb/lib/types";
 import { fmtShortTime } from "@wb/lib/format";
 
 /** The columns that more than one list of runs has. */

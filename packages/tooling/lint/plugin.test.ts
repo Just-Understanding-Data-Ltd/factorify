@@ -141,7 +141,7 @@ it("enforces tiered factorify/max-file-lines with SOLID/DRY/KISS and subagent gu
 it("oxlint enforces URL-synced DataTable sort, filter, and pagination state", async () => {
   const fixture = await mkdtemp(join(tmpdir(), "factorify-dt-url-"));
   try {
-    await mkdir(join(fixture, "apps/workbench/src/pages"), { recursive: true });
+    await mkdir(join(fixture, "apps/workbench/src/features/runs"), { recursive: true });
     await writeFile(
       join(fixture, ".oxlintrc.json"),
       JSON.stringify({
@@ -152,7 +152,7 @@ it("oxlint enforces URL-synced DataTable sort, filter, and pagination state", as
 
     // Violates: reads local model.sortKey / model.page without URL routing
     await writeFile(
-      join(fixture, "apps/workbench/src/pages/bad-table.ts"),
+      join(fixture, "apps/workbench/src/features/runs/bad-table.ts"),
       [
         "export const renderBad = (h: any, model: any, DataTable: any) =>",
         "  DataTable(h, {",
@@ -167,9 +167,9 @@ it("oxlint enforces URL-synced DataTable sort, filter, and pagination state", as
 
     // Passes: reads URL-backed tableUrl + imports readTableUrlState
     await writeFile(
-      join(fixture, "apps/workbench/src/pages/good-table.ts"),
+      join(fixture, "apps/workbench/src/features/runs/good-table.ts"),
       [
-        "import { readTableUrlState } from '@wb/domain/table-url-state';",
+        "import { readTableUrlState } from '@wb/lib/table-url-state';",
         "export const renderGood = (h: any, DataTable: any) => {",
         "  const tableUrl = readTableUrlState(h.props);",
         "  return DataTable(h, {",
@@ -190,7 +190,7 @@ it("oxlint enforces URL-synced DataTable sort, filter, and pagination state", as
       d.code.includes("datatable-url-state"),
     );
     expect(dtDiags.length).toBeGreaterThanOrEqual(3);
-    expect(dtDiags.every((d) => d.filename === "apps/workbench/src/pages/bad-table.ts")).toBe(true);
+    expect(dtDiags.every((d) => d.filename === "apps/workbench/src/features/runs/bad-table.ts")).toBe(true);
   } finally {
     await rm(fixture, { recursive: true, force: true });
   }

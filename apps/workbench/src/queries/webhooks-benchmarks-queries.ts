@@ -1,10 +1,10 @@
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { Effect, Layer, Schema } from "effect";
 import { Command, Query } from "effect/ui";
-import { WorkbenchApiError } from "@wb/domain/errors";
+import { WorkbenchApiError } from "@wb/lib/errors";
 import * as api from "@wb/lib/api-client";
-import { BanditsTag, BenchmarksTag, DashboardTag, WebhooksTag, WorkflowsTag } from "./tags";
-import { optStr } from "@wb/domain/field-schemas";
+import { BanditsTag, BenchmarksTag, DashboardTag, WebhooksTag, WorkflowsTag } from "../lib/tags";
+import { optStr } from "@wb/lib/field-schemas";
 
 export class WebhooksListQuery extends Query.Service<WebhooksListQuery>()("workbench/WebhooksList", {
   args: {},

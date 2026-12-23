@@ -9,10 +9,10 @@ import {
   type UseCaseContract,
 } from "@factorify/application/control-plane/catalog";
 import type { Remarks, ReviewVerdictSchema } from "@factorify/sdk/protocol";
-import { WorkbenchApiError } from "@wb/domain/errors";
-import { pinnedWorkflow } from "@wb/domain/run-entries";
-import { attachmentUploadRequest } from "@wb/domain/upload";
-import type { DashboardSnapshotData, LatestWorkflowRun, WorkflowHierarchyData } from "@wb/domain/types";
+import { WorkbenchApiError } from "@wb/lib/errors";
+import { pinnedWorkflow } from "@wb/lib/run-entries";
+import { attachmentUploadRequest } from "@wb/lib/upload";
+import type { DashboardSnapshotData, LatestWorkflowRun, WorkflowHierarchyData } from "@wb/lib/types";
 
 /** `call` leaves out what is undefined, so an optional field may be given as undefined. */
 type UndefinedToo<T> = { readonly [K in keyof T]: Partial<Pick<T, K>> extends Pick<T, K> ? T[K] | undefined : T[K] };

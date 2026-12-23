@@ -1,0 +1,427 @@
+import { Schema } from "effect";
+import { Head, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { Field, FormActions, SelectField, TextField } from "@wb/components/ui/form-field";
+import { QueryView } from "@wb/components/shared/query-view";
+import { WebhooksSection } from "@wb/features/schedules/webhooks-section";
+import { PageHeader } from "@wb/components/shared/page-title";
+import { StatusBadge } from "@wb/components/shared/status-badge";
+import { Badge } from "@wb/components/ui/badge";
+import { Button } from "@wb/components/ui/button";
+import { Card, CardContent } from "@wb/components/ui/card";
+import { FormModal } from "@wb/components/ui/form-modal";
+import { ToastProvider, toast } from "@wb/components/ui/sonner";
+import { Textarea } from "@wb/components/ui/textarea";
+import { ArmBuilderStateSchema, ArmPayloadSelector, initialArmBuilderState } from "@wb/features/schedules/components/arm-payload-selector";
+import { ActionToast, scheduleTriggerToast } from "@wb/lib/action-outcome";
+import { chosenFactory } from "@wb/lib/factory-choice";
+import { serializeTypedDraftToJson } from "@wb/features/schedules/typed-draft";
+import { fmtDateTime, isJson } from "@wb/lib/format";
+import { Icon } from "@wb/lib/icon";
+import {
+  ArrowRightIcon,
+  CalendarDaysIcon,
+  PlusIcon,
+  SendIcon,
+  Trash2Icon,
+} from "@wb/lib/icons";
+import { cn } from "@wb/lib/utils";
+import {
+  BanditsQuery,
+  CreateBanditArmCommand,
+  CreateScheduleCommand,
+  DeleteScheduleCommand,
+  FactoriesQuery,
+  SchedulesQuery,
+  TriggerScheduleCommand,
+  UpdateScheduleCommand,
+  answeredBy,
+  lastLoaded,
+  refresh,
+  loadedOr,
+} from "@wb/queries";
+import { openRun } from "@wb/lib/routes";
+
+const TIMEZONES = ["UTC", "Europe/London", "America/New_York", "America/Los_Angeles"] as const;
+const OVERLAP_POLICIES = [
+  { value: "skip", label: "skip (ignore if previous still running)" },
+  { value: "buffer_one", label: "buffer_one (run once previous finishes)" },
+  { value: "allow", label: "allow (overlap concurrently)" },
+  { value: "cancel_other", label: "cancel_other (cancel active, start new once it has stopped)" },
+] as const;
+const OverlapPolicy = Schema.Literals(OVERLAP_POLICIES.map(({ value }) => value));
+
+const SchedMsg = UiSchema.TaggedEnum({
+  Refresh: {},
+  ToggleCreateForm: {},
+  NameChanged: { value: Schema.String },
+  FactoryChanged: { value: Schema.String },
+  ArmChanged: { value: Schema.String },
+  ArmBuilderChanged: { builder: ArmBuilderStateSchema },
+  SubmitCreateArm: {},
+  ArmCreated: { armId: Schema.String, slug: Schema.String },
+  QueueChanged: { value: Schema.String },
+  CronChanged: { value: Schema.String },
+  TimezoneChanged: { value: Schema.String },
+  OverlapChanged: { value: OverlapPolicy },
+  BatchSizeChanged: { value: Schema.String },
+  PayloadChanged: { value: Schema.String },
+  SubmitCreate: {},
+  ToggleStatus: { scheduleId: Schema.String, nextStatus: Schema.Literals(["active", "paused"]) },
+  TriggerNow: { scheduleId: Schema.String, name: Schema.String },
+  DeleteSchedule: { scheduleId: Schema.String, name: Schema.String },
+  OpenRun: { runId: Schema.String },
+  ActionDone: { ...ActionToast.fields, resetForm: Schema.optional(Schema.Boolean) },
+  ActionError: { message: Schema.String },
+});
+
+const ends = answeredBy((message) => SchedMsg.ActionError({ message }));
+const did = (message: string) => SchedMsg.ActionDone({ tone: "success", message });
+
+export const SchedulesPage = Html.component({
+  name: "SchedulesPage",
+  props: Schema.Struct({}),
+  model: Schema.Struct({
+    showCreate: Schema.Boolean,
+    name: Schema.String,
+    /** Empty until one is picked. */
+    factoryId: Schema.String,
+    armId: Schema.String,
+    armBuilder: ArmBuilderStateSchema,
+    queueId: Schema.String,
+    cronExpr: Schema.String,
+    timezone: Schema.String,
+    overlapPolicy: OverlapPolicy,
+    batchSize: Schema.String,
+    payloadJson: Schema.String,
+    busy: Schema.Boolean,
+  }),
+  message: SchedMsg,
+  queries: {
+    schedules: { query: SchedulesQuery, args: () => ({}) },
+    factories: { query: FactoriesQuery, args: () => ({}) },
+    bandits: { query: BanditsQuery, args: () => ({}) },
+  },
+}).make({
+  init: () => ({
+    showCreate: false,
+    name: "",
+    factoryId: "",
+    armId: "auto",
+    armBuilder: initialArmBuilderState,
+    queueId: "default",
+    cronExpr: "0 7 * * *",
+    timezone: "Europe/London",
+    overlapPolicy: "skip" as const,
+    batchSize: "1",
+    payloadJson: "{}",
+    busy: false,
+  }),
+  head: () => [Head.title("Schedules · Factorify")],
+  update: ($, message) => {
+    const factory = chosenFactory($.model.factoryId, lastLoaded($.queries.factories) ?? []);
+    return SchedMsg.match(message, {
+      Refresh: () => $.run(refresh("all")),
+      ToggleCreateForm: () => $.evolve({ showCreate: !$.model.showCreate }),
+      NameChanged: ({ value }) => $.evolve({ name: value }),
+      FactoryChanged: ({ value }) =>
+        $.evolve({
+          factoryId: value,
+          armId: "auto",
+          armBuilder: { ...initialArmBuilderState, open: $.model.armBuilder.open },
+        }),
+      ArmChanged: ({ value }) => $.evolve({ armId: value }),
+      ArmBuilderChanged: ({ builder }) => $.evolve({ armBuilder: builder }),
+      SubmitCreateArm: () => {
+        const b = $.model.armBuilder;
+        if (!b.slug.trim() || !factory) return $;
+        return $.evolve({ armBuilder: { ...b, creating: true } }).run(
+          CreateBanditArmCommand.make({
+            factoryId: factory.id,
+            slug: b.slug.trim(),
+            role: b.role,
+            status: b.status,
+            configJson: serializeTypedDraftToJson(factory.payloadFields, b.values),
+          }).pipe(ends((res) => SchedMsg.ArmCreated({ armId: res.arm.id, slug: res.arm.slug }))),
+        );
+      },
+      ArmCreated: ({ armId, slug }) =>
+        $.send(ToastProvider, toast.success({ id: `arm-${armId}`, title: `Created & selected arm "${slug}"` })).evolve({
+          armId,
+          armBuilder: initialArmBuilderState,
+        }),
+      QueueChanged: ({ value }) => $.evolve({ queueId: value }),
+      CronChanged: ({ value }) => $.evolve({ cronExpr: value }),
+      TimezoneChanged: ({ value }) => $.evolve({ timezone: value }),
+      OverlapChanged: ({ value }) => $.evolve({ overlapPolicy: value }),
+      BatchSizeChanged: ({ value }) => $.evolve({ batchSize: value }),
+      PayloadChanged: ({ value }) => $.evolve({ payloadJson: value }),
+      SubmitCreate: () => {
+        const m = $.model;
+        if (!m.name.trim() || !m.cronExpr.trim() || !factory) return $;
+        const batchNum = Math.max(1, Math.min(50, Number.parseInt(m.batchSize, 10) || 1));
+        return $.evolve({ busy: true }).run(
+          CreateScheduleCommand.make({
+            name: m.name.trim(),
+            factoryId: factory.id,
+            queueId: m.queueId.trim() || "default",
+            armId: m.armId || "auto",
+            cronExpr: m.cronExpr.trim(),
+            timezone: m.timezone,
+            overlapPolicy: m.overlapPolicy,
+            batchSize: batchNum,
+            payloadJson: m.payloadJson.trim() || "{}",
+          }).pipe(ends(() => SchedMsg.ActionDone({ tone: "success", message: `Created schedule "${m.name.trim()}"`, resetForm: true }))),
+        );
+      },
+      ToggleStatus: ({ scheduleId, nextStatus }) =>
+        $.evolve({ busy: true }).run(
+          UpdateScheduleCommand.make({ scheduleId, status: nextStatus }).pipe(ends(() => did(nextStatus === "paused" ? "Schedule paused" : "Schedule resumed"))),
+        ),
+      TriggerNow: ({ scheduleId, name }) =>
+        $.evolve({ busy: true }).run(
+          TriggerScheduleCommand.make({ scheduleId }).pipe(ends((r) => SchedMsg.ActionDone(scheduleTriggerToast(name, r)))),
+        ),
+      DeleteSchedule: ({ scheduleId, name }) =>
+        $.evolve({ busy: true }).run(
+          DeleteScheduleCommand.make({ scheduleId }).pipe(ends(() => did(`Deleted schedule "${name}"`))),
+        ),
+      OpenRun: ({ runId }) => $.run(openRun(runId)),
+      ActionDone: ({ tone, message: text, resetForm }) =>
+        $.send(ToastProvider, toast[tone]({ id: `sched-${text}`, title: text })).evolve({
+          busy: false,
+          ...(resetForm ? { showCreate: false, name: "", payloadJson: "{}" } : {}),
+        }),
+      ActionError: ({ message: text }) =>
+        $.send(ToastProvider, toast.error({ id: "sched-err", title: "Schedule action failed", description: text })).evolve({
+          busy: false,
+          armBuilder: { ...$.model.armBuilder, creating: false },
+        }),
+    });
+  },
+  view: (h, model) => {
+    const factories = lastLoaded(h.queries.factories) ?? [];
+    const factory = chosenFactory(model.factoryId, factories);
+    const allArms = loadedOr(h.queries.bandits, null)?.arms ?? [];
+    const payloadValid = isJson(model.payloadJson.trim() || "{}");
+
+    return QueryView(h, h.queries.schedules, {
+      errorTitle: "Unable to load workflow schedules",
+      onRetry: SchedMsg.Refresh(),
+      render: (data) => {
+        const activeCount = data.schedules.filter((s) => s.status === "active").length;
+        const pausedCount = data.schedules.length - activeCount;
+        const totalTriggered = data.schedules.reduce((acc, s) => acc + s.total_runs, 0);
+
+        return h.div.class("space-y-5").children(
+          PageHeader(h, {
+            title: "Workflow Schedules",
+            text: "Durable SQLite schedules powered by Effect Cron & Schedule.spaced with timezone awareness and overlap protection.",
+            icon: CalendarDaysIcon,
+            onRefresh: SchedMsg.Refresh(),
+            actions: [
+              Button(h, { size: "xs" })
+                .on("click", () => SchedMsg.ToggleCreateForm())
+                .children(Icon(h, PlusIcon, { class: "size-3.5" }), "New Schedule"),
+            ],
+          }),
+
+          h.div.class("grid grid-cols-2 lg:grid-cols-4 gap-3").children(
+            [
+              { label: "Total Schedules", value: String(data.schedules.length), tone: "text-foreground" },
+              { label: "Active", value: String(activeCount), tone: "text-emerald-400" },
+              { label: "Paused", value: String(pausedCount), tone: "text-zinc-400" },
+              { label: "Triggered Runs", value: String(totalTriggered), tone: "text-sky-400" },
+            ].map((kpi) =>
+              Card(h, { size: "sm", class: "bg-zinc-950/90 border-border/70" }).key(kpi.label).children(
+                CardContent(h, { class: "space-y-1" }).children(
+                  h.div.class("text-[11px] uppercase tracking-wider text-muted-foreground").children(kpi.label),
+                  h.div.class(cn("text-2xl font-semibold font-mono", kpi.tone)).children(kpi.value),
+                ),
+              ),
+            ),
+          ),
+
+          FormModal(h, {
+            open: model.showCreate,
+            title: "Create Effect Cron Schedule",
+            subtitle: "Standard 5-field cron evaluated with Effect Cron.parse + IANA timezone",
+            icon: CalendarDaysIcon,
+            dataTestId: "data-create-schedule-modal",
+            maxWidthClass: "max-w-2xl",
+            onClose: SchedMsg.ToggleCreateForm(),
+            body: h.div.class("space-y-4").children(
+                  h.div.class("flex flex-wrap gap-1.5").children(
+                    data.presets.map((p) =>
+                      h.button
+                        .key(p.id)
+                        .attr("type", "button")
+                        .class(
+                          cn(
+                            "rounded-md border px-2 py-1 text-[11px] font-mono transition-colors",
+                            model.cronExpr === p.cronExpr
+                              ? "border-sky-500/50 bg-sky-500/15 text-sky-200"
+                              : "border-border/70 bg-zinc-900 text-muted-foreground hover:text-foreground",
+                          ),
+                        )
+                        .on("click", () => SchedMsg.CronChanged({ value: p.cronExpr }))
+                        .children(`${p.label} (${p.cronExpr})`),
+                    ),
+                  ),
+
+                  h.div.class("grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3").children(
+                    TextField(h, { label: "Schedule Name", value: model.name, onChange: SchedMsg.NameChanged, placeholder: "e.g. Daily Morning Batch" }),
+                    SelectField(h, { label: "Factory", value: factory?.id ?? "", onChange: SchedMsg.FactoryChanged, options: factories.map(({ id }) => id) }),
+                    TextField(h, { label: "Intake Queue", value: model.queueId, onChange: SchedMsg.QueueChanged, placeholder: "default", mono: true }),
+                    TextField(h, { label: "Cron Expression (5-field)", value: model.cronExpr, onChange: SchedMsg.CronChanged, placeholder: "0 7 * * *", mono: true }),
+                    SelectField(h, { label: "Timezone (IANA)", value: model.timezone, onChange: SchedMsg.TimezoneChanged, options: TIMEZONES }),
+                    TextField(h, { label: "Batch Size per Fire", value: model.batchSize, onChange: SchedMsg.BatchSizeChanged, placeholder: "1", mono: true }),
+                  ),
+
+                  ArmPayloadSelector(h, {
+                    factoryId: factory?.id ?? "",
+                    selectedArmId: model.armId,
+                    arms: allArms,
+                    payloadFields: factory?.payloadFields ?? [],
+                    builder: model.armBuilder,
+                    onSelectArm: (value) => SchedMsg.ArmChanged({ value }),
+                    onBuilderChange: (builder) => SchedMsg.ArmBuilderChanged({ builder }),
+                    onCreateArm: SchedMsg.SubmitCreateArm(),
+                  }),
+
+                  h.div.class("grid grid-cols-1 lg:grid-cols-2 gap-3").children(
+                    SelectField(h, {
+                      label: "Overlap Policy",
+                      value: model.overlapPolicy,
+                      onChange: ({ value }) => SchedMsg.OverlapChanged({ value: OVERLAP_POLICIES.find((policy) => policy.value === value)?.value ?? "skip" }),
+                      options: OVERLAP_POLICIES,
+                    }),
+                    Field(
+                      h,
+                      "Brief / Template Payload JSON",
+                      Textarea(h, {
+                        class: "min-h-[60px] font-mono text-xs bg-zinc-900",
+                        props: { value: model.payloadJson },
+                        onUpdate: ({ value }) => SchedMsg.PayloadChanged({ value }),
+                      }).attr("placeholder", '{"topicSource": "generator"}'),
+                      payloadValid ? null : "Invalid JSON",
+                    ),
+                  ),
+
+                ),
+            footer: FormActions(h, {
+              onCancel: SchedMsg.ToggleCreateForm(),
+              onSubmit: SchedMsg.SubmitCreate(),
+              submit: model.busy ? "Saving..." : "Create Schedule",
+              disabled: model.busy || !model.name.trim() || !model.cronExpr.trim() || !payloadValid || !factory,
+            }),
+          }),
+
+          data.schedules.length === 0
+            ? Card(h, { size: "sm", class: "bg-zinc-950/90 border-border/70 border-dashed" }).children(
+                CardContent(h, { class: "py-10 text-center space-y-2" }).children(
+                  h.div.class("text-sm font-medium text-foreground").children("No workflow schedules configured yet"),
+                  h.p.class("text-xs text-muted-foreground max-w-md mx-auto").children(
+                    "Create a cron schedule to enqueue factory batches automatically on an Effect Schedule.spaced fiber with overlap protection.",
+                  ),
+                  Button(h, { size: "sm", class: "mt-2" })
+                    .on("click", () => SchedMsg.ToggleCreateForm())
+                    .children(Icon(h, PlusIcon, { class: "size-3.5" }), "Create First Schedule"),
+                ),
+              )
+            : h.div.class("space-y-3").children(
+                data.schedules.map((sched) => {
+                  const lastRunId = sched.last_run_id;
+                  return Card(h, { size: "sm", class: "bg-zinc-950/90 border-border/70" }).key(sched.id).children(
+                    CardContent(h, { class: "space-y-3" }).children(
+                      h.div.class("flex flex-wrap items-start justify-between gap-3").children(
+                        h.div.class("space-y-1.5 min-w-0").children(
+                          h.div.class("flex flex-wrap items-center gap-2").children(
+                            StatusBadge(h, sched.status, "text-[10px]"),
+                            h.span.class("text-sm font-semibold text-foreground").children(sched.name),
+                            Badge(h, { variant: "outline", class: "font-mono text-[10px] text-sky-300 border-sky-500/30 bg-sky-500/10" }).children(
+                              `${sched.cron_expr} · ${sched.timezone}`,
+                            ),
+                            Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(
+                              `overlap: ${sched.overlap_policy}`,
+                            ),
+                            sched.batch_size > 1
+                              ? Badge(h, { variant: "secondary", class: "font-mono text-[10px]" }).children(
+                                  `batch ${sched.batch_size}`,
+                                )
+                              : null,
+                          ),
+                          h.div.class("flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-muted-foreground").children(
+                            h.span.children(`factory: ${sched.factory_id}`),
+                            h.span.children(`queue: ${sched.queue_id}`),
+                            h.span.class(sched.arm_id === "auto" ? "text-sky-400" : "text-violet-300").children(
+                              sched.arm_id === "auto"
+                                ? "arm: auto (Bandit)"
+                                : `arm: ${allArms.find((a) => a.id === sched.arm_id)?.slug ?? sched.arm_id}`,
+                            ),
+                            h.span.children(`runs: ${sched.total_runs} (skipped: ${sched.skipped_runs})`),
+                            sched.status === "active" && sched.buffered_pending > 0
+                              ? h.span.class("text-amber-300").children("next run waits until the last one has ended")
+                              : null,
+                            lastRunId
+                              ? h.button
+                                  .attr("type", "button")
+                                  .class("inline-flex items-center gap-1 text-sky-400 hover:underline")
+                                  .on("click", () => SchedMsg.OpenRun({ runId: lastRunId }))
+                                  .children(
+                                    `last: ${lastRunId}`,
+                                    Icon(h, ArrowRightIcon, { class: "size-3" }),
+                                  )
+                              : h.span.children("last: never"),
+                          ),
+                        ),
+                        h.div.class("flex flex-wrap items-center gap-1.5 shrink-0").children(
+                          Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy } })
+                            .on("click", () => SchedMsg.TriggerNow({ scheduleId: sched.id, name: sched.name }))
+                            .children(Icon(h, SendIcon, { class: "size-3" }), "Trigger Now"),
+                          Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy } })
+                            .on("click", () =>
+                              SchedMsg.ToggleStatus({
+                                scheduleId: sched.id,
+                                nextStatus: sched.status === "active" ? "paused" : "active",
+                              }),
+                            )
+                            .children(sched.status === "active" ? "Pause" : "Resume"),
+                          Button(h, { variant: "ghost", size: "icon-xs", class: "text-rose-400 hover:text-rose-300", props: { disabled: model.busy } })
+                            .attr("aria-label", `Delete ${sched.name}`)
+                            .on("click", () => SchedMsg.DeleteSchedule({ scheduleId: sched.id, name: sched.name }))
+                            .children(Icon(h, Trash2Icon, { class: "size-3.5" })),
+                        ),
+                      ),
+
+                      h.div.class("flex flex-wrap items-center gap-2 pt-1 border-t border-border/50 text-[11px]").children(
+                        h.span.class("text-[10px] uppercase tracking-wider text-muted-foreground font-medium").children(
+                          "Upcoming Fires",
+                        ),
+                        sched.status === "paused"
+                          ? h.span.class("font-mono text-zinc-500").children("Paused (no upcoming triggers)")
+                          : sched.upcomingRuns.map((iso, i) =>
+                              Badge(h, {
+                                variant: "outline",
+                                class: cn(
+                                  "font-mono text-[10px]",
+                                  i === 0 ? "border-emerald-500/35 text-emerald-300 bg-emerald-500/10" : "text-muted-foreground",
+                                ),
+                              })
+                                .key(iso)
+                                .children(i === 0 ? `Next: ${fmtDateTime(iso)}` : fmtDateTime(iso)),
+                            ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+
+          h.div.class("pt-3 border-t border-border/60").children(
+            WebhooksSection(h, { props: {} }),
+          ),
+        );
+      },
+    });
+  },
+});

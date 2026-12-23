@@ -3,7 +3,7 @@ import { controlPlaneContracts as cp } from "@factorify/application/control-plan
 import { PreferenceSchema, RemarksSchema, ReviewSettingsSchema, ReviewVerdictSchema } from "@factorify/sdk/protocol";
 import { Effect, Layer, Schema } from "effect";
 import { Command } from "effect/ui";
-import { WorkbenchApiError } from "@wb/domain/errors";
+import { WorkbenchApiError } from "@wb/lib/errors";
 import * as api from "@wb/lib/api-client";
 import {
   AnnotateTag,
@@ -19,8 +19,8 @@ import {
   WorkflowsTag,
   RefreshScope,
   tagsForRefreshScope,
-} from "./tags";
-import { optStr } from "@wb/domain/field-schemas";
+} from "../lib/tags";
+import { optStr } from "@wb/lib/field-schemas";
 
 export class CreateScheduleCommand extends Command.Service<CreateScheduleCommand>()(
   "workbench/CreateSchedule",

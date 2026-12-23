@@ -2,12 +2,12 @@ import { controlPlaneContracts as cp } from "@factorify/application/control-plan
 import { AnnotationVerdictSchema, ContestSchema } from "@factorify/sdk/protocol";
 import { Effect, Layer, Schema } from "effect";
 import { Query } from "effect/ui";
-import { WorkbenchApiError } from "@wb/domain/errors";
+import { WorkbenchApiError } from "@wb/lib/errors";
 import {
   DashboardSnapshotDataSchema,
   FactoryShapeSchema,
   WorkflowHierarchyDataSchema,
-} from "@wb/domain/types";
+} from "@wb/lib/types";
 import * as api from "@wb/lib/api-client";
 import {
   AnnotateTag,
@@ -21,8 +21,8 @@ import {
   SchedulesTag,
   SessionsTag,
   WorkflowsTag,
-} from "./tags";
-import { optBool, optNum, optStr } from "@wb/domain/field-schemas";
+} from "../lib/tags";
+import { optBool, optNum, optStr } from "@wb/lib/field-schemas";
 
 export class DashboardQuery extends Query.Service<DashboardQuery>()("workbench/Dashboard", {
   success: DashboardSnapshotDataSchema,

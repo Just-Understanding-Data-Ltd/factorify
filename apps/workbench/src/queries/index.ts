@@ -4,7 +4,7 @@ import { ProviderQueriesLayer } from "./provider-queries";
 import { ReadQueriesLayer } from "./read-queries";
 import { WebhooksBenchmarksLayer } from "./webhooks-benchmarks-queries";
 
-export * from "./tags";
+export * from "../lib/tags";
 export * from "./read-queries";
 export * from "./commands";
 export * from "./provider-queries";

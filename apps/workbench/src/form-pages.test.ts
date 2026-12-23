@@ -5,12 +5,12 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 import type { BenchmarkComparisonMatrix } from "@factorify/application/control-plane/schemas";
 import { toast, ToastProvider } from "./components/ui/sonner";
-import { WorkbenchApiError } from "./domain/errors";
-import type { DashboardSnapshotData, WebhookTriggerView, WorkerRow, WorkflowScheduleRow } from "./domain/types";
-import { BenchmarksPage } from "./pages/benchmarks-page";
-import { DashboardPage } from "./pages/dashboard-page";
-import { SchedulesPage } from "./pages/schedules-page";
-import { WebhooksSection } from "./pages/webhooks-section";
+import { WorkbenchApiError } from "./lib/errors";
+import type { DashboardSnapshotData, WebhookTriggerView, WorkerRow, WorkflowScheduleRow } from "./lib/types";
+import { BenchmarksPage } from "./features/benchmarks/benchmarks-page";
+import { DashboardPage } from "./features/dashboard/dashboard-page";
+import { SchedulesPage } from "./features/schedules/schedules-page";
+import { WebhooksSection } from "./features/schedules/webhooks-section";
 import {
   AckAlertCommand,
   BackupDbCommand,
@@ -32,7 +32,7 @@ import {
   TriggerScheduleCommand,
   UpdateScheduleCommand,
 } from "./queries";
-import { navigatePush, openRun, WorkbenchRoute } from "./routes";
+import { navigatePush, openRun, WorkbenchRoute } from "./lib/routes";
 import { anyAnswer, button, choice } from "./testing";
 import { armRow, banditsData, factoryRow, frozenRun, runRow, worker } from "./testing/fixtures";
 

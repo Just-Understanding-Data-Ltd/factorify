@@ -15,7 +15,7 @@ const worker = resolve(root, "packages/worker/src/worker-loop.ts");
 const claude = resolve(root, "packages/providers/claude/src/index.ts");
 const provider = (file: string) => resolve(root, "packages/providers", file);
 const media = resolve(root, "packages/media/elevenlabs/src/provider.ts");
-const browser = resolve(root, "apps/workbench/src/domain/types.ts");
+const browser = resolve(root, "apps/workbench/src/lib/types.ts");
 const sdk = resolve(root, "packages/sdk/src/engine.ts");
 const vertical = resolve(root, "verticals/example/index.ts");
 

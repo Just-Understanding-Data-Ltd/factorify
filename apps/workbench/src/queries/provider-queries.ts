@@ -1,9 +1,9 @@
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { Effect, Layer } from "effect";
 import { Command, Query } from "effect/ui";
-import { WorkbenchApiError } from "@wb/domain/errors";
+import { WorkbenchApiError } from "@wb/lib/errors";
 import * as api from "@wb/lib/api-client";
-import { ProvidersTag } from "./tags";
+import { ProvidersTag } from "../lib/tags";
 
 export class ProvidersListQuery extends Query.Service<ProvidersListQuery>()("workbench/ProvidersList", {
   args: {},
