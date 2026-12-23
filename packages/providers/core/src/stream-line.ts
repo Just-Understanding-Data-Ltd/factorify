@@ -213,6 +213,6 @@ export const readStreamLine = (
     agentLine.type === "error" ? failureLine(turnId, seq, errorTextOf(agentLine)) : readLine(agentLine, turnId, seq);
   return {
     ...(nativeSessionId ? { nativeSessionId } : {}),
-    ...(said && said.events.length > 0 ? said : looseDelta(agentLine, turnId)),
+    ...(said ?? looseDelta(agentLine, turnId)),
   };
 };

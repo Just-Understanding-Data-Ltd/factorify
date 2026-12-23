@@ -69,4 +69,11 @@ describe("Antigravity's output", () => {
     const trial = await tryTurn(antigravityProvider, cliStandIn({ ...recordings, answers: { lines: [init, broken] } }), "answers");
     expect(failureOf(await trial.run())).toMatchObject({ reason: "failed", said: ANSWER, message: SOMETHING_BROKE });
   });
+
+  it("fails with why when it ends with nothing but an error", async () => {
+    const piece = { event: "step_update", step_update: { ...step, text_delta: "Half an" } };
+    const broken = { event: "result", result: { status: "ERROR", error: "quota exceeded" } };
+    const trial = await tryTurn(antigravityProvider, cliStandIn({ ...recordings, answers: { lines: [init, piece, broken] } }), "answers");
+    expect(failureOf(await trial.run())).toMatchObject({ reason: "rate_limited", said: "Half an", message: "quota exceeded" });
+  });
 });
