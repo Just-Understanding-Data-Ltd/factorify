@@ -36,7 +36,7 @@ export const diagnoseSystem = contract({
 export const backupDatabase = contract({
   id: "admin.backupDb",
   summary: "Snapshot the SQLite database now, check its integrity and keep it in R2 or locally.",
-  details: "R2 keeps the newest backup of each of the last 24 hours and the last 30 days that have one. Without R2, the newest 24 stay in a local folder.",
+  details: "R2 keeps the newest 3, or as many as [backups] keep_latest says. Without R2, the newest 24 stay in a local folder.",
   auth: "tailscale-operator",
   http: {
     method: "POST",

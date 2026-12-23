@@ -46,7 +46,7 @@ interface ControlPlaneResources {
   readonly artifactsRoot: string;
   /** Alert emails are sent through Resend only when a key is set. */
   readonly resendApiKey?: string;
-  /** Artifacts, uploads and hourly backups go to R2 when set. */
+  /** Artifacts, uploads and database backups go to R2 when set. */
   readonly r2Config?: R2S3Config;
   /** Where backups are kept when R2 is not configured. */
   readonly localBackupsDir?: string;
@@ -100,7 +100,7 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
       db,
       auditLog,
       instrumentation,
-      ...(r2Config ? { r2Config } : {}),
+      ...(r2Config ? { r2: { config: r2Config, keepLatest: () => configStore.getConfig().backups.keepLatest } } : {}),
       ...(resources.localBackupsDir === undefined ? {} : { localBackupsDir: resources.localBackupsDir }),
     }),
     artifactsRoot: resources.artifactsRoot,

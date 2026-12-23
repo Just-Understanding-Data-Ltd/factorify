@@ -291,6 +291,11 @@ invariants:
     enforcement: integration_test
     subsystem: run-lifecycle
     test_ref: packages/application/src/workflows/queues-andon.test.ts
+  - id: INV-DUR-060
+    rule: "While the control plane runs with R2, it shall copy its database there every every_hours hours of [backups], counted from the newest copy and so however often it restarts, and shall try again an hour after one that failed. When the newest copy is not in R2, as after an import, one shall be due at once. Only a copy that SQLite finds sound and that arrived whole shall count, and only then shall older ones be deleted: all but the newest keep_latest, and nothing else in the bucket. At 0, and without R2, it shall make none by itself."
+    enforcement: integration_test
+    subsystem: storage
+    test_ref: packages/application/src/workflows/backup.test.ts
 
 failure_modes:
   - "A run that failed at its last step is resumed months later, when its history is gone, and pays for every step again. Prevented by INV-DUR-050."
@@ -310,6 +315,7 @@ failure_modes:
   - "The power goes after a paid step was answered as stored, and the step is paid for again. Prevented by INV-DUR-034."
   - "The power goes after a step was answered as finished, and the film it names is empty or gone. The step is never done again, so a reviewer sees a broken film. Prevented by INV-DUR-034."
   - "An operator puts an older version back after an update, and it writes to tables it does not know. Prevented by INV-DUR-035."
+  - "Backups fail for a month and nobody sees it, while a rule that goes by age deletes the good ones. Prevented by INV-DUR-060: only a new copy takes the place of an old one, and the system check says that none was made."
   - "An operator goes back to an older version, which then refuses the database, and nothing runs until somebody finds out why. Prevented by INV-DUR-054."
 
 edge_cases:

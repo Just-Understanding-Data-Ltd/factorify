@@ -46,6 +46,19 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     expect(parseFactorifyConfigToml(renderDocumentedConfigToml(read))).toEqual(read);
   });
 
+  it("backs the database up once a day and keeps the latest 3, unless [backups] says otherwise", () => {
+    const daily = { everyHours: 24, keepLatest: 3 };
+    const read = (...lines: ReadonlyArray<string>) => parseFactorifyConfigToml(["[backups]", ...lines].join("\n")).backups;
+    expect([defaultFactorifyConfig.backups, parseFactorifyConfigToml("").backups, read()]).toEqual([daily, daily, daily]);
+    expect(read("every_hours = 6", "keep_latest = 10")).toEqual({ everyHours: 6, keepLatest: 10 });
+    // 0 turns them off. A part of an hour is a short wait, not off, and the newest copy always stays.
+    expect(read("every_hours = 0").everyHours).toBe(0);
+    expect(read("every_hours = 0.5", "keep_latest = 0")).toEqual({ everyHours: 1, keepLatest: 1 });
+    expect(read("every_hours = 999999").everyHours).toBe(168);
+    const tuned = { ...defaultFactorifyConfig, backups: { everyHours: 12, keepLatest: 7 } };
+    expect(parseFactorifyConfigToml(renderDocumentedConfigToml(tuned))).toEqual(tuned);
+  });
+
   it("round-trips documented config.toml cleanly", () => {
     const toml = renderDocumentedConfigToml(defaultFactorifyConfig);
     expect(toml).toContain("enabled = false");

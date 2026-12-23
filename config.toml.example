@@ -17,6 +17,13 @@ local_files_max_age_days = 30
 # Below this much free disk, files of closed runs move whatever their age. 0 looks at age alone.
 local_files_min_free_gb = 0
 
+[backups]
+# Needs R2: a checked copy of the database goes there this often, counted from the last one, from 1 hour to 168
+# (a week). 0 makes none until you ask with `factorify backup-db`.
+every_hours = 24
+# How many copies stay in the bucket. Older ones are deleted once a new one is there.
+keep_latest = 3
+
 [spend]
 # Spend caps are OFF by default. Set enforced = true and uncomment caps to enforce hard limits.
 enforced = false

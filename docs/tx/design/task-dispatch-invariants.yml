@@ -222,7 +222,7 @@ invariants:
     subsystem: webhooks
     test_ref: packages/application/src/workflows/webhook-triggers.test.ts
   - id: INV-DISPATCH-030
-    rule: "If a caller sends an event that records what the control plane itself did (a run's transitions, resets, cancel requests and attempts, or a retention pass), then the control plane shall refuse it: retry limits, execution timeouts and retention are decided by those events."
+    rule: "If a caller sends an event that records what the control plane itself did (a run's transitions, resets, cancel requests and attempts, a retention pass, or a backup of the database), then the control plane shall refuse it: retry limits, execution timeouts, retention and when the next backup is due are decided by those events."
     enforcement: integration_test
     subsystem: events
     test_ref: packages/application/src/operations.test.ts

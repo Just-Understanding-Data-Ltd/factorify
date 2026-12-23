@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { Cause, Effect, Fiber } from "effect";
+import { Effect, Fiber } from "effect";
 import { atHome, codeVersion, CONTROL_PLANE_DEFAULTS, missingR2Settings, r2FromEnv } from "@factorify/config";
 import {
   configWarnings,
@@ -17,6 +17,7 @@ import {
   openSqliteDb,
   type R2S3Config,
   refuse,
+  runDatabaseBackups,
   runLocalFileMover,
   runMigrations,
   runScheduleTicker,
@@ -180,7 +181,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       accountRole: (token) => Effect.map(useCaseDeps.serviceAccounts.authenticate(token), (account) => account?.role),
     };
     const admitsOperator = (authHeader: string | undefined) => runSync(Effect.isSuccess(verifyOperator(authHeader, tokens)));
-    const { runtimeMetrics, backup: runBackup } = useCaseDeps;
+    const { runtimeMetrics } = useCaseDeps;
     // Seeds the built-in providers.
     const providers = yield* useCaseDeps.providerCredentials.ensureDefaults().pipe(
       Effect.andThen(useCaseDeps.providerCredentials.listProviders()),
@@ -305,18 +306,9 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       );
     }, configStore.getConfig().workers.heartbeatIntervalSec * 1000);
 
-    const backupTimer = opts.r2Config
-      ? setInterval(() => {
-          void runPromise(
-            runBackup("system:hourly-backup").pipe(
-              Effect.catchCause((cause) => Effect.logWarning("Hourly SQLite backup failed", Cause.pretty(cause))),
-            ),
-          );
-        }, 3_600_000)
-      : undefined;
-
     const schedulerFiber = yield* runScheduleTicker(useCaseDeps).pipe(Effect.forkDetach);
     const localFilesFiber = yield* runLocalFileMover(useCaseDeps).pipe(Effect.forkDetach);
+    const backupsFiber = yield* runDatabaseBackups(useCaseDeps).pipe(Effect.forkDetach);
 
     return {
       ...useCaseDeps,
@@ -326,7 +318,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
           clearInterval(reaperTimer);
           yield* Fiber.interrupt(schedulerFiber);
           yield* Fiber.interrupt(localFilesFiber);
-          if (backupTimer) clearInterval(backupTimer);
+          yield* Fiber.interrupt(backupsFiber);
           for (const sseRes of Array.from(activeSseResponses)) {
             endSseSafely(sseRes);
           }

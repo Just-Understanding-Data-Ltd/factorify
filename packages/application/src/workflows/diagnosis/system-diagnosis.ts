@@ -1,9 +1,9 @@
 /** Whether everything is set up, in plain words, and what to do about what is not. It only reads. */
-import { Effect, Option, Schema } from "effect";
+import { Effect } from "effect";
 import type { Alert } from "@domains/audit";
 import type { ConfigWarning } from "@factorify/config";
-import type { FactoryEvent } from "@domains/factory-runs";
 import type { Worker } from "@domains/hosts";
+import { type Backup, newestBackup } from "../backup";
 import { claimLimits } from "../claim-rules";
 import { configWarnings } from "../configured-queues";
 import type { Dispatch, UnservedRuns } from "../dispatch";
@@ -162,28 +162,29 @@ const openAlerts = (alerts: ReadonlyArray<Alert>, now: number): Finding => {
   };
 };
 
-const decodeBackup = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ r2Key: Schema.String })));
+const every = (hours: number): string => (hours === 1 ? "every hour" : hours === 24 ? "every day" : `every ${hours} hours`);
 
-/** With R2 the control plane makes one an hour after its start, and then every hour. */
-const lastBackup = (last: FactoryEvent | undefined, isHourly: boolean, upMs: number, now: number): Finding => {
-  const age = last === undefined ? Number.POSITIVE_INFINITY : now - Date.parse(last.occurred_at);
-  const isLocal = Option.getOrUndefined(decodeBackup(last?.payload_json))?.r2Key === "local";
-  const when = last === undefined ? "never backed up" : `last backed up ${ago(last.occurred_at, now)}, ${isLocal ? "on the control plane's machine only" : "to R2"}`;
-  if (isHourly) {
-    if (Math.min(age, upMs) > 2 * HOUR) {
+/** With R2 the control plane makes one every `everyHours`, unless that is 0, and tries one that failed again an hour later. */
+const lastBackup = (last: Backup | undefined, { hasR2, everyHours, upMs }: { readonly hasR2: boolean; readonly everyHours: number; readonly upMs: number }, now: number): Finding => {
+  const age = last === undefined ? Number.POSITIVE_INFINITY : now - Date.parse(last.at);
+  const when = last === undefined ? "never backed up" : `last backed up ${ago(last.at, now)}, ${last.isInR2 ? "to R2" : "on the control plane's machine only"}`;
+  if (hasR2 && everyHours > 0) {
+    const lateMs = last?.isInR2 ? age - everyHours * HOUR : Number.POSITIVE_INFINITY;
+    if (Math.min(lateMs, upMs) > 2 * HOUR) {
       return {
         code: "backup",
-        text: `The database was ${when}. That should happen every hour.`,
+        text: `The database was ${when}. That should happen ${every(everyHours)}.`,
         todo: "See in the control plane's log why it fails, or try it now: pnpm factorify cp admin.backupDb",
       };
     }
-    return { code: "backup", text: `The database was ${when}.${last === undefined ? " The first one comes an hour after the start." : ""}` };
+    return { code: "backup", text: `The database was ${when}.${lateMs >= 0 ? " A copy goes to R2 soon." : ""}` };
   }
-  const byItself = "without R2 that does not happen by itself.";
+  const byItself = `${hasR2 ? "with every_hours = 0 under [backups]" : "without R2"} that does not happen by itself.`;
+  const daily = hasR2 ? "set every_hours = 24 under [backups] in config.toml, and restart the control plane" : "set the R2 variables (docs/SETTINGS.md)";
   return {
     code: "backup",
     text: `The database was ${when}${last === undefined ? `, and ${byItself}` : `. W${byItself.slice(1)}`}`,
-    ...(age > WEEK ? { todo: "Make one now: pnpm factorify cp admin.backupDb. For one every hour, set the R2 variables (docs/SETTINGS.md)." } : {}),
+    ...(age > WEEK ? { todo: `Make one now: pnpm factorify cp admin.backupDb. For one every day, ${daily}.` } : {}),
   };
 };
 
@@ -203,8 +204,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
     queues.map(({ id }) => id),
     { ...claimLimits(config), now: new Date(now) },
   );
-  const { events } = yield* deps.instrumentation.listEventsKeyset({ eventTypes: ["backup_completed"], limit: 1 });
-  const [backup] = events;
+  const backup = yield* newestBackup(deps, new Date(now));
   const waiting: Finding = {
     code: "runs_without_worker",
     text: `${counted(queued, "run")} ${queued === 1 ? "is" : "are"} queued, and no worker is online to take ${queued === 1 ? "it" : "them"}.`,
@@ -224,7 +224,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
       ...(dailyCap ? [reachedDailyCap(dailyCap, now)] : []),
       ...[...refusals].flatMap(([id, refusal]) => (refusal.reason === "spent" ? [spentQueue(`The queue "${id}"`, id, refusal, now)] : [])),
       openAlerts(yield* deps.alerts.list(), now),
-      lastBackup(backup, deps.r2Config !== undefined, deps.runtimeMetrics.snapshot().uptimeSec * 1000, now),
+      lastBackup(backup, { hasR2: deps.r2Config !== undefined, everyHours: config.backups.everyHours, upMs: deps.runtimeMetrics.snapshot().uptimeSec * 1000 }, now),
     ],
     workers: workers.map((worker) => ({
       workerId: worker.worker_id,
@@ -233,7 +233,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
       status: worker.status,
       lastHeartbeatAt: worker.last_heartbeat_at,
     })),
-    lastBackupAt: backup?.occurred_at ?? null,
+    lastBackupAt: backup?.at ?? null,
     workflowsInUse: needed.map(([workflow, runs]) => ({ workflow, runs: runs.length, workers: having(workflow) })),
   } satisfies SystemDiagnosis;
 });

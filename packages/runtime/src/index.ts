@@ -82,6 +82,9 @@ export const countOf = (db: ControlPlaneSqlite, query: SQL): number => decodeCou
 /** When the UTC day of `now` began, as every daily limit counts it. */
 export const utcDayStart = (now: Date): string => `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
 
+/** Whether it is less than `forMs` since `at`. A time yet to come does not count: the clock was wrong and has been put right. */
+export const isRecent = (at: number | undefined, forMs: number, now: Date): boolean => at !== undefined && at <= now.getTime() && now.getTime() < at + forMs;
+
 /** A new row id, such as `sig_1b9d6bcd-bbf`. */
 export const newId = (prefix: string, length = 12): string => `${prefix}_${crypto.randomUUID().slice(0, length)}`;
 

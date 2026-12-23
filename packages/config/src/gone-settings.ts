@@ -14,7 +14,7 @@ export const GONE_SETTINGS: ReadonlyMap<string, string> = new Map([
   ["storage.evict_intermediate_after_run", "A worker always removes a run's working folder after a week in which nothing touched it."],
   [
     "storage.r2_backup_required",
-    "The database is copied to R2 every hour, but only when R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are set in the environment of the control plane.",
+    "The database is copied to R2 as often as [backups] every_hours says, but only when R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are set in the environment of the control plane.",
   ],
   ["storage.local_final_min_free_gb", "local_files_min_free_gb does this, once move_local_files_to_r2 = true."],
   ["storage.local_final_max_age_days", "local_files_max_age_days does this, once move_local_files_to_r2 = true."],

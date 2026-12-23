@@ -152,6 +152,22 @@ Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify c
 - **Waiting.** When no online worker can ask the provider, the proposal is queued, and the page says why it waits. A provider that is turned off is refused.
 - **Out of the way.** Proposals show on the Bandits page and in `proposals.list`. They are not in the lists of factories and runs, the review queue or the dashboard's figures.
 
+## Database backups
+
+With [R2 set up](#where-finished-files-go), the control plane copies its database there once a day and checks that the copy is sound. The latest 3 stay. To change that:
+
+```toml
+[backups]
+every_hours = 24  # 1 to 168 (a week). 0 makes none by itself
+keep_latest = 3   # how many copies stay in the bucket
+```
+
+Restart the control plane after a change. The wait counts from the last copy that reached R2, so a restart does not put a backup off. One that fails is tried again after an hour. An old copy is deleted only once a new one is there, so when backups stop, the copies you have stay. Do not set a lifecycle rule on the bucket for this: it goes by age, and would delete them all. Give each control plane a bucket of its own, because each deletes all but the newest copies in its bucket, whoever made them.
+
+`pnpm factorify backup-db` makes one now, and so does `factorify update` before it restarts the control plane. Both count towards the copies that stay, so keep more than 3 if you update often. Without R2 there are no others: they go to `backups/` beside the database, where the newest 24 stay, so they do not help when the disk fails.
+
+To go back to a copy, stop the control plane, remove the `-wal` and `-shm` files beside the database, and put the copy in its place. The file `~/.config/factorify/secrets.key` is not in it: keep that somewhere safe as well, or provider keys saved in the workbench have to be entered again.
+
 ## Where finished files go
 
 They go through the control plane into its artifacts folder, each of up to `worker_upload_max_mb` (2048).

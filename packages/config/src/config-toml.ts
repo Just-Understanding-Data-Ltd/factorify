@@ -81,6 +81,13 @@ export const renderDocumentedConfigToml = (
     "# Below this much free disk, files of closed runs move whatever their age. 0 looks at age alone.",
     `local_files_min_free_gb = ${cfg.storage.localFilesMinFreeGb}`,
     "",
+    "[backups]",
+    "# Needs R2: a checked copy of the database goes there this often, counted from the last one, from 1 hour to 168",
+    "# (a week). 0 makes none until you ask with `factorify backup-db`.",
+    `every_hours = ${cfg.backups.everyHours}`,
+    "# How many copies stay in the bucket. Older ones are deleted once a new one is there.",
+    `keep_latest = ${cfg.backups.keepLatest}`,
+    "",
     "[spend]",
     "# Spend caps are OFF by default. Set enforced = true and uncomment caps to enforce hard limits.",
     spendCapLines,
@@ -189,6 +196,7 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
   const toml = makeTomlReader(scanToml(tomlText), GONE_SETTINGS);
   const cp = toml.table("control_plane");
   const st = toml.table("storage");
+  const bk = toml.table("backups");
   const sp = toml.table("spend");
   const al = toml.table("alerts");
   const wk = toml.table("workers");
@@ -245,6 +253,12 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
       // A day at least: a run that only just closed may still be looked at or done again.
       localFilesMaxAgeDays: st.number("local_files_max_age_days", base.storage.localFilesMaxAgeDays, between(1, 3650)),
       localFilesMinFreeGb: st.number("local_files_min_free_gb", base.storage.localFilesMinFreeGb, between(0)),
+    },
+    backups: {
+      // Each one copies and uploads the whole database, so an hour is the shortest wait.
+      everyHours: bk.number("every_hours", base.backups.everyHours, (hours) => (hours > 0 ? wholeBetween(1, 168)(hours) : 0)),
+      // One at least: otherwise a backup would delete itself.
+      keepLatest: bk.number("keep_latest", base.backups.keepLatest, wholeBetween(1, 10_000)),
     },
     spend: {
       enforced: sp.limitsFlag("enforced", base.spend.enforced),

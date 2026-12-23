@@ -15,8 +15,8 @@ import {
   publishedPath,
   removeEmptiedFolders,
 } from "@domains/factory-runs";
-import type { ControlPlaneError } from "../platform/schemas";
-import { type ControlPlaneDeps, refuse } from "../platform/use-case";
+import { type ControlPlaneError, isRecent, refuse } from "@factorify/runtime";
+import type { ControlPlaneDeps } from "../platform/use-case";
 
 type MoverDeps = Pick<ControlPlaneDeps, "db" | "configStore" | "instrumentation" | "alerts" | "artifactsRoot" | "r2Config">;
 
@@ -29,9 +29,6 @@ const QUIET_MS = 10 * 60_000;
 /** How long to leave R2 alone after it failed. */
 const R2_PAUSE_MS = 10 * 60_000;
 const TOLD_PROBLEMS = 10;
-
-/** Whether it is less than `forMs` since `at`. A time yet to come does not count: the clock was wrong and has been put right. */
-const isRecent = (at: number | undefined, forMs: number, now: Date): boolean => at !== undefined && at <= now.getTime() && now.getTime() < at + forMs;
 
 const diskError = (why: string) => refuse("external_error", `Could not read the artifacts folder: ${why}`);
 

@@ -11,6 +11,7 @@ import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config"
 import { type DiskWork, keptIn } from "@factorify/testing/disk/testing";
 import { closeWithTest, failureOf, fakeR2Config, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
 import { locateRunArtifact } from "../artifacts";
+import { newestBackup } from "../backup";
 import { SCHEMA_VERSION } from "../../platform/db/migrations";
 import { controlPlaneSchema } from "../../platform/db/schema";
 import { makeLocalFileMover } from "../local-files";
@@ -271,6 +272,16 @@ describe("bringing the work of another control plane into this one", () => {
     await run(bring());
     const kept = new Map(keptIn(did, input.artifactsRoot).map(({ name, isSafe }) => [name, isSafe]));
     expect(kept).toEqual(new Map(THEIR_FILES.map((path) => [basename(path), true])));
+  });
+
+  // @spec INV-DUR-060
+  it("does not count a backup of the other as one of this database, so that what came in is copied to R2 soon", async () => {
+    const { bring, start } = await twoControlPlanes((t) =>
+      t.deps.instrumentation.emit({ eventType: "backup_completed", actor: "system:backup", payload: { r2Key: "backups/sqlite/theirs.db" } }),
+    );
+    await run(bring());
+    const { deps } = await start();
+    expect(await run(newestBackup(deps, new Date()))).toMatchObject({ isInR2: false });
   });
 
   it("lets its files move on to R2 when this control plane keeps them there", async () => {

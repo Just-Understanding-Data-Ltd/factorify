@@ -2,6 +2,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
+import type { R2S3Config } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
 import { attempt } from "@factorify/runtime";
@@ -63,7 +64,8 @@ export const openUseCaseTestDeps = Effect.fnUntraced(function* (
     dbPath = ":memory:",
     artifactsRoot = join(tmpdir(), "factorify-use-case-artifacts"),
     build = { version: "1.4.0+0a1b2c3", pageBuilt: () => true },
-  }: { readonly dbPath?: string; readonly artifactsRoot?: string; readonly build?: ControlPlaneBuild } = {},
+    r2Config,
+  }: { readonly dbPath?: string; readonly artifactsRoot?: string; readonly build?: ControlPlaneBuild; readonly r2Config?: R2S3Config } = {},
 ) {
   const testDb = yield* openUseCaseTestDb(dbPath);
   const deps = makeControlPlaneDeps({
@@ -74,6 +76,7 @@ export const openUseCaseTestDeps = Effect.fnUntraced(function* (
     bus: testDb.bus,
     artifactsRoot,
     build,
+    ...(r2Config ? { r2Config } : {}),
   });
   // The server does this when it starts.
   yield* deps.providerCredentials.ensureDefaults();

@@ -6,12 +6,23 @@ import { serve } from "./run";
 export const fakeR2Config = { accountId: "acct", bucket: "media", accessKeyId: "id", secretAccessKey: "secret" };
 
 /**
- * R2 on localhost. It keeps what it is sent in `objects` and refuses a body that does not match its
- * hash, as R2 does. `requests` holds each request as `PUT <key>`. Give `fetch` to `vi.stubGlobal`:
- * it sends what is meant for R2 here, and everything else where it was going. It closes with the test.
+ * R2 on localhost. It keeps what it is sent in `objects`, lists them and deletes them, and refuses a body
+ * that does not match its hash, as R2 does. `requests` holds each request as `PUT <key>`. Give `fetch` to
+ * `vi.stubGlobal`: it sends what is meant for R2 here, and everything else where it was going. It closes with
+ * the test.
  */
 export const openFakeR2 = async () => {
   const objects = new Map<string, Buffer>();
+  const storedAt = new Map<string, string>();
+  const store = (key: string, body: Buffer, at = new Date().toISOString()) => {
+    objects.set(key, body);
+    storedAt.set(key, at);
+  };
+  const listing = (prefix: string) =>
+    [...objects]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([key, body]) => `<Contents><Key>${key}</Key><LastModified>${storedAt.get(key)}</LastModified><Size>${body.length}</Size></Contents>`)
+      .join("");
   const requests: Array<string> = [];
   const behaviour: {
     /** Answers with this status instead. */
@@ -25,7 +36,8 @@ export const openFakeR2 = async () => {
   } = {};
   const base = await serve((req, res) => {
     const method = req.method ?? "";
-    const key = decodeURIComponent(req.url ?? "").replace(`/${fakeR2Config.bucket}/`, "");
+    const { pathname, searchParams } = new URL(req.url ?? "", "http://127.0.0.1");
+    const key = decodeURIComponent(pathname).replace(`/${fakeR2Config.bucket}/`, "");
     const chunks: Array<Buffer> = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
     req.on("end", async () => {
@@ -36,9 +48,14 @@ export const openFakeR2 = async () => {
       const mismatch = method === "PUT" && req.headers["x-amz-content-sha256"] !== createHash("sha256").update(body).digest("hex");
       const refusal = behaviour.refuse?.(method, key) ?? (mismatch ? 400 : undefined);
       if (refusal === undefined && method === "PUT") {
-        objects.set(key, body);
+        store(key, body);
         behaviour.onStored?.(key);
         res.writeHead(200).end();
+      } else if (refusal === undefined && method === "GET" && searchParams.has("list-type")) {
+        res.writeHead(200).end(`<ListBucketResult>${listing(searchParams.get("prefix") ?? "")}</ListBucketResult>`);
+      } else if (refusal === undefined && method === "DELETE") {
+        objects.delete(key);
+        res.writeHead(204).end();
       } else if (refusal === undefined && kept) {
         res.writeHead(200).end(behaviour.corrupt?.(kept) ?? kept);
       } else res.writeHead(refusal ?? 404).end();
@@ -47,6 +64,8 @@ export const openFakeR2 = async () => {
   const elsewhere = globalThis.fetch;
   return {
     objects,
+    /** Puts an object there as if it had been uploaded at this time. */
+    store,
     requests,
     behaviour,
     uploads: () => requests.filter((request) => request.startsWith("PUT ")).map((request) => request.slice(4)),
@@ -55,7 +74,7 @@ export const openFakeR2 = async () => {
       if (url.hostname !== `${fakeR2Config.accountId}.r2.cloudflarestorage.com`) return elsewhere(input, init);
       const headers = new Headers(init?.headers);
       headers.delete("host");
-      return elsewhere(`${base}${url.pathname}`, { ...init, headers });
+      return elsewhere(`${base}${url.pathname}${url.search}`, { ...init, headers });
     },
   };
 };

@@ -40,7 +40,12 @@ const register = (workerId: string, over: object = {}) =>
   });
 const backedUp = (r2Key: string) => t.deps.instrumentation.emit({ eventType: "backup_completed", actor: "operator", payload: { integrityOk: true, r2Key, prunedCount: 0 } });
 const setQueue = (columns: string) => t.db.raw.exec(`UPDATE queues SET ${columns} WHERE id = 'default'`);
-const withR2 = (): ControlPlaneDeps => ({ ...t.deps, r2Config: fakeR2Config });
+const IN_R2 = "backups/sqlite/x.db";
+const withR2 = (everyHours = 24): ControlPlaneDeps => ({
+  ...t.deps,
+  r2Config: fakeR2Config,
+  configStore: fixedConfigStore(mergeFactorifyConfig({ backups: { everyHours } })),
+});
 
 test("says of a system that lacks nothing how each part is, and that nothing needs doing", () => Effect.gen(function* () {
   yield* register("w1", { workflows: ["article@1", "news@2"] });
@@ -218,26 +223,49 @@ test("lists the alerts nobody has acknowledged", () => Effect.gen(function* () {
 }));
 
 test("says when the last backup was, or that there is none", () => Effect.gen(function* () {
-  const now = "Make one now: pnpm factorify cp admin.backupDb";
-  const hourly = "For one every hour, set the R2 variables (docs/SETTINGS.md).";
-  expect(yield* checks(["backup"])).toEqual([{ text: "The database was never backed up, and without R2 that does not happen by itself.", todo: `${now}. ${hourly}` }]);
+  const todo = "Make one now: pnpm factorify cp admin.backupDb. For one every day, set the R2 variables (docs/SETTINGS.md).";
+  expect(yield* checks(["backup"])).toEqual([{ text: "The database was never backed up, and without R2 that does not happen by itself.", todo }]);
   yield* backedUp("local");
   later(8 * DAY);
   expect(yield* checks(["backup"])).toEqual([
-    { text: "The database was last backed up 8 days ago, on the control plane's machine only. Without R2 that does not happen by itself.", todo: `${now}. ${hourly}` },
+    { text: "The database was last backed up 8 days ago, on the control plane's machine only. Without R2 that does not happen by itself.", todo },
   ]);
 }));
 
-test("expects a backup every hour once R2 is set, but not in the first hours after a start", () => Effect.gen(function* () {
-  expect(yield* checks(["backup"], withR2())).toEqual([{ text: "The database was never backed up. The first one comes an hour after the start." }]);
-  yield* backedUp("backups/sqlite/x.db");
-  later(HOUR);
-  expect(yield* checks(["backup"], withR2())).toEqual([{ text: "The database was last backed up 1 hour ago, to R2." }]);
+test("expects a copy in R2 as often as the settings say, but gives a new start and one that failed two hours", () => Effect.gen(function* () {
+  const todo = "See in the control plane's log why it fails, or try it now: pnpm factorify cp admin.backupDb";
+  expect(yield* checks(["backup"], withR2())).toEqual([{ text: "The database was never backed up. A copy goes to R2 soon." }]);
+  yield* backedUp(IN_R2);
+  later(23 * HOUR);
+  expect(yield* checks(["backup"], withR2())).toEqual([{ text: "The database was last backed up 23 hours ago, to R2." }]);
   later(2 * HOUR);
-  expect(yield* checks(["backup"], withR2())).toEqual([
-    {
-      text: "The database was last backed up 3 hours ago, to R2. That should happen every hour.",
-      todo: "See in the control plane's log why it fails, or try it now: pnpm factorify cp admin.backupDb",
-    },
+  expect(yield* checks(["backup"], withR2())).toEqual([{ text: "The database was last backed up 25 hours ago, to R2. A copy goes to R2 soon." }]);
+  later(2 * HOUR);
+  expect(yield* checks(["backup"], withR2())).toEqual([{ text: "The database was last backed up 27 hours ago, to R2. That should happen every day.", todo }]);
+  const said = yield* Effect.forEach([1, 6, 48], (everyHours) => checks(["backup"], withR2(everyHours)));
+  expect(said.flat().map(({ text }) => text.replace("The database was last backed up 27 hours ago, to R2.", "").trim())).toEqual([
+    "That should happen every hour.",
+    "That should happen every 6 hours.",
+    "",
   ]);
+}));
+
+test("does not take a copy on this machine, such as an import leaves, for one in R2", () => Effect.gen(function* () {
+  yield* backedUp(IN_R2);
+  later(MINUTE);
+  yield* backedUp("local");
+  later(MINUTE);
+  const text = "The database was last backed up 1 minute ago, on the control plane's machine only.";
+  expect(yield* checks(["backup"], withR2())).toEqual([{ text: `${text} A copy goes to R2 soon.` }]);
+  later(3 * HOUR);
+  expect((yield* checks(["backup"], withR2()))[0]?.text).toMatch(/That should happen every day\.$/);
+}));
+
+test("says that nothing backs up by itself when the settings turn it off", () => Effect.gen(function* () {
+  const todo = "Make one now: pnpm factorify cp admin.backupDb. For one every day, set every_hours = 24 under [backups] in config.toml, and restart the control plane.";
+  const off = "with every_hours = 0 under [backups] that does not happen by itself.";
+  expect(yield* checks(["backup"], withR2(0))).toEqual([{ text: `The database was never backed up, and ${off}`, todo }]);
+  yield* backedUp(IN_R2);
+  later(DAY);
+  expect(yield* checks(["backup"], withR2(0))).toEqual([{ text: `The database was last backed up 1 day ago, to R2. W${off.slice(1)}` }]);
 }));

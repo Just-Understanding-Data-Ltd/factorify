@@ -200,7 +200,7 @@ Whoever runs two control planes can go on with one. `factorify import` brings th
 
 4. Set up sign-ins, API keys and access tokens here, put the other's verticals in `verticals/`, and give its workers the address of this control plane. Schedules and webhooks arrive paused.
 
-The import is all or nothing. It keeps a copy of the database in `backups/` beside it first, and it never writes to what it takes from. Where both have a factory, rubric, queue or the like of one name, the one here stays and the answer names those that differ. An arm that both have gets the trials of both, and the runs that were made with it there name the one here. A run that was under way goes on from its last finished step once its lease has ended. A second import takes only what the first did not. `import/tables.ts` says what becomes of each table.
+The import is all or nothing. It keeps a copy of the database in `backups/` beside it first, and it never writes to what it takes from. Where both have a factory, rubric, queue or the like of one name, the one here stays and the answer names those that differ. An arm that both have gets the trials of both, and the runs that were made with it there name the one here. A run that was under way goes on from its last finished step once its lease has ended. A second import takes only what the first did not. With R2 set up, a copy of the database with all that came in goes there a minute after the control plane starts again. `import/tables.ts` says what becomes of each table.
 
 If it went wrong, stop the control plane and its workers, so that none goes on with a run that the older database gives out again. Then put the copy from `backups/` in the place of the database, and remove the database's `-wal` and `-shm` files.
 
@@ -216,7 +216,7 @@ A version from before `factorify update` does not have the command. There, note 
 
 A version from before the tables had a number does not refuse: it opens the database, and ignores what it does not know. It has no `factorify update` either, so the way forward again from it is `git reset --keep <commit>`, `corepack pnpm install --frozen-lockfile` and then `pnpm factorify update`.
 
-Before it restarts a control plane, `factorify update` copies the database and prints where the copy is: in `backups/` beside the database, or under `backups/sqlite/` in your bucket when R2 is set up. On the disk the newest 24 copies are kept. In the bucket later copies take its place within a day or so, so download it before that if you may need it. To go back with that copy:
+Before it restarts a control plane, `factorify update` copies the database and prints where the copy is: in `backups/` beside the database, or under `backups/sqlite/` in your bucket when R2 is set up. On the disk the newest 24 copies are kept. In the bucket the newest 3 stay, and this one counts: download it before three more are made if you may need it, or [keep more](SETTINGS.md#database-backups). To go back with that copy:
 
 1. Stop the control plane and its workers: `systemctl --user stop factorify-control-plane.service factorify-worker.service`, or on a Mac `launchctl bootout gui/$(id -u)/com.factorify.control-plane`, and the same for `com.factorify.worker`.
 2. Put the copy in the place of the database, which is here unless your settings say otherwise, and remove the two files that belong to the old one. Whatever was done since the update is lost, so keep the old database until you are sure:
