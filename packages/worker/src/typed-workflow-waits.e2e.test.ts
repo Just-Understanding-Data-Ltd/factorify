@@ -137,6 +137,25 @@ describe("a run that waits", () => {
     expect(await lab.journal("run_cafe")).toEqual(["order: forgotten", "order: completed"]);
   }, 60_000);
 
+  // @spec INV-DUR-051
+  it("names a signal that came when the workflow had stopped waiting for it, once the run ends", async () => {
+    const note = workflow("note", { version: 1, input: Nothing }, () =>
+      Effect.gen(function* () {
+        yield* Effect.raceFirst(waitForSignal("stop", Schema.String), step("publish", Effect.succeed("published")));
+        return yield* waitForSignal("send", Schema.String);
+      }),
+    );
+    const lab = await openLab(pluginOf({ id: "notes", workflow: note }));
+    await lab.push("notes", "run_note");
+    await lab.work("one", { workflows: [note], queues });
+    await lab.until("run_note", "sleeping");
+    await lab.signal("run_note", "stop", "too late");
+    await lab.signal("run_note", "send", "now");
+    await lab.until("run_note", "passed");
+    const events = await (await fetch(`${lab.base}/v1/events/log?runId=run_note&eventType=signals_unused`)).text();
+    expect(events).toContain("stop");
+  }, 60_000);
+
   // @spec INV-WF-030
   it("holds no room while it waits, and never has more of a kind of step under way than its worker queue allows", async () => {
     const log = join(tempDir(), "log");
