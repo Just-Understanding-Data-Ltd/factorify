@@ -386,6 +386,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         workerId,
         input,
         (run, at): { readonly reply: AskWaitReply; readonly child?: SpawnedChildRun | undefined } | ControlPlaneError => {
+          if (pendingCancelRequest(orm, runId) !== undefined) return { reply: { state: "cancelled" } };
           const asked = findEntry(orm, runId, wait.name);
           if (asked && asked.kind !== wait.kind) return refuse("bad_request", `"${wait.name}" is already a ${asked.kind} in run "${runId}"`);
           const started = asked ? {} : startWait(run, workerId, wait, at);

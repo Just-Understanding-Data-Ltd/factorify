@@ -584,6 +584,19 @@ describe("losing the run", () => {
       }),
     ));
 
+  // @spec INV-WF-029
+  it("stops at a wait too when the run is cancelled, and does not leave the run to wait", () =>
+    run(
+      Effect.gen(function* () {
+        const calls: Array<string> = [];
+        const flow = workflow("w", options, () => Effect.andThen(step("quick", Effect.sync(() => (memory.requestCancel(), "done"))), waitForSignal("go", Schema.Null)));
+        const memory = makeRun(flow);
+        expect(yield* runWorkflow(flow, { journal: counting(memory.claim(), calls), host: testHost() })).toEqual({ end: "cancelled" });
+        expect(calls).toEqual(["start quick", "finish quick"]);
+        expect(memory.entries().map(({ name }) => name)).toEqual(["quick"]);
+      }),
+    ));
+
   it("lets steps under way finish when the control plane cannot be reached, then gives up without starting more", () =>
     run(
       Effect.gen(function* () {

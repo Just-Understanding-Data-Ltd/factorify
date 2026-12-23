@@ -315,6 +315,8 @@ export type AskWaitInput = typeof AskWaitInputSchema.Type;
 export const AskWaitReplySchema = Schema.Union([
   Schema.Struct({ state: Schema.Literal("ready"), outcome: EntryOutcomeSchema }),
   Schema.Struct({ state: Schema.Literal("waiting") }),
+  /** The run is to be cancelled, so nothing was started. */
+  Schema.Struct({ state: Schema.Literal("cancelled") }),
 ]);
 export type AskWaitReply = typeof AskWaitReplySchema.Type;
 

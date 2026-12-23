@@ -483,7 +483,7 @@ export const journalRules: ReadonlyArray<JournalRule> = [
     }),
   },
   {
-    rule: "a run that is to be cancelled starts no step, and ends cancelled however it is let go of",
+    rule: "a run that is to be cancelled starts no step or wait, and ends cancelled however it is let go of",
     check: Effect.fnUntraced(function* (open, same) {
       const ends: ReadonlyArray<(run: RunJournal) => Effect.Effect<object, JournalError>> = [
         (run) => run.finish({ outcome: ok() }),
@@ -499,6 +499,8 @@ export const journalRules: ReadonlyArray<JournalRule> = [
         yield* trial.requestCancel;
         same(yield* finish(run, "write", ok("kept")), { next: "continue", outcome: ok("kept") });
         same(yield* start(run, "next"), { next: "cancel" });
+        const child = { kind: "child", name: "part", factoryId: "trial", title: "Part", input: null } as const;
+        for (const wait of [signal("go"), signal("other"), timer("nap", 1000), review("ok"), child]) same(yield* run.askWait(wait), { state: "cancelled" }, wait.name);
         yield* end(run);
         same(yield* trial.status, "cancelled");
       }

@@ -207,7 +207,7 @@ invariants:
     subsystem: ending
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
   - id: INV-WF-029
-    rule: "When a run's cancellation was requested, the engine shall start no other step and shall stop the ones under way, and the control plane shall end the run as cancelled whatever the attempt reports."
+    rule: "When a run's cancellation was requested, the control plane shall start no other step or wait of it and create no child run, the engine shall stop the steps under way, and the control plane shall end the run as cancelled whatever the attempt reports."
     enforcement: integration_test
     subsystem: ending
     test_ref: packages/worker/src/create-worker.test.ts

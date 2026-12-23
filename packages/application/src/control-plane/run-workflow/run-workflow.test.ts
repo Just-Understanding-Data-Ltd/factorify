@@ -434,13 +434,22 @@ describe("finishing", () => {
 
 describe("control of a run", () => {
   // @spec INV-WF-029
-  it("answers cancel at the next step once a cancellation is requested, and ends cancelled however it is left", () => Effect.runPromise(Effect.gen(function* () {
+  it("answers cancel at the next step or wait once a cancellation is requested, and ends cancelled however it is left", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("write");
     yield* cancelRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
     yield* run.finishStep("write", ok());
     expect(yield* run.startStep("next")).toEqual({ next: "cancel" });
+    for (const wait of [
+      { kind: "child", name: "part", factoryId: "fac", title: "Part", input: {} },
+      { kind: "timer", name: "nap", durationMs: 1 },
+      { kind: "review", name: "ok" },
+    ] as const) {
+      expect(yield* run.ask(wait), wait.kind).toEqual({ state: "cancelled" });
+    }
+    expect(yield* t.journal("r1")).toEqual(["write:completed"]);
+    expect(t.db.raw.prepare(`SELECT id FROM factory_runs WHERE parent_run_id = 'r1'`).all()).toEqual([]);
     expect(yield* run.finish(ok("late"))).toBe("cancelled");
 
     for (const [runId, leave] of [

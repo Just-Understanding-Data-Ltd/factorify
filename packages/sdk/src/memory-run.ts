@@ -257,6 +257,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
         }),
       askWait: (wait) =>
         leased(() => {
+          if (cancelling) return { state: "cancelled" };
           const asked = entries.get(wait.name);
           if (asked && asked.kind !== wait.kind) return refuse(`"${wait.name}" is already a ${asked.kind}`);
           if (!asked && wait.kind === "timer" && !(wait.durationMs >= 0 && wait.durationMs <= MAX_TIMER_MS)) {

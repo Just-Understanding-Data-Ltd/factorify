@@ -447,6 +447,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
           yield* tellEarlier(name);
           return { outcome: reply.outcome } satisfies Next;
         }
+        if (reply.state === "cancelled") yield* Deferred.succeed(over, { stop: "cancelled" });
         unanswered.add(mine);
         return { blocked: { reason: "waiting", name } } satisfies Next;
       });
