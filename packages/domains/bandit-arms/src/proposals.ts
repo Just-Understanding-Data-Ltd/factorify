@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, count, countDistinct, desc, eq, gt, gte, inArray, isNull, max, notExists, type SQL, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { isRunStatus, recordedFor, type RunStatus } from "@domains/factory-runs";
+import { isRunStatus, OPEN_RUN_STATUSES, recordedFor, type RunStatus } from "@domains/factory-runs";
 import { factoryEvents, factoryRuns } from "@domains/factory-runs/schema";
 import { PROPOSAL_FACTORY_ID, ProposalInput } from "@factorify/optimizer/proposal";
 import { type ControlPlaneSqlite, isJsonObject } from "@factorify/runtime";
@@ -146,9 +146,13 @@ export const listProposals = (db: ControlPlaneSqlite, { factoryId, status, after
 /** Not finished yet, or its answer has not been looked at. */
 const UNDER_WAY: ReadonlySet<ProposalStatus> = new Set(["queued", "running", "collecting"]);
 
-/** The last proposal for this factory. There is one at a time, so no other can be under way. */
+/** The last proposal for this factory. One that is under way is the last, also when the work of another control plane was brought in since. */
 export const latestProposal = (db: ControlPlaneSqlite, factoryId: string): ProposalRun | undefined => {
-  const [last] = readProposals(db, { where: asked("targetFactoryId", factoryId), orderBy: [desc(sql`${factoryRuns}.rowid`)], limit: 1 });
+  const [last] = readProposals(db, {
+    where: asked("targetFactoryId", factoryId),
+    orderBy: [desc(inArray(factoryRuns.status, [...OPEN_RUN_STATUSES])), desc(sql`${factoryRuns}.rowid`)],
+    limit: 1,
+  });
   return last && { runId: last.id, status: last.status, instanceId: last.input?.proposer.instanceId ?? "", underWay: UNDER_WAY.has(last.status) };
 };
 

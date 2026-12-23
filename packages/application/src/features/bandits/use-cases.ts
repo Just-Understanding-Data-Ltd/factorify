@@ -17,7 +17,7 @@ import {
 import { factoryPassMark } from "@domains/factory-runs";
 import { announceArmStatus } from "../../workflows/announce-arm-status";
 import { checkArmAgents, declaredAgents } from "../../workflows/arm-agents";
-import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, proposalOf } from "../../workflows/gepa";
+import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, proposalOf, toldNow } from "../../workflows/gepa";
 import { decodeJson, isJsonObject } from "@factorify/runtime";
 import { refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
@@ -31,6 +31,7 @@ export const listBandits = useCase({
   run: (deps, { factoryId }) =>
     Effect.gen(function* () {
       const rows = yield* deps.arms.list(factoryId);
+      const factories = yield* deps.factoryDefinitions.list();
       const states = rows.map((row) => ({ row, state: toBanditState(row) }));
       // Each factory is judged on its own arms, so unrelated factories never compare hit rates.
       const statesByFactory = new Map<string, Array<TwoLevelArmState>>();
@@ -45,6 +46,9 @@ export const listBandits = useCase({
       );
       const arms = states.map(({ row, state }) => {
         const verdict = verdicts.get(row.factory_id);
+        const proposal = proposalOf(row);
+        const factory = factories.find(({ id }) => id === row.factory_id);
+        const parent = rows.find(({ id }) => id === row.parent_arm_id);
         return {
           ...row,
           role: state.role,
@@ -53,7 +57,7 @@ export const listBandits = useCase({
           isLeader: verdict?.leaderArmId === row.id,
           recommendedRetire: verdict?.retireArmIds.includes(row.id) ?? false,
           onFrontier: frontier.has(row.id),
-          proposal: proposalOf(row),
+          proposal: proposal && { ...proposal, now: toldNow(factory, parent, proposal.agent) },
         };
       });
       const killAndSpawn = factoryId
@@ -61,13 +65,13 @@ export const listBandits = useCase({
         : Object.fromEntries(verdicts);
       const metrics = factoryId ? yield* deps.runMetrics.listForFactory(factoryId) : [];
       const { enabled } = deps.configStore.getConfig().gepa;
-      const factories = (yield* deps.factoryDefinitions.list())
+      const improved = factories
         .filter(({ id }) => factoryId === undefined || id === factoryId)
         .flatMap((factory) => {
           const agents = improvedAgents(factory);
           return agents.length > 0 ? [{ factoryId: factory.id, agents, proposal: lastProposalFor(deps, factory.id) }] : [];
         });
-      return { arms, killAndSpawn, metrics, gepa: { enabled, howToEnable: enabled ? null : HOW_TO_ENABLE_GEPA, factories } };
+      return { arms, killAndSpawn, metrics, gepa: { enabled, howToEnable: enabled ? null : HOW_TO_ENABLE_GEPA, factories: improved } };
     }),
 });
 

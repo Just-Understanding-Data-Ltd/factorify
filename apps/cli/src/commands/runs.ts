@@ -1,6 +1,6 @@
 /** Runs, as a person names them and as a command speaks of them. */
 import { type AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { isTerminalRunStatus, type RunDiagnosis } from "@factorify/application/control-plane/schemas";
+import { isTerminalRunStatus, PROPOSAL_FACTORY_ID, type RunDiagnosis } from "@factorify/application/control-plane/schemas";
 import { Effect, Option } from "effect";
 import type { ControlPlane } from "../control-plane";
 import { refuse } from "./command";
@@ -19,12 +19,15 @@ export const findRun = Effect.fnUntraced(function* (plane: ControlPlane, typed: 
   );
   if (Option.isSome(whole)) return whole.value;
   const found: Array<AnswerOf<typeof cp.runTelemetry.listRuns>["runs"][number]> = [];
-  let cursor: string | null | undefined;
-  while (cursor !== null && found.length <= SHOWN) {
-    const { value } = yield* plane.ask(cp.runTelemetry.listRuns, { search: typed, limit: "200", ...(cursor ? { cursor } : {}) });
-    // The search looks at titles and steps too.
-    found.push(...value.runs.filter(({ id }) => id.startsWith(typed)));
-    cursor = value.nextCursor;
+  // A list that names no factory leaves proposals out.
+  for (const where of [{}, { factoryId: PROPOSAL_FACTORY_ID }]) {
+    let cursor: string | null | undefined;
+    while (cursor !== null && found.length <= SHOWN) {
+      const { value } = yield* plane.ask(cp.runTelemetry.listRuns, { ...where, search: typed, limit: "200", ...(cursor ? { cursor } : {}) });
+      // The search looks at titles and steps too.
+      found.push(...value.runs.filter(({ id }) => id.startsWith(typed)));
+      cursor = value.nextCursor;
+    }
   }
   const [run, ...others] = found;
   if (run === undefined) return yield* refuse(`No run's id is or begins with "${typed}".`);

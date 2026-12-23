@@ -2,7 +2,7 @@ import { describe, it } from "vitest";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import type { BanditArmRow, GepaState } from "../../lib/types";
-import { CreateProposalCommand, SetBanditArmStatusCommand } from "./queries";
+import { CreateProposalCommand, DecideProposalCommand } from "./queries";
 import { BanditsPage } from "./bandits-page";
 import { navigatePush, WorkbenchRoute } from "../../lib/routes";
 import { anyAnswer, button } from "../../testing";
@@ -11,7 +11,8 @@ import { armRow, banditsData, nobodySaidAnything } from "../../testing/fixtures"
 const { text } = Locator;
 const { label } = HtmlLocator;
 
-const proposal = { runId: "run_gepa_1", agent: "writer", diagnosis: "The point comes late", before: "Write in Markdown.", after: "Lead with the point." };
+const proposal = { runId: "run_gepa_1", agent: "writer", diagnosis: "The point comes late", before: "Write in Markdown.", now: "Write in Markdown.", after: "Lead with the point." };
+const CHANGED = "These instructions have changed since the proposal was made, which was written without that change.";
 const candidate = armRow({ id: "arm-2", slug: "dry-gepa-1", status: "candidate", optimizer: "gepa", proposal });
 
 const page = (gepa: Partial<GepaState>, arms: ReadonlyArray<BanditArmRow> = [armRow({ onFrontier: true })], factory?: string) => {
@@ -51,10 +52,17 @@ describe("GEPA in the workbench", () => {
       .expect(text("The point comes late")).toExist()
       .expect(label("Instructions now")).toHaveText("Write in Markdown.")
       .expect(label("Proposed instructions")).toHaveText("Lead with the point.")
+      .expect(text(CHANGED)).toBeAbsent()
       .click(button("Activate dry-gepa-1"))
-      .expectHas(SetBanditArmStatusCommand.make({ armId: "arm-2", status: "active" }).pipe(anyAnswer));
+      .expectHas(DecideProposalCommand.make({ proposalId: "run_gepa_1", decision: "activate" }).pipe(anyAnswer));
     open().click(button("From run run_gepa_1")).expectHas(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId: "run_gepa_1" }, search: {} })));
-    open().click(button("Retire dry-gepa-1")).expectHas(SetBanditArmStatusCommand.make({ armId: "arm-2", status: "retired" }).pipe(anyAnswer));
+    open().click(button("Retire dry-gepa-1")).expectHas(DecideProposalCommand.make({ proposalId: "run_gepa_1", decision: "retire" }).pipe(anyAnswer));
     page({}, [{ ...candidate, status: "retired" }]).expect(button("Activate dry-gepa-1")).toBeAbsent();
+  });
+
+  it("shows what the agent is told now, and says so when that has changed since the proposal was made", () => {
+    page({}, [armRow(), { ...candidate, proposal: { ...proposal, now: "Write in Markdown. Never name a price." } }])
+      .expect(label("Instructions now")).toHaveText("Write in Markdown. Never name a price.")
+      .expect(text(CHANGED)).toExist();
   });
 });

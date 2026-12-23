@@ -4,3 +4,4 @@ export * from "./platform/schemas-execution";
 export * from "./platform/schemas-diagnosis";
 export * from "./platform/words";
 export * from "./platform/live-event-names";
+export { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";

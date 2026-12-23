@@ -22,7 +22,14 @@ const ListedArm = Schema.Struct({
   /** No other active arm beats it on quality, agreement with people, cost and time at once. */
   onFrontier: Schema.Boolean,
   /** What a GEPA candidate changes, and why; null for every other arm. */
-  proposal: Schema.NullOr(Schema.Struct({ ...ArmProposalSchema.fields, after: Schema.String })),
+  proposal: Schema.NullOr(
+    Schema.Struct({
+      ...ArmProposalSchema.fields,
+      /** What the parent arm tells the agent now, which may have changed since. */
+      now: Schema.String,
+      after: Schema.String,
+    }),
+  ),
 });
 
 const GepaState = Schema.Struct({

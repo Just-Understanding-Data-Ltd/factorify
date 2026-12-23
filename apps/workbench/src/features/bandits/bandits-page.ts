@@ -19,8 +19,8 @@ import {
   CreateBanditArmCommand,
   DecayBanditsCommand,
   SampleBanditCommand,
-  SetBanditArmStatusCommand,
   CreateProposalCommand,
+  DecideProposalCommand,
 } from "@wb/features/bandits/queries";
 import { ProvidersListQuery } from "@wb/features/providers/queries";
 import { AnnotationsQuery } from "@wb/features/review/queries";
@@ -34,7 +34,7 @@ const BanditsMsg = UiSchema.TaggedEnum({
   ApplyDecay: {},
   TableChanged: { change: TableChange },
   ProposeInstructions: { factoryId: Schema.String },
-  DecideCandidate: { armId: Schema.String, slug: Schema.String, status: Schema.Literals(["active", "retired"]) },
+  DecideCandidate: { proposalId: Schema.String, slug: Schema.String, decision: Schema.Literals(["activate", "retire"]) },
   OpenRun: { runId: Schema.String },
   EditAgents: { armId: Schema.String, slug: Schema.String, configJson: Schema.String },
   ArmSlugChanged: { slug: Schema.String },
@@ -88,9 +88,9 @@ export const BanditsPage = Html.component({
         $.evolve({ busy: true }).run(
           CreateProposalCommand.make({ factoryId }).pipe(ends(({ runId, agent, notice }) => did(notice ? `Run ${runId} is queued. ${notice}` : `Run ${runId} works on the instructions of ${agent}`))),
         ),
-      DecideCandidate: ({ armId, slug, status }) =>
+      DecideCandidate: ({ proposalId, slug, decision }) =>
         $.evolve({ busy: true }).run(
-          SetBanditArmStatusCommand.make({ armId, status }).pipe(ends(() => did(status === "active" ? `New runs may now use "${slug}"` : `Retired "${slug}"`))),
+          DecideProposalCommand.make({ proposalId, decision }).pipe(ends(() => did(decision === "activate" ? `New runs may now use "${slug}"` : `Retired "${slug}"`))),
         ),
       OpenRun: ({ runId }) => $.run(openRun(runId)),
       EditAgents: ({ armId, slug, configJson }) =>
@@ -267,7 +267,7 @@ export const BanditsPage = Html.component({
             arms: data.arms,
             busy: model.busy,
             onPropose: (factoryId) => BanditsMsg.ProposeInstructions({ factoryId }),
-            onDecide: (armId, slug, status) => BanditsMsg.DecideCandidate({ armId, slug, status }),
+            onDecide: (proposalId, slug, decision) => BanditsMsg.DecideCandidate({ proposalId, slug, decision }),
             onOpenRun: (runId) => BanditsMsg.OpenRun({ runId }),
           }),
         );

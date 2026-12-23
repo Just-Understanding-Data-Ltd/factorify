@@ -9,7 +9,7 @@ import { keysetPage, readKeysetCursor } from "../../platform/db/keyset";
 import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";
 import { announceArmStatus } from "../../workflows/announce-arm-status";
 import { cancelRunFor } from "../../workflows/cancel-run";
-import { acceptedAnswer, noticeOf, PLAN_DEPS, previewProposal as preview, PROPOSAL_DEPS, proposalOf, requestProposal } from "../../workflows/gepa";
+import { acceptedAnswer, noticeOf, PLAN_DEPS, previewProposal as preview, PROPOSAL_DEPS, proposalOf, requestProposal, toldNow } from "../../workflows/gepa";
 import * as contract from "./contract";
 
 const notFound = (proposalId: string) => refuse("not_found", `There is no proposal "${proposalId}"`);
@@ -59,22 +59,30 @@ export const listProposals = useCase({
 
 export const getProposal = useCase({
   ...contract.getProposal,
-  deps: ["db"],
-  run: ({ db }, { proposalId }) =>
-    Effect.suspend(() => {
+  deps: ["db", "arms", "factoryDefinitions"],
+  run: ({ db, arms, factoryDefinitions }, { proposalId }) =>
+    Effect.gen(function* () {
       const proposal = findProposal(db.orm, proposalId);
-      if (!proposal) return Effect.fail(notFound(proposalId));
+      if (!proposal) return yield* notFound(proposalId);
       const { arm, input, status } = proposal;
+      const instructionsNow =
+        input &&
+        toldNow(
+          yield* factoryDefinitions.find(input.targetFactoryId),
+          (yield* arms.list(input.targetFactoryId)).find(({ id }) => id === input.parentArmId),
+          input.agent,
+        );
       // The arm keeps the answer when the history of the run is deleted.
       const kept = arm && proposalOf(arm);
       const answer = kept ? { diagnosis: kept.diagnosis, instructions: kept.after } : acceptedAnswer(db, proposalId);
       const journalPruned = proposal.history_pruned_at !== null;
       const answerPruned = journalPruned && !answer && (status === "collecting" || status === "refused");
-      return Effect.succeed({
+      return {
         ...summaryOf(db, proposal),
         evidence: input && { mode: input.learnFrom ?? ("score" as const), traces: input.traces, goodExamples: input.goodExamples, keep: input.keep },
         diagnosis: answer?.diagnosis ?? null,
         instructionsBefore: input?.instructions ?? null,
+        instructionsNow,
         instructionsAfter: answer?.instructions ?? null,
         candidateArm: arm && {
           id: arm.id,
@@ -89,7 +97,7 @@ export const getProposal = useCase({
         lastError: proposal.last_error,
         journalPruned,
         prunedFields: [...(journalPruned ? (["journal"] as const) : []), ...(answerPruned ? (["diagnosis", "instructionsAfter"] as const) : [])],
-      });
+      };
     }),
 });
 

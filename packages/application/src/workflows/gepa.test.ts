@@ -6,9 +6,10 @@ import { ACCEPTED_STEP, promptChars, PROPOSAL_FACTORY_ID, reflectionPrompt } fro
 import { Effect, Schema } from "effect";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { run, tempDir } from "@factorify/testing/testing";
+import { must, run, tempDir } from "@factorify/testing/testing";
 import { runMigrations } from "../platform/db/migrations";
 import { requestProposal, sweepProposals } from "./gepa";
+import { importControlPlane } from "./import";
 import { registerVerticalPlugin } from "./plugins";
 import { proposeUniqueTopics } from "./propose-topics";
 import { factory, failed, ok } from "./run-workflow/testing";
@@ -348,6 +349,27 @@ describe("what limits proposals", () => {
   });
 
   // @spec INV-GEPA-004
+  it("makes no second one beside the one under way when the work of another control plane was brought in meanwhile", async () => {
+    const root = tempDir();
+    const [theirs, dbPath] = [join(root, "theirs.db"), join(root, "ours.db")];
+    const other = await news({ enabled: true }, {}, theirs);
+    await other.article("their-bad", 40);
+    const decided = await other.asked();
+    await other.answer(decided.runId);
+    await other.sweep();
+    other.db.raw.close();
+    const before = await news({ enabled: true }, {}, dbPath);
+    await before.article("our-bad", 40);
+    const { runId } = await before.asked();
+    const { artifactsRoot } = before.deps;
+    before.db.raw.close();
+    await run(importControlPlane({ from: theirs, files: other.deps.artifactsRoot, dbPath, artifactsRoot, apply: true }));
+    const after = await news({ enabled: true }, {}, dbPath);
+    expect(after.proposals()).toBe(2);
+    expect(await after.refused()).toMatch(`A proposal for "news" is under way already: run ${runId}`);
+  });
+
+  // @spec INV-GEPA-004
   it("checks its limits in the transaction that makes the run, so that another control plane cannot come between", async () => {
     const other = factory("other", { defaultRubricId: "news-rubric", agents, improve: { agents: ["writer"] } });
     const late = async (factoryId: string) => {
@@ -466,7 +488,8 @@ describe("what limits proposals", () => {
   it("lets the agents take turns, and takes what one learnt from for new to the next", async () => {
     const test = await news({ enabled: true, everyRuns: 1, maxPerDay: 100 }, { improve: { agents: ["writer", "critic"] } });
     const asked: Array<string> = [];
-    for (const [runId, score] of [["bad", 40], ["fine", 95], ["worse", 10]] as const) {
+    // At the second it is the critic's turn, although the writer has something new to learn from as well.
+    for (const [runId, score] of [["bad", 40], ["worse", 10], ["fine", 95]] as const) {
       await test.article(runId, score);
       await test.sweepNow();
       asked.push(test.inputOf(test.lastProposal()).payload.agent);
@@ -663,6 +686,28 @@ describe("the bandit list and the operator's request", () => {
     const made = await run(createProposal.run(test.deps, { factoryId: "news" }));
     expect(made).toMatchObject({ ok: true, agent: "writer", status: "queued" });
     expect(made.runId).toMatch(/^run_gepa_/);
+  });
+
+  it("shows with a candidate what its agent is told now, which may have changed since the proposal was made", async () => {
+    const test = await news();
+    await test.article("bad", 40);
+    const { runId } = await test.asked();
+    await test.answer(runId);
+    await test.sweep();
+    const shown = async () => {
+      const { arms } = await run(listBandits.run(test.deps, { factoryId: "news" }));
+      const { instructionsBefore, instructionsNow, instructionsAfter } = await run(getProposal.run(test.deps, { proposalId: runId }));
+      const { before, now, after } = must(arms.find(({ id }) => id === `arm_${runId}`)?.proposal, "the candidate of the proposal");
+      expect([instructionsBefore, instructionsNow, instructionsAfter]).toEqual([before, now, after]);
+      return { before, now };
+    };
+    const before = "Write in Markdown.";
+    expect(await shown()).toEqual({ before, now: before });
+    // Somebody adds a rule to the vertical and loads it again.
+    await test.load({ agents: [{ name: "writer", instructions: "Write in Markdown. Never name a price." }, { name: "critic" }] });
+    expect(await shown()).toEqual({ before, now: "Write in Markdown. Never name a price." });
+    test.db.raw.prepare(`UPDATE bandit_arms SET config_json = '{"agents":{"writer":{"instructions":"Be brief."}}}' WHERE id = 'base'`).run();
+    expect(await shown()).toEqual({ before, now: "Be brief." });
   });
 
   it("improves the best arm on the frontier, or the one that is asked for", async () => {

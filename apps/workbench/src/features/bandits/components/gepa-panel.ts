@@ -14,7 +14,7 @@ export const GepaPanel = <Msg>(
     readonly arms: ReadonlyArray<BanditArmRow>;
     readonly busy: boolean;
     readonly onPropose: (factoryId: string) => Msg;
-    readonly onDecide: (armId: string, slug: string, status: "active" | "retired") => Msg;
+    readonly onDecide: (proposalId: string, slug: string, decision: "activate" | "retire") => Msg;
     readonly onOpenRun: (runId: string) => Msg;
   },
 ) => {
@@ -72,19 +72,22 @@ export const GepaPanel = <Msg>(
             h.div.class("flex items-center gap-2").children(
               Button(h, { size: "xs", props: { disabled: opts.busy } })
                 .attr("aria-label", `Activate ${slug}`)
-                .on("click", () => opts.onDecide(id, slug, "active"))
+                .on("click", () => opts.onDecide(proposal.runId, slug, "activate"))
                 .children("Activate"),
               Button(h, { variant: "outline", size: "xs", props: { disabled: opts.busy } })
                 .attr("aria-label", `Retire ${slug}`)
-                .on("click", () => opts.onDecide(id, slug, "retired"))
+                .on("click", () => opts.onDecide(proposal.runId, slug, "retire"))
                 .children("Retire"),
             ),
           ),
           h.p.class("text-xs").children(proposal.diagnosis),
           h.div.class("grid grid-cols-1 lg:grid-cols-2 gap-3").children(
-            instructions("Instructions now", proposal.before),
+            instructions("Instructions now", proposal.now),
             instructions("Proposed instructions", proposal.after),
           ),
+          ...(proposal.now === proposal.before
+            ? []
+            : [h.p.class("text-xs text-amber-300").children("These instructions have changed since the proposal was made, which was written without that change.")]),
           openRun(`From run ${proposal.runId}`, proposal.runId),
         ),
       ),

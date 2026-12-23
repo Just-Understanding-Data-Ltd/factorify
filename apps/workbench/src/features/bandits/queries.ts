@@ -51,13 +51,13 @@ export class CreateProposalCommand extends Command.Service<CreateProposalCommand
   static readonly layer = this.toLayer((proposal) => api.ask(cp.proposals.createProposal, proposal));
 }
 
-export class SetBanditArmStatusCommand extends Command.Service<SetBanditArmStatusCommand>()("workbench/SetBanditArmStatus", {
-  args: cp.bandits.setBanditArmStatus.input.fields,
-  success: cp.bandits.setBanditArmStatus.output,
+export class DecideProposalCommand extends Command.Service<DecideProposalCommand>()("workbench/DecideProposal", {
+  args: cp.proposals.decideProposal.input.fields,
+  success: cp.proposals.decideProposal.output,
   error: WorkbenchApiError,
   invalidates: () => [BanditsTag, EventsTag],
 }) {
-  static readonly layer = this.toLayer((arm) => api.ask(cp.bandits.setBanditArmStatus, arm));
+  static readonly layer = this.toLayer((decided) => api.ask(cp.proposals.decideProposal, decided));
 }
 
 export const BanditsQueriesLayer = Layer.mergeAll(
@@ -66,5 +66,5 @@ export const BanditsQueriesLayer = Layer.mergeAll(
   DecayBanditsCommand.layer,
   CreateBanditArmCommand.layer,
   CreateProposalCommand.layer,
-  SetBanditArmStatusCommand.layer,
+  DecideProposalCommand.layer,
 );

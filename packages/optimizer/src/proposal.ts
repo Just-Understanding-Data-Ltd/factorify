@@ -46,7 +46,7 @@ export const ProposalInput = Schema.Struct({
   keep: Schema.Array(Schema.String),
   traces: Schema.Array(Trace),
   goodExamples: Schema.Array(Example),
-  /** When "reward", the traces and good examples are the worst and best measured runs of the same instructions. */
+  /** When "reward", the traces and good examples are the worst and best measured runs of one arm. */
   learnFrom: Schema.optionalKey(Schema.Literal("reward")),
   /** Who proposes, from the settings as they were when the run was created. */
   proposer: AgentChoiceSchema,

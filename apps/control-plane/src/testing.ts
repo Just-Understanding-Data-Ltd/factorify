@@ -76,11 +76,12 @@ export const articleWorker = (base: string, workerId: string, token = "") => {
   return { register, claim, call };
 };
 
-/** A folder of verticals holding one factory of the workflow `article@1`, `example-editorial`. */
-const exampleVerticals = (): string => {
+/** A folder of verticals holding one factory of the workflow `article@1`, `example-editorial`, with more settings when it is given any. */
+export const exampleVerticals = (more: object = {}): string => {
   const dir = tempDir();
   mkdirSync(join(dir, "example"));
-  writeFileSync(join(dir, "example", "index.mjs"), `export default ${JSON.stringify(EXAMPLE_PLUGIN)};`);
+  const plugin = { ...EXAMPLE_PLUGIN, factories: EXAMPLE_PLUGIN.factories.map((factory) => ({ ...factory, ...more })) };
+  writeFileSync(join(dir, "example", "index.mjs"), `export default ${JSON.stringify(plugin)};`);
   return dir;
 };
 

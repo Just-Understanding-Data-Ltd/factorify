@@ -388,6 +388,17 @@ describe("learning from measured reward", () => {
     expect(await test.asked()).toMatchObject({ cohortSize: 102 });
   });
 
+  it("tells the proposer that the instructions may have changed between the runs it compares, since the arm stays the same", async () => {
+    const test = await rewardFactory();
+    await watched(test, { r1: 10, r2: 20 });
+    // Somebody mends the instructions in the vertical and loads it again.
+    await test.load({ reward: rewardFormula, improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4 } }, agents: [{ name: "writer", instructions: "Lead with the point." }] });
+    await watched(test, { r3: 80, r4: 90 });
+    const { payload } = test.inputOf((await test.asked()).runId);
+    expect(payload).toMatchObject({ instructions: "Lead with the point.", traces: [{ runId: "r1" }], goodExamples: [{ runId: "r4" }] });
+    expect(reflectionPrompt(payload)).toContain("The instructions themselves may have been changed since the older ones were made.");
+  });
+
   // @spec INV-GEPA-019
   it("gives the turn of an agent with nothing to learn from to the next, and says whom it is about when none has anything", async () => {
     const improve = { learnFrom: { by: "reward", minRuns: 4 } } as const;

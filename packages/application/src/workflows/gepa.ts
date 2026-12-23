@@ -102,6 +102,10 @@ export const proposalOf = (arm: BanditArmRow) =>
 const instructionsUnder = (arm: Schema.JsonObject, agent: NamedAgent): string =>
   Result.match(choose(arm, { agent }), { onFailure: () => "", onSuccess: ({ instructions = "" }) => instructions });
 
+/** What an arm tells an agent now. Its settings and the vertical may both have changed since a proposal was made for it. */
+export const toldNow = (factory: FactoryRow | undefined, arm: BanditArmRow | undefined, name: string): string =>
+  instructionsUnder(parseJsonObject(arm?.config_json ?? "{}"), declaredAgents(factory?.agents_json ?? "[]").find((agent) => agent.name === name) ?? { name });
+
 /** What the agent of a proposal run answered, once the run had accepted it. Gone when its history has been deleted. */
 export const acceptedAnswer = (db: Db, runId: string): Proposal | undefined => {
   const entry = findEntry(db.orm, runId, ACCEPTED_STEP);

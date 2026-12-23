@@ -148,7 +148,10 @@ export const getProposal = contract({
     evidence: Schema.NullOr(Schema.Struct(EvidenceFields)),
     /** What the runs have in common that went wrong. Null until there is an answer. */
     diagnosis: Schema.NullOr(Schema.String),
+    /** What the parent arm told the agent when this was asked for. */
     instructionsBefore: Schema.NullOr(Schema.String),
+    /** What it tells the agent now, which may have changed since. */
+    instructionsNow: Schema.NullOr(Schema.String),
     /** Null until there is an answer. */
     instructionsAfter: Schema.NullOr(Schema.String),
     candidateArm: Schema.NullOr(

@@ -38,7 +38,7 @@ export const reflectionPrompt = ({ agent: name, targetFactoryId, instructions, k
   if (learnFrom === "reward") {
     return [
       ...header,
-      "The two groups below are the worst and best measured runs of the same instructions.",
+      "The two groups below are the worst and best measured runs of the same settings. The instructions themselves may have been changed since the older ones were made.",
       "Worst measured runs:",
       asData("worst-measured-runs", traces),
       "Best measured runs:",
