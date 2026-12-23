@@ -25,7 +25,6 @@ describe("a button that copies", () => {
     );
   });
 
-  // A browser gives a page no clipboard when it was opened over plain http from another computer.
   it("says when the browser does not let it", () => {
     vi.stubGlobal("navigator", {});
     return played((play) => play.click(button("Copy code")).pipe(Effect.andThen(play.expect(button("Could not copy")).toExist())));

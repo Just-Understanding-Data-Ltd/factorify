@@ -3,15 +3,16 @@ import { Effect, Schema, Stream } from "effect";
 import { Command, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
+import { copies } from "@wb/lib/clipboard";
 import { Icon } from "@wb/lib/icon";
 import { CheckIcon, CopyIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
 
 const Message = UiSchema.TaggedEnum({ Clicked: {}, Copied: {}, NotCopied: {}, Settled: {} });
 
-/** The browser lets a page write only while it handles the click, and gives one that was opened over plain http no clipboard at all. */
+/** The browser lets a page write only while it handles the click. */
 const CopyText = Command.make("workbench/CopyText", { args: { text: Schema.String } }, ({ text }) =>
-  Effect.tryPromise(() => navigator.clipboard.writeText(text)).pipe(Effect.match({ onSuccess: () => Message.Copied(), onFailure: () => Message.NotCopied() })),
+  copies(text).pipe(Effect.map((copied) => (copied ? Message.Copied() : Message.NotCopied()))),
 );
 
 const settles = Subscription.make("workbench/CopySettles", Stream.fromEffect(Effect.sleep("2 seconds")).pipe(Stream.map(() => Message.Settled())));

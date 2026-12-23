@@ -1,5 +1,6 @@
 import { type ClassValue, clsx } from "clsx"
 import { twMerge } from "tailwind-merge"
+import { copyAsSelected } from "./clipboard"
 
 /** Extra classes for a component, merged with its own by `cn`. */
 export interface ClassOption {
@@ -17,8 +18,9 @@ export const toggled = (list: ReadonlyArray<string>, item: string): ReadonlyArra
 /** Words as a sentence begins with them. */
 export const sentence = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1)
 
-/** Does nothing on a page opened over plain http, where the browser offers no clipboard. */
+/** Copies, for who does not wait to hear whether it did. */
 export const copyText = (text: string): undefined => {
   if (navigator.clipboard) void navigator.clipboard.writeText(text)
+  else copyAsSelected(text)
   return undefined
 }
