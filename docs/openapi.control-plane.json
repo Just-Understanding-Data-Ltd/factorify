@@ -15268,6 +15268,276 @@
         ],
         "additionalProperties": true
       },
+      "AnalyticsOutcomesOutput": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "hour",
+              "day",
+              "week",
+              "month"
+            ]
+          },
+          "until": {
+            "type": "string"
+          },
+          "passMarks": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "range": {
+            "type": "object",
+            "properties": {
+              "passed": {
+                "type": "number"
+              },
+              "failed": {
+                "type": "number"
+              },
+              "scores": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "count": {
+                        "type": "number"
+                      },
+                      "average": {
+                        "type": "number"
+                      },
+                      "lowest": {
+                        "type": "number"
+                      },
+                      "highest": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "count",
+                      "average",
+                      "lowest",
+                      "highest"
+                    ],
+                    "additionalProperties": true
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "spentMillicents": {
+                "type": "number"
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "string"
+                    },
+                    "passed": {
+                      "type": "number"
+                    },
+                    "failed": {
+                      "type": "number"
+                    },
+                    "scores": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "count": {
+                              "type": "number"
+                            },
+                            "average": {
+                              "type": "number"
+                            },
+                            "lowest": {
+                              "type": "number"
+                            },
+                            "highest": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "count",
+                            "average",
+                            "lowest",
+                            "highest"
+                          ],
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "spentMillicents": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "passed",
+                    "failed",
+                    "scores",
+                    "spentMillicents"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "end": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "passed",
+              "failed",
+              "scores",
+              "spentMillicents",
+              "steps",
+              "end"
+            ],
+            "additionalProperties": true
+          },
+          "compared": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "passed": {
+                    "type": "number"
+                  },
+                  "failed": {
+                    "type": "number"
+                  },
+                  "scores": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "count": {
+                            "type": "number"
+                          },
+                          "average": {
+                            "type": "number"
+                          },
+                          "lowest": {
+                            "type": "number"
+                          },
+                          "highest": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "count",
+                          "average",
+                          "lowest",
+                          "highest"
+                        ],
+                        "additionalProperties": true
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "spentMillicents": {
+                    "type": "number"
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "string"
+                        },
+                        "passed": {
+                          "type": "number"
+                        },
+                        "failed": {
+                          "type": "number"
+                        },
+                        "scores": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "count": {
+                                  "type": "number"
+                                },
+                                "average": {
+                                  "type": "number"
+                                },
+                                "lowest": {
+                                  "type": "number"
+                                },
+                                "highest": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "count",
+                                "average",
+                                "lowest",
+                                "highest"
+                              ],
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "spentMillicents": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "start",
+                        "passed",
+                        "failed",
+                        "scores",
+                        "spentMillicents"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "end": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "passed",
+                  "failed",
+                  "scores",
+                  "spentMillicents",
+                  "steps",
+                  "end"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "by",
+          "until",
+          "passMarks",
+          "range",
+          "compared"
+        ],
+        "additionalProperties": true
+      },
       "AuditListOutput": {
         "type": "object",
         "properties": {
@@ -24206,6 +24476,92 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AnalyticsGetOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/analytics/outcomes": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Read what came of the runs in a range of days: how many passed and how many did not, their scores and what was billed.",
+        "description": "In all, and for every step of the range, also one in which nothing happened: hours for one or two days, days for up to 92, weeks that begin on Monday for up to a year, and months after that. `compareFrom` and `compareTo` name other days to hold it against. While the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "The first day, such as 2026-12-17. By default the day of the first run.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "in": "query",
+            "required": true,
+            "description": "Where the days begin and end, such as Europe/London.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "compareFrom",
+            "in": "query",
+            "required": false,
+            "description": "The first of the days to compare with.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "compareTo",
+            "in": "query",
+            "required": false,
+            "description": "The last of them.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsOutcomesOutput"
                 }
               }
             }

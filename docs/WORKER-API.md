@@ -196,6 +196,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | --- | --- | --- |
 | `GET /v1/config` | operator | Read the live configuration, without storage paths or other host-only settings, and what in config.toml does nothing |
 | `GET /v1/analytics` | operator | Count the runs for the dashboard: by bucket of the run list, by score and by hour |
+| `GET /v1/analytics/outcomes` | operator | Read what came of the runs in a range of days: how many passed and how many did not, their scores and what was billed |
 | `GET /v1/audit` | operator | Page through the audit log, newest first, by keyset cursor |
 | `GET /v1/spend` | operator | Read what was billed today (UTC) and in all, the total of each provider, and the configured spend caps |
 | `GET /v1/alerts` | operator | List the alerts raised by queues, runs and spend caps, the open ones first |
