@@ -14,27 +14,22 @@ import {
   type TurnResult,
   type TurnSettings,
 } from "@factorify/provider-core";
-import { configuredKey, modelsFolder, programProvider, readAuthFile, statusFromFile, type ToolServer } from "@factorify/provider-core/node";
+import { configuredKey, GOODBYE, gettingReady, modelsFolder, programProvider, readAuthFile, statusFromFile, type ToolServer } from "@factorify/provider-core/node";
 import { Deferred, Effect, type Option, type Schema } from "effect";
 import type { Connection, Method, ParamsOf } from "./connection";
 import { failureFrom, makeTurnReader, type TurnEnd, type TurnReader } from "./events";
 import { codexInfo } from "./info";
 import { EFFORT, readModels, SERVICE_TIER } from "./models";
-import { BIN, GOODBYE, HOME_VARIABLE, withCodex } from "./program";
+import { BIN, HOME_VARIABLE, withCodex } from "./program";
 import { decodeOpened, decodeTurnStarted } from "./protocol";
 
 const { displayName } = codexInfo;
 
-/** Getting ready takes seconds. The turn's own time is for the prompt. */
-const SETUP_TIMEOUT = "60 seconds";
 const LISTING_TIMEOUT = "20 seconds";
 
 type Opening = ParamsOf<"thread/start"> & ParamsOf<"thread/resume"> & ParamsOf<"thread/fork">;
 /** What holds in every conversation, new or opened again, whatever it or a file of settings said before. */
 const SAFEGUARDS: Pick<Opening, "sandbox" | "approvalPolicy"> = { sandbox: "read-only", approvalPolicy: "never" };
-
-const inTime = <A>(work: Effect.Effect<A, TurnFailure>, duration: typeof SETUP_TIMEOUT | typeof LISTING_TIMEOUT): Effect.Effect<A, TurnFailure> =>
-  Effect.timeoutOrElse(work, { duration, orElse: () => Effect.fail(turnFailure("crashed", `${displayName} did not answer while it was starting`)) });
 
 /** Codex's answer to a request; an error, or an answer it should not have, fails the turn. */
 const ask = <M extends Method>(link: Connection, method: M, params: ParamsOf<M>): Effect.Effect<Schema.Json, TurnFailure> =>
@@ -98,7 +93,7 @@ const converse = (request: TurnRequest, settings: TurnSettings, tools: ToolServe
       { cwd: () => request.workspacePath, log, tools, onNotice: reader.receive, onLost: (failure) => Deferred.doneUnsafe(ended, Effect.fail(failure)) },
       (link) =>
         Effect.gen(function* () {
-          const turn = yield* inTime(begin(link, request, settings, log), SETUP_TIMEOUT);
+          const turn = yield* gettingReady(displayName, begin(link, request, settings, log));
           reader.begin(turn.threadId, turn.turnId);
           const end = yield* Deferred.await(ended).pipe(
             // It ends the commands it runs, which may not be in its own process group.
@@ -115,7 +110,8 @@ const converse = (request: TurnRequest, settings: TurnSettings, tools: ToolServe
 
 const listModels = (instance: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> =>
   withCodex(instance, { cwd: () => modelsFolder(instance.host), log: makeTurnLog(() => undefined) }, (link) =>
-    inTime(
+    gettingReady(
+      displayName,
       Effect.gen(function* () {
         yield* greet(link, instance);
         return yield* readable("model/list", readModels(yield* ask(link, "model/list", {})));

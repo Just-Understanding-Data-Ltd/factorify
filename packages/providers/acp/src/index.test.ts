@@ -188,6 +188,12 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
     });
   });
 
+  it("has the time to save its conversation when its turn failed", async () => {
+    const trial = await turn({ updates: [], ends: { error: { code: -32603, message: "Internal error" } } });
+    expect(failureOf(await trial.run()).reason).toBe("failed");
+    expect(trial.seen()).toContain("input closed");
+  });
+
   it("is asked to stop first, and made to when it does not", async () => {
     const stop = async (ends: "when cancelled" | "never") => {
       const trial = await turn({ ends });

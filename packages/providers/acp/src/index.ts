@@ -22,17 +22,17 @@ import {
 import {
   agentEnvironment,
   configuredKey,
-  crashOf,
+  GOODBYE,
+  gettingReady,
   isProgramHere,
   type IsolatedHome,
   modelsFolder,
   noOtherAddress,
   prepared,
-  type ProcessEnd,
   type ProgramSignIn,
   programSignIn,
-  runProcess,
   type ToolServer,
+  withConnection,
   withTools,
 } from "@factorify/provider-core/node";
 import { Clock, Effect, Fiber, Option } from "effect";
@@ -73,16 +73,9 @@ export interface AcpAgent {
   readonly isolateHome?: (realHome: string, isolatedHome: string, hasTools: boolean) => IsolatedHome;
 }
 
-/** Getting ready takes seconds. The turn's own time is for the prompt. */
-const SETUP_TIMEOUT = "60 seconds";
-/** Do no more than get ready within that time. */
-const gettingReady = <A>(displayName: string, work: Effect.Effect<A, TurnFailure>): Effect.Effect<A, TurnFailure> =>
-  Effect.timeoutOrElse(work, { duration: SETUP_TIMEOUT, orElse: () => Effect.fail(turnFailure("crashed", `${displayName} did not answer while it was starting`)) });
 /** Reading every model's settings takes a request each, and a turn may be waiting for them. */
 const LISTING_TIME_MS = 30_000;
 const MAX_MODELS = 60;
-/** For an agent to stop by itself, and save its conversation, before its program is ended. */
-const GOODBYE = "2 seconds";
 
 /** Why a turn that ended without an answer in full did. */
 const stoppedShort = (stopReason: string, log: TurnLog): TurnFailure | undefined => {
@@ -161,22 +154,7 @@ const withProgram = <A>(
     );
     const process = { bin: setup.binaryPath || agent.bin, args: agent.args, env: place.tools ? place.tools.within(env) : env };
     const link = makeConnection(listener);
-    const crashed = (end: ProcessEnd | null) => crashOf(info.displayName, process.bin, end, place.log);
-    return yield* Effect.acquireUseRelease(
-      Effect.forkChild(
-        runProcess({ process, cwd, onStart: link.open, onStdout: link.receive }).pipe(
-          Effect.tap((end) => Effect.sync(() => link.lost(crashed(end)))),
-        ),
-      ),
-      (program) =>
-        use(link, cwd).pipe(
-          Effect.tap(() => {
-            link.end();
-            return Fiber.await(program).pipe(Effect.timeoutOption(GOODBYE));
-          }),
-        ),
-      (program) => Fiber.interrupt(program),
-    );
+    return yield* withConnection({ displayName: info.displayName, process, cwd, log: place.log, link }, use(link, cwd));
   });
 
 const answerTurn = (agent: AcpAgent, request: TurnRequest, tools: ToolServer | undefined): Effect.Effect<TurnResult, TurnFailure> =>
