@@ -15,7 +15,7 @@ import { Settings2Icon } from "@wb/lib/icons";
 const ALL_TABS: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: string }> = [
   { id: "compact", label: "Entries" },
   { id: "timeline", label: "Timeline" },
-  { id: "history", label: "Event History" },
+  { id: "history", label: "Events" },
 ];
 
 const TOGGLE_SECTIONS: ReadonlyArray<{ readonly id: WorkflowViewSectionId; readonly label: string }> = [

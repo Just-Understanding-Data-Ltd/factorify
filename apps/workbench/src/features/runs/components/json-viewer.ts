@@ -16,9 +16,7 @@ export const JsonViewer = <Msg>(
         : "border-border/70 bg-zinc-950/80 text-zinc-200";
 
   return h.div.class(cn("rounded-lg border p-2.5 space-y-1.5 min-w-0", toneCls, opts.class)).children(
-    h.div.class("flex items-center justify-between text-[11px] font-medium uppercase tracking-wider opacity-75").children(
-      h.span.children(title),
-    ),
+    h.div.class("text-xs font-medium opacity-75").children(title),
     h.pre.class("overflow-x-auto max-h-56 text-[11px] font-mono leading-relaxed whitespace-pre-wrap break-all").children(
       prettyJson(rawJson),
     ),

@@ -1,17 +1,21 @@
 import type { Html } from "effect/ui/html";
-import { Chevron } from "@wb/features/runs/components/chevron";
 import { JsonViewer } from "@wb/features/runs/components/json-viewer";
-import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { EmptyNote } from "@wb/components/ui/empty";
 import { Input } from "@wb/components/ui/input";
 import { TableCell, TableRow } from "@wb/components/ui/table";
-import { HistoryTable, OrderButton } from "@wb/features/runs/components/history-table";
+import { HistoryTable, OrderButton, RowArrow } from "@wb/features/runs/components/history-table";
 import type { FactoryEventRow } from "@wb/lib/types";
 import { filterEventsByQuery } from "@wb/features/runs/workflow-history";
 import { fmtShortTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { DownloadIcon } from "@wb/lib/icons";
+import { cn } from "@wb/lib/utils";
+
+/** Not shown where the table has too little room for them. What an open row says has them too. */
+const ROOMY = "hidden @2xl:table-cell";
+
+/** All that happened to a run, as the control plane wrote it down. */
 
 export const EventHistoryTable = <Msg>(
   h: Html.H<Msg>,
@@ -29,6 +33,7 @@ export const EventHistoryTable = <Msg>(
   },
 ) => {
   const rows = filterEventsByQuery(opts.events, opts.search, opts.sortDesc);
+  const cell = (extra = "") => TableCell(h, { class: cn("text-xs tabular-nums", extra) });
 
   return h.div.class("space-y-3").children(
     h.div.class("flex flex-wrap items-center justify-between gap-2").children(
@@ -36,7 +41,7 @@ export const EventHistoryTable = <Msg>(
         class: "h-8 max-w-xs text-xs",
         props: { value: opts.search },
         onUpdate: ({ value }) => opts.onSearch(value),
-      }).attr("placeholder", "Filter event type, step, actor, or payload..."),
+      }).attr("placeholder", "Search the events"),
       h.div.class("flex items-center gap-2").children(
         OrderButton(h, opts.sortDesc, opts.onToggleSort),
         Button(h, { variant: "outline", size: "xs" })
@@ -59,7 +64,7 @@ export const EventHistoryTable = <Msg>(
     rows.length === 0
       ? EmptyNote(h, opts.events.length === 0 ? "This run has recorded no events." : "No event matches.")
       : HistoryTable(h, {
-          columns: ["", "#", "Time", "Event Type", "Step", "Actor"],
+          columns: ["", { name: "#", class: ROOMY }, "Time", "Event", { name: "Step", class: ROOMY }, { name: "Who", class: ROOMY }],
           rows,
           idOf: (event) => event.event_id,
           openIds: opts.expandedEventIds,
@@ -68,14 +73,12 @@ export const EventHistoryTable = <Msg>(
               .key(id)
               .on("click", () => opts.onToggleEvent(id))
               .children(
-                TableCell(h).children(Chevron(h, open)),
-                TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(String(index + 1)),
-                TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(fmtShortTime(event.occurred_at)),
-                TableCell(h).children(
-                  Badge(h, { variant: "outline", class: "font-mono text-[11px]" }).children(event.event_type),
-                ),
-                TableCell(h, { class: "font-mono text-xs" }).children(event.stage_id ?? "-"),
-                TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(event.actor),
+                cell().children(RowArrow(h, open, event.event_type)),
+                cell(cn(ROOMY, "text-muted-foreground")).children(String(index + 1)),
+                cell("text-muted-foreground").children(fmtShortTime(event.occurred_at)),
+                cell("font-mono font-medium").children(event.event_type),
+                cell(cn(ROOMY, "font-mono")).children(event.stage_id ?? "-"),
+                cell(cn(ROOMY, "font-mono text-muted-foreground")).children(event.actor),
               ),
           detail: (event) => JsonViewer(h, `Event ${event.event_id} (${event.source})`, event.payload_json),
         }),

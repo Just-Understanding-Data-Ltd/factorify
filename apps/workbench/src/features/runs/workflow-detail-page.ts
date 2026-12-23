@@ -62,7 +62,13 @@ import { navigatePush, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes
 const failed = (action: DetailAction) => (message: string) => DetailMsg.ActionFailed({ action, message });
 /** How the page hears that an action ended, and what it says once that went well. */
 const ends = (action: DetailAction, message: string) => answeredBy(failed(action))(() => DetailMsg.ActionSucceeded({ action, message }));
-
+/** What it says first when the action failed, before why. */
+const NOT_DONE: Readonly<Record<DetailAction, string>> = {
+  rewind: "The run did not go back",
+  send: "Nothing was sent to the agent",
+  signal: "The signal was not sent",
+  view: "What this page shows was not saved",
+};
 
 const DetailModel = Schema.Struct({
   activeTab: WorkflowViewTabIdSchema,
@@ -354,14 +360,14 @@ export const WorkflowDetailPage = Html.component({
       ActionSucceeded: ({ action, message: text }) =>
         $.send(ToastProvider, toast.success({ id: `wf-${text}`, title: text })).evolve(afterAction($.model, action, null)),
       ActionFailed: ({ action, message: text }) =>
-        $.send(ToastProvider, toast.error({ id: "wf-err", title: "Workflow action failed", description: text })).evolve(
+        $.send(ToastProvider, toast.error({ id: "wf-err", title: NOT_DONE[action], description: text })).evolve(
           afterAction($.model, action, text),
         ),
     });
   },
   view: (h, model) =>
     QueryView(h, h.queries.hierarchy, {
-      errorTitle: "Unable to load workflow execution",
+      errorTitle: "This run can't be shown",
       onRetry: DetailMsg.Refresh(),
       render: (data) => {
         // A run is shown by its journal's entries. One from before workflows were code has none, only what it did.
@@ -388,7 +394,7 @@ export const WorkflowDetailPage = Html.component({
             ? { id: "compact", label: "Entries", count: currentEntries(entries).length }
             : { id: "compact", label: "Activities", count: groups.length },
           { id: "timeline", label: "Timeline" },
-          { id: "history", label: "Event History", count: data.events.length },
+          { id: "history", label: "Events", count: data.events.length },
         ];
         const tabs = allTabs.filter((t) => viewCfg.visibleTabs.includes(t.id));
         const wantedTab = model.userPickedTab ? model.activeTab : viewCfg.defaultTab;

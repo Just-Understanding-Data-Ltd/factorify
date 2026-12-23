@@ -50,14 +50,3 @@ export const StatusBadge = <Msg>(
       extraClass,
     ),
   }).children(h.span.class("block first-letter:uppercase").children(statusWords(status)));
-
-export const AttemptBadge = <Msg>(h: Html.H<Msg>, attempt: number, total?: number) =>
-  Badge(h, {
-    variant: "outline",
-    class: cn(
-      "text-[11px]",
-      attempt > 1
-        ? WAITS
-        : "bg-zinc-800/80 text-zinc-300 border-zinc-700",
-    ),
-  }).children(total && total > 1 ? `attempt ${attempt}/${total}` : `attempt ${attempt}`);

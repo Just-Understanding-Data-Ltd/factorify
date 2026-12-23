@@ -5,7 +5,7 @@ import { describe, it } from "vitest";
 import { toast, ToastProvider } from "../../components/ui/sonner";
 import type { WorkflowHierarchyData, WorkflowSignalRow } from "../../lib/types";
 import { anyAnswer, button } from "../../testing";
-import { entry, waitingRun, workflowRunData } from "../../testing/fixtures";
+import { busy, entry, waitingRun, workflowRunData } from "../../testing/fixtures";
 import { SendWorkflowSignalCommand } from "./queries";
 import { WorkflowDetailPage } from "./workflow-detail-page";
 
@@ -32,6 +32,13 @@ describe("the form that sends a signal", () => {
       .expect(button("Sending...")).toBeDisabled()
       .resolve(SendWorkflowSignalCommand, { ok: true, signal, matchedWaiter: true, resolvedApprovalId: null, nextRunStatus: "queued", duplicate: false })
       .sent(ToastProvider, toast.success({ id: 'wf-Sent the signal "reply"', title: 'Sent the signal "reply"' }));
+  });
+
+  it("keeps what was typed when it could not be sent, and says why", () => {
+    const told = label("What to tell the run, as JSON");
+    open(asleep).type(told, '{"answer":"yes"}').click(button("Send")).fail(SendWorkflowSignalCommand, busy)
+      .sent(ToastProvider, toast.error({ id: "wf-err", title: "The signal was not sent", description: "Busy" }))
+      .expect(form).toHaveText(/Busy/).expect(told).toHaveValue('{"answer":"yes"}').expect(button("Send")).toBeDisabled(false);
   });
 
   it("says when what was typed is no JSON, and does not send it", () => {

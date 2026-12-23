@@ -3,6 +3,7 @@ import { Effect, Option, Schema } from "effect";
 import { Command, Renderer, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
+import { Chevron } from "@wb/features/runs/components/chevron";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import { cn } from "@wb/lib/utils";
 
@@ -25,6 +26,13 @@ export const ShowRow = Command.make("Runs.showRow", { args: { id: Schema.String 
 
 /** Brings an open row into view, with as much of what is below it as fits. */
 export const showRow = (id: string) => ShowRow.make({ id }).pipe(Command.asNoop);
+
+/** The arrow of a row that opens, as a button, so that the keyboard reaches it. The row itself hears the click. */
+export const RowArrow = <Msg>(h: Html.H<Msg>, open: boolean, of: string) =>
+  h.button
+    .class("flex rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring")
+    .attrs({ type: "button", "aria-expanded": `${open}`, "aria-label": `Details of ${of}` })
+    .children(Chevron(h, open));
 
 export const UnfinishedButton = <Msg>(h: Html.H<Msg>, only: boolean, onToggle: Msg) =>
   Button(h, { variant: only ? "default" : "outline", size: "xs" }).attr("aria-pressed", `${only}`).on("click", onToggle).children("Pending or failed");

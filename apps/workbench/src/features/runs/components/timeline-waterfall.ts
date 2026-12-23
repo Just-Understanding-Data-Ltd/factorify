@@ -33,8 +33,9 @@ export const TimelineWaterfall = <Msg>(
         "When each part of the run started and how long it took. Click one to look at it.",
       ),
       Button(h, { variant: opts.collapseIdle ? "default" : "outline", size: "xs" })
+        .attr("aria-pressed", `${opts.collapseIdle}`)
         .on("click", () => opts.onToggleCollapseIdle)
-        .children(opts.collapseIdle ? "Idle Time Collapsed" : "Collapse Idle Time"),
+        .children("Leave out the gaps"),
     ),
     bars.length === 0
       ? EmptyNote(h, "Nothing has run yet.")
@@ -63,7 +64,7 @@ export const TimelineWaterfall = <Msg>(
                       width: `${Math.max(2, widthPct).toFixed(2)}%`,
                     }),
                 ),
-                h.div.class("font-mono text-xs text-right text-muted-foreground").children(fmtDuration(item.durationMs)),
+                h.div.class("text-right text-xs tabular-nums text-muted-foreground").children(item.completedAt === null ? "-" : fmtDuration(item.durationMs)),
               ),
           ),
         ),

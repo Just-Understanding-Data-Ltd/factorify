@@ -8,7 +8,7 @@ import { Button } from "@wb/components/ui/button";
 import { EmptyNote } from "@wb/components/ui/empty";
 import { TableCell, TableRow } from "@wb/components/ui/table";
 import { type EntryActions, EntryDetail } from "@wb/features/runs/components/entry-detail";
-import { HistoryRow, HistoryTable, OrderButton, UnfinishedButton } from "@wb/features/runs/components/history-table";
+import { HistoryRow, HistoryTable, OrderButton, RowArrow, UnfinishedButton } from "@wb/features/runs/components/history-table";
 import { currentEntries, entryDurationMs, entryKey, entryKindLabel, forgottenEntries, isUnfinished } from "@wb/lib/run-entries";
 import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
 import { cn } from "@wb/lib/utils";
@@ -97,12 +97,7 @@ export const EntryTable = <Msg>(
           .attrs({ "data-entry": id, ...(opts.selected === id ? { "data-state": "selected" } : {}) })
           .on("click", () => opts.onToggleRow(id))
           .children(
-            cell().children(
-              h.button
-                .class("flex rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring")
-                .attrs({ type: "button", "aria-expanded": `${open}`, "aria-label": `Details of ${entry.name}` })
-                .children(Chevron(h, open)),
-            ),
+            cell().children(RowArrow(h, open, entry.name)),
             cell("max-w-[44cqw] truncate font-mono font-medium @2xl:max-w-[260px]").attr("title", entry.name).children(entry.name),
             cell(cn(ROOMY, "text-muted-foreground")).children(entryKindLabel(entry.kind)),
             cell().children(StatusBadge(h, entry.status)),

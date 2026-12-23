@@ -269,8 +269,8 @@ describe("the page of a run from before workflows were code", () => {
 
   it("offers nothing that would carry on with it", () => {
     open(older)
-      .click(text("write · studio-1"))
-      .expect(text("Step: write")).toExist()
+      .click(button("Details of write"))
+      .expect(tag("pre")).toHaveCount(2)
       .expect(button(/Resume|Go back|signal|Spawn/)).toBeAbsent()
       .expect(machinery).toBeAbsent();
   });
@@ -278,7 +278,7 @@ describe("the page of a run from before workflows were code", () => {
   it("opens the child run that an activity started, from the list and from the timeline", () => {
     const withChild = olderRunData({}, { activities: [{ ...activity, activity_kind: "child_workflow", child_run_id: "run_2" }] });
     const child = navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId: "run_2" }, search: {} }));
-    open(withChild).click(button("Child Run")).expectHas(child);
+    open(withChild).click(button("Open the child run")).expectHas(child);
     open(withChild, { tab: "timeline" }).click(button(/^completedwrite/)).expectHas(child);
   });
 
@@ -295,7 +295,7 @@ describe("the page of a run from before workflows were code", () => {
     history.expect(shown).toHaveText(/run\.created.*run\.passed/).click(button("Oldest first")).expect(shown).toHaveText(/run\.passed.*run\.created/);
     history.expect(text("Only the newest 2 events of this run are listed.")).toBeAbsent();
     open({ ...data, moreEvents: true }, { tab: "history" }).expect(text("Only the newest 2 events of this run are listed.")).toExist();
-    const search = (words: string) => history.type(HtmlLocator.placeholder("Filter event type, step, actor, or payload..."), words);
+    const search = (words: string) => history.type(HtmlLocator.placeholder("Search the events"), words);
     for (const words of ["CREATED", "write", "operator", " tides "]) search(words).expect(text("run.created")).toExist().expect(text("run.passed")).toBeAbsent();
     search("nothing").expect(text("No event matches.")).toExist();
     open(olderRunData(), { tab: "history" }).expect(text("This run has recorded no events.")).toExist();
