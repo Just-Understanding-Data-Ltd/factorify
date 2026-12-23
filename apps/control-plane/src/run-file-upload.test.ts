@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { get, type IncomingMessage } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { fakeR2Config, must, openFakeR2 } from "@factorify/testing/testing";
@@ -234,6 +235,23 @@ describe("files a worker sends for a run it holds", () => {
     ] as const;
     for (const [answer, status] of refusals) expect((await answer).status).toBe(status);
   });
+
+  // A film on pause holds its connection open for as long as its page does.
+  it("stops within seconds while a client holds a half-read file", async () => {
+    const { base, srv, raw, folder, close } = await boot();
+    const film = join(folder, "film.mp4");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(film, Buffer.alloc(50 * 1024 * 1024));
+    await Effect.runPromise(
+      srv.runArtifacts.record({ runId: "run_a", filename: "film.mp4", mimeType: "video/mp4", backend: "local-fs", storageKey: "run_a/attempt-2/film.mp4", uri: `file://${film}`, sha256: "0", bytes: 1, retentionClass: "final" }),
+    );
+    const paused = await new Promise<IncomingMessage>((resolve) => get(`${base}/v1/artifacts/run_a/film.mp4`, resolve));
+    paused.on("error", () => undefined);
+    await new Promise<void>((resolve) => paused.once("data", () => resolve(void paused.pause())));
+    expect(await Promise.race([close().then(() => "stopped"), tick(8_000).then(() => "still open")])).toBe("stopped");
+    expect(raw.isOpen).toBe(false);
+    paused.destroy();
+  }, 15_000);
 
   it("answers with an error of the server, which a worker tries again on, when a file is in R2 and it has no R2 settings", async () => {
     const { base, raw } = await boot();

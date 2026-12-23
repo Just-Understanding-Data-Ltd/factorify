@@ -44,6 +44,11 @@ const MAX_DISCARDED_BODY_BYTES = 64 * 1024 * 1024;
 const BODY_TIMEOUT = "120 seconds";
 /** How long any request may take to arrive: a worker's finished video over a slow link. */
 const REQUEST_TIMEOUT_MS = 30 * 60_000;
+/**
+ * How long a stop lets clients finish before it cuts them off. A service manager gives the whole stop
+ * 20 seconds (ExitTimeOut in the command line's service-files.ts), and the database is closed after this.
+ */
+const CLOSE_GRACE_MS = 5_000;
 
 const endSseSafely = (res: ServerResponse): void => {
   try {
@@ -329,7 +334,13 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
           }
           activeSseResponses.clear();
           yield* Effect.callback<void>((resume) => {
-            server.close(() => resume(Effect.void));
+            const idle = setInterval(() => server.closeIdleConnections(), 50);
+            const last = setTimeout(() => server.closeAllConnections(), CLOSE_GRACE_MS);
+            server.close(() => {
+              clearInterval(idle);
+              clearTimeout(last);
+              resume(Effect.void);
+            });
           });
           yield* db.close();
         }),
