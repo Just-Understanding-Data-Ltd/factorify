@@ -3,19 +3,17 @@ import type { ReasoningLevel } from "@factorify/provider-core/model";
 import type { Schema } from "effect";
 import type { Agent } from "./agent";
 import type { Improve, RewardFormula } from "./factory-settings";
+import type { CommonFileType } from "./file-types";
 import type { ReviewSettings } from "./protocol";
 import type { RubricCriterion } from "./rubric";
 import type { AgentSchema, WrittenSettings } from "./settings";
 import type { AnyWorkflow } from "./workflow";
 
-export type OutputType =
-  | "video/mp4"
-  | "image/png"
-  | "image/carousel"
-  | "text/markdown"
-  | "audio/mpeg"
-  | "web/bundle"
-  | "application/json";
+/**
+ * What a factory makes, as a media type. An editor suggests the common ones; any other `kind/format` will do too.
+ * It names the file that a workflow's text is kept in, and picks the settings that are offered for an arm.
+ */
+export type OutputType = CommonFileType | "image/carousel" | "web/bundle" | (`${string}/${string}` & Record<never, never>);
 
 /** Only listed agents: without a list, `never`, no name will do. */
 type ReplacedAgents<Name extends string> = [Name] extends [never] ? { readonly [name: string]: never } : { readonly [N in Name]?: WrittenSettings };

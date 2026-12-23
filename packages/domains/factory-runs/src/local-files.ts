@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { inArray, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
-import { mimeTypeOf } from "./media-probe";
+import { mimeTypeOf } from "@factorify/sdk/protocol";
 import { isPublishedFolder, publishedPath, publishedR2Key, type PublishedFile } from "./published-file";
 import { putR2File, type R2S3Config, sha256OfFile, sha256OfR2Object } from "./r2-s3";
 import { recordArtifact, recordsOfPublished } from "./run-artifacts";

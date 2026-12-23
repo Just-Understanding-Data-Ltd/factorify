@@ -68,6 +68,20 @@ describe("files a worker sends for a run it holds", () => {
     expect(await served.text()).toBe("the film");
   });
 
+  it("serves films, sounds and pictures of every kind to be shown, and a page of another's making only to be saved", async () => {
+    const { base, send } = await boot();
+    const served = async (name: string, type: string) => {
+      await readJson(send(name, { name, type }), Stored);
+      const { headers } = await fetch(`${base}/v1/artifacts/run_a/${name}`);
+      expect(headers.get("content-security-policy")).toMatch(/^sandbox; default-src 'none'/);
+      return [headers.get("content-type"), headers.get("content-disposition")];
+    };
+    for (const [name, type] of [["take.mov", "video/quicktime"], ["voice.wav", "audio/wav"], ["loop.gif", "image/gif"], ["chart.svg", "image/svg+xml"]] as const) {
+      expect(await served(name, type)).toEqual([type, null]);
+    }
+    expect(await served("page.html", "text/html")).toEqual(["application/octet-stream", "attachment"]);
+  });
+
   // @spec INV-WF-033
   it("never changes a file it has recorded", async () => {
     const { base, send } = await boot();

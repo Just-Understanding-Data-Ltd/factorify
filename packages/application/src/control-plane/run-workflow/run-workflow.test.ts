@@ -399,6 +399,15 @@ describe("finishing", () => {
     expect(t.runRow("r3")).toMatchObject({ status: "passed", final_artifact_uri: null });
   })));
 
+  it("keeps the text of a factory that makes tables, pages or drawings as a file of that kind", () => Effect.runPromise(Effect.gen(function* () {
+    t.deps.db.raw.prepare(`UPDATE factories SET output_type = 'text/csv'`).run();
+    yield* t.push("r1");
+    yield* (yield* t.take("r1")).finish(ok("name,size\n"));
+    const uri = t.runRow("r1").final_artifact_uri ?? "";
+    expect(uri).toMatch(/\.csv$/);
+    expect(yield* t.deps.runArtifacts.listForRun("r1")).toMatchObject([{ uri, mime_type: "text/csv" }]);
+  })));
+
   // @spec INV-WF-027
   it("fails a run whose last verdict is below the pass mark or has blockers, keeping its work", () => Effect.runPromise(Effect.gen(function* () {
     for (const [runId, score, blockers] of [

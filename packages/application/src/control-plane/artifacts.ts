@@ -5,8 +5,8 @@
 import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { Effect, Option, Schema } from "effect";
-import { ATTEMPT_ACTIVITY_KIND, isSafeRunId, mimeTypeOf, publishedFileAt, publishedPath, publishedR2Key, type RunArtifact, sha256Hex } from "@factorify/factory-runs";
-import { type Artifact } from "@factorify/sdk/protocol";
+import { ATTEMPT_ACTIVITY_KIND, isSafeRunId, publishedFileAt, publishedPath, publishedR2Key, type RunArtifact, sha256Hex } from "@factorify/factory-runs";
+import { type Artifact, mimeTypeOf, textFileOf } from "@factorify/sdk/protocol";
 import { putR2Buffer, type R2S3Config } from "./adapters";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
@@ -133,17 +133,18 @@ export const locateRunArtifact = (
     return { mimeType, source: { kind: "record", artifact } };
   });
 
-/** Keep a run's text as a file: in R2 when it is configured, else under the artifacts root. */
+/** Keep a run's text as a file, of the type its factory makes if that is a kind of text: in R2 when it is configured, else under the artifacts root. */
 export const storeRunText = (
   deps: Pick<ControlPlaneDeps, "artifactsRoot"> & { readonly r2Config?: R2S3Config | undefined },
-  file: { readonly runId: string; readonly attempt: number; readonly name: string; readonly text: string; readonly json: boolean },
+  file: { readonly runId: string; readonly attempt: number; readonly name: string; readonly text: string; readonly outputType: string },
 ): Effect.Effect<Artifact, ControlPlaneError> =>
   Effect.gen(function* () {
     if (!isSafeRunId(file.runId)) return yield* new ControlPlaneError({ code: "bad_request", message: "Unsafe run id" });
     const body = Buffer.from(file.text);
-    const name = `${file.name.replace(/[^\w-]+/g, "-")}.${file.json ? "json" : "md"}`;
+    const { mimeType, ending } = textFileOf(file.outputType);
+    const name = `${file.name.replace(/[^\w-]+/g, "-")}.${ending}`;
     const published = { runId: file.runId, folder: `attempt-${file.attempt}`, name };
-    const stored = { sha256: sha256Hex(body), mimeType: file.json ? "application/json" : "text/markdown", bytes: body.byteLength };
+    const stored = { sha256: sha256Hex(body), mimeType, bytes: body.byteLength };
     if (deps.r2Config) {
       const { uri } = yield* putR2Buffer({
         cfg: deps.r2Config,

@@ -12,6 +12,8 @@
 import { ReasoningLevelSchema, TurnSettingsSchema } from "@factorify/provider-core/model";
 import { Option, Schema } from "effect";
 
+export { MEDIA_TYPE, mimeTypeOf, textFileOf } from "./file-types";
+
 /** The most characters one entry's value may hold as JSON. Larger output belongs in a file. */
 export const MAX_ENTRY_VALUE_CHARS = 262_144;
 

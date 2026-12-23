@@ -526,7 +526,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
               attempt,
               name: run.workflow.name,
               text: typeof value === "string" ? value : JSON.stringify(value),
-              json: typeof value !== "string" || run.output_type === "application/json",
+              outputType: typeof value === "string" ? (run.output_type ?? "text/markdown") : "application/json",
             }));
       const { status } = yield* deps.queueAndon.completeWorkerRun(
         workerId,

@@ -1,7 +1,7 @@
 import { Data, Schema } from "effect";
 import { WorkerLoadSchema } from "@factorify/hosts/api";
 import type { Improve, RewardFormula } from "@factorify/sdk/factory-settings";
-import { RemarksSchema, type ReviewSettings, WorkflowRefSchema } from "@factorify/sdk/protocol";
+import { MEDIA_TYPE, RemarksSchema, type ReviewSettings, WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { AgentSchema } from "@factorify/sdk/settings";
 import { AgentProtocolSchema, ExecutionTimeoutSecSchema, RunPrioritySchema } from "./schemas-execution";
 
@@ -16,17 +16,6 @@ export class ControlPlaneError extends Data.TaggedError("ControlPlaneError")<{
     | "external_error";
   readonly message: string;
 }> {}
-
-export const OutputTypeSchema = Schema.Literals([
-  "video/mp4",
-  "image/png",
-  "image/carousel",
-  "text/markdown",
-  "audio/mpeg",
-  "web/bundle",
-  "application/json",
-]);
-export type OutputType = typeof OutputTypeSchema.Type;
 
 export {
   BenchmarkComparisonMatrix,
@@ -271,7 +260,8 @@ export const VerticalFactoryCoreSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   version: Schema.String,
-  outputType: OutputTypeSchema,
+  /** What it makes, as a media type. */
+  outputType: Schema.String.pipe(Schema.check(Schema.isPattern(MEDIA_TYPE, { expected: "a media type such as text/markdown or video/mp4" }))),
   /** The typed workflow its runs carry out. */
   workflow: WorkflowRefSchema,
   /** The workflow's named agents, which arms may set differently. */

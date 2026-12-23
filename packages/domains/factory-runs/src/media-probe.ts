@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { closeSync, openSync, readSync, statSync } from "node:fs";
-import { basename, extname } from "node:path";
+import { basename } from "node:path";
+import { mimeTypeOf } from "@factorify/sdk/protocol";
 import { Effect, Option, Schema } from "effect";
 
 export type AspectRatioCategory = "9:16" | "16:9" | "1:1" | "4:5" | "other";
@@ -57,27 +58,8 @@ const RawFfprobeJson = Schema.Struct({
 
 const decodeFfprobeJson = Schema.decodeOption(Schema.fromJsonString(RawFfprobeJson));
 
-const MIME_BY_EXT: Readonly<Record<string, string>> = {
-  ".mp4": "video/mp4",
-  ".mov": "video/quicktime",
-  ".webm": "video/webm",
-  ".mp3": "audio/mpeg",
-  ".wav": "audio/wav",
-  ".m4a": "audio/mp4",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-  ".md": "text/markdown",
-  ".json": "application/json",
-  ".txt": "text/plain",
-};
-
-/** What a file's name says it is. */
-export const mimeTypeOf = (filename: string): string => MIME_BY_EXT[extname(filename).toLowerCase()] ?? "application/octet-stream";
-
-const isDocument = (mimeType: string): boolean => mimeType.startsWith("text/") || mimeType === "application/json";
+const isDocument = (mimeType: string): boolean =>
+  mimeType.startsWith("text/") || (mimeType.startsWith("application/") && mimeType !== "application/octet-stream");
 
 const withinTol = (val: number, target: number, tol = 0.04): boolean => Math.abs(val - target) <= tol;
 

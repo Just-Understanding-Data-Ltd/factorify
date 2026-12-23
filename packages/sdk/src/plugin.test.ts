@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { Agent, type ArmConfig, defineFactory, definePlugin, workflow } from "./index";
+import { Agent, type ArmConfig, defineFactory, definePlugin, type OutputType, workflow } from "./index";
 
 const article = workflow("article", { version: 1, input: Schema.Null }, () => Effect.succeed("done"));
 const Writer = Agent("writer", { instanceId: "codex-main" });
@@ -36,6 +36,11 @@ describe("definePlugin", () => {
       rubrics: [{ id: "essay-rubric", name: "Essay rubric", version: "1.0.0", passThreshold: 70, criteriaJson: "[]" }],
       arms: [{ id: "essay-dry", factoryId: "essay", slug: "dry", status: "active", configJson: '{"tone":"dry","agents":{"writer":{"model":"small"}}}' }],
     });
+  });
+
+  it("takes any media type for what a factory makes", () => {
+    expectTypeOf<"application/pdf" | "image/carousel" | "model/of-your-own">().toExtend<OutputType>();
+    expectTypeOf<"film">().not.toExtend<OutputType>();
   });
 
   it("passes on what a factory opts in to: a reward made of metrics, and agents that may be improved", () => {

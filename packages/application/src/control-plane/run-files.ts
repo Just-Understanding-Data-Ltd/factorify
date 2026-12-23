@@ -9,7 +9,7 @@ import { type FileHandle, open, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { Effect, Stream } from "effect";
 import { holdsRunLease, isSafeRunId, publishedFileAt, publishedR2Key, recordStepOutput } from "@factorify/factory-runs";
-import { type Artifact } from "@factorify/sdk/protocol";
+import { type Artifact, MEDIA_TYPE } from "@factorify/sdk/protocol";
 import { putR2File } from "./adapters";
 import { type ArtifactSource, locatePublishedPath } from "./artifacts";
 import type { ControlPlaneError } from "./schemas";
@@ -31,7 +31,6 @@ export interface RunFileUpload extends RunLease {
 }
 
 const SAFE_NAME = /^[A-Za-z0-9][\w.-]{0,199}$/;
-const MIME = /^[a-z0-9][\w.+-]{0,63}\/[a-z0-9][\w.+-]{0,127}$/;
 
 const leaseLost = ({ workerId, runId, attempt }: RunLease) =>
   refuse("conflict", `Worker ${workerId} does not hold attempt ${attempt} of run ${runId}`);
@@ -106,7 +105,7 @@ export const receiveRunFile = (
     const sha256 = upload.sha256.toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(sha256)) return yield* refuse("bad_request", "The file's sha256 is missing or malformed");
     const declaredMime = upload.mimeType?.split(";")[0]?.trim().toLowerCase() ?? "";
-    const mimeType = MIME.test(declaredMime) ? declaredMime : "application/octet-stream";
+    const mimeType = MEDIA_TYPE.test(declaredMime) ? declaredMime : "application/octet-stream";
 
     const holdsLease = () => holdsRunLease(deps.db.orm, { runId, workerId, attempt, at: new Date().toISOString() });
     // Before anything is received, so a caller without the lease cannot fill the disk.

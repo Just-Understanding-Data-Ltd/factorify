@@ -11,7 +11,7 @@ import {
 import { buildSanitizedOAuthEnv, runProcess } from "@factorify/provider-core/node";
 import { providerById, providerForProtocol } from "@factorify/provider-registry";
 import type { TurnTool, WantedSettings } from "@factorify/provider-core";
-import { type AgentChoice, type AgentThread as CarriedThread, type Artifact, MAX_ENTRY_VALUE_CHARS } from "@factorify/sdk/protocol";
+import { type AgentChoice, type AgentThread as CarriedThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf } from "@factorify/sdk/protocol";
 import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
@@ -24,21 +24,6 @@ const AGENT_TIMEOUT_SEC = 900;
 const COMMAND_TIMEOUT_SEC = 3600;
 /** sysexits EX_TEMPFAIL: the command failed for now, and the same work is worth another try. */
 const EXIT_TRY_AGAIN = 75;
-
-const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-  ".mp3": "audio/mpeg",
-  ".wav": "audio/wav",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-  ".json": "application/json",
-  ".md": "text/markdown",
-  ".txt": "text/plain",
-  ".pdf": "application/pdf",
-};
 
 /** Whose work it is, and where it is done. */
 export interface WorkSite {
@@ -319,7 +304,7 @@ export const publishFile = (site: WorkSite, file: string): Effect.Effect<Work<Ar
     const hashed = yield* sha256OfFile(real).pipe(Effect.result);
     if (hashed._tag === "Failure") return failed({ errorSignature: "artifact_unreadable", errorMessage: `Could not read "${file}": ${hashed.failure}` });
     const sha256 = hashed.success;
-    const mimeType = MIME_BY_EXTENSION[extname(real).toLowerCase()] ?? "application/octet-stream";
+    const mimeType = mimeTypeOf(real);
     const facts = { sha256, mimeType, bytes };
     // The control plane refuses to change a file it has.
     const name = publishedName(stageId, file, sha256.slice(0, 12));

@@ -126,11 +126,18 @@ describe("vertical plugin loading", () => {
     expect(warnings).toEqual([expect.stringContaining("factory old has no workflow, so nothing could carry out its runs, and was skipped")]);
   });
 
+  it("keeps a factory whatever kind of file it makes", () => {
+    const factory = { id: "parts", name: "Parts", version: "1", outputType: "model/of-your-own", workflow: { name: "part", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const { plugin, warnings } = checkVerticalPlugin("parts", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [factory] });
+    expect(plugin?.factories.map(({ outputType }) => outputType)).toEqual(["model/of-your-own"]);
+    expect(warnings).toEqual([]);
+  });
+
   it("says what is wrong with a factory, a rubric or an arm that it skips", () => {
-    const factory = { id: "films", name: "Films", version: "1", outputType: "text/plain", workflow: { name: "film", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const factory = { id: "films", name: "Films", version: "1", outputType: "film", workflow: { name: "film", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
     const { warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [{ id: "rb", name: "Rubric" }], arms: [{ id: 7 }], factories: [factory] });
     expect(warnings).toEqual([
-      expect.stringMatching(/^news: factory films is not a valid factory and was skipped: Expected .+ \| "text\/markdown" \| .+ at \["outputType"\]$/),
+      expect.stringMatching(/^news: factory films is not a valid factory and was skipped: Expected a media type such as text\/markdown or video\/mp4 at \["outputType"\]$/),
       expect.stringMatching(/^news: rubric rb is not a valid rubric and was skipped: Missing key at \["\w+"\]$/),
       expect.stringMatching(/^news: arm #0 is not a valid arm and was skipped: .+ at \["\w+"\]$/),
     ]);

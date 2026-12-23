@@ -9,13 +9,22 @@ export const BASE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Referrer-Policy": "no-referrer",
 };
 
+/** What a browser may show. A drawing could hold a script, and none runs under the policy it is served with. */
 const INLINE_MIME_ALLOWLIST = new Set([
   "video/mp4",
   "video/webm",
+  "video/quicktime",
   "audio/mpeg",
+  "audio/wav",
+  "audio/mp4",
+  "audio/ogg",
+  "audio/flac",
   "image/png",
   "image/jpeg",
   "image/webp",
+  "image/avif",
+  "image/gif",
+  "image/svg+xml",
   "text/plain",
   "application/json",
 ]);

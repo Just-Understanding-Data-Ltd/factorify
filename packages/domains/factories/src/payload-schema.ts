@@ -59,25 +59,25 @@ const defaultPayloadFieldsForOutputType = (outputType: string): ReadonlyArray<Fa
     },
   ];
 
-  const lower = outputType.toLowerCase();
-  if (lower.includes("video")) {
-    base.push(
-      {
-        key: "durationSec",
-        label: "Target Duration (sec)",
-        type: "number",
-        defaultValue: 30,
-        description: "Target output runtime in seconds",
-      },
-      {
+  const [kind = ""] = outputType.split("/");
+  if (kind === "video" || kind === "audio") {
+    base.push({
+      key: "durationSec",
+      label: "Target Duration (sec)",
+      type: "number",
+      defaultValue: 30,
+      description: "Target output runtime in seconds",
+    });
+    if (kind === "video") {
+      base.push({
         key: "aspectRatio",
         label: "Aspect Ratio",
         type: "enum",
         options: ["9:16", "16:9", "1:1"],
         defaultValue: "9:16",
-      },
-    );
-  } else if (lower.includes("image") || lower.includes("carousel") || lower.includes("slide")) {
+      });
+    }
+  } else if (kind === "image" || outputType.endsWith("presentation")) {
     base.push(
       {
         key: "slideCount",
