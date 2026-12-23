@@ -11,11 +11,11 @@
 
 ## Invariant Summary
 
-**Total invariants**: 148
+**Total invariants**: 149
 
 **By enforcement type**:
 
-- integration_test: 147
+- integration_test: 148
 - linter: 1
 
 **By subsystem**:
@@ -56,3 +56,4 @@
 - checks: 5
 - engine: 2
 - spend: 1
+- storage: 1

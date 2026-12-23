@@ -45,7 +45,10 @@ export const openSqliteDb = (dbPath: string): Effect.Effect<SqliteDb, ControlPla
       }
       const raw = new DatabaseSync(dbPath);
       raw.exec("PRAGMA journal_mode = WAL;");
-      raw.exec("PRAGMA synchronous = NORMAL;");
+      // An answer says that something is stored, so a power cut must not take it back (INV-DUR-034). In WAL mode only
+      // FULL writes each commit to the disk, and on macOS only fullfsync gets it past the drive's own cache.
+      raw.exec("PRAGMA synchronous = FULL;");
+      raw.exec("PRAGMA fullfsync = ON;");
       raw.exec("PRAGMA busy_timeout = 5000;");
       raw.exec("PRAGMA foreign_keys = ON;");
 

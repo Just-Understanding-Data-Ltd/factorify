@@ -72,7 +72,7 @@ A turn is checked against its own model before its prompt is sent, and a setting
 
 ## The database
 
-SQLite through `drizzle-orm/node-sqlite`, in WAL mode, written by the control plane alone. Each table is declared once, in its owner's `schema.ts`, and `packages/application/src/control-plane/db/schema.ts` gathers them. `migrations.ts` creates and upgrades the live tables; `drizzle-parity.test.ts` holds the two equal.
+SQLite through `drizzle-orm/node-sqlite`, in WAL mode, written by the control plane alone, each commit through to the disk. Each table is declared once, in its owner's `schema.ts`, and `packages/application/src/control-plane/db/schema.ts` gathers them. `migrations.ts` creates and upgrades the live tables; `drizzle-parity.test.ts` holds the two equal.
 
 A few older modules still use hand-written SQL. They are listed in `.oxlintrc.json`, and that list may only shrink. The tables they own (`factory_runs`, `queues`, `factories`, `rubrics`, `annotations`, `bandit_arms`, `spend_entries`, `audit_log`) get a Drizzle definition when they move.
 
