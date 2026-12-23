@@ -9,12 +9,12 @@
     "./info": "./src/info.ts"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "0.3.355",
+    "@anthropic-ai/claude-agent-sdk": "catalog:",
     "@factorify/provider-core": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@anthropic-ai/sdk": "1.24.0",
+    "@anthropic-ai/sdk": "catalog:",
     "@factorify/provider-testing": "workspace:*"
   }
 }
