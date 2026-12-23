@@ -7,13 +7,11 @@ import type { ControlPlaneDeps } from "../use-case";
 
 /** Where a review sends its run back to: any of `places`, and `target` when nobody names one. */
 export const waysBack = (
-  { db }: Pick<ControlPlaneDeps, "db">,
-  runId: string,
   review: string,
   entries: ReadonlyArray<RunEntryRow>,
 ): { readonly places: ReadonlyArray<string>; readonly target: string | undefined } => ({
   places: placesToGoBack(entries),
-  target: rewindTargetOf(db.orm, { run_id: runId, gate_id: review }),
+  target: rewindTargetOf(entries, review),
 });
 
 /** The reviews that wait, the longest first. */
@@ -25,7 +23,7 @@ export const waitingReviews = Effect.fnUntraced(function* (deps: Pick<ControlPla
       const run = yield* deps.execRepo.getRun(runId);
       // A run that went on without its answer takes none any more.
       if (run?.status !== "waiting-human-review") return [];
-      const { places: steps, target } = yield* attempt("read where a review sends its run", () => waysBack(deps, runId, review, liveEntries(deps.db.orm, runId)));
+      const { places: steps, target } = yield* attempt("read where a review sends its run", () => waysBack(review, liveEntries(deps.db.orm, runId)));
       return [
         {
           approvalId,

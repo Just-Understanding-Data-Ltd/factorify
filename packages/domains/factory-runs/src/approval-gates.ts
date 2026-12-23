@@ -109,18 +109,18 @@ export const applyApprovalDecision = (
   return { events: [...cancelledChildren, ...transitionEvents(settled)], nextStatus };
 };
 
-/** Where a rewind goes when the reviewer names no step: where the review says, else the step before it. */
-export const rewindTargetOf = (db: ControlPlaneSqlite, gate: Pick<ApprovalGate, "run_id" | "gate_id">): string | undefined => {
-  const review = reviewEntry(db, gate);
+/** Where a rewind goes when the reviewer names no step: where the review says, else the step before it. `live` are the run's entries as they stand. */
+export const rewindTargetOf = (live: ReadonlyArray<RunEntryRow>, gateId: string): string | undefined => {
+  const review = live.find(({ activity_name, kind }) => activity_name === gateId && kind === "review");
   if (!review) return undefined;
   const wait = entryWait(review);
-  return (wait?.kind === "review" ? wait.rewindTo : undefined) ?? entryBefore(liveEntries(db, gate.run_id), review);
+  return (wait?.kind === "review" ? wait.rewindTo : undefined) ?? entryBefore(live, review);
 };
 
 /** A reviewer's decision with the step that a rewind goes back to. */
 export const withRewindTarget = (db: ControlPlaneSqlite, gate: Pick<ApprovalGate, "run_id" | "gate_id">, input: ApprovalDecision): ApprovalDecision => {
   if (input.decision !== "rewind" || input.rewindToStage !== undefined) return input;
-  const target = rewindTargetOf(db, gate);
+  const target = rewindTargetOf(liveEntries(db, gate.run_id), gate.gate_id);
   return target === undefined ? input : { ...input, rewindToStage: target };
 };
 

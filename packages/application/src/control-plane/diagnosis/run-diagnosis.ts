@@ -121,7 +121,7 @@ const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: numbe
       const waited = `It has waited ${duration(now - Date.parse(since))} for`;
       switch (entry.kind) {
         case "review": {
-          const ways = yield* attempt("read where a review sends its run", () => waysBack(deps, run.id, name, entries));
+          const ways = waysBack(name, entries);
           const todo = howToDecide(run, name, ways, reviews.length > 1);
           return { code: "waits_for_review", text: `${waited} a person to decide "${name}".${scored(run)}`, todo, since } satisfies Finding;
         }

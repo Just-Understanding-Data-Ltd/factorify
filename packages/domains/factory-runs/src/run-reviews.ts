@@ -10,7 +10,7 @@ import { answerIn, criteriaIn, isNote, type Remarks, type ReviewFile, type Revie
 import { rewindTargetOf } from "./approval-gates";
 import { runAiPassed } from "./control-plane-runs";
 import { artifactUrl } from "./published-file";
-import { entryWait, findEntry, listRunEntries, liveEntries, placesToGoBack } from "./run-entries";
+import { entryWait, listRunEntries, liveEntries, placesToGoBack } from "./run-entries";
 import { isTerminalRunStatus } from "./run-status";
 import { runInput } from "./run-version-pin";
 import { approvalGates, artifacts, runEnrichments } from "./schema";
@@ -146,7 +146,7 @@ export const findRunUnderReview = (db: ControlPlaneSqlite, runId: string): RunUn
   const files = reviewFiles(db, runId, entries);
   const gate = waitingGate(db, runId);
   const rows = liveEntries(db, runId);
-  const asked = gate ? findEntry(db, runId, gate.gate_id) : rows.filter(({ kind }) => kind === "review").at(-1);
+  const asked = gate ? rows.find(({ activity_name }) => activity_name === gate.gate_id) : rows.filter(({ kind }) => kind === "review").at(-1);
   const wait = asked && entryWait(asked);
   const { show = null, page = null } = wait?.kind === "review" ? wait : {};
   return {
@@ -168,7 +168,7 @@ export const findRunUnderReview = (db: ControlPlaneSqlite, runId: string): RunUn
           approvalId: gate.id,
           name: gate.gate_id,
           steps: placesToGoBack(rows),
-          sendsBackTo: rewindTargetOf(db, gate) ?? null,
+          sendsBackTo: rewindTargetOf(rows, gate.gate_id) ?? null,
         }
       : null,
     steps: reviewSteps(live),
