@@ -14,8 +14,8 @@ import { ControlPlaneError } from "./schemas";
 /** Where copies of the database are in the bucket. */
 const R2_BACKUPS_PREFIX = "backups/sqlite/";
 
-/** A backup that failed is tried again after this long, or sooner when backups are more frequent. */
-const RETRY_FAILED_AFTER_MS = 3_600_000;
+/** A backup that failed is tried again after an hour, however rare backups are. */
+const HOUR_MS = 3_600_000;
 
 /** Local snapshots kept when R2 is not configured. */
 const LOCAL_BACKUPS_KEPT = 24;
@@ -116,8 +116,7 @@ export const makeBackupRunner = (deps: {
           const listed = yield* listR2Objects({ cfg: deps.r2Config, prefix: R2_BACKUPS_PREFIX }).pipe(
             Effect.catch(() => Effect.succeed([])),
           );
-          const { keepHourly, keepDaily } = deps.configStore.getConfig().backups;
-          const expired = selectExpiredSqliteBackups(listed, { hourly: keepHourly, daily: keepDaily });
+          const expired = selectExpiredSqliteBackups(listed, deps.configStore.getConfig().backups.keepLatest);
           for (const key of expired) {
             yield* deleteR2Object({ cfg: deps.r2Config, key }).pipe(Effect.ignore);
             prunedCount += 1;
@@ -164,10 +163,10 @@ export const runDatabaseBackups = (
   Effect.suspend(() => {
     let failedAt = Number.NEGATIVE_INFINITY;
     return Effect.gen(function* () {
-      const waitMs = deps.configStore.getConfig().backups.everyMinutes * 60_000;
+      const waitMs = deps.configStore.getConfig().backups.everyHours * HOUR_MS;
       if (waitMs === 0 || !deps.r2Config) return;
       const now = yield* Clock.currentTimeMillis;
-      if (now - failedAt < Math.min(waitMs, RETRY_FAILED_AFTER_MS)) return;
+      if (now - failedAt < HOUR_MS) return;
       const last = yield* deps.enterpriseRepo.lastBackupUnder(R2_BACKUPS_PREFIX, new Date(now));
       if (last !== null && now - last.getTime() < waitMs) return;
       yield* deps.backup("system:backup");

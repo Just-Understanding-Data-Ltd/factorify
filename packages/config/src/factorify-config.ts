@@ -24,11 +24,10 @@ export interface FactorifyConfig {
   };
   /** Copies of the database in R2. Needs R2. */
   readonly backups: {
-    /** Minutes from one copy to the next. 0 makes none by itself. */
-    readonly everyMinutes: number;
-    /** The newest copy of each of this many hours stays, and of each of `keepDaily` days. */
-    readonly keepHourly: number;
-    readonly keepDaily: number;
+    /** Hours from one copy to the next. 0 makes none by itself. */
+    readonly everyHours: number;
+    /** How many copies stay in the bucket. */
+    readonly keepLatest: number;
   };
   readonly spend: {
     /** Spend caps are OFF by default; set enforced = true in config.toml to activate hard caps. */
@@ -144,9 +143,8 @@ export const defaultFactorifyConfig: FactorifyConfig = {
     localFilesMinFreeGb: 0,
   },
   backups: {
-    everyMinutes: 60,
-    keepHourly: 24,
-    keepDaily: 30,
+    everyHours: 24,
+    keepLatest: 3,
   },
   spend: {
     enforced: false,

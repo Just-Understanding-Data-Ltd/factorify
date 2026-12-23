@@ -103,18 +103,17 @@ Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify c
 
 ## Database backups
 
-With [R2 set up](#where-finished-files-go), the control plane copies its database there every hour, checks that the copy is sound, and deletes old ones. To change how often, and how many stay:
+With [R2 set up](#where-finished-files-go), the control plane copies its database there once a day and checks that the copy is sound. The latest 3 stay. To change that:
 
 ```toml
 [backups]
-every_minutes = 60  # 5 to 10080 (a week). 0 makes none by itself
-keep_hourly = 24    # the newest of each of the last 24 hours that have one
-keep_daily = 30     # and of each of the last 30 days
+every_hours = 24  # 1 to 168 (a week). 0 makes none by itself
+keep_latest = 3   # how many copies stay in the bucket
 ```
 
-Restart the control plane after a change. The wait counts from the last copy that reached R2, so a restart does not put a backup off. One that fails is tried again within the hour.
+Restart the control plane after a change. The wait counts from the last copy that reached R2, so a restart does not put a backup off. One that fails is tried again after an hour. An old copy is deleted only once a new one is there, so when backups stop, the copies you have stay. Do not set a lifecycle rule on the bucket for this: it goes by age, and would delete them all.
 
-`pnpm factorify backup-db` makes one now. Without R2 it is the only way to get one: it goes to `backups/` beside the database, where the newest 24 stay, so it does not help when the disk fails.
+`pnpm factorify backup-db` makes one now, which counts as one of those. Without R2 it is the only way to get one: it goes to `backups/` beside the database, where the newest 24 stay, so it does not help when the disk fails.
 
 To go back to a copy, stop the control plane, remove the `-wal` and `-shm` files beside the database, and put the copy in its place. The file `~/.config/factorify/secrets.key` is not in it: keep that somewhere safe as well, or provider keys saved in the workbench have to be entered again.
 

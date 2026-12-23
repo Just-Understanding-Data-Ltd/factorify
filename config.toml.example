@@ -18,12 +18,11 @@ local_files_max_age_days = 30
 local_files_min_free_gb = 0
 
 [backups]
-# Needs R2: a checked copy of the database goes there this often, counted from the last one, from 5 minutes to
-# 10080 (a week). 0 makes none until you ask with `factorify backup-db`.
-every_minutes = 60
-# Older copies are deleted, except the newest of each of the last keep_hourly hours and keep_daily days that have one.
-keep_hourly = 24
-keep_daily = 30
+# Needs R2: a checked copy of the database goes there this often, counted from the last one, from 1 hour to 168
+# (a week). 0 makes none until you ask with `factorify backup-db`.
+every_hours = 24
+# How many copies stay in the bucket. Older ones are deleted once a new one is there.
+keep_latest = 3
 
 [spend]
 # Spend caps are OFF by default. Set enforced = true and uncomment caps to enforce hard limits.

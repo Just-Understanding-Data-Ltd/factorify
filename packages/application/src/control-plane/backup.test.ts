@@ -23,7 +23,7 @@ const setup = async (backups: Partial<FactorifyConfig["backups"]>, options: { re
   const config = { ...defaultFactorifyConfig, backups: { ...defaultFactorifyConfig.backups, ...backups } };
   const { db, deps: all } = await Effect.runPromise(openUseCaseTestDeps(fixedConfigStore(config)));
   cleanups.push(() => Effect.runPromise(db.close()));
-  /** Minutes after the start at which a backup was asked for. */
+  /** How many whole hours after the start each backup was asked for. */
   const askedAt: Array<number> = [];
   const recordBackup = (at: number, resourceId = "backups/sqlite/factorify-x.db") =>
     db.raw
@@ -39,20 +39,20 @@ const setup = async (backups: Partial<FactorifyConfig["backups"]>, options: { re
     backup: () =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
-        askedAt.push((now - START) / 60_000);
+        askedAt.push(Math.floor((now - START) / 3_600_000));
         if (outcome.fails) return yield* new ControlPlaneError({ code: "external_error", message: "R2 is away" });
         recordBackup(now);
         return { ok: true as const, integrityOk: true as const, r2Key: "backups/sqlite/factorify-x.db", localPath: null, prunedCount: 0 };
       }),
   };
   /** Starts the control plane's backups, lets this long go by, and stops them. */
-  const runFor = (...minutes: ReadonlyArray<number>) =>
+  const runFor = (...hours: ReadonlyArray<number>) =>
     Effect.runPromise(
       Effect.gen(function* () {
         yield* TestClock.setTime(START);
-        for (const stretch of minutes) {
+        for (const stretch of hours) {
           const loop = yield* Effect.forkChild(runDatabaseBackups(deps));
-          yield* TestClock.adjust(`${stretch} minutes`);
+          yield* TestClock.adjust(`${stretch} hours`);
           yield* Fiber.interrupt(loop);
         }
       }).pipe(Effect.provide(TestClock.layer())),
@@ -61,45 +61,45 @@ const setup = async (backups: Partial<FactorifyConfig["backups"]>, options: { re
 };
 
 describe("how often the database is backed up", () => {
-  it("backs up soon after the start and then every hour, unless the settings say otherwise", async () => {
+  it("backs up soon after the start and then once a day, unless the settings say otherwise", async () => {
     const t = await setup({});
-    await t.runFor(125);
-    expect(t.askedAt).toEqual([1, 61, 121]);
+    await t.runFor(49);
+    expect(t.askedAt).toEqual([0, 24, 48]);
   });
 
-  it("follows [backups] every_minutes", async () => {
-    const t = await setup({ everyMinutes: 15 });
-    await t.runFor(50);
-    expect(t.askedAt).toEqual([1, 16, 31, 46]);
+  it("follows [backups] every_hours", async () => {
+    const t = await setup({ everyHours: 6 });
+    await t.runFor(20);
+    expect(t.askedAt).toEqual([0, 6, 12, 18]);
   });
 
   it("counts from the last backup and not from the start, so restarts neither put one off nor add one", async () => {
-    const t = await setup({ everyMinutes: 1440 });
-    t.recordBackup(START - 1430 * 60_000);
+    const t = await setup({});
+    t.recordBackup(START - 14 * 3_600_000);
     await t.runFor(4, 4, 4, 4);
     expect(t.askedAt).toEqual([10]);
   });
 
   it("does not count a copy that stayed on this disk, or one dated in the future", async () => {
-    const t = await setup({ everyMinutes: 1440 });
+    const t = await setup({});
     t.recordBackup(START - 60_000, "/data/backups/factorify-1.db");
     t.recordBackup(START + 90 * 86_400_000);
-    await t.runFor(30);
-    expect(t.askedAt).toEqual([1]);
+    await t.runFor(20);
+    expect(t.askedAt).toEqual([0]);
   });
 
   it("tries again within the hour after a failure, however rare backups are", async () => {
-    const t = await setup({ everyMinutes: 1440 });
+    const t = await setup({});
     t.outcome.fails = true;
-    await t.runFor(125);
-    expect(t.askedAt).toEqual([1, 61, 121]);
+    await t.runFor(3);
+    expect(t.askedAt).toEqual([0, 1, 2]);
   });
 
   it("makes none by itself at 0, or without R2", async () => {
-    const off = await setup({ everyMinutes: 0 });
-    await off.runFor(300);
+    const off = await setup({ everyHours: 0 });
+    await off.runFor(50);
     const noR2 = await setup({}, { r2: false });
-    await noR2.runFor(300);
+    await noR2.runFor(50);
     expect([off.askedAt, noR2.askedAt]).toEqual([[], []]);
   });
 });
@@ -107,7 +107,7 @@ describe("how often the database is backed up", () => {
 it("uploads a copy that opens, and keeps as many as [backups] says", async () => {
   const r2 = await openFakeR2();
   vi.stubGlobal("fetch", r2.fetch);
-  const config = { ...defaultFactorifyConfig, backups: { everyMinutes: 60, keepHourly: 1, keepDaily: 2 } };
+  const config = { ...defaultFactorifyConfig, backups: { everyHours: 24, keepLatest: 2 } };
   const { db, deps } = await Effect.runPromise(openUseCaseTestDeps(fixedConfigStore(config)));
   cleanups.push(() => Effect.runPromise(db.close()));
   for (const day of ["01", "02", "03"]) r2.store(`backups/sqlite/factorify-2026-01-${day}.db`, Buffer.from("old"), `2026-01-${day}T12:00:00.000Z`);

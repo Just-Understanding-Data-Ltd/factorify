@@ -47,16 +47,16 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     expect(parseFactorifyConfigToml(renderDocumentedConfigToml(read))).toEqual(read);
   });
 
-  it("backs the database up hourly unless [backups] says otherwise, and keeps its numbers within what works", () => {
-    const hourly = { everyMinutes: 60, keepHourly: 24, keepDaily: 30 };
+  it("backs the database up once a day and keeps the latest 3, unless [backups] says otherwise", () => {
+    const daily = { everyHours: 24, keepLatest: 3 };
     const read = (...lines: ReadonlyArray<string>) => parseFactorifyConfigToml(["[backups]", ...lines].join("\n")).backups;
-    expect([defaultFactorifyConfig.backups, parseFactorifyConfigToml("").backups, read()]).toEqual([hourly, hourly, hourly]);
-    expect(read("every_minutes = 15", "keep_hourly = 48", "keep_daily = 90")).toEqual({ everyMinutes: 15, keepHourly: 48, keepDaily: 90 });
-    // 0 turns them off. A tiny number is a very short wait, not off, and the newest copy always stays.
-    expect(read("every_minutes = 0").everyMinutes).toBe(0);
-    expect(read("every_minutes = 0.5", "keep_hourly = 0", "keep_daily = 0")).toEqual({ everyMinutes: 5, keepHourly: 1, keepDaily: 1 });
-    expect(read("every_minutes = 999999").everyMinutes).toBe(10_080);
-    const tuned = { ...defaultFactorifyConfig, backups: { everyMinutes: 360, keepHourly: 6, keepDaily: 7 } };
+    expect([defaultFactorifyConfig.backups, parseFactorifyConfigToml("").backups, read()]).toEqual([daily, daily, daily]);
+    expect(read("every_hours = 6", "keep_latest = 10")).toEqual({ everyHours: 6, keepLatest: 10 });
+    // 0 turns them off. A part of an hour is a short wait, not off, and the newest copy always stays.
+    expect(read("every_hours = 0").everyHours).toBe(0);
+    expect(read("every_hours = 0.5", "keep_latest = 0")).toEqual({ everyHours: 1, keepLatest: 1 });
+    expect(read("every_hours = 999999").everyHours).toBe(168);
+    const tuned = { ...defaultFactorifyConfig, backups: { everyHours: 12, keepLatest: 7 } };
     expect(parseFactorifyConfigToml(renderDocumentedConfigToml(tuned))).toEqual(tuned);
   });
 
