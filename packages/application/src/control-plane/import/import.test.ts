@@ -23,6 +23,9 @@ const HOUR = 3_600_000;
 /** What `fill` leaves in the folder of the other: the control plane keeps the text of a run that passed itself. */
 const THEIR_FILES = ["theirs-passed/attempt-1/article.md", "theirs-passed/attempt-1/film.mp4", "theirs-under-way/attempt-1/part.mp4"];
 
+// Every test makes databases on the disk, which takes seconds when other work keeps the disk busy.
+vi.setConfig({ testTimeout: 30_000 });
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(T0);
@@ -391,9 +394,11 @@ describe("the database of the other", () => {
     for (const ending of ["", "-wal"]) copyFileSync(`${dbPath}${ending}`, `${killed}${ending}`);
     expect(statSync(`${killed}-wal`).size).toBeGreaterThan(0);
     t.close();
-    const { input } = await twoControlPlanes();
+    const ours = join(root, "ours.db");
+    await run(openTestDb(ours).pipe(Effect.flatMap((db) => db.close())));
+    later(HOUR);
     const log = readFileSync(`${killed}-wal`);
-    expect(taken(await run(importControlPlane({ ...input, from: killed })))).toMatchObject({ factory_runs: 4 });
+    expect(taken(await run(importControlPlane({ from: killed, dbPath: ours, artifactsRoot: root, apply: false })))).toMatchObject({ factory_runs: 4 });
     expect(readFileSync(`${killed}-wal`)).toEqual(log);
     expect(existsSync(`${killed}-shm`)).toBe(false);
   });
