@@ -36,13 +36,13 @@ A self-hosted factory for repeatable, reviewed work: a control plane, workers an
 
 ## Invariants
 
-How runs, leases, retries, signals and workflows must behave is written down in [docs/tx](docs/tx/index.md), as `INV-*` entries in `docs/tx/design/*.yml`. A test that proves one carries `// @spec INV-...`. After changing them, run `tx invariant sync` and `tx spec discover`.
+How runs, leases, retries, signals and workflows must behave is written down in [docs/tx](docs/tx/index.md), as `INV-*` entries in `docs/tx/design/*.yml`. Each names a test, and that test carries `// @spec INV-...` on the line above it. `pnpm lint:project` fails when one of the two is missing. After changing a rule, run `pnpm docs:sync`, which writes the pages beside it.
 
 ## Working here
 
 - Write the failing test first. Tests sit beside the code as `*.test.ts` and use a real in-memory or temporary SQLite database, with fakes only for outside services.
 - `pnpm check` runs everything CI runs: types, lint, tests and builds. While iterating, run `pnpm exec vitest run <file>`.
-- `pnpm docs:sync` rewrites the API reference after a change to a schema, a use case or an event. `docs-sync.test.ts` fails when it is out of date.
+- `pnpm docs:sync` rewrites the API reference and the pages of `docs/tx` after a change to a schema, a use case, an event or a rule. `docs-sync.test.ts` fails when it is out of date.
 - `CLAUDE.md` links to this file. Edit this one.
 
 ## Working in parallel

@@ -142,6 +142,9 @@ importers:
       esbuild:
         specifier: ^0.27.0
         version: 0.27.7
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
   apps/workbench:
     dependencies:
@@ -6656,8 +6659,7 @@ snapshots:
 
   yaml@2.9.0: {}
 
-  yaml@2.9.1:
-    optional: true
+  yaml@2.9.1: {}
 
   yargs-parser@21.1.1:
     optional: true
