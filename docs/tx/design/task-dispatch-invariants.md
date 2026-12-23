@@ -68,7 +68,6 @@ The settings are in the [retry], [schedules] and [retention] sections of config.
 | factory_runs.not_before | ISO-8601 UTC, or NULL | A queued run is claimable only when it is NULL or at or before now (INV-DISPATCH-009) |
 | factory_runs.required_capabilities | JSON list, or NULL | What the run's next step needs; NULL means any worker (INV-DISPATCH-006) |
 | run_activities.activity_kind | attempt | One row for each claimed attempt; a lost lease closes it timed_out (INV-DISPATCH-003) |
-
 | agent_messages.id | text | The sender's own id, or one made here for a sender without one (INV-DISPATCH-060) |
 
 A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
