@@ -48,6 +48,19 @@ describe("database work as an Effect", () => {
     expect(triesOf(db)).toBe(1);
   });
 
+  it("says what went wrong when SQLite has ended the transaction itself, as it does on a full disk", async () => {
+    const { db } = openTwice();
+    db.run("CREATE TRIGGER full BEFORE UPDATE ON jobs WHEN NEW.tries = 2 BEGIN SELECT RAISE(ROLLBACK, 'disk is full'); END");
+    const failure = await failureOf(
+      inTransaction(db, (tx) => {
+        tx.update(jobs).set({ tries: 1 }).run();
+        return tx.update(jobs).set({ tries: 2 }).run();
+      }),
+    );
+    expect(failure).toMatchObject({ code: "db_error", message: "SQLite tx failed: disk is full" });
+    expect(triesOf(db)).toBe(0);
+  });
+
   it("fails with a refusal that the transaction returned, and keeps what was written before it", async () => {
     const { db } = openTwice();
     const failure = await failureOf(

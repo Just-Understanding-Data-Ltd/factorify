@@ -56,7 +56,25 @@ export const inTransaction = <A>(
   body: (tx: ControlPlaneSqlite) => A | ControlPlaneError,
   behavior: "immediate" | "deferred" = "immediate",
 ): Effect.Effect<A, ControlPlaneError> =>
-  attempt("tx", () => db.transaction((tx) => ({ answer: body(tx) }), { behavior })).pipe(
+  attempt("tx", () => {
+    // SQLite ends the transaction itself after some failures, such as a full disk. Drizzle's rollback then fails, and hides why.
+    let failure: Error | undefined;
+    try {
+      return db.transaction(
+        (tx) => {
+          try {
+            return { answer: body(tx) };
+          } catch (err) {
+            if (err instanceof Error) failure = err;
+            throw err;
+          }
+        },
+        { behavior },
+      );
+    } catch (err) {
+      throw failure ?? err;
+    }
+  }).pipe(
     Effect.flatMap(({ answer }) => (answer instanceof ControlPlaneError ? Effect.fail(answer) : Effect.succeed(answer))),
   );
 
