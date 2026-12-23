@@ -3,9 +3,6 @@ import { contract } from "./contract";
 
 const SuiteIdInput = Schema.Struct({ suiteId: Schema.String });
 
-/** A removal answers 404, still with `{ ok: false }`, when there was nothing to remove. */
-const removedStatus = ({ ok }: { readonly ok: boolean }): number => (ok ? 200 : 404);
-
 export const listBenchmarks = contract({
   id: "benchmarks.list",
   summary: "List every benchmark suite with its case count, run count and last winning arm.",
@@ -29,13 +26,9 @@ export const createBenchmark = contract({
 
 export const removeBenchmarkCase = contract({
   id: "benchmarks.removeCase",
-  summary: "Take one case out of a suite. Answers 404 with ok false when the suite has no such case.",
+  summary: "Take one case out of a suite.",
   auth: "tailscale-operator",
-  http: {
-    method: "DELETE",
-    path: "/v1/benchmarks/:suiteId/cases/:caseId",
-    status: removedStatus,
-  },
+  http: { method: "DELETE", path: "/v1/benchmarks/:suiteId/cases/:caseId" },
   input: Schema.Struct({ ...SuiteIdInput.fields, caseId: Schema.String }),
 });
 
@@ -78,9 +71,9 @@ export const getBenchmark = contract({
 
 export const deleteBenchmark = contract({
   id: "benchmarks.delete",
-  summary: "Delete a suite with its cases and replays. Answers 404 with ok false when there is no such suite.",
+  summary: "Delete a suite with its cases and replays.",
   auth: "tailscale-operator",
-  http: { method: "DELETE", path: "/v1/benchmarks/:suiteId", status: removedStatus },
+  http: { method: "DELETE", path: "/v1/benchmarks/:suiteId" },
   input: SuiteIdInput,
 });
 

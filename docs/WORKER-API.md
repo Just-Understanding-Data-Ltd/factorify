@@ -208,9 +208,9 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | --- | --- | --- |
 | `GET /v1/benchmarks` | operator | List every benchmark suite with its case count, run count and last winning arm |
 | `POST /v1/benchmarks` | operator | Create an empty benchmark suite for a factory |
-| `DELETE /v1/benchmarks/{suiteId}/cases/{caseId}` | operator | Take one case out of a suite. Answers 404 with ok false when the suite has no such case |
+| `DELETE /v1/benchmarks/{suiteId}/cases/{caseId}` | operator | Take one case out of a suite |
 | `POST /v1/benchmarks/{suiteId}/cases` | operator | Freeze a run as a case of a suite. Suite id `auto` uses, or creates, the run's factory suite |
 | `POST /v1/benchmarks/{suiteId}/run` | operator | Rank the given arms (default: up to four of the factory's arms) on a suite by an estimate from past results. No arm is run, and an arm without results gets no score |
 | `POST /v1/benchmarks/{suiteId}/promote` | operator | Make an arm of the suite's factory active in the live rotation, after it came out best in an estimate |
 | `GET /v1/benchmarks/{suiteId}` | operator | Read a suite with its cases and its latest comparisons of arms, which are estimates from past results |
-| `DELETE /v1/benchmarks/{suiteId}` | operator | Delete a suite with its cases and replays. Answers 404 with ok false when there is no such suite |
+| `DELETE /v1/benchmarks/{suiteId}` | operator | Delete a suite with its cases and replays |

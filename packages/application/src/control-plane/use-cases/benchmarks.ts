@@ -3,11 +3,10 @@
  * results. No arm is run, and the live bandit's trials do not change.
  */
 import { Effect } from "effect";
-import { ControlPlaneError } from "../schemas";
-import { fromDomainError, useCase } from "../use-case";
+import { fromDomainError, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/benchmarks";
 
-const suiteNotFound = () => new ControlPlaneError({ code: "not_found", message: "Benchmark suite not found" });
+const suiteNotFound = () => refuse("not_found", "Benchmark suite not found");
 
 export const listBenchmarks = useCase({
   ...contract.listBenchmarks,
@@ -47,10 +46,11 @@ export const removeBenchmarkCase = useCase({
   ...contract.removeBenchmarkCase,
   deps: ["benchmarks"],
   run: (deps, { suiteId, caseId }) =>
-    deps.benchmarks.removeCase(suiteId, caseId).pipe(
-      Effect.mapError(fromDomainError),
-      Effect.map((ok) => ({ ok })),
-    ),
+    Effect.gen(function* () {
+      const removed = yield* deps.benchmarks.removeCase(suiteId, caseId).pipe(Effect.mapError(fromDomainError));
+      if (!removed) return yield* refuse("not_found", "Benchmark case not found");
+      return { ok: true as const };
+    }),
 });
 
 export const addBenchmarkCase = useCase({
@@ -62,7 +62,7 @@ export const addBenchmarkCase = useCase({
         .addRunToBenchmark({ suiteId, runId })
         .pipe(Effect.mapError(fromDomainError));
       if (!added) {
-        return yield* new ControlPlaneError({ code: "not_found", message: "Run or benchmark suite not found" });
+        return yield* refuse("not_found", "Run or benchmark suite not found");
       }
       return { ok: true as const, ...added };
     }),
@@ -123,10 +123,11 @@ export const deleteBenchmark = useCase({
   ...contract.deleteBenchmark,
   deps: ["benchmarks"],
   run: (deps, { suiteId }) =>
-    deps.benchmarks.deleteSuite(suiteId).pipe(
-      Effect.mapError(fromDomainError),
-      Effect.map((ok) => ({ ok })),
-    ),
+    Effect.gen(function* () {
+      const deleted = yield* deps.benchmarks.deleteSuite(suiteId).pipe(Effect.mapError(fromDomainError));
+      if (!deleted) return yield* suiteNotFound();
+      return { ok: true as const };
+    }),
 });
 
 export const benchmarkUseCases = [
