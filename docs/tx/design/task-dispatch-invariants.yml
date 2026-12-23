@@ -146,10 +146,10 @@ invariants:
     subsystem: worker-runtime
     test_ref: packages/providers/core/src/process.test.ts
   - id: INV-DISPATCH-016
-    rule: "When an attempt is aborted after it incurred cost, the worker runtime shall still report one completion for that attempt carrying its costMillicents and attempt number, marked retryable when the lease was lost or the worker shut down (so a control plane that still holds the lease requeues the run rather than failing it), and shall treat the expected conflict as final."
+    rule: "When an attempt ends with spend the control plane has not heard of, the worker runtime shall report it with the attempt number, once for each step that owes it, in a completion that is marked retryable unless the run was cancelled, so that a control plane that still holds the lease tries the run again while it has attempts left. What could not be reported, because the worker was killed or the control plane did not answer, it shall tell when it next starts. A conflict is final, since the spend is recorded all the same."
     enforcement: integration_test
     subsystem: worker-runtime
-    test_ref: packages/application/src/control-plane/worker-runtime.test.ts
+    test_ref: packages/worker/src/create-worker.test.ts
   - id: INV-DISPATCH-017
     rule: "When the worker prepares the folder a run's steps work in, the runtime policy shall key it by run id alone, so a later step or attempt finds the files an earlier one left and no two runs share a folder, and shall refuse an unsafe run id."
     enforcement: integration_test
@@ -310,6 +310,11 @@ invariants:
     enforcement: integration_test
     subsystem: transcripts
     test_ref: packages/application/src/control-plane/run-workflow/transcripts.test.ts
+  - id: INV-DISPATCH-066
+    rule: "While an agent's turn runs, the worker shall post its events one at a time and in order, and shall start none after the turn's final message; the step's result shall not depend on whether they arrived."
+    enforcement: integration_test
+    subsystem: worker-runtime
+    test_ref: packages/worker/src/agent-bridge.test.ts
 
 failure_modes:
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."

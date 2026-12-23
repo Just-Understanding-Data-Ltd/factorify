@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -86,6 +86,13 @@ export const tryTurn = async (provider: AgentProvider, standIn: MakeStandIn, sce
 };
 
 const filesIn = (folder: string): ReadonlyArray<string> => readdirSync(folder, { recursive: true, encoding: "utf8" }).sort();
+
+/** All that the files of a folder say. */
+const textIn = (folder: string): string =>
+  filesIn(folder)
+    .map((name) => join(folder, name))
+    .flatMap((path) => (lstatSync(path).isFile() ? [readFileSync(path, "utf8")] : []))
+    .join("\n");
 
 /** Every value a setting takes, each asked for the way a caller would. */
 const valuesOf = (option: OptionDescriptor): ReadonlyArray<{ readonly value: string | boolean; readonly wanted: WantedSettings }> => {
@@ -261,7 +268,15 @@ export const describeProvider = (
     // @spec INV-WF-057
     it.runIf(capabilities.tools)("lends the agent the turn's tools, for as long as the turn lasts, and shows its calls", async () => {
       const given: Array<string> = [];
-      const tool = toolThat((input) => Effect.sync(() => (given.push(JSON.stringify(input)), { text: "It costs 12 euros", isError: false })));
+      /** What the agent's files say while it works: some go when the turn ends. */
+      let files = "";
+      const tool = toolThat((input) =>
+        Effect.sync(() => {
+          given.push(JSON.stringify(input));
+          files = [trial.home, trial.instance.host.isolatedHome, trial.workspacePath].map(textIn).join("");
+          return { text: "It costs 12 euros", isError: false };
+        }),
+      );
       const trial = await attempt("uses a tool", { tools: [tool] });
       expect(await trial.run()).toMatchObject({ _tag: "Success", success: { text: "It costs 12 euros" } });
       expect(given).toEqual([JSON.stringify(GIVEN_TOOL.input)]);
@@ -270,6 +285,7 @@ export const describeProvider = (
       // Others on the machine can read a program's arguments, but not its environment.
       const token = serverOf(trial)?.token;
       if (token !== undefined) expect(trial.seen().split(token)).toHaveLength(2);
+      if (token !== undefined) expect(files).not.toContain(token);
       await goneBy(trial);
       await isGone(trial);
     });
@@ -287,6 +303,7 @@ export const describeProvider = (
       await isGone(trial);
     });
 
+    // @spec INV-WF-056
     it.runIf(capabilities.tools && provider.signIn !== undefined)("fails a turn whose agent never saw its tools", async () => {
       const { failure } = await failureIn("answers", { tools: [toolThat(() => Effect.die("never called"))] });
       expect(failure).toMatchObject({ reason: "failed", retryable: true });

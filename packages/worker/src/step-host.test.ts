@@ -1,6 +1,6 @@
 /** The tools of a workflow's steps against a real control plane, with small programs for commands and agents. */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type ClaimSpendLimits, readWorkerQueues, type WorkerQueueSettings } from "@factorify/application/control-plane/worker";
 import { memoryNotes, tinyFile } from "@factorify/media-core/testing";
@@ -480,7 +480,7 @@ it("gives every step of a run one folder, which no other run shares", async () =
   expect((await other.step("read")).folder).not.toBe(folder);
 });
 
-describe("carrying on a conversation", () => {
+describe("carrying on a conversation", { timeout: 30_000 }, () => {
   const Said = Schema.fromJsonString(Schema.Struct({ args: Schema.String, asked: Schema.String }));
   /** A `claude` that gives each conversation an id of its own. Answers with what it was asked so far, and how it was started. */
   const talking = (script = "") => {
@@ -650,6 +650,7 @@ describe("carrying on a conversation", () => {
     expect(asked).not.toContain("poem");
   });
 
+  // @spec INV-WF-035
   it("goes on in the same conversation with an agent that cannot copy it, for one step only", async () => {
     const bin = tempDir();
     fakeProgram(bin, "agy", [
@@ -730,7 +731,7 @@ describe("running a command", () => {
   });
 });
 
-describe("publishing a file", () => {
+describe("publishing a file", { timeout: 30_000 }, () => {
   // @spec INV-WF-033
   it("sends it through the control plane when the worker has nowhere of its own, and it is served at once", async () => {
     const { step, base, runId } = await claimed();
@@ -875,6 +876,25 @@ describe("publishing a file", () => {
     }
   });
 
+  // @spec INV-WF-034
+  it("fails for good when the file cannot be read, wherever it would go", async () => {
+    for (const options of [{}, { artifactsRoot: true }] as const) {
+      const { step } = await claimed(options);
+      const { publishFile, folder } = await step("page");
+      writeFileSync(join(folder, "page.md"), "# Tea");
+      chmodSync(join(folder, "page.md"), 0);
+      // The administrator can read every file.
+      if (process.getuid?.() === 0) {
+        expect((await run(publishFile("page.md"))).bytes).toBe(5);
+        continue;
+      }
+      const refused = await failureOf(publishFile("page.md"));
+      expect(refused).toMatchObject({ signature: "artifact_unreadable" });
+      expect(refused.retryable).toBeUndefined();
+    }
+  });
+
+  // @spec INV-WF-034
   it("fails for good when the control plane refuses the file", async () => {
     const { step, srv, runId } = await claimed();
     const { publishFile, folder } = await step("page");

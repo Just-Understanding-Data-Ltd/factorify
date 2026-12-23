@@ -153,6 +153,7 @@ describe("Pi's command", () => {
     expect(piAgent.listModels?.start.args.join(" ")).toBe(bare.replace("rpc", "rpc --no-session"));
   });
 
+  // @spec INV-WF-057
   it("is allowed the turn's tools and nothing more, and no argument or file holds their token", () => {
     const server = { url: "http://127.0.0.1:4321/mcp", token: "the-token", names: ["look_up", "note"], within: (env: Readonly<Record<string, string>>) => env, wasAsked: () => true };
     const { args } = turnProcess(piAgent, turnRequest(), {}, server);

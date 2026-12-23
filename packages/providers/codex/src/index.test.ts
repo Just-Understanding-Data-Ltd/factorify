@@ -42,6 +42,7 @@ describe("Codex's conversation", { timeout: 30_000 }, () => {
     }
   });
 
+  // @spec INV-WF-057
   it("is lent the turn's tools and nothing more, without their token in an argument", async () => {
     const call = () => Effect.succeed({ text: "It costs 12 euros", isError: false });
     const tool = { ...GIVEN_TOOL, description: "The price of a product", inputSchema: { type: "object" }, call };

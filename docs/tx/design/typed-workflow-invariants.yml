@@ -232,12 +232,12 @@ invariants:
     subsystem: files
     test_ref: packages/worker/src/step-host.test.ts
   - id: INV-WF-034
-    rule: "A step shall publish only a regular file that is really inside the run's folder: a path or a link that leads outside it, a folder or a missing file shall fail the step. A step whose file could not be stored shall not finish; that failure is retryable."
+    rule: "A step shall publish only a regular file that is really inside the run's folder: a path or a link that leads outside it, a folder or a missing file shall fail the step. A step whose file could not be stored shall not finish. That failure shall be retryable, unless the control plane refused the file or the file could not be read, which another try would not change."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/worker/src/step-host.test.ts
   - id: INV-WF-035
-    rule: "A question that carries on a thread shall reach an agent that knows what was said up to the thread's answer and nothing said later, in the agent's own conversation when that ends there and is on this machine, and otherwise by being told of it. The thread that was carried on shall not change."
+    rule: "A question that carries on a thread shall reach an agent that knows what was said up to the thread's answer and nothing said later, in the agent's own conversation when that ends there and is on this machine, and otherwise by being told of it. What the thread holds up to its answer shall not change. An agent that cannot copy a conversation may go on in the thread's own, for one step only; any other step that carries the thread on shall be told of it instead."
     enforcement: integration_test
     subsystem: agents
     test_ref: packages/worker/src/step-host.test.ts
@@ -322,7 +322,7 @@ invariants:
     subsystem: agents
     test_ref: packages/sdk/src/tool.test.ts
   - id: INV-WF-056
-    rule: "When an agent cannot be given tools, a step that gives it some shall fail before the agent is started, naming the agent and the tools. An agent's program that answered without having looked at its tools shall fail the step too."
+    rule: "When an agent cannot be given tools, a step that gives it some shall fail before the agent is started, naming the agent and the tools. An agent's program that answered without having looked at its tools shall fail the step too, and that failure may be tried again."
     enforcement: integration_test
     subsystem: agents
     test_ref: packages/worker/src/step-host.test.ts

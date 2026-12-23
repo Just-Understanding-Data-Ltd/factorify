@@ -342,6 +342,7 @@ describe("what a turn streams", () => {
   // Each streamed event was posted without waiting for the one before, so a slow request let
   // later deltas land first (garbled text) and a late delta could append to, or reopen, the
   // final "completed" message.
+  // @spec INV-DISPATCH-066
   it("lands in order, with the final message last", async () => {
     const { answer, posted } = fakeClaudeTurn(["cat > /dev/null", ...["", "1 ", "2 ", "3 ", "4 ", "5"].map((n) => writes(`line ${n}`))], {}, (path, body) => {
       const line = path.endsWith("/stream-events") && body.includes('"appendDelta":true') ? /line (\d)/.exec(body) : null;
@@ -355,6 +356,7 @@ describe("what a turn streams", () => {
 
   // The turn waited for slow stream posts and then posted the final message, transcript and
   // session status even if the lease was lost while it waited.
+  // @spec INV-DISPATCH-066
   it("is the last of it when the lease is lost while it drains", async () => {
     const { answer, transcript } = fakeClaudeTurn(["cat > /dev/null", writes("line "), writes("1")], {}, (path, body) =>
       path.endsWith("/stream-events") && body.includes('"appendDelta":true') ? 3000 : 0,
@@ -365,6 +367,21 @@ describe("what a turn streams", () => {
     expect(await answer({ signal: ctrl.signal })).toMatchObject({ ok: false, errorSignature: "lease_lost" });
     expect(Date.now() - started).toBeLessThan(2_500);
     expect(transcript()).toEqual([]);
+  }, 20_000);
+
+  // @spec INV-DISPATCH-066
+  it("is left behind when it does not arrive, and the answer is stored all the same", async () => {
+    const isPiece = (path: string, body: string) => path.endsWith("/stream-events") && body.includes('"appendDelta":true');
+    let hung = 0;
+    const { answer, posted, transcript } = fakeClaudeTurn(["cat > /dev/null", writes("one "), writes("two "), writes("three")], {}, (path, body) =>
+      isPiece(path, body) && (hung += 1) === 1 ? 8_000 : 0,
+    );
+    expect(await answer()).toMatchObject({ ok: true, answer: { text: "one two three" } });
+    expect(transcript().some(({ path, body }) => path.endsWith("/messages") && body.includes("one two three"))).toBe(true);
+    // The one that hung lands late, and none after it was ever sent.
+    await vi.waitFor(() => expect(posted.some(({ path, body }) => isPiece(path, body))).toBe(true), { timeout: 6_000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(hung).toBe(1);
   }, 20_000);
 });
 

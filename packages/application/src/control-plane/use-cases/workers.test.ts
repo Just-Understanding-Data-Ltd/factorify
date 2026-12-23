@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { run } from "@factorify/testing/testing";
 import type { SqliteDb } from "../db/sqlite";
 import { abortedAttemptReport, leaseRenewalAbort } from "../worker-runtime";
@@ -214,6 +214,26 @@ describe("aborted attempt reports", () => {
       status: "queued",
       cost_millicents: 100,
     });
+    db.raw.close();
+  });
+
+  // @spec INV-DISPATCH-016
+  it("fails the run when no attempts are left, and counts each attempt's spend once", async () => {
+    const { db, deps } = await setup();
+    const { maxAttempts } = defaultFactorifyConfig.retry;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const report = abortedAttemptReport({ runId: "run_a", attempt }, { stageId: "script", durationMs: 40, costMillicents: 100 }, "shutdown");
+      if (report === undefined) throw new Error("Expected a report for an attempt that spent");
+      const complete = () => execute(deps, "workers.complete", { workerId: "w1", ...report });
+      expect((await run(complete())).output).toMatchObject({ ok: true, status: attempt < maxAttempts ? "queued" : "failed" });
+      // Told again, as after a reply that was lost.
+      expect(await run(failureCode(complete()))).toBe("conflict");
+      db.raw.exec(`UPDATE factory_runs SET not_before = NULL WHERE id = 'run_a'`);
+      await run(claimForW1(deps));
+    }
+    const spent = 100 * maxAttempts;
+    expect(db.raw.prepare(`SELECT status, cost_millicents FROM factory_runs WHERE id = 'run_a'`).get()).toEqual({ status: "failed", cost_millicents: spent });
+    expect(db.raw.prepare(`SELECT SUM(millicents) AS spent FROM spend_entries WHERE run_id = 'run_a'`).get()).toEqual({ spent });
     db.raw.close();
   });
 });
