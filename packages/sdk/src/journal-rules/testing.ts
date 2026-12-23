@@ -14,7 +14,7 @@ import { type AnyWorkflow, workflow } from "../workflow";
 
 /** One queued run in the journal that is tried, and what happens to it from outside. */
 export interface JournalTrial {
-  /** Take up the queued run. When an attempt still holds it, its worker has died. */
+  /** Take up the queued run. When an attempt still holds it, its worker has died. If that ended the run, the journal is refused everything. */
   readonly claim: Effect.Effect<RunJournal>;
   readonly status: Effect.Effect<MemoryRunStatus>;
   readonly passTime: (ms: number) => Effect.Effect<void>;
@@ -237,6 +237,21 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* reviewed.sendBack("ok", "draft", "again");
       same(yield* failForNow(yield* reviewed.claim, "draft"), "retry", "sent back by a reviewer");
       same(yield* failForNow(yield* reviewed.claim, "draft"), "continue", "sent back by a reviewer");
+    }),
+  },
+  {
+    rule: "a worker that dies with the last try, or while the run is to be cancelled, ends the run",
+    check: Effect.fnUntraced(function* (open, same) {
+      for (const status of ["failed", "cancelled"] as const) {
+        const trial = yield* open();
+        const tries = status === "failed" ? TRIAL.maxAttempts : 1;
+        for (let attempt = 0; attempt < tries; attempt += 1) yield* start(yield* trial.claim, "write");
+        if (status === "cancelled") yield* trial.requestCancel;
+        same(yield* refusal(start(yield* trial.claim, "write")), "lease_lost", status);
+        same(yield* trial.status, status);
+        yield* trial.rerun;
+        same(yield* start(yield* trial.claim, "write"), { next: "run", runSpentMillicents: 0 }, status);
+      }
     }),
   },
   {

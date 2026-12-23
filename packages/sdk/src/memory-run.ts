@@ -54,7 +54,7 @@ export interface MemoryRunOptions {
 }
 
 export interface MemoryRun {
-  /** Take up the run. Whoever held it before has lost its lease. */
+  /** Take up the run. Whoever held it before has lost its lease, which ends a run that is to be cancelled or has no try left. */
   readonly claim: () => RunJournal;
   readonly status: () => MemoryRunStatus;
   /** What the run waits for, when its status is "waiting". */
@@ -151,10 +151,17 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   };
 
   const claim = (): RunJournal => {
-    if (status === "running") failures += 1;
-    attempt += 1;
-    status = "running";
-    const mine = attempt;
+    const lost = status === "running";
+    if (lost && cancelling) status = "cancelled";
+    else if (lost && ++failures >= maxAttempts) {
+      status = "failed";
+      ended = { ok: false, error: { signature: "max_attempts_exceeded", message: "Its last attempt was lost with its worker" } };
+    } else {
+      status = "running";
+      attempt += 1;
+    }
+    /** None when there was nothing left to take up: it is refused everything. */
+    const mine = status === "running" ? attempt : 0;
     /** Every call is refused once the run has moved on. */
     const leased = <A>(answer: () => A | JournalError): Effect.Effect<A, JournalError> =>
       Effect.suspend(() => {
