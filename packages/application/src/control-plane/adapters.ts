@@ -1,14 +1,5 @@
 import { Effect } from "effect";
-import {
-  buildR2SignedRequest,
-  openR2ObjectStream,
-  putR2Buffer,
-  putR2File,
-  type R2S3Config,
-} from "@domains/factory-runs";
 import type { SseEvent } from "./schemas";
-
-export { buildR2SignedRequest, openR2ObjectStream, putR2Buffer, putR2File, type R2S3Config };
 
 export interface EventBus {
   readonly emit: (type: string, payload: SseEvent["payload"]) => void;

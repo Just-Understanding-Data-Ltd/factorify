@@ -37,6 +37,7 @@ import {
   recordStepOutput,
   registerSignalWaiter,
   restartEntry,
+  type R2S3Config,
   type RunEntryRow,
   runInput,
   type RunSpans,
@@ -70,7 +71,7 @@ import {
   type Wait,
   type WorkflowRef,
 } from "@factorify/sdk/protocol";
-import type { EventBus, R2S3Config } from "../adapters";
+import type { EventBus } from "../adapters";
 import { storeRunText } from "../artifacts";
 import { announceChildSpawn, childSpawnContext } from "../child-spawn";
 import type { SqliteDb } from "../db/sqlite";
