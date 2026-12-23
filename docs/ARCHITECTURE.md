@@ -41,6 +41,19 @@ verticals/<name>          Your own factories, git-ignored apart from the example
 | `audit` | Alerts, and the log of what operators did |
 | `auth` | Service accounts |
 
+### In the workbench
+
+`apps/workbench/src` is sorted by what a person does there:
+
+| Folder | Holds |
+| --- | --- |
+| `app/` | The app itself: its frame, its navigation, the event stream, and `services.ts`, which puts the layers of all queries together |
+| `features/<area>/` | The pages of one area (`<name>-page.ts`), its `components/`, and `queries.ts`: what it reads from the control plane and what it can ask of it |
+| `components/ui/`, `components/shared/` | Building blocks, and parts of a page that several features use |
+| `lib/` | Functions, types, routes, the API client, and the queries that belong to no single feature |
+
+Imports go one way: from `app` to `features` to `components` and `lib`. A feature may import the `queries.ts` of another and nothing else of it (`factorify/feature-boundaries`). What only one feature uses lives in that feature. Tests sit beside what they test, and may import another feature.
+
 ## One operation, every surface
 
 A use case is a contract (its name, input, output, who may call it, whether it changes, removes or spends anything, its HTTP route and what a caller has to know) and a function. The contracts are the *catalog*, which is safe to load in a browser. From it come the HTTP routes, the MCP tools, `factorify cp <name>`, the typed client the workbench and CLI use, and the [API reference](WORKER-API.md). Adding an operation means adding one use case, and nothing about it is written anywhere else.
@@ -141,7 +154,7 @@ A step that is still under way can keep *notes*, which are rows of their own nam
 
 `runs.review` answers with all that a person needs to judge a run: its files as it stands now, what each step made, the review that waits, and what was said before (`ReviewSubject` in the SDK's `protocol.ts`). The workbench gives that to a *review page*, a component that answers with the reviewer's decision. The standard page and the pieces it is made of are in `packages/sdk/src/review`, so a vertical with [a page of its own](WORKFLOWS.md#a-review-page-of-your-own) needs nothing else of ours.
 
-The workbench is built with the pages of the verticals in its checkout, each in a file that is loaded when it is first needed (`lib/review-pages.ts`). It shows the page that the review names, else the one named after the factory, else the standard one, which also steps in for a page that fails.
+The workbench is built with the pages of the verticals in its checkout, each in a file that is loaded when it is first needed (`features/review/review-pages.ts`). It shows the page that the review names, else the one named after the factory, else the standard one, which also steps in for a page that fails.
 
 Whatever page it comes from, an answer is one row of `annotations`, with the page's own fields as JSON. It is written together with what it does to the run.
 
