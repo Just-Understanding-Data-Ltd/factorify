@@ -102,7 +102,7 @@ invariants:
     subsystem: run-lifecycle
     test_ref: packages/application/src/workflows/workflow-engine.test.ts
   - id: INV-DUR-006
-    rule: "However a run is created (queue push, schedule, webhook, child spawn, topic proposal or benchmark replay), the control plane shall store the factory's version, the name and version of its workflow, and its rubric's pass mark and criteria in the run's manifest_json, over anything the caller supplies. Claims, retries, resumes and rewinds shall keep the run to that workflow, its rubric and its pass mark even after the factory names others, and whatever decides or shows whether the run passed shall go by them. A run whose manifest names no rubric goes by its factory's. What estimates or looks for better arms (benchmarks, the Pareto frontier and GEPA) goes by the factory's pass mark as it stands. The factory's approval mode and its own minimum score for approving a review count as they stand, also for runs under way."
+    rule: "However a run is created (queue push, schedule, webhook, child spawn, topic proposal or benchmark replay), the control plane shall store the factory's version, the name and version of its workflow, and its rubric with its version, pass mark and criteria in the run's manifest_json, over anything the caller supplies. Claims, retries, resumes and rewinds shall keep the run to that workflow, its rubric and its pass mark even after the factory names others, and whatever decides or shows whether the run passed shall go by them. A run whose manifest names no rubric goes by its factory's. What estimates or looks for better arms (benchmarks, the Pareto frontier and GEPA) goes by the factory's pass mark as it stands. The factory's approval mode and its own minimum score for approving a review count as they stand, also for runs under way."
     enforcement: integration_test
     subsystem: run-lifecycle
     test_ref: packages/domains/factory-runs/src/run-version-pin.test.ts
@@ -322,7 +322,14 @@ invariants:
     subsystem: spend
     test_ref: packages/application/src/workflows/run-workflow/step-needs.test.ts
 
+  - id: INV-DUR-074
+    rule: "Every time a run ends, however it does, the system shall keep in one record which end it is, when it was, the status, the rubric that the run was created with, with its version and pass mark, and what one good run of its factory makes and how many of those this one made. Of a run that passed it shall say who approved the work: a person at any of its reviews, or else, by what was so at its last review, the factory's rule or nobody yet, and that there was no review where there was none. A run that is reopened and ends again shall have one record more. The records shall hold no money, and shall never change or be pruned, so that a rubric or a factory that is loaded again does not change what earlier work was held to."
+    enforcement: integration_test
+    subsystem: run-lifecycle
+    test_ref: packages/application/src/workflows/run-workflow/closings.test.ts
+
 failure_modes:
+  - "A rubric's pass mark is raised in June, and nobody can say any more what the work of May was held to, or whether a person ever looked at it. Prevented by INV-DUR-074."
   - "The worker with the only GPU is killed three times in the middle of a film. The fourth try succeeds, and nothing says that the machine was held for the three before it. Prevented by INV-DUR-073."
   - "A key pays a provider that names no price. Every new attempt, every other worker and every other run of the day has not heard of that and pays it once more, while the books say 0 and no cap is ever reached. Prevented by INV-DUR-072."
   - "A subscription answers for a year, and nobody can say what the same work would cost by use, for each price was thrown away as it came. Prevented by INV-DUR-071."

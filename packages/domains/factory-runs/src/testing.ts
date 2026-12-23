@@ -14,6 +14,7 @@ import {
   factoryEvents,
   factoryRuns,
   runActivities,
+  runClosings,
   runComparisons,
   runEnrichments,
   runExternalRefs,
@@ -35,6 +36,7 @@ export const createRunMetricsFactory = rowBuilder(runMetrics);
 export const createRunExternalRefsFactory = rowBuilder(runExternalRefs);
 export const createArtifactsFactory = rowBuilder(artifacts);
 export const createRunComparisonsFactory = rowBuilder(runComparisons);
+export const createRunClosingsFactory = rowBuilder(runClosings);
 
 export type RunRow = Partial<typeof factoryRuns.$inferInsert>;
 
@@ -61,6 +63,7 @@ export const openDurableWorkflowDb = () => {
     runEnrichments,
     runComparisons,
     runExternalRefs,
+    runClosings,
   );
   const { raw } = opened;
   // The live DDL keeps this index newest first, which Drizzle's index builder cannot declare; SQLite
@@ -72,9 +75,10 @@ export const openDurableWorkflowDb = () => {
   raw.exec(`
     CREATE TABLE factories (
       id TEXT PRIMARY KEY, default_rubric_id TEXT NOT NULL DEFAULT 'default', version TEXT NOT NULL DEFAULT '1',
-      workflow_name TEXT, workflow_version INTEGER, payload_schema_json TEXT NOT NULL DEFAULT '[]'
+      workflow_name TEXT, workflow_version INTEGER, payload_schema_json TEXT NOT NULL DEFAULT '[]',
+      approval_mode TEXT NOT NULL DEFAULT 'needs_human_approve', chosen_approval_mode TEXT, unit_name TEXT
     );
-    CREATE TABLE rubrics (id TEXT PRIMARY KEY, pass_threshold REAL NOT NULL DEFAULT 85, criteria_json TEXT NOT NULL DEFAULT '[]');
+    CREATE TABLE rubrics (id TEXT PRIMARY KEY, version TEXT NOT NULL DEFAULT '1', pass_threshold REAL NOT NULL DEFAULT 85, criteria_json TEXT NOT NULL DEFAULT '[]');
   `);
   return opened;
 };

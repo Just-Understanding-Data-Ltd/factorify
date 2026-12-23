@@ -1,13 +1,13 @@
 /**
  * A run is pinned to the factory definition it was created against: every creator (queue push,
  * schedule, webhook, child spawn, topic proposal) stores the factory's version, the name and version
- * of its typed workflow, and its rubric's pass mark and criteria in the run's manifest_json through
+ * of its typed workflow, and its rubric with its version, pass mark and criteria in the run's manifest_json through
  * `pinRunManifest`. A worker that has that version carries the run out, so changing a factory or its
  * rubric never changes a run already in flight. Only the factory's rule for reviews is read as it stands.
  *
  * The domain of factories depends on this one, so its table is read here as SQL text, joined with that of its rubric.
  */
-import { asc, inArray, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { type ControlPlaneSqlite, decodeJson } from "@factorify/runtime";
@@ -20,12 +20,20 @@ const FactoryDefinitionRows = Schema.Array(
     version: Schema.String,
     workflow_name: Schema.NullOr(Schema.String),
     workflow_version: Schema.NullOr(Schema.Int),
+    approval_mode: Schema.String,
+    unit_name: Schema.NullOr(Schema.String),
+    rubric_id: Schema.NullOr(Schema.String),
+    rubric_version: Schema.NullOr(Schema.String),
     pass_threshold: Schema.NullOr(Schema.Number),
     criteria_json: Schema.NullOr(Schema.String),
   }),
 );
 const decodeManifest = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
 const decodeWorkflowManifest = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ workflow: WorkflowRefSchema })));
+const RubricName = Schema.optional(Schema.NullOr(Schema.String));
+const decodeRubric = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ rubric: Schema.Struct({ id: RubricName, version: RubricName, passMark: Schema.Number }) })),
+);
 const decodeInput = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ payload: Schema.optional(Schema.Json), payloadJson: Schema.optional(Schema.String) })),
 );
@@ -33,18 +41,21 @@ const decodeInput = Schema.decodeUnknownOption(
 /** The rubric pass mark when a run's factory names no rubric: the rubrics table's default. */
 export const DEFAULT_RUBRIC_PASS_THRESHOLD = 85;
 
-/** A factory's version, workflow and rubric as they stand now, or undefined for an unknown factory. */
+/** A factory's version, workflow and rubric, who approves its work and what one good run makes, as they stand now, or undefined for an unknown factory. */
 const liveFactory = (db: ControlPlaneSqlite, factoryId: string) => {
   const [row] = Schema.decodeUnknownSync(FactoryDefinitionRows)(
-    db.all(sql`SELECT f.version, f.workflow_name, f.workflow_version, rb.pass_threshold, rb.criteria_json
+    db.all(sql`SELECT f.version, f.workflow_name, f.workflow_version, COALESCE(f.chosen_approval_mode, f.approval_mode) AS approval_mode, f.unit_name,
+        rb.id AS rubric_id, rb.version AS rubric_version, rb.pass_threshold, rb.criteria_json
       FROM factories f LEFT JOIN rubrics rb ON rb.id = f.default_rubric_id WHERE f.id = ${factoryId}`),
   );
   if (!row) return undefined;
-  const { version, workflow_name: name, workflow_version, pass_threshold, criteria_json } = row;
+  const { version, workflow_name: name, workflow_version, approval_mode, unit_name, rubric_id, rubric_version, pass_threshold, criteria_json } = row;
   return {
     version,
     workflow: name !== null && workflow_version !== null ? { name, version: workflow_version } : undefined,
-    rubric: { passMark: pass_threshold ?? DEFAULT_RUBRIC_PASS_THRESHOLD, criteriaJson: criteria_json },
+    rubric: { id: rubric_id, version: rubric_version, passMark: pass_threshold ?? DEFAULT_RUBRIC_PASS_THRESHOLD, criteriaJson: criteria_json },
+    approvalMode: approval_mode,
+    unit: unit_name,
   };
 };
 
@@ -71,6 +82,22 @@ export const factoryRefusal = (db: ControlPlaneSqlite, factoryId: string): strin
 export const pinRunManifest = (db: ControlPlaneSqlite, factoryId: string, manifestJson: string): string => {
   const factory = liveFactory(db, factoryId);
   return JSON.stringify({ ...decodeManifest(manifestJson), factoryVersion: factory?.version, workflow: factory?.workflow, rubric: factory?.rubric });
+};
+
+/**
+ * What a run is held to: the rubric that it was created with, and what its factory says as it stands of who approves
+ * its work and what one good run makes. A run from before runs kept a rubric is held to the pass mark of its
+ * factory's, and nothing says which rubric it was made with.
+ */
+export const heldTo = (db: ControlPlaneSqlite, runId: string) => {
+  const run = db.select({ factory_id: factoryRuns.factory_id, manifest_json: factoryRuns.manifest_json }).from(factoryRuns).where(eq(factoryRuns.id, runId)).get();
+  const factory = run && liveFactory(db, run.factory_id);
+  const pinned = Option.getOrUndefined(decodeRubric(run?.manifest_json))?.rubric;
+  return {
+    rubric: { id: pinned?.id ?? null, version: pinned?.version ?? null, passMark: pinned?.passMark ?? factory?.rubric.passMark ?? DEFAULT_RUBRIC_PASS_THRESHOLD },
+    approvalMode: factory?.approvalMode ?? null,
+    unit: factory?.unit ?? null,
+  };
 };
 
 /** The typed workflow a run carries out, or undefined for one made of the stages that came before workflows. */

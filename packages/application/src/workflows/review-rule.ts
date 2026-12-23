@@ -37,10 +37,15 @@ export const judgeReview = (db: ControlPlaneSqlite, run: RunWithId): { readonly 
   return { passed, reason: `${passed ? "Approved" : "Not approved"} by the factory's rule. ${scored}` };
 };
 
-/** Finish a review that the rule passes, and wake its run if it was held for it. Returns the events recorded. */
-export const approveByRule = (db: ControlPlaneSqlite, row: RunEntryRow, { factoryId, note, at }: { readonly factoryId: string; readonly note: string; readonly at: string }): ReadonlyArray<FactoryEventEnvelope> => {
+/** Finish a review that the rule passes, and wake its run if it was held for it. Its gate says whether nobody was asked at all. Returns the events recorded. */
+export const approveByRule = (
+  db: ControlPlaneSqlite,
+  row: RunEntryRow,
+  { run, note, at }: { readonly run: WorkflowRun; readonly note: string; readonly at: string },
+): ReadonlyArray<FactoryEventEnvelope> => {
   const by = "system:auto_approve";
-  recordDecidedGate(db, { runId: row.run_id, factoryId, gateId: row.activity_name, decision: "approved", by, note, at });
+  const mode = run.approval_mode === "review_after" ? run.approval_mode : "auto_approve";
+  recordDecidedGate(db, { runId: row.run_id, factoryId: run.factory_id, gateId: row.activity_name, decision: "approved", mode, by, note, at });
   return answerWait(db, row, { outcome: { ok: true, value: { by, note, automatic: true } }, actor: by, reason: "approval_rule", at });
 };
 
@@ -50,7 +55,7 @@ const letGo = (db: ControlPlaneSqlite, runId: string, at: string): ReadonlyArray
   const open = liveEntries(db, runId).filter((row) => row.kind === "review" && row.finished_seq === null);
   if (!run || open.length === 0) return undefined;
   const { passed, reason: note } = judgeReview(db, { ...run, runId });
-  return passed ? open.flatMap((row) => approveByRule(db, row, { factoryId: run.factory_id, note, at })) : undefined;
+  return passed ? open.flatMap((row) => approveByRule(db, row, { run, note, at })) : undefined;
 };
 
 /** How many of a factory's runs have a review open that nobody has answered. */

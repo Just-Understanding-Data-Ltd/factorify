@@ -35,7 +35,7 @@ describe("run version pin", () => {
       manifestJson: JSON.stringify({ scheduleId: "sch_1", factoryVersion: "0", workflow: { name: "forged", version: 9 } }),
       createdAt: "then",
     });
-    const pinned = { scheduleId: "sch_1", factoryVersion: "2.1.0", workflow: { name: "article", version: 1 }, rubric: { passMark: 85, criteriaJson: null } };
+    const pinned = { scheduleId: "sch_1", factoryVersion: "2.1.0", workflow: { name: "article", version: 1 }, rubric: { id: null, version: null, passMark: 85, criteriaJson: null } };
     expect(Schema.decodeUnknownSync(Manifest)(manifestOf(raw, "run_sched_1"))).toEqual(pinned);
 
     raw.exec(`UPDATE factories SET version = '3.0.0', workflow_version = 2 WHERE id = 'f1'`);
@@ -48,11 +48,11 @@ describe("run version pin", () => {
   // @spec INV-DUR-006
   it("keeps the rubric it was created with, 85 and no criteria when its factory has none, over any the creator supplies", () => {
     const { raw, db } = openDb();
-    raw.exec(`INSERT INTO rubrics (id, pass_threshold, criteria_json) VALUES ('rb72', 72.5, '["clear"]');
+    raw.exec(`INSERT INTO rubrics (id, version, pass_threshold, criteria_json) VALUES ('rb72', '3', 72.5, '["clear"]');
       INSERT INTO factories (id, default_rubric_id) VALUES ('judged', 'rb72'), ('unjudged', 'gone')`);
     const rubricOf = (factoryId: string) => Schema.decodeUnknownSync(Manifest)(pinRunManifest(db, factoryId, '{"rubric":{"passMark":1}}'))["rubric"];
-    expect(rubricOf("judged")).toEqual({ passMark: 72.5, criteriaJson: '["clear"]' });
-    expect(rubricOf("unjudged")).toEqual({ passMark: 85, criteriaJson: null });
+    expect(rubricOf("judged")).toEqual({ id: "rb72", version: "3", passMark: 72.5, criteriaJson: '["clear"]' });
+    expect(rubricOf("unjudged")).toEqual({ id: null, version: null, passMark: 85, criteriaJson: null });
     expect(rubricOf("nowhere")).toBeUndefined();
   });
 

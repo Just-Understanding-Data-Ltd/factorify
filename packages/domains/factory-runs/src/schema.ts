@@ -284,6 +284,29 @@ export const runComparisons = sqliteTable(
   (t) => [index("idx_comparisons_b").on(t.b_run_id), index("idx_comparisons_factory").on(t.factory_id)],
 );
 
+/** What was so each time a run ended. A run that was reopened has a row for each end. Triggers in the DDL reject UPDATE and DELETE. */
+export const runClosings = sqliteTable(
+  "run_closings",
+  {
+    id: text("id").primaryKey(),
+    run_id: text("run_id").notNull(),
+    /** 1 for the first end of the run that was kept. */
+    closing: integer("closing").notNull(),
+    closed_at: text("closed_at").notNull(),
+    status: text("status").notNull(),
+    /** Who approved the work of a run that passed, `nobody_yet` where a person is to judge it afterwards. Null for any other. */
+    approved_by: text("approved_by", { enum: ["person", "rule", "nobody_yet", "no_review"] }),
+    /** The rubric that the run was created with. Null for one from before runs kept that. */
+    rubric_id: text("rubric_id"),
+    rubric_version: text("rubric_version"),
+    pass_mark: real("pass_mark").notNull(),
+    /** What one good run makes, and how many of those this one made. Null while its factory does not say. */
+    unit_name: text("unit_name"),
+    units: integer("units"),
+  },
+  (t) => [index("idx_run_closings_run").on(t.run_id)],
+);
+
 /** One piece of work. Only the run state machine writes `status`. */
 export const factoryRuns = sqliteTable(
   "factory_runs",
@@ -384,4 +407,5 @@ export const controlPlaneTables = {
   artifacts,
   runSpans,
   runComparisons,
+  runClosings,
 };

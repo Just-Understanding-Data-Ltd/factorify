@@ -226,7 +226,7 @@ describe("a call that a worker sends again", () => {
   /** What the control plane keeps of r1. */
   const kept = () => [
     t.runRow("r1"),
-    ...["workflow_journal", "factory_events", "run_spans", "spend_entries", "step_usage", "workflow_signals", "approval_gates", "run_activities", "artifacts"].map((table) =>
+    ...["workflow_journal", "factory_events", "run_spans", "spend_entries", "step_usage", "workflow_signals", "approval_gates", "run_activities", "artifacts", "run_closings"].map((table) =>
       t.db.raw.prepare(`SELECT * FROM ${table} WHERE run_id = 'r1' ORDER BY rowid`).all(),
     ),
     t.db.raw.prepare(`SELECT id FROM factory_runs WHERE parent_run_id = 'r1'`).all(),

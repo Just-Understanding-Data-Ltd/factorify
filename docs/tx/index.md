@@ -13,16 +13,16 @@ The rules are written in `design/*.yml`. `pnpm docs:sync` makes these pages from
 
 ## Invariant Summary
 
-**Total invariants**: 252
+**Total invariants**: 253
 
 **By enforcement type**:
 
-- integration_test: 251
+- integration_test: 252
 - unit_test: 1
 
 **By subsystem**:
 
-- run-lifecycle: 8
+- run-lifecycle: 9
 - cancellation: 3
 - timeouts: 1
 - signals: 7

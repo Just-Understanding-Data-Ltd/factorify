@@ -413,7 +413,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       case "review": {
         const row = startEntry(orm, entry);
         const { passed, reason: note } = judgeReview(orm, run);
-        return passed ? { events: approveByRule(orm, row, { factoryId: run.factory_id, note, at }) } : {};
+        return passed ? { events: approveByRule(orm, row, { run, note, at }) } : {};
       }
       case "timer": {
         if (!(wait.durationMs >= 0 && wait.durationMs <= MAX_TIMER_MS)) {

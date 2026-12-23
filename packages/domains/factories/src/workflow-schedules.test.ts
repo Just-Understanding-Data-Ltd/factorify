@@ -10,7 +10,7 @@ import { makeWorkflowSchedules } from "./workflow-schedules";
 /** A database with what a schedule is read with. Rubrics are of another domain, so theirs has only the columns that are read. */
 const openSchedulesDb = () => {
   const opened = openTestDb(queues, factoryRuns, factories, workflowSchedules);
-  opened.raw.exec("CREATE TABLE rubrics (id TEXT PRIMARY KEY, pass_threshold REAL, criteria_json TEXT)");
+  opened.raw.exec("CREATE TABLE rubrics (id TEXT PRIMARY KEY, version TEXT, pass_threshold REAL, criteria_json TEXT)");
   return opened;
 };
 

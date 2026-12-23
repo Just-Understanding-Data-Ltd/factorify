@@ -49,6 +49,7 @@ export const TABLES: ReadonlyArray<Decision> = [
   withRun(t.factoryEvents, ["event"]),
   withRun(t.spendEntries, ["spend entry", "spend entries"]),
   withRun(t.stepUsage, ["usage record"]),
+  withRun(t.runClosings, ["closing record"]),
   { table: t.auditLog, noun: ["audit entry", "audit entries"], take: "once" },
 
   unlessHere(t.factories, ["factory", "factories"]),

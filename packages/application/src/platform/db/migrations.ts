@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { PLACE_SQL, retireStageRuns, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
+import { PLACE_SQL, retireStageRuns, RUN_CLOSINGS_DDL, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
 import { STEP_USAGE_DDL } from "@domains/spend";
 import { attempt, type ControlPlaneError, inTransaction } from "@factorify/runtime";
 import type { SqliteDb } from "./sqlite";
@@ -865,7 +865,7 @@ CREATE TRIGGER IF NOT EXISTS trg_${name}_no_delete
 `;
 
 /** Spend caps and unit costs are worked out from these rows, so a correction is a row of its own. Made after the repair of old rows. */
-const SPEND_GUARDS = immutable("spend_entries", "spend") + immutable("step_usage");
+const SPEND_GUARDS = immutable("spend_entries", "spend") + immutable("step_usage") + immutable("run_closings");
 
 /**
  * Which tables this program knows, kept in the file as user_version. Raise it with every migration: a
@@ -876,7 +876,7 @@ export const SCHEMA_VERSION = 1;
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
     // One commit for them all: each commit waits for the disk, and a new database has some 150 statements.
-    yield* inTransaction(db.orm, () => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL + STEP_USAGE_DDL));
+    yield* inTransaction(db.orm, () => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL + STEP_USAGE_DDL + RUN_CLOSINGS_DDL));
     yield* ensureColumns(db, "factory_runs", FACTORY_RUNS_EXTRA_COLUMNS);
     yield* notePrunedRuns(db);
     yield* ensureColumns(db, "queues", QUEUES_EXTRA_COLUMNS);

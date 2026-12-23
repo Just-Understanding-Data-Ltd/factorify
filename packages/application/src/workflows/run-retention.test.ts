@@ -1,7 +1,8 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { pruneClosedRunHistory } from "@domains/factory-runs";
-import { insertRuns } from "@domains/factory-runs/testing";
+import { runClosings } from "@domains/factory-runs/schema";
+import { createRunClosingsFactory, insertRuns } from "@domains/factory-runs/testing";
 import { stepUsage } from "@domains/spend/schema";
 import { createStepUsageFactory } from "@domains/spend/testing";
 import type { SqliteDb } from "../platform/db/sqlite";
@@ -111,11 +112,12 @@ describe("closed-run history retention", () => {
   });
 
   // @spec INV-DISPATCH-025
-  it("never prunes factory_events, audit_log, spend_entries or step_usage, and their triggers refuse every UPDATE and DELETE", async () => {
+  it("never prunes factory_events, audit_log, spend_entries, step_usage or run_closings, and their triggers refuse every UPDATE and DELETE", async () => {
     const db = await Effect.runPromise(openTestDb());
     for (const status of closedStatuses) seedRun(db, `old-${status}`, status, OLD);
     db.raw.exec(`INSERT INTO spend_entries (id, provider_id, cost_kind, millicents, created_at) VALUES ('spd', 'p', 'billed', 7, '${OLD}')`);
     db.orm.insert(stepUsage).values(createStepUsageFactory({ run_id: "old-passed", list_price_millicents: 9, created_at: OLD })).run();
+    db.orm.insert(runClosings).values(createRunClosingsFactory({ run_id: "old-passed", pass_mark: 80, closed_at: OLD })).run();
 
     await Effect.runPromise(pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 1, batchSize: 100 }));
 
@@ -134,5 +136,8 @@ describe("closed-run history retention", () => {
     expect(() => db.raw.exec(`UPDATE step_usage SET list_price_millicents = 0`)).toThrow(/step_usage is immutable/);
     expect(() => db.raw.exec(`DELETE FROM step_usage`)).toThrow(/step_usage is immutable/);
     expect(db.raw.prepare(`SELECT list_price_millicents FROM step_usage`).all()).toEqual([{ list_price_millicents: 9 }]);
+    expect(() => db.raw.exec(`UPDATE run_closings SET pass_mark = 0`)).toThrow(/run_closings is immutable/);
+    expect(() => db.raw.exec(`DELETE FROM run_closings`)).toThrow(/run_closings is immutable/);
+    expect(db.raw.prepare(`SELECT pass_mark FROM run_closings`).all()).toEqual([{ pass_mark: 80 }]);
   });
 });

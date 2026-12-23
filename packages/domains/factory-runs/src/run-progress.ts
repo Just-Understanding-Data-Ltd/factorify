@@ -8,6 +8,7 @@ import { Option, Schema } from "effect";
 import { filledIn, readRemarks } from "@domains/annotations";
 import { annotations } from "@domains/annotations/schema";
 import { type ControlPlaneSqlite, newId } from "@factorify/runtime";
+import type { ApprovalMode } from "@factorify/sdk/factory-settings";
 import { type FailedTry, type Feedback, NOTE_MARK, triesUsed } from "@factorify/sdk/protocol";
 import { RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
 import { ATTEMPT_ACTIVITY_KIND, decodeFailure } from "./run-attempts";
@@ -22,12 +23,14 @@ interface DecidedGate {
   readonly note: string;
   /** The step a rewind goes back to. */
   readonly toStage?: string;
+  /** What let it through. The factory's rule by default. */
+  readonly mode?: ApprovalMode;
   readonly at: string;
 }
 
 /** Record a gate that nobody was asked about: one that approved itself, or an operator's resume that sent the run back. */
 export const recordDecidedGate = (db: ControlPlaneSqlite, gate: DecidedGate): void => {
-  const { runId, factoryId, gateId, decision, note, toStage, by, at } = gate;
+  const { runId, factoryId, gateId, decision, note, toStage, mode = "auto_approve", by, at } = gate;
   const id = newId("apr");
   db.insert(approvalGates)
     .values({
@@ -35,7 +38,7 @@ export const recordDecidedGate = (db: ControlPlaneSqlite, gate: DecidedGate): vo
       run_id: runId,
       factory_id: factoryId,
       gate_id: gateId,
-      mode: "auto_approve",
+      mode,
       status: "resolved",
       deferred_token: `deferred:${runId}:${gateId}:${id}`,
       decision,

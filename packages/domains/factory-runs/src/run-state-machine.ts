@@ -9,7 +9,7 @@
  * transaction, whichever path ended it: the parent's child_workflow activity settles
  * (INV-DUR-025) and each open child follows its parent-close policy (INV-DUR-026). A typed workflow
  * that waits on the run is given its outcome and wakes, and what the run's own workflow left
- * unfinished is forgotten.
+ * unfinished is forgotten. How the run ended is kept for good (INV-DUR-074).
  *
  * Announcing the returned events on a live bus is the caller's job, after its transaction commits.
  */
@@ -19,6 +19,7 @@ import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { PARENT_CLOSE_POLICIES, type ParentClosePolicy } from "@factorify/sdk/protocol";
 import type { WorkflowSignal } from "./durable-workflow";
 import { appendFactoryEvent } from "./factory-event-log";
+import { recordClosing } from "./run-closings";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope, FactoryEventPayloadValue, FactoryEventType } from "./instrumentation-schema";
 import {
@@ -374,6 +375,7 @@ const applyTransition = (
       // A finished run awaits nothing more (INV-DUR-011): the side writes have delivered what they answer.
       timeOutWaitingSignals(db, runId);
       forgetUnfinishedEntries(db, runId, at);
+      recordClosing(db, { runId, status: to, at });
       const unused = recordUnusedSignals(
         db,
         { runId, factoryId: run.factory_id, queueId: run.queue_id, actor: transition.actor, at },
