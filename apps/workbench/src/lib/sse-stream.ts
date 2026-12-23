@@ -1,7 +1,8 @@
+import { LIVE_EVENT_NAMES, type LiveEventName } from "@factorify/application/control-plane/schemas";
 import { Effect, Queue, Stream } from "effect";
-import { LIVE_EVENT_NAMES, type RefreshScope, staleScopes } from "@wb/domain/live-events";
+import { type RefreshScope, staleScopes } from "@wb/domain/live-events";
 
-type Heard = "open" | (typeof LIVE_EVENT_NAMES)[number];
+type Heard = "open" | LiveEventName;
 
 type WorkbenchSseEvent =
   | { readonly _tag: "Connected" }

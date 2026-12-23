@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 import { Effect, Option, Schema } from "effect";
 import {
+  type FactoryEventType,
   buildR2SignedRequest,
   openR2ObjectStream,
   putR2Buffer,
   putR2File,
   type R2S3Config,
 } from "@domains/factory-runs";
+import type { LiveEventName } from "./live-event-names";
 import { ControlPlaneError, type SseEvent } from "./schemas";
 
 /** Resend answers a sent email with its id; only that field is read. */
@@ -15,7 +17,8 @@ const decodeResendResponse = Schema.decodeOption(Schema.fromJsonString(Schema.St
 export { buildR2SignedRequest, openR2ObjectStream, putR2Buffer, putR2File, type R2S3Config };
 
 export interface EventBus {
-  readonly emit: (type: string, payload: SseEvent["payload"]) => void;
+  /** A factory event is also announced under its own type, for other subscribers: the workbench does not listen for those. */
+  readonly emit: (type: LiveEventName | FactoryEventType, payload: SseEvent["payload"]) => void;
   /** onEvict runs when the bus drops this listener to make room; close its connection then. */
   readonly subscribe: (listener: (event: SseEvent) => void, onEvict?: () => void) => () => void;
   readonly subscriberCount: () => number;
