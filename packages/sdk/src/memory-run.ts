@@ -111,6 +111,8 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     if (status === "waiting" && waitingFor.some((name) => entries.get(name)?.outcome)) status = "queued";
   };
   const ringTimers = () => {
+    // The timers of an ended run went with it.
+    if (status === "completed" || status === "failed" || status === "cancelled") return;
     const due = [...entries.values()].filter((entry) => !entry.outcome && entry.wakeAt !== undefined && entry.wakeAt <= now);
     for (const entry of due.sort((a, b) => (a.wakeAt ?? 0) - (b.wakeAt ?? 0))) finish(entry, { ok: true, value: null });
     wake();

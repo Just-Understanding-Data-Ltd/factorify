@@ -411,7 +411,8 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* finish(run, "send", failed("no_address"));
       yield* run.finish({ outcome: failed("no_address") });
       same(yield* trial.status, "failed");
-      yield* trial.passTime(50_000);
+      // The timers of an ended run went with it, also when their time comes.
+      yield* trial.passTime(70_000);
       yield* trial.rerun;
       same(yield* trial.status, "queued");
       const again = yield* trial.claim;
