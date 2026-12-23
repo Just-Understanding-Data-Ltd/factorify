@@ -26,59 +26,52 @@ const AmountSchema = Schema.NullOr(Schema.Finite);
 
 /** The three ways to say what something cost. They are never added to each other. */
 const MoneySchema = Schema.Struct({
-  /** What was paid for it, as the ledger has it. */
-  billed: AmountSchema,
-  /** What it comes to at the prices that the providers name, whoever paid. What was paid is a part of it. */
-  listPrice: AmountSchema,
-  /** The time of your own machines. Nothing says yet what that costs. */
-  machine: AmountSchema,
+  billed: AmountSchema.annotate({ description: "What was paid, as the ledger has it." }),
+  listPrice: AmountSchema.annotate({
+    description: "What the same work comes to at the providers' own prices, whoever paid. What was paid is a part of it, so never add the two.",
+  }),
+  machine: AmountSchema.annotate({ description: "The time of your own machines, which has no rate yet." }),
 }).annotate({ identifier: "Money" });
 export type Money = typeof MoneySchema.Type;
 
 const CostSchema = Schema.Struct({
   ...MoneySchema.fields,
-  /** Of how many tries of a step this is the cost. */
-  tries: Schema.Finite,
-  /** Of how many of them a part is not known, or all of it. The amounts are without what is not known. */
-  unpriced: Schema.Struct({ billed: Schema.Finite, listPrice: Schema.Finite, machine: Schema.Finite }),
+  tries: Schema.Finite.annotate({ description: "Of how many tries of a step this is the cost." }),
+  unpriced: Schema.Struct({ billed: Schema.Finite, listPrice: Schema.Finite, machine: Schema.Finite }).annotate({
+    description: "For how many of those tries the amount leaves something out, because nobody knows it.",
+  }),
 }).annotate({ identifier: "Cost" });
 
-/** What some runs cost, by what came of them. */
+/** What some runs cost, by what came of them. Each line says what it is beside the shape that they share. */
 export const CostsSchema = Schema.Struct({
-  /** How many of them there are. One that is `replaced` was good, and the run that asked for it had its work done again. */
-  runs: Schema.Struct({ good: Schema.Finite, replaced: Schema.Finite, scrap: Schema.Finite, stopped: Schema.Finite, open: Schema.Finite }),
-  /** Good runs: what still counts of their work. */
-  making: CostSchema,
-  /** Good runs: what failed, was cut off or was sent back. */
-  rework: CostSchema,
-  /** Runs that failed, were rejected, ran out of time or were called bad afterwards. */
-  scrap: CostSchema,
-  /** Runs that somebody cancelled or terminated. */
-  stopped: CostSchema,
-  /** These four together. */
-  total: CostSchema,
-  /** Runs that have not ended, which are in none of the above. */
-  open: CostSchema,
+  runs: Schema.Struct({ good: Schema.Finite, replaced: Schema.Finite, scrap: Schema.Finite, stopped: Schema.Finite, open: Schema.Finite }).annotate({
+    description: "How many runs there are of each kind. One that is `replaced` was good, and the run that asked for it had its work done again.",
+  }),
+  making: CostSchema.annotateKey({ description: "The work that counts in good runs: those that passed, and that nobody has called bad since." }),
+  rework: CostSchema.annotateKey({
+    description: "What was done again in good runs: tries of a step that failed, were cut off or were sent back. What a step does over inside itself counts as making.",
+  }),
+  scrap: CostSchema.annotateKey({ description: "Runs that failed, were rejected, ran out of time or were called bad afterwards." }),
+  stopped: CostSchema.annotateKey({ description: "Runs that somebody cancelled or terminated." }),
+  total: CostSchema.annotateKey({ description: "These four together." }),
+  open: CostSchema.annotateKey({ description: "Runs that have not ended. They are not in the total." }),
 });
 export type Costs = typeof CostsSchema.Type;
 
 /** The same, with what they made and what one of those cost. */
 export const EconomicsSchema = Schema.Struct({
   ...CostsSchema.fields,
-  /** Null when the factory does not say what one good run makes. */
   units: Schema.NullOr(
     Schema.Struct({
-      /** All of the below. */
-      made: Schema.Finite,
+      made: Schema.Finite.annotate({ description: "All of the others together." }),
       approvedByPerson: Schema.Finite,
       approvedByRule: Schema.Finite,
-      /** The run passed, and nobody has said yet whether what it made is any good. */
-      notJudgedYet: Schema.Finite,
-      /** The run passed, and nothing in its workflow asks whether what it made is any good. */
-      noReview: Schema.Finite,
+      notJudgedYet: Schema.Finite.annotate({ description: "The run passed, and nobody has said yet whether what it made is any good." }),
+      noReview: Schema.Finite.annotate({ description: "The run passed, and nothing in its workflow asks whether what it made is any good." }),
     }),
-  ),
-  /** Each of the costs above, divided by all that was made. Null when that is nothing. */
-  perUnit: Schema.NullOr(Schema.Struct({ making: MoneySchema, rework: MoneySchema, scrap: MoneySchema, stopped: MoneySchema, total: MoneySchema })),
+  ).annotate({ description: "What the good runs made, by who approved it. Null when the factory does not say what one good run makes." }),
+  perUnit: Schema.NullOr(Schema.Struct({ making: MoneySchema, rework: MoneySchema, scrap: MoneySchema, stopped: MoneySchema, total: MoneySchema })).annotate({
+    description: "What one of those cost: each line divided by all that was made. Null when that is nothing.",
+  }),
 });
 export type Economics = typeof EconomicsSchema.Type;

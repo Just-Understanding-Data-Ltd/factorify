@@ -9,10 +9,8 @@ export const getEconomics = contract({
   id: "economics.get",
   summary: "Read what the work of a factory cost, split into making, rework, scrap and stopped runs, and what one good unit of it did.",
   details:
-    "Amounts are whole millicents, of which 100,000 make a dollar. `billed` is what was paid, and `listPrice` what the same work comes to at the providers' own prices, whoever paid: never add the two. `machine` has no rate yet. Null means that nobody knows, not that it was free, and `unpriced` counts the `tries` of a step whose cost an amount leaves out for that reason. " +
-    "`making` is the work that counts in runs that passed, `rework` what was done again in them, `scrap` the runs that failed, were rejected or were called bad afterwards, and `stopped` those that somebody called off. `total` is these four, and `open` the runs that have not ended. " +
-    "`perUnit` divides the four by what was made, and `units` says who approved that: `notJudgedYet` passed, and nobody has looked at it. Both are null while the factory does not say in `unit` what one good run makes. " +
-    "A run counts on the day it started, together with every run that it started. `own` has each run by itself: add that up over factories. `spentMillicents` is what was paid on those days, whichever run it was for.",
+    "Amounts are whole millicents, of which 100,000 make a dollar. Null means that nobody knows, not that it was free. A run counts on the day it started, whatever it cost or came to since, and together with every run that it started. " +
+    "What passed and has not been looked at yet counts as made, and `units` tells it apart from what somebody approved.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/factories/:factoryId/economics" },
   input: Schema.Struct({
@@ -24,14 +22,13 @@ export const getEconomics = contract({
   }),
   output: Schema.Struct({
     factoryId: Schema.String,
-    /** What one good run makes, in the factory's own words. */
-    unit: Schema.NullOr(Schema.String),
+    unit: Schema.NullOr(Schema.String).annotate({ description: "What one good run makes, in the words of the factory's code. Null when that does not say." }),
     ...EconomicsSchema.fields,
-    /** The same for each arm that these runs were made with, the one of the most good runs first. */
-    arms: Schema.Array(Schema.Struct({ armId: Schema.String, ...EconomicsSchema.fields })),
-    /** Each run of the factory by itself, also one that another run of it started. */
-    own: CostsSchema,
-    spentMillicents: Schema.Finite,
+    arms: Schema.Array(Schema.Struct({ armId: Schema.String, ...EconomicsSchema.fields })).annotate({
+      description: "The same for each arm that these runs were made with, the one of the most good runs first.",
+    }),
+    own: CostsSchema.annotate({ description: "Each run of the factory by itself, without the runs that it started. To know what several factories cost, add these up." }),
+    spentMillicents: Schema.Finite.annotate({ description: "What was paid on those days, whichever run it was for." }),
   }),
 });
 
