@@ -171,21 +171,22 @@ describe("steps", () => {
   })));
 
   // @spec INV-WF-087
-  it("starts a step and keeps its outcome when its events and span cannot be written, and logs that", () => Effect.runPromise(Effect.gen(function* () {
-    yield* t.push("r1");
-    const run = yield* t.take("r1");
-    for (const table of ["factory_events", "run_spans"]) t.db.raw.exec(`CREATE TRIGGER no_${table} BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'full'); END`);
+  it("starts a step and keeps its outcome when its events and span cannot be written, and logs that", () => {
     const logged: Array<string> = [];
-    const logging = Effect.provide(Logger.layer([Logger.make(({ message }) => logged.push(String(message)))]));
-    expect(yield* run.startStep("write").pipe(logging)).toMatchObject({ next: "run" });
-    expect(yield* run.finishStep("write", ok("a")).pipe(logging)).toEqual({ next: "continue", outcome: ok("a") });
-    expect(logged).toEqual(Array(3).fill(expect.stringMatching(/Could not record a step's event or span[^]*full/)));
-    // The span is still tried when the event cannot be written.
-    t.db.raw.exec("DROP TRIGGER no_run_spans");
-    yield* run.step("title");
-    expect(yield* t.journal("r1")).toEqual(["write:completed", "title:completed"]);
-    expect(t.db.raw.prepare(`SELECT stage_id FROM run_spans`).all().map((span) => span["stage_id"])).toEqual(["title"]);
-  })));
+    return Effect.runPromise(Effect.gen(function* () {
+      yield* t.push("r1");
+      const run = yield* t.take("r1");
+      for (const table of ["factory_events", "run_spans"]) t.db.raw.exec(`CREATE TRIGGER no_${table} BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'full'); END`);
+      expect(yield* run.startStep("write")).toMatchObject({ next: "run" });
+      expect(yield* run.finishStep("write", ok("a"))).toEqual({ next: "continue", outcome: ok("a") });
+      expect(logged).toEqual(Array(3).fill(expect.stringMatching(/Could not record a step's event or span[^]*full/)));
+      // The span is still tried when the event cannot be written.
+      t.db.raw.exec("DROP TRIGGER no_run_spans");
+      yield* run.step("title");
+      expect(yield* t.journal("r1")).toEqual(["write:completed", "title:completed"]);
+      expect(t.db.raw.prepare(`SELECT stage_id FROM run_spans`).all().map((span) => span["stage_id"])).toEqual(["title"]);
+    }).pipe(Effect.provide(Logger.layer([Logger.make(({ message }) => logged.push(String(message)))]))));
+  });
 
   // @spec INV-WF-007
   it("records what a stopped step had cost, once, and keeps no outcome for it", () => Effect.runPromise(Effect.gen(function* () {
