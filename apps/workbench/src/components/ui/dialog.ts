@@ -83,7 +83,7 @@ export const FormFooter = <Msg>(
     /** What the button that sends it says. */
     readonly send: string;
     readonly canSend: boolean;
-    /** It is being sent. The focus stays on the button, for when that fails. */
+    /** It is being sent, and stays until there is an answer. The focus stays on the button, for when that fails. */
     readonly busy?: boolean;
   },
 ) => {
@@ -95,7 +95,7 @@ export const FormFooter = <Msg>(
         ? null
         : h.p.class(cn(noteClass, "text-muted-foreground")).children(lacks),
     reset ? Button(h, { variant: "ghost", class: "mr-auto text-muted-foreground max-sm:h-9" }).on("click", () => reset.onReset).children(reset.label) : null,
-    Button(h, { variant: "outline", class: "max-sm:h-9" }).on("click", () => opts.onCancel).children("Cancel"),
+    Button(h, { variant: "outline", class: "max-sm:h-9", props: { disabled: busy } }).on("click", () => opts.onCancel).children("Cancel"),
     Button(h, { class: "max-sm:h-9", props: { disabled: busy || !opts.canSend, focusableWhenDisabled: busy, type: "submit" } }).children(opts.send),
   ];
 };

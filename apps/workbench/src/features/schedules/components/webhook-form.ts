@@ -234,7 +234,8 @@ export const WebhookForm = Html.component({
     Created: ($, created) => $.emit(WebhookFormEvents.Created(created)),
     Saved: ($, { name }) => $.send(ToastProvider, toast.success({ id: "webhook-saved", title: `Saved "${name}"` })).emit(WebhookFormEvents.Closed()),
     NotSaved: ($, { why }) => $.evolve({ busy: false, refusal: why }),
-    Closed: ($) => $.emit(WebhookFormEvents.Closed()),
+    // It stays until there is an answer: the secret of a new one comes only with that, and nobody would hear that one was not saved.
+    Closed: ($) => ($.model.busy ? $ : $.emit(WebhookFormEvents.Closed())),
   },
   view: (h, { draft, restOpen, busy, refusal }) => {
     const { saved } = h.props;
@@ -269,7 +270,7 @@ export const WebhookForm = Html.component({
             lacks,
             refusal: refusal && `It was not saved. ${refusal}`,
             onCancel: Message.Closed(),
-            send: deleted ? "Create it again" : isNew ? "Create webhook" : "Save",
+            send: busy ? "Saving..." : deleted ? "Create it again" : isNew ? "Create webhook" : "Save",
             canSend: factories !== null && answer.ok,
             busy,
           }),

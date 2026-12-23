@@ -1,5 +1,5 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Collapsible, CollapsibleEvents, ToggleGroup, ToggleGroupEvents } from "effect/ui/kit";
+import { Collapsible, CollapsibleEvents, Dialog, DialogEvents, ToggleGroup, ToggleGroupEvents } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { beforeEach, describe, it, vi } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
@@ -173,6 +173,13 @@ describe("the form of a schedule", () => {
     refused.expect(role("alert")).toHaveText("It was not saved. Busy").expect(box("Name")).toHaveValue("Evening").expect(create).toBeDisabled(false);
     refused.click(create).expect(role("alert")).toBeAbsent().fail(CreateScheduleCommand, busy).expect(role("alert")).toExist();
     refused.type(box("Name"), "Evenings").expect(role("alert")).toBeAbsent();
+  });
+
+  it("stays until there is an answer, so that nobody takes for saved what was not", () => {
+    open(saved).type(box("Name"), "Tide").click(save).keepPending(UpdateScheduleCommand).expect(button("Saving...")).toHaveAttribute("aria-disabled", "true").expect(button("Cancel")).toBeDisabled()
+      .childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" }))
+      .fail(UpdateScheduleCommand, busy).expect(role("alert")).toHaveText("It was not saved. Busy")
+      .click(button("Cancel")).emitted(ScheduleFormEvents.Closed());
   });
 
   it("shows what is saved, and sends only what was changed", () => {

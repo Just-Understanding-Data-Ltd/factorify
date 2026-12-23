@@ -123,7 +123,8 @@ export const ScheduleForm = Html.component({
       return $.send(ToastProvider, toast.success({ id: "schedule-saved", title: `${created ? "Created" : "Saved"} "${schedule.name}"`, description: next })).emit(ScheduleFormEvents.Closed());
     },
     NotSaved: ($, { why }) => $.evolve({ busy: false, refusal: why }),
-    Closed: ($) => $.emit(ScheduleFormEvents.Closed()),
+    // It stays until there is an answer, or nobody would hear that it was not saved.
+    Closed: ($) => ($.model.busy ? $ : $.emit(ScheduleFormEvents.Closed())),
   },
   view: (h, { draft, restOpen: chosenOpen, busy, refusal }) => {
     const { saved, now } = h.props;
@@ -156,7 +157,7 @@ export const ScheduleForm = Html.component({
             lacks,
             refusal: refusal && `It was not saved. ${refusal}`,
             onCancel: Message.Closed(),
-            send: deleted ? "Create it again" : saved === null ? "Create schedule" : "Save",
+            send: busy ? "Saving..." : deleted ? "Create it again" : saved === null ? "Create schedule" : "Save",
             canSend: factories !== null && answer.ok,
             busy,
           }),

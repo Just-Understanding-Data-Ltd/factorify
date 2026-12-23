@@ -1,6 +1,6 @@
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Collapsible, CollapsibleEvents } from "effect/ui/kit";
+import { Collapsible, CollapsibleEvents, Dialog, DialogEvents } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
@@ -136,9 +136,16 @@ describe("the form of a webhook", () => {
   });
 
   it("stays open with what was typed when the control plane refuses, and says why until something is changed", () => {
-    const refused = open().type(box("Name"), "Alerts").click(create).expect(create).toHaveAttribute("aria-disabled", "true").fail(CreateWebhookCommand, busy);
+    const refused = open().type(box("Name"), "Alerts").click(create).fail(CreateWebhookCommand, busy);
     refused.expect(role("alert")).toHaveText("It was not saved. Busy").expect(box("Name")).toHaveValue("Alerts").expect(create).toBeDisabled(false);
     refused.click(button("Add a condition")).resolve(...focused).expect(role("alert")).toBeAbsent();
+  });
+
+  it("stays until there is an answer, for the secret of a new one comes only with that", () => {
+    open().click(create).keepPending(CreateWebhookCommand).expect(button("Saving...")).toHaveAttribute("aria-disabled", "true").expect(button("Cancel")).toBeDisabled()
+      .childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" }))
+      .resolve(CreateWebhookCommand, { trigger: saved, signingSecretOnce: "whsec_once" }).emitted(WebhookFormEvents.Created({ webhook: saved, secret: "whsec_once" }));
+    open().click(create).fail(CreateWebhookCommand, busy).click(button("Cancel")).emitted(WebhookFormEvents.Closed());
   });
 
   it("says when it was changed or deleted somewhere else, and can make it again", () => {
