@@ -422,7 +422,7 @@ describe("failures", () => {
         expect(memory.entries()).toMatchObject([{ name: "paid", costMillicents: 8, outcome: { ok: true, value: "done" } }]);
         expect(logged).toHaveLength(2);
         expect(logged[0]).toContain('"paid"');
-      }).pipe(Effect.provide(Logger.layer([Logger.make(({ message }) => logged.push(String(message)))]))),
+      }).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([Logger.make(({ message }) => logged.push(String(message)))]))),
     );
   });
 
