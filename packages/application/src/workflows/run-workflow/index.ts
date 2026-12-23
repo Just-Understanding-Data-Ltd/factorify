@@ -48,6 +48,7 @@ import {
   recordRunScore,
   recordRunSpend,
   recordStepOutput,
+  recordStepStopped,
   registerSignalWaiter,
   restartEntry,
   type R2S3Config,
@@ -58,6 +59,7 @@ import {
   spawnChildRun,
   type SpawnedChildRun,
   startEntry,
+  stepStart,
   takeBufferedSignal,
   transitionEvents,
   transitionRun,
@@ -147,20 +149,26 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     workerId: string,
     { runId, attempt }: OpenRunInput,
     body: (run: LeasedRun, at: string) => A | ControlPlaneError,
-    /** What still has to be recorded when the lease has moved on. */
-    onLost?: (run: LeasedRun, at: string) => void,
+    /** What still has to be recorded when the lease has moved on, and the event that tells of it. */
+    onLost?: (run: LeasedRun, at: string) => FactoryEventEnvelope | undefined,
   ): Effect.Effect<A, ControlPlaneError> =>
-    inTransaction(orm, () => {
+    inTransaction(orm, (): { readonly answer: A } | { readonly late: FactoryEventEnvelope | undefined } | ControlPlaneError => {
       const at = new Date().toISOString();
       const found = findWorkflowRun(orm, runId);
       if (!found) return refuse("not_found", `Run "${runId}" not found`);
       const workflow = pinnedWorkflow(found.manifest_json);
       if (!workflow) return refuse("bad_request", `Run "${runId}" does not carry out a workflow`);
       const run = { ...found, runId, attempt, workflow };
-      if (holdsRunLease(orm, { runId, workerId, attempt, at })) return body(run, at);
-      onLost?.(run, at);
-      return refuse("conflict", `Worker "${workerId}" does not hold an active lease on run "${runId}"`);
-    });
+      if (!holdsRunLease(orm, { runId, workerId, attempt, at })) return { late: onLost?.(run, at) };
+      const answer = body(run, at);
+      return answer instanceof ControlPlaneError ? answer : { answer };
+    }).pipe(
+      Effect.flatMap((ended) => {
+        if ("answer" in ended) return Effect.succeed(ended.answer);
+        if (ended.late) deps.instrumentation.announce(ended.late);
+        return refuse("conflict", `Worker "${workerId}" does not hold an active lease on run "${runId}"`);
+      }),
+    );
 
   const open = (workerId: string, input: OpenRunInput): Effect.Effect<OpenRun, ControlPlaneError> =>
     leased(workerId, input, (run): OpenRun => {
@@ -238,7 +246,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           queueId: started.queue_id,
           stageId: name,
           workerId,
-          payload: { kind, attempt },
+          payload: stepStart(input),
         }).pipe(orLog);
       }
       return reply;
@@ -253,10 +261,8 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     recordStepUsage(orm, { ...run, step: name }, usage, at);
     return recordRunSpend(orm, { ...run, stageId: name, costMillicents, providerId }, at);
   };
-  /** The lease has moved on, and the money is gone. Only an attempt the run reached can have spent anything. */
-  const spendOnLost = (input: StopStepInput | FinishStepInput) => (run: LeasedRun, at: string) => {
-    if (input.attempt >= 1 && input.attempt <= run.attempts) spendOn(run, input, at);
-  };
+  /** Only an attempt that the run reached can have spent or done anything. */
+  const isReached = (run: LeasedRun): boolean => run.attempt >= 1 && run.attempt <= run.attempts;
 
   const finishStep = (workerId: string, input: FinishStepInput): Effect.Effect<FinishStepReply, ControlPlaneError> =>
     Effect.gen(function* () {
@@ -290,27 +296,39 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           if (outcome.ok && kind === "eval" && score !== undefined) recordRunScore(orm, { runId, score, blockers: blockers ?? 0, at });
           return { reply: { next: "continue", outcome }, reported: run, published: made instanceof ControlPlaneError ? [] : made };
         },
-        spendOnLost(input),
+        (run, at) => {
+          // The lease has moved on, and the money is gone.
+          if (isReached(run)) spendOn(run, input, at);
+          return undefined;
+        },
       );
       if (reported) yield* reportStep(workerId, reply.next === "continue" ? { ...input, outcome: reply.outcome } : input, reported);
       yield* Effect.forEach(published, (ref) => announceExternalRef(deps, ref, workerId).pipe(orLog));
       return reply;
     });
 
-  /** A step was stopped before it ended: it keeps no outcome, but what it had cost counts. */
+  /** A step was stopped before it ended: it keeps no outcome, but what it had cost counts, and how long it had run is told. */
   const stopStep = (workerId: string, input: StopStepInput): Effect.Effect<StopStepReply, ControlPlaneError> =>
-    leased(
-      workerId,
-      input,
-      (run, at) => {
-        const recorded = spendOn(run, input, at);
-        const row = findEntry(orm, input.runId, input.name);
-        if (!row) return refuse("bad_request", `Step "${input.name}" of run "${input.runId}" was not started`);
-        if (recorded) addEntryCost(orm, row, input.costMillicents);
-        return { recorded };
-      },
-      spendOnLost(input),
-    );
+    Effect.gen(function* () {
+      const { recorded, event } = yield* leased(
+        workerId,
+        input,
+        (run, at) => {
+          const recorded = spendOn(run, input, at);
+          const row = findEntry(orm, input.runId, input.name);
+          if (!row) return refuse("bad_request", `Step "${input.name}" of run "${input.runId}" was not started`);
+          if (recorded) addEntryCost(orm, row, input.costMillicents);
+          return { recorded, event: recordStepStopped(orm, run, input, { workerId, at }) };
+        },
+        (run, at) => {
+          if (!isReached(run)) return undefined;
+          spendOn(run, input, at);
+          return recordStepStopped(orm, run, input, { workerId, at });
+        },
+      );
+      if (event) deps.instrumentation.announce(event);
+      return { recorded };
+    });
 
   /** Announce a step that was carried out, and keep its span. */
   const reportStep = (workerId: string, input: FinishStepInput, run: LeasedRun): Effect.Effect<void> =>
@@ -326,6 +344,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         workerId,
         ...(sessionId ? { sessionId } : {}),
         payload: {
+          attempt: input.attempt,
           ok: outcome.ok,
           durationMs,
           costMillicents: costMillicents ?? 0,

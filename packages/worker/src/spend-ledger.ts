@@ -43,15 +43,21 @@ export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void
     usageOf: (step: string): ReadonlyArray<StepUsage> | undefined => owed.get(step)?.usage,
     /** The control plane could not be told what the step cost in all, so that is what is owed. */
     owe: (step: string, { costMillicents = 0, providerId }: Spend): void => {
+      if (costMillicents === 0) return;
       const usage = owed.get(step)?.usage;
-      if (costMillicents === 0 && usage === undefined) return;
       owed.set(step, { costMillicents, providerId, ...(usage ? { usage } : {}) });
       onOwed(stillOwed());
     },
     /** The control plane has been told that the step cost this, and what it used. */
     settle: (step: string, costMillicents = 0): void => {
       settled += costMillicents;
-      if (owed.delete(step)) onOwed(stillOwed());
+      const before = owed.get(step);
+      if (before === undefined) return;
+      const { usage: _told, ...cost } = before;
+      // One that was stopped as its answer came may not have heard yet what that cost, and said nothing of it.
+      if (costMillicents === 0 && cost.costMillicents !== 0) owed.set(step, cost);
+      else owed.delete(step);
+      onOwed(stillOwed());
     },
     total,
     /** What the next paid call is checked against. A queue's cap holds also when the claim named no limits. */

@@ -76,6 +76,8 @@ export const FactoryEventTypeSchema = Schema.Literals([
   "local_files_moved",
   "run_attempt_closed",
   "replay_diverged",
+  // A step was stopped before it ended.
+  "run_stage_stopped",
 ]);
 export type FactoryEventType = typeof FactoryEventTypeSchema.Type;
 

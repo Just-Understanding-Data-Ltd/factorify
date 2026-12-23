@@ -84,12 +84,14 @@ const moved: Line = (event) => {
   }
 };
 
-const stepDone: Line = (event) => {
-  const took = `after ${duration(numberIn(event, "durationMs"))}`;
+/** How long a step had taken, and what it had cost if anything. */
+const took = (event: PlaneEvent): string => {
   const cost = dollars(numberIn(event, "costMillicents"));
-  const paid = cost === dollars(0) ? "" : `, for ${cost}`;
-  if (event.payload["ok"] === false) return `"${event.stageId}" failed ${took}${paid}: ${failure(event)}`;
-  return `"${event.stageId}" is done ${took}${paid}${event.payload["rubricScore"] == null ? "" : `: it scored ${numberIn(event, "rubricScore")}`}`;
+  return `after ${duration(numberIn(event, "durationMs"))}${cost === dollars(0) ? "" : `, for ${cost}`}`;
+};
+const stepDone: Line = (event) => {
+  if (event.payload["ok"] === false) return `"${event.stageId}" failed ${took(event)}: ${failure(event)}`;
+  return `"${event.stageId}" is done ${took(event)}${event.payload["rubricScore"] == null ? "" : `: it scored ${numberIn(event, "rubricScore")}`}`;
 };
 
 /** What happens to a run, as what follows its name. Events of one moment are told in this order. */
@@ -102,6 +104,7 @@ const OF_A_RUN: Readonly<Record<string, Line>> = {
   run_claimed: ({ workerId }) => `${workerId} takes it`,
   run_stage_started: ({ stageId }) => `"${stageId}" starts`,
   run_stage_completed: stepDone,
+  run_stage_stopped: (event) => `"${event.stageId}" was stopped ${took(event)}`,
   replay_diverged: (event) => `started "${event.stageId}" and left out "${textIn(event, "insteadOf")}", which it had finished: its workflow was changed`,
   child_workflow_started: (event) => `starts the run ${textIn(event, "childRunId")}`,
   child_workflow_completed: (event) => `its child run ${textIn(event, "childRunId")} passed`,

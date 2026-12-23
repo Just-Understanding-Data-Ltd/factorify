@@ -2,7 +2,7 @@
 import { Effect, Schema } from "effect";
 import { defaultFactorifyConfig, mergeFactorifyConfig, type FactorifyConfig } from "@factorify/config";
 import { run, tempDir } from "@factorify/testing/testing";
-import type { EntryError, EntryOutcome, FinishStepInput, LeaveRunInput, StopStepInput, Wait } from "@factorify/sdk/protocol";
+import type { EntryError, EntryOutcome, FinishStepInput, LeaveRunInput, StartStepInput, StopStepInput, Wait } from "@factorify/sdk/protocol";
 import { afterEach, beforeEach, vi } from "vitest";
 import type { ConfigStore } from "../../platform/config-store";
 import type { SqliteDb } from "../../platform/db/sqlite";
@@ -120,7 +120,7 @@ export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyCo
   const attemptOf = (runId: string, attempt: number, workerId = "w1") => {
     const lease = { runId, attempt };
     const wf = deps.runWorkflow;
-    const startStep = (name: string, kind: "step" | "eval" = "step") => wf.startStep(workerId, { ...lease, name, kind });
+    const startStep = (name: string, kind: "step" | "eval" = "step", more: Partial<StartStepInput> = {}) => wf.startStep(workerId, { ...lease, name, kind, ...more });
     const finishStep = (name: string, outcome: EntryOutcome, more: Partial<FinishStepInput> = {}) =>
       wf.finishStep(workerId, { ...lease, name, kind: "step", outcome, durationMs: 5, ...more });
     const stopStep = (name: string, costMillicents: number, more: Partial<StopStepInput> = {}) => wf.stopStep(workerId, { ...lease, name, costMillicents, ...more });

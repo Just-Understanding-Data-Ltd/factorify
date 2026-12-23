@@ -117,7 +117,7 @@ invariants:
     subsystem: retries
     test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-011
-    rule: "The engine shall leave a run only when every branch waits, needs another worker or must retry, and every step it started has ended, with the result of each that finished and the cost of each that was stopped already reported; it shall leave at most once in an attempt and make no other call for the run after it. A step that was stopped at no cost, or that must start again on another worker, has no result to report."
+    rule: "The engine shall leave a run only when every branch waits, needs another worker or must retry, and every step it started has ended, with the result of each that finished and the cost of each that was stopped already reported; it shall leave at most once in an attempt and make no other call for the run after it. A step that was stopped at no cost and took nothing of its worker, or that must start again on another worker, has nothing to report."
     enforcement: integration_test
     subsystem: leaving
     test_ref: packages/sdk/src/engine.test.ts

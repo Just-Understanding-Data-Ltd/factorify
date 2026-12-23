@@ -126,6 +126,31 @@ describe("branches that cannot go on", () => {
       }),
     ));
 
+  // Later nobody can tell: a worker that is killed says nothing more, and a stopped step leaves no result.
+  // @spec INV-WF-011
+  it("says what each step needs when it starts, and how long one that had a place on the machine had run when it was stopped", () =>
+    run(
+      Effect.gen(function* () {
+        const stopped = (name: string, needs: ReadonlyArray<string>) => step(name, { needs }, Effect.as(Effect.sleep(10_000), name));
+        const flow = workflow("w", options, () =>
+          Effect.as(Effect.raceAllFirst([stopped("render", ["film"]), stopped("idle", []), step("quick", Effect.delay(Effect.succeed("quick"), 20))]), 1),
+        );
+        const journal = makeRun(flow).claim();
+        const started: Array<Parameters<RunJournal["startStep"]>[0]> = [];
+        const told: Array<Parameters<RunJournal["stopStep"]>[0]> = [];
+        const listened: RunJournal = {
+          ...journal,
+          startStep: (entry) => Effect.andThen(Effect.sync(() => started.push(entry)), journal.startStep(entry)),
+          stopStep: (entry) => Effect.andThen(Effect.sync(() => told.push(entry)), journal.stopStep(entry)),
+        };
+        yield* runWorkflow(flow, { journal: listened, host: testHost() });
+        expect(started.map(({ name, needs }) => [name, needs])).toEqual([["render", ["film"]], ["idle", []], ["quick", []]]);
+        expect(told).toMatchObject([{ name: "render", costMillicents: 0 }]);
+        expect(told[0]?.durationMs).toBeGreaterThan(0);
+        expect(told[0]?.durationMs).toBeLessThan(10_000);
+      }),
+    ));
+
   // @spec INV-WF-012
   it("leaves for a retry first, then for another worker, then to wait", () =>
     run(
@@ -454,8 +479,8 @@ describe("failures", () => {
           stopStep: (stopped) => Effect.andThen(Effect.sync(() => told.push(stopped)), journal.stopStep(stopped)),
         };
         expect(yield* runWorkflow(flow, { journal: listening, host: testHost() })).toMatchObject({ end: "finished", status: "failed" });
-        // One that had cost nothing has nothing to say.
-        expect(told).toEqual([
+        // One that had cost nothing and had no place on the machine has nothing to say.
+        expect(told).toMatchObject([
           { name: "loser", costMillicents: 9, providerId: "p" },
           { name: "sibling", costMillicents: 9, providerId: "p" },
         ]);

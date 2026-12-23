@@ -324,15 +324,15 @@ export const makeAttempt = Effect.fnUntraced(function* (
       }),
     );
 
-  type Entry = Pick<NamedStep, "name" | "kind">;
+  type Entry = Pick<NamedStep, "name" | "kind" | "needs">;
   type Begun = Extract<StartStepReply, { readonly next: "run" }>;
   const begin = (asked: Parameters<RunJournal["startStep"]>[0]): Effect.Effect<{ readonly outcome: EntryOutcome } | Begun, JournalError> =>
     Effect.flatMap(journal.startStep(asked), (reply) => {
       if (reply.next === "cancel") return Effect.andThen(Deferred.succeed(over, { stop: "cancelled" }), Effect.interruptible(Effect.never));
       return Effect.succeed(reply.next === "finished" ? { outcome: reply.outcome } : reply);
     });
-  const start = ({ name, kind }: Entry, work: (begun: Begun) => Effect.Effect<Next, JournalError>): Effect.Effect<Next, JournalError> =>
-    Effect.flatMap(Effect.suspend(() => begin({ name, kind, ...leftOut() })), (begun) => ("outcome" in begun ? Effect.succeed(begun) : work(begun)));
+  const start = ({ name, kind, needs }: Entry, work: (begun: Begun) => Effect.Effect<Next, JournalError>): Effect.Effect<Next, JournalError> =>
+    Effect.flatMap(Effect.suspend(() => begin({ name, kind, needs, ...leftOut() })), (begun) => ("outcome" in begun ? Effect.succeed(begun) : work(begun)));
 
   /** A tool must not go on without the journal: what it starts and pays for would be forgotten. */
   const journalled = <A>(call: Effect.Effect<A, JournalError>): Effect.Effect<A, StepError> =>
@@ -355,7 +355,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
           if (Option.isSome(before)) return before.value;
           const name = noteName(step, key);
           if (!isEntryName(name)) return yield* new StepError({ signature: "name_too_long", message: `The name of step "${step}" leaves no room to keep "${key}" with it` });
-          const begun = yield* journalled(broken ? Effect.fail(broken) : Effect.interruptible(begin({ name, kind: "step" })));
+          const begun = yield* journalled(broken ? Effect.fail(broken) : Effect.interruptible(begin({ name, kind: "step", needs: [] })));
           if ("outcome" in begun) return yield* keepNote(name, begun.outcome);
           const startedAt = yield* Clock.currentTimeMillis;
           const { value, cost } = yield* work;
@@ -505,14 +505,15 @@ export const makeAttempt = Effect.fnUntraced(function* (
         Effect.interruptible,
         Effect.exit,
       );
+      const durationMs = (yield* Clock.currentTimeMillis) - startedAt;
       if (Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)) {
         // Ends here, with nothing saved, when a sibling's failure or the end of the attempt stopped the
         // step. Otherwise the handler interrupted itself, which is a failure like any other.
-        const paid = costMillicents !== undefined && costMillicents !== 0 ? { name, costMillicents, providerId } : undefined;
-        yield* Effect.interruptible(Effect.void).pipe(
-          // What it had cost by then is spent all the same. Less than nothing corrects an estimate noted before.
-          Effect.onInterrupt(() => (paid ? Effect.ignore(journal.stopStep(paid)) : Effect.void)),
-        );
+        const stopped = { name, costMillicents: costMillicents ?? 0, providerId, durationMs };
+        // What it had cost by then is spent all the same, and so is the time in which it held its place on the machine.
+        // Less than nothing corrects an estimate noted before.
+        const hasMore = stopped.costMillicents !== 0 || step.needs.length > 0;
+        yield* Effect.interruptible(Effect.void).pipe(Effect.onInterrupt(() => (hasMore ? Effect.ignore(journal.stopStep(stopped)) : Effect.void)));
       }
       const needs = Exit.isFailure(exit) ? exit.cause.reasons.flatMap((reason) => (Cause.isFailReason(reason) ? (reason.error.needs ?? []) : [])) : [];
       // Nothing is saved, so the step starts again where it can be done.
@@ -524,7 +525,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
         kind,
         outcome,
         retryable: Exit.isFailure(exit) && exit.cause.reasons.some((reason) => Cause.isFailReason(reason) && reason.error.retryable === true),
-        durationMs: (yield* Clock.currentTimeMillis) - startedAt,
+        durationMs,
         costMillicents,
         providerId,
         sessionId,
@@ -575,7 +576,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
     });
 
   const record: Attempt["record"] = (name, outcome) =>
-    Effect.asVoid(answer({ name, kind: "step" }, start({ name, kind: "step" }, () => save({ name, kind: "step", outcome, durationMs: 0 }))));
+    Effect.asVoid(answer({ name, kind: "step" }, start({ name, kind: "step", needs: [] }, () => save({ name, kind: "step", outcome, durationMs: 0 }))));
 
   // The end of the attempt.
 

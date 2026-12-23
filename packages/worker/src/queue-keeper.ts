@@ -256,6 +256,8 @@ export const makeQueueKeeper = (
 
   return {
     has,
+    /** What a step that has room for these uses up here. A capability without a queue uses up nothing. */
+    resourcesFor: (needs: ReadonlyArray<string>): ReadonlyArray<string> => [...new Set(queuesOf(needs).map(({ resource }) => resource))],
     /** Whether a step that has room for these is on the GPU. */
     takesGpu: (needs: ReadonlyArray<string>): boolean => queuesOf(needs).some(isOnGpu),
     available: () => offer()[0],

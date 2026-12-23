@@ -70,6 +70,19 @@ describe("spend that is owed", () => {
     expect(store.kept()).toEqual([]);
   });
 
+  // Its answer came as it was stopped, so the step had not heard yet what that cost.
+  it("is still owed when the step itself says that it cost nothing", () => {
+    const answer = { providerId: "voice", authMode: "api_key", ok: true, listPriceMillicents: 40, durationMs: 9 } as const;
+    const ledger = makeSpendLedger((owed) => store.keep({ ...attempt, owed }));
+    ledger.add("voice", { costMillicents: 40, providerId: "voice" });
+    ledger.used("voice", answer);
+    ledger.owe("voice", { costMillicents: 0 });
+    expect(store.kept()).toEqual([{ ...attempt, owed: [{ ...voice, usage: [answer] }] }]);
+    ledger.settle("voice", 0);
+    expect(store.kept()).toEqual([{ ...attempt, owed: [voice] }]);
+    expect(ledger.total()).toBe(40);
+  });
+
   // The system empties its folder for temporary files, on a restart among others.
   it("is kept in the user's own folder for state, and still found where earlier workers left it", () => {
     const state = tempDir();

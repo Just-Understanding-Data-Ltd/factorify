@@ -1,6 +1,7 @@
-/** What the steps of runs used, from a real worker to a real control plane: what that keeps of it, and what it refuses by it. */
+/** What the steps of runs used and held, from a real worker to a real control plane: what that keeps of it, and what it refuses by it. */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { WorkerQueue } from "@factorify/application/control-plane/worker";
 import { boot } from "@factorify/control-plane/testing";
 import { fakeClaude } from "@factorify/provider-testing";
 import { agent, command, step, StepError, workflow } from "@factorify/sdk";
@@ -40,10 +41,11 @@ const openShop = async (spend: string) => {
     view: (runId: string) => Schema.decodeUnknownSync(RunRow)(srv.db.raw.prepare("SELECT status, last_error, cost_millicents FROM factory_runs WHERE id = ?").get(runId)),
     used: (runId: string) => Schema.decodeUnknownSync(Schema.Array(UsageRow))(srv.db.raw.prepare("SELECT * FROM step_usage WHERE run_id = ? ORDER BY rowid").all(runId)),
     /** The next attempt at the next run, by a worker that has never heard of either. */
-    attempt: async (workerId: string, carriedOut: typeof article) => {
+    attempt: async (workerId: string, carriedOut: typeof article, queues: ReadonlyArray<WorkerQueue> = []) => {
       const client = makeControlPlaneClient({ baseUrl: base, bearerToken: "", workerId });
-      await run(client.register({ hostSlug: workerId, name: workerId, capabilities: CAPABILITIES, workflows: ["article@1"], maxConcurrency: 1 }));
-      const { job, spendLimits } = await run(client.claim({ available: CAPABILITIES }));
+      const capabilities = [...CAPABILITIES, ...queues.map(({ name }) => name)];
+      await run(client.register({ hostSlug: workerId, name: workerId, capabilities, workflows: ["article@1"], maxConcurrency: 1 }));
+      const { job, spendLimits } = await run(client.claim({ available: capabilities }));
       return run(
         runWorkflowAttempt({
           run: must(job ?? undefined, "a run to claim"),
@@ -51,7 +53,7 @@ const openShop = async (spend: string) => {
           runWorkflow,
           client,
           runtime: {},
-          queues: makeQueueKeeper([], { unlimited: CAPABILITIES }),
+          queues: makeQueueKeeper(queues, { unlimited: CAPABILITIES }),
           signal: new AbortController().signal,
           spendLimits,
           owedSpend: makeOwedSpendStore(base, workerId),
@@ -62,6 +64,9 @@ const openShop = async (spend: string) => {
     },
   };
 };
+
+/** What is known of each step of a run that started or was stopped, in order. */
+const StepEvent = Schema.Struct({ event_type: Schema.String, stage_id: Schema.String, payload_json: Schema.fromJsonString(Schema.JsonObject) });
 
 /** A service that a key pays for. As most that speak OpenAI's protocol, it answers with tokens and names no price. */
 const unpricedService = () => {
@@ -110,6 +115,30 @@ describe("what a step used", { timeout: 30_000 }, () => {
     expect(shop.used("r1")).toEqual([
       { step: "silent", provider_id: "voice-shop", model: null, auth_mode: "unknown", ok: 1, list_price_millicents: null, cache_read_tokens: null, output_tokens: null },
     ]);
+  });
+});
+
+// @spec INV-DUR-073
+describe("what a step held of its worker", { timeout: 30_000 }, () => {
+  it("is what it needs and what that uses up there, with the time that it had run when it was stopped", async () => {
+    const shop = await openShop("");
+    await shop.push("r1");
+    const render = step("render", { needs: ["film", "agent:claude"] }, Effect.as(Effect.never, ""));
+    const quick = step("quick", Effect.delay(Effect.succeed("quick"), 50));
+    await shop.attempt("w1", workflow("article", { version: 1, input: Nothing }, () => Effect.as(Effect.raceFirst(render, quick), "done")), [
+      { name: "film", slots: 1, resource: "gpu" },
+      { name: "agent", slots: 2, resource: "provider" },
+    ]);
+    const events = Schema.decodeUnknownSync(Schema.Array(StepEvent))(
+      shop.srv.db.raw.prepare("SELECT event_type, stage_id, payload_json FROM factory_events WHERE run_id = 'r1' AND event_type LIKE 'run_stage_%' ORDER BY rowid").all(),
+    );
+    expect(events.filter(({ event_type }) => event_type === "run_stage_started").map(({ stage_id, payload_json }) => [stage_id, payload_json])).toEqual([
+      ["render", { kind: "step", attempt: 1, needs: '["film","agent:claude"]', resources: '["gpu","provider"]' }],
+      ["quick", { kind: "step", attempt: 1, needs: "[]", resources: "[]" }],
+    ]);
+    const stopped = events.filter(({ event_type }) => event_type === "run_stage_stopped");
+    expect(stopped).toMatchObject([{ stage_id: "render", payload_json: { attempt: 1, costMillicents: 0 } }]);
+    expect(stopped[0]?.payload_json["durationMs"]).toBeGreaterThan(0);
   });
 });
 

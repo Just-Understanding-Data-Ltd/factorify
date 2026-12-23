@@ -35,6 +35,7 @@ export * from "./run-scope";
 export * from "./run-divergence";
 export * from "./run-timeouts";
 export * from "./run-attempts";
+export * from "./step-events";
 export * from "./run-leases";
 export * from "./run-list";
 export * from "./run-inputs";

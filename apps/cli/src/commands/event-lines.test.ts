@@ -27,6 +27,8 @@ it.each<[string, Partial<PlaneEvent>, string | undefined]>([
   ["run_stage_completed", { payload: { ok: true, durationMs: 95_000, costMillicents: 12_000, rubricScore: null } }, '"write" is done after 2 minutes, for $0.12'],
   ["run_stage_completed", { payload: { ok: true, durationMs: 4_000, costMillicents: 3, rubricScore: 0 } }, '"write" is done after 4 seconds: it scored 0'],
   ["run_stage_completed", { payload: { ok: false, durationMs: 4_000, errorSignature: "timeout" } }, '"write" failed after 4 seconds: timeout'],
+  ["run_stage_stopped", { payload: { attempt: 1, durationMs: 4_000, costMillicents: 0 } }, '"write" was stopped after 4 seconds'],
+  ["run_stage_stopped", { payload: { attempt: 1, durationMs: 95_000, costMillicents: 12_000 } }, '"write" was stopped after 2 minutes, for $0.12'],
   ["approval_requested", { stageId: "approve" }, 'waits for a person to decide "approve"'],
   ["approval_resolved", { actor: "alice", payload: { decision: "approved" } }, "alice approved it"],
   ["approval_resolved", { actor: "alice", payload: { decision: "rewind" } }, "alice sent it back"],

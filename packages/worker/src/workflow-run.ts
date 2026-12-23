@@ -74,9 +74,11 @@ export const runWorkflowAttempt = (job: {
           Effect.tapError(() => Effect.sync(() => ledger.owe(step.name, step))),
         );
     const host = makeStepHost({ ...job, ledger });
-    const machine = {
+    const machine: Parameters<typeof runWorkflow>[1] = {
       journal: {
         ...journal,
+        // Only this worker knows what its queues stand for.
+        startStep: (step) => journal.startStep({ ...step, resources: job.queues.resourcesFor(step.needs ?? []) }),
         finishStep: accounted(journal.finishStep),
         stopStep: accounted(journal.stopStep),
       },

@@ -257,6 +257,13 @@ export const StartStepInputSchema = Schema.Struct({
   ...InsteadOf,
   name: EntryNameSchema,
   kind: Schema.Literals(["step", "eval"]),
+  /**
+   * The capabilities it needs, such as "gpu" and "agent:claude". Told now, because a worker that is killed says nothing
+   * more. Absent from an older worker.
+   */
+  needs: Schema.optional(Schema.Array(Schema.String)),
+  /** What it uses up by the queues of its worker: "gpu", "general" for processor and memory, "provider" for a limit elsewhere. */
+  resources: Schema.optional(Schema.Array(Schema.String)),
 });
 export type StartStepInput = typeof StartStepInputSchema.Type;
 
@@ -403,14 +410,16 @@ export const FinishStepReplySchema = Schema.Union([
 export type FinishStepReply = typeof FinishStepReplySchema.Type;
 
 /**
- * What a step had cost when it was stopped before it ended: a sibling failed, a race was lost, or the
- * attempt is over. It has no outcome, so nothing else about it is saved.
+ * What a step had cost and used, and how long it had run, when it was stopped before it ended: a sibling
+ * failed, a race was lost, or the attempt is over. It has no outcome, so nothing else about it is saved.
  */
 export const StopStepInputSchema = Schema.Struct({
   ...Lease,
   name: EntryNameSchema,
   costMillicents: Schema.Finite,
   providerId: Schema.optional(Schema.String),
+  /** Absent from an older worker. */
+  durationMs: Schema.optional(Schema.Finite),
   ...Used,
 });
 export type StopStepInput = typeof StopStepInputSchema.Type;

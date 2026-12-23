@@ -316,8 +316,14 @@ invariants:
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/worker/src/step-usage.test.ts
+  - id: INV-DUR-073
+    rule: "The system shall keep what a step takes of its worker (the capabilities that it needs, and what those use up there) when the step starts, and how long it had run when it ends. It shall keep the time also of a step that was stopped before it ended, and when the run was no longer that worker's by then. It shall keep both once for each attempt and step, for good, so that a machine's time can be counted although its worker was killed. What an older worker does not tell shall be absent, and not said to be nothing."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/application/src/workflows/run-workflow/step-needs.test.ts
 
 failure_modes:
+  - "The worker with the only GPU is killed three times in the middle of a film. The fourth try succeeds, and nothing says that the machine was held for the three before it. Prevented by INV-DUR-073."
   - "A key pays a provider that names no price. Every new attempt, every other worker and every other run of the day has not heard of that and pays it once more, while the books say 0 and no cap is ever reached. Prevented by INV-DUR-072."
   - "A subscription answers for a year, and nobody can say what the same work would cost by use, for each price was thrown away as it came. Prevented by INV-DUR-071."
   - "Each step of a run carries the same conversation on, and its key is billed in the books for all the steps before it as well: ten equal steps come to 55 times the price of one, and the run stops at a cap it never reached. Prevented by INV-DUR-070."
