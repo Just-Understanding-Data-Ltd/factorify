@@ -1,5 +1,4 @@
 // @ts-check
-import { relative, resolve, sep } from "node:path";
 import { domainPackageNames, fileContext, importVisitors, workspacePackage } from "../context.mjs";
 
 /** What each package besides the domains lets others import. A domain, `@domains/<name>`, offers its root, /schema and /api. */
@@ -116,7 +115,6 @@ const rule = {
       runner: "Only a worker runs agents: {{specifier}} starts programs. Import the providers' names from @factorify/provider-registry/catalog.",
       workflow: "Only packages/sdk builds on {{specifier}}. Write workflows with @factorify/sdk.",
       private: "{{specifier}} is not a public entry of its package.",
-      relative: "Import another package through its public entry, not {{specifier}}.",
     },
   },
   create(context) {
@@ -132,19 +130,8 @@ const rule = {
 
     /** @param {string} specifier */
     const problem = (specifier) => {
-      if (TEST_HELPER.test(specifier)) {
-        if (!testFile) return "testing";
-        if (specifier.startsWith("@")) return undefined;
-      }
-      if (specifier.startsWith(".")) {
-        const target = relative(root, resolve(root, path, "..", specifier)).split(sep).join("/");
-        const inDomain = /^packages\/domains\/([^/]+)\//.exec(target)?.[1];
-        if (app && inDomain) return "domain";
-        if (inDomain && inDomain !== owner) return "relative";
-        if (owner && !inDomain) return "relative";
-        return undefined;
-      }
       if (specifier === "effect/workflow" || specifier.startsWith("effect/workflow/")) return path.startsWith("packages/sdk/") ? undefined : "workflow";
+      if (TEST_HELPER.test(specifier)) return testFile ? undefined : "testing";
       if (provider !== undefined && OURS.test(specifier)) return isOpenToProvider(provider, path, specifier) ? undefined : "provider";
       const database = specifier === "drizzle-orm" || specifier.startsWith("drizzle-orm/");
       if (browser && database) return "client";

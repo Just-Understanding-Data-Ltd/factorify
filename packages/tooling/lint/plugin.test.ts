@@ -68,7 +68,8 @@ it("reports the configured rules through real Oxlint, where each problem is", as
         "export type FixtureInput = any;\n// A hidden one, which only the types show.\nexport const first: { id: string } = new Array(1)[0];\n",
       "packages/application/src/workflows/notes.ts":
         "export const raw = (db: { select: () => { from: (t: object) => object } }, t: object) => db.select().from(t);\n",
-      "apps/control-plane/src/index.ts": "export { notes } from '@factorify/notes';\n",
+      "apps/control-plane/src/index.ts":
+        "export { notes } from '@factorify/notes';\nexport { save } from '../../../packages/domains/notes/src/service';\n",
       "apps/workbench/src/page.ts": "export { eq } from 'drizzle-orm';\n",
     });
     const result = lintFixture(fixture, ["apps", "packages", "--format", "json", "--quiet", "--threads", "1"]);
@@ -78,6 +79,7 @@ it("reports the configured rules through real Oxlint, where each problem is", as
     );
     expect(found.sort()).toEqual([
       "apps/control-plane/src/index.ts:1 import-boundaries",
+      "apps/control-plane/src/index.ts:2 workspace-escape",
       "apps/workbench/src/page.ts:1 import-boundaries",
       "packages/application/src/workflows/notes.ts:1 no-raw-db-outside-domains",
       "packages/domains/notes/src/service.test.ts:1 no-explicit-any",

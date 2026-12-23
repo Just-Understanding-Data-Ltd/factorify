@@ -61,14 +61,12 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       "import type { WebhookTrigger } from '@domains/factories/api';",
       "export { queues } from '@domains/queues/schema';",
       "const agents = import('@domains/agents');",
-      "import { queues } from '../../../packages/domains/queues/src/schema';",
     ]),
     ...reported("domain", appTest, ["import { makeAudit } from '@domains/audit';"]),
     ...reported("domain", browser, ["import { WebhookTrigger } from '@domains/factories/api';"]),
     ...reported("domain", worker, [
       "import { putR2Buffer } from '@domains/factory-runs';",
       "import type { WebhookTrigger } from '@domains/factories/api';",
-      "import { queues } from '../../domains/queues/src/schema';",
     ]),
     ...reported("store", worker, [
       "import { openSqliteDb } from '@factorify/application/control-plane';",
@@ -154,10 +152,5 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       "const hosts = import(`@domains/hosts/src/service`);",
     ]),
     ...reported("private", app, ["import { store } from '@factorify/application/platform/db/sqlite';"]),
-    ...reported("relative", domain, [
-      "import { workers } from '../../hosts/src/schema';",
-      "import { describeSqliteFailure } from '../../../runtime/src/index';",
-    ]),
-    ...reported("relative", useCase, ["import { queues } from '../../../../domains/queues/src/schema';"]),
   ],
 });

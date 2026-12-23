@@ -17,7 +17,7 @@ pnpm exec vitest run --project lint
 | --- | --- |
 | `factorify/import-boundaries` | Apps and the worker use the application layer, which uses domains, which use the packages beneath them. The rule lists what each of those may import. The worker has no database. Packages are used through their public entries. Browser code stays off the server |
 | `factorify/feature-boundaries` | In the workbench, imports go from the app to features to components and `lib`, and a feature uses only the `queries.ts` of another. In the application layer, features do not import each other. Tests may |
-| `factorify/workspace-escape` | No relative import reaches into another package |
+| `factorify/workspace-escape` | A relative import stays within its package |
 | `factorify/domain-schema` | Tables are declared in their domain's `schema.ts`, with a literal name |
 | `factorify/domain-layout` | No speculative ports, repositories or controllers folders inside a domain |
 | `factorify/no-raw-sql` | No SQLite driver or hand-written SQL outside domains |

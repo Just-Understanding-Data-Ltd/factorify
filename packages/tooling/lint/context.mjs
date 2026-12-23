@@ -57,8 +57,7 @@ export function domainPackageNames(root) {
 }
 
 /**
- * Identify the owning workspace unit for a repo-relative POSIX path.
- * Returns undefined for repo-root configuration files outside workspace dirs.
+ * The package that a path, given from the root, lies in; undefined for the verticals and the files at the root.
  * @param {string} path
  */
 export function workspacePackage(path) {
