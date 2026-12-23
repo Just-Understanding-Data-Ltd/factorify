@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tempDir } from "@factorify/testing/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 import { parseGpuBusy, parseNvidiaSmi, readAmdGpus } from "./gpu-load";
@@ -32,18 +32,35 @@ describe("the load of an AMD GPU on Linux", () => {
   });
   const card = (name: string, files: Readonly<Record<string, string>>) => {
     mkdirSync(join(drm, name, "device"), { recursive: true });
-    for (const [file, text] of Object.entries(files)) writeFileSync(join(drm, name, "device", file), `${text}\n`);
+    for (const [file, text] of Object.entries(files)) {
+      const path = join(drm, name, "device", file);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, `${text}\n`);
+    }
   };
+  const gb = (count: number) => String(count * 1024 ** 3);
+  /** What the driver says of a GPU inside the processor, and of no other. */
+  const inProcessor = { "hwmon/hwmon7/in0_label": "vddgfx", "hwmon/hwmon7/in1_label": "vddnb" };
 
-  it("ignores the small memory of a GPU that shares the host's", () => {
-    card("card0", { gpu_busy_percent: "42", mem_info_vram_used: "2000000000", mem_info_vram_total: String(2 * 1024 ** 3) });
+  it.each([2, 8])("counts no memory for a GPU inside the processor that was given %i GB and borrows the host's", (given) => {
+    card("card0", { ...inProcessor, gpu_busy_percent: "42", mem_info_vram_used: gb(1), mem_info_vram_total: gb(given), mem_info_gtt_total: gb(14) });
     card("card0-DP-1", {});
     expect(readAmdGpus(drm)).toEqual({ gpuBusy: 0.42, gpuMemoryFull: undefined, gpuMemoryTotalGb: undefined });
   });
 
-  it("counts the memory of a GPU that has its own, and takes the busiest", () => {
+  it("counts what a GPU inside the processor was given when that is more than it may borrow", () => {
+    card("card0", { ...inProcessor, mem_info_vram_used: gb(24), mem_info_vram_total: gb(96), mem_info_gtt_total: gb(16) });
+    expect(readAmdGpus(drm)).toEqual({ gpuBusy: undefined, gpuMemoryFull: 0.25, gpuMemoryTotalGb: 96 });
+  });
+
+  it("counts the memory of a card, however small, though it may borrow more", () => {
+    card("card0", { "hwmon/hwmon2/in0_label": "vddgfx", mem_info_vram_used: gb(1), mem_info_vram_total: gb(2), mem_info_gtt_total: gb(32) });
+    expect(readAmdGpus(drm)).toEqual({ gpuBusy: undefined, gpuMemoryFull: 0.5, gpuMemoryTotalGb: 2 });
+  });
+
+  it("takes the busiest of several", () => {
     card("card0", { gpu_busy_percent: "3" });
-    card("card1", { gpu_busy_percent: "88", mem_info_vram_used: String(6 * 1024 ** 3), mem_info_vram_total: String(24 * 1024 ** 3) });
+    card("card1", { gpu_busy_percent: "88", mem_info_vram_used: gb(6), mem_info_vram_total: gb(24) });
     expect(readAmdGpus(drm)).toEqual({ gpuBusy: 0.88, gpuMemoryFull: 0.25, gpuMemoryTotalGb: 24 });
   });
 
