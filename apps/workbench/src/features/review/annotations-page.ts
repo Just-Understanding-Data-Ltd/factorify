@@ -47,7 +47,7 @@ type Message = typeof Message.Type;
 /** How many there are, and how often the judge says what people say. */
 const summaryOf = ({ alignment, total }: AnswerOf<typeof cp.annotations.listAnnotations>): string => {
   const { agreementRate, totalPairs } = alignment;
-  return `${counted(total, "annotation")}${totalPairs > 0 ? `. The judge agrees with ${Math.round(agreementRate * 100)}% of ${totalPairs} verdicts` : ""}.`;
+  return `${counted(total, "annotation")}${totalPairs > 0 ? `. The judge agrees with ${Math.round(agreementRate * 100)}% of ${counted(totalPairs, "verdict")}` : ""}.`;
 };
 
 export const AnnotationsPage = Html.component({
@@ -189,8 +189,8 @@ export const AnnotationsPage = Html.component({
         emptyDescription: "What you say on a run's review page is listed here.",
         isEmpty: ({ annotations }) => annotations.length === 0,
         render: (page) =>
-          h.div.class("space-y-2").children(
-            quiet(summaryOf(page)),
+          h.div.class("space-y-3").children(
+            h.p.class("text-xs text-muted-foreground").children(summaryOf(page)),
             DataTable(h, {
               rows: page.annotations,
               rowKey: ({ id }) => id,

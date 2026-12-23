@@ -34,6 +34,14 @@ describe("what people said about runs", () => {
       .expect(button("clarity")).toBeAbsent();
   });
 
+  it("says one verdict for one", () => {
+    HtmlScene.start(AnnotationsPage, {})
+      .loaded("factories", factories)
+      .loaded("contests", [])
+      .loaded("page", { ...page([article]), total: 1, alignment: { ...nobodySaidAnything.alignment, totalPairs: 1, agreementRate: 1 } })
+      .expect(text("1 annotation. The judge agrees with 100% of 1 verdict.")).toExist();
+  });
+
   it("has a column for each field once all the rows are of one factory", () => {
     open({ factory: "articles" }, [article, said("a3", { data: { clarity: 2 } })])
       .expect(button("clarity")).toExist()
