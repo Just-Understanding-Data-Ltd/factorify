@@ -122,11 +122,15 @@ describe("the files of a run", () => {
     ]);
   });
 
+  // Every file a step publishes is on record, also a picture it does not return.
   it("leaves out what a step made before the run was sent back past it", async () => {
-    const { db, start, finish, measure, subject } = setup();
+    const { db, start, finish, record, measure, subject } = setup();
     const render = (slides: ReadonlyArray<string>, file: string) => {
       start("slides");
-      for (const slide of slides) measure(slide, "slides");
+      for (const slide of slides) {
+        record(slide);
+        measure(slide, "slides");
+      }
       finish("slides", { ok: true, value: "done" }, { file });
     };
     render(["old-1.png", "old-2.png"], "old.json");

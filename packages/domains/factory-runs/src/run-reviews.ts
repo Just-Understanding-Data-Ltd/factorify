@@ -99,20 +99,20 @@ const reviewFiles = (db: ControlPlaneSqlite, runId: string, entries: ReadonlyArr
   const stands = (filename: string) => named.has(filename) || !everNamed.has(filename);
   const file = (name: string, step = returnedBy.get(name)) => ({ name, url: artifactUrl(runId, name), step: step ?? null });
 
-  const measured = db
+  const published = db
     .select()
     .from(runEnrichments)
     .where(and(eq(runEnrichments.run_id, runId), eq(runEnrichments.enricher_id, "core-media-probe")))
     .orderBy(asc(runEnrichments.updated_at), asc(sql`rowid`))
     .all()
-    .flatMap(({ items_json, updated_at: at }) =>
-      Option.getOrElse(decodeMeasured(items_json), () => []).flatMap(({ filename, mimeType, sizeBytes, step, width, height, durationSeconds }) => {
-        const started = step === undefined ? undefined : startedAt.get(step);
-        const current = step === undefined ? stands(filename) : named.has(filename) || (started !== undefined && started <= at);
-        return current ? [{ at, file: { ...file(filename, step), mimeType, bytes: sizeBytes, width: width ?? null, height: height ?? null, seconds: durationSeconds ?? null } }] : [];
-      }),
-    );
-  const known = new Set(measured.map((found) => found.file.name));
+    .flatMap(({ items_json, updated_at: at }) => Option.getOrElse(decodeMeasured(items_json), () => []).map((item) => ({ at, item })));
+  const known = new Set(published.map(({ item }) => item.filename));
+  const measured = published.flatMap(({ at, item: { filename, mimeType, sizeBytes, step, width, height, durationSeconds } }) => {
+    const started = step === undefined ? undefined : startedAt.get(step);
+    const current = step === undefined ? stands(filename) : named.has(filename) || (started !== undefined && started <= at);
+    return current ? [{ at, file: { ...file(filename, step), mimeType, bytes: sizeBytes, width: width ?? null, height: height ?? null, seconds: durationSeconds ?? null } }] : [];
+  });
+  // One that was measured is left to the above, as its measurements say which step made it.
   const returned = db
     .select()
     .from(artifacts)
