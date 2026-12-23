@@ -47,5 +47,6 @@ new RuleTester({ cwd: root }).run("no-hidden-any", rule, {
     invalid("import { cast } from 'effect/Function'; export const as = 1;", /without checking/),
     invalid("import { Function as F } from 'effect'; const note = F.cast(row);", /without checking/),
     invalid("import * as Fn from 'effect/Function'; const note = Fn.hole();", /without checking/),
+    invalid("import * as E from 'effect'; const note: Note = E.hole();", /without checking/),
   ],
 });

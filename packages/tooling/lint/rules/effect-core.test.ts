@@ -48,6 +48,7 @@ new RuleTester({ cwd: root }).run("effect-core", rule, {
     "Effect['runSync'](program);",
     "import { Effect as Fx } from 'effect'; Fx.runPromise(program);",
     "import * as Fx from 'effect/Effect'; Fx.runSync(program);",
+    "import * as E from 'effect'; E.Effect.runSync(program);",
     "import { runPromise as execute } from 'effect/Effect'; execute(program);",
     "import { runPromise } from 'effect/Effect'; program.pipe(runPromise);",
     "program.pipe(Effect.runPromise);",

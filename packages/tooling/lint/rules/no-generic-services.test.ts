@@ -14,7 +14,7 @@ new RuleTester({ cwd: root }).run("no-generic-services", rule, {
     'import { Context } from "effect"; class Notes extends Context.Service<Notes, { get: <A>(a: A) => A }>()("Notes") {}',
     // The method's own type parameter, whatever the one around it is called.
     'import { Context } from "effect"; const notes = <A>(a: A) => { class Notes extends Context.Service<Notes, { get: <A>(a: A) => A }>()("Notes") {} return { a, Notes }; };',
-    'import { Context } from "./mine"; const box = <A>() => Context.Service<Box<A>>("Box");',
+    'import { Service } from "./mine"; const box = <A>() => Service<Box<A>>("Box");',
     'import { Context } from "effect"; class Box<A> extends Base<A> { value?: A; notes = Context.Service<Notes>("Notes"); }',
   ].map((code) => ({ filename, code })),
   // Each of these compiles.
@@ -23,6 +23,8 @@ new RuleTester({ cwd: root }).run("no-generic-services", rule, {
     'import { Context } from "effect"; const box = <A>() => Context.Service<Box<A>>("Box");',
     'import { Context as C } from "effect"; function box<A>() { return C.Service<Box<A>>("Box"); }',
     'import * as Context from "effect/Context"; const box = <A>() => Context.Service<Box<A>>("Box");',
+    'import * as E from "effect"; const box = <A>() => E.Context.Service<Box<A>>("Box");',
+    'import { Context } from "./effects"; const box = <A>() => Context.Service<Box<A>>("Box");',
     'import { Service } from "effect/Context"; class Boxes { of<A>() { return Service<Box<A>>("Box"); } }',
     'import { Context } from "effect"; const setting = <A>(first: A) => Context.Reference<A>("Setting", { defaultValue: () => first });',
   ].map((code) => ({ filename, code, errors: [{ messageId: "generic" }] })),

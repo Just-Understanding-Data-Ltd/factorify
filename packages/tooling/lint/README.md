@@ -40,6 +40,8 @@ pnpm exec vitest run --project lint
 
 Three rules list exceptions in `.oxlintrc.json`. `pinned.ts` holds how many each may have, and `exceptions.test.ts` fails when one is no longer needed. The same goes for the parts of Effect that may still change: `tsconfig.json` lists the ones we use, and any other is an error.
 
+A rule that looks for a name of Effect asks `effectNames` in `context.mjs`, which knows it however the file imports it.
+
 Each rule has a test beside it, and `plugin.test.ts` runs the real Oxlint with the real configuration over a small fixture repository. `browser-entries.test.ts` follows the imports of everything a browser may load, and fails when one leads to Node, the database or a use case. Oxlint's JavaScript plugins are still an alpha feature, so its version is pinned.
 
 ## Project checks

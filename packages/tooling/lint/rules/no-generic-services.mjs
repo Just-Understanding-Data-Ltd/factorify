@@ -1,5 +1,5 @@
 // @ts-check
-import { importedName, memberName, staticString } from "../context.mjs";
+import { effectNames } from "../context.mjs";
 
 /**
  * Effect finds a service by its key alone, so a `Box<string>` would be handed out where a `Box<number>` is asked for.
@@ -18,27 +18,9 @@ const rule = {
     },
   },
   create(context) {
-    const contexts = new Set();
-    const makers = new Set();
-    for (const node of context.sourceCode.ast.body) {
-      if (node.type !== "ImportDeclaration") continue;
-      const source = staticString(node.source);
-      for (const binding of node.specifiers) {
-        const name = importedName(binding);
-        if (source === "effect" && name === "Context") contexts.add(binding.local.name);
-        if (source === "effect/Context") {
-          if (binding.type === "ImportNamespaceSpecifier") contexts.add(binding.local.name);
-          if (name === "Service" || name === "Reference") makers.add(binding.local.name);
-        }
-      }
-    }
+    const nameOf = effectNames(context);
     /** @param {import('../types.ts').AstNode} callee */
-    const makesService = (callee) =>
-      (callee.type === "Identifier" && makers.has(callee.name)) ||
-      (callee.type === "MemberExpression" &&
-        callee.object.type === "Identifier" &&
-        contexts.has(callee.object.name) &&
-        /^(?:Service|Reference)$/.test(memberName(callee) ?? ""));
+    const makesService = (callee) => /^Context\.(?:Service|Reference)$/.test(nameOf(callee));
 
     /** The type parameters of everything around the code being read, from the outside in. @type {Array<ReadonlySet<string>>} */
     const around = [];

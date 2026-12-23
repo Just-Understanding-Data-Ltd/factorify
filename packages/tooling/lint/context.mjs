@@ -124,6 +124,35 @@ export function memberName(node) {
 }
 
 /**
+ * Tells what an import or a member is called where it comes from: "Effect.runSync" for `Effect.runSync`, for `Fx.runSync`
+ * and `E.Effect.runSync`, whatever this file calls Effect, and for a `runSync` that it imports from "effect/Effect".
+ * What it does not import from Effect goes by its own name, so a module that another file hands on is found as well.
+ * @param {import('./types.ts').RuleContext} context
+ */
+export function effectNames(context) {
+  /** @type {Map<string, string>} */
+  const imported = new Map();
+  for (const node of context.sourceCode.ast.body) {
+    if (node.type !== "ImportDeclaration") continue;
+    const [library = "", ...modules] = node.source.value.split("/");
+    if (library !== "effect") continue;
+    const module = modules.at(-1) ?? library;
+    for (const binding of node.specifiers) {
+      const name = importedName(binding);
+      imported.set(binding.local.name, name === undefined ? module : `${module}.${name}`);
+    }
+  }
+  /** @param {import('./types.ts').AstNode} node @returns {string} empty for what has no name, such as a call */
+  const nameOf = (node) => {
+    if (node.type === "ImportSpecifier") return nameOf(node.local);
+    if (node.type === "Identifier") return imported.get(node.name) ?? node.name;
+    // Only the last part of what it belongs to counts: `E.Effect` is Effect, and `globalThis.JSON` is JSON.
+    return node.type === "MemberExpression" ? `${nameOf(node.object).split(".").at(-1)}.${memberName(node) ?? ""}` : "";
+  };
+  return nameOf;
+}
+
+/**
  * The exceptions a rule is given in .oxlintrc.json. exceptions.test.ts holds the whole list.
  * @param {import('./types.ts').RuleContext} context
  * @param {"reviewed" | "legacy"} list `reviewed` entries are each `path#name`, `legacy` ones a path
