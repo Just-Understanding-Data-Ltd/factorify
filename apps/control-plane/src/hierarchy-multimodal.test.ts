@@ -17,7 +17,7 @@ const PNG_1X1 = Buffer.from(
 );
 const FAKE_MP4 = Buffer.from("000000186674797069736f6d0000020069736f6d69736f32", "hex");
 
-describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.toml & Provider Pacing", () => {
+describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume & config.toml", () => {
   const { boot } = testServers();
 
   it("bootstraps documented config.toml (spend caps OFF) and syncs newly created queues without spend cap", async () => {
@@ -29,13 +29,11 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
       Schema.Struct({
         config: Schema.Struct({
           spend: Schema.Struct({ enforced: Schema.Boolean, perRunMaxMillicents: Schema.NullOr(Schema.Number) }),
-          providerPacing: Schema.Struct({ enabled: Schema.Boolean }),
         }),
       }),
     );
     expect(cfgJson.config.spend.enforced).toBe(false);
     expect(cfgJson.config.spend.perRunMaxMillicents).toBeNull();
-    expect(cfgJson.config.providerPacing.enabled).toBe(false);
 
     // Create a new queue -> no spend cap by default, persisted to SQLite & synced to config.toml
     const qRes = await postJson(`${base}/v1/queues`, { id: "video-render", kind: "resource", maxConcurrency: 2 });
@@ -272,18 +270,6 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     expect(st2.status).toBe(200);
     const st2Json = await readJson(st2, Schema.Struct({ item: Schema.Struct({ detail_text: Schema.String }) }));
     expect(st2Json.item.detail_text).toBe("Analyzing hook pacing.");
-
-    // Provider quota pacing endpoints
-    const pqPost = await postJson(`${base}/v1/bandits/provider-quotas`, {
-      providerId: "claude",
-      weeklyRemainingPct: 80,
-      weeklyResetAt: "2026-12-28T00:00:00Z",
-    });
-    expect(pqPost.status).toBe(200);
-    const pqGet = await fetch(`${base}/v1/bandits/provider-quotas`);
-    expect(pqGet.status).toBe(200);
-    const pqJson = await readJson(pqGet, Schema.Struct({ quotas: Schema.Array(Schema.Struct({ provider_id: Schema.String })) }));
-    expect(pqJson.quotas[0]?.provider_id).toBe("claude");
   });
 
   it("unifies generic workflow signals (await/deliver and buffer-before-await)", async () => {

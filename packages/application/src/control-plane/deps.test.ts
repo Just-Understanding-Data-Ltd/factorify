@@ -32,7 +32,6 @@ const everyDep = {
   benchmarks: true,
   runHierarchy: true,
   agentTranscripts: true,
-  providerQuotas: true,
   agentSessions: true,
   runMetrics: true,
   annotations: true,

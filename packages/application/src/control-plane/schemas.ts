@@ -193,7 +193,6 @@ export const BanditSelectInputSchema = Schema.Struct({
   factoryId: Schema.String,
   minShareFloor: Schema.optional(Schema.Number),
   seed: Schema.optional(Schema.Number),
-  pacingEnabled: Schema.optional(Schema.Boolean),
 });
 
 export const BanditDecayInputSchema = Schema.Struct({

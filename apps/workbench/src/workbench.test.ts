@@ -280,18 +280,6 @@ describe("event stream reconnect", () => {
   });
 });
 
-// Saving a provider's weekly percentage used to send a made-up reset date (now + 5 days) and
-// floor (5), overwriting the real reset time and reserve floor on every save.
-describe("provider quota save", () => {
-  it("sends only the provider and weekly percentage", () => {
-    const at = banditsPageSource.indexOf("SaveQuota: () =>");
-    const handler = banditsPageSource.slice(at, banditsPageSource.indexOf("Command.match", at));
-    expect(handler).toContain("weeklyRemainingPct: pct");
-    expect(handler).not.toContain("weeklyResetAt");
-    expect(handler).not.toContain("reserveFloorPct");
-  });
-});
-
 // Number("") is 0, so clearing a number field in a schedule or arm draft saved 0 (for example a
 // zero duration) instead of leaving the factory default in place.
 describe("typed payload draft", () => {

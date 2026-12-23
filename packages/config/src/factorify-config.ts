@@ -51,13 +51,6 @@ export interface FactorifyConfig {
     readonly heartbeatIntervalSec: number;
     readonly leaseReclaimTtlSec: number;
   };
-  readonly providerPacing: {
-    /** Opt-in weekly quota pacing across multiple coding-model bandit arms. */
-    readonly enabled: boolean;
-    readonly reserveFloorPct: number;
-    readonly maxBoostMultiplier: number;
-    readonly minThrottleMultiplier: number;
-  };
   /**
    * Opt-in: each queue finds how many runs at once it can take, between its minimum and its maximum,
    * as TCP finds how fast it can send. Off, a queue always takes up to its maximum.
@@ -164,12 +157,6 @@ export const defaultFactorifyConfig: FactorifyConfig = {
     heartbeatIntervalSec: 15,
     leaseReclaimTtlSec: 90,
   },
-  providerPacing: {
-    enabled: false,
-    reserveFloorPct: 5,
-    maxBoostMultiplier: 1.8,
-    minThrottleMultiplier: 0.25,
-  },
   adaptiveQueues: {
     enabled: false,
     growAfterRuns: 3,
@@ -224,7 +211,6 @@ export const mergeFactorifyConfig = (
     readonly spend: Partial<FactorifyConfig["spend"]>;
     readonly alerts: Partial<FactorifyConfig["alerts"]>;
     readonly workers: Partial<FactorifyConfig["workers"]>;
-    readonly providerPacing: Partial<FactorifyConfig["providerPacing"]>;
     readonly adaptiveQueues: Partial<FactorifyConfig["adaptiveQueues"]>;
     readonly gepa: Partial<FactorifyConfig["gepa"]>;
     readonly runs: Partial<FactorifyConfig["runs"]>;
@@ -240,7 +226,6 @@ export const mergeFactorifyConfig = (
   spend: { ...defaultFactorifyConfig.spend, ...overrides.spend },
   alerts: { ...defaultFactorifyConfig.alerts, ...overrides.alerts },
   workers: { ...defaultFactorifyConfig.workers, ...overrides.workers },
-  providerPacing: { ...defaultFactorifyConfig.providerPacing, ...overrides.providerPacing },
   adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, ...overrides.adaptiveQueues },
   gepa: { ...defaultFactorifyConfig.gepa, ...overrides.gepa },
   runs: { ...defaultFactorifyConfig.runs, ...overrides.runs },

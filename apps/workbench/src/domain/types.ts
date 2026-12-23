@@ -287,15 +287,6 @@ export const CreateBanditArmResponseSchema = Schema.Struct({
   arm: BanditArmRowSchema,
   configHash: Schema.String,
 });
-const ProviderQuotaWeightSchema = Schema.Struct({
-  providerId: Schema.String,
-  weeklyRemainingPct: Schema.Number,
-  expectedRemainingPct: Schema.Number,
-  pacingMultiplier: Schema.Number,
-  status: Schema.String,
-  reason: Schema.String,
-});
-
 export const DashboardAnalyticsSchema = Schema.Struct({
   scoreBuckets: Schema.Array(
     Schema.Struct({ bucket: Schema.String, count: Schema.optionalKey(Schema.Number), cnt: Schema.optionalKey(Schema.Number) }),
@@ -329,8 +320,6 @@ export const RuntimeMetricsSchema = Schema.Struct({
   sseSubscribers: Schema.Number,
 });
 
-const ProviderPacingConfigSchema = Schema.Struct({ enabled: Schema.Boolean, reserveFloorPct: Schema.Number });
-
 const ControlPlaneConfigSnapshotSchema = Schema.Struct({
   /** After how many identical failures in a row a queue is slowed to one run at a time. */
   alerts: Schema.Struct({ andonConsecutiveFailures: Schema.Number }),
@@ -339,7 +328,6 @@ const ControlPlaneConfigSnapshotSchema = Schema.Struct({
     perRunMaxMillicents: NullableNumber,
     dailyUtcMaxMillicents: NullableNumber,
   }),
-  providerPacing: ProviderPacingConfigSchema,
 });
 
 /** A setting in `config.toml` that does not count as it is written, and what does. */
@@ -419,11 +407,6 @@ export const WorkflowHierarchyDataSchema = Schema.Struct({
 });
 export type WorkflowHierarchyData = typeof WorkflowHierarchyDataSchema.Type;
 
-export const ProviderPacingSchema = Schema.Struct({
-  config: ProviderPacingConfigSchema,
-  weights: Schema.Array(ProviderQuotaWeightSchema),
-});
-
 export const AnnotationAlignmentSchema = Schema.Struct({
   cohensKappa: Schema.optionalKey(Schema.Number),
   kappa: Schema.optionalKey(Schema.Number),
@@ -468,7 +451,6 @@ export const BanditsPageDataSchema = Schema.Struct({
   gepa: GepaStateSchema,
   arms: Schema.Array(BanditArmRowSchema),
   factories: Schema.Array(FactoryRowSchema),
-  providerPacing: ProviderPacingSchema,
   alignment: AnnotationAlignmentSchema,
 });
 export type BanditsPageData = typeof BanditsPageDataSchema.Type;

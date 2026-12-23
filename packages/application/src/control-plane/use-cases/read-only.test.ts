@@ -133,7 +133,6 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
   await seed(deps, "annotations.create", { runId: IDS.runId, factoryId: IDS.factoryId, verdict: "note", reviewer: "operator", data: { likeness: 7 } });
   await seed(deps, "bandits.createArm", { factoryId: IDS.factoryId, slug: "arm-b", configJson: "{}" });
   await seed(deps, "serviceAccounts.create", { name: "ci", role: "operator" });
-  await seed(deps, "quotas.upsert", { providerId: "claude", weeklyRemainingPct: 50 });
   await seed(deps, "schedules.create", {
     id: IDS.scheduleId,
     name: "Read schedule",
@@ -187,6 +186,8 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
       VALUES ('thread-read', 'sess-read', 0, 'turn', '{}', '2026-12-01T00:00:00Z');
     INSERT INTO eval_results (id, run_id, rubric_id, rubric_version, overall_score, passed, judge_model, created_at)
       VALUES ('eval-read', 'run-read', 'rb', '1', 90, 1, 'judge', '2026-12-01T00:00:00Z');
+    INSERT INTO provider_quotas (provider_id, weekly_remaining_pct, weekly_reset_at, updated_at)
+      VALUES ('claude', 50, '2026-12-08T00:00:00Z', '2026-12-01T00:00:00Z');
   `);
   await seed(deps, "factories.saveReviewSettings", { factoryId: IDS.factoryId, quickTags: ["hands"], autoPlay: true, autoAdvance: true });
   const { config: workflowView } = await Effect.runPromise(getWorkflowView.run(deps, { factoryId: IDS.factoryId }));

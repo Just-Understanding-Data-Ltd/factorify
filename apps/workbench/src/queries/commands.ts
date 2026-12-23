@@ -322,7 +322,7 @@ export class ResetReviewSettingsCommand extends Command.Service<ResetReviewSetti
 }
 
 export class SampleBanditCommand extends Command.Service<SampleBanditCommand>()("workbench/SampleBandit", {
-  args: { factoryId: Schema.String, pacingEnabled: optBool },
+  args: { factoryId: Schema.String },
   success: ApiAckResponseSchema,
   error: WorkbenchApiError,
   invalidates: () => [BanditsTag, EventsTag],
@@ -337,21 +337,6 @@ export class DecayBanditsCommand extends Command.Service<DecayBanditsCommand>()(
   invalidates: () => [BanditsTag],
 }) {
   static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ factoryId }) => api.decayBandits(factoryId)));
-}
-
-export class UpsertProviderQuotaCommand extends Command.Service<UpsertProviderQuotaCommand>()(
-  "workbench/UpsertProviderQuota",
-  {
-    args: {
-      providerId: Schema.String,
-      weeklyRemainingPct: Schema.Number,
-    },
-    success: ApiAckResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [BanditsTag],
-  },
-) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.upsertProviderQuota));
 }
 
 export class CreateBanditArmCommand extends Command.Service<CreateBanditArmCommand>()(
@@ -417,7 +402,6 @@ export const CommandsLayer = Layer.mergeAll(
   ResetReviewSettingsCommand.layer,
   SampleBanditCommand.layer,
   DecayBanditsCommand.layer,
-  UpsertProviderQuotaCommand.layer,
   CreateBanditArmCommand.layer,
   TriggerGepaCommand.layer,
   SetBanditArmStatusCommand.layer,

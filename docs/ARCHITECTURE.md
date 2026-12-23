@@ -33,7 +33,7 @@ verticals/<name>          Your own factories, git-ignored apart from the example
 | `factory-runs` | Runs and everything recorded about one: status, attempts, journal, signals, approvals, artifacts, events, spans |
 | `queues` | Where runs wait, and how many run at once |
 | `hosts` | Workers, their heartbeats and their worker queues |
-| `agents` | Agent providers, their sign-ins and quotas, sessions and transcripts |
+| `agents` | Agent providers, their sign-ins, sessions and transcripts |
 | `rubrics` | How work is scored |
 | `annotations` | What people said about runs, and the settings of review pages |
 | `bandit-arms` | Variants of a factory's settings, and which to try next |

@@ -1,4 +1,4 @@
-import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /**
  * Tables of the control plane's SQLite database. Property keys equal the column names. The columns, defaults and indexes
@@ -108,16 +108,6 @@ export const agentStreamItems = sqliteTable(
   ],
 );
 
-/** How much of a subscription provider's weekly allowance is left, as last reported. */
-export const providerQuotas = sqliteTable("provider_quotas", {
-  provider_id: text("provider_id").primaryKey(),
-  weekly_remaining_pct: real("weekly_remaining_pct").notNull(),
-  window_remaining_pct: real("window_remaining_pct"),
-  weekly_reset_at: text("weekly_reset_at").notNull(),
-  reserve_floor_pct: real("reserve_floor_pct").notNull().default(5),
-  updated_at: text("updated_at").notNull(),
-});
-
 /** A native agent session (Claude, Codex, pi, ACP, OpenAI-compatible) a worker opened for a run's stage. */
 export const agentSessions = sqliteTable(
   "agent_sessions",
@@ -148,6 +138,5 @@ export const controlPlaneTables = {
   providerOAuthFlows,
   agentMessages,
   agentStreamItems,
-  providerQuotas,
   agentSessions,
 };

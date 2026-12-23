@@ -112,16 +112,6 @@ export const RunControlInputSchema = Schema.Struct({
   reason: Schema.optional(Schema.String),
 });
 
-export const ProviderQuotaUpsertInputSchema = Schema.Struct({
-  providerId: Schema.String,
-  weeklyRemainingPct: Schema.Number,
-  windowRemainingPct: Schema.optional(Schema.Number),
-  /** Omitted: keep the stored reset time (a new provider gets now + 7 days). */
-  weeklyResetAt: Schema.optional(Schema.String),
-  reserveFloorPct: Schema.optional(Schema.Number),
-});
-export type ProviderQuotaUpsertInput = typeof ProviderQuotaUpsertInputSchema.Type;
-
 const AgentStreamItemTypeSchema = Schema.Literals([
   "reasoning",
   "command_execution",

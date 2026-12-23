@@ -1438,80 +1438,6 @@
         ],
         "additionalProperties": true
       },
-      "ProviderQuotaUpsertInput": {
-        "type": "object",
-        "properties": {
-          "providerId": {
-            "type": "string"
-          },
-          "weeklyRemainingPct": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
-          },
-          "windowRemainingPct": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "weeklyResetAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "reserveFloorPct": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "providerId",
-          "weeklyRemainingPct"
-        ],
-        "additionalProperties": true
-      },
       "TopicProposalInput": {
         "type": "object",
         "properties": {
@@ -2045,16 +1971,6 @@
                   "-Infinity",
                   "NaN"
                 ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "pacingEnabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
               },
               {
                 "type": "null"
@@ -7893,72 +7809,6 @@
           },
           "401": {
             "description": "Missing or invalid worker Bearer token"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      }
-    },
-    "/v1/bandits/provider-quotas": {
-      "get": {
-        "tags": [
-          "Sessions, Bandits & Admin"
-        ],
-        "summary": "Read how much of each provider's quota is left",
-        "description": "Supports opt-in pacing across multiple coding-model bandit arms to maximize weekly subscription utilization without breaching reserve floors.",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Sessions, Bandits & Admin"
-        ],
-        "summary": "Record how much of a provider's quota is left",
-        "description": "Updates weekly remaining %, 5h window remaining %, reset timestamp, and reserve floor %.",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProviderQuotaUpsertInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
           },
           "404": {
             "description": "Resource not found"

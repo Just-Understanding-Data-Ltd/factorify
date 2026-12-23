@@ -10,7 +10,6 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@domains/bandit-arms": "workspace:*",
     "@domains/factory-runs": "workspace:*",
     "@factorify/provider-core": "workspace:*",
     "@factorify/provider-registry": "workspace:*",
