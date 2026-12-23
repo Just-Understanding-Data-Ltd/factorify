@@ -112,7 +112,7 @@ invariants:
     subsystem: retries
     test_ref: packages/sdk/src/engine.test.ts
   - id: INV-WF-010
-    rule: "The retry limit shall count only failed and timed-out attempts since the run last finished a step or an eval, or was last resumed by an operator, whichever came later. A step's note shall not count as a finished step, and neither shall a review, a timer, a signal or a child run. An attempt that ended in any other way, such as by waiting, by moving to another worker or because its worker was stopped (INV-DISPATCH-009), shall not count."
+    rule: "The retry limit shall count only failed and timed-out attempts since the run last finished a step or an eval, or was last resumed by an operator, whichever came later. A step's note shall not count as a finished step, and neither shall a review, a timer, a signal or a child run. An attempt that ended in any other way, such as by waiting, by moving to another worker or because its worker was stopped (INV-DISPATCH-009), shall not count. One that found no room at a provider shall not count for a day (INV-DISPATCH-086)."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
@@ -392,7 +392,7 @@ invariants:
     subsystem: leases
     test_ref: packages/worker/src/machine-awake.test.ts
   - id: INV-WF-080
-    rule: "When the handler of a step, a judge or a generated file has not ended within the step's `timeout`, or 24 hours when it gives none, the engine shall stop it, keep what it had cost, and report a failure step_timeout that is tried again like any other that may pass. The time it waited for room shall not count."
+    rule: "When a step, a judge or a generated file names a `timeout`, the engine shall let each agent, command and media job that its handler calls take what is left of that time, or the call's own timeoutSec when that is shorter, and shall start none when nothing is left. What such a call reports when its time is up decides whether the step is tried again, so that an agent that a key pays for is not asked twice. When the handler has not ended within the `timeout`, or 24 hours when it names none, the engine shall stop it, 30 seconds later when such a call is still under way, keep what it had cost, and report a failure step_timeout that is tried again like any other that may pass. Without a `timeout`, a command and a media job may take 1 hour and an agent 15 minutes, unless they name a timeoutSec. The time the step waited for room shall not count."
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/limits.test.ts
@@ -427,7 +427,7 @@ invariants:
     subsystem: engine
     test_ref: packages/sdk/src/effect-workflow.test.ts
   - id: INV-WF-085
-    rule: "When a step starts that an earlier attempt started and did not finish, also when the run ended or was sent back meanwhile, the control plane shall say so, a handler shall be able to see it, and an agent that does the step, or answers an operator in it, shall be told that an earlier try may have left work behind."
+    rule: "When a step starts that an earlier attempt started and did not finish, also when the run ended or was sent back meanwhile or the step was failed with worker_lost and the run resumed, the control plane shall say so, a handler shall be able to see it, and an agent that does the step, or answers an operator in it, shall be told that an earlier try may have left work behind."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
@@ -456,6 +456,11 @@ invariants:
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-WF-098
+    rule: "While a step is under way or waits for room and a wait of the same run has no answer yet, the engine shall ask the journal every 5 seconds whether that wait was answered, and shall give the workflow the answer at once, so that a timer, a signal or a child run that wins a race stops the step. The asking shall change nothing in the journal and shall not keep the attempt going. A journal that cannot be reached shall be asked again, and one that says the lease is lost shall end the attempt."
+    enforcement: integration_test
+    subsystem: waits
+    test_ref: packages/sdk/src/order.test.ts
 
 failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."

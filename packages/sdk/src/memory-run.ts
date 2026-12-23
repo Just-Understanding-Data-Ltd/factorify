@@ -4,17 +4,21 @@ import type { ApprovalMode } from "./factory-settings";
 import { JournalError, type RunJournal } from "./journal";
 import {
   type AskedAgent,
+  type EntryError,
   type EntryKind,
   type EntryOutcome,
+  type FailedTry,
   type Feedback,
   HUMAN_APPROVAL_SIGNAL,
   isNote,
   MAX_ENTRY_VALUE_CHARS,
   MAX_LIVE_ENTRIES,
   MAX_TIMER_MS,
+  NO_ROOM,
   type OpenRun,
   passes,
   type Remarks,
+  triesUsed,
   turnedDown,
   VALUE_UNREADABLE,
   type Wait,
@@ -96,6 +100,9 @@ export interface MemoryRun {
 /** What crosses a wire comes back as a copy, so a test cannot pass by sharing an object. */
 const copy = <A>(value: A): A => structuredClone(value);
 
+/** The longest pause between two tries, by the control plane's own settings. */
+const NO_ROOM_PAUSE_MS = 600_000;
+
 const isRefusal = Schema.is(JournalError);
 const refuse = (message: string) => new JournalError({ reason: "refused", message });
 const isTooLarge = (outcome: EntryOutcome): boolean => JSON.stringify(outcome.ok ? outcome.value : outcome.error).length > MAX_ENTRY_VALUE_CHARS;
@@ -123,8 +130,9 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   let givenUp: ReadonlyArray<string> = [];
   let cancelling = false;
   let attempt = 0;
-  /** Attempts that failed since the last step or verdict finished. */
-  let failures = 0;
+  /** The attempts that failed since the last step or verdict finished. */
+  let failures: ReadonlyArray<FailedTry> = [];
+  const hasTriesLeft = (failed = failures): boolean => triesUsed(failed, now).used < maxAttempts;
   let spent = 0;
   let seq = 0;
   let now = 0;
@@ -134,7 +142,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     entry.finishedSeq = ++seq;
     if (outcome.ok) sentBack.delete(entry.name);
     // What a step only noted is no progress.
-    if (isWork(entry)) failures = 0;
+    if (isWork(entry)) failures = [];
   };
   const inOrder = () =>
     [...entries.values()].filter((entry) => entry.finishedSeq !== undefined).sort((a, b) => (a.finishedSeq ?? 0) - (b.finishedSeq ?? 0));
@@ -163,7 +171,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     }
     ended = undefined;
     givenUp = [];
-    if (!underReview) failures = 0;
+    if (!underReview) failures = [];
     cancelling = false;
     status = "queued";
   };
@@ -188,12 +196,13 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
 
   const claim = (): RunJournal => {
     const lost = status === "running";
-    const isLastLost = lost && !cancelling && ++failures >= maxAttempts;
+    if (lost && !cancelling) failures = [...failures, { at: now }];
+    const isLastLost = lost && !cancelling && !hasTriesLeft();
     const underWay = isLastLost ? [...entries.values()].filter((entry) => entry.attempt === attempt && !entry.outcome && isWork(entry)) : [];
     for (const entry of underWay) {
       finish(entry, { ok: false, error: { signature: WORKER_LOST, message: `Its worker went away, and no attempt was left after ${maxAttempts}` } });
       // The attempt that was lost is a try of whatever comes next.
-      failures = 1;
+      failures = [{ at: now }];
     }
     if (lost && cancelling) status = "cancelled";
     else if (isLastLost && underWay.length === 0) {
@@ -214,6 +223,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
         const reply = answer();
         return isRefusal(reply) ? reply : Effect.succeed(copy(reply));
       });
+    const failure = (step: string, { signature }: EntryError): FailedTry => ({ at: now, signature, paid: paid.has(`${mine} ${step}`) });
     /** An attempt's step costs something once, however often and in whichever way that is reported. Also after the lease was lost. */
     const pay = (name: string, millicents = 0): boolean => {
       const key = `${mine} ${name}`;
@@ -265,7 +275,8 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           if (entry.outcome) return { next: "finished", outcome: entry.outcome };
           entry.attempt = mine;
           const last = forgotten.filter((each) => each.name === name).at(-1);
-          const startedBefore = entry.firstAttempt !== mine || (last !== undefined && !last.outcome);
+          const wasCutOff = last !== undefined && (!last.outcome || (!last.outcome.ok && last.outcome.error.signature === WORKER_LOST));
+          const startedBefore = entry.firstAttempt !== mine || wasCutOff;
           return { next: "run", runSpentMillicents: spent, ...(startedBefore ? { startedBefore } : {}), feedback: feedback(name) };
         }),
       finishStep: ({ name, kind, outcome, retryable, costMillicents = 0, score, blockers, agents }) =>
@@ -277,7 +288,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
             if (counts) entry.costMillicents += costMillicents;
             if (entry.outcome) return { next: "continue", outcome: entry.outcome };
             if (isTooLarge(outcome)) return refuse(`The value of step "${name}" is too large`);
-            if (!outcome.ok && retryable && failures + 1 < maxAttempts) return { next: "retry" };
+            if (!outcome.ok && retryable && hasTriesLeft([...failures, failure(name, outcome.error)])) return { next: "retry" };
             finish(entry, outcome);
             entry.attempt = mine;
             entry.score = score;
@@ -322,11 +333,14 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
         }),
       leave: (because) =>
         leased(() => {
+          if (because.reason === "retry") failures = [...failures, failure(because.step, because.error)];
           if (cancelling) {
             status = "cancelled";
-          } else if (because.reason === "retry" && ++failures >= maxAttempts) {
-            status = "failed";
-            ended = { ok: false, error: copy(because.error) };
+          } else if (because.reason === "retry") {
+            status = hasTriesLeft() ? "queued" : "failed";
+            if (status === "failed") ended = { ok: false, error: copy(because.error) };
+            // Nothing else lets the time pass here, and a run may not wait for room without end.
+            else if (because.error.signature.startsWith(NO_ROOM)) passTime(NO_ROOM_PAUSE_MS);
           } else if (because.reason === "waiting") {
             const { names } = because;
             const unknown = names.find((name) => entries.get(name)?.wait === undefined);
@@ -352,6 +366,10 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     };
   };
 
+  const passTime = (ms: number) => {
+    now += ms;
+    ringTimers();
+  };
   const answer = (name: string, outcome: EntryOutcome, onlyA?: EntryKind) => {
     const entry = entries.get(name);
     if (entry && !entry.outcome && (onlyA ?? entry.kind) === entry.kind) finish(entry, outcome);
@@ -378,10 +396,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
       if (why === undefined) answer(name, outcome, "signal");
       return why;
     },
-    passTime: (duration) => {
-      now += Duration.toMillis(duration);
-      ringTimers();
-    },
+    passTime: (duration) => passTime(Duration.toMillis(duration)),
     rewind: (to, note, more) => {
       const finishedSeq = entries.get(to)?.finishedSeq;
       if (finishedSeq === undefined || isNote(to)) return false;

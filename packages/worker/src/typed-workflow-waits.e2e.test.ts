@@ -155,6 +155,24 @@ describe("a run that waits", () => {
     expect((await lab.entry("run_cafe", "total")).outcome).toEqual({ ok: true, value: 5 });
   }, 60_000);
 
+  // @spec INV-WF-098
+  it("stops a program that is under way when a signal wins the race against it", async () => {
+    const film = workflow("film", { version: 1, input: Nothing }, () =>
+      Effect.raceFirst(waitForSignal("stop", Schema.String), step("render", command(node("setTimeout(() => {}, 50_000)")))),
+    );
+    const lab = await openLab(pluginOf({ id: "films", workflow: film }));
+    await lab.push("films", "run_film");
+    await lab.work("one", { workflows: [film], queues });
+    await vi.waitFor(async () => expect(await lab.journal("run_film")).toEqual(expect.arrayContaining(["stop: waiting", "render: running"])), { timeout: 20_000 });
+    await lab.signal("run_film", "stop", "enough");
+    await lab.until("run_film", "passed");
+    // Nothing came of the program, which would have taken much longer.
+    expect((await lab.entries("run_film")).map(({ name, outcome }) => [name, outcome])).toEqual([
+      ["stop", { ok: true, value: "enough" }],
+      ["render", null],
+    ]);
+  }, 60_000);
+
   // @spec INV-DUR-052, INV-DUR-053
   it("is not given a signal that does not fit, and after one it could not read it waits for another", async () => {
     // Only the workflow knows of a check that is code.

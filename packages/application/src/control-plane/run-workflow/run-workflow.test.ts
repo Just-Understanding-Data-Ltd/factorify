@@ -406,6 +406,23 @@ describe("retries", () => {
     expect(t.runRow("r1").last_error).toContain("nothing to write about");
   })));
 
+  // A subscription has room again after hours. Five tries within eight minutes only fail the run, and every run queued behind it.
+  // @spec INV-DISPATCH-086
+  it("keeps a run whose agent has reached its usage limit until there is room again", () => Effect.runPromise(Effect.gen(function* () {
+    yield* reopen(NEVER_SLOWS);
+    yield* t.push("r1");
+    const until = Date.now() + 5 * 3_600_000;
+    while (Date.now() < until) {
+      const run = yield* t.take("r1");
+      yield* run.startStep("write");
+      expect(yield* run.finishStep("write", failed("provider_rate_limit_claude"), { retryable: true }), `${(until - Date.now()) / 60_000} minutes before there is room`).toEqual({ next: "retry" });
+      yield* run.retry("write", { signature: "provider_rate_limit_claude", message: "usage limit reached" });
+      later(Math.max(Date.parse(t.runRow("r1").not_before ?? "") - Date.now(), 1000));
+      yield* t.register("w1");
+    }
+    yield* (yield* t.take("r1")).step("write");
+  })));
+
   /** Lose the lease of the run's current attempt, and wait until it may be claimed again. */
   const loseLease = Effect.fnUntraced(function* () {
     later(3_600_000);

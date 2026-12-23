@@ -458,7 +458,7 @@ describe("retry backoff", () => {
       expect(await run(t.deps.execRepo.deregisterWorker("w1", retry, at(stop)))).toMatchObject({ requeued: 1, deadLettered: 0 });
       expect(lease(t, "run_a")).toMatchObject({ status: "queued", not_before: null, leased_by_worker: null });
     }
-    expect(attemptsUsed(t.db.orm, "run_a")).toBe(0);
+    expect(attemptsUsed(t.db.orm, "run_a", { at: at(stops).toISOString() })).toEqual({ used: 0, made: 0 });
     // It still has every try there is for a worker that goes away without a word.
     await register(t, "w1");
     await loseLeases(t, retry.maxAttempts - 1);

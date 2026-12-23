@@ -81,10 +81,13 @@ const FailureSchema = Schema.Struct({
   errorMessage: Schema.optional(Schema.String),
   /** What failed the workflow, by its name. */
   errorStep: Schema.optional(Schema.String),
+  /** The step that failed had a cost by then. */
+  paid: Schema.optional(Schema.Boolean),
 });
 type AttemptFailure = typeof FailureSchema.Type;
 
-const decodeFailure = Schema.decodeUnknownOption(Schema.fromJsonString(FailureSchema));
+/** The failure that an attempt recorded, if any. */
+export const decodeFailure = Schema.decodeUnknownOption(Schema.fromJsonString(FailureSchema));
 const decodeOutcome = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ outcome: Schema.String })));
 
 /** An attempt that is over, as its record says. */

@@ -97,11 +97,11 @@ const waitFor = (journal: RunJournal, ...names: ReadonlyArray<string>) => journa
 /** Ask for a review and put the run down for it. */
 const putDown = (journal: RunJournal, name: string) => Effect.andThen(journal.askWait(review(name)), waitFor(journal, name));
 /** Fail a step for now, and leave the run when it is to be tried again. Answers with what the journal said. */
-const failForNow = (journal: RunJournal, name: string) =>
+const failForNow = (journal: RunJournal, name: string, error = busy, costMillicents?: number) =>
   Effect.gen(function* () {
     yield* start(journal, name);
-    const { next } = yield* journal.finishStep({ name, kind: "step", outcome: { ok: false, error: busy }, retryable: true, durationMs: 1 });
-    if (next === "retry") yield* journal.leave({ reason: "retry", step: name, error: busy });
+    const { next } = yield* journal.finishStep({ name, kind: "step", outcome: { ok: false, error }, retryable: true, durationMs: 1, costMillicents });
+    if (next === "retry") yield* journal.leave({ reason: "retry", step: name, error });
     return next;
   });
 /** Why the journal refused a call, or "accepted". */
@@ -264,6 +264,22 @@ export const journalRules: ReadonlyArray<JournalRule> = [
     }),
   },
   {
+    rule: "a provider that has no room uses up no tries for a day, and other failures and tries that were paid for do",
+    check: Effect.fnUntraced(function* (open, same) {
+      const noRoom = { signature: "provider_rate_limit_any", message: "The usage limit is reached" };
+      const trial = yield* open();
+      for (const error of [noRoom, noRoom, noRoom, busy, noRoom]) same(yield* failForNow(yield* trial.claim, "write", error), "retry");
+      // Its worker dies, which is the second of three.
+      yield* start(yield* trial.claim, "write");
+      same(yield* failForNow(yield* trial.claim, "write"), "continue", "the third failure of another kind");
+      // The last attempt was lost as well, which is the first of three.
+      for (const next of ["retry", "continue"] as const) same(yield* failForNow(yield* trial.claim, "paint", noRoom, 40), next, "paid for each time");
+      for (const _ of [1, 2, 3]) same(yield* failForNow(yield* trial.claim, "draw", noRoom), "retry");
+      yield* trial.passTime(86_400_000);
+      same(yield* failForNow(yield* trial.claim, "draw", noRoom), "continue", "a day later");
+    }),
+  },
+  {
     rule: "an attempt whose worker died counts as a try, and what a step only noted is no progress",
     check: Effect.fnUntraced(function* (open, same) {
       const trial = yield* open();
@@ -344,7 +360,13 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       same((yield* start(told, "loser")).next, "run");
       // The attempt that was lost is the first try of what comes next, as when a step reports its last failure.
       same(yield* failForNow(told, "instead"), "retry");
-      same(yield* failForNow(yield* trial.claim, "instead"), "continue");
+      const last = yield* trial.claim;
+      same(yield* failForNow(last, "instead"), "continue");
+
+      // Nobody heard how the step ended, so when the run is run again it is told that it was started before.
+      yield* last.finish({ outcome: { ok: false, error: { signature: "worker_lost", message: "Its worker went away" } } });
+      yield* trial.rerun;
+      same(yield* start(yield* trial.claim, "film"), { next: "run", runSpentMillicents: 0, startedBefore: true }, "after a rerun");
     }),
   },
   {

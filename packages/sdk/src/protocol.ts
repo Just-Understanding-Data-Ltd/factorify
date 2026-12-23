@@ -36,6 +36,26 @@ export const EntryNameSchema = Schema.String.pipe(
 /** What a step failed with whose last attempt was lost with its worker. */
 export const WORKER_LOST = "worker_lost";
 
+/** How the failure is called of an agent or a media provider that has no room now, as when a usage limit is reached. Its id follows. */
+export const NO_ROOM = "provider_rate_limit_";
+/** Room can take hours to come back, and a run that waits for it has done nothing wrong. A day later its tries count after all. */
+const NO_ROOM_LIMIT_MS = 86_400_000;
+/** An attempt that failed for now, and whether its step had a cost by then. */
+export interface FailedTry {
+  readonly at: number;
+  readonly signature?: string | undefined;
+  readonly paid?: boolean | undefined;
+}
+/**
+ * How many of a step's failed tries count against the limit, and since when it waits for room, while it does.
+ * One that was paid for always counts, or a key could pay for the start of the same answer all day.
+ */
+export const triesUsed = (failed: ReadonlyArray<FailedTry>, now: number): { readonly used: number; readonly noRoomSince?: number } => {
+  const others = failed.filter(({ signature = "", paid = false }) => paid || !signature.startsWith(NO_ROOM));
+  const noRoomSince = failed.find((each) => !others.includes(each))?.at;
+  return noRoomSince === undefined || now - noRoomSince >= NO_ROOM_LIMIT_MS ? { used: failed.length } : { used: others.length, noRoomSince };
+};
+
 /** Parts a step's name from the key of its note. */
 export const NOTE_MARK = "##";
 /**

@@ -115,7 +115,7 @@ invariants:
     subsystem: workers
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
   - id: INV-DISPATCH-009
-    rule: "When a lease is lost (it expired, or its worker sent no heartbeat) and the run is requeued, the control plane shall set not_before to now plus min(max_interval, initial_interval x coefficient^(used - 1)), where used is how many of its attempts count (INV-WF-010), this one included, and claim shall not lease a queued run whose not_before is later than now. When a worker that is stopped hands a run back, by deregistering or by a completion that says worker_shutdown, the control plane shall queue the run with no wait, however many tries it has used."
+    rule: "When a lease is lost (it expired, or its worker sent no heartbeat) and the run is requeued, the control plane shall set not_before to now plus min(max_interval, initial_interval x coefficient^(made - 1)), where made is how many of its attempts count (INV-WF-010), this one and those that found no room at a provider (INV-DISPATCH-086) included, and claim shall not lease a queued run whose not_before is later than now. When a worker that is stopped hands a run back, by deregistering or by a completion that says worker_shutdown, the control plane shall queue the run with no wait, however many tries it has used."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
@@ -405,7 +405,7 @@ invariants:
     subsystem: worker-runtime
     test_ref: apps/cli/src/worker-process.e2e.test.ts
   - id: INV-DISPATCH-085
-    rule: "When a queued run may be claimed again only more than a day from now, which is longer than any retry waits, the control plane shall take it as due: its retry was dated by a clock that was ahead. It shall count a run's tries by the numbers of its attempts and never by times, so that each counts after a clock was put back as well."
+    rule: "When a queued run may be claimed again only more than a day from now, which is longer than any retry waits, the control plane shall take it as due: its retry was dated by a clock that was ahead. It shall tell by the numbers of a run's attempts, and never by times, which of them a step has used, so that each counts after a clock was put back as well."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
@@ -424,6 +424,11 @@ invariants:
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/worker/src/typed-workflow-failures.e2e.test.ts
+  - id: INV-DISPATCH-086
+    rule: "When an attempt fails because a provider has no room, with a signature that starts with provider_rate_limit_, and the step that failed had no cost of its own in that attempt, it shall not count against the retry limit while less than 24 hours have passed since the first such failure after the run last finished a step or an eval, or was last resumed by an operator. The control plane shall queue the run again after the retry backoff, which grows with every such attempt up to max_interval, and the run's diagnosis shall name the provider and say since when it has had no room and when it is asked again. After the 24 hours all of those attempts shall count. An attempt whose step had a cost shall count at once, so that a key does not pay for the start of the same answer all day."
+    enforcement: integration_test
+    subsystem: retries
+    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
 
 failure_modes:
   - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."

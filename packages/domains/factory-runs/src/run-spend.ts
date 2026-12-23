@@ -1,6 +1,6 @@
 /** What a run's stages cost: the spend ledger, and the totals kept on the run and on its arm. */
 import { eq, sql } from "drizzle-orm";
-import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { type ControlPlaneSqlite, countOf } from "@factorify/runtime";
 import { factoryRuns } from "./schema";
 
 interface RunSpend {
@@ -13,6 +13,12 @@ interface RunSpend {
   readonly providerId?: string | undefined;
 }
 
+const entryId = ({ runId, attempt, stageId }: Pick<RunSpend, "runId" | "attempt" | "stageId">) => `spd_${runId}_a${attempt}_${stageId}`;
+
+/** Whether a stage of an attempt had a cost of its own. */
+export const hadCost = (db: ControlPlaneSqlite, stage: Parameters<typeof entryId>[0]): boolean =>
+  countOf(db, sql`SELECT COUNT(*) AS n FROM spend_entries WHERE id = ${entryId(stage)}`) > 0;
+
 /**
  * One spend row per (run, attempt, stage): a repeated or late report cannot count the same paid call
  * twice. Answers whether this one was new. Joins the caller's transaction.
@@ -23,7 +29,7 @@ const recordSpendEntry = (db: ControlPlaneSqlite, spend: RunSpend, at: string): 
   spend.costMillicents !== 0 &&
   Number(
     db.run(sql`INSERT OR IGNORE INTO spend_entries (id, run_id, queue_id, factory_id, provider_id, cost_kind, millicents, units_json, created_at)
-      VALUES (${`spd_${spend.runId}_a${spend.attempt}_${spend.stageId}`}, ${spend.runId}, ${spend.queue_id}, ${spend.factory_id},
+      VALUES (${entryId(spend)}, ${spend.runId}, ${spend.queue_id}, ${spend.factory_id},
         ${spend.providerId ?? "unknown"}, 'billed', ${spend.costMillicents}, '{}', ${at})`).changes,
   ) > 0;
 

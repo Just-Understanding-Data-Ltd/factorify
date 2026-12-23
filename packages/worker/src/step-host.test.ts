@@ -5,8 +5,10 @@ import { dirname, join } from "node:path";
 import { type ClaimSpendLimits, readWorkerQueues, type WorkerQueueSettings } from "@factorify/application/control-plane/worker";
 import { memoryNotes, tinyFile } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
-import type { HostTools } from "@factorify/sdk";
+import { agent, type HostTools, workflow } from "@factorify/sdk";
+import { runWorkflow } from "@factorify/sdk/engine";
 import type { OpenRun } from "@factorify/sdk/protocol";
+import { memoryRun } from "@factorify/sdk/testing";
 import { failureOf, fakeR2Config, interceptFetch, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -442,6 +444,25 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     await run(Fiber.interrupt(asking));
     expect(ledger.owed()).toEqual(owed);
+  });
+
+  // What a key has paid for is not bought twice, whichever of the two limits ends the question.
+  // @spec INV-WF-080
+  it.each([
+    ["the question's own limit", { timeoutSec: 1 }],
+    ["the step's timeout", { timeout: "1 second" } as const],
+  ])("does not ask an agent that a key pays for again after %s", async (_, limit) => {
+    fakeClaude("sleep 5");
+    const elsewhere = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
+      new URL(input instanceof Request ? input.url : input).pathname.endsWith("/credentials/resolve")
+        ? Promise.resolve(Response.json({ providerId: "claude", authMode: "api_key", apiKey: "a-test-key" }))
+        : elsewhere(input, init),
+    );
+    const { host } = await claimed();
+    const flow = workflow("article", { version: 1, input: Schema.Null }, () => agent("draft", { instanceId: "claude", prompt: "Write", ...limit }));
+    const memory = memoryRun({ workflow: flow, input: null });
+    expect(await run(runWorkflow(flow, { journal: memory.claim(), host }))).toMatchObject({ status: "failed" });
   });
 
   /** A `pi` with a key, which prices each message on its own, and leaves the turn open unless it settles. */
