@@ -17,12 +17,6 @@ import {
   AttachmentRefSchema,
   AuditPageSchema,
   BanditsPageDataSchema,
-  BenchmarkCaseAddedSchema,
-  BenchmarkPromoteResultSchema,
-  BenchmarkRunResultSchema,
-  BenchmarkSuiteCreatedSchema,
-  BenchmarkSuiteDetailViewSchema,
-  BenchmarkSuiteSummarySchema,
   ConfigResponseSchema,
   CreateBanditArmResponseSchema,
   DashboardAnalyticsSchema,
@@ -280,14 +274,3 @@ export const updateWebhook = (triggerId: string, p: Omit<Input<typeof cp.webhook
   call(WebhookResponseSchema, cp.webhooks.updateWebhook, { ...p, triggerId });
 export const deleteWebhook = (triggerId: string) => call(ApiAckResponseSchema, cp.webhooks.deleteWebhook, { triggerId });
 export const testWebhook = (triggerId: string) => call(WebhookTestResultSchema, cp.webhooks.testWebhook, { triggerId, rawBody: "{}" });
-
-export const listBenchmarks = () =>
-  call(Schema.Struct({ suites: Schema.Array(BenchmarkSuiteSummarySchema) }), cp.benchmarks.listBenchmarks, {}).pipe(Effect.map((r) => r.suites));
-export const getBenchmarkDetail = (suiteId: string) => call(BenchmarkSuiteDetailViewSchema, cp.benchmarks.getBenchmark, { suiteId });
-export const createBenchmarkSuite = (p: Input<typeof cp.benchmarks.createBenchmark>) => call(BenchmarkSuiteCreatedSchema, cp.benchmarks.createBenchmark, p);
-export const addRunToBenchmark = (suiteId: string, runId: string) => call(BenchmarkCaseAddedSchema, cp.benchmarks.addBenchmarkCase, { suiteId, runId });
-export const removeBenchmarkCase = (suiteId: string, caseId: string) => call(ApiAckResponseSchema, cp.benchmarks.removeBenchmarkCase, { suiteId, caseId });
-export const runBenchmarkSuite = (suiteId: string, armIds?: ReadonlyArray<string>) =>
-  call(BenchmarkRunResultSchema, cp.benchmarks.replayBenchmark, { suiteId, armIds: armIds?.length ? armIds : undefined });
-export const promoteBenchmarkArm = (suiteId: string, armId: string) =>
-  call(BenchmarkPromoteResultSchema, cp.benchmarks.promoteBenchmarkArm, { suiteId, armId });

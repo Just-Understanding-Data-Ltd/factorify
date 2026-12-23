@@ -2,7 +2,6 @@ import { Schema } from "effect";
 import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import {
   AttachmentRefSchema,
-  BenchmarkComparisonMatrix,
   WebhookFilterRuleSchema,
   WorkflowDetailViewConfigSchema,
   WorkflowViewSectionIdSchema,
@@ -498,51 +497,6 @@ export const WebhookTriggerViewSchema = Schema.Struct({
 });
 export type WebhookTriggerView = typeof WebhookTriggerViewSchema.Type;
 
-const BenchmarkSuiteSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  factory_id: Schema.String,
-  description: Schema.String,
-  baseline_arm_id: NullableString,
-  created_at: Schema.String,
-  updated_at: Schema.String,
-});
-
-export const BenchmarkSuiteSummarySchema = Schema.Struct({
-  ...BenchmarkSuiteSchema.fields,
-  caseCount: Schema.Number,
-  runCount: Schema.Number,
-  lastWinnerArmId: NullableString,
-});
-export type BenchmarkSuiteSummary = typeof BenchmarkSuiteSummarySchema.Type;
-
-const BenchmarkCaseViewSchema = Schema.Struct({
-  id: Schema.String,
-  suite_id: Schema.String,
-  source_run_id: Schema.String,
-  title: Schema.String,
-  input_payload_json: Schema.String,
-  input_sha256: Schema.String,
-  expected_verdict: NullableString,
-  baseline_score: NullableNumber,
-  created_at: Schema.String,
-});
-
-export const BenchmarkSuiteDetailViewSchema = Schema.Struct({
-  suite: BenchmarkSuiteSchema,
-  cases: Schema.Array(BenchmarkCaseViewSchema),
-  runs: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      status: Schema.String,
-      armIds: Schema.Array(Schema.String),
-      winnerArmId: NullableString,
-      startedAt: Schema.String,
-      completedAt: Schema.String,
-      matrix: BenchmarkComparisonMatrix,
-    }),
-  ),
-});
 export const EventsPageSchema = Schema.Struct({
   events: Schema.Array(FactoryEventRowSchema),
   nextCursor: NullableString,
@@ -567,22 +521,4 @@ export const WebhookTestResultSchema = Schema.Struct({
   status: Schema.String,
   runId: Schema.optionalKey(Schema.String),
   detail: Schema.String,
-});
-const BenchmarkSuiteRefSchema = Schema.Struct({ id: Schema.String, name: Schema.String });
-
-export const BenchmarkSuiteCreatedSchema = Schema.Struct({ suite: BenchmarkSuiteRefSchema });
-export const BenchmarkCaseAddedSchema = Schema.Struct({
-  ok: Schema.Boolean,
-  suite: BenchmarkSuiteRefSchema,
-  createdNew: Schema.Boolean,
-});
-export const BenchmarkRunResultSchema = Schema.Struct({
-  ok: Schema.Boolean,
-  runId: Schema.String,
-  matrix: BenchmarkComparisonMatrix,
-});
-export const BenchmarkPromoteResultSchema = Schema.Struct({
-  ok: Schema.Boolean,
-  promoted: Schema.Boolean,
-  armId: Schema.String,
 });

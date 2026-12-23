@@ -9,40 +9,15 @@ import { Data, Effect, Schema } from "effect";
 import { findArmFactoryId, listFactoryArms, setArmStatus } from "@domains/bandit-arms";
 import { factoryPassMark, findRunForBenchmark } from "@domains/factory-runs";
 import { newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
-import { BenchmarkComparisonMatrix } from "./benchmark-schema";
+import {
+  type AddedBenchmarkCase,
+  BenchmarkComparisonMatrix,
+  type BenchmarkSuite,
+  type BenchmarkSuiteDetail,
+  type BenchmarkSuiteSummary,
+} from "./benchmark-schema";
 import { computeBenchmarkComparison, estimateCell } from "./benchmark";
 import { benchmarkCases, benchmarkRuns, benchmarkSuites } from "./schema";
-
-export type BenchmarkSuite = typeof benchmarkSuites.$inferSelect;
-export type BenchmarkCase = typeof benchmarkCases.$inferSelect;
-
-export interface BenchmarkSuiteSummary extends BenchmarkSuite {
-  readonly caseCount: number;
-  readonly runCount: number;
-  readonly lastWinnerArmId: string | null;
-}
-
-export interface BenchmarkReplay {
-  readonly id: string;
-  readonly status: string;
-  readonly armIds: ReadonlyArray<string>;
-  readonly winnerArmId: string | null;
-  readonly startedAt: string;
-  readonly completedAt: string;
-  readonly matrix: BenchmarkComparisonMatrix;
-}
-
-export interface BenchmarkSuiteDetail {
-  readonly suite: BenchmarkSuite;
-  readonly cases: ReadonlyArray<BenchmarkCase>;
-  readonly runs: ReadonlyArray<BenchmarkReplay>;
-}
-
-export interface AddedBenchmarkCase {
-  readonly suite: BenchmarkSuite;
-  readonly addedCase: BenchmarkCase;
-  readonly createdNew: boolean;
-}
 
 export class BenchmarkError extends Data.TaggedError("BenchmarkError")<{
   readonly code: "bad_request" | "not_found" | "conflict" | "db_error";
@@ -55,7 +30,6 @@ const RECENT_REPLAYS = 15;
 
 const decodeArmIds = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeMatrix = Schema.decodeUnknownSync(Schema.fromJsonString(BenchmarkComparisonMatrix));
-
 
 const IMMEDIATE = { behavior: "immediate" } as const;
 

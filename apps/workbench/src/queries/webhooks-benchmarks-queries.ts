@@ -1,14 +1,9 @@
-import { Layer, Schema } from "effect";
+import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
+import { Effect, Layer, Schema } from "effect";
 import { Command, Query } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import {
   ApiAckResponseSchema,
-  BenchmarkCaseAddedSchema,
-  BenchmarkPromoteResultSchema,
-  BenchmarkRunResultSchema,
-  BenchmarkSuiteCreatedSchema,
-  BenchmarkSuiteDetailViewSchema,
-  BenchmarkSuiteSummarySchema,
   WebhookCreatedSchema,
   WebhookResponseSchema,
   WebhookTestResultSchema,
@@ -77,83 +72,67 @@ export class TestWebhookCommand extends Command.Service<TestWebhookCommand>()("w
 
 export class BenchmarksListQuery extends Query.Service<BenchmarksListQuery>()("workbench/BenchmarksList", {
   args: {},
-  success: Schema.Array(BenchmarkSuiteSummarySchema),
+  success: cp.benchmarks.listBenchmarks.output.fields.suites,
   error: WorkbenchApiError,
   staleTime: "10 seconds",
   tags: [BenchmarksTag],
 }) {
-  static readonly layer = this.toLayer(api.listBenchmarks);
+  static readonly layer = this.toLayer(() => Effect.map(api.ask(cp.benchmarks.listBenchmarks, {}), ({ suites }) => suites));
 }
 
 export class BenchmarkDetailQuery extends Query.Service<BenchmarkDetailQuery>()("workbench/BenchmarkDetail", {
-  args: { suiteId: Schema.String },
-  success: BenchmarkSuiteDetailViewSchema,
+  args: cp.benchmarks.getBenchmark.input.fields,
+  success: cp.benchmarks.getBenchmark.output,
   error: WorkbenchApiError,
   staleTime: "5 seconds",
   tags: [BenchmarksTag],
 }) {
-  static readonly layer = this.toLayer(({ suiteId }) => api.getBenchmarkDetail(suiteId));
+  static readonly layer = this.toLayer((suite) => api.ask(cp.benchmarks.getBenchmark, suite));
 }
 
-export class CreateBenchmarkSuiteCommand extends Command.Service<CreateBenchmarkSuiteCommand>()(
-  "workbench/CreateBenchmarkSuite",
-  {
-    args: { name: Schema.String, factoryId: Schema.String, description: Schema.String },
-    success: BenchmarkSuiteCreatedSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [BenchmarksTag],
-  },
-) {
-  static readonly layer = this.toLayer((suite) =>
-    api.createBenchmarkSuite({ ...suite, description: suite.description || undefined }));
+export class CreateBenchmarkSuiteCommand extends Command.Service<CreateBenchmarkSuiteCommand>()("workbench/CreateBenchmarkSuite", {
+  args: cp.benchmarks.createBenchmark.input.fields,
+  success: cp.benchmarks.createBenchmark.output,
+  error: WorkbenchApiError,
+  invalidates: () => [BenchmarksTag],
+}) {
+  static readonly layer = this.toLayer((suite) => api.ask(cp.benchmarks.createBenchmark, suite));
 }
 
-export class AddRunToBenchmarkCommand extends Command.Service<AddRunToBenchmarkCommand>()(
-  "workbench/AddRunToBenchmark",
-  {
-    args: { suiteId: Schema.String, runId: Schema.String },
-    success: BenchmarkCaseAddedSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [BenchmarksTag],
-  },
-) {
-  static readonly layer = this.toLayer(({ suiteId, runId }) => api.addRunToBenchmark(suiteId, runId));
+export class AddRunToBenchmarkCommand extends Command.Service<AddRunToBenchmarkCommand>()("workbench/AddRunToBenchmark", {
+  args: cp.benchmarks.addBenchmarkCase.input.fields,
+  success: cp.benchmarks.addBenchmarkCase.output,
+  error: WorkbenchApiError,
+  invalidates: () => [BenchmarksTag],
+}) {
+  static readonly layer = this.toLayer((run) => api.ask(cp.benchmarks.addBenchmarkCase, run));
 }
 
-export class RemoveBenchmarkCaseCommand extends Command.Service<RemoveBenchmarkCaseCommand>()(
-  "workbench/RemoveBenchmarkCase",
-  {
-    args: { suiteId: Schema.String, caseId: Schema.String },
-    success: ApiAckResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [BenchmarksTag],
-  },
-) {
-  static readonly layer = this.toLayer(({ suiteId, caseId }) => api.removeBenchmarkCase(suiteId, caseId));
+export class RemoveBenchmarkCaseCommand extends Command.Service<RemoveBenchmarkCaseCommand>()("workbench/RemoveBenchmarkCase", {
+  args: cp.benchmarks.removeBenchmarkCase.input.fields,
+  success: cp.benchmarks.removeBenchmarkCase.output,
+  error: WorkbenchApiError,
+  invalidates: () => [BenchmarksTag],
+}) {
+  static readonly layer = this.toLayer((frozen) => api.ask(cp.benchmarks.removeBenchmarkCase, frozen));
 }
 
-export class RunBenchmarkSuiteCommand extends Command.Service<RunBenchmarkSuiteCommand>()(
-  "workbench/RunBenchmarkSuite",
-  {
-    args: { suiteId: Schema.String, armIds: Schema.optional(Schema.Array(Schema.String)) },
-    success: BenchmarkRunResultSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [BenchmarksTag],
-  },
-) {
-  static readonly layer = this.toLayer(({ suiteId, armIds }) => api.runBenchmarkSuite(suiteId, armIds));
+export class RunBenchmarkSuiteCommand extends Command.Service<RunBenchmarkSuiteCommand>()("workbench/RunBenchmarkSuite", {
+  args: cp.benchmarks.replayBenchmark.input.fields,
+  success: cp.benchmarks.replayBenchmark.output,
+  error: WorkbenchApiError,
+  invalidates: () => [BenchmarksTag],
+}) {
+  static readonly layer = this.toLayer((suite) => api.ask(cp.benchmarks.replayBenchmark, suite));
 }
 
-export class PromoteBenchmarkArmCommand extends Command.Service<PromoteBenchmarkArmCommand>()(
-  "workbench/PromoteBenchmarkArm",
-  {
-    args: { suiteId: Schema.String, armId: Schema.String },
-    success: BenchmarkPromoteResultSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [BenchmarksTag, BanditsTag],
-  },
-) {
-  static readonly layer = this.toLayer(({ suiteId, armId }) => api.promoteBenchmarkArm(suiteId, armId));
+export class PromoteBenchmarkArmCommand extends Command.Service<PromoteBenchmarkArmCommand>()("workbench/PromoteBenchmarkArm", {
+  args: cp.benchmarks.promoteBenchmarkArm.input.fields,
+  success: cp.benchmarks.promoteBenchmarkArm.output,
+  error: WorkbenchApiError,
+  invalidates: () => [BenchmarksTag, BanditsTag],
+}) {
+  static readonly layer = this.toLayer((arm) => api.ask(cp.benchmarks.promoteBenchmarkArm, arm));
 }
 
 export const WebhooksBenchmarksLayer = Layer.mergeAll(

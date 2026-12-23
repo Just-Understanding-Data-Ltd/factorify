@@ -130,6 +130,17 @@ export const providerView = (providerId: string, over: Partial<ProviderCredentia
   ...over,
 });
 
+/** A run of the articles factory, added to a suite of its own. */
+export const frozenRun: AnswerOf<typeof cp.benchmarks.addBenchmarkCase> = {
+  ok: true,
+  createdNew: true,
+  suite: { id: "suite-1", name: "Golden", factory_id: "articles", description: "", baseline_arm_id: "arm-1", created_at: "2026-12-21T07:00:00Z", updated_at: "2026-12-21T07:00:00Z" },
+  addedCase: {
+    id: "case-1", suite_id: "suite-1", source_run_id: "run_1", title: "Tides", input_payload_json: "{}", input_sha256: "0123456789abcdef",
+    expected_verdict: null, baseline_score: 71, created_at: "2026-12-21T07:00:00Z",
+  },
+};
+
 /** The hierarchy of a run of article@1 with these entries. */
 export const workflowRunData = (
   entries: ReadonlyArray<RunEntry>,

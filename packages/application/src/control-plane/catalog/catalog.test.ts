@@ -105,7 +105,6 @@ describe("control-plane catalog", () => {
       queues: 8,
       approvals: 2,
       webhooks: 7,
-      benchmarks: 8,
     });
   });
 

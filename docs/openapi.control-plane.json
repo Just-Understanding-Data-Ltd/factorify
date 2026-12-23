@@ -6692,6 +6692,80 @@
         },
         "required": []
       },
+      "BenchmarksListOutput": {
+        "type": "object",
+        "properties": {
+          "suites": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "factory_id": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "baseline_arm_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                },
+                "caseCount": {
+                  "type": "number"
+                },
+                "runCount": {
+                  "type": "number"
+                },
+                "lastWinnerArmId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "factory_id",
+                "description",
+                "baseline_arm_id",
+                "created_at",
+                "updated_at",
+                "caseCount",
+                "runCount",
+                "lastWinnerArmId"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "suites"
+        ],
+        "additionalProperties": true
+      },
       "BenchmarksCreateInput": {
         "type": "object",
         "properties": {
@@ -6713,6 +6787,76 @@
           "factoryId"
         ]
       },
+      "BenchmarkSuite": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "factory_id": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "baseline_arm_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "factory_id",
+          "description",
+          "baseline_arm_id",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": true
+      },
+      "BenchmarksCreateOutput": {
+        "type": "object",
+        "properties": {
+          "suite": {
+            "$ref": "#/components/schemas/BenchmarkSuite"
+          }
+        },
+        "required": [
+          "suite"
+        ],
+        "additionalProperties": true
+      },
+      "BenchmarksRemoveCaseOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
       "BenchmarksAddCaseInput": {
         "type": "object",
         "properties": {
@@ -6723,6 +6867,91 @@
         "required": [
           "runId"
         ]
+      },
+      "BenchmarkCase": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "suite_id": {
+            "type": "string"
+          },
+          "source_run_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "input_payload_json": {
+            "type": "string"
+          },
+          "input_sha256": {
+            "type": "string"
+          },
+          "expected_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseline_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "suite_id",
+          "source_run_id",
+          "title",
+          "input_payload_json",
+          "input_sha256",
+          "expected_verdict",
+          "baseline_score",
+          "created_at"
+        ],
+        "additionalProperties": true
+      },
+      "BenchmarksAddCaseOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "suite": {
+            "$ref": "#/components/schemas/BenchmarkSuite"
+          },
+          "addedCase": {
+            "$ref": "#/components/schemas/BenchmarkCase"
+          },
+          "createdNew": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "suite",
+          "addedCase",
+          "createdNew"
+        ],
+        "additionalProperties": true
       },
       "BenchmarksReplayInput": {
         "type": "object",
@@ -6736,6 +6965,148 @@
         },
         "required": []
       },
+      "BenchmarkComparison": {
+        "type": "object",
+        "properties": {
+          "baselineArmId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "winnerArmId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "armSummaries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "armId": {
+                  "type": "string"
+                },
+                "armSlug": {
+                  "type": "string"
+                },
+                "caseCount": {
+                  "type": "number"
+                },
+                "avgScore": {
+                  "type": "number"
+                },
+                "deltaVsBaseline": {
+                  "type": "number"
+                },
+                "passRate": {
+                  "type": "number"
+                },
+                "isBaseline": {
+                  "type": "boolean"
+                },
+                "isWinner": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "armId",
+                "armSlug",
+                "caseCount",
+                "avgScore",
+                "deltaVsBaseline",
+                "passRate",
+                "isBaseline",
+                "isWinner"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "untriedArms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "caseId": {
+                  "type": "string"
+                },
+                "caseTitle": {
+                  "type": "string"
+                },
+                "armId": {
+                  "type": "string"
+                },
+                "armSlug": {
+                  "type": "string"
+                },
+                "rubricScore": {
+                  "type": "number"
+                },
+                "passed": {
+                  "type": "boolean"
+                },
+                "notes": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "caseId",
+                "caseTitle",
+                "armId",
+                "armSlug",
+                "rubricScore",
+                "passed"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "baselineArmId",
+          "winnerArmId",
+          "armSummaries",
+          "cells"
+        ],
+        "additionalProperties": true
+      },
+      "BenchmarksReplayOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "runId": {
+            "type": "string"
+          },
+          "matrix": {
+            "$ref": "#/components/schemas/BenchmarkComparison"
+          }
+        },
+        "required": [
+          "ok",
+          "runId",
+          "matrix"
+        ],
+        "additionalProperties": true
+      },
       "BenchmarksPromoteInput": {
         "type": "object",
         "properties": {
@@ -6746,6 +7117,113 @@
         "required": [
           "armId"
         ]
+      },
+      "BenchmarksPromoteOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "promoted": {
+            "type": "boolean"
+          },
+          "armId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "promoted",
+          "armId"
+        ],
+        "additionalProperties": true
+      },
+      "BenchmarksGetOutput": {
+        "type": "object",
+        "properties": {
+          "suite": {
+            "$ref": "#/components/schemas/BenchmarkSuite"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BenchmarkCase"
+            }
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "armIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "winnerArmId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "startedAt": {
+                  "type": "string"
+                },
+                "completedAt": {
+                  "type": "string"
+                },
+                "matrix": {
+                  "$ref": "#/components/schemas/BenchmarkComparison"
+                }
+              },
+              "required": [
+                "id",
+                "status",
+                "armIds",
+                "winnerArmId",
+                "startedAt",
+                "completedAt",
+                "matrix"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "suite",
+          "cases",
+          "runs"
+        ],
+        "additionalProperties": true
+      },
+      "BenchmarksDeleteOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
       },
       "BanditsCreateArmInput": {
         "type": "object",
@@ -12160,7 +12638,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksListOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -12200,7 +12685,14 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksCreateOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -12250,7 +12742,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksRemoveCaseOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -12302,10 +12801,24 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksAddCaseOutput"
+                }
+              }
+            }
           },
           "201": {
-            "description": "The run is a new case of the suite"
+            "description": "The run is a new case of the suite",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksAddCaseOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -12357,7 +12870,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksReplayOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -12409,7 +12929,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksPromoteOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -12451,7 +12978,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksGetOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -12491,7 +13025,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksDeleteOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"

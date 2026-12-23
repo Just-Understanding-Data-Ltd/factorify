@@ -35,7 +35,7 @@ import {
 } from "./queries";
 import { navigatePush, openRun, WorkbenchRoute } from "./routes";
 import { anyAnswer, button, choice } from "./testing";
-import { armRow, factoryRow, runRow, worker } from "./testing/fixtures";
+import { armRow, factoryRow, frozenRun, runRow, worker } from "./testing/fixtures";
 
 const { text } = Locator;
 const { placeholder, role } = HtmlLocator;
@@ -206,10 +206,9 @@ describe("the signed webhooks", () => {
 });
 
 describe("the benchmarks", () => {
-  const suite = { id: "suite-1", name: "Golden", factory_id: "articles", description: "", baseline_arm_id: "arm-1", created_at: at, updated_at: at };
+  const { suite, addedCase: frozen } = frozenRun;
   const summary = { armId: "arm-1", armSlug: "dry", caseCount: 1, avgScore: 70, deltaVsBaseline: 0, passRate: 0.5, isBaseline: true, isWinner: false };
   const matrix = { baselineArmId: "arm-1", winnerArmId: "arm-2", untriedArms: ["fresh"], cells: [], armSummaries: [summary, { ...summary, armId: "arm-2", armSlug: "warm", avgScore: 75, deltaVsBaseline: 5, isBaseline: false, isWinner: true }] };
-  const frozen = { id: "case-1", suite_id: "suite-1", source_run_id: "run_1", title: "Tides", input_payload_json: "{}", input_sha256: "0123456789abcdef", expected_verdict: null, baseline_score: 71, created_at: at };
   const summaries = ["suite-1", "suite-2"].map((id) => ({ ...suite, id, name: id, caseCount: 1, runCount: 1, lastWinnerArmId: null }));
   const listed = () => HtmlScene.start(BenchmarksPage, {}).loaded("suites", summaries).loaded("bandits", bandits).loaded("factories", factories);
   const open = (shown: BenchmarkComparisonMatrix = matrix) =>
