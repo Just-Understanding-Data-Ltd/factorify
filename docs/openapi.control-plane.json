@@ -3449,6 +3449,107 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "lastRuns": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "created_at": {
+                        "type": "string"
+                      },
+                      "updated_at": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "status",
+                      "created_at",
+                      "updated_at"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "openRuns": {
+                  "type": "object",
+                  "properties": {
+                    "count": {
+                      "type": "number"
+                    },
+                    "oldest": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "created_at": {
+                              "type": "string"
+                            },
+                            "updated_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "status",
+                            "created_at",
+                            "updated_at"
+                          ],
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "oldest"
+                  ],
+                  "additionalProperties": true
+                },
+                "obstacle": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "timing",
+                            "factory",
+                            "skipping",
+                            "waiting",
+                            "missed"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "message"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -3597,7 +3698,10 @@
           "batchSize": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50,
+                "description": "How many runs it starts each time"
               },
               {
                 "type": "null"
@@ -3753,6 +3857,107 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "lastRuns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "openRuns": {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "number"
+                  },
+                  "oldest": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "status",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": true
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "count",
+                  "oldest"
+                ],
+                "additionalProperties": true
+              },
+              "obstacle": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "timing",
+                          "factory",
+                          "skipping",
+                          "waiting",
+                          "missed"
+                        ]
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "message"
+                    ],
+                    "additionalProperties": true
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -3951,6 +4156,107 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "lastRuns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "openRuns": {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "number"
+                  },
+                  "oldest": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "status",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": true
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "count",
+                  "oldest"
+                ],
+                "additionalProperties": true
+              },
+              "obstacle": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "timing",
+                          "factory",
+                          "skipping",
+                          "waiting",
+                          "missed"
+                        ]
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "message"
+                    ],
+                    "additionalProperties": true
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -4081,7 +4387,10 @@
           "batchSize": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50,
+                "description": "How many runs it starts each time"
               },
               {
                 "type": "null"
@@ -4233,6 +4542,107 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "lastRuns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "openRuns": {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "number"
+                  },
+                  "oldest": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "status",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "additionalProperties": true
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "count",
+                  "oldest"
+                ],
+                "additionalProperties": true
+              },
+              "obstacle": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "timing",
+                          "factory",
+                          "skipping",
+                          "waiting",
+                          "missed"
+                        ]
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "message"
+                    ],
+                    "additionalProperties": true
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -11785,6 +12195,12 @@
               "type": "string"
             }
           },
+          "openFlowIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "instances": {
             "type": "array",
             "items": {
@@ -12350,6 +12766,16 @@
               }
             ]
           },
+          "failedOAuthFlow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderSignIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "offered": {
             "anyOf": [
               {
@@ -12692,6 +13118,9 @@
         "properties": {
           "authMethod": {
             "type": "string"
+          },
+          "workerId": {
+            "type": "string"
           }
         },
         "required": []
@@ -12992,6 +13421,16 @@
                 },
                 "updatedAt": {
                   "type": "string"
+                },
+                "obstacle": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -13263,6 +13702,16 @@
               },
               "updatedAt": {
                 "type": "string"
+              },
+              "obstacle": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -13630,6 +14079,16 @@
               },
               "updatedAt": {
                 "type": "string"
+              },
+              "obstacle": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -22198,7 +22657,7 @@
         "tags": [
           "Providers"
         ],
-        "summary": "Start a sign-in flow for a provider, for a worker to pick up and drive.",
+        "summary": "Start a sign-in flow for a provider, for the named worker to pick up and drive, or else any.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {

@@ -157,7 +157,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `POST /v1/workers/oauth/update` | worker | Record a worker's progress on a sign-in flow and the sign-in state and models it found for each provider |
 | `GET /v1/providers` | operator or worker | List every provider with its sign-in state and its models, each with the settings it takes. Keys appear only as a masked hint |
 | `POST /v1/providers` | operator | Add a custom provider, optionally with an API key stored encrypted |
-| `POST /v1/providers/{providerId}/oauth/start` | operator | Start a sign-in flow for a provider, for a worker to pick up and drive |
+| `POST /v1/providers/{providerId}/oauth/start` | operator | Start a sign-in flow for a provider, for the named worker to pick up and drive, or else any |
 | `GET /v1/providers/{providerId}/oauth/flows/{flowId}` | operator | Read a sign-in flow: its status, sign-in URL and the worker's last message |
 | `POST /v1/providers/{providerId}/oauth/flows/{flowId}/code` | operator | Pass the one-time code the operator copied from the sign-in page to the worker's login |
 | `POST /v1/providers/{providerId}/oauth/flows/{flowId}/cancel` | operator | Cancel a sign-in flow. A flow that has already ended keeps its final state |
