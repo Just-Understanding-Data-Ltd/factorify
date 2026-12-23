@@ -314,6 +314,20 @@ describe("the page of a run from before workflows were code", () => {
     thread("judge").expect(text("A score")).toExist().expect(text("A draft")).toBeAbsent();
     thread("render").expect(text("A score")).toExist().expect(text("A draft")).toExist();
   });
+
+  it("still shows where an old conversation was marked as compacted, and takes no token figures from it", () => {
+    const usage = {
+      id: "i1", run_id: "run_1", session_id: "s1", stage_id: "write", protocol: "claude-agent-rpc", turn_index: 0, item_type: "token_usage", status: "completed", title: "", detail_text: "",
+      payload_json: "{}", duration_ms: null, used_tokens: 92_000, max_tokens: 200_000, cached_tokens: null, reasoning_tokens: null,
+      created_at: "2026-12-21T07:00:00Z", updated_at: "2026-12-21T07:00:00Z",
+    };
+    const compaction = { ...usage, id: "i2", item_type: "context_compaction", title: "Context compacted", used_tokens: 28_000, max_tokens: 100_000 };
+    HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1" })
+      .loaded("hierarchy", olderRunData({}, { streamItems: [usage, compaction] }))
+      .expect(text("Context compacted")).toExist()
+      .expect(text("92k / 200k (46%)")).toExist()
+      .expect(button(/Compact/)).toBeAbsent();
+  });
 });
 
 describe("where a run is, in a list", () => {

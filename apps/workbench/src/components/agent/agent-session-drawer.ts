@@ -39,7 +39,6 @@ export const AgentDrawerStateSchema = Schema.Struct({
   expandedGroupIds: Schema.Array(Schema.String),
   expandedItemIds: Schema.Array(Schema.String),
   uploading: Schema.Boolean,
-  compacting: Schema.Boolean,
   submitting: Schema.Boolean,
   dragActive: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
@@ -59,7 +58,6 @@ export const initialAgentDrawerState: AgentDrawerState = {
   expandedGroupIds: [],
   expandedItemIds: [],
   uploading: false,
-  compacting: false,
   submitting: false,
   dragActive: false,
   error: null,
@@ -144,7 +142,6 @@ export const AgentSessionDrawer = <Msg>(
     readonly onClose: Msg;
     readonly onSelectSession: (sessionId: string) => Msg;
     readonly onProtocolChange: (protocol: string) => Msg;
-    readonly onCompact: Msg;
     readonly onToggleWorkGroup: (groupId: string) => Msg;
     readonly onToggleWorkItem: (itemId: string) => Msg;
     readonly onResolveApproval: (approvalId: string, decision: "approve" | "reject" | "rewind") => Msg;
@@ -229,12 +226,7 @@ export const AgentSessionDrawer = <Msg>(
             : null,
         ),
 
-        T3ContextBar(h, {
-          usage,
-          protocol: activeProtocol,
-          compacting: opts.state.compacting,
-          onCompact: opts.onCompact,
-        }),
+        T3ContextBar(h, { usage, protocol: activeProtocol }),
 
         h.div.class("flex-1 overflow-y-auto px-4 py-3 space-y-2.5").children(
           timeline.length === 0 && opts.pendingApprovals.length === 0

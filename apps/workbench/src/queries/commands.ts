@@ -253,22 +253,6 @@ export class SendWorkflowSignalCommand extends Command.Service<SendWorkflowSigna
   static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.sendWorkflowSignal));
 }
 
-export class CompactSessionCommand extends Command.Service<CompactSessionCommand>()(
-  "workbench/CompactSession",
-  {
-    args: {
-      runId: Schema.String,
-      sessionId: optStr,
-      stageId: optStr,
-    },
-    success: ApiAckResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [RunDetailTag, SessionsTag, EventsTag],
-  },
-) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.compactSession));
-}
-
 /** Says what a reviewer thinks of a run. */
 export class SubmitReviewCommand extends Command.Service<SubmitReviewCommand>()("workbench/SubmitReview", {
   args: {
@@ -425,7 +409,6 @@ export const CommandsLayer = Layer.mergeAll(
   ResetWorkflowViewCommand.layer,
   ResumeRunCommand.layer,
   SendWorkflowSignalCommand.layer,
-  CompactSessionCommand.layer,
   SubmitReviewCommand.layer,
   OpenComparisonCommand.layer,
   AnswerComparisonCommand.layer,

@@ -247,7 +247,7 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     const hgJson = await readJson(hierGrand, Schema.Struct({ breadcrumb: Schema.Array(Schema.Struct({ id: Schema.String })) }));
     expect(hgJson.breadcrumb.map((b) => b.id)).toEqual(["run_root_1", "run_child_1", "run_grand_1"]);
 
-    // T3-style live streaming items (delta append + tool call + context compaction)
+    // T3-style live streaming items (delta append)
     const st1 = await postJson(`${base}/v1/runs/run_root_1/stream-events`, {
       itemId: "itm_msg_1",
       sessionId: "ses_canon_1",
@@ -272,12 +272,6 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     expect(st2.status).toBe(200);
     const st2Json = await readJson(st2, Schema.Struct({ item: Schema.Struct({ detail_text: Schema.String }) }));
     expect(st2Json.item.detail_text).toBe("Analyzing hook pacing.");
-
-    const cmpRes = await postJson(`${base}/v1/runs/run_root_1/compact`, { sessionId: "ses_canon_1", stageId: "generate" });
-    expect(cmpRes.status).toBe(200);
-    const cmpJson = await readJson(cmpRes, Schema.Struct({ beforeTokens: Schema.Number, afterTokens: Schema.Number }));
-    expect(cmpJson.beforeTokens).toBe(64000);
-    expect(cmpJson.afterTokens).toBeLessThan(64000);
 
     // Provider quota pacing endpoints
     const pqPost = await postJson(`${base}/v1/bandits/provider-quotas`, {

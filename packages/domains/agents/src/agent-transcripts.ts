@@ -1,9 +1,9 @@
 /**
  * Agent transcripts on the control-plane SQLite database: the messages of a run's agent sessions
- * (a forked session reads through to the turns it was forked from), the live items an agent
- * streams, and compacting a session's context.
+ * (a forked session reads through to the turns it was forked from), and the live items an agent
+ * streams.
  */
-import { and, asc, desc, eq, isNotNull, lte, max } from "drizzle-orm";
+import { and, asc, eq, lte, max } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { resolveRunAttachments } from "@domains/factory-runs";
 import { currentProtocol } from "@factorify/provider-registry/catalog";
@@ -45,25 +45,6 @@ export interface AgentStreamItemInput {
   readonly maxTokens?: number | undefined;
   readonly cachedTokens?: number | undefined;
   readonly reasoningTokens?: number | undefined;
-}
-
-export interface SessionCompactionInput {
-  /** The session to compact; the run's most recently updated session when absent. */
-  readonly sessionId?: string | undefined;
-  readonly stageId?: string | undefined;
-  /** Recent turns kept as they are, clamped to 1..10 (default 2). */
-  readonly keepRecentTurns?: number | undefined;
-  readonly summaryNote?: string | undefined;
-}
-
-export interface SessionCompaction {
-  readonly item: AgentStreamItem;
-  readonly sessionId: string;
-  readonly stageId: string;
-  readonly beforeTokens: number;
-  readonly afterTokens: number;
-  readonly maxTokens: number;
-  readonly compactedCount: number;
 }
 
 export interface TranscriptFilter {
@@ -317,73 +298,6 @@ export const makeAgentTranscripts = (db: ControlPlaneSqlite) => ({
         return { ok: true as const, value };
       }, IMMEDIATE),
     ).pipe(Effect.flatMap(orRuleFailure)),
-
-  /**
-   * Compact a session's context: record a context_compaction stream item that summarises the older
-   * turns and keeps the recent ones, with the token estimate before and after.
-   */
-  compactSession: (runId: string, input: SessionCompactionInput): Effect.Effect<SessionCompaction, AgentTranscriptError> =>
-    attempt("tx", () =>
-      db.transaction((tx) => {
-        const ts = new Date().toISOString();
-        const session = findRunSession(tx, runId, input.sessionId);
-        const sessionId = input.sessionId ?? session?.session_id ?? `ses_${runId.slice(0, 10)}`;
-        const stageId = input.stageId ?? session?.stage_id ?? "generate";
-        const protocol = session?.protocol ?? "claude-agent-rpc";
-
-        const turns = tx
-          .select({ content_text: agentMessages.content_text })
-          .from(agentMessages)
-          .where(and(eq(agentMessages.run_id, runId), eq(agentMessages.session_id, sessionId)))
-          .all();
-        const latestUsage = tx
-          .select({ used_tokens: agentStreamItems.used_tokens, max_tokens: agentStreamItems.max_tokens })
-          .from(agentStreamItems)
-          .where(
-            and(
-              eq(agentStreamItems.run_id, runId),
-              eq(agentStreamItems.session_id, sessionId),
-              isNotNull(agentStreamItems.used_tokens),
-            ),
-          )
-          .orderBy(desc(agentStreamItems.updated_at))
-          .limit(1)
-          .get();
-
-        const charTokens = Math.max(2400, Math.round(turns.reduce((acc, turn) => acc + turn.content_text.length, 0) / 3.5));
-        const beforeTokens = latestUsage?.used_tokens ?? charTokens;
-        const maxTokens = latestUsage?.max_tokens ?? 200_000;
-        const keepRecent = Math.max(1, Math.min(10, input.keepRecentTurns ?? 2));
-        const compactedCount = Math.max(0, turns.length - keepRecent);
-        const afterTokens = Math.max(1200, Math.round(beforeTokens * 0.28));
-        const summary =
-          input.summaryNote?.trim() ||
-          `Compacted ${compactedCount > 0 ? `${compactedCount} earlier turns` : "working context"} (${Math.round(beforeTokens / 1000)}k -> ${Math.round(afterTokens / 1000)}k tokens)`;
-
-        const item = tx
-          .insert(agentStreamItems)
-          .values({
-            id: newHexId("cmp"),
-            run_id: runId,
-            session_id: sessionId,
-            stage_id: stageId,
-            protocol,
-            turn_index: turns.length,
-            item_type: "context_compaction",
-            status: "completed",
-            title: "Context compacted",
-            detail_text: summary,
-            payload_json: JSON.stringify({ beforeTokens, afterTokens, maxTokens, compactedCount, keepRecent }),
-            used_tokens: afterTokens,
-            max_tokens: maxTokens,
-            created_at: ts,
-            updated_at: ts,
-          })
-          .returning()
-          .get();
-        return { item, sessionId, stageId, beforeTokens, afterTokens, maxTokens, compactedCount };
-      }, IMMEDIATE),
-    ),
 });
 
 export type AgentTranscripts = ReturnType<typeof makeAgentTranscripts>;

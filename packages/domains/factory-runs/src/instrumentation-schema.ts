@@ -72,6 +72,7 @@ export const FactoryEventTypeSchema = Schema.Literals([
   "attachment_uploaded",
   "agent_message_recorded",
   "session_forked",
+  // Written before compacting was removed.
   "session_compacted",
   "workflow_signal_waiting",
   "workflow_signal_sent",

@@ -131,7 +131,6 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/runs/{runId}/messages` | worker | Add a message to a conversation |
 | `GET /v1/runs/{runId}/stream-events` | operator | List what a run's agents did as they worked: thoughts, tool calls and output |
 | `POST /v1/runs/{runId}/stream-events` | worker | Record something an agent did as it works |
-| `POST /v1/runs/{runId}/compact` | operator | Shorten an agent's conversation, and mark where |
 | `GET /v1/runs/{runId}/signals` | operator | List the signals sent to a run |
 | `POST /v1/runs/{runId}/signals` | operator | Send a run a signal |
 | `POST /v1/runs/{runId}/signals/await` | worker | Take a signal, or wait for it |

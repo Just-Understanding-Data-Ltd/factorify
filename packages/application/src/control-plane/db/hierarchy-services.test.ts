@@ -132,41 +132,4 @@ describe("agent transcript service", () => {
     });
     db.raw.close();
   });
-
-  it("compacts the run's latest session from its last reported token usage", async () => {
-    const db = await run(openTestDb());
-    const transcripts = makeAgentTranscripts(db.orm);
-    addSession(db, "old", "run_a", "2026-12-01T00:00:00.000Z");
-    addSession(db, "new", "run_a", "2026-12-02T00:00:00.000Z");
-    for (const text of ["a", "b", "c", "d"]) {
-      await run(transcripts.recordMessage("run_a", { sessionId: "new", stageId: "edit", role: "user", contentText: text }));
-    }
-    await run(
-      transcripts.upsertStreamItem("run_a", {
-        sessionId: "new",
-        stageId: "edit",
-        itemType: "token_usage",
-        usedTokens: 100_000,
-        maxTokens: 400_000,
-      }),
-    );
-
-    const out = await run(transcripts.compactSession("run_a", {}));
-    expect(out).toMatchObject({
-      sessionId: "new",
-      stageId: "edit",
-      beforeTokens: 100_000,
-      afterTokens: 28_000,
-      maxTokens: 400_000,
-      compactedCount: 2,
-    });
-    expect(out.item).toMatchObject({
-      item_type: "context_compaction",
-      protocol: "codex-app-server",
-      turn_index: 4,
-      used_tokens: 28_000,
-      detail_text: "Compacted 2 earlier turns (100k -> 28k tokens)",
-    });
-    db.raw.close();
-  });
 });

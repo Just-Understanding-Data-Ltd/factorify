@@ -5,7 +5,7 @@ import { SignalModalStateSchema } from "@wb/components/workflows/send-signal-mod
 import { AttachmentRefSchema, WorkflowViewTabIdSchema } from "@wb/domain/types";
 
 /** What was under way when an action ends, so that it ends nothing else. */
-const DetailAction = Schema.Literals(["rewind", "compact", "send", "signal", "view", "benchmark"]);
+const DetailAction = Schema.Literals(["rewind", "send", "signal", "view", "benchmark"]);
 export type DetailAction = typeof DetailAction.Type;
 
 /** Everything that can happen on a run's page. */
@@ -35,7 +35,6 @@ export const DetailMsg = UiSchema.TaggedEnum({
   CloseAgentDrawer: {},
   DrawerSelectSession: { sessionId: Schema.String },
   DrawerProtocolChanged: { protocol: Schema.String },
-  DrawerCompact: {},
   DrawerToggleWorkGroup: { groupId: Schema.String },
   DrawerToggleWorkItem: { itemId: Schema.String },
   DrawerResolveApproval: { approvalId: Schema.String, decision: Schema.Literals(["approve", "reject", "rewind"]) },

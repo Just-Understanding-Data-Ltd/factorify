@@ -133,7 +133,6 @@ const AgentStreamItemTypeSchema = Schema.Literals([
   "image_view",
   "message_delta",
   "approval_request",
-  "context_compaction",
   "token_usage",
 ]);
 
@@ -163,14 +162,6 @@ export const AgentStreamItemUpsertInputSchema = Schema.Struct({
   reasoningTokens: Schema.optional(Schema.Number),
 });
 export type AgentStreamItemUpsertInput = typeof AgentStreamItemUpsertInputSchema.Type;
-
-export const SessionCompactInputSchema = Schema.Struct({
-  sessionId: Schema.optional(Schema.String),
-  stageId: Schema.optional(Schema.String),
-  keepRecentTurns: Schema.optional(Schema.Number),
-  summaryNote: Schema.optional(Schema.String),
-});
-export type SessionCompactInput = typeof SessionCompactInputSchema.Type;
 
 export const SendWorkflowSignalInputSchema = Schema.Struct({
   signalName: Schema.String,

@@ -234,7 +234,6 @@ const makeClient = () => {
         attachmentIds: p.attachmentIds?.length ? p.attachmentIds : undefined,
       }),
     sendWorkflowSignal: (p: Input<typeof cp.workflowSignals.sendRunSignal>) => call(ApiAckResponseSchema, cp.workflowSignals.sendRunSignal, p),
-    compactSession: (p: Input<typeof cp.runTranscripts.compactRunSession>) => call(ApiAckResponseSchema, cp.runTranscripts.compactRunSession, p),
 
     createQueue: (p: Input<typeof cp.queues.createQueue>) => call(ApiAckResponseSchema, cp.queues.createQueue, p),
     queueAction: (queueId: string, action: keyof typeof QUEUE_ACTIONS) => call(ApiAckResponseSchema, QUEUE_ACTIONS[action], { queueId }),

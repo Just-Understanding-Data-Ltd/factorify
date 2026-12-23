@@ -332,17 +332,6 @@ export const EXTRA_CONTROL_PLANE_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     responseExample: '{"ok":true,"item":{"id":"itm_123","item_type":"command_execution","status":"completed"}}',
   },
   {
-    method: "POST",
-    path: "/v1/runs/{runId}/compact",
-    tag: "Runs & DAG",
-    summary: "Shorten an agent's conversation, and mark where",
-    description: "Reduces active context token footprint, records a context_compaction stream boundary, and emits live SSE updates.",
-    auth: "tailscale-operator",
-    requestSchemaName: "SessionCompactInput",
-    curlExample: `curl -X POST $FACTORIFY_URL/v1/runs/run_123/compact -H "Content-Type: application/json" -d '{"sessionId":"ses_1","keepRecentTurns":2}'`,
-    responseExample: '{"ok":true,"sessionId":"ses_1","beforeTokens":84000,"afterTokens":23520}',
-  },
-  {
     method: "GET",
     path: "/v1/runs/{runId}/signals",
     tag: "Runs & DAG",
