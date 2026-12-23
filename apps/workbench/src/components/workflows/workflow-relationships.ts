@@ -4,7 +4,7 @@ import { Chevron } from "@wb/components/shared/chevron";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
+import { RowsTable } from "@wb/components/ui/data-table";
 import type { ChildWorkflowNode, WorkflowHierarchyData } from "@wb/domain/types";
 import { currentStep, runDurationMs } from "@wb/domain/run-status";
 import { flattenChildWorkflows } from "@wb/domain/workflow-history";
@@ -101,35 +101,19 @@ export const WorkflowRelationshipsPanel = <Msg>(
                 h.div.class("space-y-2").children(
                   opts.data.childrenTree.map((ch) => renderChildBranch(h, ch, 0, opts.onOpenWorkflow)),
                 ),
-                Table(h).children(
-                  TableHeader(h).children(
-                    TableRow(h).children(
-                      TableHead(h).children("Status"),
-                      TableHead(h).children("Child Run ID"),
-                      TableHead(h).children("Started By"),
-                      TableHead(h).children("Factory"),
-                      TableHead(h).children("Step"),
-                      TableHead(h).children("Duration"),
-                    ),
-                  ),
-                  TableBody(h).children(
-                    flatChildren.map((c) =>
-                      TableRow(h, { class: "cursor-pointer" })
-                        .key(c.id)
-                        .on("click", () => opts.onOpenWorkflow(c.id))
-                        .children(
-                          TableCell(h).children(StatusBadge(h, c.status)),
-                          TableCell(h, { class: "font-mono text-xs text-sky-400" }).children(c.id),
-                          TableCell(h, { class: "font-mono text-xs" }).children(c.parent_stage_id ?? "-"),
-                          TableCell(h, { class: "font-mono text-xs" }).children(c.factory_id),
-                          TableCell(h, { class: "font-mono text-xs" }).children(currentStep(c) ?? "-"),
-                          TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(
-                            fmtDuration(runDurationMs(c)),
-                          ),
-                        ),
-                    ),
-                  ),
-                ),
+                RowsTable(h, {
+                  rows: flatChildren,
+                  rowKey: (c) => c.id,
+                  onRowClick: (c) => opts.onOpenWorkflow(c.id),
+                  columns: [
+                    { id: "status", header: "Status", render: (c) => StatusBadge(h, c.status) },
+                    { id: "id", header: "Child Run ID", cellClass: "font-mono text-xs text-sky-400", render: (c) => c.id },
+                    { id: "by", header: "Started By", cellClass: "font-mono text-xs", render: (c) => c.parent_stage_id ?? "-" },
+                    { id: "factory", header: "Factory", cellClass: "font-mono text-xs", render: (c) => c.factory_id },
+                    { id: "step", header: "Step", cellClass: "font-mono text-xs", render: (c) => currentStep(c) ?? "-" },
+                    { id: "duration", header: "Duration", cellClass: "font-mono text-xs text-muted-foreground", render: (c) => fmtDuration(runDurationMs(c)) },
+                  ],
+                }),
               ),
         )
       : null,

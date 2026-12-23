@@ -32,7 +32,7 @@ import {
   TriggerScheduleCommand,
   UpdateScheduleCommand,
 } from "./queries";
-import { navigatePush, WorkbenchRoute } from "./routes";
+import { navigatePush, openRun, WorkbenchRoute } from "./routes";
 import { anyAnswer, button, choice } from "./testing";
 import { armRow, factoryRow, runRow, worker } from "./testing/fixtures";
 
@@ -295,6 +295,11 @@ describe("the dashboard", () => {
 
   it("counts runs, workers and spend", () => {
     for (const words of ["42", "1 / 2", "$1.0000", "Cap: $5.0000", "Spend Caps: ON", "Provider Pacing: Optional"]) open().expect(text(words)).toExist();
+  });
+
+  it("lists the last runs, and opens the one that is clicked", () => {
+    const run = Locator.tag("tr").pipe(Locator.inside(Locator.tag("tbody")));
+    open().expect(run).toHaveText(/run_1.*Tides/).click(run).expectHas(openRun("run_1"));
   });
 
   it("has one quiet notice of the settings that do not count, and none when they all do", () => {
