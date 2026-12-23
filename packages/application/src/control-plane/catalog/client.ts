@@ -63,6 +63,9 @@ const decodeErrorMessage = Schema.decodeUnknownOption(Schema.Struct({ error: Sch
 const scalarText = (value: Schema.Json): string | undefined =>
   typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : undefined;
 
+/** A value as one part of a URL's path. None for a value that every URL leaves out: the request would reach another operation. */
+export const pathSegment = (value: string): string | undefined => (/^\.{0,2}$/.test(value) ? undefined : encodeURIComponent(value));
+
 /** Fill the request from the input, and check the input exactly as the server will decode it. */
 const prepare = (
   baseUrl: string,
@@ -86,9 +89,10 @@ const prepare = (
       const name = segment.slice(1);
       const value = fields.get(name);
       const text = value === undefined ? undefined : scalarText(value);
-      if (!text) return yield* refuse(`${entry.id}: path parameter ${name} needs a value`);
+      const part = text === undefined ? undefined : pathSegment(text);
+      if (text === undefined || part === undefined) return yield* refuse(`${entry.id}: path parameter ${name} needs a value, and not "." or ".."`);
       pathParams[name] = text;
-      segments.push(encodeURIComponent(text));
+      segments.push(part);
       fields.delete(name);
     }
 
