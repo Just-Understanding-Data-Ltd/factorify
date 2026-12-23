@@ -3,7 +3,6 @@ import type { Comparison, ComparisonOutcome } from "@factorify/sdk/protocol";
 import { CompareEvents, ReviewEvents, standardComparison, standardPage } from "@factorify/sdk/review";
 import { compareProps, reviewProps, type TestReview } from "@factorify/sdk/testing";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Dialog, DialogEvents } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import { CompareWith, CompareWithEvents } from "./components/compare-with";
@@ -13,7 +12,7 @@ import { RunReview, RunReviewEvents } from "./components/run-review";
 import { toast, ToastProvider } from "../../components/ui/sonner";
 import { AnswerComparisonCommand, DecideComparedCommand, OpenComparisonCommand } from "./queries";
 import { openComparisonPage, openRun } from "../../lib/routes";
-import { anyAnswer, button, choice } from "../../testing";
+import { anyAnswer, button, choice, escaped } from "../../testing";
 import { busy, runRow } from "../../testing/fixtures";
 
 const { text } = Locator;
@@ -185,6 +184,6 @@ describe("picking another run to compare with", () => {
   });
 
   it("says when there is none, and closes", () => {
-    open(runs.slice(0, 1)).expect(text("There is no other run to compare it with")).toExist().childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" })).emitted(CompareWithEvents.Closed());
+    open(runs.slice(0, 1)).expect(text("There is no other run to compare it with")).toExist().childEmit(...escaped).emitted(CompareWithEvents.Closed());
   });
 });

@@ -1,12 +1,11 @@
 import type { Component } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Dialog, DialogEvents } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
 import { toast, ToastProvider } from "../../components/ui/sonner";
 import { refresh } from "../../lib/queries";
 import { navigatePush, navigateReplace, WorkbenchRoute } from "../../lib/routes";
-import { anyAnswer, button, row } from "../../testing";
+import { anyAnswer, button, escaped, row } from "../../testing";
 import { armRow, banditsData, busy, factories, nobodySaidAnything } from "../../testing/fixtures";
 import { BanditsPage } from "./bandits-page";
 import { DecayBanditsCommand, SampleBanditCommand } from "./queries";
@@ -137,7 +136,7 @@ describe("how a new run gets its arm", () => {
       .sent(ToastProvider, says("The old results of 2 arms count less now"))
       .expect(asked).toBeAbsent();
     ask({}).expect(asked).toHaveText(/Every active arm of every factory loses 5%/).click(cut).expectHas(less());
-    ask({}).childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" })).expectNone().expect(asked).toBeAbsent();
+    ask({}).childEmit(...escaped).expectNone().expect(asked).toBeAbsent();
   });
 
   it("goes by a judge, and the page says how often that one agrees with people", () => {

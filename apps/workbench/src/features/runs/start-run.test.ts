@@ -1,11 +1,11 @@
 import { reviewProps } from "@factorify/sdk/testing";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Dialog, DialogEvents, ToggleGroup, ToggleGroupEvents } from "effect/ui/kit";
+import { ToggleGroup, ToggleGroupEvents } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
 import { openRun, runHref } from "../../lib/routes";
 import type { QueueRow, RunsPageData } from "../../lib/types";
-import { anyAnswer, button, choice, link } from "../../testing";
+import { anyAnswer, button, choice, escaped, link } from "../../testing";
 import { armRow, banditsData, busy, factoryRow, runRow } from "../../testing/fixtures";
 import { PushRunCommand } from "../queues/queries";
 import { StartRun, StartRunEvents } from "./start-run";
@@ -178,6 +178,6 @@ describe("starting a run by hand", () => {
 
   it("is left with its button, or with Escape", () => {
     open().click(button("Cancel")).emitted(StartRunEvents.Closed());
-    open().childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" })).emitted(StartRunEvents.Closed());
+    open().childEmit(...escaped).emitted(StartRunEvents.Closed());
   });
 });

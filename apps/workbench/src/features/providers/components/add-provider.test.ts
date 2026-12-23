@@ -1,9 +1,8 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Dialog } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
-import { anyAnswer, button } from "../../../testing";
+import { anyAnswer, button, escaped } from "../../../testing";
 import { busy, providerView } from "../../../testing/fixtures";
 import { CreateProviderCommand } from "../queries";
 import { AddProvider, type Agent, Agents } from "./add-provider";
@@ -69,6 +68,6 @@ describe("adding a provider", () => {
   });
 
   it("can be left", () => {
-    open().childEmit(Dialog, { _tag: "RequestedClose", reason: "escape-key" }).emitted({ _tag: "Closed" });
+    open().childEmit(...escaped).emitted({ _tag: "Closed" });
   });
 });

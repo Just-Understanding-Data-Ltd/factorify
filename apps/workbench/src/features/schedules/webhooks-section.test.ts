@@ -1,11 +1,11 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Dialog, DialogEvents, Menu, MenuEvents } from "effect/ui/kit";
+import { Menu, MenuEvents } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { beforeEach, describe, it, vi } from "vitest";
 import { toast, ToastProvider } from "../../components/ui/sonner";
 import { refresh } from "../../lib/queries";
 import type { WebhookTriggerView } from "../../lib/types";
-import { anyAnswer, button } from "../../testing";
+import { anyAnswer, button, escaped } from "../../testing";
 import { busy, factories, factoryRow } from "../../testing/fixtures";
 import { WebhookForm, WebhookFormEvents } from "./components/webhook-form";
 import { WebhookTest, WebhookTestEvents } from "./components/webhook-test";
@@ -83,7 +83,7 @@ describe("the webhooks", () => {
   it("say how they are called later on, without the secret", () => {
     const how = open([site]).childEmit(...picked("wh-1", "how"));
     how.expect(text('How to call "Site"')).toExist().expect(text("whse••••85bb")).toExist();
-    how.childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" })).expect(text('How to call "Site"')).toBeAbsent();
+    how.childEmit(...escaped).expect(text('How to call "Site"')).toBeAbsent();
   });
 
   it("say in words that nobody told where a call has what the factory needs, and lead to where to tell it", () => {
@@ -102,7 +102,7 @@ describe("the webhooks", () => {
   it("are deleted only once somebody has said so, knowing what stays", () => {
     const asked = open([site, form]).childEmit(...picked("wh-1", "delete"));
     asked.expect(text('Delete "Site"?')).toExist().expect(text("Calls to its address are refused from then on. The 12 runs that it has started stay.")).toExist().expectNone();
-    asked.childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" })).expect(text('Delete "Site"?')).toBeAbsent().expectNone();
+    asked.childEmit(...escaped).expect(text('Delete "Site"?')).toBeAbsent().expectNone();
     open([site, form]).childEmit(...picked("wh-2", "delete")).expect(text("Calls to its address are refused from then on. It has not started a run yet.")).toExist()
       .click(button("Delete"))
       .expectHas(DeleteWebhookCommand.make({ triggerId: "wh-2" }).pipe(anyAnswer))
@@ -117,12 +117,12 @@ describe("the webhooks", () => {
       .click(button("Delete")).expect(role("alert")).toBeAbsent()
       .resolve(DeleteWebhookCommand, { ok: true }).expect(text('Delete "Site"?')).toBeAbsent();
     // Beside the list, when the question was closed by then.
-    open([site]).childEmit(...picked("wh-1", "delete")).click(button("Delete")).keepPending(DeleteWebhookCommand).childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" }))
+    open([site]).childEmit(...picked("wh-1", "delete")).click(button("Delete")).keepPending(DeleteWebhookCommand).childEmit(...escaped)
       .fail(DeleteWebhookCommand, busy).sent(ToastProvider, toast.error({ id: "webhook-error", title: "That did not work", description: "Busy" }));
   });
 
   it("close nothing but the question once one is deleted: not a form that somebody has begun meanwhile", () => {
-    open([site]).childEmit(...picked("wh-1", "delete")).click(button("Delete")).keepPending(DeleteWebhookCommand).childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" }))
+    open([site]).childEmit(...picked("wh-1", "delete")).click(button("Delete")).keepPending(DeleteWebhookCommand).childEmit(...escaped)
       .click(button("New webhook")).resolve(DeleteWebhookCommand, { ok: true }).sent(ToastProvider, toast.success({ id: "webhook-done", title: 'Deleted "Site"' }))
       .childEmit(WebhookForm, "webhook form", WebhookFormEvents.Closed());
   });

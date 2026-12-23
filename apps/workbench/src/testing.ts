@@ -5,6 +5,7 @@ import { Effect, Layer, Schema } from "effect";
 import { Command, Router, UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, TestHtmlHost } from "effect/ui/html/testing";
+import { Dialog, DialogEvents } from "effect/ui/kit";
 import { Locator, TestHost } from "effect/ui/testing";
 import { vi } from "vitest";
 import { App } from "./app/app";
@@ -29,6 +30,9 @@ export const choice = (value: string) =>
 export const click = (other: Partial<Html.PointerPayload> = {}): Html.PointerPayload => ({
   button: 0, x: 0, y: 0, shift: false, ctrl: false, alt: false, meta: false, pointerId: 1, pointerType: "mouse", ...other,
 });
+
+/** What a dialog tells when somebody presses Escape. A scene does not press keys in one, so that is said for it: `.childEmit(...escaped)`. */
+export const escaped = [Dialog, DialogEvents.RequestedClose({ reason: "escape-key" })] as const;
 
 export const Answered = UiSchema.TaggedEnum({ Answered: {} });
 const answered = () => Answered.Answered();

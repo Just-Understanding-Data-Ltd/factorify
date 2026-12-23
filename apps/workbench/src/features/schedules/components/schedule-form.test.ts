@@ -1,10 +1,10 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Collapsible, CollapsibleEvents, Dialog, DialogEvents, ToggleGroup, ToggleGroupEvents } from "effect/ui/kit";
+import { Collapsible, CollapsibleEvents, ToggleGroup, ToggleGroupEvents } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { beforeEach, describe, it, vi } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
 import type { WorkflowScheduleRow } from "../../../lib/types";
-import { anyAnswer, button, choice } from "../../../testing";
+import { anyAnswer, button, choice, escaped } from "../../../testing";
 import { armRow, banditsData, busy, factories, factoryRow } from "../../../testing/fixtures";
 import { CreateScheduleCommand, UpdateScheduleCommand } from "../queries";
 import { NEW_TIMING } from "../timing-choice";
@@ -177,7 +177,7 @@ describe("the form of a schedule", () => {
 
   it("stays until there is an answer, so that nobody takes for saved what was not", () => {
     open(saved).type(box("Name"), "Tide").click(save).keepPending(UpdateScheduleCommand).expect(button("Saving...")).toHaveAttribute("aria-disabled", "true").expect(button("Cancel")).toBeDisabled()
-      .childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" }))
+      .childEmit(...escaped)
       .fail(UpdateScheduleCommand, busy).expect(role("alert")).toHaveText("It was not saved. Busy")
       .click(button("Cancel")).emitted(ScheduleFormEvents.Closed());
   });

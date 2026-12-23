@@ -1,12 +1,11 @@
 import { describe, it } from "vitest";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Dialog, DialogEvents } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { reasoningOption } from "@factorify/provider-core/model";
 import type { BanditArmRow, FactoryRow } from "../../lib/types";
 import { CreateBanditArmCommand } from "./queries";
 import { BanditsPage } from "./bandits-page";
-import { anyAnswer, button } from "../../testing";
+import { anyAnswer, button, escaped } from "../../testing";
 import { armRow, banditsData, factoryRow, nobodySaidAnything, providerView } from "../../testing/fixtures";
 
 const { and, attr, inside, tag, text } = Locator;
@@ -94,7 +93,7 @@ describe("the agents of an arm", () => {
 
   it("are left as they were when somebody thinks better of it", () => {
     const dialog = role("dialog", { name: "Try other agents" });
-    page({}).click(button(TRY)).expect(dialog).toExist().childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" })).expectNone().expect(dialog).toBeAbsent();
+    page({}).click(button(TRY)).expect(dialog).toExist().childEmit(...escaped).expectNone().expect(dialog).toBeAbsent();
   });
 
   it("can name any model while no worker has listed them", () => {

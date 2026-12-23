@@ -1,11 +1,11 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Dialog, DialogEvents, Menu, MenuEvents } from "effect/ui/kit";
+import { Menu, MenuEvents } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { beforeEach, describe, it, vi } from "vitest";
 import { toast, ToastProvider } from "../../components/ui/sonner";
 import { refresh } from "../../lib/queries";
 import type { WorkflowScheduleRow } from "../../lib/types";
-import { anyAnswer, button } from "../../testing";
+import { anyAnswer, button, escaped } from "../../testing";
 import { busy, factories } from "../../testing/fixtures";
 import { ScheduleForm, ScheduleFormEvents } from "./components/schedule-form";
 import { DeleteScheduleCommand, TriggerScheduleCommand, UpdateScheduleCommand } from "./queries";
@@ -81,7 +81,7 @@ describe("the schedules", () => {
   it("are deleted only once somebody has said so, knowing what stays", () => {
     const asked = open(tides, moons).childEmit(...picked("sch-1", "delete"));
     asked.expect(text('Delete "Tides"?')).toExist().expect(text("It starts no more runs. The 4 runs that it has started stay.")).toExist().expectNone();
-    asked.childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" })).expect(text('Delete "Tides"?')).toBeAbsent().expectNone();
+    asked.childEmit(...escaped).expect(text('Delete "Tides"?')).toBeAbsent().expectNone();
     open({ ...tides, total_runs: 1 }).childEmit(...picked("sch-1", "delete")).expect(text("It starts no more runs. The run that it has started stays.")).toExist();
     open(tides, moons).childEmit(...picked("sch-2", "delete")).expect(text("It has not started a run yet.")).toExist()
       .click(button("Delete"))
@@ -97,7 +97,7 @@ describe("the schedules", () => {
       .click(button("Delete")).expect(role("alert")).toBeAbsent()
       .resolve(DeleteScheduleCommand, { ok: true, deleted: true, scheduleId: "sch-1" }).expect(text('Delete "Tides"?')).toBeAbsent();
     // Beside the list, when the question was closed by then.
-    open(tides).childEmit(...picked("sch-1", "delete")).click(button("Delete")).keepPending(DeleteScheduleCommand).childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" }))
+    open(tides).childEmit(...picked("sch-1", "delete")).click(button("Delete")).keepPending(DeleteScheduleCommand).childEmit(...escaped)
       .fail(DeleteScheduleCommand, busy).sent(ToastProvider, toast.error({ id: "schedule-error", title: "That did not work", description: "Busy" }));
   });
 

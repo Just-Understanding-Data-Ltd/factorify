@@ -1,11 +1,11 @@
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Collapsible, CollapsibleEvents, Dialog, DialogEvents } from "effect/ui/kit";
+import { Collapsible, CollapsibleEvents } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
 import type { WebhookTriggerView } from "../../../lib/types";
-import { anyAnswer, button, choice } from "../../../testing";
+import { anyAnswer, button, choice, escaped } from "../../../testing";
 import { armRow, banditsData, busy, factories, factoryRow } from "../../../testing/fixtures";
 import { CreateWebhookCommand, UpdateWebhookCommand } from "../queries";
 import { WebhookForm, WebhookFormEvents } from "./webhook-form";
@@ -143,7 +143,7 @@ describe("the form of a webhook", () => {
 
   it("stays until there is an answer, for the secret of a new one comes only with that", () => {
     open().click(create).keepPending(CreateWebhookCommand).expect(button("Saving...")).toHaveAttribute("aria-disabled", "true").expect(button("Cancel")).toBeDisabled()
-      .childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" }))
+      .childEmit(...escaped)
       .resolve(CreateWebhookCommand, { trigger: saved, signingSecretOnce: "whsec_once" }).emitted(WebhookFormEvents.Created({ webhook: saved, secret: "whsec_once" }));
     open().click(create).fail(CreateWebhookCommand, busy).click(button("Cancel")).emitted(WebhookFormEvents.Closed());
   });

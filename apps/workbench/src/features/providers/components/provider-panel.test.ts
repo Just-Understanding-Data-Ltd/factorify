@@ -1,10 +1,9 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Dialog } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
 import type { ProviderCredentialView } from "../../../lib/types";
-import { anyAnswer, button } from "../../../testing";
+import { anyAnswer, button, escaped } from "../../../testing";
 import { busy, limitsLeft, providerView, signInFlow, WEEKLY } from "../../../testing/fixtures";
 import {
   CancelProviderOAuthCommand,
@@ -270,7 +269,7 @@ describe("removing a provider", () => {
   });
 
   it("asks first", () => {
-    open(team).click(button("Remove provider")).childEmit(Dialog, { _tag: "RequestedClose", reason: "close-press" }).expect(HtmlLocator.role("alertdialog")).toBeAbsent().expectNone();
+    open(team).click(button("Remove provider")).childEmit(...escaped).expect(HtmlLocator.role("alertdialog")).toBeAbsent().expectNone();
     open(team)
       .click(button("Remove provider"))
       .click(button("Remove"))
