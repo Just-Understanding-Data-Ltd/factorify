@@ -129,22 +129,29 @@ const r2Attempt = <A>(operation: string, work: (interrupted: AbortSignal) => Pro
 /** Lets go of a body nobody reads, so that its connection is free again. */
 const drop = (res: Response): void => void res.body?.cancel().catch(() => undefined);
 
+/** The slowest transfer worth waiting for, on top of the usual timeout. */
+const MIN_BYTES_PER_MS = 500;
+
+/** Stops a request that moves `bytes` when it is interrupted or takes far too long. */
+const transferSignal = (interrupted: AbortSignal, bytes: number): AbortSignal =>
+  AbortSignal.any([interrupted, AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS + Math.ceil(bytes / MIN_BYTES_PER_MS))]);
+
 interface PutTarget {
   readonly cfg: R2S3Config;
   readonly key: string;
   readonly contentType: string;
 }
 
-/** Upload a body with this hash, which R2 refuses if it does not match. */
+/** Upload a body of this hash and size. R2 refuses one that does not match the hash. */
 const putR2 = (
   { cfg, key, contentType }: PutTarget,
-  payloadSha256: string,
-  send: (interrupted: AbortSignal) => Promise<Pick<RequestInit, "body" | "signal">>,
+  { sha256, bytes }: { readonly sha256: string; readonly bytes: number },
+  open: () => Promise<NonNullable<RequestInit["body"]>>,
 ): Effect.Effect<{ readonly key: string; readonly uri: string }, R2S3Error> =>
   Effect.gen(function* () {
-    const req = buildR2SignedRequest({ cfg, method: "PUT", key, payloadSha256, contentType });
+    const req = buildR2SignedRequest({ cfg, method: "PUT", key, payloadSha256: sha256, contentType });
     const res = yield* r2Attempt("PUT", (interrupted) =>
-      send(interrupted).then((init) => fetch(req.url, { method: "PUT", headers: req.headers, ...init })),
+      open().then((body) => fetch(req.url, { method: "PUT", headers: req.headers, body, signal: transferSignal(interrupted, bytes) })),
     );
     drop(res);
     if (!res.ok) return yield* new R2S3Error({ operation: "PUT", message: `R2 PUT returned HTTP ${res.status}` });
@@ -157,27 +164,16 @@ export const putR2Buffer = (
   { readonly key: string; readonly uri: string; readonly sha256: string; readonly bytes: number },
   R2S3Error
 > => {
-  const sha256 = sha256Hex(params.body);
-  return putR2(params, sha256, () =>
-    Promise.resolve({ body: new Uint8Array(params.body), signal: AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS) }),
-  ).pipe(Effect.map((stored) => ({ ...stored, sha256, bytes: params.body.byteLength })));
+  const measured = { sha256: sha256Hex(params.body), bytes: params.body.byteLength };
+  return putR2(params, measured, () => Promise.resolve(new Uint8Array(params.body))).pipe(Effect.map((stored) => ({ ...stored, ...measured })));
 };
-
-/** The slowest transfer worth waiting for, on top of the usual timeout. */
-const MIN_BYTES_PER_MS = 500;
-
-/** Stops a request that moves `bytes` when it is interrupted or takes far too long. */
-const transferSignal = (interrupted: AbortSignal, bytes: number): AbortSignal =>
-  AbortSignal.any([interrupted, AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS + Math.ceil(bytes / MIN_BYTES_PER_MS))]);
 
 /** Upload a file without reading it into memory. `sha256` and `bytes` are what the caller measured. */
 export const putR2File = (
   params: PutTarget & { readonly path: string; readonly sha256: string; readonly bytes: number },
 ): Effect.Effect<{ readonly key: string; readonly uri: string }, R2S3Error> =>
   // A blob of a file knows its length, which R2 needs, and is read as it is sent.
-  putR2(params, params.sha256, (interrupted) =>
-    openAsBlob(params.path).then((body) => ({ body, signal: transferSignal(interrupted, params.bytes) })),
-  );
+  putR2(params, params, () => openAsBlob(params.path));
 
 /**
  * The hash of the bytes R2 gives back for a key, or undefined when it has no such object. `bytes` is
