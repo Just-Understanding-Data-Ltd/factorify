@@ -48,3 +48,13 @@ describe("secrets keyfile", () => {
     expect(cipher.decrypt([version, iv, tag, changed(data)].join(":"))).toBeNull();
   });
 });
+
+describe("the hint of a secret", () => {
+  it("shows no more of it than it hides, and enough of a long one to tell which it is", async () => {
+    const { maskKey } = await Effect.runPromise(createSecretsCipher(":memory:"));
+    for (const secret of ["abcdefghi", "hook-12345", "sk-local-1", "my-hook-2026", "sk-ant-0123456789ab"]) {
+      expect(maskKey(secret).replace("••••", "").length, maskKey(secret)).toBeLessThanOrEqual(secret.length / 2);
+    }
+    expect(maskKey("sk-ant-0123456789abc")).toBe("sk-ant••••9abc");
+  });
+});
