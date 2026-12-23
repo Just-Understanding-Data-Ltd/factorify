@@ -172,14 +172,6 @@ export const RUN_PASS_THRESHOLD_SQL = `COALESCE(CASE WHEN json_valid(factory_run
  */
 export const RUN_AI_PASSED_SQL = `(CASE WHEN rubric_score IS NOT NULL THEN rubric_score >= ${RUN_PASS_THRESHOLD_SQL} AND COALESCE(blocker_count, 0) = 0 END)`;
 
-const PassMarkRows = Schema.Array(Schema.Struct({ pass_threshold: Schema.Number }));
-
-/** A factory's pass mark as it stands, which its next runs get. A run has its own: RUN_PASS_THRESHOLD_SQL. */
-export const factoryPassMark = (db: ControlPlaneSqlite, factoryId: string): number =>
-  Schema.decodeUnknownSync(PassMarkRows)(
-    db.all(sql`SELECT rb.pass_threshold FROM factories f JOIN rubrics rb ON rb.id = f.default_rubric_id WHERE f.id = ${factoryId}`),
-  )[0]?.pass_threshold ?? DEFAULT_RUBRIC_PASS_THRESHOLD;
-
 /**
  * SQL for "a gate of the factory_runs row in scope waits for a reviewer". The human-approval
  * bucket of the run list and the queue overview both count it.

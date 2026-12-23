@@ -48,6 +48,10 @@ const liveFactory = (db: ControlPlaneSqlite, factoryId: string) => {
   };
 };
 
+/** A factory's pass mark as it stands, which its next runs get. A run has its own: RUN_PASS_THRESHOLD_SQL. */
+export const factoryPassMark = (db: ControlPlaneSqlite, factoryId: string): number =>
+  liveFactory(db, factoryId)?.rubric.passMark ?? DEFAULT_RUBRIC_PASS_THRESHOLD;
+
 /**
  * Why nobody may start a run of this factory, or undefined when they may: no worker could ever carry it
  * out, or it would be a proposal outside the limits on those (INV-GEPA-004). Every creator of runs asks
