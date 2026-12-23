@@ -29,36 +29,23 @@ export const refuse = (code: ControlPlaneError["code"], message: string): Contro
 /** SQLITE_CONSTRAINT_PRIMARYKEY and SQLITE_CONSTRAINT_UNIQUE: the row already exists. */
 const DUPLICATE_ROW_ERRCODES = new Set([1555, 2067]);
 
-export interface SqliteFailure {
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}
-
 /**
- * Classify a failed control-plane SQLite operation. Drizzle wraps the driver's error in a
+ * What a failed operation on the database fails with. Drizzle wraps the driver's error in a
  * DrizzleQueryError whose cause is the SQLite error, so the cause is read when there is one.
  */
-export const describeSqliteFailure = (op: string, err: Error | string): SqliteFailure => {
+export const describeSqliteFailure = (op: string, err: Error | string): ControlPlaneError => {
   const failure = err instanceof Error && err.cause instanceof Error ? err.cause : err;
   const errcode = failure instanceof Error && "errcode" in failure ? failure.errcode : undefined;
   if (typeof errcode === "number" && DUPLICATE_ROW_ERRCODES.has(errcode)) {
     const column = failure instanceof Error ? failure.message.replace(/^UNIQUE constraint failed:\s*/, "") : "";
-    return { code: "conflict", message: `Already exists (${column})` };
+    return refuse("conflict", `Already exists (${column})`);
   }
-  return {
-    code: "db_error",
-    message: `SQLite ${op} failed: ${failure instanceof Error ? failure.message : failure}`,
-  };
+  return refuse("db_error", `SQLite ${op} failed: ${failure instanceof Error ? failure.message : failure}`);
 };
 
-/** Runs database work, turning what SQLite throws into the domain's own error. `op` names the work in the message. */
-export const sqliteAttempt =
-  <E>(toError: (failure: SqliteFailure) => E) =>
-  <A>(op: string, body: () => A): Effect.Effect<A, E> =>
-    Effect.try({ try: body, catch: (err) => toError(describeSqliteFailure(op, err instanceof Error ? err : String(err))) });
-
 /** Runs database work. `op` names it in the message of a failure. */
-export const attempt = sqliteAttempt((failure) => new ControlPlaneError(failure));
+export const attempt = <A>(op: string, body: () => A): Effect.Effect<A, ControlPlaneError> =>
+  Effect.try({ try: body, catch: (err) => describeSqliteFailure(op, err instanceof Error ? err : String(err)) });
 
 /**
  * Runs `body` in a transaction. A refusal that it returns is what this fails with, but what it wrote before stays
@@ -69,7 +56,21 @@ export const inTransaction = <A>(
   body: (tx: ControlPlaneSqlite) => A | ControlPlaneError,
   behavior: "immediate" | "deferred" = "immediate",
 ): Effect.Effect<A, ControlPlaneError> =>
-  attempt("tx", () => db.transaction((tx) => ({ answer: body(tx) }), { behavior })).pipe(
+  attempt("tx", () => {
+    db.run(`begin ${behavior}`);
+    try {
+      const answer = body(db);
+      db.run("commit");
+      return { answer };
+    } catch (err) {
+      try {
+        db.run("rollback");
+      } catch {
+        // SQLite has ended the transaction itself, as on a full disk. Drizzle's `transaction` would report this, and not why.
+      }
+      throw err;
+    }
+  }).pipe(
     Effect.flatMap(({ answer }) => (answer instanceof ControlPlaneError ? Effect.fail(answer) : Effect.succeed(answer))),
   );
 

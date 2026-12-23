@@ -7,7 +7,7 @@ import { inferPayloadFields } from "@domains/factories";
 import { optimizerPlugin, PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { declaredAgents } from "../arm-agents";
 import type { ReviewSettings } from "@factorify/sdk/protocol";
-import { type ControlPlaneDeps, fromDomainError, useCase } from "../use-case";
+import { type ControlPlaneDeps, useCase } from "../use-case";
 import * as contract from "../catalog/factories";
 
 export const listFactories = useCase({
@@ -31,11 +31,7 @@ export const listFactories = useCase({
 export const getWorkflowView = useCase({
   ...contract.getWorkflowView,
   deps: ["workflowViews"],
-  run: (deps, { factoryId }) =>
-    deps.workflowViews.get(factoryId).pipe(
-      Effect.mapError(fromDomainError),
-      Effect.map((config) => ({ factoryId, config })),
-    ),
+  run: (deps, { factoryId }) => deps.workflowViews.get(factoryId).pipe(Effect.map((config) => ({ factoryId, config }))),
 });
 
 export const saveWorkflowView = useCase({
@@ -44,8 +40,8 @@ export const saveWorkflowView = useCase({
   run: (deps, config) =>
     Effect.gen(function* () {
       const { factoryId } = config;
-      yield* deps.workflowViews.save(factoryId, config).pipe(Effect.mapError(fromDomainError));
-      const saved = yield* deps.workflowViews.get(factoryId).pipe(Effect.mapError(fromDomainError));
+      yield* deps.workflowViews.save(factoryId, config);
+      const saved = yield* deps.workflowViews.get(factoryId);
       yield* deps.auditLog.record({
         actor: "operator",
         action: "workflow_view.updated",
@@ -62,7 +58,7 @@ export const resetWorkflowView = useCase({
   deps: ["workflowViews", "auditLog"],
   run: (deps, { factoryId }) =>
     Effect.gen(function* () {
-      const config = yield* deps.workflowViews.reset(factoryId).pipe(Effect.mapError(fromDomainError));
+      const config = yield* deps.workflowViews.reset(factoryId);
       yield* deps.auditLog.record({ actor: "operator", action: "workflow_view.reset", resourceType: "factory", resourceId: factoryId });
       return { ok: true as const, factoryId, config };
     }),

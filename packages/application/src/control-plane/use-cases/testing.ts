@@ -77,7 +77,7 @@ export const openUseCaseTestDeps = Effect.fnUntraced(function* (
 
 export type UseCaseTestDeps = Effect.Success<ReturnType<typeof openUseCaseTestDeps>>;
 
-/** Run a use case by id through its full pipeline (precondition, input decoding, handler), as every adapter does. */
+/** Run a use case by id through its full pipeline (input decoding, handler), as every adapter does. */
 export const execute = (deps: ControlPlaneDeps, id: string, raw: object) => {
   const useCase = controlPlaneUseCases.find((candidate) => candidate.id === id);
   return useCase ? useCase.execute(deps, raw) : Effect.die(`No use case ${id}`);

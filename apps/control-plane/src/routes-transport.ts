@@ -152,10 +152,7 @@ export const sendArtifact = (ctx: HttpCtx, mimeType: string, source: ArtifactSou
           ctx.res.end();
           return;
         }
-        return yield* new ControlPlaneError({
-          code: upstream.status === 404 ? "not_found" : "external_error",
-          message: `R2 object returned HTTP ${upstream.status}`,
-        });
+        return yield* refuse(upstream.status === 404 ? "not_found" : "external_error", `R2 object returned HTTP ${upstream.status}`);
       }
       ctx.res.writeHead(upstream.status, {
         ...mimeHeaders,

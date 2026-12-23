@@ -15,8 +15,8 @@ import {
   publishedPath,
   removeEmptiedFolders,
 } from "@domains/factory-runs";
-import { ControlPlaneError } from "./schemas";
-import { type ControlPlaneDeps, fromDomainError } from "./use-case";
+import type { ControlPlaneError } from "./schemas";
+import { type ControlPlaneDeps, refuse } from "./use-case";
 
 type MoverDeps = Pick<ControlPlaneDeps, "db" | "configStore" | "instrumentation" | "alerts" | "artifactsRoot" | "r2Config">;
 
@@ -33,7 +33,7 @@ const TOLD_PROBLEMS = 10;
 /** Whether it is less than `forMs` since `at`. A time yet to come does not count: the clock was wrong and has been put right. */
 const isRecent = (at: number | undefined, forMs: number, now: Date): boolean => at !== undefined && at <= now.getTime() && now.getTime() < at + forMs;
 
-const diskError = (why: string) => new ControlPlaneError({ code: "external_error", message: `Could not read the artifacts folder: ${why}` });
+const diskError = (why: string) => refuse("external_error", `Could not read the artifacts folder: ${why}`);
 
 /** What is in a folder; nothing when it has gone. */
 const entriesOf = (folder: string): Effect.Effect<ReadonlyArray<Dirent>, ControlPlaneError> =>
@@ -75,7 +75,7 @@ export const makeLocalFileMover = (deps: MoverDeps): ((now: Date) => Effect.Effe
         fromAddress: deps.configStore.getConfig().alerts.fromAddress,
         cooldownMinutes: DAY_MS / 60_000,
       })
-      .pipe(Effect.mapError(fromDomainError), Effect.andThen(Effect.logWarning(`${title}: ${detail}`)));
+      .pipe(Effect.andThen(Effect.logWarning(`${title}: ${detail}`)));
 
   const report = (root: string, tally: Tally, now: Date) =>
     Effect.gen(function* () {

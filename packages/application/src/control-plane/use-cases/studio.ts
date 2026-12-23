@@ -5,8 +5,7 @@
 import { Effect } from "effect";
 import { configWarnings } from "../configured-queues";
 import { keysetPage, readKeysetCursor } from "../db/keyset";
-import { ControlPlaneError } from "../schemas";
-import { fromDomainError, useCase } from "../use-case";
+import { refuse, useCase } from "../use-case";
 import * as contract from "../catalog/studio";
 
 export const getConfig = useCase({
@@ -33,7 +32,7 @@ export const getAnalytics = useCase({
   run: (deps) =>
     Effect.gen(function* () {
       const analytics = yield* deps.runList.analytics();
-      const workerHistory = yield* deps.workerRegistry.heartbeatHistory().pipe(Effect.mapError(fromDomainError));
+      const workerHistory = yield* deps.workerRegistry.heartbeatHistory();
       const eventCounts = yield* deps.instrumentation.countsByType();
       return { ...analytics, workerHistory, eventCounts };
     }),
@@ -59,7 +58,7 @@ export const getSpend = useCase({
 export const listAlerts = useCase({
   ...contract.listAlerts,
   deps: ["alerts"],
-  run: (deps) => deps.alerts.list().pipe(Effect.map((alerts) => ({ alerts })), Effect.mapError(fromDomainError)),
+  run: (deps) => deps.alerts.list().pipe(Effect.map((alerts) => ({ alerts }))),
 });
 
 export const acknowledgeAlert = useCase({
@@ -67,9 +66,9 @@ export const acknowledgeAlert = useCase({
   deps: ["alerts"],
   run: (deps, { alertId }) =>
     Effect.gen(function* () {
-      const acked = yield* deps.alerts.acknowledge(alertId).pipe(Effect.mapError(fromDomainError));
+      const acked = yield* deps.alerts.acknowledge(alertId);
       if (!acked) {
-        return yield* new ControlPlaneError({ code: "not_found", message: `Alert "${alertId}" not found` });
+        return yield* refuse("not_found", `Alert "${alertId}" not found`);
       }
       return { ok: true as const, id: alertId };
     }),

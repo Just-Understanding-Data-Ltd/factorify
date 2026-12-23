@@ -12,25 +12,15 @@ import type { ExecutionRepo } from "../db/execution-repo";
 import { diagnoseRun as diagnose } from "../diagnosis/run-diagnosis";
 import { waitingReviews } from "../diagnosis/waiting-reviews";
 import type { ControlPlaneError } from "../schemas";
-import { type ControlPlaneDeps, decodeUseCaseInput, fromDomainError, refuse, useCase } from "../use-case";
+import { type ControlPlaneDeps, refuse, useCase } from "../use-case";
+import { resumeRunFromStage } from "../workflow-engine";
 import * as contract from "../catalog/runs";
-import { RunIdInput } from "../catalog/runs";
 
 const noSuchRun = (runId: string): ControlPlaneError => refuse("not_found", `Run "${runId}" not found`);
 
 /** The run, or not_found: every run route answers 404 for a run that does not exist. */
 export const requireRun = (execRepo: ExecutionRepo, runId: string) =>
   execRepo.getRun(runId).pipe(Effect.flatMap((run) => (run ? Effect.succeed(run) : Effect.fail(noSuchRun(runId)))));
-
-/**
- * A use-case precondition for routes that write to a run: a missing run answers 404 before the
- * body is validated, as these routes always have.
- */
-export const runMustExist = (deps: Pick<ControlPlaneDeps, "execRepo">, raw: object): Effect.Effect<void, ControlPlaneError> =>
-  decodeUseCaseInput("runs", RunIdInput, raw).pipe(
-    Effect.flatMap(({ runId }) => requireRun(deps.execRepo, runId)),
-    Effect.asVoid,
-  );
 
 /** A transcript filter from optional query values; an empty value filters nothing. */
 export const transcriptFilter = (input: {
@@ -66,12 +56,12 @@ export const getRun = useCase({
       const run = yield* requireRun(deps.execRepo, runId);
       const artifacts = yield* deps.runArtifacts.listForRun(runId);
       const metrics = yield* deps.runMetrics.listForRun(runId);
-      const sessions = yield* deps.agentSessions.list(runId).pipe(Effect.mapError(fromDomainError));
+      const sessions = yield* deps.agentSessions.list(runId);
       const spans = yield* deps.runSpans.listForRun(runId);
       const { events } = yield* deps.instrumentation.listEventsKeyset({ runId, limit: 200 });
       const childCount = yield* deps.runHierarchy.countDirectChildren(runId);
       const activities = yield* deps.runHierarchy.listActivities(runId);
-      const messages = yield* deps.agentTranscripts.listMessages(runId).pipe(Effect.mapError(fromDomainError));
+      const messages = yield* deps.agentTranscripts.listMessages(runId);
       return { run, childCount, artifacts, metrics, sessions, spans, events, activities, messages };
     }),
 });
@@ -99,11 +89,11 @@ export const getRunHierarchy = useCase({
       const journal = yield* deps.workflow.listJournalForRun(runId);
       const spans = yield* deps.runSpans.listForRun(runId);
       const { events } = yield* deps.instrumentation.listEventsKeyset({ runId, limit });
-      const sessions = yield* deps.agentSessions.list(runId).pipe(Effect.mapError(fromDomainError));
-      const agentThread = yield* deps.agentTranscripts.listMessages(runId, filter).pipe(Effect.mapError(fromDomainError));
-      const streamItems = yield* deps.agentTranscripts.listStreamItems(runId, filter).pipe(Effect.mapError(fromDomainError));
+      const sessions = yield* deps.agentSessions.list(runId);
+      const agentThread = yield* deps.agentTranscripts.listMessages(runId, filter);
+      const streamItems = yield* deps.agentTranscripts.listStreamItems(runId, filter);
       const signals = yield* deps.workflow.listSignalsForRun(runId);
-      const workflowViewConfig = yield* deps.workflowViews.get(run.factory_id).pipe(Effect.mapError(fromDomainError));
+      const workflowViewConfig = yield* deps.workflowViews.get(run.factory_id);
       const attachments = yield* deps.runHierarchy.listAttachments(runId);
       const pendingApprovals = yield* deps.workflow.listPendingApprovals(runId);
       return {
@@ -231,11 +221,11 @@ export const uploadRunAttachment = (
 
 export const resumeRun = useCase({
   ...contract.resumeRun,
-  deps: ["workflow", "auditLog", "instrumentation", "bus"],
+  deps: ["db", "auditLog", "instrumentation", "bus"],
   run: (deps, { runId, ...body }) =>
     Effect.gen(function* () {
       const invalidateDownstream = body.invalidateDownstream ?? true;
-      const { resetEvents, ...out } = yield* deps.workflow.resumeRunFromStage({ runId, ...body, invalidateDownstream });
+      const { resetEvents, ...out } = yield* resumeRunFromStage(deps.db.orm, { runId, ...body, invalidateDownstream });
       // The reset's run_reset event, and any child run it cancelled, committed with it; announce them to live subscribers.
       for (const event of resetEvents) deps.instrumentation.announce(event);
       yield* deps.auditLog.record({

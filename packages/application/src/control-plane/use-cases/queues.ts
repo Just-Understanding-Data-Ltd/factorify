@@ -6,8 +6,7 @@ import { Effect } from "effect";
 import { proposeUniqueTopics } from "../propose-topics";
 import { queueRules } from "../queue-limit";
 import { parseCsvToItems } from "../queues-andon";
-import { ControlPlaneError } from "../schemas";
-import { type ControlPlaneDeps, useCase } from "../use-case";
+import { type ControlPlaneDeps, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/queues";
 
 const QUEUE_ID = /^[a-zA-Z0-9._:-]{1,64}$/;
@@ -25,10 +24,7 @@ export const createQueue = useCase({
     Effect.gen(function* () {
       const queueId = body.id.trim();
       if (!QUEUE_ID.test(queueId)) {
-        return yield* new ControlPlaneError({
-          code: "bad_request",
-          message: "Queue id must match /^[a-zA-Z0-9._:-]{1,64}$/",
-        });
+        return yield* refuse("bad_request", `Queue id must match ${QUEUE_ID}`);
       }
       // On an existing queue a field the request leaves out keeps its current value (an explicit
       // null still clears the cap), so re-posting an id cannot silently drop its spend cap.
@@ -125,7 +121,7 @@ const setQueueStatus = (
     const { status, eventType } = QUEUE_TRANSITIONS[action];
     const updated = yield* deps.execRepo.setQueueStatus(queueId, status);
     if (!updated) {
-      return yield* new ControlPlaneError({ code: "not_found", message: `Queue "${queueId}" not found` });
+      return yield* refuse("not_found", `Queue "${queueId}" not found`);
     }
     yield* deps.auditLog.record({
       actor: "operator",

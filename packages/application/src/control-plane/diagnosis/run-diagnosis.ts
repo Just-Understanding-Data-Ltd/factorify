@@ -21,7 +21,7 @@ import type { Worker } from "@domains/hosts";
 import { attempt } from "@factorify/runtime";
 import { MAX_LIVE_ENTRIES, WORKER_LOST, workflowKey } from "@factorify/sdk/protocol";
 import type { Finding, RunDiagnosis } from "../schemas-diagnosis";
-import { type ControlPlaneDeps, fromDomainError } from "../use-case";
+import type { ControlPlaneDeps } from "../use-case";
 import { ago, counted, duration, endedBy, errorText, listed, sentence } from "../words";
 import { lastHeardFrom, nameOf, START_WORKER, workflowsOf } from "./parts";
 import { queuedRun } from "./queued-run";
@@ -291,7 +291,7 @@ const withoutHistory = (run: Run, finding: Finding): Finding =>
 
 export const diagnoseRun = Effect.fnUntraced(function* (deps: Deps, run: Run) {
   const now = Date.now();
-  const registered = yield* deps.workerRegistry.list().pipe(Effect.mapError(fromDomainError));
+  const registered = yield* deps.workerRegistry.list();
   const state: ReadonlyArray<Finding> =
     run.status === "queued"
       ? yield* queuedRun(deps, run, registered, now)

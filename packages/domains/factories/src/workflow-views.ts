@@ -3,8 +3,8 @@
  * factory's workflow detail page, or the default layout when there is none.
  */
 import { eq } from "drizzle-orm";
-import { Data, Effect, Option, Schema } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import { Effect, Option, Schema } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { workflowViews } from "./schema";
 import {
   defaultWorkflowDetailViewConfig,
@@ -12,19 +12,12 @@ import {
   type WorkflowDetailViewConfig,
 } from "./workflow-view";
 
-export class WorkflowViewError extends Data.TaggedError("WorkflowViewError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
-
 const decodeStoredView = Schema.decodeUnknownOption(Schema.fromJsonString(WorkflowDetailViewConfigSchema));
-
-const attempt = sqliteAttempt((failure) => new WorkflowViewError(failure));
 
 /** The workflow views service on the control-plane database. */
 export const makeWorkflowViews = (db: ControlPlaneSqlite) => ({
   /** The factory's saved layout; the default when it has none or the stored one no longer decodes. */
-  get: (factoryId: string): Effect.Effect<WorkflowDetailViewConfig, WorkflowViewError> =>
+  get: (factoryId: string): Effect.Effect<WorkflowDetailViewConfig, ControlPlaneError> =>
     attempt("get", () =>
       db.select({ config_json: workflowViews.config_json }).from(workflowViews).where(eq(workflowViews.factory_id, factoryId)).get(),
     ).pipe(
@@ -36,7 +29,7 @@ export const makeWorkflowViews = (db: ControlPlaneSqlite) => ({
       ),
     ),
 
-  save: (factoryId: string, config: WorkflowDetailViewConfig): Effect.Effect<void, WorkflowViewError> =>
+  save: (factoryId: string, config: WorkflowDetailViewConfig): Effect.Effect<void, ControlPlaneError> =>
     attempt("run", () => {
       const row = { config_json: JSON.stringify({ ...config, factoryId }), updated_at: new Date().toISOString() };
       db.insert(workflowViews)
@@ -46,7 +39,7 @@ export const makeWorkflowViews = (db: ControlPlaneSqlite) => ({
     }),
 
   /** Forget the factory's saved layout and return the default. */
-  reset: (factoryId: string): Effect.Effect<WorkflowDetailViewConfig, WorkflowViewError> =>
+  reset: (factoryId: string): Effect.Effect<WorkflowDetailViewConfig, ControlPlaneError> =>
     attempt("run", () => {
       db.delete(workflowViews).where(eq(workflowViews.factory_id, factoryId)).run();
       return defaultWorkflowDetailViewConfig(factoryId);

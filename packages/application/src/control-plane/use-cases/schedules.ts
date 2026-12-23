@@ -4,21 +4,16 @@
  */
 import { Effect } from "effect";
 import { CRON_PRESETS } from "@domains/factories";
-import { ControlPlaneError } from "../schemas";
-import { fromDomainError, useCase } from "../use-case";
+import { refuse, useCase } from "../use-case";
 import * as contract from "../catalog/schedules";
 
 const notFound = (scheduleId: string) =>
-  new ControlPlaneError({ code: "not_found", message: `Schedule "${scheduleId}" not found` });
+  refuse("not_found", `Schedule "${scheduleId}" not found`);
 
 export const listSchedules = useCase({
   ...contract.listSchedules,
   deps: ["schedules"],
-  run: (deps) =>
-    deps.schedules.listSchedules().pipe(
-      Effect.mapError(fromDomainError),
-      Effect.map((schedules) => ({ schedules, presets: CRON_PRESETS })),
-    ),
+  run: (deps) => deps.schedules.listSchedules().pipe(Effect.map((schedules) => ({ schedules, presets: CRON_PRESETS }))),
 });
 
 export const createSchedule = useCase({
@@ -26,7 +21,7 @@ export const createSchedule = useCase({
   deps: ["schedules", "auditLog", "instrumentation", "bus"],
   run: (deps, input) =>
     Effect.gen(function* () {
-      const schedule = yield* deps.schedules.createSchedule(input).pipe(Effect.mapError(fromDomainError));
+      const schedule = yield* deps.schedules.createSchedule(input);
       yield* deps.auditLog.record({
         actor: "operator",
         action: "schedule.created",
@@ -60,7 +55,7 @@ export const triggerSchedule = useCase({
   deps: ["schedules", "auditLog", "instrumentation", "bus"],
   run: (deps, { scheduleId }) =>
     Effect.gen(function* () {
-      const { events, ...result } = yield* deps.schedules.triggerScheduleNow(scheduleId).pipe(Effect.mapError(fromDomainError));
+      const { events, ...result } = yield* deps.schedules.triggerScheduleNow(scheduleId);
       // Committed with the firing; a manual trigger bypasses the overlap policy, so this is empty today.
       for (const event of events) deps.instrumentation.announce(event);
       yield* deps.auditLog.record({
@@ -94,7 +89,7 @@ export const getSchedule = useCase({
   deps: ["schedules"],
   run: (deps, { scheduleId }) =>
     Effect.gen(function* () {
-      const schedule = yield* deps.schedules.getSchedule(scheduleId).pipe(Effect.mapError(fromDomainError));
+      const schedule = yield* deps.schedules.getSchedule(scheduleId);
       if (!schedule) return yield* notFound(scheduleId);
       return { schedule };
     }),
@@ -105,7 +100,7 @@ export const updateSchedule = useCase({
   deps: ["schedules", "auditLog", "instrumentation", "bus"],
   run: (deps, { scheduleId, ...changes }) =>
     Effect.gen(function* () {
-      const schedule = yield* deps.schedules.updateSchedule(scheduleId, changes).pipe(Effect.mapError(fromDomainError));
+      const schedule = yield* deps.schedules.updateSchedule(scheduleId, changes);
       yield* deps.auditLog.record({
         actor: "operator",
         action: "schedule.updated",
@@ -129,7 +124,7 @@ export const deleteSchedule = useCase({
   deps: ["schedules", "auditLog", "instrumentation", "bus"],
   run: (deps, { scheduleId }) =>
     Effect.gen(function* () {
-      const deleted = yield* deps.schedules.deleteSchedule(scheduleId).pipe(Effect.mapError(fromDomainError));
+      const deleted = yield* deps.schedules.deleteSchedule(scheduleId);
       if (!deleted) return yield* notFound(scheduleId);
       yield* deps.auditLog.record({
         actor: "operator",

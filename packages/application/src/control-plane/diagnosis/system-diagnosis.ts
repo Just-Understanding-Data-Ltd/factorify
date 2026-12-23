@@ -9,7 +9,7 @@ import { configWarnings } from "../configured-queues";
 import type { ExecutionRepo, UnservedRuns } from "../db/execution-repo";
 import { queueRules } from "../queue-limit";
 import type { Finding, SystemDiagnosis } from "../schemas-diagnosis";
-import { type ControlPlaneDeps, fromDomainError } from "../use-case";
+import type { ControlPlaneDeps } from "../use-case";
 import { ago, BUILD_PAGE, counted, listed, loweredBy, oneLine, sentence } from "../words";
 import { isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, START_WORKER, WHY_THEY_FAIL, whySlowed, workflowsOf } from "./parts";
 
@@ -192,7 +192,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
   const config = deps.configStore.getConfig();
   const rules = queueRules(config);
   const { version } = deps.build;
-  const workers = yield* deps.workerRegistry.list().pipe(Effect.mapError(fromDomainError));
+  const workers = yield* deps.workerRegistry.list();
   const online = workers.filter(({ status }) => status === "online").map(({ worker_id }) => worker_id);
   const openRuns = yield* deps.execRepo.openRunWorkflows();
   const needed = [...new Set(openRuns.map(({ workflow }) => workflow))].map((workflow) => [workflow, openRuns.filter((run) => run.workflow === workflow)] as const);
@@ -223,7 +223,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
       ...allQueues(queues, rules.repeatedFailures),
       ...(dailyCap ? [reachedDailyCap(dailyCap, now)] : []),
       ...[...refusals].flatMap(([id, refusal]) => (refusal.reason === "spent" ? [spentQueue(`The queue "${id}"`, id, refusal, now)] : [])),
-      openAlerts(yield* deps.alerts.list().pipe(Effect.mapError(fromDomainError)), now),
+      openAlerts(yield* deps.alerts.list(), now),
       lastBackup(backup, deps.r2Config !== undefined, deps.runtimeMetrics.snapshot().uptimeSec * 1000, now),
     ],
     workers: workers.map((worker) => ({

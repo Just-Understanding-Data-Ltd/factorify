@@ -27,9 +27,8 @@ import {
 } from "@domains/factory-runs";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, registeredByAnother, removeWorker, staleWorkerIds, workerClaimProfile } from "@domains/hosts";
-import { attempt, decodeStrings, utcDayStart } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, decodeStrings, refuse, utcDayStart } from "@factorify/runtime";
 import { type ClaimLimits, type QueuedRun, type WorkerLack, workerLack, type WorkerStop, workerStop } from "../claim-rules";
-import { ControlPlaneError } from "../schemas";
 import type { SqliteDb } from "./sqlite";
 
 /** A run that was just leased to a worker, and its run_claimed event to announce. */
@@ -145,7 +144,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
     }) =>
       db
         .withImmediateTx(() => upsertQueue(db.orm, params, nowIso()))
-        .pipe(Effect.filterOrFail((queue) => queue !== undefined, () => new ControlPlaneError({ code: "db_error", message: `The queue "${params.id}" was not saved` }))),
+        .pipe(Effect.filterOrFail((queue) => queue !== undefined, () => refuse("db_error", `The queue "${params.id}" was not saved`))),
 
     /** Every queue, with how many of its runs are queued, how many run now and may, and whether that limit adapts. */
     listQueues: (rules: QueueRules) =>

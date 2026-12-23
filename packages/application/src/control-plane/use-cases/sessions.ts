@@ -3,8 +3,7 @@
  * opens for a run's stages.
  */
 import { Effect } from "effect";
-import { ControlPlaneError } from "../schemas";
-import { useCase } from "../use-case";
+import { refuse, useCase } from "../use-case";
 import * as contract from "../catalog/sessions";
 
 export const listSessions = useCase({
@@ -39,7 +38,7 @@ export const getSession = useCase({
     Effect.gen(function* () {
       const session = yield* deps.agentSessions.get(sessionId);
       if (!session) {
-        return yield* new ControlPlaneError({ code: "not_found", message: `Session "${sessionId}" not found` });
+        return yield* refuse("not_found", `Session "${sessionId}" not found`);
       }
       return { session };
     }),

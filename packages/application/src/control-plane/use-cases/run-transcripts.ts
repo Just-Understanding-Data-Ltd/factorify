@@ -5,7 +5,7 @@
 import { Effect } from "effect";
 import { useCase } from "../use-case";
 import * as contract from "../catalog/run-transcripts";
-import { requireRun, runMustExist, transcriptFilter } from "./runs";
+import { requireRun, transcriptFilter } from "./runs";
 
 export const listRunMessages = useCase({
   ...contract.listRunMessages,
@@ -17,7 +17,6 @@ export const listRunMessages = useCase({
 export const recordRunMessage = useCase({
   ...contract.recordRunMessage,
   deps: ["execRepo", "agentTranscripts", "instrumentation", "bus"],
-  precondition: runMustExist,
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
       const run = yield* requireRun(deps.execRepo, runId);
@@ -48,7 +47,6 @@ export const listRunStreamItems = useCase({
 export const recordRunStreamItem = useCase({
   ...contract.recordRunStreamItem,
   deps: ["execRepo", "agentTranscripts", "instrumentation", "bus"],
-  precondition: runMustExist,
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
       const run = yield* requireRun(deps.execRepo, runId);

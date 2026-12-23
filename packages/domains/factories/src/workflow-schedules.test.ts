@@ -1,8 +1,8 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { ensureIntakeQueue, listQueues } from "@domains/queues";
 import { queues } from "@domains/queues/schema";
 import { factoryRuns } from "@domains/factory-runs/schema";
-import { openTestDb, run } from "@factorify/testing/testing";
+import { failureOf, openTestDb, run } from "@factorify/testing/testing";
 import { workflowSchedules } from "./schema";
 import { makeWorkflowSchedules } from "./workflow-schedules";
 
@@ -12,4 +12,37 @@ it("a schedule makes the queue it names as any other work does", async () => {
   ensureIntakeQueue(db, { id: "b-other", updatedAt: "then" });
   const [scheduled, other] = listQueues(db).map((queue) => ({ ...queue, id: "", updated_at: "" }));
   expect(scheduled).toEqual(other);
+});
+
+it("a change to a schedule keeps what a firing wrote just before it", async () => {
+  const { db, raw } = openTestDb(queues, factoryRuns, workflowSchedules);
+  const schedules = makeWorkflowSchedules(db);
+  const { id } = await run(schedules.createSchedule({ name: "Nightly", factoryId: "f1", cronExpr: "0 3 * * *" }));
+  const prepare = raw.prepare.bind(raw);
+  const spy = vi.spyOn(raw, "prepare").mockImplementation((sql) => {
+    if (sql === "begin immediate") raw.exec("UPDATE workflow_schedules SET next_run_at = '2099-01-01T03:00:00.000Z'");
+    return prepare(sql);
+  });
+  await run(schedules.updateSchedule(id, { name: "Every night" }));
+  spy.mockRestore();
+  expect(await run(schedules.getSchedule(id))).toMatchObject({ name: "Every night", next_run_at: "2099-01-01T03:00:00.000Z" });
+});
+
+it("a refused schedule leaves nothing behind", async () => {
+  const { db } = openTestDb(queues, factoryRuns, workflowSchedules);
+  const schedules = makeWorkflowSchedules(db);
+  const good = { id: "s1", name: "Nightly", factoryId: "f1", cronExpr: "0 3 * * *" };
+  await run(schedules.createSchedule(good));
+  const before = [db.select().from(workflowSchedules).all(), listQueues(db)];
+
+  expect(await failureOf(schedules.createSchedule({ ...good, queueId: "q2" }))).toMatchObject({
+    code: "conflict",
+    message: "Already exists (workflow_schedules.id)",
+  });
+  expect(await failureOf(schedules.createSchedule({ ...good, name: " " }))).toMatchObject({ code: "bad_request", message: "name and factoryId are required" });
+  expect(await failureOf(schedules.updateSchedule("s1", { cronExpr: "61 * * * *" }))).toMatchObject({ code: "bad_request" });
+  expect(await failureOf(schedules.updateSchedule("s1", { payloadJson: "{" }))).toMatchObject({ code: "bad_request", message: "payloadJson must be valid JSON" });
+  expect(await failureOf(schedules.updateSchedule("s2", {}))).toMatchObject({ code: "not_found", message: 'Schedule "s2" not found' });
+  expect(await failureOf(schedules.triggerScheduleNow("s2"))).toMatchObject({ code: "not_found", message: 'Schedule "s2" not found' });
+  expect([db.select().from(workflowSchedules).all(), listQueues(db)]).toEqual(before);
 });

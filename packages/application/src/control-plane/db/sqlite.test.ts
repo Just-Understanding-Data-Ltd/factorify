@@ -25,6 +25,19 @@ describe("the control plane's database file", () => {
     await Effect.runPromise(db.close());
   });
 
+  it("undoes a transaction that fails, also when SQLite has ended it, and says what went wrong", async () => {
+    const db = await Effect.runPromise(openSqliteDb(":memory:"));
+    db.raw.exec(`CREATE TABLE t (id TEXT PRIMARY KEY);
+      CREATE TRIGGER full BEFORE INSERT ON t WHEN NEW.id = 'last' BEGIN SELECT RAISE(ROLLBACK, 'disk is full'); END`);
+    const insert = (...ids: ReadonlyArray<string>) =>
+      db.withImmediateTx(() => ids.forEach((id) => db.raw.prepare("INSERT INTO t VALUES (?)").run(id)));
+    expect(await Effect.runPromise(Effect.flip(insert("a", "last")))).toMatchObject({ code: "db_error", message: "SQLite tx failed: disk is full" });
+    expect(await Effect.runPromise(Effect.flip(insert("a", "a")))).toMatchObject({ code: "conflict", message: "Already exists (t.id)" });
+    await Effect.runPromise(insert("b"));
+    expect(db.raw.prepare("SELECT id FROM t").all()).toEqual([{ id: "b" }]);
+    await Effect.runPromise(db.close());
+  });
+
   // @spec INV-DUR-035
   it("is refused when a newer version wrote it, and stays as it was", async () => {
     const path = dbFile();

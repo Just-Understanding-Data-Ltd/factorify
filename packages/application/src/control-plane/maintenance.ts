@@ -6,7 +6,7 @@ import { Cause, Clock, type Duration, Effect, Schedule } from "effect";
 import { pruneClosedRunHistory, timeOutExpiredRuns } from "@domains/factory-runs";
 import { sweepProposals } from "./gepa";
 import type { ControlPlaneError } from "./schemas";
-import { type ControlPlaneDeps, fromDomainError } from "./use-case";
+import type { ControlPlaneDeps } from "./use-case";
 
 /**
  * Fire every due schedule as of `now` and announce what each firing recorded in its transaction
@@ -17,9 +17,7 @@ export const tickSchedules = (
   now: Date,
 ) =>
   Effect.gen(function* () {
-    const outcomes = yield* deps.schedules
-      .tickDueSchedules(now, deps.configStore.getConfig().schedules.catchUpWindowSec)
-      .pipe(Effect.mapError(fromDomainError));
+    const outcomes = yield* deps.schedules.tickDueSchedules(now, deps.configStore.getConfig().schedules.catchUpWindowSec);
     for (const o of outcomes) {
       for (const event of o.events) deps.instrumentation.announce(event);
       deps.bus.emit("schedule.triggered", {
@@ -78,7 +76,7 @@ const reclaimStaleWorkers: MaintenanceSweep = (deps, now) =>
 
 /** Wake runs whose durable sleep has ended. */
 const wakeDueDurableClocks: MaintenanceSweep = (deps, now) =>
-  deps.workflow.sweepDueDurableClocks(now.toISOString()).pipe(
+  deps.workflow.wakeDueClocks({ now: now.toISOString() }).pipe(
     Effect.map(({ events }) => {
       for (const event of events) deps.instrumentation.announce(event);
     }),
@@ -98,7 +96,7 @@ const timeOutOverdueRuns: MaintenanceSweep = (deps, now) =>
 
 /** Fail OAuth sign-ins nobody finished, so reads can show them without writing. */
 const expireStaleOAuthFlows: MaintenanceSweep = (deps) =>
-  deps.providerCredentials.expireStaleOAuthFlows().pipe(Effect.mapError(fromDomainError));
+  deps.providerCredentials.expireStaleOAuthFlows();
 
 const RETENTION_EVERY_MS = 86_400_000;
 const RETENTION_BATCH_SIZE = 200;

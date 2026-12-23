@@ -5,6 +5,7 @@ import { makeAlerts, makeAuditLog } from "@domains/audit";
 import { makeArms } from "@domains/bandit-arms";
 import { makeBenchmarks, makeFactoryDefinitions, makeWebhookTriggers, makeWorkflowSchedules, makeWorkflowViews } from "@domains/factories";
 import {
+  makeDurableWorkflow,
   makeRunArtifacts,
   makeRunComparisons,
   makeRunEnrichments,
@@ -30,7 +31,6 @@ import { makeQueueAndonService } from "./queues-andon";
 import { makeRunWorkflow } from "./run-workflow";
 import { makeRuntimeMetricsTracker } from "./runtime-metrics";
 import type { ControlPlaneBuild, ControlPlaneDeps } from "./use-case";
-import { makeSqliteWorkflowOrchestrator } from "./workflow-engine";
 
 /** What the host supplies: open resources and configuration. Everything else is built from them. */
 interface ControlPlaneResources {
@@ -79,7 +79,7 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     runList: makeRunList(db.orm, PROPOSAL_FACTORY_ID),
     enrichmentRepo: makeRunEnrichments(db.orm),
     instrumentation,
-    workflow: makeSqliteWorkflowOrchestrator(db, () => configStore.getConfig().runs),
+    workflow: makeDurableWorkflow(db.orm),
     queueAndon,
     runWorkflow: makeRunWorkflow({
       db,

@@ -56,7 +56,7 @@ Most use cases call one or two domains and are written in one place, in `use-cas
 | `queues-andon.ts`, `propose-topics.ts`, `child-spawn.ts` | Queueing runs, and ending an attempt |
 | `db/execution-repo.ts`, `claim-rules.ts`, `queue-limit.ts` | Giving runs to workers |
 | `run-workflow/` | What a worker reports about a run that it holds |
-| `workflow-engine.ts` | Signals and reviews, and sending a run back to a step |
+| `workflow-engine.ts` | Sending a run back to a step |
 | `plugins.ts`, `plugin-files.ts`, `arm-agents.ts` | Loading verticals, and checking what they declare |
 | `gepa.ts` | Proposals for better instructions |
 | `diagnosis/` | Why a run or the whole system does not go on |
@@ -101,7 +101,7 @@ SQLite through `drizzle-orm/node-sqlite`, in WAL mode, written by the control pl
 
 Only the domains hold queries. One that reads a table of another domain imports its definition from `/schema`, or writes the statement as Drizzle's `sql` text where the two would then depend on each other. Outside the domains `factorify/no-raw-sql` allows SQL in the files that `.oxlintrc.json` lists, and that list may only shrink: `migrations.ts`, and `sqlite.ts`, which opens the database, runs transactions and copies it for a backup.
 
-A function that has to be part of a larger change takes the caller's handle and opens no transaction: SQLite allows one at a time. The application layer opens it, with `withImmediateTx`.
+A function that has to be part of a larger change takes the caller's handle and opens no transaction: SQLite allows one at a time. The application layer opens it, with `withImmediateTx` or `inTransaction`.
 
 ## Workflows
 

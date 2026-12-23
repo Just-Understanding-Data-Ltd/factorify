@@ -1,7 +1,6 @@
 /** Service accounts: named operator and worker tokens, each revoked on its own. Changes are audited, tokens never. */
 import { Effect } from "effect";
-import { ControlPlaneError } from "../schemas";
-import { useCase } from "../use-case";
+import { refuse, useCase } from "../use-case";
 import * as contract from "../catalog/service-accounts";
 
 export const listServiceAccounts = useCase({
@@ -34,7 +33,7 @@ export const revokeServiceAccount = useCase({
     Effect.gen(function* () {
       const account = yield* deps.serviceAccounts.revoke(accountId);
       if (!account) {
-        return yield* new ControlPlaneError({ code: "not_found", message: `Service account "${accountId}" not found` });
+        return yield* refuse("not_found", `Service account "${accountId}" not found`);
       }
       yield* deps.auditLog.record({
         actor: "operator",

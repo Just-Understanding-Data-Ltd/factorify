@@ -4,8 +4,8 @@
  * transaction on factory_runs and use the free functions here for the worker side.
  */
 import { and, asc, desc, eq, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
-import { Data, Effect, Option, Schema } from "effect";
-import { countOf, decodeStrings, newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import { type Effect, Option, Schema } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, countOf, decodeStrings, inTransaction, newId } from "@factorify/runtime";
 import { workerHeartbeats, workers } from "./schema";
 import { type WorkerLoad, WorkerLoadSchema } from "./worker-load";
 import type { Worker, WorkerHeartbeat } from "./worker-schema";
@@ -38,19 +38,12 @@ export interface WorkerBeat {
   readonly load?: WorkerLoad | undefined;
 }
 
-export class WorkerRegistryError extends Data.TaggedError("WorkerRegistryError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
-
 /** Heartbeat samples kept per worker; older ones are pruned as new ones arrive. */
 const HEARTBEAT_SAMPLES_KEPT = 120;
 /** Samples across all workers that the dashboard charts. */
 const HEARTBEAT_HISTORY_LIMIT = 60;
 
 const decodeLoad = Schema.decodeUnknownOption(Schema.fromJsonString(WorkerLoadSchema));
-
-const attempt = sqliteAttempt((failure) => new WorkerRegistryError(failure));
 
 /** What claim checks about a worker: its registration and how many leases it already holds. */
 export interface WorkerClaimProfile {
@@ -148,7 +141,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
    * online; one that was running all along (`refresh`) stays drained when it was. False when another
    * process has the name, in which case nothing changes (INV-DISPATCH-050).
    */
-  register: ({ instance, ...input }: WorkerRegistration): Effect.Effect<boolean, WorkerRegistryError> =>
+  register: ({ instance, ...input }: WorkerRegistration): Effect.Effect<boolean, ControlPlaneError> =>
     attempt("run", () => {
       const ts = new Date().toISOString();
       const refreshed = {
@@ -182,57 +175,52 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
    * updated and a sample joins its rolling history. False when the worker, or this process of it, is
    * not registered, in which case nothing is recorded.
    */
-  heartbeat: (workerId: string, beat: WorkerBeat, instanceId?: string): Effect.Effect<boolean, WorkerRegistryError> =>
-    attempt("tx", () =>
-      db.transaction(
-        (tx) => {
-          if (registeredByAnother(tx, workerId, instanceId)) return false;
-          const ts = new Date().toISOString();
-          const updated = tx
-            .update(workers)
-            .set({
-              status: KEEP_DRAINING,
-              in_flight: beat.inFlight,
-              ...(beat.cwnd !== undefined ? { cwnd: beat.cwnd } : {}),
-              ...(beat.ramFreeGb !== undefined ? { ram_free_gb: beat.ramFreeGb } : {}),
-              ...(beat.swapUsedMb !== undefined ? { swap_used_mb: beat.swapUsedMb } : {}),
-              ...(beat.diskFreeGb !== undefined ? { disk_free_gb: beat.diskFreeGb } : {}),
-              ...(beat.load !== undefined ? { load_json: JSON.stringify(beat.load) } : {}),
-              last_heartbeat_at: ts,
-            })
-            .where(eq(workers.worker_id, workerId))
-            .run();
-          if (Number(updated.changes) === 0) return false;
+  heartbeat: (workerId: string, beat: WorkerBeat, instanceId?: string): Effect.Effect<boolean, ControlPlaneError> =>
+    inTransaction(db, (tx) => {
+      if (registeredByAnother(tx, workerId, instanceId)) return false;
+      const ts = new Date().toISOString();
+      const updated = tx
+        .update(workers)
+        .set({
+          status: KEEP_DRAINING,
+          in_flight: beat.inFlight,
+          ...(beat.cwnd !== undefined ? { cwnd: beat.cwnd } : {}),
+          ...(beat.ramFreeGb !== undefined ? { ram_free_gb: beat.ramFreeGb } : {}),
+          ...(beat.swapUsedMb !== undefined ? { swap_used_mb: beat.swapUsedMb } : {}),
+          ...(beat.diskFreeGb !== undefined ? { disk_free_gb: beat.diskFreeGb } : {}),
+          ...(beat.load !== undefined ? { load_json: JSON.stringify(beat.load) } : {}),
+          last_heartbeat_at: ts,
+        })
+        .where(eq(workers.worker_id, workerId))
+        .run();
+      if (Number(updated.changes) === 0) return false;
 
-          tx.insert(workerHeartbeats)
-            .values({
-              id: newId("hb", 10),
-              worker_id: workerId,
-              in_flight: beat.inFlight,
-              cwnd: beat.cwnd ?? 1,
-              ram_free_gb: beat.ramFreeGb ?? null,
-              swap_used_mb: beat.swapUsedMb ?? null,
-              disk_free_gb: beat.diskFreeGb ?? null,
-              recorded_at: ts,
-            })
-            .run();
-          const kept = tx
-            .select({ id: workerHeartbeats.id })
-            .from(workerHeartbeats)
-            .where(eq(workerHeartbeats.worker_id, workerId))
-            .orderBy(desc(workerHeartbeats.recorded_at))
-            .limit(HEARTBEAT_SAMPLES_KEPT);
-          tx.delete(workerHeartbeats)
-            .where(and(eq(workerHeartbeats.worker_id, workerId), notInArray(workerHeartbeats.id, kept)))
-            .run();
-          return true;
-        },
-        { behavior: "immediate" },
-      ),
-    ),
+      tx.insert(workerHeartbeats)
+        .values({
+          id: newId("hb", 10),
+          worker_id: workerId,
+          in_flight: beat.inFlight,
+          cwnd: beat.cwnd ?? 1,
+          ram_free_gb: beat.ramFreeGb ?? null,
+          swap_used_mb: beat.swapUsedMb ?? null,
+          disk_free_gb: beat.diskFreeGb ?? null,
+          recorded_at: ts,
+        })
+        .run();
+      const kept = tx
+        .select({ id: workerHeartbeats.id })
+        .from(workerHeartbeats)
+        .where(eq(workerHeartbeats.worker_id, workerId))
+        .orderBy(desc(workerHeartbeats.recorded_at))
+        .limit(HEARTBEAT_SAMPLES_KEPT);
+      tx.delete(workerHeartbeats)
+        .where(and(eq(workerHeartbeats.worker_id, workerId), notInArray(workerHeartbeats.id, kept)))
+        .run();
+      return true;
+    }),
 
   /** Stop a worker taking new runs. False when it, or this process of it, is not registered. */
-  drain: (workerId: string, instanceId?: string): Effect.Effect<boolean, WorkerRegistryError> =>
+  drain: (workerId: string, instanceId?: string): Effect.Effect<boolean, ControlPlaneError> =>
     attempt(
       "run",
       () =>
@@ -247,7 +235,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
     ),
 
   /** Undo a drain, and answer the status it has now: one that is gone stays offline. Undefined when it is not registered. */
-  resume: (workerId: string): Effect.Effect<WorkerStatus | undefined, WorkerRegistryError> =>
+  resume: (workerId: string): Effect.Effect<WorkerStatus | undefined, ControlPlaneError> =>
     attempt("get", () =>
       db
         .update(workers)
@@ -258,7 +246,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
     ),
 
   /** Every registered worker, by status, then host, then id. */
-  list: (): Effect.Effect<ReadonlyArray<Worker>, WorkerRegistryError> =>
+  list: (): Effect.Effect<ReadonlyArray<Worker>, ControlPlaneError> =>
     attempt("all", () =>
       db
         .select()
@@ -269,7 +257,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
     ),
 
   /** The latest heartbeat samples across all workers, oldest first. */
-  heartbeatHistory: (): Effect.Effect<ReadonlyArray<WorkerHeartbeat>, WorkerRegistryError> =>
+  heartbeatHistory: (): Effect.Effect<ReadonlyArray<WorkerHeartbeat>, ControlPlaneError> =>
     attempt("all", () =>
       db
         .select()

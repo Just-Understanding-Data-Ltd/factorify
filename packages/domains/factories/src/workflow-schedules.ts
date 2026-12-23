@@ -6,7 +6,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq } from "drizzle-orm";
-import { Data, Effect, Option } from "effect";
+import { Effect, Option } from "effect";
 import { resolveRunArm, seedFromKey } from "@domains/bandit-arms";
 import {
   activeScheduleRunIds,
@@ -19,7 +19,7 @@ import {
   runExistsForInput,
 } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
-import { ControlPlaneError, type ControlPlaneSqlite, decodeJson, newId, parseJsonObject, sqliteAttempt } from "@factorify/runtime";
+import { attempt, ControlPlaneError, type ControlPlaneSqlite, decodeJson, inTransaction, newId, parseJsonObject, refuse } from "@factorify/runtime";
 import { computeDueSlots, computeNextFireIso, computeUpcomingFireIsos, parseCronExpression } from "./schedule";
 import type { ScheduleFiringSchema, WorkflowScheduleView } from "./schedule-schema";
 import { workflowSchedules } from "./schema";
@@ -31,11 +31,6 @@ export type ScheduleTriggerOutcome = typeof ScheduleFiringSchema.Type & {
   /** What a tick recorded (the runs it cancelled under cancel_other, then its own outcome), for the caller to announce after commit. */
   readonly events: ReadonlyArray<FactoryEventEnvelope>;
 };
-
-export class WorkflowScheduleError extends Data.TaggedError("WorkflowScheduleError")<{
-  readonly code: "bad_request" | "not_found" | "conflict" | "db_error";
-  readonly message: string;
-}> {}
 
 /** Who fires a schedule on a tick, and why it cancels earlier runs under cancel_other (INV-DISPATCH-021). */
 const SCHEDULER_ACTOR = "system:scheduler";
@@ -61,34 +56,27 @@ const SMALL_STEP_MS = 3_600_000;
 
 const clampBatch = (size: number): number => Math.max(1, Math.min(MAX_BATCH, Math.floor(size)));
 
-const notFound = (id: string) => new WorkflowScheduleError({ code: "not_found", message: `Schedule "${id}" not found` });
-
-const badRequest = (message: string) => new WorkflowScheduleError({ code: "bad_request", message });
+const notFound = (id: string) => refuse("not_found", `Schedule "${id}" not found`);
 
 const toView = (row: WorkflowSchedule, now: Date = new Date()): WorkflowScheduleView => ({
   ...row,
   upcomingRuns: row.status === "active" ? computeUpcomingFireIsos(row.cron_expr, row.timezone, 3, now) : [],
 });
 
-/** Run a synchronous Drizzle body, reporting driver failures (a duplicate id is a conflict). */
-const attempt = sqliteAttempt((failure) => new WorkflowScheduleError(failure));
-
-const validatePayloadJson = (raw: string): Effect.Effect<string, WorkflowScheduleError> => {
+/** The payload as it is stored, or why it cannot be. */
+const payloadText = (raw: string): string | ControlPlaneError => {
   const text = raw.trim() || "{}";
-  return Option.isSome(decodeJson(text)) ? Effect.succeed(text) : Effect.fail(badRequest("payloadJson must be valid JSON"));
+  return Option.isSome(decodeJson(text)) ? text : refuse("bad_request", "payloadJson must be valid JSON");
 };
 
-const validateCron = (cronExpr: string, timezone: string): Effect.Effect<void, WorkflowScheduleError> => {
+/** Why nothing can be fired by this cron expression, if that is so. */
+const cronRefusal = (cronExpr: string, timezone: string): ControlPlaneError | undefined => {
   const parsed = parseCronExpression(cronExpr, timezone);
-  return parsed.ok ? Effect.void : Effect.fail(badRequest(parsed.message));
+  return parsed.ok ? undefined : refuse("bad_request", parsed.message);
 };
 
 const selectSchedule = (db: ControlPlaneSqlite, id: string): WorkflowSchedule | undefined =>
   db.select().from(workflowSchedules).where(eq(workflowSchedules.id, id)).get();
-
-/** The view of a row a transaction wrote and read back; no row means it was deleted meanwhile. */
-const viewOrNotFound = (id: string, now: Date) => (row: WorkflowSchedule | undefined) =>
-  row ? Effect.succeed(toView(row, now)) : Effect.fail(notFound(id));
 
 /** What stands for one run of a slot, so that the slot is fired once: the hash of it is the run's input. */
 const slotKey = (scheduleId: string, slot: string, i: number): string => `sched:${scheduleId}:${slot}:${i}`;
@@ -122,7 +110,7 @@ const triggerInTx = (
   scheduleId: string,
   now: Date,
   mode: TriggerMode,
-): ScheduleTriggerOutcome | WorkflowScheduleError | undefined => {
+): ScheduleTriggerOutcome | ControlPlaneError | undefined => {
   const manual = mode.kind === "manual";
   const ts = now.toISOString();
   const row = selectSchedule(tx, scheduleId);
@@ -189,7 +177,7 @@ const triggerInTx = (
   // A schedule outlives its factory's workflow: an operator is told at once, a tick says so on the schedule.
   const refusal = factoryRefusal(tx, row.factory_id);
   if (refusal !== undefined) {
-    if (manual) return badRequest(refusal);
+    if (manual) return refuse("bad_request", refusal);
     return settle("skipped", earlier + (due ? 1 : 0) + row.buffered_pending, { last_error: refusal, buffered_pending: 0 });
   }
 
@@ -267,13 +255,7 @@ const triggerInTx = (
 
 /** The schedules service on the control-plane database. */
 export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
-  const inTransaction = <A>(body: Parameters<typeof db.transaction<A>>[0]) =>
-    attempt("tx", () => db.transaction(body, { behavior: "immediate" }));
-
-  const fire = (scheduleId: string, now: Date, mode: TriggerMode) =>
-    inTransaction((tx) => triggerInTx(tx, scheduleId, now, mode)).pipe(
-      Effect.flatMap((fired) => (fired instanceof WorkflowScheduleError ? Effect.fail(fired) : Effect.succeed(fired))),
-    );
+  const fire = (scheduleId: string, now: Date, mode: TriggerMode) => inTransaction(db, (tx) => triggerInTx(tx, scheduleId, now, mode));
 
   /**
    * Put the next slot of a schedule back to the first one after `now` when it lies later: a clock that was
@@ -299,100 +281,94 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
     });
 
   return {
-    listSchedules: (): Effect.Effect<ReadonlyArray<WorkflowScheduleView>, WorkflowScheduleError> =>
+    listSchedules: (): Effect.Effect<ReadonlyArray<WorkflowScheduleView>, ControlPlaneError> =>
       attempt("all", () => db.select().from(workflowSchedules).orderBy(desc(workflowSchedules.created_at)).all()).pipe(
         Effect.map((rows) => rows.map((row) => toView(row))),
       ),
 
-    getSchedule: (id: string): Effect.Effect<WorkflowScheduleView | null, WorkflowScheduleError> =>
+    getSchedule: (id: string): Effect.Effect<WorkflowScheduleView | null, ControlPlaneError> =>
       attempt("get", () => selectSchedule(db, id)).pipe(Effect.map((row) => (row ? toView(row) : null))),
 
-    createSchedule: (input: CreateScheduleInput): Effect.Effect<WorkflowScheduleView, WorkflowScheduleError> =>
-      Effect.gen(function* () {
+    createSchedule: (input: CreateScheduleInput): Effect.Effect<WorkflowScheduleView, ControlPlaneError> =>
+      inTransaction(db, (tx) => {
         const name = input.name.trim();
         const factoryId = input.factoryId.trim();
-        if (!name || !factoryId) return yield* badRequest("name and factoryId are required");
+        if (!name || !factoryId) return refuse("bad_request", "name and factoryId are required");
         const timezone = input.timezone?.trim() || "UTC";
-        yield* validateCron(input.cronExpr, timezone);
-        const payloadJson = yield* validatePayloadJson(input.payloadJson ?? "{}");
+        const refusal = cronRefusal(input.cronExpr, timezone);
+        if (refusal) return refusal;
+        const payloadJson = payloadText(input.payloadJson ?? "{}");
+        if (payloadJson instanceof ControlPlaneError) return payloadJson;
         const now = new Date();
         const ts = now.toISOString();
         const nextRunAt = computeNextFireIso(input.cronExpr, timezone, now);
-        if (!nextRunAt) return yield* badRequest("Unable to compute next fire time for cron expression");
+        if (!nextRunAt) return refuse("bad_request", "Unable to compute next fire time for cron expression");
 
-        const id = input.id?.trim() || newId("sch");
         const queueId = input.queueId?.trim() || "default";
-        return yield* inTransaction((tx) => {
-          ensureIntakeQueue(tx, { id: queueId, updatedAt: ts });
-          tx.insert(workflowSchedules)
-            .values({
-              id,
-              name,
-              factory_id: factoryId,
-              queue_id: queueId,
-              arm_id: input.armId?.trim() || "auto",
-              cron_expr: input.cronExpr.trim(),
-              timezone,
-              status: input.status ?? "active",
-              overlap_policy: input.overlapPolicy ?? "skip",
-              batch_size: clampBatch(input.batchSize ?? 1),
-              priority: input.priority ?? "normal",
-              payload_json: payloadJson,
-              next_run_at: nextRunAt,
-              created_at: ts,
-              updated_at: ts,
-            })
-            .run();
-          return selectSchedule(tx, id);
-        }).pipe(Effect.flatMap(viewOrNotFound(id, now)));
+        ensureIntakeQueue(tx, { id: queueId, updatedAt: ts });
+        const row = tx
+          .insert(workflowSchedules)
+          .values({
+            id: input.id?.trim() || newId("sch"),
+            name,
+            factory_id: factoryId,
+            queue_id: queueId,
+            arm_id: input.armId?.trim() || "auto",
+            cron_expr: input.cronExpr.trim(),
+            timezone,
+            status: input.status ?? "active",
+            overlap_policy: input.overlapPolicy ?? "skip",
+            batch_size: clampBatch(input.batchSize ?? 1),
+            priority: input.priority ?? "normal",
+            payload_json: payloadJson,
+            next_run_at: nextRunAt,
+            created_at: ts,
+            updated_at: ts,
+          })
+          .returning()
+          .get();
+        return toView(row, now);
       }),
 
-    updateSchedule: (id: string, patch: UpdateScheduleInput): Effect.Effect<WorkflowScheduleView, WorkflowScheduleError> =>
-      Effect.gen(function* () {
-        const existing = yield* attempt("get", () => selectSchedule(db, id));
-        if (!existing) return yield* notFound(id);
+    updateSchedule: (id: string, patch: UpdateScheduleInput): Effect.Effect<WorkflowScheduleView, ControlPlaneError> =>
+      inTransaction(db, (tx) => {
+        const existing = selectSchedule(tx, id);
+        if (!existing) return notFound(id);
         const cronExpr = patch.cronExpr !== undefined ? patch.cronExpr.trim() : existing.cron_expr;
         const timezone = patch.timezone !== undefined ? patch.timezone.trim() || "UTC" : existing.timezone;
-        yield* validateCron(cronExpr, timezone);
-        const payloadJson =
-          patch.payloadJson !== undefined ? yield* validatePayloadJson(patch.payloadJson) : existing.payload_json;
+        const refusal = cronRefusal(cronExpr, timezone);
+        if (refusal) return refusal;
+        const payloadJson = patch.payloadJson !== undefined ? payloadText(patch.payloadJson) : existing.payload_json;
+        if (payloadJson instanceof ControlPlaneError) return payloadJson;
         const now = new Date();
-        const ts = now.toISOString();
         // A new cron or zone, or resuming a paused schedule, restarts the clock from now. A resumed one drops the slot it held.
         const resumed = existing.status === "paused" && patch.status === "active";
         const recompute = cronExpr !== existing.cron_expr || timezone !== existing.timezone || resumed;
-        const nextRunAt = recompute
-          ? (computeNextFireIso(cronExpr, timezone, now) ?? existing.next_run_at)
-          : existing.next_run_at;
-
-        return yield* inTransaction((tx) => {
-          tx.update(workflowSchedules)
-            .set({
-              name: patch.name?.trim() || existing.name,
-              factory_id: patch.factoryId?.trim() || existing.factory_id,
-              queue_id: patch.queueId?.trim() || existing.queue_id,
-              arm_id: patch.armId?.trim() || existing.arm_id,
-              cron_expr: cronExpr,
-              timezone,
-              status: patch.status ?? existing.status,
-              overlap_policy: patch.overlapPolicy ?? existing.overlap_policy,
-              batch_size: patch.batchSize !== undefined ? clampBatch(patch.batchSize) : existing.batch_size,
-              priority: patch.priority ?? existing.priority,
-              payload_json: payloadJson,
-              next_run_at: nextRunAt,
-              ...(resumed ? { buffered_pending: 0 } : {}),
-              updated_at: ts,
-            })
-            .where(eq(workflowSchedules.id, id))
-            .run();
-          return selectSchedule(tx, id);
-        }).pipe(Effect.flatMap(viewOrNotFound(id, now)));
+        const row = {
+          ...existing,
+          name: patch.name?.trim() || existing.name,
+          factory_id: patch.factoryId?.trim() || existing.factory_id,
+          queue_id: patch.queueId?.trim() || existing.queue_id,
+          arm_id: patch.armId?.trim() || existing.arm_id,
+          cron_expr: cronExpr,
+          timezone,
+          status: patch.status ?? existing.status,
+          overlap_policy: patch.overlapPolicy ?? existing.overlap_policy,
+          batch_size: patch.batchSize !== undefined ? clampBatch(patch.batchSize) : existing.batch_size,
+          priority: patch.priority ?? existing.priority,
+          payload_json: payloadJson,
+          next_run_at: (recompute ? computeNextFireIso(cronExpr, timezone, now) : null) ?? existing.next_run_at,
+          ...(resumed ? { buffered_pending: 0 } : {}),
+          updated_at: now.toISOString(),
+        };
+        tx.update(workflowSchedules).set(row).where(eq(workflowSchedules.id, id)).run();
+        return toView(row, now);
       }),
 
-    deleteSchedule: (id: string): Effect.Effect<boolean, WorkflowScheduleError> =>
-      inTransaction((tx) => Number(tx.delete(workflowSchedules).where(eq(workflowSchedules.id, id)).run().changes) > 0),
+    deleteSchedule: (id: string): Effect.Effect<boolean, ControlPlaneError> =>
+      inTransaction(db, (tx) => Number(tx.delete(workflowSchedules).where(eq(workflowSchedules.id, id)).run().changes) > 0),
 
-    triggerScheduleNow: (id: string): Effect.Effect<ScheduleTriggerOutcome, WorkflowScheduleError> =>
+    triggerScheduleNow: (id: string): Effect.Effect<ScheduleTriggerOutcome, ControlPlaneError> =>
       fire(id, new Date(), { kind: "manual" }).pipe(
         Effect.flatMap((result) => (result ? Effect.succeed(result) : Effect.fail(notFound(id)))),
       ),
@@ -407,7 +383,7 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
     tickDueSchedules: (
       now: Date,
       catchUpWindowSec: number,
-    ): Effect.Effect<ReadonlyArray<ScheduleTriggerOutcome>, WorkflowScheduleError> =>
+    ): Effect.Effect<ReadonlyArray<ScheduleTriggerOutcome>, ControlPlaneError> =>
       Effect.gen(function* () {
         const ts = now.toISOString();
         const active = yield* attempt("all", () =>

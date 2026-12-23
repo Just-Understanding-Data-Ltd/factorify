@@ -19,8 +19,7 @@ import { checkArmAgents, declaredAgents } from "../arm-agents";
 import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, PROPOSAL_DEPS, proposalOf, requestProposal } from "../gepa";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { decodeJson, isJsonObject } from "@factorify/runtime";
-import { ControlPlaneError } from "../schemas";
-import { fromDomainError, refuse, useCase } from "../use-case";
+import { refuse, useCase } from "../use-case";
 import * as contract from "../catalog/bandits";
 
 /** Posts an arm must have before kill-and-spawn may retire it. */
@@ -87,7 +86,7 @@ export const createBanditArm = useCase({
       const factory = yield* deps.factoryDefinitions.find(factoryId);
       // A factory without a workflow has yet to say which agents it has.
       if (factory && factory.workflow_name !== null) {
-        const providers = yield* deps.providerCredentials.listProviders().pipe(Effect.mapError(fromDomainError));
+        const providers = yield* deps.providerCredentials.listProviders();
         yield* checkArmAgents(declaredAgents(factory.agents_json), config, providers).pipe(Effect.mapError((why) => refuse("bad_request", why)));
       }
       const { configJson, configHash } = stampArmConfig(config, { role: input.role ?? "explore", createdBy: "operator" });
@@ -100,7 +99,7 @@ export const createBanditArm = useCase({
         configJson,
       });
       if (!arm) {
-        return yield* new ControlPlaneError({ code: "db_error", message: "Failed to persist new bandit arm" });
+        return yield* refuse("db_error", "Failed to persist new bandit arm");
       }
       yield* deps.auditLog.record({
         actor: "operator",
@@ -133,10 +132,7 @@ export const selectBanditArm = useCase({
         ...(input.seed !== undefined ? { seed: input.seed } : {}),
       });
       if (!selected) {
-        return yield* new ControlPlaneError({
-          code: "not_found",
-          message: `No active bandit arms found for factory "${input.factoryId}"`,
-        });
+        return yield* refuse("not_found", `No active bandit arms found for factory "${input.factoryId}"`);
       }
       yield* deps.instrumentation.emit({
         eventType: "bandit_arm_selected",
@@ -178,7 +174,7 @@ export const setBanditArmStatus = useCase({
   run: (deps, { armId, status }) =>
     Effect.gen(function* () {
       if (!(yield* deps.arms.setStatus(armId, status))) {
-        return yield* new ControlPlaneError({ code: "not_found", message: `Bandit arm "${armId}" not found` });
+        return yield* refuse("not_found", `Bandit arm "${armId}" not found`);
       }
       yield* deps.auditLog.record({
         actor: "operator",

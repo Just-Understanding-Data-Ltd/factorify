@@ -2,15 +2,14 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { SecretsCipher } from "@factorify/runtime";
+import { type ControlPlaneError, refuse, type SecretsCipher } from "@factorify/runtime";
 import { Effect } from "effect";
-import { ControlPlaneError } from "../schemas";
 
 const CIPHER_PREFIX = "v1:";
 
 const KEY_HEX = /^[0-9a-fA-F]{64}$/;
 
-const keyError = (message: string) => new ControlPlaneError({ code: "db_error", message });
+const keyError = (message: string) => refuse("db_error", message);
 
 /**
  * Load the key, or create it once. Every failure stops startup: a guessed or replaced key
