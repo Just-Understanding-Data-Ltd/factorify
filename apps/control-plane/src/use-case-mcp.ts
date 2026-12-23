@@ -9,7 +9,7 @@ import type { ServerResponse } from "node:http";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { Effect, Exit, Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import {
   type ControlPlaneDeps,
   type ControlPlaneError,
@@ -20,7 +20,7 @@ import {
   type RegisteredUseCase,
 } from "@factorify/application/control-plane";
 import type { HttpCtx } from "./http-ctx";
-import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, errorResponse, sendJson } from "./http-security";
+import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, errorResponse, logServerError, sendJson } from "./http-security";
 import { invokeUseCase } from "./use-case-http";
 
 const MCP_PATH = "/v1/mcp";
@@ -61,6 +61,7 @@ export const makeUseCaseMcp = (
   useCases: ReadonlyArray<RegisteredUseCase>,
   deps: ControlPlaneDeps,
   tokens: ControlPlaneTokens,
+  runPromise: <A>(effect: Effect.Effect<A>) => Promise<A>,
 ) => {
   const tools = deriveControlPlaneMcpTools();
   const routes = new Map(
@@ -81,13 +82,13 @@ export const makeUseCaseMcp = (
       Effect.tap((json) => route.useCase.checkPrecondition(deps, json)),
       Effect.flatMap((json) => decodeMcpArguments(route.entry, json)),
     );
-    return Effect.runPromiseExit(
+    return runPromise(
       invokeUseCase(route.useCase, deps, tokens, authHeader, readInput).pipe(
         Effect.map((outcome) => toolResult(outcome.httpStatus, outcome.output)),
+        Effect.tapCause(logServerError),
         Effect.catch((err) => Effect.succeed(failureResult(err))),
+        Effect.catchDefect(() => Effect.succeed(toolResult(500, { error: "Internal server error" }))),
       ),
-    ).then((exit) =>
-      Exit.isSuccess(exit) ? exit.value : toolResult(500, { error: "Internal server error" }),
     );
   };
 

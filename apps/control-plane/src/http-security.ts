@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Effect } from "effect";
+import { Cause, Effect, Option } from "effect";
 import { type ControlPlaneError, refuse } from "@factorify/application/control-plane";
 
 export const BASE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -131,3 +131,10 @@ export const errorResponse = (
               : 500,
   body: { error: err.code === "db_error" ? "Internal database error" : err.message, code: err.code },
 });
+
+/** Logs why a request failed on the server's side, which its answer does not tell. */
+export const logServerError = (cause: Cause.Cause<ControlPlaneError>): Effect.Effect<void> =>
+  Option.match(Cause.findErrorOption(cause), {
+    onNone: () => Effect.logError(`Unhandled control-plane error: ${String(Cause.squash(cause))}`),
+    onSome: (err) => (errorResponse(err).status >= 500 ? Effect.logError(`${err.code}: ${err.message}`) : Effect.void),
+  });

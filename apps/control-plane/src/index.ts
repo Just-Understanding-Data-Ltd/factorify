@@ -24,7 +24,7 @@ import {
   sweepControlPlane,
 } from "@factorify/application/control-plane";
 import { BUILD_PAGE } from "@factorify/application/control-plane/schemas";
-import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, operatorRequired, sendJson } from "./http-security";
+import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, logServerError, operatorRequired, sendJson } from "./http-security";
 import { handleRunAttachmentUpload } from "./media-upload";
 import { collectBody } from "./request-body";
 import { handlePublishedFileRead, handleRunFileUpload, isRunFileUpload } from "./run-file-upload";
@@ -176,7 +176,9 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       ...(resolvedDbPath === ":memory:" ? {} : { localBackupsDir: join(dirname(resolvedDbPath), "backups") }),
       build: { version: opts.version ?? "unknown", pageBuilt: page.isBuilt },
     });
-    const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+    const services = yield* Effect.context<never>();
+    const runSync = Effect.runSyncWith(services);
+    const runPromise = Effect.runPromiseWith(services);
     const tokens: ControlPlaneTokens = {
       worker: opts.workerBearerToken,
       operator: opts.operatorToken,
@@ -190,7 +192,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     );
     const activeSseResponses = new Set<ServerResponse>();
     const serveUseCase = makeUseCaseRouter(controlPlaneUseCases, useCaseDeps, tokens);
-    const serveMcp = makeUseCaseMcp(controlPlaneUseCases, useCaseDeps, tokens);
+    const serveMcp = makeUseCaseMcp(controlPlaneUseCases, useCaseDeps, tokens, runPromise);
 
     yield* createConfiguredQueues(useCaseDeps);
     for (const { line, message } of yield* configWarnings(useCaseDeps)) {
@@ -199,10 +201,6 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     if (opts.verticalsDir) {
       yield* loadVerticalPluginsFromDir(db, opts.verticalsDir, providers);
     }
-
-    const services = yield* Effect.context<never>();
-    const runPromise = Effect.runPromiseWith(services);
-    const runPromiseExit = Effect.runPromiseExitWith(services);
 
     const server = createServer((req, res) => {
       const reqStart = performance.now();
@@ -261,6 +259,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         if ((method === "GET" || method === "HEAD") && page.serve(method, url.pathname, res)) return;
         sendJson(res, 404, { error: "Not found", path: url.pathname });
       }).pipe(
+        Effect.tapCause(logServerError),
         Effect.catch((err) =>
           Effect.sync(() => {
             if (!res.headersSent) {
@@ -271,14 +270,13 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
             }
           }),
         ),
+        Effect.catchDefect(() =>
+          Effect.sync(() => {
+            if (!res.headersSent) sendJson(res, 500, { error: "Internal server error" });
+          }),
+        ),
       );
-
-      void runPromiseExit(program).then((exit) => {
-        if (exit._tag === "Failure" && !res.headersSent) {
-          void runPromise(Effect.logError(`Unhandled control-plane error: ${String(Cause.squash(exit.cause))}`));
-          sendJson(res, 500, { error: "Internal server error" });
-        }
-      });
+      void runPromise(program);
     });
 
     server.headersTimeout = 30_000;
