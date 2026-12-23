@@ -19,6 +19,7 @@ import {
   type EntryOutcome,
   EntryOutcomeSchema,
   isNote,
+  type JournalSize,
   type RunEntry,
   type Wait,
   WaitSchema,
@@ -68,9 +69,13 @@ const entriesWhere = (db: ControlPlaneSqlite, runId: string, live: boolean): Rea
 /** A run's entries as they stand now, in the order they started. */
 export const liveEntries = (db: ControlPlaneSqlite, runId: string): ReadonlyArray<RunEntryRow> => entriesWhere(db, runId, true);
 
-/** How many entries a run has as it stands. */
-export const countLiveEntries = (db: ControlPlaneSqlite, runId: string): number =>
-  db.select({ n: count() }).from(workflowJournal).where(liveOf(runId)).get()?.n ?? 0;
+/** How many entries a run has as it stands, and what their outcomes take together. SQLite knows that without reading them. */
+export const journalSize = (db: ControlPlaneSqlite, runId: string): JournalSize =>
+  db
+    .select({ entries: count(), bytes: sql`COALESCE(SUM(octet_length(${workflowJournal.result_json})), 0)`.mapWith(Number) })
+    .from(workflowJournal)
+    .where(liveOf(runId))
+    .get() ?? { entries: 0, bytes: 0 };
 
 /** The steps that an attempt has started and not finished. One that an earlier attempt left behind waits until this one gets to it. */
 export const stepsUnderWay = (db: ControlPlaneSqlite, { runId, attempt }: { readonly runId: string; readonly attempt: number }): ReadonlyArray<RunEntryRow> =>

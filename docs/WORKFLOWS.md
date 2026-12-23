@@ -85,7 +85,7 @@ for (const [i, scene] of scenes.entries()) {
 
 The run keeps the GPU from one clip to the next, [whoever else waits for it](SETTINGS.md#how-a-worker-fills-the-machine).
 
-A run may have 5,000 steps, waits and notes, and fails at the next one. Compensations cannot start a step by then either. Give a loop an end, and do longer work in child runs.
+A run may have 5,000 steps, waits and notes, whose results take 50 MiB together, and fails at the next one. Compensations cannot start a step by then either. Give a loop an end, and do longer work in child runs.
 
 ### Code between steps runs again
 
@@ -339,6 +339,8 @@ const clip = yield* runChild("clip", clipWorkflow, { factoryId: "clips", title: 
 ```
 
 This queues a run of another factory and waits for what it returns. Any worker may take it, so children spread over your machines. If the child fails, `runChild` fails.
+
+When this run ends before its child, the child is cancelled. With `parentClosePolicy: "abandon"` it goes on, and with `"terminate"` it is stopped at once. `parent_close_policy` under `[runs]` in `config.toml` says what a child does whose call names none.
 
 When you resume a run that failed with its child, or that was cancelled, it goes on with that same child: the child tries again what failed, and its finished steps keep their values. A child that you resumed yourself, and that has passed since, gives its value. One that a judge turned down has nothing to try again: resume that child from one of its steps first. A new child starts when you send the run back to a step before the child, when the child's input has changed, or when the child cannot go on, because its history was deleted or no worker has its version any more.
 

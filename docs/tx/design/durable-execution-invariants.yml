@@ -202,7 +202,7 @@ invariants:
     subsystem: child-runs
     test_ref: packages/domains/factory-runs/src/child-runs.test.ts
   - id: INV-DUR-026
-    rule: "When a parent run reaches a terminal status, the control plane shall apply each open child's parentClosePolicy in the same transaction: terminate ends it terminated, request_cancel applies INV-DUR-007, abandon leaves it running; a child spawned without a policy gets the configured default. A child that ends, or is asked to cancel, shall have the policies of its own children applied in the same transaction, down to MAX_WORKFLOW_DEPTH levels below the run that ended and to each run once; an abandoned child and everything below it are left alone."
+    rule: "When a parent run reaches a terminal status, the control plane shall apply each open child's parentClosePolicy in the same transaction: terminate ends it terminated, request_cancel applies INV-DUR-007, abandon leaves it running. Whoever starts the child, a workflow or a caller of the API, may name the policy; a child spawned without one gets the configured default. A child that ends, or is asked to cancel, shall have the policies of its own children applied in the same transaction, down to MAX_WORKFLOW_DEPTH levels below the run that ended and to each run once; an abandoned child and everything below it are left alone."
     enforcement: integration_test
     subsystem: child-runs
     test_ref: packages/domains/factory-runs/src/child-runs.test.ts

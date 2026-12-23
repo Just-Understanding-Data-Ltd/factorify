@@ -17,7 +17,6 @@ import {
   childLeftOff,
   CLEAR_RUN_LEASE,
   closeAttempt,
-  countLiveEntries,
   enterStage,
   entryOutcome,
   type FactoryEventEnvelope,
@@ -31,6 +30,7 @@ import {
   holdRunForReview,
   holdsRunLease,
   isTerminalRunStatus,
+  journalSize,
   lastSentBack,
   lastVerdict,
   liveEntries,
@@ -77,7 +77,6 @@ import {
   type LeaveRunInput,
   type LeaveRunReply,
   MAX_ENTRY_VALUE_CHARS,
-  MAX_LIVE_ENTRIES,
   MAX_TIMER_MS,
   type OpenRun,
   type OpenRunInput,
@@ -88,6 +87,7 @@ import {
   type StopStepReply,
   turnedDown,
   type Wait,
+  whyJournalIsFull,
   workflowKey,
   type WorkflowRef,
 } from "@factorify/sdk/protocol";
@@ -184,10 +184,10 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
   };
 
   /** Why the run may start nothing that its journal does not have yet, if so. */
-  const journalFull = (runId: string): ControlPlaneError | undefined =>
-    countLiveEntries(orm, runId) < MAX_LIVE_ENTRIES
-      ? undefined
-      : refuse("bad_request", `Run "${runId}" has ${MAX_LIVE_ENTRIES} entries, the most there may be. End its loop sooner, or do its parts in child runs`);
+  const journalFull = (runId: string): ControlPlaneError | undefined => {
+    const why = whyJournalIsFull(journalSize(orm, runId));
+    return why === undefined ? undefined : refuse("bad_request", `Run "${runId}" ${why}`);
+  };
 
   const startStep = (workerId: string, input: StartStepInput): Effect.Effect<StartStepReply, ControlPlaneError> =>
     Effect.gen(function* () {
@@ -434,6 +434,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             armId: wait.armId,
             title: wait.title,
             payloadJson: JSON.stringify(wait.input),
+            parentClosePolicy: wait.parentClosePolicy,
             at,
           },
           childSpawnContext(orm, deps.getConfig().runs, at),

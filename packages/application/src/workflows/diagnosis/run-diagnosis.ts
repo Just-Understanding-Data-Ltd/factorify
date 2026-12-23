@@ -4,12 +4,12 @@ import {
   attemptsUsed,
   attemptStartedAt,
   CLOSING_EVENTS,
-  countLiveEntries,
   endedAttempts,
   entryBefore,
   type FactoryRunRow,
   finishedEntries,
   firstDivergence,
+  journalSize,
   lastFailure,
   liveEntries,
   pendingCancelRequest,
@@ -21,7 +21,7 @@ import {
 } from "@domains/factory-runs";
 import type { Worker } from "@domains/hosts";
 import { attempt } from "@factorify/runtime";
-import { MAX_LIVE_ENTRIES, WORKER_LOST, workflowKey } from "@factorify/sdk/protocol";
+import { MAX_JOURNAL_BYTES, MAX_LIVE_ENTRIES, WORKER_LOST, workflowKey } from "@factorify/sdk/protocol";
 import type { Finding, RunDiagnosis } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { ago, duration, endedBy, errorText, listed, scoredText, sentence } from "../../platform/words";
@@ -39,6 +39,8 @@ const MISSED_HEARTBEATS = 3;
 
 /** From how many entries on a run's journal is long: most of the way is left to see why. */
 const LONG_JOURNAL = 1000;
+const MIB = 1024 * 1024;
+const LARGE_JOURNAL = 10 * MIB;
 
 const resumeCommand = (runId: string, fromStep?: string): string =>
   `pnpm factorify cp runs.resume --runId ${runId}${fromStep === undefined ? "" : ` --fromStage ${fromStep}`}`;
@@ -278,8 +280,12 @@ const inItsJournal = (deps: Deps, runId: string) =>
         since: at,
       });
     }
-    const entries = countLiveEntries(orm, runId);
+    const { entries, bytes } = journalSize(orm, runId);
     if (entries >= LONG_JOURNAL) findings.push({ code: "long_journal", text: `Its journal has ${entries} entries. With ${MAX_LIVE_ENTRIES} it can start nothing more, and fails.` });
+    if (bytes >= LARGE_JOURNAL) {
+      const text = `Its steps have saved ${Math.floor(bytes / MIB)} MiB. With ${MAX_JOURNAL_BYTES / MIB} it can start nothing more, and fails.`;
+      findings.push({ code: "large_journal", text, todo: "Put large output in files, and save where they are" });
+    }
     return findings;
   });
 

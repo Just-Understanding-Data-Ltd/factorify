@@ -2316,6 +2316,21 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "parentClosePolicy": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "terminate",
+                          "request_cancel",
+                          "abandon"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [

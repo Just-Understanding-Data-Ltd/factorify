@@ -412,7 +412,7 @@ invariants:
     subsystem: engine
     test_ref: packages/sdk/src/limits.test.ts
   - id: INV-WF-084
-    rule: "When a run has 5,000 entries that were not forgotten, notes included, the journal shall refuse to start another, naming the limit, and shall still start, finish and answer the ones it has. From 1,000 on, the run's diagnosis shall say how many there are."
+    rule: "When a run has 5,000 entries that were not forgotten, notes included, or their outcomes take 50 MiB together, the journal shall refuse to start another, naming the limit, and shall still start, finish and answer the ones it has. From 1,000 entries or 10 MiB on, the run's diagnosis shall say how many there are."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/workflows/run-workflow/conformance.test.ts
@@ -486,7 +486,7 @@ failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."
   - "A workflow waits between its steps for something that never comes: it would hold its worker for ever, so its run is ended (INV-WF-083). That is so while another branch waits for a review, a signal, a timer or a child run as well: nobody is asked for that review before the attempt has ended."
   - "A run that is cancelled still ends the step under way. When that step fails, the workflow has failed, so the code of its compensations begins, but no step of them is carried out (INV-WF-093). What undoes something therefore belongs in a step."
-  - "A run has 5,000 entries and asks for another: it fails, and a compensation can start no step either (INV-WF-084)."
+  - "A run has 5,000 entries, or 50 MiB of outcomes, and asks for another: it fails, and a compensation can start no step either (INV-WF-084)."
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key and is told that it was started before (INV-WF-085)."
   - "A review is answered while the worker is putting the run down: the run is queued again at once (INV-WF-013)."
   - "A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-DUR-006, INV-WF-024)."

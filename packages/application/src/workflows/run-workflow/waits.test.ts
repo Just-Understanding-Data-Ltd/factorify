@@ -439,6 +439,17 @@ describe("the value of a signal", () => {
 });
 
 describe("child runs", () => {
+  // @spec INV-DUR-026
+  it("ends with its parent as the call that started it says, and else as the settings do", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask({ ...child("left"), parentClosePolicy: "abandon" });
+    yield* run.ask({ ...child("stopped"), parentClosePolicy: "terminate" });
+    yield* run.ask(child("asked"));
+    const children = (yield* t.entries("r1")).filter(({ kind }) => kind === "child");
+    yield* terminateRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
+    expect(children.map(({ name, childRunId }) => [name, t.runRow(childRunId ?? "").status])).toEqual([["left", "queued"], ["stopped", "terminated"], ["asked", "cancelled"]]);
+  })));
+
   it("counts against the most children a run may have, as any child does", () => Effect.runPromise(Effect.gen(function* () {
     yield* reopen(mergeFactorifyConfig({ runs: { ...defaultFactorifyConfig.runs, maxChildrenPerRun: 1 } }));
     const run = yield* t.begin("r1");

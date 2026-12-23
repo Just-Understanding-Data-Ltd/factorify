@@ -1,4 +1,4 @@
-/** What may be said of a run in a word: its status, its priority, its input, and what becomes of it when its parent closes. */
+/** What may be said of a run in a word: its status, its priority and its input. */
 import { Schema } from "effect";
 
 /** A run that waits for a person is `waiting-human-review`. */
@@ -54,11 +54,3 @@ export type RunPriority = typeof RunPrioritySchema.Type;
 export const RunPayloadJsonSchema = Schema.String.annotate({
   description: "The run's input: a JSON object, as text. Send a long id as text too: a whole number above 9007199254740991 loses its last digits.",
 });
-
-/**
- * What a child run does when its parent reaches a terminal status (INV-DUR-026): `terminate` ends
- * it terminated, `request_cancel` cancels it as an operator's cancel would (INV-DUR-007), and
- * `abandon` leaves it, and everything below it, running.
- */
-export const PARENT_CLOSE_POLICIES = ["terminate", "request_cancel", "abandon"] as const;
-export type ParentClosePolicy = (typeof PARENT_CLOSE_POLICIES)[number];

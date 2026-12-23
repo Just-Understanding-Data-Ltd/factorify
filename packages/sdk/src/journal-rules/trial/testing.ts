@@ -23,8 +23,8 @@ export interface JournalTrial {
   /** Run an ended run again, naming no step. */
   readonly rerun: Effect.Effect<void>;
   readonly requestCancel: Effect.Effect<void>;
-  /** Finish this many more steps under names of their own, however the journal can do that fast. */
-  readonly fill: (run: RunJournal, count: number) => Effect.Effect<void, JournalError>;
+  /** Finish this many more steps with this value under names of their own, however the journal can do that fast. */
+  readonly fill: (run: RunJournal, count: number, value: Schema.Json) => Effect.Effect<void, JournalError>;
   /** What was recorded of entries that came instead of finished ones. */
   readonly diverged: Effect.Effect<ReturnType<MemoryRun["diverged"]>>;
   /** The signals that the run ended without having used. */
@@ -55,7 +55,7 @@ export const openMemoryTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial
       rerun: Effect.sync(memory.rerun),
       requestCancel: Effect.sync(memory.requestCancel),
       diverged: Effect.sync(memory.diverged),
-      fill: (run, count) => Effect.forEach(Array.from({ length: count }, (_, n) => `fill-${n + 1}`), (name) => done(run, name), { discard: true }),
+      fill: (run, count, value) => Effect.forEach(Array.from({ length: count }, (_, n) => `fill-${n + 1}`), (name) => done(run, name, value), { discard: true }),
       unusedSignals: Effect.sync(memory.unusedSignals),
     };
   });

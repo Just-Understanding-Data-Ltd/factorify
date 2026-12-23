@@ -28,6 +28,22 @@ export const MAX_ENTRY_VALUE_CHARS = 262_144;
  */
 export const MAX_LIVE_ENTRIES = 5000;
 
+/** The most bytes that the outcomes of these entries may have together, for the same reason. */
+export const MAX_JOURNAL_BYTES = 50 * 1024 * 1024;
+
+/** How much of these two a run has used. */
+export interface JournalSize {
+  readonly entries: number;
+  readonly bytes: number;
+}
+
+/** Why a run whose journal is this large may start nothing that is not in it yet, if so. */
+export const whyJournalIsFull = ({ entries, bytes }: JournalSize): string | undefined => {
+  if (entries >= MAX_LIVE_ENTRIES) return `has ${MAX_LIVE_ENTRIES} entries, the most there may be. End its loop sooner, or do its parts in child runs`;
+  if (bytes >= MAX_JOURNAL_BYTES) return `has saved ${bytes} bytes, and ${MAX_JOURNAL_BYTES} is the most. Put large output in files, or do its parts in child runs`;
+  return undefined;
+};
+
 /** The longest a timer may last: ten years. One past this is a mistake, and its wake time would no longer compare as text. */
 export const MAX_TIMER_MS = 10 * 365 * 86_400_000;
 
@@ -333,6 +349,13 @@ export type StopStepReply = typeof StopStepReplySchema.Type;
 
 // Waits: anything the run may have to be put down for.
 
+/**
+ * What a child run does when its parent ends first (INV-DUR-026): `terminate` ends it at once, `request_cancel`
+ * cancels it as a person would, and `abandon` leaves it, and everything below it, running.
+ */
+export const PARENT_CLOSE_POLICIES = ["terminate", "request_cancel", "abandon"] as const;
+export type ParentClosePolicy = (typeof PARENT_CLOSE_POLICIES)[number];
+
 /** The signal that a reviewer's decision is sent as. A workflow's own signals may not have its name. */
 export const HUMAN_APPROVAL_SIGNAL = "human_approval";
 
@@ -361,6 +384,8 @@ export const WaitSchema = Schema.Union([
     title: Schema.String,
     input: Schema.Json,
     armId: Schema.optional(Schema.String),
+    /** By the control plane's settings when absent. */
+    parentClosePolicy: Schema.optional(Schema.Literals(PARENT_CLOSE_POLICIES)),
   }),
 ]);
 export type Wait = typeof WaitSchema.Type;

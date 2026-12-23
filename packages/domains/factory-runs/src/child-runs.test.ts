@@ -3,12 +3,13 @@ import { sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { ControlPlaneError } from "@factorify/runtime";
+import type { ParentClosePolicy } from "@factorify/sdk/protocol";
 import { endedAttempts, openAttempt } from "./run-attempts";
 import { requestRunCancel, terminateRun } from "./run-cancellation";
 import { makeRunHierarchy, spawnChildRun, type ChildRunSpawn } from "./run-hierarchy";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
 import { transitionRun, type RunTransitionResult } from "./run-state-machine";
-import { OPEN_RUN_STATUSES, TERMINAL_RUN_STATUSES, type ParentClosePolicy } from "./run-status";
+import { OPEN_RUN_STATUSES, TERMINAL_RUN_STATUSES } from "./run-status";
 import { timeOutExpiredRuns } from "./run-timeouts";
 import { eventsOf, openDurableWorkflowDb, runState, signalsOf } from "./testing";
 

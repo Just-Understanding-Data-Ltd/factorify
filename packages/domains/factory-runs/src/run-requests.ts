@@ -1,7 +1,7 @@
 /** What is sent to a run from outside: a child to start, a signal, a decision, a remark, a number or a finding. */
 import { Schema } from "effect";
-import { RemarksSchema } from "@factorify/sdk/protocol";
-import { PARENT_CLOSE_POLICIES, RunPrioritySchema } from "./run-status";
+import { PARENT_CLOSE_POLICIES, RemarksSchema } from "@factorify/sdk/protocol";
+import { RunPrioritySchema } from "./run-status";
 
 /**
  * Opt-in execution timeout in seconds, as Temporal's WorkflowExecutionTimeout: the run ends

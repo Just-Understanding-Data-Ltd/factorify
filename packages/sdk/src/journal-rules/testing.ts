@@ -6,7 +6,7 @@ import { Deferred, Effect, Schema } from "effect";
 import { runWorkflow } from "../engine";
 import { type JournalError, type RunJournal, StepError } from "../journal";
 import type { MemoryRunStatus } from "../memory-run";
-import { acceptedBy, type EntryOutcome, MAX_ENTRY_VALUE_CHARS, MAX_LIVE_ENTRIES, MAX_TIMER_MS, noteName, type OpenRun, VALUE_UNREADABLE } from "../protocol";
+import { acceptedBy, type EntryOutcome, MAX_ENTRY_VALUE_CHARS, MAX_JOURNAL_BYTES, MAX_LIVE_ENTRIES, MAX_TIMER_MS, noteName, type OpenRun, VALUE_UNREADABLE } from "../protocol";
 import { judge, step } from "../step";
 import { testHost } from "../testing";
 import { humanReview } from "../wait";
@@ -687,26 +687,30 @@ export const journalRules: ReadonlyArray<JournalRule> = [
     }),
   },
   {
-    rule: "a journal that is full starts nothing new, still answers and finishes what is in it, and has room again once the run is sent back",
+    rule: "a journal of too many entries, or too large ones, starts nothing new, still answers and finishes what is in it, and has room again once the run is sent back",
     check: Effect.fnUntraced(function* (open, same) {
-      const trial = yield* open();
-      const run = yield* trial.claim;
-      yield* done(run, "write");
-      yield* start(run, "draw");
-      yield* run.askWait(review("ok"));
-      yield* trial.fill(run, MAX_LIVE_ENTRIES - 4);
-      yield* done(run, noteName("draw", "job"));
-      same(yield* refusal(start(run, "more")), "refused");
-      same(yield* refusal(start(run, noteName("draw", "more"))), "refused");
-      same(yield* refusal(run.askWait(timer("nap", 1))), "refused");
-      same(yield* start(run, "write"), { next: "finished", outcome: ok("write") });
-      same(yield* start(run, "draw"), { next: "run", runSpentMillicents: 0 });
-      same(yield* finish(run, "draw", ok("drawn")), { next: "continue", outcome: ok("drawn") });
-      same(yield* run.askWait(review("ok")), { state: "waiting" });
-      yield* waitFor(run, "ok");
-      yield* trial.sendBack("ok", "write", "again");
-      const again = yield* trial.claim;
-      for (const name of ["write", "more"]) same((yield* start(again, name)).next, "run", name);
+      const largest = "x".repeat(MAX_ENTRY_VALUE_CHARS - 2);
+      const fills = [[MAX_LIVE_ENTRIES - 3, null], [Math.ceil(MAX_JOURNAL_BYTES / MAX_ENTRY_VALUE_CHARS), largest]] as const;
+      for (const [count, value] of fills) {
+        const trial = yield* open();
+        const run = yield* trial.claim;
+        yield* done(run, "write");
+        yield* start(run, "draw");
+        yield* run.askWait(review("ok"));
+        yield* trial.fill(run, count - 1, value);
+        yield* done(run, noteName("draw", "job"), value);
+        same(yield* refusal(start(run, "more")), "refused");
+        same(yield* refusal(start(run, noteName("draw", "more"))), "refused");
+        same(yield* refusal(run.askWait(timer("nap", 1))), "refused");
+        same(yield* start(run, "write"), { next: "finished", outcome: ok("write") });
+        same(yield* start(run, "draw"), { next: "run", runSpentMillicents: 0 });
+        same(yield* finish(run, "draw", ok("drawn")), { next: "continue", outcome: ok("drawn") });
+        same(yield* run.askWait(review("ok")), { state: "waiting" });
+        yield* waitFor(run, "ok");
+        yield* trial.sendBack("ok", "write", "again");
+        const again = yield* trial.claim;
+        for (const name of ["write", "more"]) same((yield* start(again, name)).next, "run", name);
+      }
     }),
   },
   {

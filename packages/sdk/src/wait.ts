@@ -5,7 +5,7 @@
  */
 import { Duration, Effect, type Schema } from "effect";
 import type { StepFailed } from "./failure";
-import { acceptedBy, type ReviewValue, ReviewValueSchema } from "./protocol";
+import { acceptedBy, type ParentClosePolicy, type ReviewValue, ReviewValueSchema } from "./protocol";
 import { WorkflowRun } from "./runtime";
 import { savedWith } from "./values";
 import type { Workflow } from "./workflow";
@@ -49,6 +49,8 @@ export const runChild = <I, O>(
     readonly title: string;
     readonly input: I;
     readonly armId?: string | undefined;
+    /** What the child does when this run ends first: "request_cancel", unless the control plane's settings say otherwise. */
+    readonly parentClosePolicy?: ParentClosePolicy | undefined;
   },
 ): Effect.Effect<O, StepFailed, WorkflowRun> =>
   Effect.gen(function* () {

@@ -178,16 +178,16 @@ export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyCo
         stageId: event["stage_id"],
         ...Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))(event["payload_json"]),
       }));
-  /** Finish this many more steps of a run at once. */
-  const fill = (runId: string, count: number): void => {
+  /** Finish this many more steps of a run at once, each with this value. */
+  const fill = (runId: string, count: number, value: Schema.Json = null): void => {
     db.raw
       .prepare(
         `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?),
               last(seq) AS (SELECT MAX(MAX(COALESCE(started_seq, 0)), MAX(COALESCE(finished_seq, 0))) FROM workflow_journal WHERE run_id = ?)
          INSERT INTO workflow_journal (id, run_id, activity_name, idempotency_key, status, result_json, kind, started_seq, finished_seq, attempt, created_at, updated_at, finished_at)
-         SELECT 'fill-' || ? || i, ?, 'fill-' || i, 'step:' || ? || ':fill-' || i, 'completed', '{"ok":true,"value":null}', 'step', seq + 2 * i - 1, seq + 2 * i, 1, ?, ?, ? FROM n, last`,
+         SELECT 'fill-' || ? || i, ?, 'fill-' || i, 'step:' || ? || ':fill-' || i, 'completed', ?, 'step', seq + 2 * i - 1, seq + 2 * i, 1, ?, ?, ? FROM n, last`,
       )
-      .run(count, runId, runId, runId, runId, ...Array.from({ length: 3 }, () => new Date().toISOString()));
+      .run(count, runId, runId, runId, runId, JSON.stringify(ok(value)), ...Array.from({ length: 3 }, () => new Date().toISOString()));
   };
   const spendOf = (runId: string) =>
     Number(db.raw.prepare(`SELECT COALESCE(SUM(millicents), 0) AS total FROM spend_entries WHERE run_id = ?`).get(runId)?.["total"]);

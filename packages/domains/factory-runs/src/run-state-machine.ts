@@ -16,6 +16,7 @@
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { Schema } from "effect";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { PARENT_CLOSE_POLICIES, type ParentClosePolicy } from "@factorify/sdk/protocol";
 import type { WorkflowSignal } from "./durable-workflow";
 import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
@@ -33,7 +34,7 @@ import {
   type RunControlRequest,
 } from "./run-scope";
 import { forgetUnfinishedEntries, settleChildEntry } from "./run-entries";
-import { isRunStatus, isTerminalRunStatus, OPEN_RUN_STATUSES, PARENT_CLOSE_POLICIES, type ParentClosePolicy, type RunStatus } from "./run-status";
+import { isRunStatus, isTerminalRunStatus, OPEN_RUN_STATUSES, type RunStatus } from "./run-status";
 import { factoryRuns } from "./schema";
 
 /** A run asked to cancel while no worker holds it ends cancelled at once. */

@@ -176,7 +176,7 @@ describe("an author's workflow", () => {
           Effect.gen(function* () {
             yield* sleep("cooldown", "3 hours");
             const reply = yield* waitForSignal("reply", Schema.Struct({ on: Schema.Date }));
-            const child = yield* runChild("clip", clip, { factoryId: "clips", title: "A clip", input: { at: reply.on } });
+            const child = yield* runChild("clip", clip, { factoryId: "clips", title: "A clip", input: { at: reply.on }, parentClosePolicy: "abandon" });
             return child.made;
           }),
         );
@@ -186,7 +186,7 @@ describe("an author's workflow", () => {
         expect(yield* test.passTime("1 hour")).toEqual({ status: "waiting", waitingFor: ["reply"] });
         const day = "2026-02-03T00:00:00.000Z";
         expect(yield* test.signal("reply", { on: day })).toEqual({ status: "waiting", waitingFor: ["clip"] });
-        expect(test.entries().at(-1)?.wait).toEqual({ kind: "child", name: "clip", factoryId: "clips", title: "A clip", input: { at: day } });
+        expect(test.entries().at(-1)?.wait).toEqual({ kind: "child", name: "clip", factoryId: "clips", title: "A clip", input: { at: day }, parentClosePolicy: "abandon" });
         expect(yield* test.finishChild("clip", { made: day })).toEqual({ status: "finished", value: new Date(day) });
       }),
     ));

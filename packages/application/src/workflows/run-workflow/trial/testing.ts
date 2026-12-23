@@ -116,7 +116,7 @@ export const openTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial> =>
       approve: (review) => happens(approve(review)),
       sendBack: (review, to, note) => accepted(t.decide("r1", review, "rewind", { rewindToStage: to, note })),
       rerun: happens(t.resume("r1")),
-      fill: (_, count) => Effect.sync(() => t.fill("r1", count)),
+      fill: (_, count, value) => Effect.sync(() => t.fill("r1", count, value)),
       diverged: Effect.sync(() =>
         decodeDiverged(t.eventsOf("r1", "replay_diverged")).map(({ attempt, stageId: name, insteadOf }) => ({ attempt, name, insteadOf })),
       ),

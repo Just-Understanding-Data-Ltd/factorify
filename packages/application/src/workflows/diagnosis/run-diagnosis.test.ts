@@ -67,6 +67,18 @@ test("says when its journal gets long", () => Effect.gen(function* () {
   expect((yield* said("r1")).at(-1)).toEqual({ code: "long_journal", text: "Its journal has 1000 entries. With 5000 it can start nothing more, and fails." });
 }));
 
+// @spec INV-WF-084
+test("says when its journal gets large", () => Effect.gen(function* () {
+  const run = yield* t.begin("r1");
+  for (let page = 1; page <= 42; page += 1) yield* run.step(`page-${page}`, "x".repeat(250_000));
+  // What a person can do something about comes first.
+  expect((yield* findings("r1"))[0]).toEqual({
+    code: "large_journal",
+    text: "Its steps have saved 10 MiB. With 50 it can start nothing more, and fails.",
+    todo: "Put large output in files, and save where they are",
+  });
+}));
+
 describe("a queued run", () => {
   test("is next when nothing is in its way, and behind others otherwise", () => Effect.gen(function* () {
     yield* t.push("r1");

@@ -13,7 +13,6 @@ import {
   HUMAN_APPROVAL_SIGNAL,
   isNote,
   MAX_ENTRY_VALUE_CHARS,
-  MAX_LIVE_ENTRIES,
   MAX_TIMER_MS,
   type OpenRun,
   passes,
@@ -23,6 +22,7 @@ import {
   VALUE_UNREADABLE,
   type Wait,
   whyItDoesNotFit,
+  whyJournalIsFull,
   WORKER_LOST,
   type WorkflowRef,
 } from "./protocol";
@@ -106,6 +106,7 @@ const NO_ROOM_PAUSE_MS = 600_000;
 const isRefusal = Schema.is(JournalError);
 const refuse = (message: string) => new JournalError({ reason: "refused", message });
 const isTooLarge = (outcome: EntryOutcome): boolean => JSON.stringify(outcome.ok ? outcome.value : outcome.error).length > MAX_ENTRY_VALUE_CHARS;
+const bytesOf = (outcome: EntryOutcome): number => new TextEncoder().encode(JSON.stringify(outcome)).length;
 
 const isWork = ({ kind, name }: MemoryEntry): boolean => (kind === "step" || kind === "eval") && !isNote(name);
 
@@ -136,9 +137,12 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   let spent = 0;
   let seq = 0;
   let now = 0;
+  /** What the outcomes of the entries take together. */
+  let bytes = 0;
 
   const finish = (entry: MemoryEntry, outcome: EntryOutcome) => {
     entry.outcome = copy(outcome);
+    bytes += bytesOf(outcome);
     entry.finishedSeq = ++seq;
     if (outcome.ok) sentBack.delete(entry.name);
     // What a step only noted is no progress.
@@ -168,6 +172,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
       if (!undone && !which(entry)) continue;
       forgotten.push(entry);
       entries.delete(name);
+      if (entry.outcome) bytes -= bytesOf(entry.outcome);
     }
     ended = undefined;
     givenUp = [];
@@ -233,7 +238,8 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
       return true;
     };
     const started = (name: string, kind: EntryKind, insteadOf?: string, wait?: Wait): MemoryEntry | JournalError => {
-      if (entries.size >= MAX_LIVE_ENTRIES) return refuse(`The run has ${MAX_LIVE_ENTRIES} entries, the most there may be`);
+      const full = whyJournalIsFull({ entries: entries.size, bytes });
+      if (full !== undefined) return refuse(`The run ${full}`);
       const leftOut = insteadOf === undefined ? undefined : entries.get(insteadOf)?.finishedSeq;
       // What is tried again may end differently, and what came after its start may then not be needed.
       const mayGoAnotherWay = leftOut !== undefined && forgotten.some(({ startedSeq }) => startedSeq < leftOut);
