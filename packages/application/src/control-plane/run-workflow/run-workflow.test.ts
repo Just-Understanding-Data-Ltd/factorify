@@ -430,7 +430,7 @@ describe("claiming", () => {
     expect((yield* t.claim("both", ["gpu", "render"]))?.id).toBe("r1");
   })));
 
-  // @spec INV-DISPATCH-006, INV-DISPATCH-058, INV-WF-062
+  // @spec INV-DISPATCH-006, INV-DISPATCH-068, INV-WF-062
   it("tells a worker what the first run in line needs that it had no room for, and gives it the next one", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.register("gpu", { capabilities: ["film", "thumb"] });
     const ask = (workerId: string, available: ReadonlyArray<string>) => claimRun.run(t.deps, { workerId, available });

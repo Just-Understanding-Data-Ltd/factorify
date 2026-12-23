@@ -306,12 +306,12 @@ invariants:
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
-  - id: INV-DISPATCH-057
+  - id: INV-DISPATCH-067
     rule: "When the control plane goes away for less than a minute and is back before the lease of a run under way has run out, the run shall go on without repeating a step or using a try. When the lease has run out by then, the run shall go on from its last finished step in another attempt."
     enforcement: integration_test
     subsystem: leases
     test_ref: packages/worker/src/typed-workflow-failures.e2e.test.ts
-  - id: INV-DISPATCH-058
+  - id: INV-DISPATCH-068
     rule: "When a worker claims, the control plane shall look at the claimable runs of all active queues in order of priority (high, normal, low) and then of age, and shall lease the first that this worker and its queue can take."
     enforcement: integration_test
     subsystem: queues

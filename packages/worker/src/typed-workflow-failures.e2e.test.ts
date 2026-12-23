@@ -193,7 +193,7 @@ describe("a control plane that goes away", () => {
     return { did, letGo: () => writeFileSync(go, ""), back };
   };
 
-  // @spec INV-DISPATCH-057
+  // @spec INV-DISPATCH-067
   it("leaves the run under way alone when it is back before the lease has run out: nothing is repeated, and no try is used", async () => {
     const { did, letGo, back } = await away();
     letGo();
@@ -204,7 +204,7 @@ describe("a control plane that goes away", () => {
     expect(await lab.view("run_film")).toMatchObject({ attempts: 1 });
   }, 60_000);
 
-  // @spec INV-DISPATCH-057
+  // @spec INV-DISPATCH-067
   it("takes the run back when the lease has run out by then, and the run goes on from its last finished step", async () => {
     const { did, letGo, back } = await away();
     const lab = await back();
