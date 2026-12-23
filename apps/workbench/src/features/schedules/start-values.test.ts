@@ -1,14 +1,14 @@
-import type { FactoryPayloadField } from "@factorify/application/control-plane/schemas";
 import { describe, expect, it } from "vitest";
-import { fieldLabel, fieldText, othersIn, type StartValues, startOf, valuesIn, withField, withText, withWay, wrongIn } from "./start-values";
+import { fieldLabel, fieldText, missingIn, othersIn, type StartField, startFieldsOf, type StartValues, startOf, valuesIn, withField, withText, withWay, wrongIn } from "./start-values";
 
-const length: FactoryPayloadField = { key: "lengthSec", label: "Length Sec", type: "number", defaultValue: 30 };
-const topic: FactoryPayloadField = { key: "topic", label: "Topic", type: "string" };
-const loud: FactoryPayloadField = { key: "loud", label: "Loud", type: "boolean" };
-const effort: FactoryPayloadField = { key: "effort", label: "Effort", type: "enum", options: ["low", "high"] };
+const length: StartField = { key: "lengthSec", label: "Length Sec", type: "number", defaultValue: 30, isRequired: false };
+const topic: StartField = { key: "topic", label: "Topic", type: "string", isRequired: true };
+const loud: StartField = { key: "loud", label: "Loud", type: "boolean", isRequired: false };
+const effort: StartField = { key: "effort", label: "Effort", type: "enum", options: ["low", "high"], isRequired: false };
+const sources: StartField = { key: "sources", label: "Sources", type: "json", isRequired: true, example: ["An example"] };
 const fields = [length, topic, loud, effort];
 
-const typed = (from: StartValues, ...texts: ReadonlyArray<readonly [FactoryPayloadField, string]>) => texts.reduce((start, [field, text]) => withField(start, field, text), from);
+const typed = (from: StartValues, ...texts: ReadonlyArray<readonly [StartField, string]>) => texts.reduce((start, [field, text]) => withField(start, field, text), from);
 const shown = (start: StartValues) => fields.map((field) => fieldText(start, field));
 
 describe("what a schedule gives its runs to start with", () => {
@@ -53,6 +53,44 @@ describe("what a schedule gives its runs to start with", () => {
     expect(fieldText(withText(start, '{"lengthSec":5}'), length)).toBe("5");
     // A number that was taken out of the JSON does not come back.
     expect(fieldText(withText(typed(startOf("{}"), [length, "5"]), "{}"), length)).toBe("");
+  });
+
+  it("takes a list or an object as JSON, as it was typed", () => {
+    const start = typed(startOf("{}"), [sources, '[ "Tides" ]']);
+    expect(valuesIn(start.text)).toEqual({ sources: ["Tides"] });
+    expect([fieldText(start, sources), othersIn(start, [sources]), wrongIn(start, [sources])]).toEqual(['[ "Tides" ]', [], {}]);
+    expect(fieldText(startOf('{"sources":["Tides"]}'), sources)).toBe('[\n  "Tides"\n]');
+    // While it is typed it is nothing that could be sent, and is not lost by a look at the JSON of all.
+    const half = typed(start, [sources, '["Tides"']);
+    expect([valuesIn(half.text), wrongIn(half, [sources])]).toEqual([{}, { sources: "This is not valid JSON" }]);
+    expect(fieldText(withWay(withText(withWay(half, "json"), '{"topic":"Moons"}'), "fields"), sources)).toBe('["Tides"');
+    // Once it can be sent, the JSON of all has the last word.
+    expect(fieldText(withText(start, "{}"), sources)).toBe("");
+    expect(valuesIn(typed(start, [sources, "null"]).text)).toEqual({ sources: null });
+  });
+
+  it("shows no text in the field of one factory that was typed for something else of another", () => {
+    const start = typed(startOf("{}"), [{ ...topic, type: "number" }, "a few"]);
+    expect([fieldText(start, topic), wrongIn(start, [topic]), missingIn(start, [topic])]).toEqual(["", {}, [topic]]);
+  });
+
+  it("asks for what the workflow reads of a run, and then for what an arm can set", () => {
+    const audience = { key: "audience", label: "Audience", type: "string" } as const;
+    const words = { key: "words", label: "Words", type: "number" } as const;
+    const inputFields = [topic, { ...audience, isRequired: false }];
+    const payloadFields = [{ ...audience, defaultValue: "sailors" }, words];
+    expect(startFieldsOf({ inputFields, payloadFields })).toEqual([...inputFields, { ...words, isRequired: false }]);
+    // An older control plane knows only what an arm can set.
+    expect(startFieldsOf({ payloadFields })).toEqual([{ ...audience, defaultValue: "sailors", isRequired: false }, { ...words, isRequired: false }]);
+    expect(startFieldsOf(undefined)).toEqual([]);
+  });
+
+  it("says what a run cannot do without that nobody gave yet", () => {
+    const needed = [topic, sources, { ...loud, isRequired: true }, effort];
+    expect(missingIn(startOf("{}"), needed).map(({ key }) => key)).toEqual(["topic", "sources", "loud"]);
+    // No is a value, and what is wrong is said at its field.
+    expect(missingIn(typed(startOf("{}"), [topic, "Tides"], [sources, '["Tides"'], [loud, "false"]), needed)).toEqual([]);
+    expect(missingIn(withText(startOf("{}"), "{"), needed)).toEqual([]);
   });
 
   it("calls its fields as a sentence would", () => {

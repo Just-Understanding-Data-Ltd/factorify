@@ -2,19 +2,28 @@
  * What a schedule gives its runs to start with: a JSON object, that can be filled in as fields for what the
  * factory declares. A field that is left empty is not sent, so that the factory or the arm decides.
  */
-import type { FactoryPayloadField } from "@factorify/application/control-plane/schemas";
+import type { FactoryInputField } from "@factorify/application/control-plane/schemas";
 import { Option, Record, Schema } from "effect";
+import type { FactoryRow } from "@wb/lib/types";
 
 export const StartValuesSchema = Schema.Struct({
   way: Schema.Literals(["fields", "json"]),
   /** The JSON, which the fields are read from and written to. */
   text: Schema.String,
-  /** Numbers as they were typed, by the key of their field: "1.0", or "12a", which the JSON cannot hold. */
+  /** What was typed into a field for a number or for JSON, by its key: "1.0", or "12a", which the JSON cannot hold. */
   typed: Schema.Record(Schema.String, Schema.String),
 });
 export type StartValues = typeof StartValuesSchema.Type;
+export type StartField = FactoryInputField;
 
 const decodeObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
+
+/** What the workflow of a factory reads of a run, and then what an arm can set, which a schedule can set otherwise. */
+export const startFieldsOf = (factory: Pick<FactoryRow, "inputFields" | "payloadFields"> | undefined): ReadonlyArray<StartField> => {
+  const { inputFields = [], payloadFields = [] } = factory ?? {};
+  return [...inputFields, ...payloadFields.filter(({ key }) => !inputFields.some((field) => field.key === key)).map((field) => ({ ...field, isRequired: false }))];
+};
 
 /** The values that a text says, or undefined while it is no JSON object. An empty one says none. */
 export const valuesIn = (text: string): Schema.JsonObject | undefined => (text.trim() === "" ? {} : Option.getOrUndefined(decodeObject(text)));
@@ -23,47 +32,75 @@ export const valuesIn = (text: string): Schema.JsonObject | undefined => (text.t
 export const startOf = (text: string): StartValues => ({ way: valuesIn(text) === undefined ? "json" : "fields", text, typed: {} });
 
 /** What a field is called: "Length sec", and "Voice URL". */
-export const fieldLabel = ({ label }: FactoryPayloadField): string =>
+export const fieldLabel = ({ label }: StartField): string =>
   label
     .split(" ")
     .map((word, index) => (index === 0 || (word.length > 1 && word === word.toUpperCase()) ? word : word.toLowerCase()))
     .join(" ");
 
-/** A value as a field shows it, or undefined for one that no field can. */
-const inField = (value: Schema.Json): string | undefined => (typeof value === "object" ? undefined : String(value));
-const isNumber = (text: string): boolean => text.trim() !== "" && Number.isFinite(Number(text));
+/** Whether there are texts that a field of this kind cannot read, or that say the same in another way. */
+const isRead = ({ type }: StartField): boolean => type === "number" || type === "json";
+
+const readAs = ({ type }: StartField, text: string): Schema.Json | undefined => {
+  if (text.trim() === "") return undefined;
+  switch (type) {
+    case "number":
+      return Number.isFinite(Number(text)) ? Number(text) : undefined;
+    case "json":
+      return Option.getOrUndefined(decodeJson(text));
+    case "boolean":
+      return text === "true";
+    default:
+      return text;
+  }
+};
+
+/** A value as a field shows it, or undefined for one that this field cannot. */
+const inField = ({ type }: StartField, value: Schema.Json): string | undefined =>
+  type === "json" ? JSON.stringify(value, null, 2) : typeof value === "object" ? undefined : String(value);
+
+const typedIn = ({ typed }: StartValues, field: StartField): string | undefined => (isRead(field) ? typed[field.key] : undefined);
 
 /** What stands in a field. */
-export const fieldText = ({ text, typed }: StartValues, { key }: FactoryPayloadField): string => typed[key] ?? inField(valuesIn(text)?.[key] ?? "") ?? "";
+export const fieldText = (start: StartValues, field: StartField): string => {
+  const value = valuesIn(start.text)?.[field.key];
+  return typedIn(start, field) ?? (value === undefined ? undefined : inField(field, value)) ?? "";
+};
 
 /** The keys of what is sent that no field shows. */
-export const othersIn = ({ text }: StartValues, fields: ReadonlyArray<FactoryPayloadField>): ReadonlyArray<string> =>
-  Object.entries(valuesIn(text) ?? {}).flatMap(([key, value]) => (fields.some((field) => field.key === key) && inField(value) !== undefined ? [] : [key]));
-
-const readAs = (type: FactoryPayloadField["type"], text: string): Schema.Json | undefined => {
-  if (text.trim() === "") return undefined;
-  if (type === "number") return isNumber(text) ? Number(text) : undefined;
-  return type === "boolean" ? text === "true" : text;
-};
+export const othersIn = ({ text }: StartValues, fields: ReadonlyArray<StartField>): ReadonlyArray<string> =>
+  Object.entries(valuesIn(text) ?? {}).flatMap(([key, value]) => (fields.some((field) => field.key === key && inField(field, value) !== undefined) ? [] : [key]));
 
 /** With another text in one of the fields. */
-export const withField = (start: StartValues, { key, type }: FactoryPayloadField, text: string): StartValues => {
+export const withField = (start: StartValues, field: StartField, text: string): StartValues => {
+  const { key } = field;
   const values = valuesIn(start.text) ?? {};
-  const value = readAs(type, text);
+  const value = readAs(field, text);
   const changed = value === undefined ? Record.filter(values, (_, other) => other !== key) : { ...values, [key]: value };
   const typed = Record.remove(start.typed, key);
-  return { ...start, text: JSON.stringify(changed, null, 2), typed: type === "number" && text.trim() !== "" ? { ...typed, [key]: text } : typed };
+  return { ...start, text: JSON.stringify(changed, null, 2), typed: isRead(field) && text.trim() !== "" ? { ...typed, [key]: text } : typed };
 };
 
-/** With another JSON, which counts for all that it says. */
+/** With another JSON, which counts for all that it says. What was typed into a field and could not be sent stays there. */
 export const withText = (start: StartValues, text: string): StartValues => {
-  const values = valuesIn(text);
-  return { ...start, text, typed: Record.filter(start.typed, (raw, key) => !isNumber(raw) && values?.[key] === undefined) };
+  const [was, values] = [valuesIn(start.text), valuesIn(text)];
+  return { ...start, text, typed: Record.filter(start.typed, (_, key) => was?.[key] === undefined && values?.[key] === undefined) };
 };
 
 /** Shown the other way. The fields cannot show a JSON that has a mistake. */
 export const withWay = (start: StartValues, way: StartValues["way"]): StartValues => (way === "fields" && valuesIn(start.text) === undefined ? start : { ...start, way });
 
 /** What is wrong in the fields, by key. */
-export const wrongIn = ({ typed }: StartValues, fields: ReadonlyArray<FactoryPayloadField>): Readonly<Record<string, string>> =>
-  Object.fromEntries(fields.flatMap(({ key }) => (typed[key] === undefined || isNumber(typed[key]) ? [] : [[key, "Give a number"]])));
+export const wrongIn = (start: StartValues, fields: ReadonlyArray<StartField>): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    fields.flatMap((field) => {
+      const typed = typedIn(start, field);
+      return typed === undefined || readAs(field, typed) !== undefined ? [] : [[field.key, field.type === "json" ? "This is not valid JSON" : "Give a number"]];
+    }),
+  );
+
+/** What a run cannot do without that is not there yet. Of a JSON with a mistake nobody can tell. */
+export const missingIn = (start: StartValues, fields: ReadonlyArray<StartField>): ReadonlyArray<StartField> => {
+  const [values, wrong] = [valuesIn(start.text), wrongIn(start, fields)];
+  return values === undefined ? [] : fields.filter(({ key, isRequired }) => isRequired && values[key] === undefined && !(key in wrong));
+};

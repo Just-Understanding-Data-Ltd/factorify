@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowScheduleRow } from "../../lib/types";
-import { lastInWords, nextInWords, nextOf } from "./schedule-row-words";
+import { factoryRow } from "../../testing/fixtures";
+import { lastInWords, nextInWords, nextOf, obstacleInWords } from "./schedule-row-words";
 
 /** Monday, 6 in the morning. */
 const now = Date.parse("2026-12-21T06:00:00.000Z");
@@ -33,6 +34,23 @@ describe("when a schedule runs next", () => {
     for (const kind of ["timing", "factory", "values"] as const) expect(nextOf(row({ obstacle: { kind, message: "It cannot run" } }), now)).toEqual({ text: "No next run" });
     // These pass by themselves.
     for (const kind of ["skipping", "waiting", "missed"] as const) expect(nextOf(row({ obstacle: { kind, message: "Not yet" } }), now)).toMatchObject({ text: "Next run in 1 hour" });
+  });
+});
+
+describe("what stands in the way of a schedule", () => {
+  it("is what its runs need, called as the form calls it, or else what the control plane says", () => {
+    const needy = factoryRow("articles", {
+      inputFields: [{ key: "topic", label: "Topic", type: "string", isRequired: true }, { key: "wordCount", label: "Word Count", type: "number", isRequired: true }],
+    });
+    const message = "What it starts its runs with does not fit";
+    const misfit = (payloadJson: string) => row({ payload_json: payloadJson, obstacle: { kind: "values", message } });
+    expect(obstacleInWords(misfit("{}"), needy)).toBe('Its runs need a value for "Topic" and "Word count"');
+    expect(obstacleInWords(misfit('{"topic":"Tides"}'), needy)).toBe('Its runs need a value for "Word count"');
+    // All of it is there, but something in it is wrong.
+    expect(obstacleInWords(misfit('{"topic":"Tides","wordCount":"many"}'), needy)).toBe(message);
+    expect(obstacleInWords(misfit("{}"), undefined)).toBe(message);
+    expect(obstacleInWords(row({ obstacle: { kind: "factory", message: "It cannot run" } }), needy)).toBe("It cannot run");
+    expect(obstacleInWords(row(), needy)).toBeUndefined();
   });
 });
 

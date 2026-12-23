@@ -1,8 +1,9 @@
 /** What the list says of a schedule: when it runs next, and how it went the last time. */
 import { Array as Arr } from "effect";
 import { fmtAgo, fmtDayAndTime, fmtFromNow } from "@wb/lib/format";
-import type { WorkflowScheduleRow } from "@wb/lib/types";
+import type { FactoryRow, WorkflowScheduleRow } from "@wb/lib/types";
 import { sentence } from "@wb/lib/utils";
+import { fieldLabel, missingIn, type StartField, startFieldsOf, startOf } from "./start-values";
 
 /** A line, and a smaller one under it. */
 interface Said {
@@ -19,6 +20,18 @@ const REMEDIES: Readonly<Partial<Record<NonNullable<WorkflowScheduleRow["obstacl
 
 /** What somebody has to do before it can start anything, or undefined. */
 export const remedyFor = ({ obstacle }: WorkflowScheduleRow): string | undefined => (obstacle ? REMEDIES[obstacle.kind] : undefined);
+
+/** What its factory needs of each run that a schedule does not give, when that is what stands in its way. */
+export const unmetNeeds = ({ obstacle, payload_json: values }: WorkflowScheduleRow, factory: FactoryRow | undefined): ReadonlyArray<StartField> =>
+  obstacle?.kind === "values" ? missingIn(startOf(values), startFieldsOf(factory)) : [];
+
+const listed = new Intl.ListFormat("en-GB");
+
+/** What stands in its way, or undefined. The control plane names a value as the JSON does, and here it is called as its field is. */
+export const obstacleInWords = (schedule: WorkflowScheduleRow, factory: FactoryRow | undefined): string | undefined => {
+  const needs = unmetNeeds(schedule, factory);
+  return needs.length === 0 ? schedule.obstacle?.message : `Its runs need a value for ${listed.format(needs.map((field) => `"${fieldLabel(field)}"`))}`;
+};
 
 const isDue = ({ next_run_at }: WorkflowScheduleRow, now: number): boolean => Date.parse(next_run_at) <= now;
 

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { WorkflowScheduleRow } from "../../lib/types";
-import { factories } from "../../testing/fixtures";
+import { factories, factoryRow } from "../../testing/fixtures";
 import { changesIn, freeName, withFactory } from "./run-target";
 import { draftOf, fieldsIn, newDraft, readDraft, restInWords, type ScheduleDraft } from "./schedule-draft";
-import { startOf, withField, withText, withWay } from "./start-values";
+import { type StartField, startFieldsOf, startOf, withField, withText, withWay } from "./start-values";
 import { NEW_TIMING, repeating } from "./timing-choice";
 
 const at = "2026-12-21T07:00:00.000Z";
@@ -13,16 +13,20 @@ const saved: WorkflowScheduleRow = {
   skipped_runs: 1, buffered_pending: 0, last_error: null, created_at: at, updated_at: at, upcomingRuns: [at],
 };
 const [articles] = factories;
-const count = { key: "count", label: "Count", type: "number" } as const;
+const count: StartField = { key: "count", label: "Count", type: "number", isRequired: false };
+const topic: StartField = { key: "topic", label: "Topic", type: "string", isRequired: true };
+const pages: StartField = { key: "pages", label: "Pages", type: "number", isRequired: true };
+/** Its runs cannot do without these. */
+const letters = factoryRow("letters", { name: "Letters", inputFields: [topic, pages, { ...count, key: "words", label: "Words" }] });
 
-const read = (draft: ScheduleDraft) => readDraft(draft, { factory: articles, suggestedName: "Articles" });
+const read = (draft: ScheduleDraft, saved: WorkflowScheduleRow | null = null) => readDraft(draft, { factory: articles, suggestedName: "Articles", saved });
 const lacks = (draft: ScheduleDraft) => {
   const answer = read(draft);
   return answer.ok ? undefined : answer.message;
 };
 /** What is sent once these changes were made to the saved one. */
 const sentAfter = (change: Partial<ScheduleDraft>) => {
-  const answer = read({ ...draftOf(saved), ...change });
+  const answer = read({ ...draftOf(saved), ...change }, saved);
   return answer.ok ? changesIn(fieldsIn(saved), answer.fields) : answer.message;
 };
 
@@ -48,7 +52,7 @@ describe("the form of a schedule", () => {
     expect(sentAfter({ timing: { ...draftOf(saved).timing, time: "08:30" }, batchSize: " 4 " })).toEqual({ cronExpr: "30 8 * * 1-5", batchSize: 4 });
     // Looking at the times in another way changes nothing.
     expect(sentAfter({ timing: repeating(draftOf(saved).timing, "weekly") })).toEqual({});
-    expect(sentAfter({ start: withField(startOf(saved.payload_json), { key: "topic", label: "Topic", type: "string" }, "") })).toEqual({ payloadJson: "{}" });
+    expect(sentAfter({ start: withField(startOf(saved.payload_json), topic, "") })).toEqual({ payloadJson: "{}" });
   });
 
   it("lets go of an arm that another factory does not have, and finds it again with its own", () => {
@@ -68,24 +72,45 @@ describe("the form of a schedule", () => {
     expect(lacks({ ...draft, start: withText(withWay(draft.start, "json"), "{") })).toBe("Start values: the JSON has a mistake");
   });
 
-  it("says which part of the form that is about", () => {
-    const draft = draftOf(saved);
-    const about = (over: Partial<ScheduleDraft>, factory: typeof articles | undefined = articles) => {
-      const answer = readDraft({ ...draft, ...over }, { factory, suggestedName: "" });
-      return answer.ok ? undefined : answer.about;
-    };
-    expect(readDraft(newDraft(NEW_TIMING, "UTC"), { factory: undefined, suggestedName: "" })).toEqual({ ok: false, about: "factory", message: "There is no factory to run yet" });
-    expect([about({ timezone: "Mars/Base" }), about({ timing: { ...draft.timing, time: "" } }), about({ batchSize: "0" }), about({})]).toEqual(["when", "when", "rest", undefined]);
+  it("asks for what the runs of its factory cannot do without, before anything else about them", () => {
+    const start = startOf("{}");
+    const answer = (over: Partial<ScheduleDraft>) => readDraft({ ...newDraft(NEW_TIMING, "UTC"), ...over }, { factory: letters, suggestedName: "Letters", saved: null });
+    expect(answer({ start })).toEqual({ ok: false, saidAt: "nowhere", message: "Fill in Topic and Pages" });
+    const tides = withField(start, topic, "Tides");
+    expect(answer({ start: tides })).toMatchObject({ message: "Fill in Pages" });
+    // It stands beside the factory, where what is wrong with it is said at once.
+    expect(answer({ start: withField(tides, pages, "a few") })).toMatchObject({ ok: false, saidAt: "field" });
+    expect(answer({ start: withField(tides, pages, "3") })).toMatchObject({ ok: true, fields: { payloadJson: '{\n  "topic": "Tides",\n  "pages": 3\n}' } });
   });
 
-  it("can still be changed when its factory is gone", () => {
-    expect(readDraft({ ...draftOf(saved), name: "Moons" }, { factory: undefined, suggestedName: "Tides" })).toEqual({ ok: true, fields: { ...fieldsIn(saved), name: "Moons" } });
+  it("can be renamed as it is when its factory has come to need more since, or is gone", () => {
+    const moons = { ...draftOf(saved), name: "Moons" };
+    const renamed = { ok: true, fields: { ...fieldsIn(saved), name: "Moons" } };
+    expect(readDraft(moons, { factory: undefined, suggestedName: "Tides", saved })).toEqual(renamed);
+    expect(readDraft(moons, { factory: letters, suggestedName: "Tides", saved })).toEqual(renamed);
+    // Values that were touched are looked at, and so are those of another factory.
+    expect(readDraft({ ...moons, start: withField(moons.start, topic, "Moons") }, { factory: letters, suggestedName: "Tides", saved })).toMatchObject({ message: "Fill in Pages" });
+    expect(readDraft({ ...moons, factoryId: "letters" }, { factory: letters, suggestedName: "Tides", saved })).toMatchObject({ message: "Fill in Pages" });
+  });
+
+  it("knows where the form says it itself: at a field, at one that is folded away, or nowhere", () => {
+    const draft = draftOf(saved);
+    const saidAt = (over: Partial<ScheduleDraft>) => {
+      const answer = read({ ...draft, ...over });
+      return answer.ok ? undefined : answer.saidAt;
+    };
+    expect(readDraft(newDraft(NEW_TIMING, "UTC"), { factory: undefined, suggestedName: "", saved: null })).toEqual({ ok: false, saidAt: "nowhere", message: "There is no factory to run yet" });
+    expect([saidAt({ timezone: "Mars/Base" }), saidAt({ timing: { ...draft.timing, time: "" } })]).toEqual(["field", "field"]);
+    expect([saidAt({ batchSize: "0" }), saidAt({ start: withText(draft.start, "{") }), saidAt({ start: withField(draft.start, count, "a few") })]).toEqual(["fold", "fold", "fold"]);
   });
 
   it("says in one line what is folded away", () => {
     const draft = newDraft(NEW_TIMING, "UTC");
-    expect(restInWords(draft, undefined)).toBe("1 run each time, none while the last one is still going");
-    expect(restInWords(draftOf(saved), "warm")).toBe('3 runs each time, waiting while the last ones are still going, in the queue "slow", with the arm "warm", with 1 start value');
-    expect(restInWords({ ...draft, batchSize: "", overlapPolicy: "allow" }, undefined)).toBe("Also while the last one is still going");
+    const words = (what: ScheduleDraft, armName?: string, factory = articles) => restInWords(what, { armName, fields: startFieldsOf(factory) });
+    expect(words(draft)).toBe("1 run each time, none while the last one is still going");
+    expect(words(draftOf(saved), "warm")).toBe('3 runs each time, waiting while the last ones are still going, in the queue "slow", with the arm "warm", with 1 start value');
+    expect(words({ ...draft, batchSize: "", overlapPolicy: "allow" })).toBe("Also while the last one is still going");
+    // What the runs cannot do without is not folded away.
+    expect(words({ ...draft, start: startOf('{"topic":"Tides","pages":3,"words":400}') }, undefined, letters)).toMatch(/, with 1 start value$/);
   });
 });

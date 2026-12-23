@@ -5,7 +5,7 @@ import { beforeEach, describe, it, vi } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
 import type { WorkflowScheduleRow } from "../../../lib/types";
 import { anyAnswer, button, choice } from "../../../testing";
-import { armRow, banditsData, busy, factories } from "../../../testing/fixtures";
+import { armRow, banditsData, busy, factories, factoryRow } from "../../../testing/fixtures";
 import { CreateScheduleCommand, UpdateScheduleCommand } from "../queries";
 import { NEW_TIMING } from "../timing-choice";
 import { ScheduleForm, ScheduleFormEvents } from "./schedule-form";
@@ -22,10 +22,21 @@ const saved: WorkflowScheduleRow = {
 };
 const arms = [armRow(), armRow({ id: "arm-2", slug: "warm" }), armRow({ id: "arm-3", slug: "old", status: "retired" }), armRow({ id: "arm-4", slug: "sharp", factory_id: "clips" })];
 
-const open = (schedule: WorkflowScheduleRow | null = null, schedules: ReadonlyArray<WorkflowScheduleRow> = [saved]) =>
+/** The runs of this one cannot do without two values. */
+const needy = factoryRow("articles", {
+  name: "Articles",
+  inputFields: [
+    { key: "topic", label: "Topic", type: "string", isRequired: true, description: "What it is about" },
+    { key: "sources", label: "Sources", type: "json", isRequired: true, example: ["An example"] },
+    { key: "audience", label: "Audience", type: "string", isRequired: false },
+  ],
+  payloadFields: [{ key: "effort", label: "Effort", type: "enum", options: ["low", "high"] }],
+});
+
+const open = (schedule: WorkflowScheduleRow | null = null, schedules: ReadonlyArray<WorkflowScheduleRow> = [saved], made = factories) =>
   HtmlScene.start(ScheduleForm, { now, saved: schedule, timing: NEW_TIMING })
     .loaded("schedules", { schedules, presets: [] })
-    .loaded("factories", factories)
+    .loaded("factories", made)
     .loaded("bandits", banditsData(arms))
     .loaded("queues", ["default", "slow"]);
 const box = (name: string | RegExp) => role("textbox", { name });
@@ -100,6 +111,29 @@ describe("the form of a schedule", () => {
     open(lost, [lost]).expect(text('There is no time zone "Mars/Base"', { exact: true })).toHaveCount(1).expect(save).toBeDisabled();
   });
 
+  it("asks for what the runs of its factory cannot do without beside the factory, and for the rest where it is folded away", () => {
+    const lacks = (what: string) => text(what, { exact: true });
+    const form = open(null, [], [needy, ...factories]).expect(create).toBeDisabled().expect(lacks("Fill in Topic and Sources")).toExist().expect(text("What it is about")).toExist().expect(text('As JSON, for example ["An example"]')).toExist();
+    form.expect(box("Audience")).toBeAbsent().type(box("Topic"), "Tides").expect(lacks("Fill in Sources")).toExist();
+    form.type(box("Sources"), '["Tide tables"').expect(create).toBeDisabled().expect(text("This is not valid JSON")).toHaveCount(1).expect(text("Fill in")).toBeAbsent();
+    form.type(box(/^Sources/), '["Tide tables"]').expect(text("1 run each time, none while the last one is still going", { exact: true })).toExist();
+    form.childEmit(...unfolded).expect(box("Topic")).toHaveCount(1).type(box("Audience"), "Sailors").click(create)
+      .expectHas(CreateScheduleCommand.make({ ...asked, payloadJson: JSON.stringify({ topic: "Tides", sources: ["Tide tables"], audience: "Sailors" }, null, 2) }).pipe(anyAnswer));
+  });
+
+  it("asks for them again as soon as the JSON lacks them, and leaves a JSON with a mistake alone", () => {
+    const json = box(/^The start values as JSON/);
+    const form = open(null, [], [needy]).type(box("Topic"), "Tides").childEmit(...unfolded).childEmit(...pressed("How to fill in the start values", "json"));
+    form.type(json, '{"topic": "Moons", "sources": []}').expect(box("Topic")).toHaveValue("Moons").expect(create).toBeDisabled(false);
+    form.type(json, "{").expect(box("Topic")).toBeDisabled().expect(box("Sources")).toBeDisabled().expect(create).toBeDisabled();
+    form.type(json, "{}").expect(box("Topic")).toBeDisabled(false).expect(text("Fill in Topic and Sources")).toExist();
+  });
+
+  it("shows a text of several lines with all of them", () => {
+    const lines = { ...saved, payload_json: JSON.stringify({ topic: "Tides\nand moons" }) };
+    open(lines, [lines], [needy]).expect(Locator.and(Locator.tag("textarea"), box("Topic"))).toHaveValue("Tides\nand moons");
+  });
+
   it("offers the arms of its factory, but for those that were retired", () => {
     const form = open().childEmit(...unfolded);
     for (const [arm, there] of [["auto", true], ["arm-1", true], ["arm-3", false], ["arm-4", false]] as const) {
@@ -169,6 +203,12 @@ describe("the form of a schedule", () => {
     const misfit = { ...saved, obstacle: { kind: "values", message: 'What it starts its runs with does not fit what "articles" takes' } } as const;
     open(misfit, [misfit]).expect(text('What it starts its runs with does not fit what "articles" takes. It starts nothing until that is put right.')).toExist().expect(box("Topic")).toHaveValue("Tides");
     open(saved).expect(text("until that is put right")).toBeAbsent().expect(box("Topic")).toBeAbsent();
+    // What is missing is asked for beside the factory, so the rest stays folded away.
+    const form = open(misfit, [misfit], [needy]).expect(text('Its runs need a value for "Sources". It starts nothing until that is put right.')).toExist().expect(box("Runs each time")).toBeAbsent();
+    form.type(box("Sources"), "[]").expect(box("Runs each time")).toBeAbsent().click(save)
+      .expectHas(UpdateScheduleCommand.make({ scheduleId: "sch-1", payloadJson: JSON.stringify({ topic: "Tides", sources: [] }, null, 2) }).pipe(anyAnswer));
+    // As it is, it can still get another name.
+    open(misfit, [misfit], [needy]).type(box("Name"), "Moons").click(save).expectHas(UpdateScheduleCommand.make({ scheduleId: "sch-1", name: "Moons" }).pipe(anyAnswer));
   });
 
   it("says when somebody else has changed the schedule since, and overwrites only what was changed here", () => {

@@ -165,7 +165,7 @@ export const SchedulesPage = Html.component({
                       ScheduleRow(h, {
                         schedule,
                         now,
-                        factoryName: factories.find(({ id }) => id === schedule.factory_id)?.name,
+                        factory: factories.find(({ id }) => id === schedule.factory_id),
                         busy: busy.includes(schedule.id),
                         menuOpen: menu === schedule.id,
                         onMenu: (opened) => (opened ? Message.OpenedMenu({ scheduleId: schedule.id }) : Message.ClosedMenu()),

@@ -4,7 +4,7 @@ import { Schema } from "effect";
 import type { FactoryRow, WorkflowScheduleRow } from "@wb/lib/types";
 import { sentence } from "@wb/lib/utils";
 import { ANY_ARM, DEFAULT_QUEUE } from "./run-target";
-import { fieldLabel, type StartValues, startOf, StartValuesSchema, valuesIn, wrongIn } from "./start-values";
+import { fieldLabel, missingIn, type StartField, startFieldsOf, startOf, StartValuesSchema, valuesIn, wrongIn } from "./start-values";
 import { cronOf, type TimingChoice, TimingChoiceSchema, timingOf, whatTimingLacks } from "./timing-choice";
 
 /** What a schedule does when it is due while the last run is still going. */
@@ -89,36 +89,48 @@ const batchOf = (text: string): number | undefined => {
 /** What is wrong with the number of runs, or undefined. */
 export const whatBatchLacks = (text: string): string | undefined => (batchOf(text) === undefined ? `give a whole number from 1 to ${MAX_BATCH_SIZE}` : undefined);
 
-const whatStartLacks = (start: StartValues, fields: FactoryRow["payloadFields"]): string | undefined => {
-  if (valuesIn(start.text) === undefined) return "the JSON has a mistake";
-  const wrong = wrongIn(start, fields);
-  const field = fields.find(({ key }) => key in wrong);
-  return field && `give a number for ${fieldLabel(field)}`;
-};
-
-/** What has to be put right in a form, and in which part of it. */
+/** What has to be put right in a form. */
 interface Refusal {
   readonly ok: false;
-  readonly about: "factory" | "when" | "rest";
+  /** Where the form says so itself: at a field, at one in the part that is folded away, or nowhere. */
+  readonly saidAt: "field" | "fold" | "nowhere";
   readonly message: string;
 }
+const refuse = (saidAt: Refusal["saidAt"], message: string): Refusal => ({ ok: false, saidAt, message });
 
-/** What is sent for a form as it is filled in, or what has to be put right in it first. */
+const listed = new Intl.ListFormat("en-GB");
+
+/** What is wrong with the values that its runs start with, or undefined. What they cannot do without comes first, as it does in the form. */
+const startRefusal = ({ start }: ScheduleDraft, factory: FactoryRow | undefined): Refusal | undefined => {
+  const fields = startFieldsOf(factory);
+  const missing = missingIn(start, fields);
+  if (missing.length > 0) return refuse("nowhere", `Fill in ${listed.format(missing.map(fieldLabel))}`);
+  if (valuesIn(start.text) === undefined) return refuse("fold", "Start values: the JSON has a mistake");
+  const wrong = wrongIn(start, fields);
+  const [field] = fields.filter(({ key }) => key in wrong);
+  return field && refuse(field.isRequired ? "field" : "fold", `Start values: ${field.type === "json" ? "the JSON has a mistake in" : "give a number for"} ${fieldLabel(field)}`);
+};
+
+/** Whether the start values are as they were saved, for the same factory. The control plane takes those as they are, whatever the factory has come to need since. */
+const keepsStart = ({ factoryId, start }: ScheduleDraft, saved: WorkflowScheduleRow | null): boolean =>
+  saved !== null && factoryId === saved.factory_id && start.text === saved.payload_json && Object.keys(start.typed).length === 0;
+
+/** What is sent for a form as it is filled in, or what has to be put right in it first. `saved` is the schedule that it changes. */
 export const readDraft = (
   draft: ScheduleDraft,
-  { factory, suggestedName }: { readonly factory: FactoryRow | undefined; readonly suggestedName: string },
+  { factory, suggestedName, saved }: { readonly factory: FactoryRow | undefined; readonly suggestedName: string; readonly saved: WorkflowScheduleRow | null },
 ): { readonly ok: true; readonly fields: ScheduleFields } | Refusal => {
-  const refuse = (about: Refusal["about"], message: string): Refusal => ({ ok: false, about, message });
   const factoryId = draft.factoryId || factory?.id;
-  if (factoryId === undefined) return refuse("factory", "There is no factory to run yet");
+  if (factoryId === undefined) return refuse("nowhere", "There is no factory to run yet");
+  const start = keepsStart(draft, saved) ? undefined : startRefusal(draft, factory);
+  if (start !== undefined && start.saidAt !== "fold") return start;
   const cronExpr = cronOf(draft.timing);
-  if (cronExpr === undefined) return refuse("when", whatTimingLacks(draft.timing) ?? "Choose when it runs");
+  if (cronExpr === undefined) return refuse("field", whatTimingLacks(draft.timing) ?? "Choose when it runs");
   const times = parseCronExpression(cronExpr, draft.timezone);
-  if (!times.ok) return refuse("when", times.message);
+  if (!times.ok) return refuse("field", times.message);
   const batchSize = batchOf(draft.batchSize);
-  if (batchSize === undefined) return refuse("rest", `Runs each time: ${whatBatchLacks(draft.batchSize)}`);
-  const start = whatStartLacks(draft.start, factory?.payloadFields ?? []);
-  if (start !== undefined) return refuse("rest", `Start values: ${start}`);
+  if (batchSize === undefined) return refuse("fold", `Runs each time: ${whatBatchLacks(draft.batchSize)}`);
+  if (start !== undefined) return start;
   const { timezone, overlapPolicy, queueId, armId } = draft;
   return {
     ok: true,
@@ -133,11 +145,11 @@ const WHILE_GOING: Readonly<Record<ScheduleDraft["overlapPolicy"], (last: string
   cancel_other: (last, are) => `stopping ${last} if ${are === "is" ? "it is" : "they are"} still going`,
 };
 
-/** What the part of the form that is folded away says, in one line. `armName` is the arm that was chosen, if one was. */
-export const restInWords = (draft: ScheduleDraft, armName: string | undefined): string => {
+/** What the part of the form that is folded away says, in one line. `armName` is the arm that was chosen, if one was, and `fields` are those for the start values. */
+export const restInWords = (draft: ScheduleDraft, { armName, fields }: { readonly armName: string | undefined; readonly fields: ReadonlyArray<StartField> }): string => {
   const batch = batchOf(draft.batchSize);
   const [last, are] = (batch ?? 1) > 1 ? ["the last ones", "are"] : ["the last one", "is"];
-  const values = Object.keys(valuesIn(draft.start.text) ?? {}).length;
+  const values = Object.keys(valuesIn(draft.start.text) ?? {}).filter((key) => !fields.some((field) => field.key === key && field.isRequired)).length;
   return sentence([
     batch === undefined ? [] : `${counted(batch, "run")} each time`,
     WHILE_GOING[draft.overlapPolicy](last, are),

@@ -1,50 +1,83 @@
-/** What a schedule gives its runs to start with, as fields for what the factory declares or as JSON. */
-import type { FactoryPayloadField } from "@factorify/application/control-plane/schemas";
+/** What a schedule gives its runs to start with: what they cannot do without, for beside the factory, and the rest, as fields or all of it as JSON. */
 import type { Html } from "effect/ui/html";
 import { Input } from "@wb/components/ui/input";
 import { controlClass, fieldHintClass, fieldLabelClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
 import { Segmented } from "@wb/components/ui/toggle-group";
-import { fieldLabel, fieldText, othersIn, type StartValues, valuesIn, withField, withText, withWay, wrongIn } from "@wb/features/schedules/start-values";
+import { fieldLabel, fieldText, othersIn, type StartField, type StartValues, valuesIn, withField, withText, withWay, wrongIn } from "@wb/features/schedules/start-values";
+import { cn } from "@wb/lib/utils";
+
+interface Values<Msg> {
+  readonly start: StartValues;
+  /** Those of the factory: what its runs need, and what else can be set. */
+  readonly fields: ReadonlyArray<StartField>;
+  readonly onChange: (start: StartValues) => Msg;
+}
 
 const listed = new Intl.ListFormat("en-GB");
-const NOT_SET = { value: "", label: "Not set" };
 
 /** What a field that is a choice offers, with the value that it has. */
-const optionsOf = ({ type, options = [] }: FactoryPayloadField, value: string) => {
+const optionsOf = ({ type, options = [], isRequired }: StartField, value: string) => {
   const offered = type === "boolean" ? [{ value: "true", label: "Yes" }, { value: "false", label: "No" }] : options.map((option) => ({ value: option, label: option }));
-  return [NOT_SET, ...offered, ...(value === "" || offered.some((option) => option.value === value) ? [] : [{ value, label: value }])];
+  return [{ value: "", label: isRequired ? "Choose" : "Not set" }, ...offered, ...(value === "" || offered.some((option) => option.value === value) ? [] : [{ value, label: value }])];
 };
 
-export const StartValuesFields = <Msg>(
-  h: Html.H<Msg>,
-  opts: { readonly start: StartValues; readonly fields: ReadonlyArray<FactoryPayloadField>; readonly onChange: (start: StartValues) => Msg },
-) => {
-  const { start, fields, onChange } = opts;
+/** What a value is for, and how one is written that has parts. */
+const Hint = <Msg>(h: Html.H<Msg>, { type, description, example, isRequired }: StartField) => {
+  const about = description ?? (isRequired ? "Each run is given this" : undefined);
+  if (type !== "json") return about;
+  const like = example === undefined ? [] : [", for example ", h.code.class("font-mono").children(JSON.stringify(example))];
+  return [about === undefined ? null : h.span.class("block").children(about), h.span.class("block wrap-anywhere").children("As JSON", ...like)];
+};
+
+const ValueField = <Msg>(h: Html.H<Msg>, { start, field, onChange }: { readonly start: StartValues; readonly field: StartField; readonly onChange: (start: StartValues) => Msg }) => {
+  const value = fieldText(start, field);
+  // To type here would put a new JSON in the place of one that has a mistake.
+  const disabled = valuesIn(start.text) === undefined;
+  const onUpdate = (event: { readonly value: string }) => onChange(withField(start, field, event.value));
+  // The form has fields of its own, and one of these may be called the same.
+  const about = { key: `start ${field.key}`, label: fieldLabel(field), hint: Hint(h, field), wrong: wrongIn(start, [field])[field.key] };
+  if (field.type === "json") {
+    const area = Textarea(h, { class: "max-h-72 font-mono", props: { value, disabled }, onUpdate }).attrs({ spellcheck: "false", autocapitalize: "off" });
+    return LabelledField(h, { ...about, class: "col-span-full" }, area);
+  }
+  if (field.type === "boolean" || field.type === "enum") {
+    return LabelledField(h, about, NativeSelect(h, { class: `w-full ${controlClass}`, value, disabled, onChange: onUpdate }).children(nativeSelectOptions(h, optionsOf(field, value))));
+  }
+  // A line would run the lines of a longer text together.
+  if (value.includes("\n")) return LabelledField(h, { ...about, class: "col-span-full" }, Textarea(h, { class: "max-h-72", props: { value, disabled }, onUpdate }));
+  return LabelledField(
+    h,
+    about,
+    Input(h, { class: controlClass, props: { value, disabled }, onUpdate }).attrs({
+      placeholder: field.defaultValue === undefined ? undefined : `For example ${field.defaultValue}`,
+      inputmode: field.type === "number" ? "decimal" : undefined,
+    }),
+  );
+};
+
+/** The fields side by side, one alone over the whole width, and those for JSON under them. */
+const FieldGrid = <Msg>(h: Html.H<Msg>, { start, fields, onChange }: Values<Msg>) => {
+  const plain = fields.filter(({ type }) => type !== "json");
+  const asJson = fields.filter(({ type }) => type === "json");
+  return h.div.class(cn("grid gap-4", plain.length > 1 && "sm:grid-cols-2")).children([...plain, ...asJson].map((field) => ValueField(h, { start, field, onChange })));
+};
+
+/** What the runs of a factory cannot do without, if there is anything. */
+export const NeededValues = <Msg>(h: Html.H<Msg>, { start, fields, onChange }: Values<Msg>) => {
+  const others = othersIn(start, fields);
+  const needed = fields.filter(({ key, isRequired }) => isRequired && !others.includes(key));
+  return needed.length === 0 ? null : h.div.attrs({ role: "group", "aria-label": "What each run is given" }).children(FieldGrid(h, { start, fields: needed, onChange }));
+};
+
+export const StartValuesFields = <Msg>(h: Html.H<Msg>, { start, fields, onChange }: Values<Msg>) => {
   const readable = valuesIn(start.text) !== undefined;
   const others = othersIn(start, fields);
-  const wrong = wrongIn(start, fields);
 
   const asFields = () => [
-    h.div.class("grid gap-4 sm:grid-cols-2").children(
-      // A value that no field can show is not hidden behind an empty one.
-      fields.filter(({ key }) => !others.includes(key)).map((field) => {
-        const value = fieldText(start, field);
-        const onUpdate = (event: { readonly value: string }) => onChange(withField(start, field, event.value));
-        const label = { label: fieldLabel(field), hint: field.description, wrong: wrong[field.key] };
-        return field.type === "boolean" || field.type === "enum"
-          ? LabelledField(h, label, NativeSelect(h, { class: `w-full ${controlClass}`, value, onChange: onUpdate }).children(nativeSelectOptions(h, optionsOf(field, value))))
-          : LabelledField(
-              h,
-              label,
-              Input(h, { class: controlClass, props: { value }, onUpdate }).attrs({
-                placeholder: field.defaultValue === undefined ? undefined : `For example ${field.defaultValue}`,
-                inputmode: field.type === "number" ? "decimal" : undefined,
-              }),
-            );
-      }),
-    ),
+    // A value that no field can show is not hidden behind an empty one.
+    FieldGrid(h, { start, fields: fields.filter(({ key, isRequired }) => !isRequired && !others.includes(key)), onChange }),
     others.length === 0 ? null : h.p.class(fieldHintClass).children(`Also sent: ${listed.format(others)}. To change that, look at the JSON.`),
   ];
 
