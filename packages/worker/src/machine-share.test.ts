@@ -109,7 +109,8 @@ describe("a worker that is gone", () => {
     // It lives, but renews nothing: this test's own process, under a name no share has.
     const hangs = join(folder, `${process.pid}-hangs.json`);
     writeFileSync(hangs, JSON.stringify({ renewedAtMs: Date.now(), askedAtMs: 1, ...nothing, running: [{ sinceMs: 1, queues: [film] }] }));
-    const one = share(folder, { renewEveryMs: 25 });
+    // Slow enough that one wait for a turn cannot take it for hanging already.
+    const one = share(folder, { renewEveryMs: 50 });
     expect(one.takeTurn()).toBeUndefined();
     one.tell(nothing);
     // Whoever looks finds out, also with no task of its own.
