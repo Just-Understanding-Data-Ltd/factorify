@@ -230,11 +230,14 @@ export const ConversationComposer = Html.component({
                   .class(cn(CONTROL, copy !== null && "bg-accent text-foreground"))
                   .on("click", () => Message.ToggledCopy())
                   .children(Icon(h, GitBranchIcon, { class: "size-4" }), h.span.class("max-sm:sr-only").children("In a copy")),
-            sessionId === null ? null : ContextMeter(h, contextUse, { class: "ms-auto ps-2" }),
-            Button(h, { size: "icon", class: cn("rounded-full disabled:bg-foreground/12 disabled:text-muted-foreground disabled:opacity-100", sessionId === null ? "ms-auto" : "ms-3"), props: { disabled: holdsBack !== null } })
-              .attrs({ "aria-label": holdsBack === null || doing === null ? "Send" : holdsBack, title: holdsBack ?? "Send" })
-              .on("click", () => Message.Submitted())
-              .children(Icon(h, doing === "sending" ? Loader2Icon : ArrowUpIcon, { class: cn("size-4", doing === "sending" && "animate-spin") })),
+            h.div.class("ms-auto flex shrink-0 items-center gap-3 ps-2 max-sm:ps-1").children(
+              // A phone has no room for it beside the longer names of agents.
+              sessionId === null ? null : ContextMeter(h, contextUse, { class: contextUse === null ? "max-sm:hidden" : "max-sm:flex-col-reverse max-sm:gap-0.5" }),
+              Button(h, { size: "icon", class: "rounded-full disabled:bg-foreground/12 disabled:text-muted-foreground disabled:opacity-100", props: { disabled: holdsBack !== null } })
+                .attrs({ "aria-label": holdsBack === null || doing === null ? "Send" : holdsBack, title: holdsBack ?? "Send" })
+                .on("click", () => Message.Submitted())
+                .children(Icon(h, doing === "sending" ? Loader2Icon : ArrowUpIcon, { class: cn("size-4", doing === "sending" && "animate-spin") })),
+            ),
           ),
         ),
       );

@@ -90,10 +90,10 @@ export const ConversationTitle = <Msg>(
   h.div.class("flex min-w-0 flex-1 items-center gap-3").children(
     conversation === null ? null : ProviderTile(h, conversation.session),
     h.div.class("min-w-0 flex-1").children(
-      h.div.class("flex min-w-0 items-center gap-2.5").children(
+      h.div.class("flex min-w-0 flex-wrap items-center gap-x-2.5").children(
         heading(step || "Conversation", conversation === null || conversation.name === "" ? null : h.span.class("font-normal text-muted-foreground").children(` ${conversation.name}`)),
         conversation === null ? null : StateMark(h, conversationState(conversation.session, runStatus)),
       ),
-      h.p.class("mt-0.5 truncate text-xs text-muted-foreground").children(agent),
+      h.p.class("mt-0.5 text-xs text-muted-foreground wrap-anywhere sm:truncate").children(agent),
     ),
   );
