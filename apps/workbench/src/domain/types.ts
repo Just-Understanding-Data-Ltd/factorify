@@ -467,9 +467,7 @@ export const GepaAskedSchema = Schema.Struct({ runId: Schema.String, factoryId: 
 export const BanditsPageDataSchema = Schema.Struct({
   gepa: GepaStateSchema,
   arms: Schema.Array(BanditArmRowSchema),
-  factories: Schema.Array(FactoryRowSchema),
   providerPacing: ProviderPacingSchema,
-  alignment: AnnotationAlignmentSchema,
 });
 export type BanditsPageData = typeof BanditsPageDataSchema.Type;
 

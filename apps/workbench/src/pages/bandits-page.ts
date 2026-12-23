@@ -12,17 +12,19 @@ import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange
 import { ArmAgentsModal } from "@wb/components/workflows/arm-agents-modal";
 import { GepaPanel } from "@wb/components/workflows/gepa-panel";
 import { armAgentsLine, armBelief, armLike } from "@wb/domain/arm-agents";
-import { banditTargetFactory } from "@wb/domain/bandit-target";
 import { Input } from "@wb/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import type { BanditArmRow } from "@wb/domain/types";
 import { parseJsonSafe } from "@wb/lib/format";
 import {
+  AnnotationsQuery,
   answeredBy,
   BanditsQuery,
   CreateBanditArmCommand,
   DecayBanditsCommand,
+  FactoriesQuery,
+  lastLoaded,
   loadedOr,
   ProvidersListQuery,
   refresh,
@@ -76,6 +78,9 @@ export const BanditsPage = Html.component({
       query: BanditsQuery,
       args: ({ props }) => (props.factory ? { factoryId: props.factory } : {}),
     },
+    factories: { query: FactoriesQuery, args: () => ({}) },
+    /** Only for how often the judge agrees with people, which comes with any page of them. */
+    annotations: { query: AnnotationsQuery, args: ({ props }) => ({ factoryId: props.factory, limit: "1" }) },
     providers: { query: ProvidersListQuery, args: () => ({}) },
   },
 }).make({
@@ -148,10 +153,12 @@ export const BanditsPage = Html.component({
       errorTitle: "Unable to load Bandits & GEPA studio",
       onRetry: BanditsMsg.Refresh(),
       render: (data) => {
-        const targetFactoryId = banditTargetFactory(h.props.factory, data.factories);
-        const kappa = Number(data.alignment?.cohensKappa ?? data.alignment?.kappa ?? 0);
-        const pairs = Number(data.alignment?.totalPairs ?? data.alignment?.sampleCount ?? 0);
-        const agreementPct = Math.round(Number(data.alignment?.agreementRate ?? 0) * 100);
+        const factories = lastLoaded(h.queries.factories) ?? [];
+        const targetFactoryId = h.props.factory ?? factories[0]?.id ?? null;
+        const alignment = lastLoaded(h.queries.annotations)?.alignment;
+        const agreement = alignment
+          ? `${(alignment.cohensKappa ?? 0).toFixed(2)} (${alignment.totalPairs ?? 0} paired annotations, ${Math.round((alignment.agreementRate ?? 0) * 100)}% agreement)`
+          : "-";
 
         const armColumns: ReadonlyArray<DataTableColumn<BanditArmRow, typeof BanditsMsg.Type>> = [
           {
@@ -197,7 +204,7 @@ export const BanditsPage = Html.component({
             id: "agents",
             header: "Agents",
             render: (a) => {
-              const factory = data.factories.find(({ id }) => id === a.factory_id);
+              const factory = factories.find(({ id }) => id === a.factory_id);
               // Only a typed workflow has agents that an arm sets by these names.
               if (!factory?.workflow_name) return "-";
               const line = armAgentsLine(parseJsonSafe(Schema.JsonObject, a.config_json, {}), factory.agents ?? []) ?? "as declared";
@@ -249,7 +256,7 @@ export const BanditsPage = Html.component({
           editing && editedArm
             ? ArmAgentsModal(h, {
                 arm: editedArm,
-                agents: data.factories.find(({ id }) => id === editedArm.factory_id)?.agents ?? [],
+                agents: factories.find(({ id }) => id === editedArm.factory_id)?.agents ?? [],
                 providers: loadedOr(h.queries.providers, []),
                 slug: editing.slug,
                 config: editing.config,
@@ -263,7 +270,7 @@ export const BanditsPage = Html.component({
           h.div.class("flex flex-wrap items-center justify-between gap-2").children(
             PageTitle(h, {
               title: "Bandits, Provider Pacing & GEPA",
-              text: `Two-level Thompson Sampling with opt-in weekly quota pacing. Human-vs-AI kappa: ${kappa.toFixed(2)} (${pairs} paired annotations, ${agreementPct}% agreement).`,
+              text: `Two-level Thompson Sampling with opt-in weekly quota pacing. Human-vs-AI kappa: ${agreement}.`,
             }),
             h.div.class("flex flex-wrap items-center gap-2").children(
               Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy || targetFactoryId === null } })

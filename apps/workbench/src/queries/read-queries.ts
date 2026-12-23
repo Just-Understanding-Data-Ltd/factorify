@@ -147,7 +147,7 @@ export class ContestsQuery extends Query.Service<ContestsQuery>()("workbench/Con
 
 /** What people said about runs, of all factories unless one is picked. */
 export class AnnotationsQuery extends Query.Service<AnnotationsQuery>()("workbench/Annotations", {
-  args: { factoryId: optStr, runId: optStr, verdict: Schema.optional(AnnotationVerdictSchema), tag: optStr, search: optStr, cursor: optStr },
+  args: { factoryId: optStr, runId: optStr, verdict: Schema.optional(AnnotationVerdictSchema), tag: optStr, search: optStr, cursor: optStr, limit: optStr },
   success: AnnotationsPageSchema,
   error: WorkbenchApiError,
   staleTime: "10 seconds",

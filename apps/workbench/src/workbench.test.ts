@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { Schema } from "effect";
 import { LIVE_EVENT_NAMES, refreshScopeForEvent, refreshScopeOnStreamConnect } from "./domain/live-events";
 import * as QueryTags from "./queries/tags";
-import { banditTargetFactory } from "./domain/bandit-target";
 import { scheduleTriggerToast, webhookTestToast } from "./domain/action-outcome";
 import { turnProtocolField } from "./domain/agent-turn";
 import { providerFormDraft } from "./domain/provider-form";
@@ -148,18 +147,6 @@ describe("refresh scopes", () => {
     for (const [name, tag] of tags) {
       expect(all, name).toContain(tag);
     }
-  });
-});
-
-describe("bandits page target factory", () => {
-  const factories = [{ id: "alpha" }, { id: "beta" }];
-
-  // Sample and Create Candidate always used the first factory, so on /bandits?factory=beta a
-  // GEPA candidate arm was written onto alpha while the table showed beta.
-  it("acts on the factory the page is filtered to", () => {
-    expect(banditTargetFactory("beta", factories)).toBe("beta");
-    expect(banditTargetFactory(undefined, factories)).toBe("alpha");
-    expect(banditTargetFactory(undefined, [])).toBeNull();
   });
 });
 

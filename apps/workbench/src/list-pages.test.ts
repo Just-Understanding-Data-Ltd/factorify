@@ -257,11 +257,11 @@ describe("the arms", () => {
   const data: BanditsPageData = {
     arms: [armRow(), armRow({ id: "arm-2", slug: "warm", role: "explore", reward_sum: 3 })],
     gepa: { enabled: false, howToEnable: null, factories: [] },
-    factories,
     providerPacing: { weights: [], config: { enabled: false, reserveFloorPct: 0 } },
-    alignment: {},
   };
-  const open = (props: { readonly factory?: string; readonly q?: string; readonly page?: string } = {}) => HtmlScene.start(BanditsPage, { factory: "articles", ...props }).loaded("data", data).loaded("providers", []);
+  const said = { annotations: [], total: 8, hasMore: false, nextCursor: null, alignment: { cohensKappa: 0.61, totalPairs: 8, agreementRate: 0.75 } };
+  const open = (props: { readonly factory?: string | undefined; readonly q?: string; readonly page?: string } = {}) => 
+    HtmlScene.start(BanditsPage, { factory: "articles", ...props }).loaded("data", data).loaded("factories", factories).loaded("annotations", said).loaded("providers", []);
 
   it("show how each does, by any word of the arm", () => {
     open().expect(row("dry")).toHaveText(/baseline.*active.*\(2\.0, 3\.0\).*40\.0% \[0-100%\]/).expect(text("2 arms")).toExist();
@@ -271,8 +271,17 @@ describe("the arms", () => {
   });
 
   // They once drew an arm of the first factory, whatever the table was filtered to.
-  it("are drawn for the factory the page is filtered to", () => {
-    open({ factory: "clips" }).click(button("Sample Thompson")).expectHas(SampleBanditCommand.make({ factoryId: "clips", pacingEnabled: false }).pipe(anyAnswer));
+  it("are drawn for the factory the page is filtered to, else for the first", () => {
+    const sampled = (factoryId: string) => SampleBanditCommand.make({ factoryId, pacingEnabled: false }).pipe(anyAnswer);
+    open({ factory: "clips" }).click(button("Sample Thompson")).expectHas(sampled("clips"));
+    open({ factory: undefined }).click(button("Sample Thompson")).expectHas(sampled("articles"));
+    open({ factory: undefined }).loaded("factories", []).expect(button("Sample Thompson")).toBeDisabled();
+  });
+
+  it("are shown also when the annotations could not be read, without how often the judge agrees with people", () => {
+    open().expect(text("Human-vs-AI kappa: 0.61 (8 paired annotations, 75% agreement).")).toExist();
+    HtmlScene.start(BanditsPage, {}).loaded("data", data).loaded("factories", factories).loaded("providers", []).loadFailed("annotations", busy)
+      .expect(row("dry")).toExist().expect(text("Human-vs-AI kappa: -.")).toExist();
   });
 
   // Saving a percentage once overwrote the reset time and the reserve floor that the server had stored.

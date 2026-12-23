@@ -53,9 +53,7 @@ const under = (label: string) =>
 const bandits: BanditsPageData = {
   arms: [armRow(), armRow({ id: "arm-2", slug: "warm" })],
   gepa: { enabled: false, howToEnable: null, factories: [] },
-  factories,
   providerPacing: { weights: [], config: { enabled: false, reserveFloorPct: 0 } },
-  alignment: {},
 };
 
 describe("the schedules", () => {

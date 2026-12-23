@@ -158,8 +158,6 @@ const makeClient = () => {
   const listFactories = () => call(FactoriesResponse, cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
   const listApprovals = () => call(ApprovalsResponse, cp.approvals.listApprovals, {}).pipe(Effect.map((r) => r.approvals));
 
-  const listAnnotations = (p: Input<typeof cp.annotations.listAnnotations>) => call(AnnotationsPageSchema, cp.annotations.listAnnotations, p);
-
   const listWorkers = () => call(WorkersResponse, cp.workers.listWorkers, {}).pipe(Effect.map((r) => r.workers));
   const listRunEntries = (runId: string) => call(EntriesResponse, cp.runs.listRunEntries, { runId }).pipe(Effect.map((r) => r.entries));
 
@@ -245,7 +243,7 @@ const makeClient = () => {
     backupDb: () => call(ApiAckResponseSchema, cp.admin.backupDatabase, {}),
 
     getReview: (runId: string) => call(ReviewSubjectSchema, cp.runs.reviewRun, { runId }),
-    listAnnotations,
+    listAnnotations: (p: Input<typeof cp.annotations.listAnnotations>) => call(AnnotationsPageSchema, cp.annotations.listAnnotations, p),
     /** A verdict answers the review that waits. A note does not, and without a review either is a remark on the run. */
     submitReview: ({ runId, factoryId, approvalId, verdict, to, ...remarks }: ReviewAnswer) => {
       if (verdict === "note" || (approvalId === null && verdict !== "rewind")) {
@@ -281,22 +279,12 @@ const makeClient = () => {
 
     loadBandits: (factoryId?: string) =>
       Effect.all(
-        {
-          bandits: call(Schema.Struct({ arms: Schema.Array(BanditArmRowSchema), gepa: GepaStateSchema }), cp.bandits.listBandits, { factoryId }),
-          factories: listFactories(),
-          providerPacing: call(ProviderPacingSchema, cp.quotas.listProviderQuotas, {}),
-          annotations: listAnnotations({ factoryId, limit: "1" }),
-        },
+        [
+          call(Schema.Struct({ arms: Schema.Array(BanditArmRowSchema), gepa: GepaStateSchema }), cp.bandits.listBandits, { factoryId }),
+          call(ProviderPacingSchema, cp.quotas.listProviderQuotas, {}),
+        ],
         { concurrency: "unbounded" },
-      ).pipe(
-        Effect.map((r): BanditsPageData => ({
-          arms: r.bandits.arms,
-          gepa: r.bandits.gepa,
-          factories: r.factories,
-          providerPacing: r.providerPacing,
-          alignment: r.annotations.alignment,
-        })),
-      ),
+      ).pipe(Effect.map(([bandits, providerPacing]): BanditsPageData => ({ ...bandits, providerPacing }))),
     sampleBanditArm: (p: Input<typeof cp.bandits.selectBanditArm>) => call(ApiAckResponseSchema, cp.bandits.selectBanditArm, p),
     decayBandits: (factoryId?: string) => call(ApiAckResponseSchema, cp.bandits.decayBandits, { factoryId: factoryId || undefined }),
     upsertProviderQuota: (p: Input<typeof cp.quotas.upsertProviderQuota>) => call(ApiAckResponseSchema, cp.quotas.upsertProviderQuota, p),
