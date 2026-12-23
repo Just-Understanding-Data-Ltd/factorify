@@ -194,9 +194,9 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
           value: { by, automatic: false, ...(note === undefined ? {} : { note }), ...(tags ? { tags } : {}), ...(data ? { data } : {}) },
         }),
       sendBack: (to, note, more) =>
-        memory.entries().some((entry) => entry.name === to && entry.outcome)
-          ? after(() => memory.rewind(to, note, more))
-          : Effect.die(`The run cannot go back to "${to}", which has not finished`),
+        Effect.suspend(() =>
+          memory.rewind(to, note, more) ? after(() => undefined) : Effect.die(`The run cannot go back to "${to}": it is no step that has finished`),
+        ),
       signal: (name, value) =>
         Effect.suspend(() => {
           const refused = memory.signal(name, value);

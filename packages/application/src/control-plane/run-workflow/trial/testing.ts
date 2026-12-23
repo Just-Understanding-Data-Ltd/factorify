@@ -40,6 +40,12 @@ const journalOf = (runId: string, attempt: number, workerId = "w1"): RunJournal 
   };
 };
 
+/** False when the control plane refused it as a bad request. */
+const accepted = <A>(event: Effect.Effect<A, ControlPlaneError>): Effect.Effect<boolean> =>
+  event.pipe(
+    Effect.as(true),
+    Effect.catch((error) => (error.code === "bad_request" ? Effect.succeed(false) : Effect.die(error))),
+  );
 const happens = <A, E>(event: Effect.Effect<A, E>): Effect.Effect<void> => Effect.asVoid(Effect.orDie(event));
 
 const STATUS: ReadonlyMap<string, MemoryRunStatus> = new Map([
@@ -97,14 +103,10 @@ export const openTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial> =>
       claim: Effect.orDie(claim),
       status: statusOf("r1"),
       passTime,
-      signal: (name, value) =>
-        t.send("r1", name, value).pipe(
-          Effect.as(true),
-          Effect.catch((error) => (error.code === "bad_request" ? Effect.succeed(false) : Effect.die(error))),
-        ),
+      signal: (name, value) => accepted(t.send("r1", name, value)),
       finishChild: (name, value) => happens(finishChild(name, value)),
       approve: (review) => happens(approve(review)),
-      sendBack: (review, to, note) => happens(t.decide("r1", review, "rewind", { rewindToStage: to, note })),
+      sendBack: (review, to, note) => accepted(t.decide("r1", review, "rewind", { rewindToStage: to, note })),
       rerun: happens(t.resume("r1")),
       requestCancel: happens(cancelRun.run(t.deps, { runId: "r1", actor: "ann", reason: "stop" })),
     } satisfies JournalTrial;

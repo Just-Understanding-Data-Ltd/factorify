@@ -24,8 +24,8 @@ export interface JournalTrial {
   readonly finishChild: (name: string, value: string) => Effect.Effect<void>;
   /** Approve a review that the run was put down for, as "ann". */
   readonly approve: (review: string) => Effect.Effect<void>;
-  /** Answer a review that the run was put down for by sending the run back. */
-  readonly sendBack: (review: string, to: string, note: string) => Effect.Effect<void>;
+  /** Answer a review that the run was put down for by sending the run back. False when it cannot go back there. */
+  readonly sendBack: (review: string, to: string, note: string) => Effect.Effect<boolean>;
   /** Run an ended run again, naming no step. */
   readonly rerun: Effect.Effect<void>;
   readonly requestCancel: Effect.Effect<void>;
@@ -367,6 +367,22 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       const again = yield* trial.claim;
       same(namesIn(yield* again.open), ["write", "first"]);
       same(yield* again.askWait(signal("go")), { state: "waiting" });
+    }),
+  },
+  {
+    rule: "a reviewer sends the run back only to what has finished and still stands, and not to a note",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const run = yield* trial.claim;
+      yield* done(run, "write");
+      yield* start(run, "clip");
+      yield* done(run, noteName("clip", "job"));
+      yield* run.askWait(signal("go"));
+      yield* putDown(run, "ok");
+      for (const to of ["ok", "go", "clip", noteName("clip", "job"), "nothing"]) same(yield* trial.sendBack("ok", to, "again"), false, to);
+      same(yield* trial.status, "waiting");
+      same(yield* trial.sendBack("ok", "write", "again"), true);
+      same(yield* trial.status, "queued");
     }),
   },
   {

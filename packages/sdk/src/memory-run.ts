@@ -76,7 +76,8 @@ export interface MemoryRun {
    */
   readonly signal: (name: string, value: Schema.Json) => string | undefined;
   readonly passTime: (duration: Duration.Input) => void;
-  readonly rewind: (to: string, note: string, more?: Omit<Remarks, "note">) => void;
+  /** Send the run back as a reviewer does. False when that is nothing that has finished and still stands. */
+  readonly rewind: (to: string, note: string, more?: Omit<Remarks, "note">) => boolean;
   /** Queue a failed run again, without what failed. */
   readonly rerun: () => void;
   readonly requestCancel: () => void;
@@ -341,10 +342,11 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     },
     rewind: (to, note, more) => {
       const finishedSeq = entries.get(to)?.finishedSeq;
-      if (finishedSeq === undefined) return;
+      if (finishedSeq === undefined || isNote(to)) return false;
       sentBack = { step: to, note, ...more };
       // What started before the step finished cannot depend on what it produced.
       again((entry) => entry.name === to || entry.startedSeq > finishedSeq);
+      return true;
     },
     rerun: () => again(() => false),
     requestCancel: () => {
