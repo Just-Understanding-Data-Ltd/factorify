@@ -2,7 +2,7 @@
 
 A *workflow* is a TypeScript function that does one piece of work, written with [Effect](https://effect.website). Each item you queue is a *run* of it. What happens in a named *step* is done once and saved, so a run survives crashes, long waits and a move to another machine.
 
-## The smallest workflow
+## The smallest factory
 
 ```ts
 // verticals/notes/index.ts
@@ -17,27 +17,14 @@ export const note = workflow("note", { version: 1, input: Schema.Struct({ topic:
   }),
 );
 
-export default definePlugin({
-  id: "notes",
-  name: "Notes",
-  factories: [
-    defineFactory({
-      id: "notes",
-      name: "Note",
-      outputType: "text/markdown",
-      workflow: note,
-      rubric: { passMark: 80, criteria: [{ id: "true", label: "Every fact is true", weight: 1, hardBlocker: true }] },
-      arms: [{ slug: "plain", config: { provider: "claude" } }],
-    }),
-  ],
-});
+export default definePlugin({ id: "notes", factories: [defineFactory({ workflow: note })] });
 ```
 
 Restart the control plane and the worker, then queue a run. `payloadJson` is the workflow's `input`:
 
 ```sh
 pnpm factorify cp queues.push --queueId default \
-  --json '{"factoryId":"notes","items":[{"title":"Tides","payloadJson":"{\"topic\":\"tides\"}"}]}'
+  --json '{"factoryId":"note","items":[{"title":"Tides","payloadJson":"{\"topic\":\"tides\"}"}]}'
 ```
 
 When the input of one item is not a JSON object, the whole push is refused, and the answer names the item. Send a long id as text: JSON changes the last digits of a whole number above 9007199254740991.
@@ -45,6 +32,46 @@ When the input of one item is not a JSON object, the whole push is refused, and 
 An item with the title and the input of an earlier run of the factory is skipped, and `duplicateRunIds` names that run. It is queued again when that run failed, timed out, was cancelled or was terminated, or when you name an arm that has not made it yet.
 
 Runs of one queue go in order of priority and then of age, whichever factory they are of. Give a large batch a queue of its own, or push it with low priority, so that it does not hold up other work.
+
+## A whole factory
+
+```ts
+const [Writer, Critic] = [Agent("writer", { instructions: "Write plainly." }), Agent("critic")];
+
+export const article = workflow(
+  "article",
+  {
+    version: 1,
+    input: Schema.Struct({ audience: Schema.optionalKey(Schema.String) }),
+    agents: [Writer, Critic],
+    settings: { tone: Schema.Literals(["direct", "dry"]) }, // what an arm may vary: the code reads `run.settings.tone`
+  },
+  ({ audience }, run) => write(run.title, run.settings.tone, audience),
+);
+
+export const editorial = defineFactory({
+  workflow: article,
+  approval: { from: 90 },
+  rubric: {
+    passMark: 85,
+    criteria: {
+      facts: { label: "Every fact is verified", weight: 3, blocker: true },
+      clarity: { label: "A newcomer can follow it" },
+    },
+  },
+  arms: {
+    direct: { settings: { tone: "direct" }, model: "sonnet" },
+    dry: { settings: { tone: "dry" }, agents: { writer: { model: "opus", reasoning: "high" } } },
+  },
+});
+```
+
+The workflow says what only its code can know, and the types hold the factory to that: an agent, a setting or an arm that is not there does not compile, and the message names those there are. Your editor says of each field what it does, and what happens without it.
+
+- **An arm** is one way of doing the work, and the bandit sends more runs to the arms that do better. It sets each of the workflow's `settings` that has no default. `provider`, `model` and `reasoning` are for agents that name none, and `agents` changes single ones. A stored arm keeps its settings, since results were counted for them: to change them, name another arm.
+- **The id** of a factory is its workflow's name, and an arm's is `<factory>-<arm>`. Runs, schedules, webhooks and the review page belong to these, so give an `id` when you rename the workflow or use it in a second factory.
+- **What comes out** is Markdown, unless the workflow's `output` says otherwise: `TextOf("text/csv")`, `FileOf("video/mp4")`, or the schema of the data that a parent run gets.
+- **The older form** goes on working, and can be mixed with this one: `run.arm["tone"]`, lists of `arms` and `criteria`, `approvalMode`, and `agents` and `outputType` on the factory.
 
 ## Steps
 
@@ -151,31 +178,13 @@ yield* agent("offer", { prompt: "Write an offer for A1.", tools: [lookUpPrice] }
 
 Claude Code, Codex, pi, OpenCode and services with OpenAI's chat API take tools. With Cursor, Kiro, Antigravity and T3 Code the step fails before the agent starts.
 
-### Trying other agents
-
-List the agents on the factory, and each arm can change their settings. The bandit then sends more runs to the arms that do better:
+### Better instructions by themselves
 
 ```ts
-defineFactory({
-  // ...
-  agents: [Writer],
-  arms: [
-    { slug: "opus-high", config: {} },
-    { slug: "sonnet", config: { agents: { writer: { model: "sonnet" } } } },
-  ],
-  improve: { agents: ["writer"], keep: ["Answer in Markdown"] }, // whose instructions GEPA may work on
-});
+improve: { agents: ["writer"], keep: ["Answer in Markdown"], learnFrom: { by: "reward", minRuns: 20 } },
 ```
 
-With [GEPA switched on](SETTINGS.md#better-instructions-gepa), an agent reads runs that were judged too low, sent back or marked bad, and proposes better `instructions` as a new candidate arm. Add `learnFrom: { by: "reward" }` to `improve` when the factory has a `reward` with metrics so GEPA instead compares the worst and best measured runs of the same arm:
-
-```ts
-improve: {
-  agents: ["writer"],
-  keep: ["Answer in Markdown"],
-  learnFrom: { by: "reward", minRuns: 20, worst: 0.25, best: 0.25 },
-},
-```
+With [GEPA switched on](SETTINGS.md#better-instructions-gepa), an agent reads runs that were judged too low, sent back or marked bad, and proposes better `instructions` for these agents as a new candidate arm. With `learnFrom`, for a factory whose [`reward`](#rewarding-what-happened-afterwards) has metrics, it compares the runs of an arm that earned least with those that earned most.
 
 ## Judging
 
@@ -194,7 +203,17 @@ To judge with code, give a handler that answers with `{ score, blockers?, proble
 
 ### By criterion
 
-With `by: "criterion"` the judge scores each criterion of the rubric and says what decided it. The total is calculated from their weights, and a failed `hardBlocker` blocks. The agent is told the criteria, so leave them out of the prompt.
+With `by: "criterion"` the judge scores each criterion of the rubric and says what decided it. The total is calculated from their weights, and a failed `blocker` blocks. The agent is told the criteria, so leave them out of the prompt.
+
+Code goes by the criteria themselves, the same object that the rubric has. Then one that is left out or made up does not compile:
+
+```ts
+const criteria = { length: { label: "300 words at most", blocker: true }, links: { label: "Every link works" } } satisfies Criteria;
+
+yield* judge("checks", { by: criteria, handler: Effect.map(readPage, (page) => ({ length: { passed: page.words <= 300 }, links: { passed: page.dead === 0, evidence: page.report } })) });
+```
+
+A judge that gives one score never sees the criteria, so its factory has a pass mark alone: `rubric: { passMark: 85 }`.
 
 ## Asking a person
 
@@ -204,15 +223,16 @@ yield* humanReview("approve", { rewindTo: "draft-1", show: draft.value });
 
 The run waits, without holding a worker, until someone approves it, rejects it or sends it back with a note, on the workbench's Review page. `show` is what they are to judge: a film, a picture, a text, or an object with several of those and a question. The run's own page has it too, with a button that leads to that review, one for each when a run waits for several. Sending it back to a step forgets that step and everything that started after it finished. `agent` adds what the reviewer said to its prompt by itself, and a handler of your own finds it in `StepContext`'s `feedback`.
 
-Whether a run waits at all is the factory's `approvalMode`:
+Whether a run waits at all is the factory's `approval`:
 
-| `approvalMode` | A review | A last verdict below the pass mark |
+| `approval` | A review | A last verdict below the pass mark |
 | --- | --- | --- |
-| `"needs_human_approve"`, the default | waits for a person | fails the run, unless a person approved the work since |
-| `"auto_approve"` | passes by itself when the last verdict did, or when nothing judged the work. Otherwise it waits | the same |
-| `"review_after"` | never waits | fails nothing |
+| `"person"`, the default | waits for a person | fails the run, unless a person approved the work since |
+| `"auto"` | passes by itself when the last verdict did, or when nothing judged the work. Otherwise it waits | the same |
+| `{ from: 90 }` | passes by itself from that score on, when nothing blocks. Otherwise it waits | the same |
+| `"afterwards"` | never waits | fails nothing |
 
-With `"review_after"` every run goes on to its end, and you approve or reject what came out, under **Finished** on the Review page. So whatever the workflow does after its review, such as publishing, happens before anybody has looked.
+With `"afterwards"` every run goes on to its end, and you approve or reject what came out, under **Finished** on the Review page. So whatever the workflow does after its review, such as publishing, happens before anybody has looked.
 
 You can choose another one for a factory on the workbench's Approvals page, without touching its code. It counts from the next review on, and stays when the factory changes.
 
@@ -263,7 +283,7 @@ A page runs in the browser. What it shares with the workflow, such as the schema
 A few settings need no page. A person can change them in the workbench too:
 
 ```ts
-defineFactory({ id: "films", review: { quickTags: ["great hook", "too slow"], autoPlay: false } /* ... */ });
+defineFactory({ workflow: film, review: { quickTags: ["great hook", "too slow"], autoPlay: false } });
 ```
 
 ### Two results side by side
@@ -271,7 +291,7 @@ defineFactory({ id: "films", review: { quickTags: ["great hook", "too slow"], au
 Small differences are easier to see when both results are in front of you. One setting has a factory's results shown in pairs, as A and B, without saying which is which:
 
 ```ts
-defineFactory({ id: "films", review: { mode: "blind-comparison" } /* ... */ });
+defineFactory({ workflow: film, review: { mode: "blind-comparison" } });
 ```
 
 The other choice is `"single"`. Anyone can switch under **Page settings** on the review page.
@@ -373,10 +393,10 @@ After the control plane was off, a schedule fires its latest slot, once, if that
 ## Child runs
 
 ```ts
-const clip = yield* runChild("clip", clipWorkflow, { factoryId: "clips", title: "Opening", input: { scene: 1 } });
+const clip = yield* runChild("clip", clips, { title: "Opening", input: { scene: 1 }, arm: "warm" });
 ```
 
-This queues a run of another factory and waits for what it returns. Any worker may take it, so children spread over your machines. If the child fails, `runChild` fails.
+This queues a run of the factory `clips` and waits for what its workflow returns. Without an `arm`, the bandit chooses one. Any worker may take it, so children spread over your machines. If the child fails, `runChild` fails. Where only the workflow is at hand, name its factory: `runChild("clip", clip, { factoryId: "clips", title, input })`.
 
 When this run ends before its child, the child is cancelled. With `parentClosePolicy: "abandon"` it goes on, and with `"terminate"` it is stopped at once. `parent_close_policy` under `[runs]` in `config.toml` says what a child does whose call names none.
 
@@ -419,11 +439,13 @@ A step whose worker is killed or goes away under it is tried again as well, and 
 
 ## Changing a workflow
 
-A run stays on the version it was created with. Rewording a prompt or fixing a handler is safe. **Renaming, adding, removing or reordering steps, or changing what one returns, needs a new version:** raise `version`, and list the old workflow until its runs have ended:
+A run stays on the version it was created with. Rewording a prompt or fixing a handler is safe. **Renaming, adding, removing or reordering steps, changing what one returns, or asking more of an arm, needs a new version:** raise `version`, and list the old workflow until its runs have ended:
 
 ```ts
-defineFactory({ id: "notes", workflow: noteV2, previousWorkflows: [noteV1] /* ... */ });
+defineFactory({ workflow: noteV2, previousWorkflows: [noteV1] });
 ```
+
+A run reads its arm by the version it was created with. When the arm does not fit, the run fails before it does anything (`arm_malformed`), and says which setting is wrong and what it may be.
 
 When a run under way meets changed code without a new version, it goes on as well as it can. A renamed step is done, and paid for, again. The run's page and `pnpm factorify diagnose <run>` then say which step was started and which finished one was left out. They cannot tell when the run was resumed or sent back and the finished step came after what is done again: the workflow may then have gone another way for a good reason.
 

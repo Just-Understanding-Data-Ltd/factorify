@@ -97,7 +97,7 @@ pnpm factorify update                  # the newest version, and how to go back
 
 ## Make your own factory
 
-A *factory* is a workflow plus what is needed to run it well: a scoring rubric, an approval mode, and *arms*, the variants to compare. Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>/`, rename what is in it, and restart the control plane and the worker.
+A *factory* is a workflow plus what is needed to run it well: a scoring rubric, who approves the work, and *arms*, the variants to compare. Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>/`, rename what is in it, and restart the control plane and the worker.
 
 Every folder in `verticals/` except the example is git-ignored, so your prompts and rules stay private. See [verticals](verticals/README.md).
 

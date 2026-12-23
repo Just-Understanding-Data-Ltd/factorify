@@ -136,7 +136,7 @@ max_per_day = 3      # for all factories together, by UTC day
 every_runs = 0       # 0 waits for you to ask; 20 also asks by itself after every 20 finished runs
 ```
 
-The second is [`improve` on the factory](WORKFLOWS.md#trying-other-agents), which names the agents. To learn from measured reward metrics instead of judge scores and human verdicts, set `learnFrom: { by: "reward", minRuns: 20, worst: 0.25, best: 0.25 }` on `improve` (requires at least one metric in the factory's `reward`; defaults are `minRuns: 20`, `worst: 0.25`, `best: 0.25`). When posting happens after the run ends, pass `lagHours` measured from posting when recording metrics so `afterHours` windows line up cleanly.
+The second is [`improve` on the factory](WORKFLOWS.md#better-instructions-by-themselves), which names the agents. To learn from measured reward metrics instead of judge scores and human verdicts, set `learnFrom: { by: "reward", minRuns: 20, worst: 0.25, best: 0.25 }` on `improve` (requires at least one metric in the factory's `reward`; defaults are `minRuns: 20`, `worst: 0.25`, `best: 0.25`). When posting happens after the run ends, pass `lagHours` measured from posting when recording metrics so `afterHours` windows line up cleanly.
 
 Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify cp proposals.create --factoryId my-factory`. The proposal is a run like any other, on its own queue `factorify-gepa`, so any worker with that provider carries it out. It becomes a candidate arm, and the page shows what went wrong and the instructions before and after. No run is given a candidate until you activate it, unless you name that arm when you push the run, to try it out.
 
