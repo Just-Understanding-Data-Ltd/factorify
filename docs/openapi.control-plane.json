@@ -2241,128 +2241,10 @@
                 "type": "null"
               }
             ]
-          },
-          "embeddingModel": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "embeddingVector": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    }
-                  ]
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "required": [
           "enricherId"
-        ],
-        "additionalProperties": true
-      },
-      "SimilarityQueryInput": {
-        "type": "object",
-        "properties": {
-          "embeddingVector": {
-            "type": "array",
-            "items": {
-              "anyOf": [
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "Infinity",
-                    "-Infinity",
-                    "NaN"
-                  ]
-                }
-              ]
-            }
-          },
-          "embeddingModel": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "threshold": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "limit": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "excludeRunId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "embeddingVector"
         ],
         "additionalProperties": true
       },
@@ -5909,7 +5791,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Save what was found out about a run's files, such as tags, a transcript or embeddings",
+        "summary": "Save what was found out about a run's files, such as tags or a transcript",
         "description": "Core generic enrichment envelope keyed by (runId, enricherId, artifactSha256, schemaVersion). Partial updates preserve omitted fields. Requires worker Bearer token.",
         "security": [
           {
@@ -5976,55 +5858,6 @@
             }
           }
         ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      }
-    },
-    "/v1/factories/{factoryId}/similarity": {
-      "post": {
-        "tags": [
-          "Runs & DAG"
-        ],
-        "summary": "Find past runs like this one, by their embeddings",
-        "description": "Used by topic generators and explore arms to prevent repetitive near-duplicate outputs.",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "parameters": [
-          {
-            "name": "factoryId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SimilarityQueryInput"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Success"

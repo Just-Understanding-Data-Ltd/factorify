@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { failureOf, run } from "@factorify/testing/testing";
 import type { SqliteDb } from "../db/sqlite";
 import { decodeUseCaseInput } from "../use-case";
-import { findSimilarRuns, upsertRunEnrichment } from "./enrichments";
+import { upsertRunEnrichment } from "./enrichments";
 import { listRunSpans, listRuns, recordRunMetric } from "./run-telemetry";
 import { createSchedule, triggerSchedule } from "./schedules";
 import { listAudit } from "./studio";
@@ -164,24 +164,10 @@ describe("enrichment use cases", () => {
     expect((await failureOf(enrich({ itemsJson: '{"not":"an array"}' }))).message).toContain("itemsJson must be a valid JSON array");
     expect((await failureOf(enrich({ featuresJson: "[1]" }))).message).toContain("featuresJson must be a valid JSON object");
     expect((await failureOf(enrich({ tags: Array.from({ length: 101 }, (_, i) => `t${i}`) }))).message).toContain("tags exceeds");
-    expect((await failureOf(enrich({ embeddingVector: [] }))).message).toContain("embeddingVector must contain");
     expect((await failureOf(upsertRunEnrichment.run(deps, { runId: "missing", enricherId: "e1" }))).code).toBe("not_found");
 
-    const stored = await run(enrich({ itemsJson: "[]", featuresJson: '{"a":1}', embeddingVector: [1, 0] }));
+    const stored = await run(enrich({ itemsJson: "[]", featuresJson: '{"a":1}' }));
     expect(stored.ok).toBe(true);
-    db.raw.close();
-  });
-
-  it("checks the query vector and threshold before searching", async () => {
-    const { db, deps } = await setup();
-    expect((await failureOf(findSimilarRuns.run(deps, { factoryId: "example-editorial", embeddingVector: [] }))).message).toContain(
-      "embeddingVector must contain",
-    );
-    expect(
-      (await failureOf(findSimilarRuns.run(deps, { factoryId: "example-editorial", embeddingVector: [1], threshold: 1.5 }))).message,
-    ).toContain("threshold must be");
-    const found = await run(findSimilarRuns.run(deps, { factoryId: "example-editorial", embeddingVector: [1, 0] }));
-    expect(found.factoryId).toBe("example-editorial");
     db.raw.close();
   });
 });

@@ -219,19 +219,8 @@ export const EnrichmentUpsertInputSchema = Schema.Struct({
   tags: Schema.optional(Schema.Array(Schema.String)),
   itemsJson: Schema.optional(Schema.String),
   featuresJson: Schema.optional(Schema.String),
-  embeddingModel: Schema.optional(Schema.String),
-  embeddingVector: Schema.optional(Schema.Array(Schema.Number)),
 });
 export type EnrichmentUpsertInput = typeof EnrichmentUpsertInputSchema.Type;
-
-export const SimilarityQueryInputSchema = Schema.Struct({
-  embeddingVector: Schema.Array(Schema.Number),
-  embeddingModel: Schema.optional(Schema.String),
-  threshold: Schema.optional(Schema.Number),
-  limit: Schema.optional(Schema.Number),
-  excludeRunId: Schema.optional(Schema.String),
-});
-export type SimilarityQueryInput = typeof SimilarityQueryInputSchema.Type;
 
 export interface SseEvent {
   readonly type: string;

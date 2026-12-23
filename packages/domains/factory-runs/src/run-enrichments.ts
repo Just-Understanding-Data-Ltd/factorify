@@ -1,12 +1,10 @@
 /**
  * Run enrichments on the control-plane SQLite database: what enrichers learn about a run's output
- * (transcript, tags, items, features, an embedding), cached per enricher, artifact and schema
- * version, and similarity search over the stored embeddings of a factory.
+ * (transcript, tags, items, features), cached per enricher, artifact and schema version.
  */
-import { and, desc, eq, isNotNull } from "drizzle-orm";
-import { Data, Effect, Option, Schema } from "effect";
+import { and, desc, eq } from "drizzle-orm";
+import { Data, type Effect } from "effect";
 import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
-import { findSimilarOutputs, type SimilarityCandidate, type SimilarityMatch } from "./enrichment";
 import { runEnrichments } from "./schema";
 
 export type RunEnrichment = typeof runEnrichments.$inferSelect;
@@ -19,37 +17,12 @@ export interface RunEnrichmentInput {
   readonly tags?: ReadonlyArray<string> | undefined;
   readonly itemsJson?: string | undefined;
   readonly featuresJson?: string | undefined;
-  readonly embeddingModel?: string | undefined;
-  readonly embeddingVector?: ReadonlyArray<number> | undefined;
-}
-
-export interface SimilarityQuery {
-  readonly embeddingVector: ReadonlyArray<number>;
-  readonly embeddingModel?: string | undefined;
-  readonly threshold?: number | undefined;
-  readonly limit?: number | undefined;
-  readonly excludeRunId?: string | undefined;
 }
 
 export class RunEnrichmentError extends Data.TaggedError("RunEnrichmentError")<{
   readonly code: "conflict" | "db_error";
   readonly message: string;
 }> {}
-
-export const MAX_EMBEDDING_DIMENSIONS = 4096;
-
-/** The most recent embeddings of a factory that one similarity search compares against. */
-const SIMILARITY_CANDIDATE_LIMIT = 500;
-
-/** An embedding is 1 to MAX_EMBEDDING_DIMENSIONS finite numbers. */
-export const isEmbeddingVector = (vector: ReadonlyArray<number>): boolean =>
-  vector.length > 0 && vector.length <= MAX_EMBEDDING_DIMENSIONS && vector.every((v) => Number.isFinite(v));
-
-const decodeVector = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Number)));
-
-/** A stored embedding, or none when its JSON is missing, malformed or not a valid embedding. */
-const storedVector = (raw: string | null): ReadonlyArray<number> | undefined =>
-  raw ? Option.getOrUndefined(Option.filter(decodeVector(raw), isEmbeddingVector)) : undefined;
 
 const attempt = sqliteAttempt((failure) => new RunEnrichmentError(failure));
 
@@ -72,7 +45,6 @@ export const makeRunEnrichments = (db: ControlPlaneSqlite) => ({
           const schemaVersion = input.schemaVersion ?? "1.0.0";
           const artifactSha256 = input.artifactSha256 ?? "";
           const tagsJson = input.tags !== undefined ? JSON.stringify(input.tags) : undefined;
-          const embeddingJson = input.embeddingVector ? JSON.stringify(input.embeddingVector) : undefined;
           const existing = tx
             .select({ id: runEnrichments.id })
             .from(runEnrichments)
@@ -93,8 +65,6 @@ export const makeRunEnrichments = (db: ControlPlaneSqlite) => ({
                 ...(tagsJson !== undefined ? { tags_json: tagsJson } : {}),
                 ...(input.itemsJson !== undefined ? { items_json: input.itemsJson } : {}),
                 ...(input.featuresJson !== undefined ? { features_json: input.featuresJson } : {}),
-                ...(input.embeddingModel !== undefined ? { embedding_model: input.embeddingModel } : {}),
-                ...(embeddingJson !== undefined ? { embedding_json: embeddingJson } : {}),
                 updated_at: ts,
               })
               .where(eq(runEnrichments.id, existing.id))
@@ -115,8 +85,6 @@ export const makeRunEnrichments = (db: ControlPlaneSqlite) => ({
               tags_json: tagsJson ?? "[]",
               items_json: input.itemsJson ?? "[]",
               features_json: input.featuresJson ?? "{}",
-              embedding_model: input.embeddingModel ?? null,
-              embedding_json: embeddingJson ?? null,
               created_at: ts,
               updated_at: ts,
             })
@@ -131,48 +99,6 @@ export const makeRunEnrichments = (db: ControlPlaneSqlite) => ({
   listForRun: (runId: string): Effect.Effect<ReadonlyArray<RunEnrichment>, RunEnrichmentError> =>
     attempt("all", () =>
       db.select().from(runEnrichments).where(eq(runEnrichments.run_id, runId)).orderBy(desc(runEnrichments.updated_at)).all(),
-    ),
-
-  /**
-   * The factory's runs whose stored embedding is close to the query vector, among its 500 most
-   * recently updated embeddings (of one model when the query names it). Stored embeddings that do
-   * not parse as a valid vector are skipped.
-   */
-  findSimilarInFactory: (
-    factoryId: string,
-    query: SimilarityQuery,
-  ): Effect.Effect<ReadonlyArray<SimilarityMatch>, RunEnrichmentError> =>
-    attempt("all", () =>
-      db
-        .select({
-          run_id: runEnrichments.run_id,
-          enricher_id: runEnrichments.enricher_id,
-          embedding_json: runEnrichments.embedding_json,
-        })
-        .from(runEnrichments)
-        .where(
-          and(
-            eq(runEnrichments.factory_id, factoryId),
-            isNotNull(runEnrichments.embedding_json),
-            query.embeddingModel ? eq(runEnrichments.embedding_model, query.embeddingModel) : undefined,
-          ),
-        )
-        .orderBy(desc(runEnrichments.updated_at))
-        .limit(SIMILARITY_CANDIDATE_LIMIT)
-        .all(),
-    ).pipe(
-      Effect.map((rows) =>
-        findSimilarOutputs({
-          queryVector: query.embeddingVector,
-          candidates: rows.flatMap((row): ReadonlyArray<SimilarityCandidate> => {
-            const vector = storedVector(row.embedding_json);
-            return vector ? [{ runId: row.run_id, enricherId: row.enricher_id, vector }] : [];
-          }),
-          ...(query.threshold !== undefined ? { threshold: query.threshold } : {}),
-          ...(query.limit !== undefined ? { limit: query.limit } : {}),
-          ...(query.excludeRunId ? { excludeRunId: query.excludeRunId } : {}),
-        }),
-      ),
     ),
 });
 

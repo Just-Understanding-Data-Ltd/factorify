@@ -1,9 +1,7 @@
 /**
- * Run enrichments: what enrichers learn about a run's output (transcript, tags, items, features,
- * an embedding), and similarity search over those embeddings within a factory.
+ * Run enrichments: what enrichers learn about a run's output (transcript, tags, items, features).
  */
 import { Effect, Option } from "effect";
-import { isEmbeddingVector, MAX_EMBEDDING_DIMENSIONS } from "@domains/factory-runs";
 import { decodeJson, isJsonObject } from "@factorify/runtime";
 import { fromDomainError, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/enrichments";
@@ -28,9 +26,6 @@ export const upsertRunEnrichment = useCase({
     Effect.gen(function* () {
       const run = yield* requireRun(deps.execRepo, runId);
       if (input.tags && input.tags.length > MAX_TAGS) return yield* refuse("bad_request", `tags exceeds maximum of ${MAX_TAGS} items`);
-      if (input.embeddingVector && !isEmbeddingVector(input.embeddingVector)) {
-        return yield* refuse("bad_request", `embeddingVector must contain 1..${MAX_EMBEDDING_DIMENSIONS} finite numbers`);
-      }
       if (input.itemsJson !== undefined && !Option.exists(decodeJson(input.itemsJson), Array.isArray)) {
         return yield* refuse("bad_request", "itemsJson must be a valid JSON array");
       }
@@ -50,27 +45,10 @@ export const upsertRunEnrichment = useCase({
           cached: out.cached,
           tagCount: input.tags?.length ?? 0,
           hasTranscript: Boolean(input.transcriptText),
-          hasEmbedding: Boolean(input.embeddingVector && input.embeddingVector.length > 0),
         },
       });
       return { ok: true as const, ...out };
     }),
 });
 
-export const findSimilarRuns = useCase({
-  ...contract.findSimilarRuns,
-  deps: ["enrichmentRepo"],
-  run: (deps, { factoryId, ...query }) =>
-    Effect.gen(function* () {
-      if (!isEmbeddingVector(query.embeddingVector)) {
-        return yield* refuse("bad_request", `embeddingVector must contain 1..${MAX_EMBEDDING_DIMENSIONS} finite numbers`);
-      }
-      if (query.threshold !== undefined && (!Number.isFinite(query.threshold) || query.threshold <= 0 || query.threshold > 1)) {
-        return yield* refuse("bad_request", "threshold must be a finite number in (0, 1]");
-      }
-      const matches = yield* deps.enrichmentRepo.findSimilarInFactory(factoryId, query).pipe(Effect.mapError(fromDomainError));
-      return { factoryId, matches };
-    }),
-});
-
-export const enrichmentUseCases = [listRunEnrichments, upsertRunEnrichment, findSimilarRuns] as const;
+export const enrichmentUseCases = [listRunEnrichments, upsertRunEnrichment] as const;
