@@ -5,6 +5,7 @@ import { chosenModel, REASONING_LEVELS, reasoningOption, type SignInStatus } fro
 import { type CliAgent, cliProvider, leadsToDesktop, makeIsolatedHome, type QuickAnswer } from "@factorify/provider-core/node";
 import { Effect } from "effect";
 import { antigravityInfo } from "./info";
+import { readLimits } from "./limits";
 import { readLine } from "./lines";
 
 const EFFORT = "effort";
@@ -42,6 +43,7 @@ export const antigravityAgent: CliAgent = {
   fallbackOptions: [
     reasoningOption(EFFORT, "Effort", REASONING_LEVELS.flatMap((id) => (id === "minimal" ? [] : [{ id }]))),
   ],
+  limits: { start: { args: ["usage", "--json"] }, read: readLimits },
   turn: ({ model, settings, prompt, nativeSessionId, fork }) => ({
     args: [
       "--output-format",

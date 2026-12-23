@@ -3,6 +3,7 @@ export * from "./contract";
 export * from "./failure";
 export * from "./http";
 export * from "./instance";
+export * from "./limits";
 export * from "./model";
 export * from "./stop";
 export * from "./stream-line";

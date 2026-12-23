@@ -4,6 +4,7 @@ import {
   chosenModel,
   makeTurnLog,
   type ProviderInstance,
+  type ProviderLimit,
   type ProviderModel,
   reasonOf,
   type SignInStatus,
@@ -19,13 +20,14 @@ import { Deferred, Effect, type Option, type Schema } from "effect";
 import type { Connection, Method, ParamsOf } from "./connection";
 import { failureFrom, makeTurnReader, type TurnEnd, type TurnReader } from "./events";
 import { codexInfo } from "./info";
+import { readLimits } from "./limits";
 import { EFFORT, readModels, SERVICE_TIER } from "./models";
 import { BIN, HOME_VARIABLE, withCodex } from "./program";
 import { decodeOpened, decodeTurnStarted } from "./protocol";
 
 const { displayName } = codexInfo;
 
-const LISTING_TIMEOUT = "20 seconds";
+const QUESTION_TIMEOUT = "20 seconds";
 
 type Opening = ParamsOf<"thread/start"> & ParamsOf<"thread/resume"> & ParamsOf<"thread/fork">;
 /** What holds in every conversation, new or opened again, whatever it or a file of settings said before. */
@@ -108,17 +110,24 @@ const converse = (request: TurnRequest, settings: TurnSettings, tools: ToolServe
     );
   });
 
-const listModels = (instance: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> =>
+/** Ask Codex about itself, without a conversation. */
+const askAlone = <M extends Method, A>(instance: ProviderInstance, method: M, params: ParamsOf<M>, read: (answer: Schema.Json) => Option.Option<A>): Effect.Effect<A, TurnFailure> =>
   withCodex(instance, { cwd: () => modelsFolder(instance.host), log: makeTurnLog(() => undefined) }, (link) =>
     gettingReady(
       displayName,
       Effect.gen(function* () {
         yield* greet(link, instance);
-        return yield* readable("model/list", readModels(yield* ask(link, "model/list", {})));
+        return yield* readable(method, read(yield* ask(link, method, params)));
       }),
-      LISTING_TIMEOUT,
+      QUESTION_TIMEOUT,
     ),
   );
+
+const listModels = (instance: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> => askAlone(instance, "model/list", {}, readModels);
+
+/** Without parameters, which an older Codex refuses here. */
+const limits = (instance: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderLimit>, TurnFailure> =>
+  askAlone(instance, "account/rateLimits/read", undefined, readLimits);
 
 const chosenCodexModel = (model: string): string | undefined => chosenModel(model, /^codex:/, "gpt-5.4-codex");
 
@@ -132,6 +141,7 @@ export const codexProvider = programProvider({
   homeVariable: HOME_VARIABLE,
   chosenModel: chosenCodexModel,
   listModels,
+  limits,
   // No fallbackOptions: which levels there are depends on the model.
   converse,
   signIn: {

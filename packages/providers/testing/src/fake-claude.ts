@@ -1,4 +1,4 @@
-/** Stands in for Claude Code as its vendor's SDK starts it: it introduces itself, takes one prompt, answers it and ends. */
+/** Stands in for Claude Code as its vendor's SDK starts it: it introduces itself, tells its limits when asked, takes one prompt, answers it and ends. */
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -7,11 +7,11 @@ import * as Schema from "effect/Schema";
 import { args, folder, note, noteStart, startStubbornHelper, written } from "./fake-record.ts";
 import { withToolAnswer } from "./fake-tools.ts";
 
-const decodeIntroduction = Schema.decodeSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
+const decodeAnswer = Schema.decodeSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
 const decodeInput = Schema.decodeSync(
   Schema.fromJsonString(
     Schema.Union([
-      Schema.Struct({ type: Schema.Literal("control_request"), request_id: Schema.String }),
+      Schema.Struct({ type: Schema.Literal("control_request"), request_id: Schema.String, request: Schema.Struct({ subtype: Schema.String }) }),
       Schema.Struct({
         type: Schema.Literal("user" satisfies SDKUserMessage["type"]),
         message: Schema.Struct({ content: Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })) }),
@@ -52,9 +52,14 @@ const receive = (line: string) => {
     const lines = written("lines");
     return lines === undefined ? runScript(input.message.content.map(({ text }) => text).join("")) : void printLines(lines);
   }
-  const introduction = written("introduction");
-  if (introduction === undefined) return undefined;
-  const response = { subtype: "success", request_id: input.request_id, response: decodeIntroduction(introduction) } as const;
+  const { request_id, request } = input;
+  const isUsage = request.subtype === "get_usage";
+  const answer = written(isUsage ? "usage" : "introduction");
+  if (answer === undefined && !isUsage) return undefined;
+  const response =
+    answer === undefined
+      ? ({ subtype: "error", request_id, error: `Unsupported control request subtype: ${request.subtype}` } as const)
+      : ({ subtype: "success", request_id, response: decodeAnswer(answer) } as const);
   return process.stdout.write(`${JSON.stringify({ type: "control_response", response } satisfies SDKControlResponse)}\n`);
 };
 

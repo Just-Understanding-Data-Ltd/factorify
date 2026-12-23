@@ -1,6 +1,15 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import type { ModelInfo, SDKAssistantMessage, SDKMessage, SDKPartialAssistantMessage, SDKResultError, SDKResultSuccess, SDKSystemMessage } from "@anthropic-ai/claude-agent-sdk";
+import type {
+  ModelInfo,
+  SDKAssistantMessage,
+  SDKControlGetUsageResponse,
+  SDKMessage,
+  SDKPartialAssistantMessage,
+  SDKResultError,
+  SDKResultSuccess,
+  SDKSystemMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import type { ReasoningLevel, TurnOutput } from "@factorify/provider-core";
 import {
   ANSWER,
@@ -8,6 +17,7 @@ import {
   describeProvider,
   failureOf,
   fakeClaude,
+  limitsOf,
   type RequestChanges,
   type Scene,
   SOMETHING_BROKE,
@@ -15,7 +25,7 @@ import {
   tryTurn,
   turnRequest,
 } from "@factorify/provider-testing";
-import { Effect, Fiber, Schema } from "effect";
+import { Effect, Fiber, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it, vi } from "vitest";
 import { claudeProvider } from "./index";
@@ -95,16 +105,14 @@ const MODELS: ReadonlyArray<ModelInfo> = [
   { value: "opus", resolvedModel: "claude-opus-9", displayName: "Opus", description: "", supportsEffort: true, supportedEffortLevels: ["high", "xhigh", "max"] },
   { value: "haiku", displayName: "Haiku", description: "" },
 ];
-const standIn = claudeStandIn(
-  {
-    answers: { lines: [init, writes("Hello "), writes("there"), assistant([text(ANSWER)]), result({ result: ANSWER, total_cost_usd: 0.0123 })] },
-    "uses a tool": { lines: [init, assistant([lookUp]), assistant([text(ANSWER)]), result({ result: ANSWER })] },
-    fails: { lines: [init, brokeOff([SOMETHING_BROKE])], exitCode: 1 },
-    "is rate limited": { lines: [init, result({ is_error: true, result: "Claude AI usage limit reached|1766300000" })] },
-    "is signed out": { lines: [init, result({ is_error: true, result: "Not logged in \u00b7 Please run /login" })], exitCode: 1 },
-  },
-  MODELS,
-);
+const RECORDINGS: Parameters<typeof claudeStandIn>[0] = {
+  answers: { lines: [init, writes("Hello "), writes("there"), assistant([text(ANSWER)]), result({ result: ANSWER, total_cost_usd: 0.0123 })] },
+  "uses a tool": { lines: [init, assistant([lookUp]), assistant([text(ANSWER)]), result({ result: ANSWER })] },
+  fails: { lines: [init, brokeOff([SOMETHING_BROKE])], exitCode: 1 },
+  "is rate limited": { lines: [init, result({ is_error: true, result: "Claude AI usage limit reached|1766300000" })] },
+  "is signed out": { lines: [init, result({ is_error: true, result: "Not logged in \u00b7 Please run /login" })], exitCode: 1 },
+};
+const standIn = claudeStandIn(RECORDINGS, MODELS);
 
 describeProvider(claudeProvider, standIn, (_id, value) => `"--effort","${String(value)}"`);
 
@@ -231,6 +239,66 @@ describe("Claude Code's program", { timeout: 30_000 }, () => {
     }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
     expect(failure).toMatchObject({ reason: "crashed", retryable: true });
     expect(trial.isRunning()).toBe(false);
+  });
+});
+
+describe("Claude Code's limits", { timeout: 30_000 }, () => {
+  const asked = async (usage?: object) => {
+    const trial = await tryTurn(claudeProvider, claudeStandIn(RECORDINGS, MODELS, usage), "answers");
+    return { trial, limits: await limitsOf(claudeProvider, trial) };
+  };
+  const answer = (rate_limits: SDKControlGetUsageResponse["rate_limits"], rate_limits_available = true): SDKControlGetUsageResponse => ({
+    session: { total_cost_usd: 0, total_api_duration_ms: 0, total_duration_ms: 0, total_lines_added: 0, total_lines_removed: 0, model_usage: {} },
+    subscription_type: "max",
+    rate_limits_available,
+    rate_limits,
+    behaviors: null,
+  });
+  const RESTART = "2027-03-01T12:00:00.000Z";
+  const used = (utilization: number | null) => ({ utilization, resets_at: RESTART });
+
+  it("are read for all models together and for each that has its own, without a turn", async () => {
+    const { trial, limits } = await asked(
+      answer({
+        five_hour: { utilization: 0, resets_at: null },
+        seven_day: used(61),
+        seven_day_oauth_apps: used(1),
+        seven_day_opus: used(2),
+        seven_day_sonnet: used(3),
+        model_scoped: [{ display_name: "Opus", ...used(80) }],
+        extra_usage: { is_enabled: false, monthly_limit: null, used_credits: null, utilization: 4 },
+      }),
+    );
+    const weekly = { name: "Weekly", periodMinutes: 10_080, resetsAt: RESTART };
+    expect(limits).toEqual(
+      Result.succeed([
+        { name: "5 hours", periodMinutes: 300, remainingPct: 100 },
+        { ...weekly, remainingPct: 39 },
+        // The older name for the same limit says less.
+        { ...weekly, models: { label: "Opus", words: ["Opus"] }, remainingPct: 20 },
+        { ...weekly, models: { label: "Sonnet", words: ["Sonnet"] }, remainingPct: 97 },
+      ]),
+    );
+    expect(trial.seen()).toContain('"request":{"subtype":"get_usage","skip_behaviors":true}');
+    expect(trial.seen()).not.toContain('"type":"user"');
+    expect(trial.starts()).toBe(1);
+    expect(trial.isRunning()).toBe(false);
+  });
+
+  it("are none for a sign-in that has none", async () => {
+    expect((await asked(answer(null, false))).limits).toEqual(Result.succeed([]));
+  });
+
+  it("are read past what this version does not know", async () => {
+    const odd = { rate_limits_available: true, rate_limits: { five_hour: "soon", seven_day: { utilization: 10, resets_at: 7 }, model_scoped: [{ name: "Opus" }, 7], seven_day_opus: { utilization: "all" } } };
+    expect((await asked(odd)).limits).toEqual(Result.succeed([{ name: "Weekly", periodMinutes: 10_080, remainingPct: 90 }]));
+  });
+
+  it("are unknown, not absent, when it does not say", async () => {
+    const older = Result.getOrThrow(Result.flip((await asked()).limits));
+    expect(older.message).toMatch(/^Claude Code did not say what is left of its limits: .*get_usage/);
+    const silent = [answer(null), answer({ five_hour: null, seven_day: used(null) }), { rate_limits_available: "yes" }, { rate_limits: {} }];
+    for (const { limits } of await Promise.all(silent.map(asked))) expect(limits).toMatchObject({ failure: { message: "Claude Code did not say what is left of its limits" } });
   });
 });
 

@@ -6,6 +6,7 @@ import {
   boundedTurn,
   type OptionDescriptor,
   type ProviderInstance,
+  type ProviderLimit,
   type ProviderModel,
   REASONING_LEVELS,
   type TurnFailure,
@@ -84,6 +85,10 @@ export const tryTurn = async (provider: AgentProvider, standIn: MakeStandIn, sce
   const turn = provider.runTurn(request);
   return { ...agent, instance: request, home: request.host.home, workspacePath: request.workspacePath, outputs, turn, run: () => Effect.runPromise(Effect.result(turn)) };
 };
+
+/** What a provider that can tell its limits says of them. */
+export const limitsOf = (provider: AgentProvider, { instance }: TurnTrial): Promise<Result.Result<ReadonlyArray<ProviderLimit>, TurnFailure>> =>
+  Effect.runPromise(Effect.result(provider.limits?.(instance) ?? Effect.die(`${provider.info.displayName} cannot tell its limits`)));
 
 const filesIn = (folder: string): ReadonlyArray<string> => readdirSync(folder, { recursive: true, encoding: "utf8" }).sort();
 
@@ -360,6 +365,12 @@ export const describeProvider = (
       const offered = [...models.flatMap(({ options = [] }) => options), ...(provider.fallbackOptions ?? [])];
       expect(offered.filter(({ id }) => FORBIDDEN_SETTINGS.some((setting) => setting.id === id))).toEqual([]);
       await goneBy(trial);
+    });
+
+    it.runIf(provider.limits !== undefined)("has no limits when a key pays, which it knows without starting its program", async () => {
+      const trial = await attempt("answers", { setup: { apiKey: OPERATOR_KEY } });
+      expect(await limitsOf(provider, trial)).toEqual(Result.succeed([]));
+      expect(trial.starts()).toBe(0);
     });
 
     it("hands its program each setting that a model takes", async () => {

@@ -119,9 +119,9 @@ interface ClaudeRecording extends Recording {
 const introduction = (models: ReadonlyArray<ModelInfo>): string =>
   JSON.stringify({ commands: [], agents: [], output_style: "default", available_output_styles: [], account: {}, models: [...models] } satisfies SDKControlInitializeResponse);
 
-/** Stand in for Claude Code, as its vendor's SDK starts it. */
+/** Stand in for Claude Code, as its vendor's SDK starts it. Without `usage` it is one that cannot tell its limits. */
 export const claudeStandIn =
-  (recordings: Readonly<Record<keyof CliRecordings, ClaudeRecording>>, models: ReadonlyArray<ModelInfo>) =>
+  (recordings: Readonly<Record<keyof CliRecordings, ClaudeRecording>>, models: ReadonlyArray<ModelInfo>, usage?: object) =>
   (scene: Scene, dir: string): StandIn => {
     const { lines, stderr = "", exitCode = 0 }: ClaudeRecording =
       scene === "says nothing" ? { lines: [] } : scene === "hangs" || scene === "answers among garbage" ? recordings.answers : recordings[scene];
@@ -132,6 +132,7 @@ export const claudeStandIn =
       stderr,
       exitCode: String(exitCode),
       introduction: introduction(models),
+      ...(usage ? { usage: JSON.stringify(usage) } : {}),
       ...(scene === "hangs" ? { hangs: "" } : {}),
       ...(scene === "uses a tool" ? { tool: JSON.stringify(GIVEN_TOOL) } : {}),
     });

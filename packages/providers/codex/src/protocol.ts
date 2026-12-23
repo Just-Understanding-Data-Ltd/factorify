@@ -6,9 +6,12 @@
 import { lenient } from "@factorify/provider-core";
 import { Option, Schema } from "effect";
 import type { ServerNotification } from "./generated/ServerNotification";
+import type { GetAccountRateLimitsResponse } from "./generated/v2/GetAccountRateLimitsResponse";
 import type { Model } from "./generated/v2/Model";
 import type { ModelListResponse } from "./generated/v2/ModelListResponse";
 import type { ModelServiceTier } from "./generated/v2/ModelServiceTier";
+import type { RateLimitSnapshot } from "./generated/v2/RateLimitSnapshot";
+import type { RateLimitWindow } from "./generated/v2/RateLimitWindow";
 import type { ReasoningEffortOption } from "./generated/v2/ReasoningEffortOption";
 import type { SandboxPolicy } from "./generated/v2/SandboxPolicy";
 import type { Thread } from "./generated/v2/Thread";
@@ -66,6 +69,12 @@ const decodeModel = Schema.decodeUnknownOption(
 );
 /** The models in an answer; one that cannot be read does not hide the rest. */
 export const modelsIn = (answer: Schema.Json) => Option.map(decodeModelList(answer), ({ data }) => data.flatMap((model) => Option.toArray(decodeModel(model))));
+
+const Window = orNull(reading<RateLimitWindow>()({ usedPercent: Schema.Number, windowDurationMins: orNull(Schema.Number), resetsAt: orNull(Schema.Number) }));
+const Snapshot = reading<RateLimitSnapshot>()({ limitId: orNull(Schema.String), primary: Window, secondary: Window });
+export const decodeRateLimits = Schema.decodeUnknownOption(
+  reading<GetAccountRateLimitsResponse>()({ rateLimits: orNull(Snapshot), rateLimitsByLimitId: orNull(Schema.Record(Schema.String, Snapshot)) }),
+);
 
 const TurnErrorRead = reading<TurnError>()({ message: text, additionalDetails: orNull(Schema.String), codexErrorInfo: orNull(Schema.Json) });
 export type TurnErrorRead = typeof TurnErrorRead.Type;

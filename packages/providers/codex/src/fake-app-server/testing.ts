@@ -134,6 +134,7 @@ const receive = (line: string) => {
   if (!isReady) return refuse(id, "Not initialized");
   if (method === "account/login/start") return write({ id, result: { type: "apiKey" } });
   if (method === "model/list") return write({ id, result: { data: plan.models, nextCursor: null } });
+  if (method === "account/rateLimits/read") return write({ id, result: plan.limits });
   if (method === "thread/start" || method === "thread/resume" || method === "thread/fork") {
     if (method === "thread/resume") threadId = params?.threadId ?? "";
     return open(id, params?.cwd ?? "");

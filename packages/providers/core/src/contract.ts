@@ -3,7 +3,7 @@
  * program for each turn, talks to one over a protocol or calls an HTTP API is its own business.
  */
 import { Data, type Effect, type Schema } from "effect";
-import type { OptionDescriptor, ProviderModel, WantedSettings } from "./model";
+import type { OptionDescriptor, ProviderLimit, ProviderModel, WantedSettings } from "./model";
 import type { TurnOutput } from "./stream-line";
 
 /** What a provider is called. Plain data: the control plane and a browser may load it. */
@@ -175,6 +175,12 @@ export interface AgentProvider {
    * turn. Empty when it cannot say. Kept for ten minutes.
    */
   readonly models: (instance: ProviderInstance) => Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure>;
+  /**
+   * What is left now of the limits of its subscription, as the program itself says. Never a turn, and
+   * never paid for. Empty when nothing limits it, as when a key pays; it fails when the program cannot
+   * say. Absent: it never can.
+   */
+  readonly limits?: ((instance: ProviderInstance) => Effect.Effect<ReadonlyArray<ProviderLimit>, TurnFailure>) | undefined;
   /** For a model that is not listed, or whose settings are not known. Absent: such a model takes no settings. */
   readonly fallbackOptions?: ReadonlyArray<OptionDescriptor> | undefined;
   /**

@@ -4,6 +4,7 @@ import {
   chosenModel,
   makeTurnLog,
   type ProviderInstance,
+  type ProviderLimit,
   type ProviderModel,
   reasoningOption,
   type SignInStatus,
@@ -27,6 +28,7 @@ import {
 } from "@factorify/provider-core/node";
 import { Effect, Option, Schema, Stream } from "effect";
 import { claudeInfo } from "./info";
+import { readLimits } from "./limits";
 import { messageReader } from "./messages";
 import { openSession, sdkFailure, type Session } from "./program";
 
@@ -34,7 +36,7 @@ const BIN = "claude";
 const HOME_VARIABLE = "CLAUDE_CONFIG_DIR";
 const DEFAULT_MODEL = "sonnet";
 const EFFORT = "effort";
-const LISTING_TIMEOUT = "20 seconds";
+const QUESTION_TIMEOUT = "20 seconds";
 const { displayName } = claudeInfo;
 
 /** Keeps the user's settings, hooks, tools and permissions out of it. */
@@ -111,15 +113,14 @@ const modelOf = ({ value, resolvedModel, displayName: label, supportedEffortLeve
   options: levels.length > 0 ? [reasoningOption(EFFORT, "Effort", levels.map((id) => ({ id })))] : [],
 });
 
-/** What a client is told when it connects, which includes every model the account may use. No prompt is ever sent. */
-const listModels = (instance: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> => {
+/** Ask the program about itself, in a session that is sent no prompt. `silence` is what it did when there is no answer. */
+const askProgram = <Answer>(instance: ProviderInstance, question: (query: Session["query"]) => Promise<Answer>, silence: string): Effect.Effect<Answer, TurnFailure> => {
   const failed = (complaint: string, retryable = true) =>
-    turnFailure("crashed", `${displayName} did not list its models${complaint ? `: ${complaint}` : ""}`, { retryable });
+    turnFailure("crashed", `${displayName} ${silence}${complaint ? `: ${complaint}` : ""}`, { retryable });
   return Effect.gen(function* () {
     const cwd = yield* prepared(displayName, () => modelsFolder(instance.host));
     const { query, hasEnded, end } = yield* openSession(Stream.toAsyncIterable(Stream.never), { ...programOptions(instance), cwd, extraArgs: NO_COMMANDS });
-    return yield* Effect.tryPromise({ try: () => query.supportedModels(), catch: sdkFailure }).pipe(
-      Effect.flatMap((models) => Effect.try({ try: () => models.map(modelOf), catch: sdkFailure })),
+    return yield* Effect.tryPromise({ try: () => question(query), catch: sdkFailure }).pipe(
       Effect.catch(({ message }) =>
         Effect.gen(function* () {
           if (!hasEnded()) return yield* failed(message);
@@ -128,7 +129,19 @@ const listModels = (instance: ProviderInstance): Effect.Effect<ReadonlyArray<Pro
         }),
       ),
     );
-  }).pipe(Effect.scoped, Effect.timeoutOrElse({ duration: LISTING_TIMEOUT, orElse: () => Effect.fail(failed("")) }));
+  }).pipe(Effect.scoped, Effect.timeoutOrElse({ duration: QUESTION_TIMEOUT, orElse: () => Effect.fail(failed("")) }));
+};
+
+/** What a client is told when it connects, which includes every model the account may use. */
+const listModels = (instance: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> =>
+  askProgram(instance, (query) => query.supportedModels().then((models) => models.map(modelOf)), "did not list its models");
+
+/** What its `/usage` shows, without the look through the transcripts on this machine that goes with it. */
+const limits = (instance: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderLimit>, TurnFailure> => {
+  const silence = "did not say what is left of its limits";
+  return askProgram(instance, (query) => query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }), silence).pipe(
+    Effect.flatMap((answer) => Effect.fromOption(readLimits(answer)).pipe(Effect.mapError(() => turnFailure("failed", `${displayName} ${silence}`)))),
+  );
 };
 
 /** Read the turn to its end. */
@@ -174,6 +187,7 @@ export const claudeProvider = programProvider({
   homeVariable: HOME_VARIABLE,
   chosenModel: nameOf,
   listModels,
+  limits,
   converse: (request, settings, tools) =>
     Effect.gen(function* () {
       const options = turnOptions(request, settings, tools);

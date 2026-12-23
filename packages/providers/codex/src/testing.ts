@@ -1,7 +1,9 @@
 import { join } from "node:path";
 import { ANSWER, GIVEN_TOOL, program, type Scene, SOMETHING_BROKE, type StandIn } from "@factorify/provider-testing";
 import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";
+import type { GetAccountRateLimitsResponse } from "./generated/v2/GetAccountRateLimitsResponse";
 import type { Model } from "./generated/v2/Model";
+import type { RateLimitSnapshot } from "./generated/v2/RateLimitSnapshot";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { TurnError } from "./generated/v2/TurnError";
 import type { CodexPlan } from "./fake-app-server/plan";
@@ -29,6 +31,32 @@ const model = (id: string, changes: Partial<Model>): Model => ({
   ...changes,
 });
 const levels = (...efforts: ReadonlyArray<string>) => efforts.map((reasoningEffort) => ({ reasoningEffort, description: `${reasoningEffort} effort` }));
+
+/** What is used of the limits with one id. */
+export const usedOf = (limitId: string | null, windows: Partial<Pick<RateLimitSnapshot, "primary" | "secondary">>): RateLimitSnapshot => ({
+  limitId,
+  limitName: null,
+  normalModelSlug: null,
+  primary: null,
+  secondary: null,
+  credits: null,
+  individualLimit: null,
+  spendControlReached: null,
+  planType: "pro",
+  rateLimitReachedType: null,
+  ...windows,
+});
+export const limitsAnswer = (
+  rateLimits: RateLimitSnapshot,
+  rateLimitsByLimitId: GetAccountRateLimitsResponse["rateLimitsByLimitId"] = null,
+): GetAccountRateLimitsResponse => ({
+  ordinaryUsageAllowed: true,
+  rateLimits,
+  rateLimitsByLimitId,
+  rateLimitResetCredits: null,
+  accountId: null,
+  rateLimitUpsell: null,
+});
 
 export const errorOf = (message: string, codexErrorInfo: CodexErrorInfo | null = null, additionalDetails: string | null = null): TurnError => ({
   message,
@@ -134,6 +162,7 @@ export const codexStandIn =
           model("gpt-b", { supportedReasoningEfforts: levels("low", "xhigh") }),
           model("gpt-internal", { hidden: true, supportedReasoningEfforts: levels("low") }),
         ],
+        limits: limitsAnswer(usedOf(null, {})),
         refuses: {},
         sandbox: { type: "readOnly", networkAccess: false },
         notices: ANSWERING,

@@ -1,10 +1,11 @@
 /**
- * The models a provider offers and the settings each one takes. A setting belongs to its model, as
- * in T3 Code (https://github.com/pingdotgg/t3code): two models of one provider may take different
- * ones. Plain data and pure checks, for the control plane and a browser too.
+ * The models a provider offers, the settings each one takes, and what is left of the limits on their
+ * use. A setting belongs to its model, as in T3 Code (https://github.com/pingdotgg/t3code): two models
+ * of one provider may take different ones. Plain data and pure checks, for the control plane and a
+ * browser too.
  */
 import { Effect, Schema } from "effect";
-import type { TurnFailure } from "./contract";
+import { chosenModel, type TurnFailure } from "./contract";
 import { turnFailure } from "./failure";
 
 export const REASONING_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -41,6 +42,30 @@ export const ProviderModelSchema = Schema.Struct({
   options: Schema.optionalKey(Schema.Array(OptionDescriptorSchema)),
 });
 export type ProviderModel = typeof ProviderModelSchema.Type;
+
+/** What is left of one limit of a subscription, as its agent says. */
+export const ProviderLimitSchema = Schema.Struct({
+  /** By how long it lasts, as a person would: "5 hours", "Weekly". */
+  name: Schema.String,
+  /** The models that use it up; absent when all of them do. */
+  models: Schema.optionalKey(
+    Schema.Struct({
+      /** As the agent calls them: "Opus", "Claude and GPT". */
+      label: Schema.String,
+      /** One of them begins a word of such a model's id. */
+      words: Schema.Array(Schema.String),
+      /** A turn that names no model uses one of them, for an agent that does not say which. */
+      isUsual: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
+  /** From one start to the next. */
+  periodMinutes: Schema.Finite,
+  /** From 0 to 100. */
+  remainingPct: Schema.Finite,
+  /** When it starts again, as an ISO time. Absent when the agent gives none, as for a limit nothing has used. */
+  resetsAt: Schema.optionalKey(Schema.String),
+});
+export type ProviderLimit = typeof ProviderLimitSchema.Type;
 
 /** Settings by the id of their descriptor. */
 export const TurnSettingsSchema = Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean]));
@@ -107,6 +132,22 @@ export const wantsSettings = ({ reasoning, options }: WantedSettings): boolean =
 /** The listed model that a name means; the provider's default when there is no name. */
 export const findModel = (models: ReadonlyArray<ProviderModel>, model: string | undefined): ProviderModel | undefined =>
   models.find(({ id, aliases, isDefault }) => (model === undefined ? isDefault === true : id === model || aliases?.includes(model) === true));
+
+/** How a model is also written: "codex:" before its name. */
+const PROVIDER_PREFIX = /^[\w-]+:/;
+
+/** Each word with a mark before it, which finds "opus" and "Opus 9" in "claude-opus-9", but not in "octopus". */
+const marked = (name: string): string => (name.toLowerCase().match(/[a-z0-9]+/g) ?? []).map((word) => `-${word}`).join("");
+
+/** Whether a turn with this model uses the limit up. `offered` is what the provider lists, by which a model may have more names. */
+export const countsTowards = ({ models }: ProviderLimit, model: string | undefined, offered: ReadonlyArray<ProviderModel>): boolean => {
+  if (models === undefined) return true;
+  const wanted = chosenModel(model ?? "", PROVIDER_PREFIX);
+  const found = findModel(offered, wanted);
+  const names = [wanted, found?.id, ...(found?.aliases ?? [])].flatMap((name) => (name === undefined ? [] : [marked(name)]));
+  if (names.length === 0) return models.isUsual === true;
+  return models.words.map(marked).some((word) => word !== "" && names.some((name) => name.includes(word)));
+};
 
 /**
  * Check a turn against its own model. A turn with no settings asks for no list. A model that is not

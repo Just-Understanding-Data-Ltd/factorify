@@ -6,7 +6,7 @@ import { type AgentVariables, agentEnvironment, configuredKey, type IsolatedHome
 import { reasonOf, toolsRefused, turnFailure } from "./failure";
 import { isInstalled, modelsFolder } from "./files";
 import { modelsPerInstance } from "./instance";
-import { type OptionDescriptor, type ProviderModel, settingsFor, type TurnSettings } from "./model";
+import { type OptionDescriptor, type ProviderLimit, type ProviderModel, settingsFor, type TurnSettings } from "./model";
 import { type ProcessEnd, type ProcessInput, runProcess } from "./process";
 import type { TurnOutput } from "./stream-line";
 import { type ToolServer, withTools } from "./tool-server";
@@ -40,13 +40,18 @@ interface ProgramFacts extends Pick<AgentVariables, "homeVariable"> {
   readonly fallbackOptions?: ReadonlyArray<OptionDescriptor>;
 }
 
+/** A command by which a program tells something of itself. It must not start a turn. */
+interface Question<Answer> {
+  readonly start: Pick<AgentProcess, "args" | "stdinText">;
+  /** Undefined when what the program printed is no answer. */
+  readonly read: (stdout: string) => Answer | undefined;
+}
+
 interface AgentProgram extends AgentVariables, ProgramFacts {
-  /** How to ask the program which models it has. It must not start a turn. */
-  readonly listModels?: {
-    readonly start: Pick<AgentProcess, "args" | "stdinText">;
-    /** Undefined when the program printed no list. */
-    readonly read: (stdout: string) => ReadonlyArray<ProviderModel> | undefined;
-  };
+  /** Which models it has. */
+  readonly listModels?: Question<ReadonlyArray<ProviderModel>>;
+  /** What is left of its subscription's limits. */
+  readonly limits?: Question<ReadonlyArray<ProviderLimit>>;
   readonly turn: (turn: CliTurn) => Pick<AgentProcess, "args" | "stdinText">;
   /** A home for background use, seeded from the user's own; absent when the program needs the real one. */
   readonly isolateHome?: (realHome: string, isolatedHome: string) => IsolatedHome;
@@ -132,30 +137,30 @@ const talkOutcome = (displayName: string, bin: string, end: ProcessEnd | null, l
   return turnFailure("failed", `${displayName} ended before its turn was over`, { ...log.facts(), said: outcome.text, exitCode: 0 });
 };
 
-const LISTING_TIMEOUT_MS = 20_000;
+const QUESTION_TIMEOUT_MS = 20_000;
 
 /** Make the folders a program needs before it starts. */
 export const prepared = <A>(displayName: string, prepare: () => A): Effect.Effect<A, TurnFailure> =>
   Effect.try({ try: prepare, catch: (err) => turnFailure("failed", `Could not prepare ${displayName}'s folders: ${String(err)}`) });
 
-const askForModels = (agent: AgentProgram, { setup, host }: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> =>
-  Effect.gen(function* () {
-    const { listModels } = agent;
-    if (listModels === undefined) return [];
-    const { process, cwd } = yield* prepared(agent.info.displayName, () => {
-      const env = agentEnvironment(agent, setup, host.env, agent.isolateHome?.(host.home, host.isolatedHome));
-      return { process: { bin: setup.binaryPath || agent.bin, ...listModels.start, env }, cwd: modelsFolder(host) };
+/** Ask an instance's program. `silence` is what it did when there is no answer. */
+const askProgram =
+  <Answer>(agent: AgentProgram, { start, read }: Question<Answer>, silence: string) =>
+  ({ setup, host }: ProviderInstance): Effect.Effect<Answer, TurnFailure> =>
+    Effect.gen(function* () {
+      const { displayName } = agent.info;
+      const { process, cwd } = yield* prepared(displayName, () => {
+        const env = agentEnvironment(agent, setup, host.env, agent.isolateHome?.(host.home, host.isolatedHome));
+        return { process: { bin: setup.binaryPath || agent.bin, ...start, env }, cwd: modelsFolder(host) };
+      });
+      let stdout = "";
+      const end = yield* runProcess({ process, cwd, timeoutMs: QUESTION_TIMEOUT_MS, onStdout: (text) => (stdout += text) });
+      const complaint = end?.stderr.trim().slice(0, 500);
+      return (
+        read(stdout) ??
+        (yield* turnFailure("crashed", `${displayName} ${silence}${complaint ? `: ${complaint}` : ""}`, { retryable: end?.exitCode !== null }))
+      );
     });
-    let stdout = "";
-    const end = yield* runProcess({ process, cwd, timeoutMs: LISTING_TIMEOUT_MS, onStdout: (text) => (stdout += text) });
-    const complaint = end?.stderr.trim().slice(0, 500);
-    return (
-      listModels.read(stdout) ??
-      (yield* turnFailure("crashed", `${agent.info.displayName} did not list its models${complaint ? `: ${complaint}` : ""}`, {
-        retryable: end?.exitCode !== null,
-      }))
-    );
-  });
 
 /** Whether an instance's program is on its machine. */
 export const isProgramHere =
@@ -168,10 +173,11 @@ export const programProvider = (
   program: ProgramFacts & {
     readonly missingSetup?: AgentProvider["missingSetup"];
     readonly listModels: AgentProvider["models"];
+    readonly limits?: AgentProvider["limits"];
     readonly converse: (request: TurnRequest, settings: TurnSettings, tools: ToolServer | undefined) => Effect.Effect<TurnResult, TurnFailure>;
   },
 ): AgentProvider => {
-  const { info, capabilities, bin, fallbackOptions, missingSetup = () => undefined } = program;
+  const { info, capabilities, bin, fallbackOptions, limits, missingSetup = () => undefined } = program;
   const { displayName } = info;
   const models = modelsPerInstance(program.listModels);
   return {
@@ -181,6 +187,8 @@ export const programProvider = (
     missingSetup,
     isPresent: isProgramHere(bin),
     models,
+    // A key pays for each turn by itself, whatever is left of a subscription.
+    limits: limits && ((instance) => (configuredKey(instance.setup) === undefined ? limits(instance) : Effect.succeed([]))),
     fallbackOptions,
     runTurn: (request) =>
       Effect.gen(function* () {
@@ -197,7 +205,8 @@ export const cliProvider = (agent: CliAgent | TalkingAgent): AgentProvider => {
   return programProvider({
     ...agent,
     missingSetup: (setup) => noOtherAddress(displayName, setup),
-    listModels: (instance) => askForModels(agent, instance),
+    listModels: agent.listModels ? askProgram(agent, agent.listModels, "did not list its models") : () => Effect.succeed([]),
+    limits: agent.limits && askProgram(agent, agent.limits, "did not say what is left of its limits"),
     converse: (request, settings, tools) =>
       Effect.gen(function* () {
         const process = yield* prepared(displayName, () => turnProcess(agent, request, settings, tools));

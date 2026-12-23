@@ -1,13 +1,13 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ANSWER, describeProvider, failureOf, GIVEN_TOOL, type RequestChanges, tryTurn, turnRequest } from "@factorify/provider-testing";
+import { ANSWER, describeProvider, failureOf, GIVEN_TOOL, limitsOf, type RequestChanges, tryTurn, turnRequest } from "@factorify/provider-testing";
 import { Effect, Fiber, Result, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";
 import { modelSettings } from "./home";
 import { codexProvider } from "./index";
 import type { CodexPlan } from "./fake-app-server/plan";
-import { ANSWERING, codexStandIn, command, completed, errorOf, message, started, tokens } from "./testing";
+import { ANSWERING, codexStandIn, command, completed, errorOf, limitsAnswer, message, started, tokens, usedOf } from "./testing";
 
 describeProvider(codexProvider, codexStandIn(), (id, value) => `"${id === "reasoning_effort" ? "effort" : "serviceTier"}":"${String(value)}"`);
 
@@ -231,6 +231,38 @@ describe("Codex's models", () => {
       },
       { id: "gpt-b", label: "gpt-b", options: [{ ...effort, options: levels("low", "xhigh") }] },
     ]);
+  });
+});
+
+describe("Codex's limits", { timeout: 30_000 }, () => {
+  const asked = async (plan: Partial<CodexPlan>) => {
+    const trial = await attempt(plan);
+    return { trial, limits: await limitsOf(codexProvider, trial) };
+  };
+  const RESTART = Date.UTC(2027, 2, 1) / 1000;
+  const used = (usedPercent: number, windowDurationMins: number | null, resetsAt: number | null = RESTART) => ({ usedPercent, windowDurationMins, resetsAt });
+  const weekly = { name: "Weekly", periodMinutes: 10_080, resetsAt: "2027-03-01T00:00:00.000Z" };
+
+  it("are those of the plan, whichever comes first, without a conversation", async () => {
+    const { trial, limits } = await asked({ limits: limitsAnswer(usedOf(null, { primary: used(12, 300, null), secondary: used(55, 10_080) })) });
+    expect(limits).toEqual(Result.succeed([{ name: "5 hours", periodMinutes: 300, remainingPct: 88 }, { ...weekly, remainingPct: 45 }]));
+    // An older Codex refuses parameters here.
+    expect(requests(trial.seen()).slice(2)).toEqual([expect.stringMatching(/^\{"id":\d+,"method":"account\/rateLimits\/read"\}$/)]);
+    const { limits: alone } = await asked({ limits: limitsAnswer(usedOf("codex", { primary: used(1, 10_080) })) });
+    expect(alone).toEqual(Result.succeed([{ ...weekly, remainingPct: 99 }]));
+  });
+
+  it("are not those that one model has to itself", async () => {
+    const ofOneModel = usedOf("codex_other", { primary: used(100, 10_080) });
+    const { limits } = await asked({ limits: limitsAnswer(ofOneModel, { codex_other: ofOneModel, codex: usedOf("codex", { secondary: used(20, 10_080) }) }) });
+    expect(limits).toEqual(Result.succeed([{ ...weekly, remainingPct: 80 }]));
+  });
+
+  it("are unknown, not absent, when Codex does not say", async () => {
+    const byKey = await asked({ refuses: { "account/rateLimits/read": "chatgpt authentication required to read rate limits" } });
+    expect(byKey.limits).toMatchObject({ failure: { message: "Codex (OpenAI) refused account/rateLimits/read: chatgpt authentication required to read rate limits" } });
+    const silent = [usedOf(null, {}), usedOf(null, { primary: used(10, null) }), usedOf("codex_other", { primary: used(10, 300) })];
+    for (const { limits } of await Promise.all(silent.map((said) => asked({ limits: limitsAnswer(said) })))) expect(limits).toMatchObject({ failure: { reason: "failed" } });
   });
 });
 

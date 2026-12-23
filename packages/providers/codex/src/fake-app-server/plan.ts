@@ -1,6 +1,7 @@
 /** What a test has the fake Codex of testing.ts, beside this, do. Node loads this for each fake, so it takes no more of Effect than Schema. */
 import * as Schema from "effect/Schema";
 import type { ServerNotification } from "../generated/ServerNotification.ts";
+import type { GetAccountRateLimitsResponse } from "../generated/v2/GetAccountRateLimitsResponse.ts";
 import type { Model } from "../generated/v2/Model.ts";
 import type { SandboxPolicy } from "../generated/v2/SandboxPolicy.ts";
 import type { TurnError } from "../generated/v2/TurnError.ts";
@@ -14,6 +15,7 @@ type AboutTurn<N extends ServerNotification = ServerNotification> = N extends Se
 /** What a test writes, in the types Codex makes of itself. */
 export interface CodexPlan {
   readonly models: ReadonlyArray<Model>;
+  readonly limits: GetAccountRateLimitsResponse;
   /** The requests it answers with an error, and what that says. */
   readonly refuses: Readonly<Record<string, string>>;
   /** The sandbox it says a conversation has. */
@@ -41,6 +43,7 @@ export const decodePlan = Schema.decodeSync(
   Schema.fromJsonString(
     Schema.Struct({
       models: Schema.Array(Schema.JsonObject),
+      limits: Schema.JsonObject,
       refuses: Schema.Record(Schema.String, Schema.String),
       sandbox: Schema.JsonObject,
       notices: Schema.Array(Schema.Struct({ method: Schema.String, params: Schema.JsonObject })),
