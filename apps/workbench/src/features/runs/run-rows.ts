@@ -54,7 +54,9 @@ export const workflowColumns = <Msg>(h: Html.H<Msg>, { arms, factories, now, onO
   return [
     {
       ...title,
-      render: (run) => RunTitle(h, run, factories, { arm: armOf(run), link: RunLink(h, run).ref(RowLink.at(run.id)), below: family(run) }),
+      // No row is lower than a status with its step under it, so that a run that goes on or ends moves none of the rows below it.
+      render: (run) =>
+        h.div.class("@min-[44rem]/table:min-h-11").children(RunTitle(h, run, factories, { arm: armOf(run), link: RunLink(h, run).ref(RowLink.at(run.id)), below: family(run) })),
     },
     standing((run) =>
       ButtonLink(h, { href: reviewHref(run.id), variant: "outline", size: "xs" })
