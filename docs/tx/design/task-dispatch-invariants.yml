@@ -480,6 +480,11 @@ invariants:
     enforcement: integration_test
     subsystem: pacing
     test_ref: packages/application/src/workflows/provider-pacing.test.ts
+  - id: INV-DISPATCH-092
+    rule: "When an operator switches pacing on or off, the control plane shall write it to config.toml and go by it from the next run on, without a restart. If it cannot write the file, then it shall refuse, saying so, and pacing shall stay as it was."
+    enforcement: integration_test
+    subsystem: pacing
+    test_ref: packages/application/src/features/bandits/pacing.test.ts
 
 failure_modes:
   - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."

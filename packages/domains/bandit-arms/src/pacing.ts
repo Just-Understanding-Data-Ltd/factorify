@@ -7,9 +7,11 @@ import { type CurrentLimits, listCurrentLimits } from "@domains/agents";
 import { countsTowards, type ProviderLimit } from "@factorify/provider-core/model";
 import { type ControlPlaneSqlite, parseJsonObject } from "@factorify/runtime";
 import type { NamedAgent } from "@factorify/sdk/settings";
+import { eq } from "drizzle-orm";
 import type { Schema } from "effect";
 import { agentsOf, whoAnswers } from "./arm-agents";
 import type { ProviderPace } from "./pacing-schema";
+import { banditArms } from "./schema";
 
 const MINUTE_MS = 60_000;
 
@@ -118,4 +120,17 @@ export const currentPacing = (db: ControlPlaneSqlite, settings: PacingSettings, 
       return multiplier;
     },
   };
+};
+
+/** Whether some factory has active arms that use different agents or models: only between such arms can pacing choose. */
+export const hasArmsToPace = (db: ControlPlaneSqlite): boolean => {
+  const arms = db.select().from(banditArms).where(eq(banditArms.status, "active")).all();
+  const factoryIds = new Set(arms.map(({ factory_id }) => factory_id));
+  return [...factoryIds].some((factoryId) => {
+    const agents = agentsOf(db, factoryId);
+    const answerers = arms
+      .filter(({ factory_id }) => factory_id === factoryId)
+      .map(({ config_json }) => whoAnswers(parseJsonObject(config_json), agents).map(({ instanceId, model }) => JSON.stringify([instanceId, model])).join());
+    return new Set(answerers).size > 1;
+  });
 };

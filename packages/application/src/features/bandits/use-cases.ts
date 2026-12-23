@@ -1,16 +1,20 @@
 /**
  * Bandit arms: the treatments a factory's runs are split across. An operator creates arms, reads
- * how well each does and which to retire, selects an arm, decays old evidence and retires arms.
+ * how well each does and which to retire, selects an arm, decays old evidence and retires arms, and
+ * lets the choice between them keep pace with what is left of their agents' limits.
  */
 import { Effect } from "effect";
+import { listCurrentLimits } from "@domains/agents";
 import {
   chooseArm,
   computeBetaCredibleInterval95,
   computeParetoFrontier,
   currentPacing,
   declaredAgents,
+  hasArmsToPace,
   judgeArms,
   measureArms,
+  providerPaces,
   stampArmConfig,
   toBanditState,
   type TwoLevelArmState,
@@ -179,10 +183,46 @@ export const setBanditArmStatus = useCase({
     }),
 });
 
+export const getPacing = useCase({
+  ...contract.getPacing,
+  deps: ["db", "configStore"],
+  run: ({ db: { orm }, configStore }) =>
+    attempt("all", () => {
+      const settings = configStore.getConfig().providerPacing;
+      const nowMs = Date.now();
+      return {
+        enabled: settings.enabled,
+        reserveFloorPct: settings.reserveFloorPct,
+        hasChoice: hasArmsToPace(orm),
+        providers: listCurrentLimits(orm, nowMs).map((limits) => ({ providerId: limits.providerId, paces: providerPaces(limits, { settings, nowMs }) })),
+      };
+    }),
+});
+
+export const setPacing = useCase({
+  ...contract.setPacing,
+  deps: ["configStore", "auditLog", "bus"],
+  run: (deps, { enabled }) =>
+    Effect.gen(function* () {
+      yield* deps.configStore.setProviderPacing(enabled);
+      yield* deps.auditLog.record({
+        actor: "operator",
+        action: "config.updated",
+        resourceType: "config",
+        resourceId: "provider_pacing",
+        detail: { enabled },
+      });
+      deps.bus.emit("bandit.updated", { pacing: enabled });
+      return { ok: true as const, enabled };
+    }),
+});
+
 export const banditUseCases = [
   listBandits,
   createBanditArm,
   selectBanditArm,
   decayBandits,
   setBanditArmStatus,
+  getPacing,
+  setPacing,
 ] as const;

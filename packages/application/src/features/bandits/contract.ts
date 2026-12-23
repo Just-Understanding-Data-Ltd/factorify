@@ -5,6 +5,7 @@ import {
   BanditArmSchema,
   BetaCredibleIntervalSchema,
   ProposalRunSchema,
+  ProviderPaceSchema,
   TwoLevelArmStateSchema,
 } from "@domains/bandit-arms/api";
 import {
@@ -115,4 +116,32 @@ export const setBanditArmStatus = contract({
   effects: WRITE_IDEMPOTENT,
 });
 
-export const contracts = [listBandits, createBanditArm, selectBanditArm, decayBandits, setBanditArmStatus] as const;
+export const getPacing = contract({
+  id: "bandits.getPacing",
+  summary: "Read whether provider pacing is on, and what it does to the arms of each agent whose limits are known.",
+  details: "While it is off, `providers` says what it would do. An agent of which no worker has told for an hour is left out: pacing does nothing to its arms.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/bandits/pacing" },
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    enabled: Schema.Boolean,
+    /** An arm is left out, while another can be chosen, once this much or less is left of a limit that it uses up. */
+    reserveFloorPct: Schema.Finite,
+    /** Some factory has active arms that use different agents or models. Otherwise there is nothing to choose between. */
+    hasChoice: Schema.Boolean,
+    providers: Schema.Array(Schema.Struct({ providerId: Schema.String, paces: Schema.Array(ProviderPaceSchema) })),
+  }),
+});
+
+export const setPacing = contract({
+  id: "bandits.setPacing",
+  summary: "Turn provider pacing on or off, from the next run on.",
+  details: "It is written to `[provider_pacing]` in config.toml. If the file cannot be written, nothing changes.",
+  auth: "tailscale-operator",
+  http: { method: "PUT", path: "/v1/bandits/pacing" },
+  input: Schema.Struct({ enabled: Schema.Boolean }),
+  output: Schema.Struct({ ...Done.fields, enabled: Schema.Boolean }),
+  effects: WRITE_IDEMPOTENT,
+});
+
+export const contracts = [listBandits, createBanditArm, selectBanditArm, decayBandits, setBanditArmStatus, getPacing, setPacing] as const;
