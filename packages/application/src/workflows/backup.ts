@@ -1,7 +1,7 @@
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { Cause, Clock, type Duration, Effect, Option, Schedule, Schema, Semaphore } from "effect";
+import { Cause, Clock, Effect, Option, Schedule, Schema, Semaphore } from "effect";
 import type { AuditLog } from "@domains/audit";
 import { deleteR2Object, keepFile, keysOfBackups, listR2Objects, putR2File, type R2S3Config, sha256OfFile } from "@domains/factory-runs";
 import type { Instrumentation } from "../platform/instrumentation";
@@ -170,10 +170,7 @@ export type Backup = NonNullable<Effect.Success<ReturnType<typeof newestBackup>>
  * newest copy, whoever asked for it, so restarts neither put one off nor add one. When that copy is not in
  * R2, as after an import, one is due at once. It first looks a minute after the start, when all has settled.
  */
-export const runDatabaseBackups = (
-  deps: Pick<ControlPlaneDeps, "backup" | "configStore" | "instrumentation" | "r2Config">,
-  lookEvery: Duration.Input = "1 minute",
-) =>
+export const runDatabaseBackups = (deps: Pick<ControlPlaneDeps, "backup" | "configStore" | "instrumentation" | "r2Config">) =>
   Effect.suspend(() => {
     let failedAt: number | undefined;
     const look = Effect.gen(function* () {
@@ -192,7 +189,7 @@ export const runDatabaseBackups = (
           yield* Effect.logWarning("Could not back up the database", Cause.pretty(cause));
         }),
       ),
-      Effect.repeat(Schedule.spaced(lookEvery)),
-      Effect.delay(lookEvery),
+      Effect.repeat(Schedule.spaced("1 minute")),
+      Effect.delay("1 minute"),
     );
   });

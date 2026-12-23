@@ -6,7 +6,7 @@
 import { type Dirent, existsSync, realpathSync } from "node:fs";
 import { readdir, statfs } from "node:fs/promises";
 import { join } from "node:path";
-import { Cause, Clock, type Duration, Effect, Schedule } from "effect";
+import { Cause, Clock, Effect, Schedule } from "effect";
 import {
   isPublishedFolder,
   listSettledRuns,
@@ -170,11 +170,11 @@ export const makeLocalFileMover = (deps: MoverDeps): ((now: Date) => Effect.Effe
 };
 
 /** Pass after pass for as long as it runs, each a while after the last has ended, so there are never two at once. */
-export const runLocalFileMover = (deps: MoverDeps, every: Duration.Input = "1 minute") =>
+export const runLocalFileMover = (deps: MoverDeps) =>
   Effect.suspend(() => {
     const pass = makeLocalFileMover(deps);
     return Effect.flatMap(Clock.currentTimeMillis, (now) => pass(new Date(now))).pipe(
       Effect.catchCause((cause) => Effect.logWarning("Could not move local files to R2", Cause.pretty(cause))),
-      Effect.repeat(Schedule.spaced(every)),
+      Effect.repeat(Schedule.spaced("1 minute")),
     );
   });

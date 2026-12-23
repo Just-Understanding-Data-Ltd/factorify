@@ -163,7 +163,7 @@ export const SessionsPage = Html.component({
             {
               id: "native_id",
               header: "Native ID",
-              sortValue: (s) => s.native_session_id ?? "",
+              sortValue: (s) => s.native_session_id,
               render: (s) =>
                 s.native_session_id
                   ? CopyableId(h, s.native_session_id)

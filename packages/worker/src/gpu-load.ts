@@ -94,11 +94,11 @@ const output = (bin: string, args: ReadonlyArray<string>): string | undefined =>
   }
 };
 
-export const makeGpuLoadReader = (platform: NodeJS.Platform = process.platform): (() => GpuLoad) => {
-  if (platform === "darwin") {
+export const makeGpuLoadReader = (): (() => GpuLoad) => {
+  if (process.platform === "darwin") {
     return () => ({ gpuBusy: parseGpuBusy(output("ioreg", ["-r", "-d", "1", "-c", "IOAccelerator"]) ?? "") });
   }
-  if (platform !== "linux") return () => ({});
+  if (process.platform !== "linux") return () => ({});
   // Asked once: a host does not gain a GPU while the worker runs.
   const nvidia = output("nvidia-smi", ["-L"]) !== undefined;
   return () =>

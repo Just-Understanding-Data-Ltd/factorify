@@ -87,11 +87,8 @@ const parseRationalFps = (raw?: string): number | undefined => {
   return Number.isFinite(direct) && direct > 0 ? Math.round(direct * 100) / 100 : undefined;
 };
 
-const asciiAt = (buf: Uint8Array, start: number, len: number): string => {
-  let out = "";
-  for (let i = 0; i < len; i += 1) out += String.fromCharCode(buf[start + i] ?? 0);
-  return out;
-};
+/** The four letters that name a chunk. */
+const chunkAt = (buf: Uint8Array, start: number): string => String.fromCharCode(...buf.subarray(start, start + 4));
 
 /** What the first bytes of a PNG, JPEG, WebP or GIF say about it. */
 export const probeImageBuffer = (
@@ -111,8 +108,8 @@ export const probeImageBuffer = (
   }
 
   // WebP: RIFF....WEBP (VP8L needs 25 bytes, VP8X and VP8 need 30 bytes)
-  if (buf.byteLength >= 25 && asciiAt(buf, 0, 4) === "RIFF" && asciiAt(buf, 8, 4) === "WEBP") {
-    const chunk = asciiAt(buf, 12, 4);
+  if (buf.byteLength >= 25 && chunkAt(buf, 0) === "RIFF" && chunkAt(buf, 8) === "WEBP") {
+    const chunk = chunkAt(buf, 12);
     if (chunk === "VP8X" && buf.byteLength >= 30) {
       const w = 1 + ((buf[24] ?? 0) | ((buf[25] ?? 0) << 8) | ((buf[26] ?? 0) << 16));
       const h = 1 + ((buf[27] ?? 0) | ((buf[28] ?? 0) << 8) | ((buf[29] ?? 0) << 16));

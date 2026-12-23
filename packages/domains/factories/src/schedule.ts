@@ -32,11 +32,7 @@ export const parseCronExpression = (
   return { ok: true, cron: parsed.success };
 };
 
-export const computeNextFireIso = (
-  expr: string,
-  timezone?: string,
-  after: Date = new Date(),
-): string | null => {
+export const computeNextFireIso = (expr: string, timezone: string | undefined, after: Date): string | null => {
   const parsed = parseCronExpression(expr, timezone);
   if (!parsed.ok) return null;
   try {
@@ -73,18 +69,12 @@ export const computeDueSlots = (
   }
 };
 
-export const computeUpcomingFireIsos = (
-  expr: string,
-  timezone?: string,
-  count = 3,
-  after: Date = new Date(),
-): ReadonlyArray<string> => {
+export const computeUpcomingFireIsos = (expr: string, timezone: string, count: number, after: Date): ReadonlyArray<string> => {
   const parsed = parseCronExpression(expr, timezone);
   if (!parsed.ok) return [];
-  const capped = Math.max(0, Math.min(20, count));
   const out: Array<string> = [];
   let cursor = after;
-  for (let i = 0; i < capped; i += 1) {
+  for (let i = 0; i < count; i += 1) {
     try {
       const nextDate = Cron.next(parsed.cron, cursor);
       out.push(nextDate.toISOString());

@@ -217,8 +217,8 @@ export const reapServers = async (cwd: string, options: Options = {}): Promise<R
 };
 
 /** "up 3 h" */
-export const uptime = (server: Server, now = Date.now()): string => {
-  const minutes = Math.floor((now - Math.min(...startTimes(server))) / 60_000);
+export const uptime = (server: Server): string => {
+  const minutes = Math.floor((Date.now() - Math.min(...startTimes(server))) / 60_000);
   if (minutes < 60) return `up ${minutes} min`;
   return minutes < 48 * 60 ? `up ${Math.floor(minutes / 60)} h` : `up ${Math.floor(minutes / (24 * 60))} days`;
 };

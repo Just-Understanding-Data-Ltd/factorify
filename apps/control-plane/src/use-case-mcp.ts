@@ -101,7 +101,7 @@ export const makeUseCaseMcp = (
         title,
         description,
         inputSchema,
-        ...(outputSchema === undefined ? {} : { outputSchema }),
+        outputSchema,
         annotations,
       })),
     }));
