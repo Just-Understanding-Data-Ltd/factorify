@@ -1,8 +1,7 @@
 import { Data, Schema } from "effect";
 import { WorkerLoadSchema } from "@domains/hosts/api";
-import type { Improve, RewardFormula } from "@factorify/sdk/factory-settings";
-import { MEDIA_TYPE, RemarksSchema, type ReviewSettings, WorkflowRefSchema } from "@factorify/sdk/protocol";
-import { AgentSchema } from "@factorify/sdk/settings";
+import { ArmStatusSchema } from "@factorify/sdk/factory-settings";
+import { RemarksSchema } from "@factorify/sdk/protocol";
 import { AgentProtocolSchema, ExecutionTimeoutSecSchema, RunPrioritySchema } from "./schemas-execution";
 
 export class ControlPlaneError extends Data.TaggedError("ControlPlaneError")<{
@@ -206,7 +205,7 @@ export const BanditDecayInputSchema = Schema.Struct({
 export type BanditDecayInput = typeof BanditDecayInputSchema.Type;
 
 export const BanditArmStatusInputSchema = Schema.Struct({
-  status: Schema.Literals(["active", "candidate", "retired"]),
+  status: ArmStatusSchema,
 });
 export type BanditArmStatusInput = typeof BanditArmStatusInputSchema.Type;
 
@@ -253,54 +252,4 @@ export interface SseEvent {
   readonly type: string;
   readonly timestamp: string;
   readonly payload: Readonly<Record<string, string | number | boolean | null>>;
-}
-
-/** A vertical factory without its review settings, reward and improve, which are checked on their own. */
-export const VerticalFactoryCoreSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  version: Schema.String,
-  /** What it makes, as a media type. */
-  outputType: Schema.String.pipe(Schema.check(Schema.isPattern(MEDIA_TYPE, { expected: "a media type such as text/markdown or video/mp4" }))),
-  /** The typed workflow its runs carry out. */
-  workflow: WorkflowRefSchema,
-  /** The workflow's named agents, which arms may set differently. */
-  agents: Schema.optional(Schema.Array(AgentSchema)),
-  defaultRubricId: Schema.String,
-  approvalMode: Schema.Literals(["needs_human_approve", "auto_approve"]),
-  autoApproveMinScore: Schema.optional(Schema.Number),
-});
-
-export type VerticalFactorySpec = typeof VerticalFactoryCoreSchema.Type & {
-  readonly review?: Partial<ReviewSettings>;
-  /** Opt-in: what a run earns its arm, from its score and from metrics. */
-  readonly reward?: RewardFormula;
-  readonly improve?: Improve;
-};
-
-export const VerticalRubricSpecSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  version: Schema.String,
-  passThreshold: Schema.Number,
-  criteriaJson: Schema.String,
-});
-type VerticalRubricSpec = typeof VerticalRubricSpecSchema.Type;
-
-export const VerticalArmSpecSchema = Schema.Struct({
-  id: Schema.String,
-  factoryId: Schema.String,
-  slug: Schema.String,
-  status: Schema.Literals(["active", "candidate", "retired"]),
-  configJson: Schema.String,
-});
-type VerticalArmSpec = typeof VerticalArmSpecSchema.Type;
-
-export interface FactorifyVerticalPlugin {
-  readonly id: string;
-  readonly name: string;
-  readonly version: string;
-  readonly factories: ReadonlyArray<VerticalFactorySpec>;
-  readonly rubrics: ReadonlyArray<VerticalRubricSpec>;
-  readonly arms: ReadonlyArray<VerticalArmSpec>;
 }

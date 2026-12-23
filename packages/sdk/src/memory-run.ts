@@ -1,5 +1,6 @@
 /** A run and its journal kept in memory, by the same rules as the control plane's. For tests. */
 import { Duration, Effect, type Schema } from "effect";
+import type { ApprovalMode } from "./factory-settings";
 import { JournalError, type RunJournal } from "./journal";
 import {
   type AskedAgent,
@@ -46,7 +47,7 @@ export interface MemoryRunOptions {
   readonly rubric?: string;
   readonly passMark?: number;
   /** Whether reviews wait for a person (the default) or pass by the factory's rule, as in `defineFactory`. */
-  readonly approvalMode?: "needs_human_approve" | "auto_approve";
+  readonly approvalMode?: ApprovalMode;
   /** The score a review needs to pass by itself, as in `defineFactory`. */
   readonly autoApproveMinScore?: number;
   /** How many times a step may fail for now before it fails for good. 5 by default, as in the control plane's settings. */

@@ -10,7 +10,7 @@ import { runMigrations } from "./db/migrations";
 import { requestProposal, sweepProposals } from "./gepa";
 import { registerVerticalPlugin } from "./plugins";
 import { factory, failed, ok, openWorkflowTest, type WorkflowTest } from "./run-workflow/testing";
-import type { VerticalFactorySpec } from "./schemas";
+import type { VerticalFactorySpec } from "@factorify/sdk/factory-settings";
 import { listBandits, setBanditArmStatus, triggerGepa } from "./use-cases/bandits";
 import { createAnnotation } from "./use-cases/annotations";
 import { resolveApproval } from "./use-cases/approvals";
@@ -50,7 +50,7 @@ const news = async (gepa: Partial<FactorifyConfig["gepa"]> = { enabled: true }, 
     const attempt = await run(test.take(runId));
     await run(attempt.startStep("draft"));
     await run(
-      attempt.finishStep("draft", ok({ value: more.text ?? `Text of ${runId}`, thread: { instanceId: "claude", sessionId: "s", turn: 1 } }), {
+      attempt.finishStep("draft", ok({ value: more.text ?? `Text of ${runId}`, thread: {} }), {
         agents: [{ agent: "writer", instanceId: "claude" }],
       }),
     );

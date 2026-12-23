@@ -1,5 +1,8 @@
-/** What a factory may opt in to: a reward made of metrics, and agents whose instructions may be improved. */
+/** What a vertical says about its factories, rubrics and arms, and what a factory may opt in to: a reward made of metrics, and agents whose instructions may be improved. */
 import { Schema } from "effect";
+import { MEDIA_TYPE } from "./file-types";
+import { type ReviewSettings, WorkflowRefSchema } from "./protocol";
+import { AgentSchema } from "./settings";
 
 const Share = Schema.Number.pipe(Schema.check(Schema.isGreaterThan(0)));
 
@@ -51,3 +54,61 @@ export const ImproveSchema = Schema.Struct({
   keep: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
 });
 export type Improve = typeof ImproveSchema.Type;
+
+/** Whether reviews wait for a person or pass by themselves. */
+export const ApprovalModeSchema = Schema.Literals(["needs_human_approve", "auto_approve"]);
+export type ApprovalMode = typeof ApprovalModeSchema.Type;
+
+export const ArmStatusSchema = Schema.Literals(["active", "candidate", "retired"]);
+export type ArmStatus = typeof ArmStatusSchema.Type;
+
+/** A vertical factory without its review settings, reward and improve, which are checked on their own. */
+export const VerticalFactoryCoreSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  version: Schema.String,
+  /** What it makes, as a media type. */
+  outputType: Schema.String.pipe(Schema.check(Schema.isPattern(MEDIA_TYPE, { expected: "a media type such as text/markdown or video/mp4" }))),
+  /** The typed workflow its runs carry out. */
+  workflow: WorkflowRefSchema,
+  /** The workflow's named agents, which arms may set differently. */
+  agents: Schema.optional(Schema.Array(AgentSchema)),
+  defaultRubricId: Schema.String,
+  approvalMode: ApprovalModeSchema,
+  autoApproveMinScore: Schema.optional(Schema.Number),
+});
+
+export type VerticalFactorySpec = typeof VerticalFactoryCoreSchema.Type & {
+  readonly review?: Partial<ReviewSettings>;
+  /** Opt-in: what a run earns its arm, from its score and from metrics. */
+  readonly reward?: RewardFormula;
+  readonly improve?: Improve;
+};
+
+export const VerticalRubricSpecSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  version: Schema.String,
+  passThreshold: Schema.Number,
+  criteriaJson: Schema.String,
+});
+type VerticalRubricSpec = typeof VerticalRubricSpecSchema.Type;
+
+export const VerticalArmSpecSchema = Schema.Struct({
+  id: Schema.String,
+  factoryId: Schema.String,
+  slug: Schema.String,
+  status: ArmStatusSchema,
+  configJson: Schema.String,
+});
+type VerticalArmSpec = typeof VerticalArmSpecSchema.Type;
+
+/** A vertical as the control plane reads it. `definePlugin` answers with one that also holds the workflows themselves. */
+export interface FactorifyVerticalPlugin {
+  readonly id: string;
+  readonly name: string;
+  readonly version: string;
+  readonly factories: ReadonlyArray<VerticalFactorySpec>;
+  readonly rubrics: ReadonlyArray<VerticalRubricSpec>;
+  readonly arms: ReadonlyArray<VerticalArmSpec>;
+}
