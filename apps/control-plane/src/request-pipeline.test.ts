@@ -108,6 +108,23 @@ describe("control-plane request pipeline", () => {
     expect(sent.status).toBe(201);
   });
 
+  it("refuses an address it cannot read as the caller's mistake, and answers at an IPv6 address", async () => {
+    const { srv, log } = await start();
+    const status = (path: string) =>
+      new Promise<number>((resolve, reject) => {
+        httpRequest({ host: "127.0.0.1", port: srv.port, path }, (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        }).on("error", reject).end();
+      });
+    for (const path of ["//", "//?a=1", "http://"]) expect(await status(path), path).toBe(400);
+    expect(await status("/health")).toBe(200);
+    expect(log.filter((line) => line.includes("Unhandled"))).toEqual([]);
+
+    const six = await boot({ dbPath: ":memory:", host: "::1" });
+    expect((await fetch(`http://[::1]:${six.srv.port}/health`)).status).toBe(200);
+  });
+
   it("lets a tokenless loopback control plane take CLI events without a header, and a tokened one only with its token", async () => {
     const open = await start();
     const local = await fetch(`${open.base}/v1/events/ingest`, { method: "POST", body: cliEvent() });

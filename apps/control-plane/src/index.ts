@@ -214,7 +214,10 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         }
       });
       const program = Effect.gen(function* () {
-        const url = new URL(req.url ?? "/", `http://${opts.host}:${opts.port}`);
+        // Only its path and query count.
+        const here = "http://control-plane";
+        if (!URL.canParse(rawReqUrl, here)) return yield* refuse("bad_request", "The address of the request cannot be read");
+        const url = new URL(rawReqUrl, here);
         const method = req.method ?? "GET";
         const isBinaryAttachmentUpload = method === "POST" && /^\/v1\/runs\/[^/]+\/attachments$/.test(url.pathname);
         const bodyText =
