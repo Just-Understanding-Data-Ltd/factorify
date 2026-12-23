@@ -9,6 +9,7 @@ import { type runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect, type Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
 import { makeOwedSpendStore } from "./owed-spend";
 import { claimedRun, type FakeAnswer, fakeControlPlanes, tea } from "./test-support";
@@ -53,14 +54,14 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
     }
     return undefined;
   });
+  const client = makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "t", workerId: "w1" });
   const worker = await Effect.runPromise(
     startWorker({
+      client,
+      register: client.register({ hostSlug: "studio", name: "Studio", capabilities: ["agent", "agent:claude"] }),
       controlPlaneUrl: cp.url,
-      bearerToken: "t",
       workerId: "w1",
       hostSlug: "studio",
-      name: "Studio",
-      version: "1.4.0",
       queues: [workerQueue("agent", 1)],
       capabilities: ["agent:claude"],
       workflows: await Effect.runPromise(workflowRegistry([tea])),
