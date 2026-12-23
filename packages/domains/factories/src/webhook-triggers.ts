@@ -15,6 +15,7 @@ import { factoryRefusal, insertQueuedRootRun } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
 import { type ControlPlaneSqlite, newHexId, parseJsonObject, type SecretsCipher, sqliteAttempt } from "@factorify/runtime";
 import { webhookDeliveries, webhookTriggers } from "./schema";
+import type { CreateWebhookTriggerInput, UpdateWebhookTriggerInput } from "./trigger-inputs";
 import {
   mapWebhookToFactoryPayload,
   matchesWebhookFilters,
@@ -50,26 +51,6 @@ export interface WebhookTriggerView {
   readonly ingestPath: string;
   readonly createdAt: string;
   readonly updatedAt: string;
-}
-
-export interface CreateWebhookTriggerInput {
-  readonly name: string;
-  readonly factoryId: string;
-  readonly queueId?: string;
-  readonly armId?: string;
-  readonly signingSecret?: string;
-  readonly signatureHeader?: string;
-  readonly idempotencyHeader?: string;
-  readonly filterRules?: ReadonlyArray<WebhookFilterRule>;
-  readonly payloadMap?: ReadonlyArray<WebhookPayloadMapEntry>;
-}
-
-export interface UpdateWebhookTriggerInput {
-  readonly enabled?: boolean;
-  readonly name?: string;
-  readonly queueId?: string;
-  readonly armId?: string;
-  readonly filterRules?: ReadonlyArray<WebhookFilterRule>;
 }
 
 export interface WebhookDeliveryOutcome {
