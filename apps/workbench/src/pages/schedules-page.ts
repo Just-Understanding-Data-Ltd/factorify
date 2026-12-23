@@ -4,6 +4,7 @@ import { Html } from "effect/ui/html";
 import { Field, TextField } from "@wb/components/ui/form-field";
 import { QueryView } from "@wb/components/shell/query-view";
 import { WebhooksSection } from "@wb/pages/webhooks-section";
+import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent } from "@wb/components/ui/card";
@@ -15,7 +16,6 @@ import { ArmBuilderStateSchema, ArmPayloadSelector, initialArmBuilderState } fro
 import { ActionToast, scheduleTriggerToast } from "@wb/domain/action-outcome";
 import { chosenFactory } from "@wb/domain/factory-choice";
 import { serializeTypedDraftToJson } from "@wb/domain/typed-draft";
-import type { WorkflowScheduleRow } from "@wb/domain/types";
 import { fmtDateTime, isJson } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import {
@@ -78,11 +78,6 @@ const SchedMsg = UiSchema.TaggedEnum({
 
 const ends = answeredBy((message) => SchedMsg.ActionError({ message }));
 const did = (message: string) => SchedMsg.ActionDone({ tone: "success", message });
-
-const statusBadgeTone = (status: WorkflowScheduleRow["status"]): string =>
-  status === "active"
-    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
-    : "bg-zinc-500/15 text-zinc-300 border-zinc-500/35";
 
 export const SchedulesPage = Html.component({
   name: "SchedulesPage",
@@ -382,9 +377,7 @@ export const SchedulesPage = Html.component({
                       h.div.class("flex flex-wrap items-start justify-between gap-3").children(
                         h.div.class("space-y-1.5 min-w-0").children(
                           h.div.class("flex flex-wrap items-center gap-2").children(
-                            Badge(h, { variant: "outline", class: cn("text-[10px] font-mono", statusBadgeTone(sched.status)) }).children(
-                              sched.status,
-                            ),
+                            StatusBadge(h, sched.status, "text-[10px]"),
                             h.span.class("text-sm font-semibold text-foreground").children(sched.name),
                             Badge(h, { variant: "outline", class: "font-mono text-[10px] text-sky-300 border-sky-500/30 bg-sky-500/10" }).children(
                               `${sched.cron_expr} · ${sched.timezone}`,

@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
-import { Badge } from "@wb/components/ui/badge";
+import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { Input } from "@wb/components/ui/input";
@@ -67,15 +67,6 @@ export const signalDraftFor = (state: SignalModalState, signals: EntrySignals | 
 };
 
 const RewindPayloadSchema = Schema.Struct({ rewindToStage: Schema.optionalKey(Schema.String) });
-
-const signalStatusTone = (status: WorkflowSignalRow["status"]): string =>
-  status === "waiting"
-    ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
-    : status === "delivered"
-      ? "bg-sky-500/15 text-sky-300 border-sky-500/35"
-      : status === "consumed"
-        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
-        : "bg-rose-500/15 text-rose-300 border-rose-500/35";
 
 export const SendSignalModal = <Msg>(
   h: Html.H<Msg>,
@@ -227,9 +218,7 @@ export const SendSignalModal = <Msg>(
                       .children(
                         h.div.class("flex items-center justify-between gap-2").children(
                           h.div.class("flex items-center gap-1.5 min-w-0").children(
-                            Badge(h, { variant: "outline", class: cn("text-[10px] font-mono", signalStatusTone(sig.status)) }).children(
-                              sig.status,
-                            ),
+                            StatusBadge(h, sig.status, "text-[10px]"),
                             h.span.class("font-mono text-foreground font-medium truncate").children(sig.signal_name),
                           ),
                           h.div.class("flex items-center gap-1.5 shrink-0").children(
