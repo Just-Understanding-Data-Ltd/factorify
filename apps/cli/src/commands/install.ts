@@ -7,6 +7,7 @@ import { Effect, FileSystem, Option } from "effect";
 import type { CommandLine } from "../flags";
 import { buildPage, usePage } from "../machine/checkout";
 import { envFileOf, SETTINGS, writeEnvFile } from "../machine/env-file";
+import { isThere } from "../machine/files";
 import { type Machine, mustRun } from "../machine/machine";
 import { readSettings, type Role, type Settings } from "../machine/processes";
 import { bringUp, drain, giveBack, resume, type Running, type RunningWorker, runningOf, signOf, untilIdle } from "../machine/running";
@@ -75,8 +76,6 @@ const managerOf = Effect.fnUntraced(function* (machine: Machine, role: Role) {
   yield* manager.list;
   return manager;
 });
-
-const isThere = (path: string) => FileSystem.FileSystem.pipe(Effect.flatMap((fs) => fs.exists(path)), Effect.orElseSucceed(() => false));
 
 const databaseOf = ({ home, checkout }: Machine, settings: Settings): string => {
   const path = atHome(settings["FACTORIFY_SQLITE_PATH"] || CONTROL_PLANE_DEFAULTS.sqlitePath, home);

@@ -7,7 +7,7 @@ import type { CommandLine } from "../flags";
 import { lastWords, type Machine, type Ran } from "../machine/machine";
 import { type CommandContext, misuse, printed, refuse } from "./command";
 import { table } from "./table";
-import { Check, checkOf, decodeCheck, look, shortName } from "./update-check";
+import { Check, checkOf, decodeCheck, hasVertical, look, shortName } from "./update-check";
 import { askVerticals, readVerticals } from "./verticals";
 
 /** It asks for no password that nobody is there to type, and notices when the other machine is gone. */
@@ -138,11 +138,10 @@ export const updateAll = Effect.fnUntraced(function* (line: CommandLine, context
   const machines = yield* readMachines(context);
 
   if (!isLook && machines.some(({ verticals }) => verticals.length > 0)) {
-    const fs = yield* FileSystem.FileSystem;
     const loaded = readVerticals((yield* askVerticals(machine)).stdout) ?? [];
     for (const { name, verticals } of machines) {
       for (const vertical of verticals) {
-        if (!(yield* fs.exists(join(machine.checkout, "verticals", vertical)).pipe(Effect.orElseSucceed(() => false)))) {
+        if (!(yield* hasVertical(machine, vertical))) {
           return yield* refuse(`There is no verticals/${vertical} in ${machine.checkout}, which is to be copied to ${name}.`);
         }
         const problems = loaded.find((one) => one.name === vertical)?.problems ?? [`  verticals/${vertical} does not load`];

@@ -5,6 +5,7 @@ import { codeVersion, versionAt } from "@factorify/config";
 import { Effect, FileSystem, Result, Schema } from "effect";
 import type { CommandLine } from "../flags";
 import { findTarget, isPageBuilt, packageAt, readCheckout } from "../machine/checkout";
+import { isThere, removeFile, writeFile } from "../machine/files";
 import type { Machine } from "../machine/machine";
 import { type Running, runningOf, signOf } from "../machine/running";
 import { findServices, type KnownService } from "../machine/services";
@@ -32,29 +33,27 @@ export const isCurrent = ({ runs, next }: Part): boolean => Result.isSuccess(run
 /** Keeps which verticals were changed since the services were started, as no version tells that. Git ignores it. */
 const noteIn = (machine: Machine): string => join(machine.checkout, ".factorify/changed-verticals");
 
+export const hasVertical = ({ checkout }: Machine, name: string) => isThere(join(checkout, "verticals", name));
+
 const readNote = Effect.fnUntraced(function* (machine: Machine) {
   const fs = yield* FileSystem.FileSystem;
   const names = namesIn(yield* fs.readFileString(noteIn(machine)).pipe(Effect.orElseSucceed(() => "")));
   // One that is gone has nothing to load.
-  return yield* Effect.filter(names, (name) => fs.exists(join(machine.checkout, "verticals", name)).pipe(Effect.orElseSucceed(() => false)));
+  return yield* Effect.filter(names, (name) => hasVertical(machine, name));
 });
 
 /** Remembers that these verticals were changed, until the services were restarted. */
 export const noteVerticals = Effect.fnUntraced(function* (machine: Machine, names: ReadonlyArray<string>) {
-  const fs = yield* FileSystem.FileSystem;
   for (const name of names) {
-    const isThere = /^\w[\w.-]*$/.test(name) && (yield* fs.exists(join(machine.checkout, "verticals", name)).pipe(Effect.orElseSucceed(() => false)));
-    if (!isThere) return yield* refuse(`There is no verticals/${name} in ${machine.checkout}.`);
+    // Anything else would be a path.
+    if (!/^\w[\w.-]*$/.test(name) || !(yield* hasVertical(machine, name))) return yield* refuse(`There is no verticals/${name} in ${machine.checkout}.`);
   }
   const all = new Set([...(yield* readNote(machine)), ...names]);
   if (all.size === 0) return;
-  yield* fs.makeDirectory(join(machine.checkout, ".factorify"), { recursive: true }).pipe(
-    Effect.andThen(fs.writeFileString(noteIn(machine), [...all].join(","))),
-    Effect.mapError(({ message }) => refuse(message)),
-  );
+  yield* writeFile(noteIn(machine), [...all].join(","));
 });
 
-export const forgetVerticals = (machine: Machine) => FileSystem.FileSystem.pipe(Effect.flatMap((fs) => fs.remove(noteIn(machine), { force: true })), Effect.ignore);
+export const forgetVerticals = (machine: Machine) => Effect.ignore(removeFile(noteIn(machine)));
 
 const whyLeft = (machine: Machine, { pid, code }: KnownService): string => {
   if (pid === undefined) return "does not run";

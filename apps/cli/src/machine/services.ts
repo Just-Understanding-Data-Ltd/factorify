@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { NodeServices } from "@effect/platform-node";
 import { Effect, FileSystem, Option, Result, Schedule } from "effect";
 import { type CommandFailure, refuse } from "../commands/command";
+import { makeFolder, removeFile, writeFile } from "./files";
 import { answerOf, type Machine, mustRun } from "./machine";
 import { type Code, codeOf, readSettings, type Role } from "./processes";
 import { type InstalledService, launchdFile, readServiceFile, systemdFile } from "./service-files";
@@ -38,22 +39,6 @@ export interface ServiceManager {
 const LINES = 15;
 
 const indented = (text: string): string => text.trimEnd().split("\n").slice(-LINES).map((line) => `  ${line}`).join("\n");
-
-const makeFolder = Effect.fnUntraced(function* (path: string) {
-  const fs = yield* FileSystem.FileSystem;
-  yield* Effect.mapError(fs.makeDirectory(path, { recursive: true }), ({ message }) => refuse(message));
-});
-
-const writeFile = Effect.fnUntraced(function* (path: string, text: string) {
-  const fs = yield* FileSystem.FileSystem;
-  yield* makeFolder(dirname(path));
-  yield* Effect.mapError(fs.writeFileString(path, text), ({ message }) => refuse(message));
-});
-
-const removeFile = Effect.fnUntraced(function* (path: string) {
-  const fs = yield* FileSystem.FileSystem;
-  yield* Effect.mapError(fs.remove(path, { force: true }), ({ message }) => refuse(message));
-});
 
 const launchd = (machine: Machine): ServiceManager => {
   const PREFIX = "com.factorify.";

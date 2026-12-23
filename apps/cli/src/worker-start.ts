@@ -7,6 +7,7 @@ import { atHome, codeVersion, CONTROL_PLANE_DEFAULTS, defaultFactorifyConfig, pa
 import { createWorker, findAgents, loadWorkflows, mediaFromEnv, parseWorkerQueues, type WorkerStartError } from "@factorify/worker";
 import { Cause, Effect, FileSystem } from "effect";
 import { type Command, type CommandContext, misuse, printed, refuse } from "./commands/command";
+import { isThere } from "./machine/files";
 
 const HEALTH_TIMEOUT_MS = 5_000;
 
@@ -74,7 +75,6 @@ const refusal = (error: WorkerStartError, url: string, token: WorkerToken | unde
     : error.message;
 
 const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, { env, plane, machine, print }: CommandContext) {
-  const fs = yield* FileSystem.FileSystem;
   const url = (flags.get("url") ?? plane.baseUrl).replace(/\/$/, "");
   if (!URL.canParse(url)) return yield* Effect.fail(`Not a URL: ${url}. The control plane's address looks like http://127.0.0.1:4310`);
 
@@ -87,7 +87,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
   if (queues?.ok === false) return yield* Effect.fail(`Worker queues: ${queues.message}`);
 
   const folder = resolve(flags.get("verticals") ?? env["FACTORIFY_VERTICALS_DIR"] ?? "verticals");
-  if (!(yield* fs.exists(folder).pipe(Effect.orElseSucceed(() => false)))) {
+  if (!(yield* isThere(folder))) {
     return yield* Effect.fail(`No folder ${folder}. Start in your project, or say where your workflows are with --verticals.`);
   }
   const { workflows, problems } = yield* loadWorkflows(folder);
