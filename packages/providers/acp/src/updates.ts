@@ -1,5 +1,5 @@
 import type { ToolCallStatus, ToolKind } from "@agentclientprotocol/sdk";
-import { type LineEvents, messageEvent, millicentsOf, type NormalizedStreamEvent } from "@factorify/provider-core";
+import { type LineEvents, messageEvent, millicentsOf, type NormalizedStreamEvent, usageEvents } from "@factorify/provider-core";
 import { Option, type Schema } from "effect";
 import { type Chunk, decodeUpdate, type ToolCall, type Usage } from "./wire";
 
@@ -81,19 +81,7 @@ export const makeUpdateReader = (turnId: string): UpdateReader => {
     }
     return {
       ...(spent === undefined || costBefore === undefined ? {} : { costMillicents: millicentsOf(spent - costBefore) }),
-      events: usage.used
-        ? [
-            {
-              itemId: `${turnId}_usage`,
-              itemType: "token_usage",
-              status: "completed",
-              title: "Context usage",
-              detailText: "",
-              usedTokens: usage.used,
-              ...(usage.size ? { maxTokens: usage.size } : {}),
-            },
-          ]
-        : [],
+      events: usageEvents(turnId, { usedTokens: usage.used ?? 0, maxTokens: usage.size }),
     };
   };
 

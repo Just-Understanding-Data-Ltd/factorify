@@ -187,8 +187,8 @@ const askOnce = (request: TurnRequest, settings: TurnSettings, signal: AbortSign
           if (delta) said += delta;
           if (delta) log.add({ assistantDelta: delta, events: [messageEvent(turnId, delta, { append: true })] });
           if (!chunk?.usage) return;
-          const { cost, ...usage } = chunk.usage;
-          log.add({ events: usageEvents(turnId, usage), ...(typeof cost === "number" ? { costMillicents: paidBefore + millicentsOf(cost) } : {}) });
+          const { cost, total_tokens: usedTokens = 0 } = chunk.usage;
+          log.add({ events: usageEvents(turnId, { usedTokens }), ...(typeof cost === "number" ? { costMillicents: paidBefore + millicentsOf(cost) } : {}) });
         });
       }),
     );

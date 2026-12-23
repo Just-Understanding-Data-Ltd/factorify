@@ -8,7 +8,7 @@ import { isInstalled, modelsFolder } from "./files";
 import { modelsPerInstance } from "./instance";
 import { type OptionDescriptor, type ProviderModel, settingsFor, type TurnSettings } from "./model";
 import { type ProcessEnd, type ProcessInput, runProcess } from "./process";
-import { type AgentLine, type LineEvents, readStreamLine, type TurnOutput } from "./stream-line";
+import type { TurnOutput } from "./stream-line";
 import { type ToolServer, withTools } from "./tool-server";
 import { lineReader, makeTurnLog, type TurnLog } from "./turn-log";
 
@@ -54,8 +54,8 @@ interface AgentProgram extends AgentVariables, ProgramFacts {
 
 /** A program whose turn is over when it exits. */
 export interface CliAgent extends AgentProgram {
-  /** What a line of the program's own output says; undefined when the line is not one of its own. */
-  readonly readLine: (line: AgentLine, turnId: string, seq: number) => LineEvents | undefined;
+  /** What a line of its output says of the turn. */
+  readonly readLine: (line: string, turnId: string, seq: number) => TurnOutput;
 }
 
 export interface Heard extends TurnOutput {
@@ -207,7 +207,7 @@ export const cliProvider = (agent: CliAgent | TalkingAgent): AgentProvider => {
         let isOver = false;
         const lines = lineReader((line) => {
           seq += 1;
-          if ("readLine" in agent) return log.add(readStreamLine(agent.readLine, line, request.turnId, seq));
+          if ("readLine" in agent) return log.add(agent.readLine(line, request.turnId, seq));
           const { reply, isOver: ends, ...output } = agent.hear(line, request.turnId, seq);
           log.add(output);
           if (reply !== undefined) input?.write(reply);

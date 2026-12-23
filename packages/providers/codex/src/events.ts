@@ -139,7 +139,7 @@ export const makeTurnReader = (
       const { status = "", error } = params.turn;
       if (error) fail(error);
       // Codex's cached tokens are among its input tokens.
-      onOutput({ events: usageEvents(turnId, { total_tokens: used.inputTokens + used.outputTokens, cache_read_tokens: used.cachedInputTokens }) });
+      onOutput({ events: usageEvents(turnId, { usedTokens: used.inputTokens + used.outputTokens, cachedTokens: used.cachedInputTokens }) });
       onEnd({ status, error: error ?? undefined });
     }
   };

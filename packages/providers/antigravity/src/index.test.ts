@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { readStreamLine } from "@factorify/provider-core";
 import { turnProcess } from "@factorify/provider-core/node";
 import { ANSWER, cliStandIn, describeProvider, failureOf, SOMETHING_BROKE, tryTurn, turnRequest } from "@factorify/provider-testing";
 import { describe, expect, it } from "vitest";
 import { antigravityAgent, antigravityProvider } from "./index";
+import { readLine } from "./lines";
 
 const init = { event: "init", conversation_id: "agy-conv-99" };
 const step = { conversation_id: "agy-conv-99", step_index: 1, state: "ACTIVE", step_type: "agent_response", text_delta: ANSWER };
@@ -60,12 +60,12 @@ describe("Antigravity's command", () => {
 });
 
 describe("Antigravity's output", () => {
-  const readLine = (line: object) => readStreamLine(antigravityAgent.readLine, JSON.stringify(line), "turn_1", 1);
+  const read = (line: object) => readLine(JSON.stringify(line), "turn_1", 1);
 
   it("reads the conversation, each step and the result with its usage", () => {
-    expect(readLine(init).nativeSessionId).toBe("agy-conv-99");
-    expect(readLine({ event: "step_update", step_update: step })).toMatchObject({ assistantDelta: ANSWER, events: [{ itemType: "message_delta" }] });
-    const ended = readLine(result);
+    expect(read(init).nativeSessionId).toBe("agy-conv-99");
+    expect(read({ event: "step_update", step_update: step })).toMatchObject({ assistantDelta: ANSWER, events: [{ itemType: "message_delta" }] });
+    const ended = read(result);
     expect(ended.finalAssistantText).toBe(ANSWER);
     expect(ended.events).toContainEqual(expect.objectContaining({ itemType: "token_usage", usedTokens: 1245, reasoningTokens: 30 }));
   });

@@ -103,7 +103,7 @@ export const readRecord = (line: string): typeof Record.Type | undefined => Opti
 export const commands = (...sent: ReadonlyArray<RpcCommand | RpcExtensionUIResponse>): string => sent.map((command) => `${JSON.stringify(command)}\n`).join("");
 
 const usedIn = (turnId: string, usage: typeof Usage.Type | undefined) =>
-  usageEvents(turnId, { total_tokens: usage?.totalTokens ?? 0, cache_read_tokens: usage?.cacheRead ?? 0, thinking_tokens: usage?.reasoning ?? 0 });
+  usageEvents(turnId, { usedTokens: usage?.totalTokens ?? 0, cachedTokens: usage?.cacheRead, reasoningTokens: usage?.reasoning });
 
 const costOf = (usage: typeof Usage.Type | undefined) => (usage?.cost?.total === undefined ? {} : { addedCostMillicents: millicentsOf(usage.cost.total) });
 
