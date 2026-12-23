@@ -436,6 +436,26 @@ describe("what has a name", () => {
   });
 });
 
+describe("an arm that both have under two ids", () => {
+  it("is one arm here, and what was run with the other's is credited to ours", async () => {
+    const { input, bring, start } = await twoControlPlanes();
+    const theirs = new DatabaseSync(input.from);
+    theirs.exec("UPDATE bandit_arms SET id = 'arm-theirs', trials = 1, successes = 1, reward_sum = 1; UPDATE factory_runs SET arm_id = 'arm-theirs'");
+    theirs.close();
+    const [ours] = rows(input.dbPath, "bandit_arms");
+    expect(await run(bring())).toMatchObject({ done: true, evidence: [{ armId: "arm-1", evidence: { trials: 1 } }] });
+    expect(rows(input.dbPath, "bandit_arms")).toHaveLength(1);
+    expect(new Set(rows(input.dbPath, "factory_runs").filter(({ id }) => String(id).startsWith("theirs")).map(({ arm_id }) => arm_id))).toEqual(new Set(["arm-1"]));
+
+    const t = await start();
+    await run(t.decide("theirs-waiting", "ok", "approved"));
+    const waiting = await run(t.take("theirs-waiting"));
+    await run(waiting.finish());
+    t.close();
+    expect(rows(input.dbPath, "bandit_arms")[0]?.["trials"]).toBe(Number(ours?.["trials"]) + 2);
+  });
+});
+
 describe("the database of the other", () => {
   // @spec INV-DUR-042
   it("is read with the last writes that a control plane which was killed left in its log", async () => {

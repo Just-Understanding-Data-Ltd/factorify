@@ -24,6 +24,9 @@ export interface SortedRuns {
   readonly shareOfArm: (arm: StoredRow) => number;
 }
 
+/** The columns that hold an arm's id. */
+const ARM_COLUMNS = ["arm_id", "parent_arm_id", "baseline_arm_id", "winner_arm_id"] as const;
+
 /** What never changes about a run, and so tells whether two with one id are the same. */
 const BORN_WITH = ["factory_id", "created_at", "input_sha256"] as const;
 
@@ -97,7 +100,24 @@ export const carryRows = (
   const evidence: Array<AddedEvidence> = [];
   const takenKeys = new Map<SQLiteTable, Set<string>>();
   // An arm is also known by its factory and slug.
-  const armsBySlug = new Map([...readStoredRows(to, banditArms)].flat().map((arm) => [armRef(arm, arm["slug"]), arm]));
+  const ourArms = [...readStoredRows(to, banditArms)].flat();
+  const armsBySlug = new Map(ourArms.map((arm) => [armRef(arm, arm["slug"]), arm]));
+  const ourArmIds = new Set(ourArms.map((arm) => keyOf(banditArms, arm)));
+  /** The ids of arms that have another one here. */
+  const armIdsHere = new Map(
+    [...readStoredRows(from, banditArms)].flat().flatMap((arm) => {
+      const [id, ours] = [keyOf(banditArms, arm), armsBySlug.get(armRef(arm, arm["slug"]))];
+      return ours && !ourArmIds.has(id) ? [[id, keyOf(banditArms, ours)] as const] : [];
+    }),
+  );
+  /** A row with the arms that it names under the ids they have here, or what its run earns would go to no arm. */
+  const withOurArms = (row: StoredRow): StoredRow => {
+    const named = ARM_COLUMNS.flatMap((name) => {
+      const id = armIdsHere.get(String(row[name]));
+      return id === undefined ? [] : [[name, id] as const];
+    });
+    return named.length === 0 ? row : { ...row, ...Object.fromEntries(named) };
+  };
 
   const carryTable = (decision: Decision): TableTally => {
     const { table } = decision;
@@ -116,7 +136,8 @@ export const carryRows = (
       // The other's record of these runs is gone, and what is left of them must not end up with a run of ours.
       const strangers = findStoredRows(to, factoryRuns, batch.map(runOf).filter((runId) => typeof runId === "string" && !runs.has(runId)).map(String));
 
-      for (const row of batch) {
+      for (const theirs of batch) {
+        const row = withOurArms(theirs);
         const key = keyOf(table, row);
         const runId = String(runOf(row));
         const run = runs.get(runId);
