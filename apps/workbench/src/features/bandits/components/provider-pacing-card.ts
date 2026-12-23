@@ -121,7 +121,7 @@ export const ProviderPacingCard = Html.component({
               ? h.p
                   .class(cn("text-xs leading-relaxed", pacing.enabled ? "text-amber-300" : "text-muted-foreground"))
                   .children(
-                    "There is nothing to choose between yet: within each factory, all arms use up the same limits. Choose Edit beside an arm above to make a copy of it that uses another agent.",
+                    'There is nothing to choose between yet: within each factory, all arms use up the same limits. Choose "Try other agents" beside an arm above to make one that uses another.',
                   )
               : null,
           ),

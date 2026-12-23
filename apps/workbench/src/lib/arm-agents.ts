@@ -6,12 +6,17 @@ import { AgentSettings, choose, type NamedAgent } from "@factorify/sdk/settings"
 import { Option, Result, Schema } from "effect";
 import type { BanditArmRow, ProviderCredentialView } from "./types";
 
-/** Who answered besides its name: the instance, the model, each setting, and the tools it was given. */
-export const choiceDetails = ({ instanceId, model, reasoning, options = {}, tools = [] }: AskedAgent): ReadonlyArray<string> => [
-  instanceId,
-  model ?? "default model",
+/** How much an agent thinks, and each of its other settings, as far as they are set. */
+const settingDetails = ({ reasoning, options = {} }: Pick<AgentChoice, "reasoning" | "options">): ReadonlyArray<string> => [
   ...(reasoning === undefined ? [] : [`reasoning ${reasoning}`]),
   ...Object.entries(options).map(([id, value]) => `${id} ${typeof value === "boolean" ? (value ? "on" : "off") : value}`),
+];
+
+/** Who answered besides its name: the instance, the model, each setting, and the tools it was given. */
+export const choiceDetails = ({ tools = [], ...choice }: AskedAgent): ReadonlyArray<string> => [
+  choice.instanceId,
+  choice.model ?? "default model",
+  ...settingDetails(choice),
   ...(tools.length === 0 ? [] : [`tools ${tools.join(", ")}`]),
 ];
 
@@ -104,15 +109,15 @@ export const chooseOption = (set: AgentSettings, option: OptionDescriptor, value
   return cleaned({ ...set, options: value === "" ? others : { ...others, [option.id]: option.type === "boolean" ? value === "true" : value } });
 };
 
-/** What an arm sets for the agents, in a few words, or null when it changes none. */
-export const armAgentsLine = (config: Schema.JsonObject, agents: ReadonlyArray<NamedAgent>): string | null => {
-  const lines = (agents.length > 0 ? agents : [undefined]).flatMap((agent) => {
-    const { instanceId, model, reasoning, options = {}, instructions } = settingsIn(config, agent);
-    const parts = [instanceId, model, reasoning, ...Object.entries(options).map(([id, value]) => `${id}=${value}`), instructions === undefined ? undefined : "instructions"];
-    const said = parts.filter((part) => part !== undefined).join(" · ");
-    return said === "" ? [] : [agent ? `${agent.name}: ${said}` : said];
-  });
-  return lines.length > 0 ? lines.join(", ") : null;
+/** What an arm sets, each thing under its name: the settings of the workflow itself, then those of its agents. */
+export const armSettings = (config: Schema.JsonObject): ReadonlyArray<{ readonly name: string; readonly value: string }> => {
+  const { agents: _, ...own } = config;
+  const ofAgent = ({ instanceId, model, instructions, ...settings }: AgentSettings) =>
+    [instanceId, model, ...settingDetails(settings), instructions === undefined ? undefined : "instructions of its own"].filter((part) => part !== undefined).join(", ");
+  return [
+    ...Object.entries(own).flatMap(([name, value]) => (ARM_MARKS.has(name) ? [] : [{ name, value: typeof value === "string" ? value : JSON.stringify(value) }])),
+    ...Object.entries<AgentSettings>(namedSettings(config)).map(([name, settings]) => ({ name, value: ofAgent(settings) })),
+  ].filter(({ value }) => value !== "");
 };
 
 /** The request for a new arm like `arm` with this config. The control plane stamps its own marks on it. */
@@ -126,9 +131,8 @@ export const armLike = (arm: BanditArmRow, slug: string, config: Schema.JsonObje
     configJson: JSON.stringify(Object.fromEntries(Object.entries(config).filter(([key]) => !ARM_MARKS.has(key)))),
   }) as const;
 
-/** What the arm's trials say of it so far: the counts of its Beta distribution, its mean, and the 95% interval around that. */
-export const armBelief = ({ reward_sum: rewards, trials, ci95 }: BanditArmRow) => ({
-  alpha: 1 + Math.max(0, rewards),
-  beta: 1 + Math.max(0, trials - rewards),
-  ...ci95,
-});
+/** The names that a new arm of this factory can't have. A run may name its arm, so two with one name can't be told apart. */
+export const namesTaken = (arms: ReadonlyArray<BanditArmRow>, factoryId: string): ReadonlyArray<string> => arms.flatMap((arm) => (arm.factory_id === factoryId ? [arm.slug] : []));
+
+/** The first of "warm-2", "warm-3" and so on that is not taken. */
+export const nameLike = (slug: string, taken: ReadonlyArray<string>, at = 2): string => (taken.includes(`${slug}-${at}`) ? nameLike(slug, taken, at + 1) : `${slug}-${at}`);

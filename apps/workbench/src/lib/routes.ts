@@ -55,6 +55,7 @@ export const WorkbenchRoute = Route.union({
     search: {
       ...TABLE_URL_SEARCH_FIELDS,
       factory: optStr,
+      arm: optStr,
     },
   }),
   Events: Route.make("/events", {

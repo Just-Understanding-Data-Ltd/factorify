@@ -1,22 +1,32 @@
 import type { NamedAgent } from "@factorify/sdk/settings";
 import type { Schema } from "effect";
-import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { FormActions } from "@wb/components/ui/form-field";
-import { FormModal } from "@wb/components/ui/form-modal";
+import { Button } from "@wb/components/ui/button";
+import { Dialog } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
+import { LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { agentForm, chooseInstance, chooseModel, chooseOption, chooseReasoning, withSettings } from "@wb/lib/arm-agents";
 import type { BanditArmRow, ProviderCredentialView } from "@wb/lib/types";
-import { BotIcon } from "@wb/lib/icons";
 
 type Choice = { readonly value: string; readonly label: string };
+
+/** What a provider is called; one that shares its name with another says its id as well. */
+const providerName = (providers: ReadonlyArray<ProviderCredentialView>, id: string): string => {
+  const name = providers.find(({ providerId }) => providerId === id)?.displayName;
+  if (name === undefined) return id;
+  return providers.some(({ displayName, providerId }) => displayName === name && providerId !== id) ? `${name} (${id})` : name;
+};
 
 /** Sets each agent of an arm's factory from what the providers offer, and saves the result as a new arm. */
 export const ArmAgentsModal = <Msg>(
   h: Html.H<Msg>,
   opts: {
     readonly arm: BanditArmRow;
+    /** What the arm's factory is called. */
+    readonly factory: string;
+    /** The names that its arms have. */
+    readonly taken: ReadonlyArray<string>;
     readonly agents: ReadonlyArray<NamedAgent>;
     readonly providers: ReadonlyArray<ProviderCredentialView>;
     readonly slug: string;
@@ -28,87 +38,86 @@ export const ArmAgentsModal = <Msg>(
     readonly onClose: Msg;
   },
 ) => {
-  const field = (label: string, control: View.Content<Msg>) =>
-    h.div.key(label).class("space-y-1").children(h.span.class("text-[11px] text-muted-foreground").children(label), control);
+  const { arm, config, providers } = opts;
+  const isTaken = opts.taken.includes(opts.slug.trim());
 
-  const select = (name: string, value: string, inherited: string, choices: ReadonlyArray<Choice>, onChange: (value: string) => Msg) => {
+  const choose = (of: string, label: string, value: string, inherited: string, choices: ReadonlyArray<Choice>, onChange: (value: string) => Msg) => {
     // A value that is no longer offered stays in view until another is chosen.
     const listed = value === "" || choices.some((choice) => choice.value === value) ? choices : [...choices, { value, label: `${value} (not listed)` }];
-    return NativeSelect(h, { size: "sm", class: "w-full text-xs font-mono", value, onChange: (event) => onChange(event.value) })
-      .attr("aria-label", name)
-      .children(
-        nativeSelectOptions(h, [{ value: "", label: inherited }, ...listed]),
-      );
+    return LabelledField(
+      h,
+      { label, key: `${of} ${label}` },
+      NativeSelect(h, { class: "w-full", value, onChange: (event) => onChange(event.value) }).children(nativeSelectOptions(h, [{ value: "", label: inherited }, ...listed])),
+    );
   };
 
   const section = (agent: NamedAgent | undefined) => {
-    const form = agentForm(opts.config, agent, opts.providers);
+    const form = agentForm(config, agent, providers);
     const { set, inherited, models } = form;
-    const who = agent?.name ?? "every agent";
-    const change = (settings: typeof set) => opts.onConfig(withSettings(opts.config, agent, settings));
-    return h.section.key(who).attr("aria-label", `Settings of ${who}`).class("rounded-lg border border-border/60 p-3 space-y-2").children(
-      h.h3.class("text-xs font-semibold font-mono").children(who),
-      h.div.class("grid grid-cols-1 sm:grid-cols-3 gap-2.5").children(
-        field(
-          "Instance",
-          select(`Instance of ${who}`, set.instanceId ?? "", `As before (${inherited.instanceId})`, opts.providers.map(({ providerId }) => ({ value: providerId, label: providerId })), (id) =>
-            change(chooseInstance(set, id)),
-          ),
+    const who = agent?.name ?? "Every agent";
+    const change = (settings: typeof set) => opts.onConfig(withSettings(config, agent, settings));
+    return h.section.key(who).attrs({ role: "group", "aria-label": who }).class("space-y-3 border-t border-border/60 pt-4").children(
+      h.h3.class("text-base font-semibold").children(who),
+      h.div.class("grid gap-4 sm:grid-cols-2").children(
+        choose(
+          who,
+          "Provider",
+          set.instanceId ?? "",
+          `The factory's own (${providerName(providers, inherited.instanceId)})`,
+          providers.map(({ providerId }) => ({ value: providerId, label: providerName(providers, providerId) })),
+          (id) => change(chooseInstance(set, id)),
         ),
-        field(
-          "Model",
-          models === null
-            ? Input(h, {
-                class: "h-7 text-xs font-mono",
-                props: { value: set.model ?? "" },
-                onUpdate: ({ value }) => change(chooseModel(set, value.trim())),
-              }).attrs({ "aria-label": `Model of ${who}`, placeholder: `${form.inheritedModel} (no list of models yet)` })
-            : select(`Model of ${who}`, set.model ?? "", `As before (${form.inheritedModel})`, models.map(({ id, label }) => ({ value: id, label: label === id ? id : `${label} (${id})` })), (id) =>
-                change(chooseModel(set, id)),
-              ),
-        ),
+        models === null
+          ? LabelledField(
+              h,
+              { label: "Model", key: `${who} Model`, hint: "No worker has listed the models of this provider yet, so any name can be typed." },
+              Input(h, { props: { value: set.model ?? "" }, onUpdate: ({ value }) => change(chooseModel(set, value.trim())) }).attr("placeholder", form.inheritedModel),
+            )
+          : choose(who, "Model", set.model ?? "", `The factory's own (${form.inheritedModel})`, models.map(({ id, label }) => ({ value: id, label: label === id ? id : `${label} (${id})` })), (id) =>
+              change(chooseModel(set, id)),
+            ),
         form.levels.length > 0 || set.reasoning !== undefined
-          ? field(
+          ? choose(
+              who,
               "Reasoning",
-              select(
-                `Reasoning of ${who}`,
-                set.reasoning ?? "",
-                `As before (${inherited.reasoning ?? "the model's own"})`,
-                form.levels.map((level) => ({ value: level, label: level })),
-                (level) => change(chooseReasoning(set, level)),
-              ),
+              set.reasoning ?? "",
+              inherited.reasoning === undefined ? "The model's own" : `The factory's own (${inherited.reasoning})`,
+              form.levels.map((level) => ({ value: level, label: level })),
+              (level) => change(chooseReasoning(set, level)),
             )
           : null,
         form.options.map((option) => {
           const [mine, theirs] = [set.options?.[option.id], inherited.options?.[option.id]];
-          const choices = option.type === "boolean" ? [{ value: "true", label: "on" }, { value: "false", label: "off" }] : option.options.map(({ id, label }) => ({ value: id, label }));
-          return field(
-            option.label,
-            select(`${option.label} of ${who}`, mine === undefined ? "" : String(mine), theirs === undefined ? "The model's own" : `As before (${String(theirs)})`, choices, (value) =>
-              change(chooseOption(set, option, value)),
-            ),
+          const choices = option.type === "boolean" ? [{ value: "true", label: "On" }, { value: "false", label: "Off" }] : option.options.map(({ id, label }) => ({ value: id, label }));
+          const called = (value: string) => choices.find((choice) => choice.value === value)?.label ?? value;
+          return choose(who, option.label, mine === undefined ? "" : String(mine), theirs === undefined ? "The model's own" : `The factory's own (${called(String(theirs))})`, choices, (value) =>
+            change(chooseOption(set, option, value)),
           );
         }),
       ),
     );
   };
 
-  return FormModal(h, {
-    open: true,
-    title: `Agents of ${opts.arm.slug}`,
-    subtitle: opts.arm.factory_id,
-    icon: BotIcon,
-    onClose: opts.onClose,
-    body: h.div.class("space-y-3").children(
-      h.p.class("text-xs text-muted-foreground").children(
-        "An arm's results belong to its settings, so these are saved as a new arm. The old one stays as it is.",
-      ),
-      field(
-        "New arm",
-        Input(h, { class: "h-8 w-full text-xs font-mono", props: { value: opts.slug }, onUpdate: ({ value }) => opts.onSlug(value) }).attr("aria-label", "Name of the new arm"),
+  return Dialog(
+    h,
+    {
+      title: "Try other agents",
+      text: `A new arm of ${opts.factory}, like ${arm.slug} but for what you choose here. ${arm.status === "candidate" ? "It is a candidate as well, which no run uses until it is activated." : "New runs can get it from then on."} What ${arm.slug} has earned so far stays its own.`,
+      class: "max-w-2xl",
+      onClose: opts.onClose,
+      onSubmit: opts.onSave,
+      footer: [
+        Button(h, { variant: "outline", class: "max-sm:h-9" }).on("click", () => opts.onClose).children("Cancel"),
+        Button(h, { class: "max-sm:h-9", props: { type: "submit", disabled: opts.saving || isTaken || opts.slug.trim() === "" } }).children(opts.saving ? "Saving..." : "Save as new arm"),
+      ],
+    },
+    h.div.class("space-y-5").children(
+      LabelledField(
+        h,
+        { label: "Name of the new arm", wrong: isTaken ? `Another arm of ${opts.factory} has this name` : undefined },
+        Input(h, { props: { value: opts.slug }, onUpdate: ({ value }) => opts.onSlug(value) }),
       ),
       (opts.agents.length > 0 ? opts.agents : [undefined]).map(section),
     ),
-    footer: FormActions(h, { onCancel: opts.onClose, onSubmit: opts.onSave, submit: opts.saving ? "Saving..." : "Save as new arm", disabled: opts.saving || opts.slug.trim() === "" }),
-  });
+  );
 };

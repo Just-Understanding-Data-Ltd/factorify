@@ -14,7 +14,7 @@ it("leads to each page by its address", () => {
     ["Review", "/annotate"],
     ["Annotations", "/annotations"],
     ["Benchmarks", "/benchmarks"],
-    ["Bandits & GEPA", "/bandits"],
+    ["Bandits", "/bandits"],
     ["Worker API Docs", "/v1/docs"],
     ["OpenAPI 3.1 JSON", "/v1/openapi.json"],
     ["Approvals", "/settings/approvals"],

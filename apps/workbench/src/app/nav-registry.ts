@@ -52,7 +52,7 @@ export const WORKBENCH_NAV: ReadonlyArray<{ readonly label: string; readonly ite
       { label: "Review", icon: BadgeCheckIcon, route: WorkbenchRoute.Annotate({ search: {} }), pages: ["AnnotateRun", "Comparison"] },
       { label: "Annotations", icon: FileTextIcon, route: WorkbenchRoute.Annotations({ search: {} }) },
       { label: "Benchmarks", icon: SparklesIcon, route: WorkbenchRoute.Benchmarks({ search: {} }), hidden: true },
-      { label: "Bandits & GEPA", icon: PieChartIcon, route: WorkbenchRoute.Bandits({ search: {} }) },
+      { label: "Bandits", icon: PieChartIcon, route: WorkbenchRoute.Bandits({ search: {} }) },
     ],
   },
   {

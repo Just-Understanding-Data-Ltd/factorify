@@ -82,7 +82,7 @@ describe("what is left of the limits of the agents", () => {
 
 describe("where pacing has nothing to choose", () => {
   const NOTHING = "Pacing changes nothing here: within each factory, either all arms use up these limits or none do.";
-  const YET = "There is nothing to choose between yet: within each factory, all arms use up the same limits. Choose Edit beside an arm above to make a copy of it that uses another agent.";
+  const YET = "There is nothing to choose between yet: within each factory, all arms use up the same limits. Choose \"Try other agents\" beside an arm above to make one that uses another.";
 
   it("is said of the agent, or once when it is so for all of them", () => {
     card({ providers: [paces("claude"), paces("codex", { models: null, effect: "usual" })] }, [claude, codex])

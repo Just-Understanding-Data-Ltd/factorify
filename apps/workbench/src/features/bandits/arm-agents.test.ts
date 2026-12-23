@@ -1,18 +1,19 @@
 import { describe, it } from "vitest";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Dialog, DialogEvents } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { reasoningOption } from "@factorify/provider-core/model";
-import type { FactoryRow } from "../../lib/types";
+import type { BanditArmRow, FactoryRow } from "../../lib/types";
 import { CreateBanditArmCommand } from "./queries";
 import { BanditsPage } from "./bandits-page";
 import { anyAnswer, button } from "../../testing";
 import { armRow, banditsData, factoryRow, nobodySaidAnything, providerView } from "../../testing/fixtures";
 
-const { inside, tag, text } = Locator;
-const { label } = HtmlLocator;
+const { and, attr, inside, tag, text } = Locator;
+const { label, role } = HtmlLocator;
 
 const effort = reasoningOption("effort", "Effort", [{ id: "low" }, { id: "high" }]);
-const claude = providerView("claude", { offered: {
+const claude = providerView("claude", { displayName: "Claude Code", offered: {
   models: [
     { id: "opus", label: "Opus", isDefault: true, options: [effort, { id: "fastMode", label: "Fast mode", type: "boolean" }] },
     { id: "haiku", label: "Haiku", options: [] },
@@ -28,63 +29,89 @@ const articles: Partial<FactoryRow> = {
   agents: [{ name: "writer", model: "opus", reasoning: "high" }, { name: "critic" }],
 };
 
-const page = (config: object, over: Partial<FactoryRow> = {}, providers = [claude, providerView("codex", { offered: null })]) => {
-  const data = banditsData([armRow({ config_json: JSON.stringify(config) })]);
+const page = (config: object, over: Partial<FactoryRow> = {}, providers = [claude, providerView("codex", { offered: null })], others: ReadonlyArray<BanditArmRow> = []) => {
+  const data = banditsData([armRow({ config_json: JSON.stringify(config) }), ...others]);
   return HtmlScene.start(BanditsPage, {})
     .loaded("data", data)
     .loaded("factories", [factoryRow("articles", { ...articles, ...over })])
     .loaded("annotations", nobodySaidAnything)
     .loaded("providers", providers);
 };
-const options = (name: string) => tag("option").pipe(inside(label(name)));
+/** What is set for an agent, by its name: "Model of writer". */
+const of = (agent: string, setting: string) => inside(role("group", { name: agent }), label(setting));
+const optionsOf = (agent: string, setting: string) => inside(of(agent, setting), tag("option"));
 
 const created = (config: object, role: "explore" | "gepa" = "explore") =>
   CreateBanditArmCommand.make({ factoryId: "articles", slug: "dry-2", role, status: "active", parentArmId: "arm-1", configJson: JSON.stringify(config) }).pipe(anyAnswer);
 
+const TRY = "Try other agents than dry";
+const NAME = label("Name of the new arm");
+
 describe("the agents of an arm", () => {
-  it("are listed with what the arm changes", () => {
-    page({ tone: "dry", agents: { writer: { model: "haiku" } } }).expect(text("writer: haiku")).toExist();
-    page({ tone: "dry" }).expect(text("as declared")).toExist();
-    page({ reasoning: "deep" }, { workflow_name: null, workflow_version: null }).expect(button("Set the agents of dry")).toBeAbsent();
+  // The page said "as declared" of every arm that sets no agent, and nothing of what it does set.
+  it("are listed with all else that the arm sets, less what is said of the arm itself", () => {
+    const settings = (config: object, over?: Partial<FactoryRow>) => page(config, over).expect(tag("dl"));
+    settings({ tone: "dry", role: "explore", configHash: "ab", createdBy: "operator", agents: { writer: { model: "haiku" }, critic: { instanceId: "codex", reasoning: "low", options: { fastMode: true, tier: "flex" }, instructions: "Be kind." } } })
+      .toHaveText(/^tone\s*dry\s*writer\s*haiku\s*critic\s*codex, reasoning low, fastMode on, tier flex, instructions of its own$/);
+    settings({ seconds: 8, model: "opus", scenes: ["a", "b"] }).toHaveText(/^seconds\s*8\s*model\s*opus\s*scenes\s*\["a","b"\]$/);
+    page({ role: "baseline" }).expect(tag("dl")).toBeAbsent().expect(text("The factory's own settings")).toExist();
+  });
+
+  it("can only be set for a factory whose workflow names them", () => {
+    page({ reasoning: "deep" }, { workflow_name: null, workflow_version: null }).expect(tag("dl")).toHaveText(/^reasoning\s*deep$/).expect(button(TRY)).toBeAbsent();
   });
 
   it("are set from the models a worker reported, and saved as a new arm", () => {
-    const scene = page({ tone: "dry", role: "gepa", configHash: "ab", createdBy: "operator", agents: { critic: { instanceId: "codex" } } }).click(button("Set the agents of dry"));
+    const scene = page({ tone: "dry", role: "gepa", configHash: "ab", createdBy: "operator", agents: { critic: { instanceId: "codex" } } }).click(button(TRY));
     // Its own model takes two levels, and one more setting.
-    scene.expect(options("Reasoning of writer")).toHaveCount(3);
+    scene.expect(optionsOf("writer", "Reasoning")).toHaveCount(3);
     scene
-      .change(label("Reasoning of writer"), "low")
-      .change(label("Fast mode of writer"), "true")
-      .click(button("Save as new arm"))
+      .change(of("writer", "Reasoning"), "low")
+      .change(of("writer", "Fast mode"), "true")
+      .submit(NAME)
       .expectHas(created({ tone: "dry", agents: { critic: { instanceId: "codex" }, writer: { reasoning: "low", options: { fastMode: true } } } }, "gepa"));
   });
 
   it("offer another model its own settings, and drop those of the one before", () => {
-    const open = () => page({ agents: { writer: { reasoning: "low", options: { fastMode: true } } } }).click(button("Set the agents of dry"));
+    const open = () => page({ agents: { writer: { reasoning: "low", options: { fastMode: true } } } }).click(button(TRY));
     open()
-      .change(label("Model of writer"), "haiku")
-      .expect(label("Reasoning of writer")).toBeAbsent()
-      .expect(label("Fast mode of writer")).toBeAbsent()
-      .click(button("Save as new arm"))
+      .change(of("writer", "Model"), "haiku")
+      .expect(of("writer", "Reasoning")).toBeAbsent()
+      .expect(of("writer", "Fast mode")).toBeAbsent()
+      .submit(NAME)
       .expectHas(created({ agents: { writer: { model: "haiku" } } }));
-    open().change(label("Model of writer"), "haiku").change(label("Model of writer"), "").click(button("Save as new arm")).expectHas(created({}));
+    open().change(of("writer", "Model"), "haiku").change(of("writer", "Model"), "").submit(NAME).expectHas(created({}));
+  });
+
+  // Runs may name their arm, and what they earned then went to either of two with one name.
+  it("make an arm of a name that no other of its factory has", () => {
+    const others = [armRow({ id: "arm-2", slug: "dry-2" }), armRow({ id: "arm-3", slug: "dry-3", factory_id: "clips" })];
+    const save = button("Save as new arm");
+    const open = page({}, {}, [claude], others).click(button(TRY)).expect(NAME).toHaveValue("dry-3").expect(save).toBeDisabled(false);
+    open.type(NAME, " dry-2 ").expect(text("Another arm of articles has this name")).toExist().expect(save).toBeDisabled();
+    open.type(NAME, " ").expect(save).toBeDisabled();
+  });
+
+  it("are left as they were when somebody thinks better of it", () => {
+    const dialog = role("dialog", { name: "Try other agents" });
+    page({}).click(button(TRY)).expect(dialog).toExist().childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" })).expectNone().expect(dialog).toBeAbsent();
   });
 
   it("can name any model while no worker has listed them", () => {
     page({}, {}, [])
-      .click(button("Set the agents of dry"))
-      .type(label("Model of critic"), "gpt-next")
-      .click(button("Save as new arm"))
+      .click(button(TRY))
+      .type(of("critic", "Model"), "gpt-next")
+      .submit(NAME)
       .expectHas(created({ agents: { critic: { model: "gpt-next" } } }));
   });
 
   it("are one for a factory that names none, set by the arm itself", () => {
     page({ provider: "codex", tone: "dry" }, { agents: [] })
-      .expect(text("codex")).toExist()
-      .click(button("Set the agents of dry"))
-      .change(label("Instance of every agent"), "claude")
-      .change(label("Reasoning of every agent"), "high")
-      .click(button("Save as new arm"))
+      .click(button(TRY))
+      .expect(optionsOf("Every agent", "Provider").pipe(and(attr("value", "")))).toHaveText("The factory's own (Claude Code)")
+      .change(of("Every agent", "Provider"), "claude")
+      .change(of("Every agent", "Reasoning"), "high")
+      .submit(NAME)
       .expectHas(created({ tone: "dry", provider: "claude", reasoning: "high" }));
   });
 });
