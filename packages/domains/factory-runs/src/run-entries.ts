@@ -22,6 +22,7 @@ import {
   type RunEntry,
   type Wait,
   WaitSchema,
+  WORKER_LOST,
 } from "@factorify/sdk/protocol";
 import { workflowJournal, workflowSignals } from "./schema";
 
@@ -307,16 +308,22 @@ export const forgottenValue = (db: ControlPlaneSqlite, runId: string, name: stri
   return undefined;
 };
 
-/** Whether an entry of this name was forgotten before it had finished, as when its run was cancelled, and none was since. */
+/**
+ * Whether nobody heard how the last try at an entry of this name ended, before the entry was forgotten: its run was
+ * cancelled, or the last attempt was lost with its worker.
+ */
 export const wasCutOff = (db: ControlPlaneSqlite, runId: string, name: string): boolean => {
   const last = db
-    .select({ finishedSeq: workflowJournal.finished_seq })
+    .select()
     .from(workflowJournal)
     .where(and(eq(workflowJournal.run_id, runId), eq(workflowJournal.activity_name, name), eq(workflowJournal.status, "invalidated")))
     .orderBy(desc(workflowJournal.started_seq))
     .limit(1)
     .get();
-  return last?.finishedSeq === null;
+  if (last?.finished_seq === null) return true;
+  const entry = asEntryRow(last);
+  const outcome = entry && entryOutcome(entry);
+  return outcome?.ok === false && outcome.error.signature === WORKER_LOST;
 };
 
 /** The last verdict on the run's work, and whether anybody, or the factory's rule, approved it since. */

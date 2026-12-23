@@ -263,7 +263,8 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           if (entry.outcome) return { next: "finished", outcome: entry.outcome };
           entry.attempt = mine;
           const last = forgotten.filter((each) => each.name === name).at(-1);
-          const startedBefore = entry.firstAttempt !== mine || (last !== undefined && !last.outcome);
+          const wasCutOff = last !== undefined && (!last.outcome || (!last.outcome.ok && last.outcome.error.signature === WORKER_LOST));
+          const startedBefore = entry.firstAttempt !== mine || wasCutOff;
           return { next: "run", runSpentMillicents: spent, ...(startedBefore ? { startedBefore } : {}), feedback: feedback(name) };
         }),
       finishStep: ({ name, kind, outcome, retryable, costMillicents = 0, score, blockers, agents }) =>

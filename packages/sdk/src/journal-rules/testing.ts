@@ -344,7 +344,13 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       same((yield* start(told, "loser")).next, "run");
       // The attempt that was lost is the first try of what comes next, as when a step reports its last failure.
       same(yield* failForNow(told, "instead"), "retry");
-      same(yield* failForNow(yield* trial.claim, "instead"), "continue");
+      const last = yield* trial.claim;
+      same(yield* failForNow(last, "instead"), "continue");
+
+      // Nobody heard how the step ended, so when the run is run again it is told that it was started before.
+      yield* last.finish({ outcome: { ok: false, error: { signature: "worker_lost", message: "Its worker went away" } } });
+      yield* trial.rerun;
+      same(yield* start(yield* trial.claim, "film"), { next: "run", runSpentMillicents: 0, startedBefore: true }, "after a rerun");
     }),
   },
   {

@@ -427,7 +427,7 @@ invariants:
     subsystem: engine
     test_ref: packages/sdk/src/effect-workflow.test.ts
   - id: INV-WF-085
-    rule: "When a step starts that an earlier attempt started and did not finish, also when the run ended or was sent back meanwhile, the control plane shall say so, a handler shall be able to see it, and an agent that does the step, or answers an operator in it, shall be told that an earlier try may have left work behind."
+    rule: "When a step starts that an earlier attempt started and did not finish, also when the run ended or was sent back meanwhile or the step was failed with worker_lost and the run resumed, the control plane shall say so, a handler shall be able to see it, and an agent that does the step, or answers an operator in it, shall be told that an earlier try may have left work behind."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
