@@ -178,7 +178,7 @@ export const DataTable = <Row, Msg>(
   };
 
   const footer = (count: View.Children<Msg, never>, turns: View.Children<Msg, never>) =>
-    h.div.class("flex min-h-7 flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground").children(
+    h.div.class("flex min-h-7 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground").children(
       h.div.class("flex items-center gap-2 tabular-nums").children(...count),
       h.div.class("flex items-center gap-1.5 tabular-nums").children(...turns),
     );
