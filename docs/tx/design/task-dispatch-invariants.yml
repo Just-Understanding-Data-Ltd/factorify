@@ -248,7 +248,7 @@ invariants:
     subsystem: queues
     test_ref: packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts
   - id: INV-DISPATCH-037
-    rule: "When the same failure ends andon_consecutive_failures attempts of a queue in a row, the control plane shall raise an alert and lease one run of that queue at a time until one passes or fails otherwise, and shall leave the queue active: only an operator pauses a queue, and a failure ends its own run alone."
+    rule: "When the same failure ends andon_consecutive_failures attempts of a queue in a row, the control plane shall raise an alert in the transaction that ends the last of them, so that no such completion is recorded without it, and shall lease one run of that queue at a time until one passes or fails otherwise, and shall leave the queue active: only an operator pauses a queue, and a failure ends its own run alone."
     enforcement: integration_test
     subsystem: queues
     test_ref: packages/application/src/control-plane/queues-andon.test.ts
@@ -279,6 +279,7 @@ invariants:
     test_ref: packages/application/src/control-plane/maintenance.test.ts
 
 failure_modes:
+  - "The disk is full for a moment after a run is recorded as failed, and nobody is told that its queue keeps failing. Prevented by INV-DISPATCH-037."
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."
   - "A worker that over-polls, or a queue with a spend cap, takes more runs than allowed. Prevented by INV-DISPATCH-007 and 008."
   - "A worker paused by a long GC completes after its lease expired, racing the next holder. Prevented by INV-DISPATCH-002 and 011."

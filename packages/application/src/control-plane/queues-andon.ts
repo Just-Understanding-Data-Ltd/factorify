@@ -1,11 +1,12 @@
 import { Effect, type Schema } from "effect";
 import { closeWaitingMessages } from "@domains/agents";
-import { makeAlerts } from "@domains/audit";
+import { raiseAlert } from "@domains/audit";
 import { recordArmTrial, resolveRunArm } from "@domains/bandit-arms";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
 import { hashRunConfig } from "@domains/factories";
 import { clearQueueFailures, countQueueFailure, ensureIntakeQueue } from "@domains/queues";
 import {
+  appendFactoryEvent,
   attemptsUsed,
   factoryRefusal,
   recordRunSpend,
@@ -19,6 +20,7 @@ import {
   inputFinder,
   isSafeRunId,
   leaseFence,
+  makeFactoryEventEnvelope,
   pendingCancelRequest,
   currentAddress,
   recordStepOutput,
@@ -36,7 +38,6 @@ import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
 import { adaptQueueLimit, overloadSignal } from "./queue-limit";
-import { fromDomainError } from "./use-case";
 import { completionFailureKind } from "./worker-runtime";
 import { ControlPlaneError, type ChildWorkflowSpawnInput, type QueuePushBody, type WorkerCompleteInput } from "./schemas";
 
@@ -110,7 +111,29 @@ interface QueueAndonDeps {
 
 export const makeQueueAndonService = (deps: QueueAndonDeps) => {
   const config = () => (deps.getConfig ?? (() => defaultFactorifyConfig))();
-  const alertLog = makeAlerts(deps.db.orm);
+
+  /** Say that a queue keeps failing the same way. It joins the transaction that counted the failure, so that the alert cannot be missed. */
+  const raiseAndon = (of: { readonly queueId: string; readonly factoryId: string; readonly runId: string; readonly signature: string; readonly failures: number }) => {
+    const { queueId, factoryId, runId, signature, failures } = of;
+    const { alerts } = config();
+    const alert = {
+      title: `Queue "${queueId}" keeps failing the same way`,
+      detail: `${failures} failures in a row (${signature}). It runs one at a time until one passes.`,
+      fromAddress: alerts.fromAddress,
+    };
+    const { id: alertId, inserted } = raiseAlert(deps.db.orm, {
+      ...alert,
+      dedupeKey: `andon:${queueId}:${signature}`,
+      kind: "dlq_threshold",
+      severity: "critical",
+      cooldownMinutes: alerts.dedupeCooldownMinutes,
+    });
+    const { event } = appendFactoryEvent(
+      deps.db.orm,
+      makeFactoryEventEnvelope({ eventType: "andon_triggered", actor: "system:andon", queueId, factoryId, runId, payload: { signature, failures, alertId } }),
+    );
+    return { event, live: { queueId, signature, alertId }, email: inserted ? { ...alert, toAddress: alerts.toAddress } : undefined };
+  };
 
   return {
     pushBatch: (
@@ -386,7 +409,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           // has moved on: it counts once, for an attempt the run has actually reached.
           if (input.attempt >= 1 && input.attempt <= run.attempts) recordRunSpend(deps.db.orm, { ...input, ...run }, ts);
 
-          if (!transition.ok) return { kind: "conflict" as const, run };
+          if (!transition.ok) return { kind: "conflict" as const };
 
           if (input.artifactUri && input.artifactSha256) {
             recordStepOutput(
@@ -436,9 +459,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
                 })
               : undefined;
 
-          let andonTriggered = false;
-          let andonSig = "";
-          let failuresInARow = 0;
+          let andon: ReturnType<typeof raiseAndon> | undefined;
           if (input.ok) {
             clearQueueFailures(deps.db.orm, run.queue_id, ts);
           } else if (nextStatus === "queued" && signal !== undefined) {
@@ -448,13 +469,11 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             // An attempt stopped by a cancellation, a lost lease or a worker restart is not a stage
             // failure, so it never slows the queue. Repeated spend refusals do: each would fail the
             // next run too, and one run at a time keeps the rest of the queue from burning down.
-            const sig = `${input.stageId}:${input.errorSignature ?? input.errorMessage ?? "unknown"}`;
-            const nextCount = countQueueFailure(deps.db.orm, { queueId: run.queue_id, signature: sig, at: ts });
+            const signature = `${input.stageId}:${input.errorSignature ?? input.errorMessage ?? "unknown"}`;
+            const failures = countQueueFailure(deps.db.orm, { queueId: run.queue_id, signature, at: ts });
             // The queue goes on, one run at a time (queueLimit), so this says it again as the failures go on.
-            if (nextCount % andonThreshold === 0) {
-              andonTriggered = true;
-              andonSig = sig;
-              failuresInARow = nextCount;
+            if (failures % andonThreshold === 0) {
+              andon = raiseAndon({ queueId: run.queue_id, factoryId: run.factory_id, runId: input.runId, signature, failures });
             }
           }
           const limitChanged = saysHowMuch
@@ -472,14 +491,11 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             : [];
           return {
             kind: "ok" as const,
-            run,
             status: nextStatus,
             event: transition.event,
             relatedEvents: [...transition.relatedEvents, ...limitChanged],
             attemptClosed,
-            andonTriggered,
-            andonSig,
-            failuresInARow,
+            andon,
           };
         });
 
@@ -493,7 +509,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           });
         }
 
-        const { run, status, event, relatedEvents, attemptClosed, andonTriggered, andonSig, failuresInARow } = outcome;
+        const { status, event, relatedEvents, attemptClosed, andon } = outcome;
+        const andonTriggered = andon !== undefined;
         deps.instrumentation.announce(attemptClosed);
         // The parent's child settlement, the children's parent-close and a new queue limit were recorded with the transition.
         for (const related of relatedEvents) deps.instrumentation.announce(related);
@@ -506,39 +523,10 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           andonTriggered,
         });
 
-        if (andonTriggered) {
-          const alertTitle = `Queue "${run.queue_id}" keeps failing the same way`;
-          const alertDetail = `${failuresInARow} failures in a row (${andonSig}). It runs one at a time until one passes.`;
-          const res = yield* alertLog.raiseDeduped({
-            dedupeKey: `andon:${run.queue_id}:${andonSig}`,
-            kind: "dlq_threshold",
-            severity: "critical",
-            title: alertTitle,
-            detail: alertDetail,
-            fromAddress: alerts.fromAddress,
-            cooldownMinutes: alerts.dedupeCooldownMinutes,
-          }).pipe(Effect.mapError(fromDomainError));
-          yield* deps.instrumentation.emit({
-            eventType: "andon_triggered",
-            actor: "system:andon",
-            queueId: run.queue_id,
-            factoryId: run.factory_id,
-            runId: input.runId,
-            payload: { signature: andonSig, failures: failuresInARow, alertId: res.id },
-          });
-          deps.bus.emit("andon.triggered", {
-            queueId: run.queue_id,
-            signature: andonSig,
-            alertId: res.id,
-          });
-          if (res.inserted) {
-            yield* deps.notifier.sendAlert({
-              title: alertTitle,
-              detail: alertDetail,
-              fromAddress: alerts.fromAddress,
-              toAddress: alerts.toAddress,
-            });
-          }
+        if (andon !== undefined) {
+          deps.instrumentation.announce(andon.event);
+          deps.bus.emit("andon.triggered", andon.live);
+          if (andon.email !== undefined) yield* deps.notifier.sendAlert(andon.email);
         }
 
         return { status, andonTriggered };

@@ -366,6 +366,37 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
     expect(running()).toHaveLength(2);
   });
 
+  // @spec INV-DISPATCH-037
+  it("raises the alert with the completion that calls for it, or records neither", async () => {
+    const { db, events, push, claim, complete, queue, row } = await withArm();
+    const alerts = () => db.raw.prepare(`SELECT id, title FROM alerts`).all();
+    const logged = () => db.raw.prepare(`SELECT run_id, payload_json FROM factory_events WHERE event_type = 'andon_triggered'`).all();
+    const fail = (runId: string) => complete({ runId, attempt: 1, ok: false, errorSignature: "signed_out", costMillicents: 10 });
+    for (const runId of ["r1", "r2", "r3"]) {
+      await push(runId);
+      await claim();
+      if (runId !== "r3") await run(fail(runId));
+    }
+
+    db.raw.exec(`CREATE TRIGGER no_alerts BEFORE INSERT ON alerts BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+    expect(await failureOf(fail("r3"))).toMatchObject({ code: "db_error" });
+    expect(row("r3")).toMatchObject({ status: "running", cost_millicents: 0 });
+    expect(queue()).toEqual({ status: "active", consecutive_failures: 2 });
+    expect(logged()).toEqual([]);
+
+    db.raw.exec(`DROP TRIGGER no_alerts`);
+    expect(await run(fail("r3"))).toEqual({ status: "failed", andonTriggered: true });
+    expect(queue()).toEqual({ status: "active", consecutive_failures: 3 });
+    const [alert, ...more] = alerts();
+    expect(more).toEqual([]);
+    expect(alert).toMatchObject({ title: 'Queue "default" keeps failing the same way' });
+    expect(logged().map((event) => ({ runId: event["run_id"], payload: parseJson(String(event["payload_json"])) }))).toEqual([
+      { runId: "r3", payload: { signature: "publish:signed_out", failures: 3, alertId: alert?.["id"] } },
+    ]);
+    // Announced once the completion is saved: both the event of the log and the one that pages listen for.
+    expect(events.map(({ type }) => type).filter((type) => type.startsWith("andon"))).toEqual(["andon_triggered", "andon.triggered"]);
+  });
+
   it("leaves a run that is tried again at the step it was claimed at, whatever its worker names", async () => {
     const { push, claim, complete, row } = await withArm();
     await push("r1");
