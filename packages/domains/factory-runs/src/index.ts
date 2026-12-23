@@ -35,5 +35,7 @@ export * from "./run-cancellation";
 export * from "./run-scope";
 export * from "./run-timeouts";
 export * from "./run-attempts";
+export * from "./run-leases";
+export * from "./run-completion";
 export * from "./step-pace";
 export * from "./retry-policy";

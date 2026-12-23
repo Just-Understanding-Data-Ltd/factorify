@@ -10,6 +10,7 @@ import type { SignalLimits } from "./durable-workflow";
 import { findEntry, startEntry } from "./run-entries";
 import { approvalGates, artifacts, factoryEvents, factoryRuns, runActivities, runComparisons, runEnrichments, runSpans, workflowJournal, workflowSignals } from "./schema";
 
+export const createFactoryRunsFactory = rowBuilder(factoryRuns);
 export const createFactoryEventsFactory = rowBuilder(factoryEvents);
 export const createRunEnrichmentsFactory = rowBuilder(runEnrichments);
 export const createWorkflowJournalFactory = rowBuilder(workflowJournal);
