@@ -86,6 +86,8 @@ const sentBackWith = ({ note, tags = [], data = {} }: Feedback): ReadonlyArray<s
   ...(Object.keys(data).length > 0 ? [`The reviewer's own fields:\n${JSON.stringify(data)}`] : []),
 ];
 
+const CUT_OFF = "An earlier try at this did not finish. Files it made and things it did may remain: check before you do them again.";
+
 const ask = <S extends AnswerSchema>(options: AgentOptions<S>) =>
   StepContext.use(({ arm, feedback, startedBefore, tools }) =>
     Effect.gen(function* () {
@@ -100,9 +102,10 @@ const ask = <S extends AnswerSchema>(options: AgentOptions<S>) =>
           prompt,
           ...(previous ? [`Your previous version:\n${asText(previous)}`] : []),
           ...(feedback ? sentBackWith(feedback) : []),
-          ...(startedBefore ? ["An earlier try at this did not finish. Files it made and things it did may remain: check before you do them again."] : []),
+          ...(startedBefore ? [CUT_OFF] : []),
           ...(returns ? [`Answer only with JSON that fits this JSON Schema:\n${JSON.stringify(Schema.toJsonSchemaDocument(returns))}`] : []),
         ].join("\n\n"),
+        ...(startedBefore ? { cutOff: CUT_OFF } : {}),
         ...(thread ? { thread } : {}),
         ...(timeoutSec === undefined ? {} : { timeoutSec }),
         ...(lent.length > 0 ? { tools: lent } : {}),

@@ -338,7 +338,7 @@ invariants:
     subsystem: worker-runtime
     test_ref: packages/worker/src/step-host.test.ts
   - id: INV-DISPATCH-062
-    rule: "When a step answers its operator, the worker shall give the agent every message the operator wrote in that conversation since its last answer, in order; a turn that failed for now shall not count as an answer."
+    rule: "When a step answers its operator, the worker shall give the agent every message the operator wrote in that conversation since its last answer, in order; a turn that failed for now shall not count as an answer, and neither shall the answer to another question of the step."
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/worker/src/step-host.test.ts

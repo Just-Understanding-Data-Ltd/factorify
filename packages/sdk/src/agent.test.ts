@@ -63,10 +63,9 @@ describe("agent", () => {
           agent: () => answers.shift() ?? "",
         });
         expect(seen).toEqual([false, true]);
-        expect(test.asked().map(({ prompt }) => prompt)).toEqual([
-          "Write.",
-          "Write.\n\nAn earlier try at this did not finish. Files it made and things it did may remain: check before you do them again.",
-        ]);
+        const cutOff = "An earlier try at this did not finish. Files it made and things it did may remain: check before you do them again.";
+        expect(test.asked()).toMatchObject([{ prompt: "Write." }, { prompt: `Write.\n\n${cutOff}`, cutOff }]);
+        expect(test.asked()[0]).not.toHaveProperty("cutOff");
       }),
     ));
 

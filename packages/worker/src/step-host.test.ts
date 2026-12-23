@@ -219,6 +219,35 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect((await run(ask())).text).toBe("Answer to: Write the draft");
   });
 
+  // The other question's answer came last, so the operator's message was no longer looked for.
+  // @spec INV-DISPATCH-062
+  it("answers an operator whose agent had no room while the step asked another one", async () => {
+    fakeClaude();
+    const { step, client, runId } = await claimed();
+    const say = (sessionId: string, role: "user" | "assistant", contentText: string, metadataJson?: string) =>
+      run(client.postAgentMessage(runId, { sessionId, stageId: "draft", role, contentText, ...(metadataJson ? { metadataJson } : {}) }));
+    await say("ops", "user", "Make it shorter");
+    await say("other", "user", "Write a title", JSON.stringify({ askedBy: "factory" }));
+    await say("ops", "assistant", "Claude AI usage limit reached", JSON.stringify({ failedForNow: true }));
+    await say("other", "assistant", "A title");
+    const { askAgent } = await step("draft");
+    const answers = await Promise.all(["Write the draft", "Write a title"].map((prompt) => run(askAgent({ instanceId: "claude", prompt }))));
+    expect(answers.filter(({ thread }) => thread.sessionId === "ops").map(({ text }) => text)).toEqual(["Answer to: Make it shorter"]);
+    expect((await run(askAgent({ instanceId: "claude", prompt: "Write it again" }))).text).toBe("Answer to: Write it again");
+  });
+
+  // It was only part of the step's own question, which an operator's message takes the place of.
+  // @spec INV-WF-085
+  it("tells an agent that answers an operator that an earlier try was cut off", async () => {
+    fakeClaude(`printf '{"type":"result","session_id":"n","result":"%s"}\\n' "$(printf '%s' "$q" | tr '\\n' ' ')"`);
+    const { step, client, runId } = await claimed();
+    await run(client.postAgentMessage(runId, { sessionId: "ops", stageId: "draft", role: "user", contentText: "Send it to Ann" }));
+    const { askAgent } = await step("draft");
+    const ask = () => run(askAgent({ instanceId: "claude", prompt: "Write the draft. It was cut off.", cutOff: "It was cut off." }));
+    expect((await ask()).text).toBe("Send it to Ann  It was cut off.");
+    expect((await ask()).text).toBe("Write the draft. It was cut off.");
+  });
+
   it("asks anew what an earlier attempt asked and never had answered", async () => {
     fakeClaude();
     const { step, client, runId } = await claimed();

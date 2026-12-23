@@ -54,6 +54,8 @@ const failed = (failure: WorkFailure) => ({ ok: false as const, failure });
 /** `reasoning` and `options` are checked against the model that answers. */
 export interface AgentQuestion extends WantedSettings {
   readonly prompt: string;
+  /** What the prompt says of an earlier try that was cut off. */
+  readonly cutOff?: string | undefined;
   /** A configured provider: a built-in one, or one with its own sign-in, home or address. */
   readonly provider: string;
   readonly model?: string | undefined;
@@ -178,6 +180,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         conversations,
         message,
         earlier,
+        cutOff: operators && question.cutOff,
         session,
         workspacePath: folder,
         signal,

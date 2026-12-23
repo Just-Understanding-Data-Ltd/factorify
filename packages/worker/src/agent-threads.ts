@@ -32,16 +32,17 @@ export const withoutFailedTurns = (conversations: Conversations): Conversations 
 
 /**
  * What an operator wrote to a step and has no answer to, oldest first: every message since the last answer in
- * the conversation they wrote to last. Empty when the last message of the step's conversations is no operator's.
+ * the conversation they wrote to last. Another question of the step may have had its answer since.
  */
 export const waitingFor = ({ messages }: Conversations, stageId: string): ReadonlyArray<AgentMessage> => {
-  const ofStep = messages.filter((message) => message.stage_id === stageId);
-  const isOperators = (message: AgentMessage) => pendingOperatorTurn([message]) !== undefined && message.metadata_json !== FACTORY_QUESTION;
-  const last = ofStep.at(-1);
-  if (last === undefined || !isOperators(last)) return [];
-  const inConversation = messages.filter(({ session_id }) => session_id === last.session_id);
-  const answered = Math.max(-1, ...inConversation.filter(({ role }) => role !== "user").map(({ turn_index }) => turn_index));
-  return inConversation.filter((message) => message.turn_index > answered && message.stage_id === stageId && isOperators(message));
+  const isAnswered = ({ session_id, turn_index }: AgentMessage) =>
+    messages.some((other) => other.session_id === session_id && other.role !== "user" && other.turn_index > turn_index);
+  const waiting = messages.filter(
+    (message) =>
+      message.stage_id === stageId && message.metadata_json !== FACTORY_QUESTION && pendingOperatorTurn([message]) !== undefined && !isAnswered(message),
+  );
+  const last = waiting.at(-1);
+  return waiting.filter(({ session_id }) => session_id === last?.session_id);
 };
 
 /** What was said in a session up to a turn, oldest first. A copy starts with its parent's conversation, up to the turn it was made at. */

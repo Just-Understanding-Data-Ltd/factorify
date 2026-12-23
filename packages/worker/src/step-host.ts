@@ -71,7 +71,7 @@ export const makeStepHost = (job: {
     return {
       folder,
       addCost: ({ millicents, providerId }) => record({ costMillicents: millicents, providerId }),
-      askAgent: ({ agent, instanceId, model, reasoning, options, prompt, thread, timeoutSec, tools }) =>
+      askAgent: ({ agent, instanceId, model, reasoning, options, prompt, cutOff, thread, timeoutSec, tools }) =>
         Effect.suspend(() => {
           const capability = agentCapability(instanceId);
           if (!queues.has(capability)) {
@@ -83,6 +83,7 @@ export const makeStepHost = (job: {
           const bill = openBill();
           return askAgent(site, {
             prompt,
+            cutOff,
             provider: instanceId,
             model,
             reasoning,

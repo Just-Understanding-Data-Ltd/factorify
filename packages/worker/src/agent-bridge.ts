@@ -42,6 +42,8 @@ interface AgentTurn {
   readonly message: AgentMessage;
   /** What the operator wrote before it in the same conversation and has no answer to, oldest first. */
   readonly earlier?: ReadonlyArray<AgentMessage> | undefined;
+  /** What the agent is told besides, of an earlier try that was cut off. */
+  readonly cutOff?: string | undefined;
   /** The conversation the message belongs to. */
   readonly session: AgentSession | undefined;
   readonly workspacePath: string;
@@ -108,6 +110,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
         content_text.trim(),
         attachments_json && attachments_json !== "[]" ? `Attached media metadata: ${attachments_json}` : "",
       ])
+      .concat(turn.cutOff ?? "")
       .filter(Boolean)
       .join("\n\n");
 

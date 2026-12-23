@@ -72,6 +72,8 @@ export class StepError extends Schema.TaggedError<StepError>()("StepError", {
  */
 export interface AgentAsk extends AgentChoice {
   readonly prompt: string;
+  /** What the prompt says of an earlier try that was cut off, to be told as well when an operator is answered in its place. */
+  readonly cutOff?: string;
   /**
    * The conversation to carry on; a new one starts when absent. When its session has gone on since `turn`,
    * the question must go to a copy that ends there.
