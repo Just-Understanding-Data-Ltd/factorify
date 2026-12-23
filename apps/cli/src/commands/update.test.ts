@@ -400,6 +400,19 @@ describe("factorify update", { timeout: 30_000 }, () => {
     );
     expect(head()).toBe(newest);
   });
+
+  // @spec INV-DISPATCH-058
+  it("lets a worker take runs again when the control plane before it did not come back", async () => {
+    const { publish, update, statusOf } = await setup({
+      about: { patience: "300 millis" },
+      programs: { systemctl: ([, verb]) => said(verb === "show" ? `Id=${PLANE}\nMainPID=11\n\nId=${WORKER}\nMainPID=12` : "") },
+    });
+    publish("second", { "a.ts": "2" });
+    const failed = await update();
+    expect(failed.exitCode).toBe(1);
+    expect(failed.lines).toContain("Letting w1 finish what it holds. Ctrl-C ends the update instead, and --now would not wait.");
+    expect((await statusOf())?.[0]).toBe("online");
+  });
 });
 
 describe("factorify update --check", { timeout: 30_000 }, () => {

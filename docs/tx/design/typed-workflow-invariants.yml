@@ -272,7 +272,7 @@ invariants:
     subsystem: checks
     test_ref: packages/application/src/control-plane/run-workflow/arm-reward.test.ts
   - id: INV-WF-043
-    rule: "When a step publishes a file, the control plane shall have it on record before the step goes on, with its hash and size, whether or not the step returns it. Every picture, video or sound that a step published shall be served while the run's history is kept, also one that only an older worker's labels name."
+    rule: "When a step publishes a file, the control plane shall have it on record before the step goes on, with its hash and size, whether or not the step returns it. A file on record shall be served for good, also when the run's history was deleted. A picture, video or sound that only an older worker's labels name shall be served while that history is kept."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/worker/src/step-host.test.ts

@@ -188,7 +188,7 @@ invariants:
     subsystem: api-idempotency
     test_ref: packages/application/src/control-plane/use-cases/read-only.test.ts
   - id: INV-DISPATCH-024
-    rule: "When retention runs, the control plane shall delete workflow_journal, workflow_signals, run_activities and run_spans rows only for runs in a terminal status whose updated_at is older than the retention period, and shall never delete a row belonging to a non-terminal run. An open parent shall still replay with the result of a child whose history was deleted."
+    rule: "When retention runs, the control plane shall delete workflow_journal, workflow_signals, run_activities and run_spans rows only for runs in a terminal status whose updated_at is older than the retention period, and shall never delete a row belonging to a non-terminal run. The run itself, the records of its files and what was decided on it shall be kept. An open parent shall still replay with the result of a child whose history was deleted."
     enforcement: integration_test
     subsystem: retention
     test_ref: packages/application/src/control-plane/db/run-retention.test.ts
@@ -318,7 +318,7 @@ invariants:
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
   - id: INV-DISPATCH-058
-    rule: "When Factorify is updated without --now, no service shall be restarted until every worker that is to be restarted has been drained and holds no run and, when a control plane is to be restarted, its database has been copied. When a step before the first restart fails or is stopped, those workers shall take work again, the checkout shall be put back, and nothing shall have been restarted."
+    rule: "When Factorify is updated without --now, no service shall be restarted until every worker that is to be restarted has been drained and holds no run and, when a control plane is to be restarted, its database has been copied. When a step before the first restart fails or is stopped, those workers shall take work again, the checkout shall be put back, and nothing shall have been restarted. When a restart fails, the workers that were not restarted shall take work again."
     enforcement: integration_test
     subsystem: updates
     test_ref: apps/cli/src/commands/update.test.ts

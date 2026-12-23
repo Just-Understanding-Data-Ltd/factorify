@@ -1,6 +1,7 @@
 import { pruneClosedRunHistory } from "@domains/factory-runs";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { locateRunArtifact } from "../artifacts";
 import { runMigrations } from "../db/migrations";
 import { failed, later, ok, t, useWorkflowTest } from "./testing";
 
@@ -62,6 +63,22 @@ describe("a run whose history retention deleted", () => {
     expect(yield* t.code(t.resume("pruned"))).toBe("conflict");
     expect(yield* t.code(t.resume("kept"))).toBe("succeeded");
     expect(row("never-started")["history_pruned_at"]).toBeNull();
+  })));
+
+  // @spec INV-DISPATCH-024, INV-WF-043
+  it("keeps the files it made and what was decided on it", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.ask({ kind: "review", name: "approve" });
+    yield* run.waitFor("approve");
+    yield* t.decide("r1", "approve", "approved");
+    yield* (yield* t.take("r1")).finish(ok("the text"));
+    later(91 * DAY_MS);
+    expect((yield* prune()).prunedRuns).toBe(1);
+    const names = t.db.raw.prepare(`SELECT filename FROM artifacts WHERE run_id = 'r1'`).all().map((each) => String(each["filename"]));
+    expect(names).toHaveLength(1);
+    expect((yield* locateRunArtifact(t.deps, "r1", names[0] ?? "")).source).toMatchObject({ kind: "local", size: 8 });
+    expect(t.db.raw.prepare(`SELECT gate_id, status FROM approval_gates WHERE run_id = 'r1'`).all().map((each) => ({ ...each }))).toEqual([{ gate_id: "approve", status: "resolved" }]);
   })));
 
   // @spec INV-DISPATCH-024
