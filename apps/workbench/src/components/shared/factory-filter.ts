@@ -1,3 +1,4 @@
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/components/ui/native-select";
@@ -5,6 +6,13 @@ import { Icon } from "@wb/lib/icon";
 import { SearchIcon } from "@wb/lib/icons";
 import type { FactoryRow } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
+
+interface Choice {
+  readonly value: string;
+  readonly label: string;
+  /** The heading that it stands under in the list. */
+  readonly group?: string | undefined;
+}
 
 /**
  * A list that takes one of a few values, all of them when it says so. It stands out while it leaves something out. A
@@ -16,20 +24,27 @@ export const ChoiceFilter = <Msg>(
     readonly label: string;
     /** What it says while it leaves nothing out. */
     readonly all: string;
-    readonly choices: ReadonlyArray<{ readonly value: string; readonly label: string }>;
+    readonly choices: ReadonlyArray<Choice>;
     readonly value: string | undefined;
     readonly onChange: (event: { readonly value: string }) => Msg;
+    /** How wide it is. On a phone it fills its line. */
     readonly class?: string;
   },
 ) => {
   const { all, choices, label, onChange, value } = opts;
   const isUnknown = value !== undefined && value !== "" && !choices.some((choice) => choice.value === value);
-  return NativeSelect(h, { class: cn("text-xs", value && "border-foreground/40 font-medium", opts.class), value: value ?? "", onChange })
-    .attr("aria-label", label)
-    .children(
-      NativeSelectOption(h).attr("value", "").children(all),
-      nativeSelectOptions(h, isUnknown ? [...choices, { value, label: value }] : choices),
-    );
+  const listed: ReadonlyArray<Choice> = isUnknown ? [...choices, { value, label: value }] : choices;
+  return h.div.class(cn("max-sm:grow", opts.class)).children(
+    NativeSelect(h, { class: cn("w-full text-xs", value && "border-foreground/40 font-medium"), value: value ?? "", onChange })
+      .attr("aria-label", label)
+      .children(
+        NativeSelectOption(h).attr("value", "").children(all),
+        [...new Set(listed.map(({ group }) => group))].flatMap((group): ReadonlyArray<View.Content<Msg>> => {
+          const options = nativeSelectOptions(h, listed.filter((choice) => choice.group === group));
+          return group === undefined ? options : [h.optgroup.key(group).attr("label", group).class("bg-[Canvas] text-[CanvasText]").children(options)];
+        }),
+      ),
+  );
 };
 
 export const factoryOptions = <Msg>(h: Html.H<Msg>, factories: ReadonlyArray<FactoryRow>) =>

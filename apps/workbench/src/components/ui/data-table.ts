@@ -17,6 +17,8 @@ export interface DataTableColumn<Row, Msg> extends SortableColumn<Row> {
   readonly header: string;
   /** Only a screen reader gets the heading: what is below it speaks for itself. */
   readonly headerHidden?: true;
+  /** The heading is longer than what is below it, so it takes two lines where there is little room. */
+  readonly headerWraps?: true;
   readonly align?: "right";
   /** May hold many words, so it gets a card's whole width. */
   readonly long?: true;
@@ -56,6 +58,7 @@ export const RowsTable = <Row, Msg>(
         order ? "block" : "hidden",
         "h-auto p-0 text-xs @min-[44rem]/table:table-cell @min-[44rem]/table:h-9 @min-[44rem]/table:bg-background @min-[44rem]/table:px-3 @min-[44rem]/table:shadow-[inset_0_-1px_0_var(--border)] first:rounded-tl-xl last:rounded-tr-xl",
         isRight && "@min-[44rem]/table:text-right",
+        col.headerWraps && "@max-[64rem]/table:whitespace-normal",
       ),
     })
       .key(col.id)
@@ -64,7 +67,7 @@ export const RowsTable = <Row, Msg>(
         order
           ? h.button
               .attr("type", "button")
-              .class(cn("inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", order.now !== "none" && "text-foreground"))
+              .class(cn("inline-flex items-center gap-1 rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", isRight && "@min-[44rem]/table:text-right", order.now !== "none" && "text-foreground"))
               .on("click", () => order.onTurn)
               .children(
                 col.header,

@@ -28,6 +28,7 @@ const STATUS_STYLE: Readonly<Record<string, string>> = {
   waiting: WAITS,
   paused: WAITS,
   draining: WAITS,
+  candidate: WAITS,
   "sent back": WAITS,
   failed: BAD,
   rejected: BAD,

@@ -13,11 +13,17 @@ export const controlClass = "h-9 text-base sm:h-8 md:text-sm";
 /** One thing to fill in: its name over the control, and under the control what it is for and what is wrong with it. */
 export const LabelledField = <Msg, B extends View.PartTarget<"button" | "input" | "select" | "textarea">>(
   h: Html.H<Msg>,
-  opts: ClassOption & { readonly label: string; readonly hint?: View.Input<Msg>; readonly wrong?: string | undefined },
+  opts: ClassOption & {
+    readonly label: string;
+    readonly hint?: View.Input<Msg>;
+    readonly wrong?: string | undefined;
+    /** What tells it from another with the same name on the page, such as the "Model" of each agent. */
+    readonly key?: string;
+  },
   control: B,
 ) =>
   FieldPrimitive(h, {
-    key: opts.label,
+    key: opts.key ?? opts.label,
     props: { described: Boolean(opts.hint), invalid: opts.wrong !== undefined },
     view: (field) =>
       field.root(h.div.class(cn("min-w-0 space-y-1.5", opts.class))).children(
