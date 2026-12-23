@@ -437,7 +437,7 @@ invariants:
     subsystem: spend
     test_ref: packages/worker/src/step-host.test.ts
   - id: INV-DISPATCH-071
-    rule: "When the cap of the day or of a run's queue refuses a paid call of the run, the control plane shall put the run back on its queue without using up a try, and shall not lease it again that UTC day, unless the cap was spent and is raised. The run shall then go on with its finished steps."
+    rule: "When the cap of the day or of a run's queue refuses a paid call of the run, the control plane shall put the run back on its queue, and shall not lease it again that UTC day, unless the cap was spent and is raised. The run shall then go on with its finished steps. That shall use up no try, unless the step that was refused had already paid for something: it buys that again when it is done again."
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/application/src/workflows/run-workflow/spend-caps.test.ts

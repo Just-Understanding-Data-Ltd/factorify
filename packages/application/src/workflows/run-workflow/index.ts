@@ -11,6 +11,7 @@ import { evaluateApprovalGate } from "@domains/factories";
 import {
   addEntryCost,
   applyRunReset,
+  type AttemptFailure,
   attemptsUsed,
   awaitChildAgain,
   childLeftOff,
@@ -262,8 +263,11 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           const oversize = tooLarge(outcome, `step "${name}"`);
           if (oversize) return oversize;
           if (!outcome.ok && input.retryable === true) {
-            const { used } = attemptsUsed(orm, runId, { at, signature: outcome.error.signature, paid: hadCost(orm, { runId, attempt, stageId: name }) });
-            const mayRetry = isRefusedForToday(outcome.error.signature) || used < deps.getConfig().retry.maxAttempts;
+            const { signature } = outcome.error;
+            const paid = hadCost(orm, { runId, attempt, stageId: name });
+            const { used } = attemptsUsed(orm, runId, { at, signature, paid });
+            // The step would buy again what it had paid for before the cap refused it, so that uses up a try.
+            const mayRetry = (isRefusedForToday(signature) && !paid) || used < deps.getConfig().retry.maxAttempts;
             if (mayRetry) return { reply: { next: "retry" }, ...(noteRetry(orm, row, at) ? { reported: run } : {}) };
           }
           finishEntry(orm, row, { outcome, at, attempt, workerId, durationMs: input.durationMs, score, blockers, artifact, agents });
@@ -493,7 +497,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         }
         // Most of a run's work is often done before its review, so slow steps count here too. Nothing else does:
         // an attempt that only got as far as a wait is no proof that there is room.
-        const close = (outcome: "suspended" | "handed_on") => [
+        const close = (outcome: "suspended" | "handed_on" | "retried", failure?: AttemptFailure) => [
           closeAttempt(orm, {
             runId,
             factoryId: run.factory_id,
@@ -502,6 +506,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             attempt,
             workerId,
             outcome,
+            failure,
             actor: `worker:${workerId}`,
             at,
           }),
@@ -516,7 +521,13 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             ended: "let_go",
           }),
         ];
-        const requeue = (reason: string, needs: string | null, more: { readonly not_before?: string; readonly last_error?: string } = {}): LeaveDecision => {
+        const requeue = (
+          reason: string,
+          needs: string | null,
+          more: { readonly not_before?: string; readonly last_error?: string } = {},
+          /** What uses up a try. */
+          failure?: AttemptFailure,
+        ): LeaveDecision => {
           const queued = transitionRun(orm, {
             runId,
             from: ["running"],
@@ -528,7 +539,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             at,
             event: { stageId, workerId },
           });
-          return { status: "queued", events: [...transitionEvents(queued), ...close("handed_on")], reviews: [] };
+          return { status: "queued", events: [...transitionEvents(queued), ...(failure ? close("retried", failure) : close("handed_on"))], reviews: [] };
         };
         if (because.reason === "retry") {
           // The claim holds the run while the cap is spent, and lets it go on when a person raises it. When a
@@ -537,7 +548,13 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           const isSpent = left !== undefined && left.millicents <= run.cost_millicents;
           const refusedOn = utcDayStart(new Date(findEntry(orm, runId, stageId)?.started_at ?? at));
           const nextDay = new Date(Date.parse(refusedOn) + DAY_MS).toISOString();
-          return requeue("spend_cap_reached", null, { last_error: because.error.message, ...(isSpent ? {} : { not_before: nextDay }) });
+          const { signature: errorSignature, message: errorMessage } = because.error;
+          return requeue(
+            "spend_cap_reached",
+            null,
+            { last_error: errorMessage, ...(isSpent ? {} : { not_before: nextDay }) },
+            hadCost(orm, { runId, attempt, stageId }) ? { errorSignature, errorMessage, paid: true } : undefined,
+          );
         }
         if (because.reason === "elsewhere") {
           return requeue("step_needs_another_worker", because.needs.length > 0 ? JSON.stringify(because.needs) : null);

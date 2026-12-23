@@ -84,7 +84,7 @@ const FailureSchema = Schema.Struct({
   /** The step that failed had a cost by then. */
   paid: Schema.optional(Schema.Boolean),
 });
-type AttemptFailure = typeof FailureSchema.Type;
+export type AttemptFailure = typeof FailureSchema.Type;
 
 /** The failure that an attempt recorded, if any. */
 export const decodeFailure = Schema.decodeUnknownOption(Schema.fromJsonString(FailureSchema));

@@ -106,13 +106,14 @@ it("says with each step how far the run may go, by the cap that leaves the least
   expect(yield* limitWith(spend({ perRunMaxMillicents: 80 }), 120)).toEqual({ cap: "per-run", millicents: 80 });
 })));
 
-const oneTry = (over: Parameters<typeof spend>[0]) => mergeFactorifyConfig({ ...spend(over), retry: { ...defaultFactorifyConfig.retry, maxAttempts: 1 } });
+const withTries = (maxAttempts: number, over: Parameters<typeof spend>[0]) =>
+  mergeFactorifyConfig({ ...spend(over), retry: { ...defaultFactorifyConfig.retry, maxAttempts } });
 
 // @spec INV-DISPATCH-071
 it.each(["daily", "queue"] as const)("holds a run that was refused by the %s cap until the next day, when it goes on with what it had", (cap) => Effect.runPromise(Effect.gen(function* () {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(T0);
-  const t = yield* openWorkflowTest(oneTry({ perRunMaxMillicents: null, dailyUtcMaxMillicents: cap === "daily" ? 100 : null }));
+  const t = yield* openWorkflowTest(withTries(1, { perRunMaxMillicents: null, dailyUtcMaxMillicents: cap === "daily" ? 100 : null }));
   if (cap === "queue") t.db.raw.prepare(`UPDATE queues SET spend_cap_millicents = 100 WHERE id = 'default'`).run();
   yield* t.push("r1");
   const first = yield* t.take("r1");
@@ -133,6 +134,28 @@ it.each(["daily", "queue"] as const)("holds a run that was refused by the %s cap
   expect((yield* second.open()).finished).toMatchObject([{ name: "write" }]);
   expect(yield* second.startStep("film")).toMatchObject({ next: "run", spendLimit: { cap, millicents: 160 } });
   expect(yield* second.finishStep("film", failed("broke"), { retryable: true })).toMatchObject({ next: "continue" });
+}).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers())))));
+
+// @spec INV-DISPATCH-071
+it("counts the try of a step that had paid for something by then, or it would buy that again every day", () => Effect.runPromise(Effect.gen(function* () {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(T0);
+  const t = yield* openWorkflowTest(withTries(2, { perRunMaxMillicents: null, dailyUtcMaxMillicents: 100 }));
+  yield* t.push("r1");
+  const refusal = { signature: "spend_refused:daily", message: "Not today" };
+  const payAndBeRefused = Effect.fnUntraced(function* () {
+    const attempt = yield* t.take("r1");
+    yield* attempt.startStep("film");
+    return { attempt, reply: yield* attempt.finishStep("film", failed(refusal.signature, refusal.message), { retryable: true, costMillicents: 60, providerId: "p" }) };
+  });
+  const first = yield* payAndBeRefused();
+  expect(first.reply).toEqual({ next: "retry" });
+  expect(yield* first.attempt.retry("film", refusal)).toBe("queued");
+  expect(t.runRow("r1")).toMatchObject({ status: "queued", last_error: "Not today", not_before: "2026-06-02T00:00:00.000Z" });
+
+  later(24 * 3_600_000);
+  const second = yield* payAndBeRefused();
+  expect(second.reply).toMatchObject({ next: "continue", outcome: { ok: false, error: refusal } });
 }).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers())))));
 
 // @spec INV-DISPATCH-071
