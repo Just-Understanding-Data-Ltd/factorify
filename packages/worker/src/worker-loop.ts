@@ -1,5 +1,5 @@
 /** The worker itself: it registers, claims runs, keeps their leases, and reports how they went. */
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Option, Schema } from "effect";
 import { type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
 import {
   abortedAttemptReport,
@@ -7,6 +7,7 @@ import {
   leaseRenewalAbort,
   nextRenewDelayMs,
   runFoldersOf,
+  SHUTDOWN_SIGNATURE,
   shutdownBudget,
   type WorkerQueue,
   workerQueueText,
@@ -25,6 +26,10 @@ import { runWorkflowAttempt } from "./workflow-run";
 
 /** How long a run may keep the next claim waiting for its first step to take room. */
 const PLACING_TIMEOUT_MS = 1_000;
+
+/** What it takes to give back a run, from a claim's answer that cannot be read as a whole. */
+const GivenRun = Schema.Struct({ id: Schema.String, attempts: Schema.Number, current_stage: Schema.String });
+const decodeGiven = Schema.decodeUnknownOption(Schema.Struct({ job: GivenRun }));
 
 export interface WorkerLoopOptions {
   readonly client: ControlPlaneClient;
@@ -94,7 +99,8 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     });
     const readHostLoad = makeHostLoadReader();
     const awake = makeMachineAwake();
-    const activeAborts = new Set<(reason: AttemptAbortReason) => void>();
+    /** The attempts that have not been reported yet, by run. */
+    const underWay = new Map<string, { readonly abort: (reason: AttemptAbortReason) => void; readonly over: Deferred.Deferred<void> }>();
     // A job stopped by shutdown still holds its lease, so it reports its spend once deregister
     // has released the lease (a failed completion before then would fail the run).
     const deregistered = yield* Deferred.make<void>();
@@ -105,7 +111,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     yield* patiently(
       takeName(opts).pipe(
         Effect.tapError((error) => {
-          if (toldUnreachable || !isTransient(error)) return Effect.void;
+          if (toldUnreachable || error.undecodable || !isTransient(error)) return Effect.void;
           toldUnreachable = true;
           return Effect.logWarning(`${opts.controlPlaneUrl} does not answer yet (${error.message}); trying for about two minutes`);
         }),
@@ -184,6 +190,32 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         Effect.match({ onSuccess: () => true, onFailure: (error) => !isTransient(error) }),
       );
 
+    const outdated = yield* Deferred.make<string>();
+    /** The control plane gave an answer that this worker cannot read, so it takes no more runs. It is told once. */
+    const retire = ({ message }: WorkerClientError) =>
+      Effect.suspend(() => {
+        if (draining) return Effect.void;
+        draining = true;
+        queues.takeNoRuns();
+        const why = `The control plane at ${opts.controlPlaneUrl} is newer than this worker, which cannot read its answers`;
+        return Effect.logWarning(`${why}. It takes no more runs, and ends when those it has are done. Update this worker. (${message})`).pipe(
+          Effect.andThen(client.drain(shutdownBudget(opts.shutdownGraceMs).drainTimeoutMs).pipe(Effect.ignore)),
+          Effect.andThen(Deferred.succeed(outdated, `${why}. Update this worker`)),
+        );
+      });
+    /** Give back at once a run that was not started, without using up one of its tries. */
+    const giveBack = ({ id, attempts, current_stage }: typeof GivenRun.Type) =>
+      completeWithRetry({
+        runId: id,
+        attempt: attempts,
+        stageId: current_stage,
+        ok: false,
+        retryable: true,
+        durationMs: 0,
+        errorSignature: SHUTDOWN_SIGNATURE,
+        errorMessage: "This worker takes no more runs",
+      });
+
     const pollOnce = (): Effect.Effect<void> => {
       // One claim at a time: the next one asks with the room this one leaves.
       if (draining || claiming) return Effect.void;
@@ -209,15 +241,25 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       };
       let gotWork = false;
       let placingTimer: ReturnType<typeof setTimeout> | undefined;
+      const over = Deferred.makeUnsafe<void>();
       return Effect.gen(function* () {
         // The run itself holds no room: its steps take their own.
         let askedAt = 0;
         const claimed = yield* queues.claimWithRoom((available, noRoomFor) => {
           askedAt = Date.now();
-          return client.claim({ available, ...(noRoomFor.length > 0 ? { noRoomFor } : {}) }).pipe(Effect.catch(() => Effect.succeed({ job: null })));
+          return client.claim({ available, ...(noRoomFor.length > 0 ? { noRoomFor } : {}) }).pipe(Effect.catch((error) => Effect.succeed({ job: null, error })));
         });
-        // A claim answered after stop() began starts nothing; deregister releases its lease.
-        if (!claimed.job || draining) return;
+        if ("error" in claimed && claimed.error.answer !== undefined) {
+          yield* retire(claimed.error);
+          const given = decodeGiven(claimed.error.answer);
+          if (Option.isSome(given)) yield* giveBack(given.value.job);
+        }
+        if (!claimed.job) return;
+        // A claim answered after the worker stopped taking runs starts nothing.
+        if (draining) {
+          yield* giveBack(claimed.job);
+          return;
+        }
         gotWork = true;
         awake.hold();
 
@@ -228,7 +270,12 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           aborted.reason ??= reason;
           abortCtrl.abort();
         };
-        activeAborts.add(abortAttempt);
+        // An older database that was put back under this worker hands out a run that it still works on, and even the
+        // attempt's number again. The lease does not tell the two apart then.
+        const older = underWay.get(job.id);
+        older?.abort("lease_lost");
+        underWay.set(job.id, { abort: abortAttempt, over });
+        const isReplaced = () => underWay.get(job.id)?.over !== over;
 
         // The claim is the first grant, and each renewal answered is another.
         let grantedTtlSec: number | undefined;
@@ -270,7 +317,8 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           void runPromise(pollOnce());
         };
         placingTimer = setTimeout(onPlaced, PLACING_TIMEOUT_MS);
-        const { outcome, owed, ended } = yield* runWorkflowAttempt({
+        if (older) yield* Deferred.await(older.over);
+        const { outcome, owed, ended, unreadable } = yield* runWorkflowAttempt({
           run: job,
           registry: opts.workflows,
           runWorkflow: opts.runWorkflow,
@@ -282,21 +330,18 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           owedSpend,
           retryBaseMs: opts.completeRetryBaseMs ?? 1000,
           onPlaced,
-        }).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              activeAborts.delete(abortAttempt);
-            }),
-          ),
-        );
+        });
 
         aborted.reason ??= ended;
+        if (unreadable) yield* retire(unreadable);
 
         // What each part of the attempt still owes, by why the attempt is over.
         const attempt = { runId: job.id, attempt: job.attempts };
         const reportOwed = (reason: AttemptAbortReason, parts: ReadonlyArray<ExecutionOutcome>) =>
           Effect.forEach(
-            parts.flatMap((part) => abortedAttemptReport(attempt, part, reason) ?? []),
+            // The report of a replaced attempt may be taken for one of the new attempt, which then stops. As from a worker
+            // that stops, it sends the run back to its queue at once and uses up no try.
+            parts.flatMap((part) => abortedAttemptReport(attempt, part, isReplaced() ? "shutdown" : reason) ?? []),
             completeWithRetry,
           ).pipe(
             // What it has not heard is told when this worker next starts.
@@ -332,6 +377,8 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         Effect.catchDefect((defect) => Effect.logError("A job step failed unexpectedly", String(defect))),
         Effect.ensuring(
           Effect.sync(() => {
+            for (const [runId, each] of underWay) if (each.over === over) underWay.delete(runId);
+            Deferred.doneUnsafe(over, Effect.void);
             stopRenewing();
             clearTimeout(placingTimer);
             claimSettled();
@@ -372,6 +419,14 @@ export const startWorker = (opts: WorkerLoopOptions) =>
 
     return {
       pollOnce,
+      /** Answers why, once this worker has to end by itself and all its runs are done. */
+      over: Effect.gen(function* () {
+        const why = yield* Deferred.await(outdated);
+        yield* untilAtMost(() => 0, Number.POSITIVE_INFINITY);
+        // A service manager that starts it again at once would else have it claim run after run.
+        yield* Effect.sleep(opts.heartbeatIntervalMs);
+        return why;
+      }),
       stop: () =>
         Effect.gen(function* () {
           draining = true;
@@ -385,10 +440,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           const budget = shutdownBudget(opts.shutdownGraceMs);
           yield* client.drain(budget.drainTimeoutMs).pipe(Effect.ignore);
           yield* untilAtMost(() => 0, Date.now() + budget.graceMs);
-          for (const abortAttempt of activeAborts) {
-            abortAttempt("shutdown");
-          }
-          activeAborts.clear();
+          for (const { abort } of underWay.values()) abort("shutdown");
           // Let the aborted jobs end (their CLIs are killed, SIGKILL included) before the process
           // exits. A job holding spend to report waits for deregister, so it does not hold this up.
           const abortedUntil = Date.now() + budget.abortWaitMs;

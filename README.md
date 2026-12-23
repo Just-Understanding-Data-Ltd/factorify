@@ -102,7 +102,7 @@ import { createWorker } from "@factorify/worker";
 createWorker({ url: "http://127.0.0.1:4310", workflows: [film], queues: { agent: 2, "gpu:heavy": 1 } }).run();
 ```
 
-`run()` is an Effect that works until it is interrupted. [Starting a worker](docs/WORKFLOWS.md#starting-a-worker) shows how to stop it cleanly, and [how to run it as a service](docs/WORKFLOWS.md#run-it-as-a-service).
+`run()` is an Effect that works until it is interrupted, or fails when the worker is too old for its control plane. [Starting a worker](docs/WORKFLOWS.md#starting-a-worker) shows how to stop it cleanly, and [how to run it as a service](docs/WORKFLOWS.md#run-it-as-a-service).
 
 A *worker queue* says how much of one kind of work the worker may do at once, and what it uses up: the GPU, the processor and memory, or a provider's rate limit. Each number is a ceiling. Within it the worker [fills the machine](docs/SETTINGS.md#how-a-worker-fills-the-machine), and does less when something is full.
 

@@ -32,8 +32,8 @@ const project = () => {
   return { dir, plugin, env };
 };
 
-/** Answers every call, except that a set token is asked for when a worker registers. */
-const controlPlane = async (token?: string) => {
+/** Answers every call, except that a set token is asked for when a worker registers. `job` is what a claim gives. */
+const controlPlane = async (token?: string, job: object | null = null) => {
   const registered: Array<{ readonly auth: string | undefined; readonly body: string }> = [];
   const paths: Array<string> = [];
   const url = await serve((req, res) => {
@@ -45,7 +45,7 @@ const controlPlane = async (token?: string) => {
       if (registering) registered.push({ auth: req.headers.authorization, body });
       const refused = registering && token !== undefined && req.headers.authorization !== `Bearer ${token}`;
       res.writeHead(refused ? 401 : 200, { "content-type": "application/json" });
-      res.end(JSON.stringify(refused ? { error: "Unauthorized", code: "unauthorized" } : { ok: true, job: null }));
+      res.end(JSON.stringify(refused ? { error: "Unauthorized", code: "unauthorized" } : { ok: true, job }));
     });
   });
   return { url, registered, paths };
@@ -76,6 +76,19 @@ describe("factorify worker start", () => {
     expect(cp.paths.filter((path) => path.endsWith("/deregister"))).toHaveLength(1);
     expect(cp.registered.map(({ auth }) => auth)).toEqual(["Bearer from-env"]);
     expect(cp.registered[0]?.body).toContain("article");
+  });
+
+  // @spec INV-DISPATCH-075
+  it("says why it stopped when its control plane is newer than it can read", async () => {
+    const { env } = project();
+    const cp = await controlPlane(undefined, { id: "run_a" });
+    const { exitCode, stdout, stderr } = await runFactorifyCli(["worker", "start"], { env: { ...env, FACTORIFY_HEARTBEAT_MS: "1000" }, baseUrl: cp.url, print: () => undefined });
+    expect({ exitCode, stdout, stderr }).toEqual({
+      exitCode: 1,
+      stdout: "",
+      stderr: `Worker stopped: The control plane at ${cp.url} is newer than this worker, which cannot read its answers. Update this worker\n`,
+    });
+    expect(cp.paths.at(-1)).toMatch(/\/deregister$/);
   });
 
   it("reads who it is and how often it asks from the environment, for a machine that is set up once", async () => {

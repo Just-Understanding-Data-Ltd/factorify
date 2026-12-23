@@ -3,14 +3,16 @@ import { JournalError, type RunJournal } from "@factorify/sdk";
 import { Effect } from "effect";
 import { type ControlPlaneClient, isTransient, outcomeRetries, patiently, type WorkerClientError } from "./client";
 
-/** Every operation is safe to repeat, so a short outage costs nothing. */
+/** Every operation is safe to repeat, so a short outage costs nothing. `onUnreadable` is told of an answer that this worker cannot read. */
 export const makeRunJournal = (
   client: Pick<ControlPlaneClient, "openRun" | "startStep" | "finishStep" | "stopStep" | "askWait" | "leaveRun" | "finishRun">,
   lease: { readonly runId: string; readonly attempt: number },
   retryBaseMs?: number,
+  onUnreadable?: (error: WorkerClientError) => void,
 ): RunJournal => {
   const once = <A>(call: Effect.Effect<A, WorkerClientError>): Effect.Effect<A, JournalError> =>
     call.pipe(
+      Effect.tapError((err) => Effect.sync(() => { if (err.answer !== undefined) onUnreadable?.(err); })),
       Effect.mapError(
         (err) =>
           new JournalError({

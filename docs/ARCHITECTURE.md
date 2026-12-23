@@ -127,6 +127,8 @@ A worker is a process that connects out to the control plane and asks for work. 
 
 A crash repeats at most the steps that were under way. To spread one run's work over several machines at once, a workflow starts child runs.
 
+Update the workers when you update the control plane. A worker that is so old that it cannot read an answer says so, takes no more runs, finishes those it has and ends. The run whose journal or claim it could not read goes back to its queue and loses no try.
+
 Status changes go through one state machine (`run-state-machine.ts`). The rules for runs, leases and signals, modelled on Temporal's, and the [rules for workflows](tx/design/typed-workflow-invariants.md) are in [docs/tx](tx/index.md).
 
 ## The journal
@@ -149,7 +151,7 @@ A *comparison* (`run_comparisons`) puts two runs side by side. The control plane
 
 ## Files
 
-Finished files go to a Cloudflare R2 bucket, or to a folder the control plane and its workers share. With `move_local_files_to_r2` the control plane moves the files of closed runs from that folder to R2 (`local-files.ts`). The journal keeps their old `file://` addresses, so whoever reads one asks the control plane where the file is now. Database backups go to R2 when it is set up.
+Finished files go to a Cloudflare R2 bucket, or to a folder the control plane and its workers share. A file in that folder is whole and written through to the disk before the journal names it. With `move_local_files_to_r2` the control plane moves the files of closed runs from that folder to R2 (`local-files.ts`). The journal keeps their old `file://` addresses, so whoever reads one asks the control plane where the file is now. Database backups go to R2 when it is set up.
 
 ## Two control planes into one
 
@@ -177,7 +179,7 @@ Whoever runs two control planes can go on with one. `factorify import` brings th
 
 The import is all or nothing. It keeps a copy of the database in `backups/` beside it first, and it never writes to what it takes from. Where both have a factory, rubric, queue or the like of one name, the one here stays and the answer names those that differ. An arm that both have gets the trials of both, and the runs that were made with it there name the one here. A run that was under way goes on from its last finished step once its lease has ended. A second import takes only what the first did not. `import/tables.ts` says what becomes of each table.
 
-If it went wrong, stop the control plane, put the copy from `backups/` in the place of the database, and remove the database's `-wal` and `-shm` files.
+If it went wrong, stop the control plane and its workers, so that none goes on with a run that the older database gives out again. Then put the copy from `backups/` in the place of the database, and remove the database's `-wal` and `-shm` files.
 
 ## Going back after an update
 

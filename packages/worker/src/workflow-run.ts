@@ -1,11 +1,11 @@
 /** Carrying out one claimed attempt at a run of a typed workflow. */
-import { type AttemptAbortReason, type ClaimSpendLimits, pinnedWorkflow } from "@factorify/application/control-plane/worker";
+import { type AttemptAbortReason, type ClaimSpendLimits, pinnedWorkflow, SHUTDOWN_SIGNATURE } from "@factorify/application/control-plane/worker";
 import { untilAborted } from "@factorify/provider-core";
 import type { JournalError } from "@factorify/sdk";
 import type { AttemptEnd, runWorkflow, WorkflowRegistry } from "@factorify/sdk/engine";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { Effect } from "effect";
-import type { ClaimedRun, ControlPlaneClient } from "./client";
+import type { ClaimedRun, ControlPlaneClient, WorkerClientError } from "./client";
 import type { ExecutionOutcome, Spend, WorkerRuntimeConfig } from "./runtime-config";
 import type { QueueKeeper } from "./queue-keeper";
 import type { OwedSpendStore } from "./owed-spend";
@@ -21,6 +21,8 @@ interface AttemptResult {
   readonly owed: ReadonlyArray<ExecutionOutcome>;
   /** Set when the control plane, and not this worker, ended the attempt early. */
   readonly ended?: AttemptAbortReason;
+  /** Set when the control plane gave an answer about the run that this worker cannot read. */
+  readonly unreadable?: WorkerClientError;
 }
 
 /**
@@ -59,7 +61,8 @@ export const runWorkflowAttempt = (job: {
     }
 
     const ledger = makeSpendLedger((owed) => job.owedSpend.keep({ runId: run.id, attempt: run.attempts, owed }));
-    const journal = makeRunJournal(client, { runId: run.id, attempt: run.attempts }, job.retryBaseMs);
+    let unreadable: WorkerClientError | undefined;
+    const journal = makeRunJournal(client, { runId: run.id, attempt: run.attempts }, job.retryBaseMs, (error) => { unreadable ??= error; });
     /** Keep the ledger right about a step's cost, whether or not the control plane took it. */
     const accounted = <A>(step: Spend & { readonly name: string }, call: Effect.Effect<A, JournalError>): Effect.Effect<A, JournalError> =>
       call.pipe(
@@ -80,6 +83,7 @@ export const runWorkflowAttempt = (job: {
       outcome,
       owed: ledger.owed().map(({ step, costMillicents, providerId }) => ({ ...at(step), costMillicents, ...(providerId === undefined ? {} : { providerId }) })),
       ...(ended === undefined ? {} : { ended }),
+      ...(unreadable === undefined ? {} : { unreadable }),
     });
     const onEnd = (end: AttemptEnd | "aborted"): AttemptResult => {
       if (end === "aborted") return result(at(run.current_stage));
@@ -88,7 +92,8 @@ export const runWorkflowAttempt = (job: {
     const onJournalError = ({ reason, message }: JournalError): AttemptResult =>
       reason === "lease_lost"
         ? result(null, "lease_lost")
-        : result(failure(`journal_${reason}`, `The control plane did not take the run on: ${message}`, reason === "unavailable"));
+        : // What only this worker cannot read must use up none of the run's tries, so it is given back as by a worker that stops.
+          result(failure(unreadable && reason === "unavailable" ? SHUTDOWN_SIGNATURE : `journal_${reason}`, `The control plane did not take the run on: ${message}`, reason === "unavailable"));
 
     // The loser's steps have stopped by the time the race answers.
     return Effect.raceFirst(job.runWorkflow(workflow, machine), Effect.as(untilAborted(signal), "aborted" as const)).pipe(

@@ -42,11 +42,19 @@ describe("the run's journal over HTTP", () => {
     ["the lease has moved on", { status: 409 }, "lease_lost"],
     ["the control plane refuses", { status: 400, body: { error: "no such step" } }, "refused"],
     ["the token is wrong", { status: 401 }, "refused"],
-    ["the answer makes no sense", { body: { next: "dance" } }, "refused"],
+    // A newer worker may be able to read it.
+    ["the answer makes no sense", { body: { next: "dance" } }, "unavailable"],
   ] as const)("asks once when %s", async (_, answer, reason) => {
     const { cp, result } = await starting(answer);
     expect(result).toBe(reason);
     expect(cp.calls).toHaveLength(1);
+  });
+
+  it("sends nothing the control plane could never take, and says that it was refused", async () => {
+    const cp = await fakeControlPlane();
+    const journal = makeRunJournal(makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "", workerId: "w1" }), { runId: "run_a", attempt: 1 }, 1);
+    expect(await failureOf(journal.stopStep({ name: "draft", costMillicents: Number.NaN }))).toMatchObject({ reason: "refused" });
+    expect(cp.calls).toEqual([]);
   });
 
   it("tries once to say what a stopped step had cost, because the attempt's end waits for it", async () => {

@@ -1,11 +1,11 @@
 /** What goes wrong with a run, end to end: steps that fail, stop, or lose their worker, and code that changes. */
-import { writeFileSync } from "node:fs";
+import { copyFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { agent, command, humanReview, step, StepContext, workflow } from "@factorify/sdk";
 import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { tempDir } from "@factorify/testing/testing";
+import { interceptFetch, tempDir } from "@factorify/testing/testing";
 import { fakeClaude, linesOf, node, openLab, pluginOf } from "./testing";
 
 const Nothing = Schema.Struct({});
@@ -283,5 +283,69 @@ describe("a workflow that changes", () => {
     await lab.until("run_old", "passed");
     expect((await lab.entries("run_old")).map(({ name }) => name)).toEqual(["write", "approve", "send-by-post"]);
     expect(linesOf(asked)).toHaveLength(1);
+  }, 60_000);
+
+  // The attempt that the worker has under way and the one it is given have the same number then.
+  // @spec INV-DISPATCH-077
+  it("is not done twice at once when an older database is put back while the worker runs", async () => {
+    const did = join(tempDir(), "did");
+    const film = workflow("film", { version: 1, input: Nothing }, () =>
+      step(
+        "render",
+        command(
+          node(
+            `const did=process.argv[1];const others=fs.existsSync(did)?fs.readFileSync(did,"utf8").trim().split("\\n").map(Number):[];
+             const isUp=(pid)=>{try{process.kill(pid,0);return true}catch{return false}};
+             fs.appendFileSync(did,process.pid+"\\n");
+             console.log(JSON.stringify({costMillicents:40,providerId:"p",beside:others.filter(isUp).length}));
+             if(others.length===0)setInterval(()=>{},1000)`,
+            did,
+          ),
+        ),
+      ),
+    );
+    const verticals = pluginOf({ id: "films", workflow: film });
+    const config = "[retry]\nmax_attempts = 1\n";
+    const { dir, base, push, close } = await openLab(verticals, { config });
+    const again = () => openLab(verticals, { dir, port: Number(new URL(base).port), config });
+    await push("films", "run_film");
+    await close();
+    const [database, backup] = [join(dir, "control-plane.db"), join(dir, "backup.db")];
+    copyFileSync(database, backup);
+    const before = await again();
+    // Seldom, as on a real machine: a renewal could tell it that the run is not its own before it claims it again.
+    await before.work("one", { workflows: [film], queues: { agent: 2 }, leaseRenewIntervalMs: 60_000 });
+    await vi.waitFor(() => expect(linesOf(did)).toHaveLength(1), { timeout: 20_000 });
+    await before.close();
+    copyFileSync(backup, database);
+    const lab = await again();
+    await lab.until("run_film", "passed");
+    expect((await lab.entry("run_film", "render")).outcome).toEqual({ ok: true, value: '{"costMillicents":40,"providerId":"p","beside":0}' });
+    expect(await lab.view("run_film")).toMatchObject({ cost_millicents: 80 });
+  }, 60_000);
+
+  // @spec INV-DISPATCH-075 INV-DISPATCH-076
+  it.each(["claim", "open-run", "finish-step"])("goes on with a newer worker, and loses no try and no money, when an older one cannot read the answer to %s", async (operation) => {
+    const did = join(tempDir(), "did");
+    const film = workflow("film", { version: 1, input: Nothing }, () =>
+      step("render", command(node(`fs.appendFileSync(process.argv[1],"x\\n");console.log(JSON.stringify({costMillicents:40,providerId:"p"}))`, did))),
+    );
+    const lab = await openLab(pluginOf({ id: "films", workflow: film }), { config: "[retry]\nmax_attempts = 1\n" });
+    const real = globalThis.fetch;
+    interceptFetch((url, init) =>
+      url.includes("-old/") && url.endsWith(`/${operation}`)
+        ? real(url, init).then(async (answer) => {
+            const text = await answer.text();
+            return new Response(text.includes('"job":null') ? text : text.replaceAll(/"(title|entry|finished|next)":/g, '"$1":[7],"was":'), { status: answer.status });
+          })
+        : undefined,
+    );
+    await lab.push("films", "run_film");
+    const old = await lab.work("old", { workflows: [film], queues: { agent: 1 } });
+    expect(await Effect.runPromise(Effect.flip(Fiber.join(old)))).toMatchObject({ reason: "outdated" });
+    await lab.work("new", { workflows: [film], queues: { agent: 1 } });
+    await lab.until("run_film", "passed");
+    expect(await lab.view("run_film")).toMatchObject({ cost_millicents: 40 });
+    expect(linesOf(did)).toHaveLength(1);
   }, 60_000);
 });

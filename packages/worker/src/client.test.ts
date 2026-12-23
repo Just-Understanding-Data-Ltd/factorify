@@ -30,6 +30,15 @@ describe("a worker's calls to its control plane", () => {
     expect(isTransient(refused)).toBe(false);
   });
 
+  // @spec INV-DISPATCH-076
+  it("may be made again by a newer worker when this one cannot read the answer, and not by this one", async () => {
+    const cp = await fakeControlPlane(() => ({ body: { job: "run_a" } }));
+    const unreadable = await failureOf(patiently(clientOf(cp.url).claim({ available: [] }), { baseMs: 1 }));
+    expect(unreadable).toMatchObject({ undecodable: "answer", answer: { job: "run_a" } });
+    expect(isTransient(unreadable)).toBe(true);
+    expect(cp.calls).toHaveLength(1);
+  });
+
   // Read the other way round, a message written between the two would have no session, and another agent would answer it.
   it("read a run's messages first and its sessions after them, and not the whole run", async () => {
     const cp = await fakeControlPlane((operation) => ({ body: { runId: "run a", [operation]: [] } }));

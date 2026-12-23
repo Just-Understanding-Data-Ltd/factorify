@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { workerQueue } from "@factorify/application/control-plane/worker";
 import { memoryNotes } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
-import { type runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
-import { isAlive, tempDir } from "@factorify/testing/testing";
-import { Effect } from "effect";
+import { runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
+import { interceptFetch, isAlive, tempDir } from "@factorify/testing/testing";
+import { Effect, Logger, type Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
@@ -50,6 +50,7 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
     return undefined;
   });
   const client = makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "t", workerId: "w1" });
+  const told: Array<string> = [];
   const worker = await Effect.runPromise(
     startWorker({
       client,
@@ -66,12 +67,14 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
       shutdownGraceMs: 200,
       runtime: {},
       ...options,
-    }),
+    }).pipe(Effect.provide(Logger.layer([Logger.make(({ message }) => void told.push(String(message)))]))),
   );
+  let over: string | undefined;
+  Effect.runFork(Effect.map(worker.over, (why) => (over = why)));
   let stopped: Promise<void> | undefined;
   const stop = () => (stopped ??= Effect.runPromise(worker.stop()));
   stopping.push(stop);
-  return { cp, stop, operations: () => cp.calls.map(({ path }) => path.split("/").at(-1)) };
+  return { cp, stop, told, over: () => over, operations: () => cp.calls.map(({ path }) => path.split("/").at(-1)) };
 };
 
 const until = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 20 });
@@ -379,6 +382,104 @@ describe("what a stopped step had cost", () => {
   });
 });
 
+describe("an answer that the worker cannot read", () => {
+  const opened = { workflow: { name: tea.name, version: tea.version }, title: "Tea", input: {}, arm: {}, passMark: 80 };
+  const givenBack = { attempt: 2, stageId: "tea", ok: false, retryable: true, errorSignature: "worker_shutdown" };
+
+  // @spec INV-DISPATCH-075
+  it("to a claim ends its claims, is told once, and gives the run back at once while the others go on", async () => {
+    const jobs = [claimedRun("run_a"), { ...claimedRun("run_b"), priority: { level: 3 } }];
+    let end = () => {};
+    const ended = new Promise<void>((resolve) => (end = resolve));
+    const { cp, told, over } = await shift({
+      jobs: [],
+      engine: (flow, machine) =>
+        Effect.scoped(Effect.andThen(machine.host.takeRoom(["agent"], { wait: false }), Effect.promise(() => ended))).pipe(Effect.andThen(finished(flow, machine))),
+      answers: (operation) => (operation === "claim" ? { body: { job: jobs.shift() ?? null } } : undefined),
+      options: { queues: [workerQueue("agent", 3)], pollIntervalMs: 10, heartbeatIntervalMs: 100 },
+    });
+    await until(() => expect(cp.sent("complete")).toMatchObject([{ runId: "run_b", ...givenBack }]));
+    await until(() => expect(cp.sent("drain")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(cp.sent("claim")).toHaveLength(2);
+    expect(told).toEqual([expect.stringMatching(/newer than this worker.*Update this worker/)]);
+    expect(over()).toBeUndefined();
+    end();
+    await until(() => expect(over()).toContain("newer than this worker"));
+    expect(cp.sent("finish-run")).toMatchObject([{ runId: "run_a" }]);
+  }, 30_000);
+
+  // @spec INV-DISPATCH-075
+  it("to a claim ends its claims, also when it does not say which run it gives", async () => {
+    const { cp, over } = await shift({
+      jobs: [],
+      engine: finished,
+      answers: (operation) => (operation === "claim" ? { body: { job: { ...claimedRun("run_a"), attempts: "two" } } } : undefined),
+      options: { pollIntervalMs: 10, heartbeatIntervalMs: 100 },
+    });
+    await until(() => expect(over()).toContain("newer than this worker"));
+    expect(cp.sent("claim")).toHaveLength(1);
+    expect(cp.sent("complete")).toEqual([]);
+  }, 30_000);
+
+  it("to a claim and that is not from a control plane at all changes nothing", async () => {
+    const { cp, over } = await shift({ jobs: [], engine: finished, options: { pollIntervalMs: 10 } });
+    let pages = 0;
+    interceptFetch((url) => (url.endsWith("/claim") && (pages += 1) <= 3 ? new Response("<html>") : undefined));
+    await until(() => expect(pages).toBeGreaterThan(3));
+    const claims = cp.sent("claim").length;
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(claims));
+    expect(over()).toBeUndefined();
+  }, 30_000);
+
+  // @spec INV-DISPATCH-076
+  it("about a run fails no run, uses up no try and ends the worker's claims", async () => {
+    const { cp, over } = await shift({
+      jobs: [claimedRun("run_a"), claimedRun("run_b")],
+      engine: runWorkflow,
+      answers: (operation) => (operation === "open-run" ? { body: { ...opened, finished: [{ name: "x", kind: "a-newer-kind", outcome: { ok: true, value: 1 } }] } } : undefined),
+      options: { pollIntervalMs: 10, heartbeatIntervalMs: 100 },
+    });
+    await until(() => expect(over()).toContain("newer than this worker"));
+    expect(cp.sent("complete")).toMatchObject([{ runId: "run_a", ...givenBack }]);
+    expect(cp.sent("claim")).toHaveLength(1);
+  }, 30_000);
+
+  it("about a run does not hide that the control plane then refuses the run", async () => {
+    const { cp, over } = await shift({
+      jobs: [claimedRun("run_a")],
+      engine: (_, { journal }) => Effect.andThen(Effect.ignore(journal.stopStep({ name: "draft", costMillicents: 0 })), Effect.andThen(journal.open, Effect.never)),
+      answers: (operation) => (operation === "stop-step" ? { body: { stopped: "maybe" } } : operation === "open-run" ? { status: 400, body: { error: "no such run" } } : undefined),
+      options: { pollIntervalMs: 10, heartbeatIntervalMs: 100 },
+    });
+    await until(() => expect(over()).toContain("newer than this worker"));
+    expect(cp.sent("complete")).toMatchObject([{ runId: "run_a", errorSignature: "journal_refused" }]);
+  }, 30_000);
+
+  // @spec INV-DISPATCH-075
+  it("has the worker give back the run of a claim that is answered after it, however long the others go on", async () => {
+    let answerSecond: (given: FakeAnswer) => void = () => undefined;
+    let claims = 0;
+    const { cp, over } = await shift({
+      jobs: [],
+      engine: (flow, machine) =>
+        machine.journal.runId === "run_long" ? Effect.never : Effect.andThen(Effect.sleep("1500 millis"), runWorkflow(flow, machine)),
+      answers: (operation) => {
+        if (operation === "open-run") return { body: { ...opened, finished: "none" } };
+        if (operation !== "claim") return undefined;
+        claims += 1;
+        return claims > 2 ? new Promise((resolve) => (answerSecond = resolve)) : { body: { job: claimedRun(claims === 1 ? "run_long" : "run_a") } };
+      },
+      options: { queues: [workerQueue("agent", 3)], pollIntervalMs: 10 },
+    });
+    await until(() => expect(cp.sent("complete")).toMatchObject([{ runId: "run_a", ...givenBack }]));
+    expect(claims).toBe(3);
+    answerSecond({ body: { job: claimedRun("run_b") } });
+    await until(() => expect(cp.sent("complete")).toMatchObject([{ runId: "run_a" }, { runId: "run_b", ...givenBack }]));
+    expect(over()).toBeUndefined();
+  }, 30_000);
+});
+
 describe("the machine of a worker", () => {
   // @spec INV-WF-091
   it("is kept awake from the first run it holds until the last has ended", async () => {
@@ -416,6 +517,38 @@ describe("the machine of a worker", () => {
 });
 
 describe("the lease of a run", () => {
+  // As after an older database was put back under a worker that kept running: the attempt has the same number.
+  // @spec INV-DISPATCH-077
+  it("ends the attempt that the worker still has under way when it is given the run again, before the new one starts", async () => {
+    const claude = fakeClaude("trap 'sleep 1; exit 0' TERM", "cat > /dev/null", "sleep 60 & wait");
+    const jobs = [claimedRun("run_a")];
+    let started = 0;
+    let wasUp: boolean | undefined;
+    const { cp, operations } = await shift({
+      jobs: [],
+      engine: (flow, machine) => {
+        if ((started += 1) === 1) {
+          return Effect.gen(function* () {
+            const { addCost } = yield* toolsOf(machine);
+            yield* addCost({ millicents: 40 });
+            return yield* asksAnAgent(flow, machine);
+          }).pipe(Effect.catchTag("StepError", Effect.die));
+        }
+        wasUp = isAlive(claude.pid());
+        return finished(flow, machine);
+      },
+      answers: (operation) => (operation === "claim" ? { body: { job: jobs.shift() ?? null } } : undefined),
+      options: { queues: [workerQueue("agent", 2)] },
+    });
+    await until(() => expect(claude.isUp()).toBe(true));
+    jobs.push(claimedRun("run_a"));
+    await until(() => expect(cp.sent("finish-run")).toHaveLength(1));
+    expect({ started, wasUp }).toEqual({ started: 2, wasUp: false });
+    // Told before the new attempt begins, and not as a failure.
+    expect(operations().indexOf("complete")).toBeLessThan(operations().indexOf("finish-run"));
+    expect(cp.sent("complete")).toMatchObject([{ runId: "run_a", costMillicents: 40, retryable: true, errorSignature: "worker_shutdown" }]);
+  }, 30_000);
+
   it("is not renewed again once the run has ended, though a renewal is still being answered", async () => {
     const { cp } = await shift({
       jobs: [claimedRun("run_a")],

@@ -227,7 +227,7 @@ invariants:
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/run-comparisons.test.ts
   - id: INV-DUR-034
-    rule: "What the control plane has answered as stored (a step, a review, a signal, a push) shall survive a power cut: each commit shall be written through to the disk before the answer."
+    rule: "What the control plane has answered as stored (a step, a review, a signal, a push) shall survive a power cut: each commit shall be written through to the disk before the answer. So shall each file on a disk that the journal names, whole and under its name, before the journal names it: what a step publishes, what a workflow returns, and what a provider was paid to make."
     enforcement: integration_test
     subsystem: storage
     test_ref: packages/application/src/control-plane/db/sqlite.test.ts
@@ -302,6 +302,7 @@ failure_modes:
   - "A child dead-letters and its parent waits on the child activity forever. Prevented by INV-DUR-025."
   - "A runaway parent spawns unbounded children or a client floods a run with signals. Prevented by INV-DUR-015 and INV-DUR-022."
   - "The power goes after a paid step was answered as stored, and the step is paid for again. Prevented by INV-DUR-034."
+  - "The power goes after a step was answered as finished, and the film it names is empty or gone. The step is never done again, so a reviewer sees a broken film. Prevented by INV-DUR-034."
   - "An operator puts an older version back after an update, and it writes to tables it does not know. Prevented by INV-DUR-035."
   - "An operator goes back to an older version, which then refuses the database, and nothing runs until somebody finds out why. Prevented by INV-DUR-054."
 

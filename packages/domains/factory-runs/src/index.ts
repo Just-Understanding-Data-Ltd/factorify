@@ -1,5 +1,6 @@
 export * from "./api";
 export * from "./published-file";
+export * from "./kept-file";
 export * from "./local-files";
 export * from "./r2-s3";
 export * from "./stored-rows";

@@ -1,7 +1,7 @@
 /** Making media on a machine: each paid job is started once, remembered in the run's journal, and its file saved. */
 import { createHash } from "node:crypto";
-import { createWriteStream, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, createWriteStream, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
@@ -89,6 +89,15 @@ const localError = (what: string, error: string) =>
 const onDisk = <A>(what: string, work: () => A): Effect.Effect<A, MediaProviderError> =>
   Effect.try({ try: work, catch: (error) => localError(what, String(error)) });
 
+const writeThrough = (path: string): void => {
+  const file = openSync(path, "r");
+  try {
+    fsyncSync(file);
+  } finally {
+    closeSync(file);
+  }
+};
+
 /** Try again a few times, seconds apart, what may succeed later. */
 const patiently = <A>(work: Effect.Effect<A, MediaProviderError>) =>
   Effect.retry(work, { while: ({ retryable }) => retryable, schedule: Schedule.exponential("2 seconds"), times: 4 });
@@ -169,7 +178,12 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
       const part = `${target}.part`;
       if ("bytes" in content) yield* onDisk("save the file", () => writeFileSync(part, content.bytes));
       else yield* download(content.url, content.headers ?? {}, part);
-      yield* onDisk("save the file", () => renameSync(part, target));
+      // The job's note in the journal names this file, and without it a power cut would have the job paid for again.
+      yield* onDisk("save the file", () => {
+        writeThrough(part);
+        renameSync(part, target);
+      });
+      yield* Effect.ignore(onDisk("save the file", () => writeThrough(dirname(target))));
       return path;
     });
 
