@@ -182,7 +182,7 @@ export const makeQueueKeeper = (
     const itsTurn = passedOver && mayStart(passedOver.queues, { ...view, ahead: line.slice(0, line.indexOf(passedOver)) }) ? passedOver.queues : [];
     refused = refused.filter((needs) => {
       const wanted = queuesOf(needs);
-      return !sameQueues(itsTurn, wanted) && !mayStart(wanted, view);
+      return !wanted.every((queue) => itsTurn.includes(queue)) && !mayStart(wanted, view);
     });
     const isFree = (queue: WorkerQueue) =>
       // Nobody can say what is left while another worker takes some of it.

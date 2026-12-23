@@ -251,6 +251,22 @@ describe("room on a GPU that two queues share", () => {
   });
 
   // @spec INV-WF-062
+  it("is offered to the run it was kept for, also when a step of another run was refused a part of that", async () => {
+    const queues = keeper({ film, render: { slots: 2, memoryGb: 30 }, agent: 1 });
+    queues.look(roomy);
+    const first = taking(queues, ["render"]);
+    await first.answer();
+    await taking(queues, ["film", "render"]).answer();
+    const all = ["film", "render", "agent"];
+    await claim(queues, all);
+    clock.atMs = 5 * MINUTE_MS;
+    await first.leave();
+    const offered = await Effect.runPromise(queues.claimWithRoom((free, noRoomFor) => Effect.succeed({ job: {}, free, noRoomFor })));
+    expect(offered).toMatchObject({ free: all, noRoomFor: [] });
+    expect(await taking(queues, all).answer()).toBe("taken");
+  });
+
+  // @spec INV-WF-062
   it("is no longer kept once that run went elsewhere, or this worker takes no more runs", async () => {
     for (const giveUp of [(queues: ReturnType<typeof keeper>) => claim(queues), (queues: ReturnType<typeof keeper>) => queues.takeNoRuns()]) {
       clock.atMs = 0;
