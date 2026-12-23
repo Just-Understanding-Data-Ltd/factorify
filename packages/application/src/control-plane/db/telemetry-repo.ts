@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { SpendSummarySchema } from "@domains/spend/api";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { newId } from "@factorify/runtime";
 import type { ControlPlaneError } from "../schemas";
@@ -10,13 +11,7 @@ const decodeActiveArms = Schema.decodeUnknownSync(
 );
 
 const Total = Schema.Struct({ total: Schema.NullOr(Schema.Number) });
-const ProviderSpend = Schema.Struct({ provider_id: Schema.String, cost_kind: Schema.String, total_millicents: Schema.Number });
-
-interface SpendSummary {
-  readonly dailyUtcMillicents: number;
-  readonly totalMillicents: number;
-  readonly byProvider: ReadonlyArray<typeof ProviderSpend.Type>;
-}
+const ProviderSpend = SpendSummarySchema.fields.byProvider.value;
 
 export const makeTelemetryRepo = (db: SqliteDb) => {
   const nowIso = () => new Date().toISOString();
@@ -101,7 +96,7 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
         return { updatedArms, decayFactor: factor };
       }),
 
-    getSpendSummary: (): Effect.Effect<SpendSummary, ControlPlaneError> =>
+    getSpendSummary: (): Effect.Effect<typeof SpendSummarySchema.Type, ControlPlaneError> =>
       Effect.gen(function* () {
         const dayPrefix = nowIso().slice(0, 10);
         const daily = yield* db.get(
