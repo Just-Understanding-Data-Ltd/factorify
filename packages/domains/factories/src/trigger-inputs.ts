@@ -3,12 +3,19 @@ import { Schema } from "effect";
 import { RunPayloadJsonSchema, RunPrioritySchema } from "@domains/factory-runs/api";
 import { WebhookFilterRuleSchema, WebhookPayloadMapEntrySchema } from "./webhook-trigger-schema";
 
+/** The most runs that a schedule starts each time. */
+export const MAX_BATCH_SIZE = 50;
+
 /** What a schedule may leave out, whether it is created or changed. */
 const ScheduleOptions = {
   timezone: Schema.optional(Schema.String),
   status: Schema.optional(Schema.Literals(["active", "paused"])),
   overlapPolicy: Schema.optional(Schema.Literals(["skip", "allow", "buffer_one", "cancel_other"])),
-  batchSize: Schema.optional(Schema.Finite),
+  batchSize: Schema.optional(
+    Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: MAX_BATCH_SIZE }, { message: `Expected a whole number from 1 to ${MAX_BATCH_SIZE}` }))).annotate({
+      description: "How many runs it starts each time",
+    }),
+  ),
   priority: Schema.optional(RunPrioritySchema),
   payloadJson: Schema.optional(RunPayloadJsonSchema),
 };

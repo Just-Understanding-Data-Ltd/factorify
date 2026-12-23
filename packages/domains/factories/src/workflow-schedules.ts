@@ -24,7 +24,7 @@ import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, new
 import { computeDueSlots, computeNextFire, computeUpcomingFireIsos } from "./schedule";
 import type { ScheduleFiringSchema, WorkflowScheduleView } from "./schedule-schema";
 import { workflowSchedules } from "./schema";
-import type { CreateScheduleInput, UpdateScheduleInput } from "./trigger-inputs";
+import { type CreateScheduleInput, MAX_BATCH_SIZE, type UpdateScheduleInput } from "./trigger-inputs";
 
 export type WorkflowSchedule = typeof workflowSchedules.$inferSelect;
 
@@ -52,10 +52,10 @@ const cancelEarlierRuns = (
     return cancelled instanceof ControlPlaneError ? [] : cancelled.events;
   });
 
-const MAX_BATCH = 50;
 const SMALL_STEP_MS = 3_600_000;
 
-const clampBatch = (size: number): number => Math.max(1, Math.min(MAX_BATCH, Math.floor(size)));
+/** A schedule from before other numbers were refused may still have one. */
+const clampBatch = (size: number): number => Math.max(1, Math.min(MAX_BATCH_SIZE, Math.floor(size)));
 
 const notFound = (id: string) => refuse("not_found", `Schedule "${id}" not found`);
 
@@ -330,7 +330,7 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
             timezone,
             status: input.status ?? "active",
             overlap_policy: input.overlapPolicy ?? "skip",
-            batch_size: clampBatch(input.batchSize ?? 1),
+            batch_size: input.batchSize ?? 1,
             priority: input.priority ?? "normal",
             payload_json: payloadJson,
             next_run_at: nextRunAt,
@@ -367,7 +367,7 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
           timezone,
           status: patch.status ?? existing.status,
           overlap_policy: patch.overlapPolicy ?? existing.overlap_policy,
-          batch_size: patch.batchSize !== undefined ? clampBatch(patch.batchSize) : existing.batch_size,
+          batch_size: patch.batchSize ?? existing.batch_size,
           priority: patch.priority ?? existing.priority,
           payload_json: payloadJson,
           next_run_at: nextRunAt,

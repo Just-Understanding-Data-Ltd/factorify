@@ -46,6 +46,15 @@ describe("schedule use cases", () => {
     expect(refused.code).toBe("bad_request");
     expect(refused.message).toContain("schedules.create");
   });
+
+  it("refuses a number of runs that it would have to change, and takes one that it keeps", async () => {
+    const batch = (batchSize: number) => decodeUseCaseInput(updateSchedule.id, updateSchedule.input, { scheduleId: "sch_1", batchSize });
+    for (const batchSize of [0, -1, 51]) {
+      expect(await failureOf(batch(batchSize)), String(batchSize)).toMatchObject({ code: "bad_request", message: expect.stringContaining("from 1 to 50") });
+    }
+    expect((await failureOf(batch(2.5))).message).toContain("an integer");
+    for (const batchSize of [1, 50]) expect(await run(batch(batchSize))).toMatchObject({ batchSize });
+  });
 });
 
 describe("control-plane use case registry", () => {
