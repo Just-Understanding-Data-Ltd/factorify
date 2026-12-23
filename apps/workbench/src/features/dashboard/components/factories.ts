@@ -16,7 +16,7 @@ import type { FactoryRow } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
 
 const ShapeMsg = UiSchema.TaggedEnum({ WentTo: { route: WorkbenchRoute } });
-const runPage = (runId: string, stage?: string) => WorkbenchRoute.WorkflowDetail({ params: { runId }, search: stage === undefined ? {} : { tab: "dag", stage } });
+const runPage = (runId: string, stage?: string) => WorkbenchRoute.WorkflowDetail({ params: { runId }, search: stage === undefined ? {} : { stage } });
 
 /** What a workflow does, as its factory's latest run shows it: code has no list of steps to draw. */
 export const FactoryShape = Html.component({

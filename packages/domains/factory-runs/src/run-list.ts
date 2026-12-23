@@ -221,7 +221,6 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
     firstRunAt: (): Effect.Effect<string | null, ControlPlaneError> =>
       attempt("get", () => db.select({ at: factoryRuns.created_at }).from(factoryRuns).where(notAProposal).orderBy(asc(factoryRuns.created_at)).limit(1).get()?.at ?? null),
 
-    /** How the runs of all factories do, by bucket, score and hour. */
     /** How many runs there are in each bucket, and in all. */
     analytics: () => attempt("all", () => ({ bucketCounts: db.select({ ...Record.map(BUCKETS, countIf), all: count() }).from(factoryRuns).where(notAProposal).get() ?? {} })),
   };

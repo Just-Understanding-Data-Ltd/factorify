@@ -15404,58 +15404,10 @@
             "additionalProperties": {
               "type": "number"
             }
-          },
-          "scoreBuckets": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "bucket": {
-                  "type": "string"
-                },
-                "cnt": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "bucket",
-                "cnt"
-              ],
-              "additionalProperties": true
-            }
-          },
-          "hourlyThroughput": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "hour": {
-                  "type": "string"
-                },
-                "passed": {
-                  "type": "number"
-                },
-                "failed": {
-                  "type": "number"
-                },
-                "total": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "hour",
-                "passed",
-                "failed",
-                "total"
-              ],
-              "additionalProperties": true
-            }
           }
         },
         "required": [
-          "bucketCounts",
-          "scoreBuckets",
-          "hourlyThroughput"
+          "bucketCounts"
         ],
         "additionalProperties": true
       },
@@ -24806,7 +24758,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Count the runs for the dashboard: by bucket of the run list, by score and by hour.",
+        "summary": "Count the runs in each bucket of the run list, and all of them.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
@@ -24846,7 +24798,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Read what came of the runs in a range of days: how many passed and how many did not, their scores and what was billed.",
-        "description": "In all, and for every step of the range, also one in which nothing happened: hours for one or two days, days for up to 92, weeks that begin on Monday for up to a year, and months after that. `compareFrom` and `compareTo` name other days to hold it against. While the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole. For operators: needs the operator token when the control plane has one.",
+        "description": "In all, and for every step of the range, also one in which nothing happened: hours for one or two days, days for up to 92, weeks that begin on Monday for up to a year, and months after that. `compareFrom` and `compareTo` name other days to hold it against, in steps of as many days as those of the range. While the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -24870,7 +24822,7 @@
             "name": "to",
             "in": "query",
             "required": true,
-            "description": "",
+            "description": "The last day.",
             "schema": {
               "type": "string"
             }
