@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, count, countDistinct, desc, eq, gt, gte, inArray, isNull, max, notExists, type SQL, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { isRunStatus, OPEN_RUN_STATUSES, recordedFor, type RunStatus } from "@domains/factory-runs";
+import { CLOSING_EVENTS, isRunStatus, OPEN_RUN_STATUSES, recordedFor, type RunStatus } from "@domains/factory-runs";
 import { factoryEvents, factoryRuns } from "@domains/factory-runs/schema";
 import { PROPOSAL_FACTORY_ID, ProposalInput } from "@factorify/optimizer/proposal";
 import { type ControlPlaneSqlite, isJsonObject } from "@factorify/runtime";
@@ -198,7 +198,7 @@ export const countUndecidedProposals = (db: ControlPlaneSqlite, factoryId: strin
     .get()?.n ?? 0;
 
 /** What a run has when it has ended with its work done or given up. */
-export const ENDING_EVENTS = ["run_passed", "run_failed", "run_rejected"] as const;
+export const ENDING_EVENTS = ["passed", "failed", "rejected"].flatMap((status) => CLOSING_EVENTS[status] ?? []);
 
 /** When a proposal was last made for this factory, or was last looked for and found to have nothing to learn from. */
 const lastLookedAt = (db: ControlPlaneSqlite, factoryId: string): string => {
@@ -224,7 +224,7 @@ export const countRunsSinceProposal = (db: ControlPlaneSqlite, factoryId: string
       and(
         eq(factoryEvents.factory_id, factoryId),
         gt(factoryEvents.occurred_at, lastLookedAt(db, factoryId)),
-        reward ? recordedFor(reward) : inArray(factoryEvents.event_type, [...ENDING_EVENTS]),
+        reward ? recordedFor(reward) : inArray(factoryEvents.event_type, ENDING_EVENTS),
       ),
     )
     .get()?.n ?? 0;

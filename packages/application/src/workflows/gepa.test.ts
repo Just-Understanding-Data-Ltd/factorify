@@ -557,6 +557,28 @@ describe("what limits proposals", () => {
     expect(test.proposals()).toBe(2);
   });
 
+  // Such a run ends with an event of its own, which was not in the list that proposals went by.
+  // @spec INV-GEPA-009
+  it("counts and learns from a run that a judge turned down before its worker went away for good", async () => {
+    const test = await news({ enabled: true, everyRuns: 3 });
+    await run(Effect.gen(function* () {
+      yield* test.push("lost", "news");
+      const attempt = yield* test.take("lost");
+      yield* attempt.startStep("draft");
+      yield* attempt.finishStep("draft", ok({ value: "Text", thread: { instanceId: "claude", sessionId: "s", turn: 1 } }), { agents: [{ agent: "writer", instanceId: "claude" }] });
+      yield* attempt.judge("check", 40);
+      const retry = { ...defaultFactorifyConfig.retry, maxAttempts: 1 };
+      // Its lease has run out by then.
+      yield* test.deps.dispatch.reclaimStaleWorkers({ ttlSec: 3_600, retry, now: new Date(Date.now() + 600_000) });
+    }));
+    expect(test.runRow("lost")).toMatchObject({ status: "failed", rubric_score: 40 });
+    expect(test.events("run_dead_lettered")).toMatchObject([{ run_id: "lost" }]);
+    await test.article("good-1", 95);
+    await test.article("good-2", 95);
+    await test.sweepNow();
+    expect({ proposals: test.proposals(), skipped: test.events("gepa_proposal_skipped") }).toEqual({ proposals: 1, skipped: [] });
+  });
+
   it("looks again only after as many new runs when there was nothing to learn from", async () => {
     const test = await news({ enabled: true, everyRuns: 2 });
     await test.article("r1", 95);
