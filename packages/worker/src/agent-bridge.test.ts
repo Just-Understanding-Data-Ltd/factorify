@@ -76,13 +76,13 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
   const client = makeControlPlaneClient({ baseUrl: "http://cp.test", bearerToken: "t", workerId: "w1" });
   const run = { id: "run_fake", factory_id: "f", queue_id: "default", arm_id: "default", title: "t", current_stage: "build", manifest_json: "{}", attempts: 1 };
   /** Answer the message that waits in the conversation. */
-  const answer = (options: { readonly signal?: AbortSignal; readonly spendLimits?: ClaimSpendLimits } = {}): Promise<AgentTurnOutcome> =>
+  const answer = ({ timeoutMs = 180_000, ...options }: { readonly signal?: AbortSignal; readonly spendLimits?: ClaimSpendLimits; readonly timeoutMs?: number } = {}): Promise<AgentTurnOutcome> =>
     Effect.runPromise(
       Effect.gen(function* () {
         const conversations = yield* client.getConversations(run.id);
         const waiting = must(pendingOperatorTurn(conversations.messages), "a message to answer");
         const its = conversations.sessions.find(({ session_id }) => session_id === waiting.session_id);
-        return yield* runAgentTurn({ run, client, conversations, message: waiting, session: its, workspacePath, signal: new AbortController().signal, stage: { timeoutMs: 180_000, model: undefined }, ...options });
+        return yield* runAgentTurn({ run, client, conversations, message: waiting, session: its, workspacePath, signal: new AbortController().signal, stage: { timeoutMs, model: undefined }, ...options });
       }),
     );
   return { bin, answer, posted, transcript: () => posted.filter(({ path }) => path.endsWith("/messages") || path.endsWith("/sessions")) };
@@ -240,7 +240,7 @@ describe("an agent's turn", () => {
   it("may be tried again on a key only when nothing had been bought", async () => {
     const { answer } = fakeClaudeTurn([], { sessions: [session("s1", "openai-compat")] });
     const controlPlane = globalThis.fetch;
-    let service = () => new Response("", { status: 503 });
+    let service: () => Response | Promise<Response> = () => new Response("", { status: 503 });
     vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
       const url = requestUrl(input);
       if (url.endsWith("/chat/completions")) return Promise.resolve(service());
@@ -253,6 +253,10 @@ describe("an agent's turn", () => {
     const cutShort = await answer();
     expect(cutShort).toMatchObject({ ok: false, errorMessage: "The service stopped in the middle of its answer" });
     expect(cutShort.retryable).toBeUndefined();
+    service = () => new Promise(() => undefined);
+    const late = await answer({ timeoutMs: 50 });
+    expect(late).toMatchObject({ ok: false, errorSignature: "agent_timed_out" });
+    expect(late.retryable).toBeUndefined();
   });
 });
 
