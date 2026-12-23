@@ -84,13 +84,13 @@ export class DeleteProviderCommand extends Command.Service<DeleteProviderCommand
 export class StartProviderOAuthCommand extends Command.Service<StartProviderOAuthCommand>()(
   "workbench/StartProviderOAuth",
   {
-    args: { providerId: Schema.String, authMethod: optStr },
+    args: { providerId: Schema.String },
     success: ProviderOAuthFlowResponseSchema,
     error: WorkbenchApiError,
     invalidates: () => [ProvidersTag],
   },
 ) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ providerId, authMethod }) => api.startProviderOAuth(providerId, authMethod)));
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ providerId }) => api.startProviderOAuth(providerId)));
 }
 
 export class SubmitProviderOAuthCodeCommand extends Command.Service<SubmitProviderOAuthCodeCommand>()(

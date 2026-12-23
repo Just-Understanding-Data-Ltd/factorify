@@ -301,8 +301,7 @@ const makeClient = () => {
       call(ProviderResponseSchema, cp.providers.updateProvider, { ...p, providerId }),
     clearProviderApiKey: (providerId: string) => call(ProviderResponseSchema, cp.providers.clearProviderApiKey, { providerId }),
     deleteCustomProvider: (providerId: string) => call(ApiAckResponseSchema, cp.providers.deleteProvider, { providerId }),
-    startProviderOAuth: (providerId: string, authMethod?: string) =>
-      call(ProviderOAuthFlowResponseSchema, cp.providers.startProviderOAuth, { providerId, authMethod: authMethod || undefined }),
+    startProviderOAuth: (providerId: string) => call(ProviderOAuthFlowResponseSchema, cp.providers.startProviderOAuth, { providerId }),
     submitProviderOAuthCode: (providerId: string, flowId: string, code: string) =>
       call(ProviderOAuthFlowResponseSchema, cp.providers.submitProviderOAuthCode, { providerId, flowId, code }),
     cancelProviderOAuth: (providerId: string, flowId: string) =>

@@ -47,13 +47,6 @@ const AUTH_MODE_OPTIONS = [
   { value: "oauth", label: "OAuth Subscription (CLI)" },
 ];
 
-const oauthMethodForProtocol = (protocol: string): string => {
-  if (protocol === "claude-agent-rpc") return "claudeai";
-  if (protocol === "codex-app-server") return "chatgpt";
-  if (protocol === "agy-stream-json") return "google";
-  return "oauth";
-};
-
 const ProvidersMsg = UiSchema.TaggedEnum({
   SelectProvider: { providerId: Schema.String },
   SetAuthMode: { mode: Schema.Literals(["oauth", "api_key"]) },
@@ -65,7 +58,7 @@ const ProvidersMsg = UiSchema.TaggedEnum({
   SaveProvider: { providerId: Schema.String },
   ClearApiKey: { providerId: Schema.String },
   DeleteProvider: { providerId: Schema.String },
-  StartOAuth: { providerId: Schema.String, protocol: Schema.String },
+  StartOAuth: { providerId: Schema.String },
   SubmitOAuthCode: { providerId: Schema.String, flowId: Schema.String },
   CancelOAuth: { providerId: Schema.String, flowId: Schema.String },
   OpenAddModal: {},
@@ -212,12 +205,9 @@ export const ProvidersPage = Html.component({
         $.evolve({ busy: true, selectedId: "claude", draftProviderId: "", apiKeyInput: "" }).run(
           DeleteProviderCommand.make({ providerId }).pipe(ends(() => did(`Deleted custom provider ${providerId}`))),
         ),
-      StartOAuth: ({ providerId, protocol }) =>
+      StartOAuth: ({ providerId }) =>
         $.evolve({ busy: true, oauthCodeInput: "" }).run(
-          StartProviderOAuthCommand.make({
-            providerId,
-            authMethod: oauthMethodForProtocol(protocol),
-          }).pipe(ends(() => did(`Started OAuth sign-in for ${providerId}`))),
+          StartProviderOAuthCommand.make({ providerId }).pipe(ends(() => did(`Started OAuth sign-in for ${providerId}`))),
         ),
       SubmitOAuthCode: ({ providerId, flowId }) => {
         if (!$.model.oauthCodeInput.trim()) return $.model;
@@ -426,12 +416,7 @@ export const ProvidersPage = Html.component({
                                 size: "xs",
                               })
                                 .prop("disabled", model.busy)
-                                .on("click", () =>
-                                  ProvidersMsg.StartOAuth({
-                                    providerId: selected.providerId,
-                                    protocol: selected.protocol,
-                                  }),
-                                )
+                                .on("click", () => ProvidersMsg.StartOAuth({ providerId: selected.providerId }))
                                 .children(
                                   selected.oauthStatus === "authenticated" ? "Re-Authenticate OAuth" : "Sign In with OAuth",
                                 ),

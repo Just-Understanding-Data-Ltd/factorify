@@ -85,6 +85,7 @@ describe("the provider settings", () => {
     signingIn(null)
       .type(model, "opus")
       .click(button("Sign In with OAuth"))
+      .expectHas(StartProviderOAuthCommand.make({ providerId: "claude" }).pipe(anyAnswer))
       .resolve(StartProviderOAuthCommand, { flow })
       .sent(ToastProvider, toast.success({ id: `prov-${started}`, title: started }))
       .expect(model).toHaveValue("opus")
