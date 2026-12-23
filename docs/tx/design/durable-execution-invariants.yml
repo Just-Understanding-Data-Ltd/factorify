@@ -62,6 +62,7 @@ data_model: |
   | workflow_signals.signal_name | `__cancel` | A cancel request on a running run: delivered while it is open, consumed once the run is cancelled (INV-DUR-007) |
   | workflow_journal.status | invalidated | A forgotten result kept for history (INV-DUR-020) |
   | factory_runs.manifest_json | factoryVersion, workflow { name, version } | Written when the run is created (INV-DUR-006) |
+  | factory_runs.history_pruned_at | ISO-8601 UTC, or NULL | When retention deleted the finished entries of the run, which cannot be resumed after it (INV-DUR-050) |
   | factory_runs.parent_close_policy | terminate, request_cancel, abandon | What a child does when its parent ends (INV-DUR-026) |
 
   Each transition writes one factory_events row with { fromStatus, toStatus, kind, attempt, reason? }.
@@ -253,8 +254,14 @@ invariants:
     enforcement: integration_test
     subsystem: import
     test_ref: packages/application/src/control-plane/import/import.test.ts
+  - id: INV-DUR-050
+    rule: "When retention has deleted the finished entries of a run, the control plane shall refuse to resume it or send it back, saying that its history was deleted and that its input can be queued again as a new run, and the workbench shall show that in place of the button."
+    enforcement: integration_test
+    subsystem: run-lifecycle
+    test_ref: packages/application/src/control-plane/run-workflow/pruned-history.test.ts
 
 failure_modes:
+  - "A run that failed at its last step is resumed months later, when its history is gone, and pays for every step again. Prevented by INV-DUR-050."
   - "A late reviewer decision revives a cancelled or timed-out run. Prevented by INV-DUR-002 and INV-DUR-017."
   - "The control plane crashes after commit and before emit, so the event log misses a transition. Prevented by INV-DUR-003."
   - "Two writers race on one run (approval and cancel, completion and terminate): the loser's conditional update matches no row and reports conflict (INV-DUR-001)."

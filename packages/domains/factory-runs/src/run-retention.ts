@@ -4,11 +4,11 @@
  * status for longer than the retention period. Open runs keep all of their history, and the
  * append-only logs (factory_events, audit_log) are never touched.
  */
-import { inArray, sql } from "drizzle-orm";
+import { and, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, idsOf } from "@factorify/runtime";
 import { TERMINAL_RUN_STATUSES } from "./run-status";
-import { runActivities, runSpans, workflowJournal, workflowSignals } from "./schema";
+import { factoryRuns, runActivities, runSpans, workflowJournal, workflowSignals } from "./schema";
 
 /** Rows deleted per history table. */
 export interface PrunedHistoryCounts {
@@ -57,13 +57,17 @@ const closedRunsWithHistory = (tx: ControlPlaneSqlite, cutoff: string, limit: nu
 /** Prune one batch in one transaction: the runs are chosen and their history deleted together. */
 const pruneBatch = (
   db: ControlPlaneSqlite,
-  cutoff: string,
-  batchSize: number,
+  { cutoff, batchSize, at }: { readonly cutoff: string; readonly batchSize: number; readonly at: string },
 ): { readonly runs: number; readonly deleted: PrunedHistoryCounts } =>
   db.transaction(
     (tx) => {
       const runIds = [...closedRunsWithHistory(tx, cutoff, batchSize)];
       if (runIds.length === 0) return { runs: 0, deleted: NONE_PRUNED };
+      // Resumed, a run without its journal would do all of it again.
+      tx.update(factoryRuns)
+        .set({ history_pruned_at: at })
+        .where(and(inArray(factoryRuns.id, runIds), sql`EXISTS (SELECT 1 FROM workflow_journal WHERE run_id = ${factoryRuns.id} AND status = 'completed')`))
+        .run();
       const changes = (result: { readonly changes: number | bigint }) => Number(result.changes);
       return {
         runs: runIds.length,
@@ -92,7 +96,7 @@ export const pruneClosedRunHistory = (
     let prunedRuns = 0;
     let deleted = NONE_PRUNED;
     for (;;) {
-      const batch = pruneBatch(db, cutoff, limit);
+      const batch = pruneBatch(db, { cutoff, batchSize: limit, at: now.toISOString() });
       prunedRuns += batch.runs;
       deleted = addCounts(deleted, batch.deleted);
       if (batch.runs < limit) return { prunedRuns, deleted };

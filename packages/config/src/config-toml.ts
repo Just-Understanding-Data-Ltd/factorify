@@ -141,7 +141,7 @@ export const renderDocumentedConfigToml = (
     `catch_up_window_sec = ${cfg.schedules.catchUpWindowSec}`,
     "",
     "[retention]",
-    "# Journal, signals, activities and spans of a closed run are pruned after this many days.",
+    "# Journal, signals, activities and spans of a closed run are pruned after this many days, and it cannot be resumed after that.",
     "# factory_events and audit_log are kept forever.",
     `closed_run_history_days = ${cfg.retention.closedRunHistoryDays}`,
     "",

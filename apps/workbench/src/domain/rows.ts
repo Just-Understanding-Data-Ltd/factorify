@@ -85,6 +85,8 @@ export const RunRowSchema = Schema.Struct({
   blocker_count: NullableNumber,
   /** What the run earned its arm, from 0 to 1; null while it is no trial of it. Absent from an older control plane. */
   arm_reward: Schema.optionalKey(NullableNumber),
+  /** When what the run had finished was deleted, after which it cannot be resumed. Absent from an older control plane. */
+  history_pruned_at: Schema.optionalKey(NullableString),
   human_verdict: NullableString,
   final_artifact_uri: NullableString,
   final_artifact_sha256: NullableString,

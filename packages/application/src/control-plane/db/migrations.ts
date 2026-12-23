@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { PLACE_SQL, retireStageRuns } from "@domains/factory-runs";
+import { PLACE_SQL, retireStageRuns, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
 import type { ControlPlaneError } from "../schemas";
 import type { SqliteDb } from "./sqlite";
 
@@ -776,6 +776,19 @@ const ensureColumns = (
   });
 
 /**
+ * Runs whose history was deleted before that was noted with them. The column comes in the same
+ * transaction: whether it is there says whether this has been done.
+ */
+const notePrunedRuns = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
+  db.withImmediateTx(() => {
+    if (columnsOf(db, "factory_runs").has("history_pruned_at")) return;
+    db.raw.exec(`ALTER TABLE factory_runs ADD COLUMN history_pruned_at TEXT;
+      UPDATE factory_runs SET history_pruned_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE attempts > 0 AND status IN (${TERMINAL_RUN_STATUSES.map((status) => `'${status}'`).join()})
+          AND id NOT IN (SELECT run_id FROM run_activities) AND id NOT IN (SELECT run_id FROM workflow_journal)`);
+  });
+
+/**
  * Factories were once lists of JSON stages, in the column stages_json. Their open runs end, for
  * nothing carries them out, and the column goes in the same transaction: whether it is there says
  * whether this has been done.
@@ -822,6 +835,7 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     // One commit for them all: each commit waits for the disk, and a new database has some 150 statements.
     yield* db.withImmediateTx(() => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL));
     yield* ensureColumns(db, "factory_runs", FACTORY_RUNS_EXTRA_COLUMNS);
+    yield* notePrunedRuns(db);
     yield* ensureColumns(db, "queues", QUEUES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workers", WORKERS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workflow_journal", WORKFLOW_JOURNAL_EXTRA_COLUMNS);

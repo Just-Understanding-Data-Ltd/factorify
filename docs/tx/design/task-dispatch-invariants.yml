@@ -184,7 +184,7 @@ invariants:
     subsystem: api-idempotency
     test_ref: packages/application/src/control-plane/use-cases/read-only.test.ts
   - id: INV-DISPATCH-024
-    rule: "When retention runs, the control plane shall delete workflow_journal, workflow_signals, run_activities and run_spans rows only for runs in a terminal status whose updated_at is older than the retention period, and shall never delete a row belonging to a non-terminal run."
+    rule: "When retention runs, the control plane shall delete workflow_journal, workflow_signals, run_activities and run_spans rows only for runs in a terminal status whose updated_at is older than the retention period, and shall never delete a row belonging to a non-terminal run. An open parent shall still replay with the result of a child whose history was deleted."
     enforcement: integration_test
     subsystem: retention
     test_ref: packages/application/src/control-plane/db/run-retention.test.ts

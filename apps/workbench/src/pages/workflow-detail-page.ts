@@ -358,6 +358,7 @@ export const WorkflowDetailPage = Html.component({
         // A run is shown by its journal's entries. One from before workflows were code has none, only what it did.
         const { workflowRun } = data;
         const entries = workflowRun?.entries;
+        const historyDeleted = data.run.history_pruned_at != null;
         const groups = entries ? [] : buildCompactGroups(data);
         const entryActions: EntryActions<typeof DetailMsg.Type> = {
           resuming: model.resuming,
@@ -502,7 +503,8 @@ export const WorkflowDetailPage = Html.component({
             messages: data.agentThread,
             streamItems: data.streamItems ?? [],
             pendingApprovals: data.pendingApprovals,
-            readOnly: workflowRun === undefined,
+            readOnly: workflowRun === undefined || historyDeleted,
+            readOnlyBecause: historyDeleted ? "The history of this run was deleted, so it cannot be resumed. Queue its input again as a new run." : undefined,
             onClose: DetailMsg.CloseAgentDrawer(),
             onSelectSession: (sessionId) => DetailMsg.DrawerSelectSession({ sessionId }),
             onProtocolChange: (protocol) => DetailMsg.DrawerProtocolChanged({ protocol }),

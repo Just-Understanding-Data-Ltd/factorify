@@ -78,7 +78,7 @@ parent_close_policy = "request_cancel"
 catch_up_window_sec = 3600
 
 [retention]
-# Journal, signals, activities and spans of a closed run are pruned after this many days.
+# Journal, signals, activities and spans of a closed run are pruned after this many days, and it cannot be resumed after that.
 # factory_events and audit_log are kept forever.
 closed_run_history_days = 90
 

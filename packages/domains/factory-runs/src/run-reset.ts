@@ -48,6 +48,7 @@ const RunRows = Schema.Array(
     arm_id: Schema.String,
     arm_reward: Schema.NullOr(Schema.Number),
     manifest_json: Schema.String,
+    history_pruned_at: Schema.NullOr(Schema.String),
   }),
 );
 
@@ -75,7 +76,7 @@ const planAgain = (
 };
 
 /**
- * Check a reset without writing anything: the run exists, may be reset from its status (any but
+ * Check a reset without writing anything: the run exists, still has its history (INV-DUR-050), may be reset from its status (any but
  * running), carries out a workflow, and has `toStage` in its journal. A reset that names no step
  * tries again what failed.
  */
@@ -85,9 +86,12 @@ export const planRunReset = (
 ): { readonly ok: true; readonly plan: RunResetPlan } | RunResetRefusal => {
   const { runId, toStage } = params;
   const [run] = Schema.decodeUnknownSync(RunRows)(
-    db.all(sql`SELECT status, current_stage, queue_id, factory_id, arm_id, arm_reward, manifest_json FROM factory_runs WHERE id = ${runId}`),
+    db.all(sql`SELECT status, current_stage, queue_id, factory_id, arm_id, arm_reward, manifest_json, history_pruned_at FROM factory_runs WHERE id = ${runId}`),
   );
   if (!run) return { ok: false, code: "not_found", message: `Run "${runId}" not found` };
+  if (run.history_pruned_at !== null) {
+    return { ok: false, code: "conflict", message: `The history of run "${runId}" was deleted, so it cannot go on from where it was. Queue its input again as a new run` };
+  }
   const fromStatus = run.status;
   if (!isRunStatus(fromStatus) || !isLegalRunTransition(fromStatus, "queued", "reset")) {
     return {
