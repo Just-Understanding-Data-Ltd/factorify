@@ -810,6 +810,27 @@ describe("running a command", () => {
     expect(await failureOf(runCommand({ command: node(`process.kill(process.pid,"SIGKILL")`) }))).toMatchObject({ signature: "command_exit_137" });
   });
 
+  // @spec INV-WF-096
+  it("counts what it spent also when it printed too much to keep", async () => {
+    const { step, costs } = await claimed();
+    const { runCommand } = await step("voice");
+    const talkative = runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:250,providerId:"voice",words:"a".repeat(400000)}))`) });
+    expect(await failureOf(talkative)).toMatchObject({ signature: "output_too_long" });
+    expect(costs).toEqual([["voice", 250, "voice"]]);
+  });
+
+  // @spec INV-WF-095
+  it("keeps what it answered when its cost is no number, and counts a part of a millicent as a whole one", async () => {
+    const { step, costs } = await claimed();
+    const { runCommand } = await step("voice");
+    const say = (cost: string) => run(runCommand({ command: node(`process.stdout.write('{"costMillicents":${cost},"providerId":"voice"}')`) }));
+    expect(await say("null")).toContain("null");
+    expect(await say('"250"')).toContain("250");
+    expect(await say("-3")).toContain("-3");
+    await say("12.2");
+    expect(costs.filter(([, millicents]) => millicents !== 0)).toEqual([["voice", 13, "voice"]]);
+  });
+
   it("is stopped with its step, and what it had spent is still owed", async () => {
     const { step, ledger } = await claimed();
     const { runCommand, folder } = await step("voice");
