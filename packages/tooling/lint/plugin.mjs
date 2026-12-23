@@ -5,6 +5,7 @@ import domainSchema from "./rules/domain-schema.mjs";
 import effectCore from "./rules/effect-core.mjs";
 import effectPlatformIo from "./rules/effect-platform-io.mjs";
 import effectUi from "./rules/effect-ui.mjs";
+import featureBoundaries from "./rules/feature-boundaries.mjs";
 import importBoundaries from "./rules/import-boundaries.mjs";
 import maxFileLines from "./rules/max-file-lines.mjs";
 import noHiddenAny from "./rules/no-hidden-any.mjs";
@@ -27,6 +28,7 @@ export default {
     "effect-core": effectCore,
     "effect-platform-io": effectPlatformIo,
     "effect-ui": effectUi,
+    "feature-boundaries": featureBoundaries,
     "import-boundaries": importBoundaries,
     "max-file-lines": maxFileLines,
     "no-hidden-any": noHiddenAny,
