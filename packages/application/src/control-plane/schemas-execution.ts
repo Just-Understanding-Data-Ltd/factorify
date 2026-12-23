@@ -27,7 +27,6 @@ export const QueueCreateInputSchema = Schema.Struct({
   id: Schema.String,
   kind: Schema.optional(Schema.Literals(["intake", "resource"])),
   maxConcurrency: Schema.optional(Schema.Number),
-  priorityPolicy: Schema.optional(Schema.Literals(["fifo", "priority", "deadline"])),
   spendCapMillicents: Schema.optional(Schema.NullOr(Schema.Number)),
 });
 export type QueueCreateInput = typeof QueueCreateInputSchema.Type;

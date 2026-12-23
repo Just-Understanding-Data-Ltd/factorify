@@ -347,7 +347,7 @@ describe("control plane security regressions", () => {
     const { base, dir } = await boot();
     const post = (body: object) =>
       postJson(`${base}/v1/queues`, body);
-    expect((await post({ id: "paid", kind: "resource", maxConcurrency: 5, priorityPolicy: "fifo", spendCapMillicents: 250000 })).status).toBe(201);
+    expect((await post({ id: "paid", kind: "resource", maxConcurrency: 5, spendCapMillicents: 250000 })).status).toBe(201);
     expect((await post({ id: "paid", maxConcurrency: 2 })).status).toBe(201);
     const Queues = Schema.Struct({
       queues: Schema.Array(
@@ -355,14 +355,13 @@ describe("control plane security regressions", () => {
           id: Schema.String,
           kind: Schema.String,
           max_concurrency: Schema.Number,
-          priority_policy: Schema.String,
           spend_cap_millicents: Schema.NullOr(Schema.Number),
         }),
       ),
     });
     const { queues } = await readJson(fetch(`${base}/v1/queues`), Queues);
     const q = queues.find((x) => x.id === "paid");
-    expect(q).toMatchObject({ kind: "resource", max_concurrency: 2, priority_policy: "fifo", spend_cap_millicents: 250000 });
+    expect(q).toMatchObject({ kind: "resource", max_concurrency: 2, spend_cap_millicents: 250000 });
     expect(readFileSync(join(dir, "config.toml"), "utf8")).toContain("spend_cap_millicents = 250000");
     expect((await post({ id: "paid", spendCapMillicents: null })).status).toBe(201);
     const after = await readJson(fetch(`${base}/v1/queues`), Queues);

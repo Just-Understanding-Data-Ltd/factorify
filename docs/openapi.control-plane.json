@@ -713,21 +713,6 @@
               }
             ]
           },
-          "priorityPolicy": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "fifo",
-                  "priority",
-                  "deadline"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "spendCapMillicents": {
             "anyOf": [
               {

@@ -446,7 +446,7 @@ export const DashboardPage = Html.component({
         const kind = $.model.queueKindDraft === "resource" ? "resource" : "intake";
         const maxConcurrency = Math.max(1, Number($.model.queueConcDraft) || 3);
         return $.evolve({ busy: true }).run(
-          CreateQueueCommand.make({ id, kind, maxConcurrency, priorityPolicy: "priority" }).pipe(ends(() => did(`Queue "${id}" created (uncapped) and synced to config.toml`))),
+          CreateQueueCommand.make({ id, kind, maxConcurrency }).pipe(ends(() => did(`Queue "${id}" created (uncapped) and synced to config.toml`))),
         );
       },
       QueueAction: ({ queueId, action }) =>

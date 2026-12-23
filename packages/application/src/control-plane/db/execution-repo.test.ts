@@ -271,9 +271,9 @@ describe("claim filters", () => {
   it("skips a queue whose billed spend since UTC midnight reached its cap; no cap is no limit and a cap of 0 admits nothing", async () => {
     const t = await setup();
     await register(t, "w1");
-    await run(t.deps.execRepo.createOrUpdateQueue({ id: "q-capped", kind: "intake", maxConcurrency: 4, priorityPolicy: "priority", spendCapMillicents: 1000 }));
-    await run(t.deps.execRepo.createOrUpdateQueue({ id: "q-zero", kind: "intake", maxConcurrency: 4, priorityPolicy: "priority", spendCapMillicents: 0 }));
-    await run(t.deps.execRepo.createOrUpdateQueue({ id: "q-yesterday", kind: "intake", maxConcurrency: 4, priorityPolicy: "priority", spendCapMillicents: 1000 }));
+    await run(t.deps.execRepo.createOrUpdateQueue({ id: "q-capped", kind: "intake", maxConcurrency: 4, spendCapMillicents: 1000 }));
+    await run(t.deps.execRepo.createOrUpdateQueue({ id: "q-zero", kind: "intake", maxConcurrency: 4, spendCapMillicents: 0 }));
+    await run(t.deps.execRepo.createOrUpdateQueue({ id: "q-yesterday", kind: "intake", maxConcurrency: 4, spendCapMillicents: 1000 }));
     addRun(t, "run_capped", { queue: "q-capped", createdAt: "2026-12-21T06:00:00.000Z" });
     addRun(t, "run_zero", { queue: "q-zero", createdAt: "2026-12-21T07:00:00.000Z" });
     addRun(t, "run_yesterday", { queue: "q-yesterday", createdAt: "2026-12-21T08:00:00.000Z" });

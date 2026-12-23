@@ -76,7 +76,6 @@ describe("Factorify config.toml defaults & queue syncing", () => {
       id: "gpu-heavy",
       kind: "resource",
       maxConcurrency: 2,
-      priorityPolicy: "priority",
       spendCapMillicents: null,
     });
     expect(config.providerPacing.enabled).toBe(true);
@@ -119,8 +118,7 @@ describe("Factorify config.toml defaults & queue syncing", () => {
         id: "night",
         kind: "intake",
         maxConcurrency: 3,
-        priorityPolicy: "priority",
-        spendCapMillicents: null,
+          spendCapMillicents: null,
       }).toml,
     );
     expect(after.storage.workerUploadMaxMb).toBe(64);
@@ -153,7 +151,6 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     const queue = {
       kind: "intake",
       maxConcurrency: 1,
-      priorityPolicy: "fifo",
       spendCapMillicents: null,
     } as const;
     const added = upsertQueueInConfigToml(toml, { ...queue, id: "night" });
@@ -174,7 +171,7 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     expect(replaced.toml).not.toContain("max_concurrency = 5");
     expect(replaced.config.queues).toEqual([
       { ...queue, id: "morning" },
-      { id: "evening", kind: "intake", maxConcurrency: 3, priorityPolicy: "priority", spendCapMillicents: null },
+      { id: "evening", kind: "intake", maxConcurrency: 3, spendCapMillicents: null },
       { ...queue, id: "night" },
     ]);
     expect(replaced.config).toEqual(parseFactorifyConfigToml(replaced.toml));
@@ -184,7 +181,6 @@ describe("Factorify config.toml defaults & queue syncing", () => {
       id: "gpu",
       kind: "resource",
       maxConcurrency: 2,
-      priorityPolicy: "priority",
       spendCapMillicents: null,
     });
     expect(toml.startsWith("[spend]\nenforced = false\n")).toBe(true);

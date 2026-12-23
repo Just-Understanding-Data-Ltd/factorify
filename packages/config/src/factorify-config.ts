@@ -2,7 +2,6 @@ export interface FactorifyQueueConfig {
   readonly id: string;
   readonly kind: "intake" | "resource";
   readonly maxConcurrency: number;
-  readonly priorityPolicy: "fifo" | "priority" | "deadline";
   /** Null means no spend cap on this queue (default). */
   readonly spendCapMillicents: number | null;
 }
@@ -198,7 +197,6 @@ export const defaultFactorifyConfig: FactorifyConfig = {
       id: "default",
       kind: "intake",
       maxConcurrency: 3,
-      priorityPolicy: "priority",
       spendCapMillicents: null,
     },
   ],

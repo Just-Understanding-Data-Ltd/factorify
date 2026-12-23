@@ -17,7 +17,6 @@ describe("what config.toml says that does nothing", () => {
         "[[queues]]",
         'id = "gpu"',
         'kind = "resource"',
-        'priority_policy = "priority"',
         "spend_cap_millicents = 10",
         "[[machines]]",
         'name = "builder"',
@@ -31,6 +30,14 @@ describe("what config.toml says that does nothing", () => {
     }
     const example = readFileSync(new URL("../../../config.toml.example", import.meta.url), "utf8");
     expect(readFactorifyConfigToml(example).warnings).toEqual([]);
+  });
+
+  it("has nothing to say about the priority policy that every older file names", () => {
+    const older = ["[[queues]]", 'id = "gpu"', 'priority_policy = "priority"'];
+    expect(warnings(...older)).toEqual([]);
+    expect(readFactorifyConfigToml(older.join("\n")).config.queues).toEqual([
+      { id: "gpu", kind: "intake", maxConcurrency: 3, spendCapMillicents: null },
+    ]);
   });
 
   it("names the settings and tables nothing reads, with their lines", () => {
@@ -138,7 +145,7 @@ describe("what config.toml says that does nothing", () => {
     const { config } = readFactorifyConfigToml(toml.join("\n"));
     expect(config.workers.leaseReclaimTtlSec).toBe(60);
     expect(config.spend).toEqual(defaultFactorifyConfig.spend);
-    expect(config.queues[0]).toEqual({ id: "gpu", kind: "intake", maxConcurrency: 3, priorityPolicy: "priority", spendCapMillicents: null });
+    expect(config.queues[0]).toEqual({ id: "gpu", kind: "intake", maxConcurrency: 3, spendCapMillicents: null });
   });
 
   it("notices what is in the wrong place, there twice, or no setting at all", () => {

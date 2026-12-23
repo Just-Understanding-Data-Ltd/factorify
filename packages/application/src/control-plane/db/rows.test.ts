@@ -12,7 +12,7 @@ const TABLES = {
   rubrics: RubricRow,
 };
 /** Columns older databases have and nothing reads: a row's schema leaves them out. */
-const UNREAD = ["factories.payload_schema_json"];
+const UNREAD = ["factories.payload_schema_json", "queues.priority_policy"];
 const Columns = Schema.Array(Schema.Struct({ name: Schema.String }));
 
 it("names every column of the tables that is read, so decoding a row drops none of them", () => Effect.runPromise(Effect.gen(function* () {

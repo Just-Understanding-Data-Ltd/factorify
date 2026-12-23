@@ -21,7 +21,6 @@ const renderQueueBlock = (q: FactorifyQueueConfig): string => {
     `id = ${quoteToml(q.id)}`,
     `kind = ${quoteToml(q.kind)}`,
     `max_concurrency = ${q.maxConcurrency}`,
-    `priority_policy = ${quoteToml(q.priorityPolicy)}`,
   ];
   if (q.spendCapMillicents !== null) {
     lines.push(`spend_cap_millicents = ${q.spendCapMillicents}`);
@@ -216,6 +215,7 @@ export const readFactorifyConfigToml = (tomlText: string, base: FactorifyConfig 
       if (line !== undefined) queueSettings.push({ queueId: id, key, value, line });
       return value;
     };
+    // Older files name a policy. Runs go by their priority whatever it says, so any other policy gets a warning.
     const priorityPolicy = q.choice("priority_policy", ["fifo", "priority", "deadline"], "priority");
     if (priorityPolicy !== "priority") {
       q.warn("priority_policy", `= "${priorityPolicy}" does nothing: runs of every queue go by their priority, and then by age.`);
@@ -225,7 +225,6 @@ export const readFactorifyConfigToml = (tomlText: string, base: FactorifyConfig 
         id,
         kind: noted("kind", q.choice("kind", ["intake", "resource"], "intake")),
         maxConcurrency: noted("max_concurrency", q.number("max_concurrency", 3, wholeBetween(1, 64))),
-        priorityPolicy,
         spendCapMillicents: noted("spend_cap_millicents", q.limit("spend_cap_millicents", null)),
       },
     ];

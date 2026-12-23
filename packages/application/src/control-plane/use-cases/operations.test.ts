@@ -153,7 +153,7 @@ describe("queue use cases", () => {
   it("creates a queue with defaults and keeps its spend cap when the id is posted again", async () => {
     const { deps, close } = await setup();
     const created = await run(createQueue.run(deps, { id: " intake-a ", spendCapMillicents: 500, maxConcurrency: 99.7 }));
-    expect(created.queue).toMatchObject({ id: "intake-a", kind: "intake", priority_policy: "priority", max_concurrency: 64 });
+    expect(created.queue).toMatchObject({ id: "intake-a", kind: "intake", max_concurrency: 64 });
     expect(created.configPath).toBe(deps.configStore.configPath);
 
     const reposted = await run(createQueue.run(deps, { id: "intake-a", kind: "resource" }));

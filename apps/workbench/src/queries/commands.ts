@@ -128,7 +128,6 @@ export class CreateQueueCommand extends Command.Service<CreateQueueCommand>()("w
     id: Schema.String,
     kind: Schema.Literals(["intake", "resource"]),
     maxConcurrency: Schema.Number,
-    priorityPolicy: Schema.Literals(["fifo", "priority", "deadline"]),
   },
   success: ApiAckResponseSchema,
   error: WorkbenchApiError,

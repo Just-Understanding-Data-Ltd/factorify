@@ -10,7 +10,6 @@ export const QueueRowSchema = Schema.Struct({
   id: Schema.String,
   kind: Schema.String,
   status: Schema.String,
-  priority_policy: Schema.String,
   min_concurrency: Schema.Number,
   max_concurrency: Schema.Number,
   cwnd: Schema.Number,
