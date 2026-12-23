@@ -43,6 +43,8 @@ const LONGEST_CALL_SEC = 2_000_000;
 /** How long a workflow may wait for nothing the engine knows of: with all of its code blocked, and with a call of its own out. */
 const BLOCKED_LIMIT_MS = 60_000;
 const PENDING_LIMIT_MS = 3_600_000;
+/** How often it is asked whether a wait was answered while a step is under way beside it. */
+const LISTEN_MS = 5_000;
 
 /** Why the attempt stopped before the workflow ended. */
 export type Stop = { readonly stop: "cancelled" } | { readonly stop: "leave"; readonly because: LeaveRunInput["because"] };
@@ -273,7 +275,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
   // One save or wait at a time, so what the control plane kept first is also what the workflow sees first.
   const saving = yield* Semaphore.make(1);
   /** Waits without an answer yet, each with what hands its branch one. */
-  const unanswered = new Set<{ readonly name: string; readonly told: Deferred.Deferred<EntryOutcome> }>();
+  const unanswered = new Set<{ readonly asked: Wait; readonly told: Deferred.Deferred<EntryOutcome> }>();
   /**
    * A timer, a signal or a child run can end while this attempt holds the run, and only the journal knows.
    * A replay sees that before whatever ended after it, so the workflow must see it first now as well.
@@ -284,7 +286,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       const { finished } = yield* journal.open;
       for (const earlier of finished) {
         if (earlier.name === name) return;
-        const waits = [...unanswered].filter((wait) => wait.name === earlier.name);
+        const waits = [...unanswered].filter(({ asked }) => asked.name === earlier.name);
         if (waits.length === 0) continue;
         keep(earlier.name, earlier.kind, earlier.outcome);
         for (const wait of waits) yield* Deferred.succeed(wait.told, earlier.outcome);
@@ -514,7 +516,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
   const wait: Attempt["wait"] = (asked) =>
     Effect.suspend(() => {
       const { name } = asked;
-      const mine = { name, told: Deferred.makeUnsafe<EntryOutcome>() };
+      const mine = { asked, told: Deferred.makeUnsafe<EntryOutcome>() };
       const ask = Effect.gen(function* () {
         const reply = yield* journal.askWait(asked, leftOut().insteadOf);
         if (reply.state === "ready") {
@@ -589,7 +591,26 @@ export const makeAttempt = Effect.fnUntraced(function* (
     }
   });
 
+  /**
+   * Only the journal knows that a timer rang, a signal came or a child run ended, and the step beside that wait may
+   * lose its race by it. So the journal is asked while such a step is under way. Asking for a wait again changes nothing.
+   */
+  const askAgain = Effect.gen(function* () {
+    for (const { asked } of underWay > 0 ? [...unanswered] : []) {
+      const { state } = yield* journal.askWait(asked);
+      if (state !== "ready") continue;
+      // No entry has the name "", so it tells of all there are, in their order.
+      return yield* saving.withPermit(tellEarlier(""));
+    }
+  });
+  const listen: Effect.Effect<never, JournalError> = pause(LISTEN_MS).pipe(
+    Effect.andThen(askAgain),
+    // A journal out of reach is asked again. The step's own save says so when that lasts.
+    Effect.catch((error) => (error.reason === "lease_lost" ? Effect.fail(error) : Effect.void)),
+    Effect.forever,
+  );
+
   const signalsGivenUp = () => [...signals].filter((name) => !given.has(kept.get(name)?.position ?? -1));
 
-  return { mistake, mistaken: Deferred.await(wrong), claim, step, wait, signalsGivenUp, record, recall, fibers, stopped: Effect.raceFirst(Deferred.await(over), nothingLeftToDo) };
+  return { mistake, mistaken: Deferred.await(wrong), claim, step, wait, signalsGivenUp, record, recall, fibers, stopped: Effect.raceAllFirst([Deferred.await(over), nothingLeftToDo, listen]) };
 });

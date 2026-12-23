@@ -342,3 +342,74 @@ it.each([
       expect(yield* runWith(flow, names)).toEqual({ ok: true, value: "y" });
     }),
   ));
+
+// The engine asks every five seconds, in real time.
+describe.concurrent("a step under way beside a wait", { timeout: 30_000 }, () => {
+  /** A race between a wait and a step of 14 seconds, in which `during` happens once the step has begun. */
+  const race = (ended: Effect.Effect<string, StepFailed, WorkflowServices>, during: (memory: MemoryRun) => void, change: (journal: RunJournal) => RunJournal = (journal) => journal) =>
+    Effect.gen(function* () {
+      const seen: { stopped: boolean; memory?: MemoryRun } = { stopped: false };
+      const film = Effect.sync(() => seen.memory && during(seen.memory)).pipe(
+        Effect.andThen(Effect.sleep("14 seconds")),
+        Effect.onInterrupt(() => Effect.sync(() => (seen.stopped = true))),
+        Effect.as("film"),
+      );
+      const flow = workflow("w", options, () => Effect.raceFirst(ended, step("film", film)));
+      const memory = makeRun(flow);
+      seen.memory = memory;
+      const end = yield* Effect.result(attemptOf(flow, memory, change(memory.claim())));
+      return { end, stopped: seen.stopped, memory };
+    });
+  const signalled = waitForSignal("limit", Schema.String);
+  const sendIt = (memory: MemoryRun) => memory.signal("limit", "stopped");
+
+  // @spec INV-WF-098
+  it.each([
+    ["timer that rings", Effect.as(sleep("limit", "1 hour"), "stopped"), (memory: MemoryRun) => memory.passTime("1 hour")],
+    ["signal that comes", signalled, sendIt],
+  ] as const)("is stopped by a %s and wins the race", (_, ended, during) =>
+    run(
+      Effect.gen(function* () {
+        const { stopped, memory } = yield* race(ended, during);
+        expect(memory.outcome()).toEqual({ ok: true, value: "stopped" });
+        expect(stopped).toBe(true);
+        expect(memory.entries().map(({ name, outcome }) => [name, outcome?.ok])).toEqual([["limit", true], ["film", undefined]]);
+      }),
+    ));
+
+  // @spec INV-WF-098
+  it("is stopped as well when the journal could not be reached for a while", () =>
+    run(
+      Effect.gen(function* () {
+        let asked = 0;
+        const { stopped, memory } = yield* race(signalled, sendIt, (journal) => ({
+          ...journal,
+          askWait: (...wait) => ((asked += 1) === 2 ? new JournalError({ reason: "unavailable", message: "It is away" }) : journal.askWait(...wait)),
+        }));
+        expect(memory.outcome()).toEqual({ ok: true, value: "stopped" });
+        expect([stopped, asked]).toEqual([true, 3]);
+      }),
+    ));
+
+  // @spec INV-WF-098
+  it("is stopped when the run is no longer this worker's", () =>
+    run(
+      Effect.gen(function* () {
+        const { end, stopped } = yield* race(signalled, (memory) => memory.claim());
+        expect(end).toMatchObject({ _tag: "Failure", failure: { reason: "lease_lost" } });
+        expect(stopped).toBe(true);
+      }),
+    ));
+
+  // @spec INV-WF-098
+  it("goes on to its end while the wait has no answer, and nothing more is kept of the asking", () =>
+    run(
+      Effect.gen(function* () {
+        let asked = 0;
+        const { memory } = yield* race(signalled, () => undefined, (journal) => ({ ...journal, askWait: (...wait) => ((asked += 1), journal.askWait(...wait)) }));
+        expect(memory.outcome()).toEqual({ ok: true, value: "film" });
+        expect(asked).toBeGreaterThan(1);
+        expect(memory.entries().map(({ name, outcome }) => [name, outcome?.ok])).toEqual([["limit", undefined], ["film", true]]);
+      }),
+    ));
+});

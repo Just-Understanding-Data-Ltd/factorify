@@ -456,6 +456,11 @@ invariants:
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-WF-098
+    rule: "While a step is under way or waits for room and a wait of the same run has no answer yet, the engine shall ask the journal every 5 seconds whether that wait was answered, and shall give the workflow the answer at once, so that a timer, a signal or a child run that wins a race stops the step. The asking shall change nothing in the journal and shall not keep the attempt going. A journal that cannot be reached shall be asked again, and one that says the lease is lost shall end the attempt."
+    enforcement: integration_test
+    subsystem: waits
+    test_ref: packages/sdk/src/order.test.ts
 
 failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."
