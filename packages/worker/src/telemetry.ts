@@ -20,7 +20,7 @@ export const parseSwapUsedMb = (text: string): number => {
 };
 
 /** Free memory, swap and disk, without touching a folder macOS asks permission for. */
-const readHostMemorySnapshot = (diskPath = "/"): HostMemorySnapshot => {
+const readHostMemorySnapshot = (): HostMemorySnapshot => {
   const ramTotalGb = Number((totalmem() / 1024 ** 3).toFixed(2));
   let ramFreeGb = Number((freemem() / 1024 ** 3).toFixed(2));
   let swapUsedMb = 0;
@@ -55,7 +55,7 @@ const readHostMemorySnapshot = (diskPath = "/"): HostMemorySnapshot => {
 
   let diskFreeGb = 0;
   try {
-    const st = statfsSync(diskPath);
+    const st = statfsSync("/");
     diskFreeGb = Number(((Number(st.bavail) * Number(st.bsize)) / 1024 ** 3).toFixed(2));
   } catch {
     // It stays 0
@@ -83,6 +83,6 @@ export const makeHostLoadReader = () => {
     const elapsed = now.total - before.total;
     const cpuBusy = elapsed > 0 ? 1 - (now.idle - before.idle) / elapsed : 0;
     before = now;
-    return { ...readHostMemorySnapshot("/"), cpuBusy, ...readGpuLoad() };
+    return { ...readHostMemorySnapshot(), cpuBusy, ...readGpuLoad() };
   };
 };

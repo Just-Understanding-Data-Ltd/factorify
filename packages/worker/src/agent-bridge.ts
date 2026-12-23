@@ -8,7 +8,7 @@ import { providerForProtocol } from "@factorify/provider-registry";
 import { Duration, Effect } from "effect";
 import { placeOf, saidUpTo, withConversation } from "./agent-threads";
 import { type AgentMessage, type AgentSession, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, patiently } from "./client";
-import type { ExecutionOutcome } from "./runtime-config";
+import type { ExecutionOutcome, Spend } from "./runtime-config";
 import { setupOf } from "./instance-models";
 import { programEnvironment } from "./machine-share";
 import { thisHost } from "./oauth-driver";
@@ -45,7 +45,7 @@ interface AgentTurn {
   readonly signal: AbortSignal;
   readonly spendLimits?: ClaimSpendLimits | undefined;
   /** Told what the agent had said it cost when the turn was interrupted. */
-  readonly onCutShort?: ((spend: Pick<ExecutionOutcome, "costMillicents" | "providerId">) => Effect.Effect<void>) | undefined;
+  readonly onCutShort?: ((spend: Spend) => Effect.Effect<void>) | undefined;
   /** The step whose work the turn is. */
   readonly stage: WantedSettings & {
     /** Whether the step has the GPU, so that the agent's own commands need not wait for it. */
@@ -64,13 +64,13 @@ interface AgentTurn {
  */
 export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =>
   Effect.suspend(() => {
-    let billed: Pick<ExecutionOutcome, "costMillicents" | "providerId"> = {};
+    let billed: Spend = {};
     return answerTurn(turn, (spend) => {
       billed = spend;
     }).pipe(Effect.onInterrupt(() => turn.onCutShort?.(billed) ?? Effect.void));
   });
 
-const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "costMillicents" | "providerId">) => void): Effect.Effect<AgentTurnOutcome> =>
+const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.Effect<AgentTurnOutcome> =>
   Effect.gen(function* () {
     const { run, client, conversations, message: latestMsg, session, workspacePath, signal, stage } = turn;
     const t0 = Date.now();

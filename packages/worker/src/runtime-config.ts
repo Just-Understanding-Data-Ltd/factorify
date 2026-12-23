@@ -2,6 +2,12 @@
 import type { R2S3Config } from "@factorify/application/control-plane/worker";
 import type { MediaProvider } from "@factorify/media-core";
 
+/** What a piece of work cost, and who is to be paid. */
+export interface Spend {
+  readonly costMillicents?: number | undefined;
+  readonly providerId?: string | undefined;
+}
+
 /** How an attempt, or one agent's turn, ended. */
 export interface ExecutionOutcome {
   readonly ok: boolean;

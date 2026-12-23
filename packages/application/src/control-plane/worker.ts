@@ -42,6 +42,7 @@ export {
   abortedAttemptReport,
   type AttemptAbortReason,
   type ClaimSpendLimits,
+  ClaimSpendLimitsSchema,
   isRetryableStatus,
   leaseRenewalAbort,
   nextRenewDelayMs,

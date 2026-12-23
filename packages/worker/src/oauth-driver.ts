@@ -57,7 +57,7 @@ const extractDeviceUserCode = (raw: string): string | undefined => {
 };
 
 /** Whether each of these agents is signed in on this machine by default, without reading any ~/Desktop symlink or secret. */
-export const probeLocalProviderOAuthStatuses = (asks: (providerId: string) => Effect.Effect<boolean> = () => Effect.succeed(true)): Effect.Effect<ReadonlyArray<SignInStatus & { readonly providerId: string }>> =>
+export const probeLocalProviderOAuthStatuses = (asks: (providerId: string) => Effect.Effect<boolean>): Effect.Effect<ReadonlyArray<SignInStatus & { readonly providerId: string }>> =>
   Effect.forEach(
     AGENT_PROVIDERS.flatMap(({ info, signIn }) => (signIn ? [{ providerId: info.id, signIn }] : [])),
     ({ providerId, signIn }) =>

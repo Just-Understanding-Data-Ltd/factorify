@@ -6,12 +6,12 @@ import { agentCapability, choiceOf } from "@factorify/sdk/settings";
 import { Effect } from "effect";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
-import type { WorkerRuntimeConfig } from "./runtime-config";
+import type { Spend, WorkerRuntimeConfig } from "./runtime-config";
 import type { QueueKeeper } from "./queue-keeper";
 import { mediaTool } from "./media";
 import { labelMedia } from "./media-labels";
 import type { SpendLedger } from "./spend-ledger";
-import { askAgent, publishFile, runCommand, type Spend, type Work, type WorkSite } from "./step-work";
+import { askAgent, publishFile, runCommand, type Work, type WorkSite } from "./step-work";
 
 export const makeStepHost = (job: {
   readonly run: ClaimedRun;

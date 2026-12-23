@@ -17,7 +17,7 @@ import { runAgentTurn } from "./agent-bridge";
 import { answerOf, isAtHand } from "./agent-threads";
 import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
 import { programEnvironment } from "./machine-share";
-import type { WorkerRuntimeConfig } from "./runtime-config";
+import type { Spend, WorkerRuntimeConfig } from "./runtime-config";
 
 const AGENT_TIMEOUT_SEC = 900;
 const COMMAND_TIMEOUT_SEC = 3600;
@@ -36,11 +36,6 @@ export interface WorkSite {
   readonly runtime: WorkerRuntimeConfig;
   /** Fires when the attempt ends early. */
   readonly signal: AbortSignal;
-}
-
-export interface Spend {
-  readonly costMillicents?: number | undefined;
-  readonly providerId?: string | undefined;
 }
 
 /** Told what work had said it spent when it was stopped before its end. */

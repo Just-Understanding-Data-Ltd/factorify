@@ -6,13 +6,12 @@ import type { AttemptEnd, runWorkflow, WorkflowRegistry } from "@factorify/sdk/e
 import { workflowKey } from "@factorify/sdk/protocol";
 import { Effect } from "effect";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
-import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
+import type { ExecutionOutcome, Spend, WorkerRuntimeConfig } from "./runtime-config";
 import type { QueueKeeper } from "./queue-keeper";
 import type { OwedSpendStore } from "./owed-spend";
 import { makeRunJournal } from "./run-journal";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
-import type { Spend } from "./step-work";
 
 /** How an attempt ended, for the claim loop to report. */
 export interface AttemptResult {

@@ -28,6 +28,7 @@ import {
 import {
   type AgentMessageCreateInput,
   type AgentStreamItemUpsertInput,
+  ClaimSpendLimitsSchema,
   makeFactoryEventEnvelope,
   type FactoryEventPayloadValue,
   type FactoryEventType,
@@ -75,13 +76,7 @@ const ClaimResponseSchema = Schema.Struct({
   job: Schema.NullOr(ClaimedRunSchema),
   /** What the first run in line needs, when this worker has it but no room for it now (absent from older servers). */
   passedOver: Schema.optionalKey(Schema.Array(Schema.String)),
-  spendLimits: Schema.optionalKey(
-    Schema.Struct({
-      perRunMaxMillicents: Schema.NullOr(Schema.Number),
-      allowedBilledProviders: Schema.Array(Schema.String),
-      runSpentMillicents: Schema.Number,
-    }),
-  ),
+  spendLimits: Schema.optionalKey(ClaimSpendLimitsSchema),
 });
 /**
  * leaseTtlSec is the TTL the control plane granted; the worker renews within a third of it.
