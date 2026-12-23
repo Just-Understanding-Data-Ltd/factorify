@@ -9,7 +9,7 @@ import {
   StopStepInputSchema,
 } from "@factorify/sdk/protocol";
 import { WorkerClaimInputSchema, WorkerCompleteInputSchema, WorkerHeartbeatInputSchema, WorkerRegisterInputSchema, WorkerRenewLeaseInputSchema } from "../schemas";
-import { contract } from "./contract";
+import { contract, SPENDS, WRITE } from "./contract";
 
 const WorkerIdInput = Schema.Struct({ workerId: Schema.String });
 
@@ -28,6 +28,7 @@ export const registerWorker = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/register" },
   input: WorkerRegisterInputSchema,
+  effects: WRITE,
 });
 
 export const heartbeatWorker = contract({
@@ -36,6 +37,7 @@ export const heartbeatWorker = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/heartbeat" },
   input: Schema.Struct({ ...WorkerHeartbeatInputSchema.fields, ...WorkerIdInput.fields }),
+  effects: WRITE,
 });
 
 export const renewWorkerLease = contract({
@@ -45,6 +47,7 @@ export const renewWorkerLease = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/renew-lease" },
   input: Schema.Struct({ ...WorkerRenewLeaseInputSchema.fields, ...WorkerIdInput.fields }),
+  effects: WRITE,
 });
 
 export const drainWorker = contract({
@@ -54,6 +57,7 @@ export const drainWorker = contract({
   alsoFor: "workers",
   http: { method: "POST", path: "/v1/workers/:workerId/drain" },
   input: WorkerIdInput,
+  effects: WRITE,
 });
 
 export const resumeWorker = contract({
@@ -63,6 +67,7 @@ export const resumeWorker = contract({
   alsoFor: "workers",
   http: { method: "POST", path: "/v1/workers/:workerId/resume" },
   input: WorkerIdInput,
+  effects: WRITE,
 });
 
 export const deregisterWorker = contract({
@@ -71,6 +76,7 @@ export const deregisterWorker = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/deregister" },
   input: WorkerIdInput,
+  effects: WRITE,
 });
 
 export const claimRun = contract({
@@ -79,6 +85,7 @@ export const claimRun = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/claim" },
   input: Schema.Struct({ ...WorkerClaimInputSchema.fields, ...WorkerIdInput.fields }),
+  effects: WRITE,
 });
 
 export const completeStage = contract({
@@ -87,6 +94,7 @@ export const completeStage = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/complete" },
   input: Schema.Struct({ ...WorkerCompleteInputSchema.fields, ...WorkerIdInput.fields }),
+  effects: WRITE,
 });
 
 export const openRun = contract({
@@ -95,6 +103,7 @@ export const openRun = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/open-run" },
   input: Schema.Struct({ ...OpenRunInputSchema.fields, ...WorkerIdInput.fields }),
+  effects: WRITE,
 });
 
 export const startStep = contract({
@@ -103,6 +112,7 @@ export const startStep = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/start-step" },
   input: Schema.Struct({ ...StartStepInputSchema.fields, ...WorkerIdInput.fields }),
+  effects: WRITE,
 });
 
 export const finishStep = contract({
@@ -111,6 +121,7 @@ export const finishStep = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/finish-step" },
   input: Schema.Struct({ ...FinishStepInputSchema.fields, ...WorkerIdInput.fields }),
+  effects: WRITE,
 });
 
 export const stopStep = contract({
@@ -119,6 +130,7 @@ export const stopStep = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/stop-step" },
   input: Schema.Struct({ ...StopStepInputSchema.fields, ...WorkerIdInput.fields }),
+  effects: WRITE,
 });
 
 export const askWait = contract({
@@ -127,6 +139,7 @@ export const askWait = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/ask-wait" },
   input: Schema.Struct({ ...AskWaitInputSchema.fields, ...WorkerIdInput.fields }),
+  effects: SPENDS,
 });
 
 export const leaveRun = contract({
@@ -135,6 +148,7 @@ export const leaveRun = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/leave-run" },
   input: Schema.Struct({ ...LeaveRunInputSchema.fields, ...WorkerIdInput.fields }),
+  effects: WRITE,
 });
 
 export const finishRun = contract({
@@ -143,6 +157,7 @@ export const finishRun = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/finish-run" },
   input: Schema.Struct({ ...FinishRunInputSchema.fields, ...WorkerIdInput.fields }),
+  effects: WRITE,
 });
 
 export const contracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, resumeWorker, deregisterWorker, claimRun, completeStage, openRun, startStep, finishStep, stopStep, askWait, leaveRun, finishRun] as const;

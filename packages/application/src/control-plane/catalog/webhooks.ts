@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { type WebhookDeliveryStatus, WebhookFilterRuleSchema, WebhookPayloadMapEntrySchema } from "@domains/factories/api";
-import { contract } from "./contract";
+import { contract, DELETE, SPENDS, WRITE, WRITE_IDEMPOTENT } from "./contract";
 
 const TriggerIdInput = Schema.Struct({ triggerId: Schema.String });
 
@@ -38,6 +38,7 @@ export const createWebhook = contract({
     filterRules: Schema.optionalKey(Schema.Array(WebhookFilterRuleSchema)),
     payloadMap: Schema.optionalKey(Schema.Array(WebhookPayloadMapEntrySchema)),
   }),
+  effects: WRITE,
 });
 
 export const ingestWebhook = contract({
@@ -56,6 +57,7 @@ export const ingestWebhook = contract({
     rawBody: Schema.String,
     headers: Schema.Record(Schema.String, Schema.String),
   }),
+  effects: SPENDS,
 });
 
 export const testWebhook = contract({
@@ -64,7 +66,7 @@ export const testWebhook = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/webhooks/:triggerId/test", rawBodyField: "rawBody" },
   input: Schema.Struct({ ...TriggerIdInput.fields, rawBody: Schema.String }),
-  effects: { idempotent: false },
+  effects: SPENDS,
 });
 
 export const listWebhookDeliveries = contract({
@@ -88,6 +90,7 @@ export const updateWebhook = contract({
     armId: Schema.optionalKey(Schema.String),
     filterRules: Schema.optionalKey(Schema.Array(WebhookFilterRuleSchema)),
   }),
+  effects: WRITE_IDEMPOTENT,
 });
 
 export const deleteWebhook = contract({
@@ -96,6 +99,7 @@ export const deleteWebhook = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/webhooks/:triggerId" },
   input: TriggerIdInput,
+  effects: DELETE,
 });
 
 export const contracts = [listWebhooks, createWebhook, ingestWebhook, testWebhook, listWebhookDeliveries, updateWebhook, deleteWebhook] as const;

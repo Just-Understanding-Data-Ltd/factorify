@@ -5,7 +5,7 @@ import {
   RunControlInputSchema,
   RunResumeInputSchema,
 } from "../schemas-execution";
-import { contract, QueryWholeNumber } from "./contract";
+import { contract, DELETE, QueryWholeNumber, SPENDS, WRITE } from "./contract";
 
 export const RunIdInput = Schema.Struct({ runId: Schema.String });
 
@@ -71,6 +71,7 @@ export const spawnChildRun = contract({
   // The body's runId names the child, so the parent's path parameter has its own name.
   http: { method: "POST", path: "/v1/runs/:parentRunId/children", successStatus: 201 },
   input: Schema.Struct({ parentRunId: Schema.String, ...ChildWorkflowSpawnInputSchema.fields }),
+  effects: SPENDS,
 });
 
 export const listRunActivities = contract({
@@ -87,6 +88,7 @@ export const recordRunActivity = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/runs/:runId/activities" },
   input: Schema.Struct({ ...RunActivityUpsertInputSchema.fields, ...RunIdInput.fields }),
+  effects: WRITE,
 });
 
 export const listRunAttachments = contract({
@@ -103,6 +105,7 @@ export const resumeRun = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/runs/:runId/resume" },
   input: Schema.Struct({ ...RunResumeInputSchema.fields, ...RunIdInput.fields }),
+  effects: { ...SPENDS, destructive: true },
 });
 
 export const cancelRun = contract({
@@ -116,6 +119,7 @@ export const cancelRun = contract({
     status: ({ status }: { readonly status: "cancelled" | "cancel_requested" }) => (status === "cancelled" ? 200 : 202),
   },
   input: Schema.Struct({ ...RunControlInputSchema.fields, ...RunIdInput.fields }),
+  effects: DELETE,
 });
 
 export const terminateRun = contract({
@@ -124,7 +128,7 @@ export const terminateRun = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/runs/:runId/terminate" },
   input: Schema.Struct({ ...RunControlInputSchema.fields, ...RunIdInput.fields }),
-  effects: { destructive: true },
+  effects: DELETE,
 });
 
 export const contracts = [

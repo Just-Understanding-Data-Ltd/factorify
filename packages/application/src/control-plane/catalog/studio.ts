@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { contract, QueryWholeNumber } from "./contract";
+import { contract, QueryWholeNumber, WRITE_IDEMPOTENT } from "./contract";
 
 export const getConfig = contract({
   id: "config.get",
@@ -55,7 +55,7 @@ export const acknowledgeAlert = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/alerts/:alertId/ack" },
   input: Schema.Struct({ alertId: Schema.String }),
-  effects: { idempotent: true },
+  effects: WRITE_IDEMPOTENT,
 });
 
 export const contracts = [getConfig, getRuntimeMetrics, getAnalytics, listAudit, getSpend, listAlerts, acknowledgeAlert] as const;

@@ -25,7 +25,7 @@ import * as studio from "./studio";
 import * as webhooks from "./webhooks";
 import * as workers from "./workers";
 import * as workflowSignals from "./workflow-signals";
-import { type UseCaseContract, type UseCaseEffects, useCaseArea, useCaseEffects } from "./contract";
+import { READ, type UseCaseContract, type UseCaseEffects, useCaseArea } from "./contract";
 
 /** Every contract by area, for a typed call: `controlPlaneContracts.queues.listQueues`. The routes and the reference keep this order. */
 export const controlPlaneContracts = {
@@ -65,7 +65,7 @@ export interface ControlPlaneCatalogEntry extends UseCaseContract {
 export const controlPlaneCatalog: ReadonlyArray<ControlPlaneCatalogEntry> = contracts.map((contract) => ({
   ...contract,
   area: useCaseArea(contract.id),
-  effects: useCaseEffects(contract),
+  effects: contract.effects ?? READ,
 }));
 
 /** The entry for an id, or undefined when the catalog holds no such use case. */

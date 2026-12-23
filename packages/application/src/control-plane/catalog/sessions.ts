@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { SessionUpsertInputSchema } from "../schemas";
-import { contract } from "./contract";
+import { contract, WRITE_IDEMPOTENT } from "./contract";
 
 export const listSessions = contract({
   id: "sessions.list",
@@ -16,7 +16,7 @@ export const upsertSession = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/sessions" },
   input: SessionUpsertInputSchema,
-  effects: { idempotent: true },
+  effects: WRITE_IDEMPOTENT,
 });
 
 export const getSession = contract({

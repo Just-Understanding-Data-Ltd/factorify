@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { MetricIngestInputSchema } from "../schemas";
-import { contract, QueryFlag, QueryWholeNumber } from "./contract";
+import { contract, QueryFlag, QueryWholeNumber, WRITE } from "./contract";
 import { RunIdInput } from "./runs";
 
 export const listRuns = contract({
@@ -45,6 +45,7 @@ export const recordRunMetric = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/runs/:runId/metrics", successStatus: 201 },
   input: Schema.Struct({ ...MetricIngestInputSchema.fields, ...RunIdInput.fields }),
+  effects: WRITE,
 });
 
 export const contracts = [listRuns, listRunSpans, listRunMetrics, recordRunMetric] as const;

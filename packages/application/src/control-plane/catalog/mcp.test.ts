@@ -28,6 +28,8 @@ describe("MCP tools derived from the catalog", () => {
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     });
     expect(register?.description).toContain("worker Bearer token");
+    expect(tools.find((tool) => tool.useCaseId === "queues.push")?.description).toContain("Can start work that costs money.");
+    expect(register?.description).not.toContain("costs money");
     for (const tool of tools) {
       const method = entry(tool.useCaseId).http.method;
       if (method === "GET") expect(tool.annotations.readOnlyHint).toBe(true);

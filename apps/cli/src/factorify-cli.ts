@@ -338,13 +338,14 @@ export const runFactorifyCli = async (
           path: http.path,
           auth,
           readOnly: effects.readOnly,
+          spends: effects.spends,
           summary,
         }));
         return printed(JSON.stringify(entries, null, 2));
       }
       const width = Math.max(...controlPlaneCatalog.map((entry) => entry.id.length));
       const lines = controlPlaneCatalog.map(
-        (entry) => `${entry.id.padEnd(width)}  ${entry.http.method} ${entry.http.path}  ${entry.summary}`,
+        ({ id, http, summary, effects }) => `${id.padEnd(width)}  ${http.method} ${http.path}  ${summary}${effects.spends ? " Can start work that costs money." : ""}`,
       );
       return printed(lines.join("\n"));
     }

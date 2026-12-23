@@ -271,6 +271,7 @@ describe("factorify cp", () => {
     const res = await runFactorifyCli(["cp", "list"]);
     expect(res.exitCode).toBe(0);
     expect(res.stdout).toMatch(/^schedules\.list +GET \/v1\/schedules +/m);
+    expect(res.stdout).toMatch(/^queues\.push +.* Can start work that costs money\.$/m);
     expect(res.stdout).toMatch(/^webhooks\.ingest +POST \/v1\/webhooks\/:triggerId\/ingest +/m);
     const json = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String }))))(
       (await runFactorifyCli(["cp", "list", "--json"])).stdout,

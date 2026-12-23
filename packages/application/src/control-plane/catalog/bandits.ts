@@ -7,7 +7,7 @@ import {
   GepaTriggerInputSchema,
 } from "../schemas";
 import { BanditArmCreateInputSchema } from "../schemas-execution";
-import { contract } from "./contract";
+import { contract, READ, SPENDS, WRITE, WRITE_IDEMPOTENT } from "./contract";
 
 export const listBandits = contract({
   id: "bandits.list",
@@ -31,7 +31,7 @@ export const evaluateFunnel = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/bandits/funnel" },
   input: FunnelEvalInputSchema,
-  effects: { readOnly: true, idempotent: true },
+  effects: READ,
 });
 
 export const createBanditArm = contract({
@@ -40,6 +40,7 @@ export const createBanditArm = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/bandits/arms", successStatus: 201 },
   input: BanditArmCreateInputSchema,
+  effects: WRITE,
 });
 
 export const selectBanditArm = contract({
@@ -48,7 +49,7 @@ export const selectBanditArm = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/bandits/select" },
   input: BanditSelectInputSchema,
-  effects: { idempotent: false },
+  effects: WRITE,
 });
 
 export const decayBandits = contract({
@@ -57,7 +58,7 @@ export const decayBandits = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/bandits/decay" },
   input: BanditDecayInputSchema,
-  effects: { idempotent: false },
+  effects: WRITE,
 });
 
 export const setBanditArmStatus = contract({
@@ -66,7 +67,7 @@ export const setBanditArmStatus = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/bandits/:armId/status" },
   input: Schema.Struct({ ...BanditArmStatusInputSchema.fields, armId: Schema.String }),
-  effects: { idempotent: true },
+  effects: WRITE_IDEMPOTENT,
 });
 
 export const triggerGepa = contract({
@@ -75,6 +76,7 @@ export const triggerGepa = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/bandits/gepa/trigger", successStatus: 201 },
   input: GepaTriggerInputSchema,
+  effects: SPENDS,
 });
 
 export const contracts = [listBandits, listFunnelTemplates, evaluateFunnel, createBanditArm, selectBanditArm, decayBandits, setBanditArmStatus, triggerGepa] as const;

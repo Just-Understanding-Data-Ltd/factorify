@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { ProviderQuotaUpsertInputSchema } from "../schemas-execution";
-import { contract } from "./contract";
+import { contract, WRITE_IDEMPOTENT } from "./contract";
 
 export const listProviderQuotas = contract({
   id: "quotas.list",
@@ -16,7 +16,7 @@ export const upsertProviderQuota = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/bandits/provider-quotas" },
   input: ProviderQuotaUpsertInputSchema,
-  effects: { idempotent: true },
+  effects: WRITE_IDEMPOTENT,
 });
 
 export const contracts = [listProviderQuotas, upsertProviderQuota] as const;

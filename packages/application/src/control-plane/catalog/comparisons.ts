@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { PreferenceSchema, RemarksSchema } from "@factorify/sdk/protocol";
-import { contract } from "./contract";
+import { contract, WRITE, WRITE_IDEMPOTENT } from "./contract";
 
 const ComparisonIdInput = Schema.Struct({ comparisonId: Schema.String });
 
@@ -10,7 +10,7 @@ export const openComparison = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/comparisons", status: ({ created }: { readonly created: boolean }) => (created ? 201 : 200) },
   input: Schema.Struct({ runId: Schema.String, withRunId: Schema.String }),
-  effects: { idempotent: true },
+  effects: WRITE_IDEMPOTENT,
 });
 
 export const getComparison = contract({
@@ -33,6 +33,7 @@ export const answerComparison = contract({
     reviewer: Schema.String,
     ...ComparisonIdInput.fields,
   }),
+  effects: WRITE,
 });
 
 export const tallyComparisons = contract({

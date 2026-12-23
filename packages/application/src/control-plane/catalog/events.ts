@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { FactoryEventEnvelopeSchema } from "@domains/factory-runs/api";
-import { contract, QueryWholeNumber } from "./contract";
+import { contract, QueryWholeNumber, WRITE } from "./contract";
 
 export const eventSchema = contract({
   id: "events.schema",
@@ -32,6 +32,7 @@ export const ingestEvent = contract({
   alsoFor: "workers",
   http: { method: "POST", path: "/v1/events/ingest", successStatus: 201 },
   input: FactoryEventEnvelopeSchema,
+  effects: WRITE,
 });
 
 export const contracts = [eventSchema, eventLog, ingestEvent] as const;

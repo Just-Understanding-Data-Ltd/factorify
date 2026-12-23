@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { AnnotationVerdictSchema } from "@factorify/sdk/protocol";
 import { AnnotationCreateInputSchema } from "../schemas";
-import { contract, QueryWholeNumber } from "./contract";
+import { contract, QueryWholeNumber, WRITE } from "./contract";
 
 export const listAnnotations = contract({
   id: "annotations.list",
@@ -29,6 +29,7 @@ export const createAnnotation = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/annotations", successStatus: 201 },
   input: AnnotationCreateInputSchema,
+  effects: WRITE,
 });
 
 export const contracts = [listAnnotations, createAnnotation] as const;

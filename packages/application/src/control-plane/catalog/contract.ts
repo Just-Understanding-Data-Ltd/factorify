@@ -37,7 +37,16 @@ export interface UseCaseEffects {
   readonly readOnly: boolean;
   readonly destructive: boolean;
   readonly idempotent: boolean;
+  /** It may set paid agent work going: it queues runs, now or on a schedule, or sends a waiting one on. */
+  readonly spends: boolean;
 }
+
+export const READ: UseCaseEffects = { readOnly: true, destructive: false, idempotent: true, spends: false };
+export const WRITE: UseCaseEffects = { readOnly: false, destructive: false, idempotent: false, spends: false };
+export const WRITE_IDEMPOTENT: UseCaseEffects = { ...WRITE, idempotent: true };
+/** It removes or stops something. Doing it again changes nothing more. */
+export const DELETE: UseCaseEffects = { ...WRITE_IDEMPOTENT, destructive: true };
+export const SPENDS: UseCaseEffects = { ...WRITE, spends: true };
 
 /** The part of a use case every surface shares. The server adds its services and `run`. */
 export interface UseCaseContract {
@@ -62,25 +71,17 @@ export interface UseCaseContract {
    * field on the server; it is never part of the contract.
    */
   readonly input: Schema.Decoder<object>;
-  readonly effects?: Partial<UseCaseEffects>;
+  /** What it does to the world, which `contract` asks of everything but a GET: a GET only reads. */
+  readonly effects?: UseCaseEffects;
 }
 
 /** Declare a use case's contract; the literal types (its id, method and path) are kept. */
-export const contract = <const C extends UseCaseContract>(spec: C): C => spec;
+export const contract = <const C extends UseCaseContract>(
+  spec: C & (C["http"]["method"] extends "GET" ? object : { readonly effects: UseCaseEffects }),
+): C => spec;
 
 /** The area of an id: `schedules` for `schedules.create`. */
 export const useCaseArea = (id: string): string => id.split(".")[0] ?? id;
-
-/** A use case's effects: reads are GETs, removals DELETEs, and GET, PUT and DELETE repeat safely, unless it says otherwise. */
-export const useCaseEffects = (spec: Pick<UseCaseContract, "http" | "effects">): UseCaseEffects => {
-  const method = spec.http.method;
-  return {
-    readOnly: method === "GET",
-    destructive: method === "DELETE",
-    idempotent: method === "GET" || method === "PUT" || method === "DELETE",
-    ...spec.effects,
-  };
-};
 
 /**
  * A whole-number query field such as `?limit=`: text over HTTP, a number from MCP. SQLite refuses a

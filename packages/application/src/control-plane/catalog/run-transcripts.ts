@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { AgentMessageCreateInputSchema, AgentStreamItemUpsertInputSchema, SessionCompactInputSchema } from "../schemas-execution";
-import { contract } from "./contract";
+import { contract, WRITE } from "./contract";
 import { RunIdInput } from "./runs";
 
 const TranscriptQueryInput = Schema.Struct({
@@ -23,6 +23,7 @@ export const recordRunMessage = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/runs/:runId/messages", successStatus: 201 },
   input: Schema.Struct({ ...AgentMessageCreateInputSchema.fields, ...RunIdInput.fields }),
+  effects: WRITE,
 });
 
 export const listRunStreamItems = contract({
@@ -39,6 +40,7 @@ export const recordRunStreamItem = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/runs/:runId/stream-events" },
   input: Schema.Struct({ ...AgentStreamItemUpsertInputSchema.fields, ...RunIdInput.fields }),
+  effects: WRITE,
 });
 
 export const compactRunSession = contract({
@@ -47,6 +49,7 @@ export const compactRunSession = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/runs/:runId/compact" },
   input: Schema.Struct({ ...SessionCompactInputSchema.fields, ...RunIdInput.fields }),
+  effects: WRITE,
 });
 
 export const contracts = [listRunMessages, recordRunMessage, listRunStreamItems, recordRunStreamItem, compactRunSession] as const;

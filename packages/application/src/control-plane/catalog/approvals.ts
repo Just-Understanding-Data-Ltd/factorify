@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { ApprovalResolveInputSchema } from "../schemas";
-import { contract } from "./contract";
+import { contract, SPENDS } from "./contract";
 
 export const listApprovals = contract({
   id: "approvals.list",
@@ -16,6 +16,7 @@ export const resolveApproval = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/approvals/:approvalId/resolve" },
   input: Schema.Struct({ ...ApprovalResolveInputSchema.fields, approvalId: Schema.String }),
+  effects: SPENDS,
 });
 
 export const contracts = [listApprovals, resolveApproval] as const;

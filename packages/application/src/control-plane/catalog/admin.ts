@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { contract } from "./contract";
+import { contract, WRITE } from "./contract";
 
 export const checkHealth = contract({
   id: "admin.health",
@@ -25,6 +25,7 @@ export const backupDatabase = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/admin/backup-db" },
   input: Schema.Struct({}),
+  effects: WRITE,
 });
 
 export const contracts = [checkHealth, diagnoseSystem, backupDatabase] as const;

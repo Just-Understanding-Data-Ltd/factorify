@@ -59,7 +59,7 @@ export const deriveControlPlaneMcpTools = (
       name: mcpToolName(entry.id),
       useCaseId: entry.id,
       title,
-      description: `${entry.summary} ${AUTH_NOTES[entry.auth]}`,
+      description: `${entry.summary}${entry.effects.spends ? " Can start work that costs money." : ""} ${AUTH_NOTES[entry.auth]}`,
       inputSchema: inputJsonSchema(entry),
       annotations: {
         title,

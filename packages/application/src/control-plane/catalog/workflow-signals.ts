@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { AwaitWorkflowSignalInputSchema, SendWorkflowSignalInputSchema } from "../schemas-execution";
-import { contract } from "./contract";
+import { contract, SPENDS, WRITE } from "./contract";
 import { RunIdInput } from "./runs";
 
 export const listRunSignals = contract({
@@ -17,6 +17,7 @@ export const sendRunSignal = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/runs/:runId/signals" },
   input: Schema.Struct({ ...SendWorkflowSignalInputSchema.fields, ...RunIdInput.fields }),
+  effects: SPENDS,
 });
 
 export const awaitRunSignal = contract({
@@ -25,6 +26,7 @@ export const awaitRunSignal = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/runs/:runId/signals/await" },
   input: Schema.Struct({ ...AwaitWorkflowSignalInputSchema.fields, ...RunIdInput.fields }),
+  effects: WRITE,
 });
 
 export const contracts = [listRunSignals, sendRunSignal, awaitRunSignal] as const;

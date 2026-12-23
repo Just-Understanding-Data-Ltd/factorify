@@ -21,11 +21,11 @@ import { ControlPlaneError } from "./schemas";
 import type { SqliteWorkflowOrchestrator } from "./workflow-engine";
 import {
   type ControlPlaneAuth,
+  READ,
   type UseCaseContract,
   type UseCaseEffects,
   type UseCaseHttp,
   useCaseArea,
-  useCaseEffects,
 } from "./catalog/contract";
 
 /** What the host knows of itself. */
@@ -153,7 +153,7 @@ export const useCase = <K extends keyof ControlPlaneDeps, I, E, O extends S, S e
   return {
     ...spec,
     area: useCaseArea(spec.id),
-    effects: useCaseEffects(spec),
+    effects: spec.effects ?? READ,
     checkPrecondition,
     execute: (deps, raw) =>
       checkPrecondition(deps, raw).pipe(

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { ScheduleCreateInputSchema } from "../schemas";
 import { ScheduleUpdateInputSchema } from "../schemas-execution";
-import { contract } from "./contract";
+import { contract, DELETE, SPENDS } from "./contract";
 
 const ScheduleIdInput = Schema.Struct({ scheduleId: Schema.String });
 
@@ -19,6 +19,7 @@ export const createSchedule = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/schedules", successStatus: 201 },
   input: ScheduleCreateInputSchema,
+  effects: SPENDS,
 });
 
 export const triggerSchedule = contract({
@@ -27,7 +28,7 @@ export const triggerSchedule = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/schedules/:scheduleId/trigger" },
   input: ScheduleIdInput,
-  effects: { idempotent: false },
+  effects: SPENDS,
 });
 
 export const getSchedule = contract({
@@ -44,6 +45,7 @@ export const updateSchedule = contract({
   auth: "tailscale-operator",
   http: { method: "PATCH", path: "/v1/schedules/:scheduleId" },
   input: Schema.Struct({ ...ScheduleUpdateInputSchema.fields, ...ScheduleIdInput.fields }),
+  effects: SPENDS,
 });
 
 export const deleteSchedule = contract({
@@ -52,6 +54,7 @@ export const deleteSchedule = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/schedules/:scheduleId" },
   input: ScheduleIdInput,
+  effects: DELETE,
 });
 
 export const contracts = [listSchedules, createSchedule, triggerSchedule, getSchedule, updateSchedule, deleteSchedule] as const;

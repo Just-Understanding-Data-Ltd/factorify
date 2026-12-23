@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { EnrichmentUpsertInputSchema, SimilarityQueryInputSchema } from "../schemas";
-import { contract } from "./contract";
+import { contract, READ, WRITE_IDEMPOTENT } from "./contract";
 import { RunIdInput } from "./runs";
 
 export const listRunEnrichments = contract({
@@ -17,7 +17,7 @@ export const upsertRunEnrichment = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/runs/:runId/enrichments", successStatus: 201 },
   input: Schema.Struct({ ...EnrichmentUpsertInputSchema.fields, ...RunIdInput.fields }),
-  effects: { idempotent: true },
+  effects: WRITE_IDEMPOTENT,
 });
 
 export const findSimilarRuns = contract({
@@ -26,7 +26,7 @@ export const findSimilarRuns = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/factories/:factoryId/similarity" },
   input: Schema.Struct({ ...SimilarityQueryInputSchema.fields, factoryId: Schema.String }),
-  effects: { readOnly: true, idempotent: true },
+  effects: READ,
 });
 
 export const contracts = [listRunEnrichments, upsertRunEnrichment, findSimilarRuns] as const;

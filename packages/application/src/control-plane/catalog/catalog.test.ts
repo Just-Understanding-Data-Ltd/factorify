@@ -62,6 +62,34 @@ describe("control-plane catalog", () => {
     expect(written.map(({ id }) => id).sort()).toEqual(controlPlaneCatalog.map((entry) => entry.id).sort());
   });
 
+  it("says which operations undo or remove something, and which may set paid work going", () => {
+    const having = (effect: "destructive" | "spends") =>
+      controlPlaneCatalog.filter(({ effects, http }) => effects[effect] && http.method !== "DELETE").map(({ id }) => id);
+    expect(having("destructive")).toEqual([
+      "runs.resume",
+      "runs.cancel",
+      "runs.terminate",
+      "factories.resetWorkflowView",
+      "factories.resetReviewSettings",
+    ]);
+    expect(having("spends")).toEqual([
+      "schedules.create",
+      "schedules.trigger",
+      "schedules.update",
+      "runs.spawnChild",
+      "runs.resume",
+      "signals.send",
+      "bandits.triggerGepa",
+      "workers.askWait",
+      "queues.push",
+      "queues.pushCsv",
+      "queues.proposeTopics",
+      "approvals.resolve",
+      "webhooks.ingest",
+      "webhooks.test",
+    ]);
+  });
+
   it("takes every parameter in a route's path as an input", () => {
     for (const { id, http, input } of controlPlaneCatalog) {
       const parameters = Array.from(http.path.matchAll(/:([A-Za-z]+)/g), (match) => match[1]);

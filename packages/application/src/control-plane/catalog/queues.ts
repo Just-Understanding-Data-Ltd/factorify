@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { QueueCreateInputSchema, QueuePushBodySchema, TopicProposalInputSchema } from "../schemas";
-import { contract } from "./contract";
+import { contract, SPENDS, WRITE } from "./contract";
 
 const QueueIdInput = Schema.Struct({ queueId: Schema.String });
 
@@ -18,6 +18,7 @@ export const createQueue = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues", successStatus: 201 },
   input: QueueCreateInputSchema,
+  effects: WRITE,
 });
 
 export const pushToQueue = contract({
@@ -26,6 +27,7 @@ export const pushToQueue = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues/:queueId/push" },
   input: Schema.Struct({ ...QueuePushBodySchema.fields, ...QueueIdInput.fields }),
+  effects: SPENDS,
 });
 
 export const pushCsvToQueue = contract({
@@ -39,6 +41,7 @@ export const pushCsvToQueue = contract({
     factoryId: Schema.optional(Schema.String),
     armId: Schema.optional(Schema.String),
   }),
+  effects: SPENDS,
 });
 
 export const proposeTopics = contract({
@@ -47,6 +50,7 @@ export const proposeTopics = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues/:queueId/propose-topics" },
   input: Schema.Struct({ ...TopicProposalInputSchema.fields, ...QueueIdInput.fields }),
+  effects: SPENDS,
 });
 
 export const pauseQueue = contract({
@@ -55,6 +59,7 @@ export const pauseQueue = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues/:queueId/pause" },
   input: QueueIdInput,
+  effects: WRITE,
 });
 
 export const resumeQueue = contract({
@@ -63,6 +68,7 @@ export const resumeQueue = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues/:queueId/resume" },
   input: QueueIdInput,
+  effects: WRITE,
 });
 
 export const drainQueue = contract({
@@ -71,6 +77,7 @@ export const drainQueue = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues/:queueId/drain" },
   input: QueueIdInput,
+  effects: WRITE,
 });
 
 export const contracts = [listQueues, createQueue, pushToQueue, pushCsvToQueue, proposeTopics, pauseQueue, resumeQueue, drainQueue] as const;
