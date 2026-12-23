@@ -11,7 +11,7 @@ A queue under `[[queues]]` that does not exist yet is made at the start. One tha
 | Variable | Used by | What it does |
 | --- | --- | --- |
 | `FACTORIFY_BIND_HOST`, `FACTORIFY_PORT` | control plane | Where it listens. Default `127.0.0.1:4310` |
-| `FACTORIFY_ALLOWED_HOSTS` | control plane | Extra host names it answers to, separated by commas |
+| `FACTORIFY_ALLOWED_HOSTS` | control plane | Extra host names it answers to, separated by commas, such as the name of [a proxy in front of it](#behind-a-proxy) |
 | `FACTORIFY_SQLITE_PATH` | control plane | Where the database lives |
 | `FACTORIFY_CONFIG_PATH` | both | Where `config.toml` is. A worker looks there for the file with its token |
 | `FACTORIFY_OPERATOR_TOKEN` | control plane and the CLI | Asked of operators and the workbench. Required beyond `127.0.0.1` |
@@ -36,6 +36,13 @@ A queue under `[[queues]]` that does not exist yet is made at the start. One tha
 - A browser asks you to sign in: any user name, with the operator token as the password.
 - Give each person, script or worker its own token instead of sharing those two: `pnpm factorify cp serviceAccounts.create --name ci --role operator` (or `--role worker`). It is shown once, and `serviceAccounts.revoke` stops it at once.
 - Save provider keys on the workbench's Providers page, where they are encrypted at rest. An agent is never given a key that Factorify finds in the machine's environment. The exception is `ELEVENLABS_API_KEY`, which a worker reads from its environment to make sound. Do not put secrets in `config.toml`.
+
+### Behind a proxy
+
+A browser adds your sign-in to every request to the control plane, also when a page of another site makes it. So the control plane refuses a change that did not come from its own workbench. Reading, the CLI, workers, MCP clients and webhook deliveries are not affected.
+
+- **Over https** nothing has to be set up for this: the browser says itself where the request comes from.
+- **Over plain http**, at any name other than `localhost`, the browser only says the address of its page. Let the proxy pass on the `Host` header as it is, or add the name in your browser's address bar to `FACTORIFY_ALLOWED_HOSTS`. Otherwise the workbench opens, but every change is refused, with a message that names both addresses.
 
 ## Worker queues
 

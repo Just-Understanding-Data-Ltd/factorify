@@ -26,6 +26,9 @@ const PUBLIC_COLUMNS = {
   revoked_at: serviceAccounts.revoked_at,
 } as const;
 
+/** When the use of an account, by its id, was last noted, or tried to be: a write waits for the lock, so one that failed is not tried again at every call. */
+const triedToNote = new Map<string, number>();
+
 export const makeServiceAccounts = (db: ControlPlaneSqlite) => ({
   /** Every account, revoked ones included, newest first. */
   list: (): Effect.Effect<ReadonlyArray<ServiceAccount>, ControlPlaneError> =>
@@ -87,18 +90,22 @@ export const makeServiceAccounts = (db: ControlPlaneSqlite) => ({
       return tx.select(PUBLIC_COLUMNS).from(serviceAccounts).where(eq(serviceAccounts.id, id)).get();
     }),
 
-  /** The active account a token belongs to, noting that it was used. */
+  /**
+   * The active account a token belongs to, noting that it was used. The note may fail, as when somebody else holds
+   * the write lock or the disk is full: the token is still its owner's.
+   */
   authenticate: (token: string): Effect.Effect<ServiceAccount | undefined, ControlPlaneError> =>
-    attempt("get", () => {
+    Effect.gen(function* () {
       if (!token.startsWith(TOKEN_PREFIX)) return undefined;
-      const account = db
+      const account = yield* attempt("get", () => db
         .select(PUBLIC_COLUMNS)
         .from(serviceAccounts)
         .where(and(eq(serviceAccounts.token_sha256, hashToken(token)), isNull(serviceAccounts.revoked_at)))
-        .get();
+        .get());
       const now = Date.now();
-      if (account && (account.last_used_at === null || Date.parse(account.last_used_at) <= now - LAST_USED_EVERY_MS)) {
-        db.update(serviceAccounts).set({ last_used_at: new Date(now).toISOString() }).where(eq(serviceAccounts.id, account.id)).run();
+      if (account && Math.max(triedToNote.get(account.id) ?? 0, Date.parse(account.last_used_at ?? "1970-01-01")) <= now - LAST_USED_EVERY_MS) {
+        triedToNote.set(account.id, now);
+        yield* attempt("run", () => db.update(serviceAccounts).set({ last_used_at: new Date(now).toISOString() }).where(eq(serviceAccounts.id, account.id)).run()).pipe(Effect.ignore);
       }
       return account;
     }),

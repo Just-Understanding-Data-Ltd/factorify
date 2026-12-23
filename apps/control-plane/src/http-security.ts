@@ -53,13 +53,19 @@ export const safeDecodePathSegment = (raw: string, label: string): Effect.Effect
       refuse("bad_request", `Malformed URL encoding in ${label}`),
   });
 
+/** Whether a host name is one of FACTORIFY_ALLOWED_HOSTS. */
+export const isAllowedHost = (name: string, allowed: ReadonlyArray<string>): boolean =>
+  allowed.some((entry) => entry.trim().toLowerCase() === name);
+
 /** The control plane's tokens. Without an operator token, being able to reach it is what admits an operator. */
 export interface ControlPlaneTokens {
   readonly worker?: string | undefined;
   readonly operator?: string | undefined;
-  /** The role of the active service account a token belongs to. */
-  readonly accountRole: (token: string) => "operator" | "worker" | undefined;
+  /** The role of the active service account a token belongs to. It fails when the accounts cannot be read. */
+  readonly accountRole: (token: string) => Effect.Effect<Role | undefined, ControlPlaneError>;
 }
+
+type Role = "operator" | "worker";
 
 const sameSecret = (actual: string, expected: string): boolean =>
   timingSafeEqual(createHash("sha256").update(actual).digest(), createHash("sha256").update(expected).digest());
@@ -75,33 +81,59 @@ const presentedToken = (authHeader: string | undefined): string | undefined => {
 };
 
 /**
- * Whether a request is an operator's, by the shared token or a service account's: as a Bearer token (the CLI, MCP clients), or as the
- * password of HTTP Basic sign-in under any name. A browser asks for that itself and then sends it
- * with the page, its requests, the live event stream and media.
+ * Whether a request carries the shared token of one of these roles, or a service account's: as a Bearer token (the
+ * CLI, MCP clients), or as the password of HTTP Basic sign-in under any name. A browser asks for that itself and
+ * then sends it with the page, its requests, the live event stream and media.
  */
-export const isOperatorRequest = (authHeader: string | undefined, tokens: ControlPlaneTokens): boolean => {
+const isFrom = (roles: ReadonlyArray<Role>, authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<boolean, ControlPlaneError> => {
   const token = presentedToken(authHeader);
-  if (token === undefined) return false;
-  return (tokens.operator !== undefined && sameSecret(token, tokens.operator)) || tokens.accountRole(token) === "operator";
+  if (token === undefined) return Effect.succeed(false);
+  const shared = roles.map((role) => tokens[role]);
+  if (shared.some((secret) => secret !== undefined && sameSecret(token, secret))) return Effect.succeed(true);
+  return Effect.map(tokens.accountRole(token), (role) => role !== undefined && roles.includes(role));
 };
 
-export const operatorRequired = (): ControlPlaneError =>
-  refuse("unauthorized", "Operator token required");
+const admit = (admitted: Effect.Effect<boolean, ControlPlaneError>, otherwise: string): Effect.Effect<void, ControlPlaneError> =>
+  Effect.flatMap(admitted, (yes) => (yes ? Effect.void : Effect.fail(refuse("unauthorized", otherwise))));
+
+/** Admit an operator. Without a shared operator token everyone is one. */
+export const verifyOperator = (authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<void, ControlPlaneError> =>
+  tokens.operator === undefined ? Effect.void : admit(isFrom(["operator"], authHeader, tokens), "Operator token required");
+
+/** Admit an operator or a worker. Without a shared operator token everyone is an operator. */
+export const verifyOperatorOrWorker = (authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<void, ControlPlaneError> =>
+  tokens.operator === undefined ? Effect.void : admit(isFrom(["operator", "worker"], authHeader, tokens), "Operator token required");
 
 /** Admit a worker, by the shared token or a service account's. Without a shared token anyone may act as one. */
-export const verifyWorker = (authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<void, ControlPlaneError> => {
-  if (!tokens.worker) return Effect.void;
-  const token = presentedToken(authHeader);
-  if (token !== undefined && (sameSecret(token, tokens.worker) || tokens.accountRole(token) === "worker")) return Effect.void;
-  return Effect.fail(refuse("unauthorized", "Missing or invalid worker Bearer token"));
-};
+export const verifyWorker = (authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<void, ControlPlaneError> =>
+  tokens.worker ? admit(isFrom(["worker"], authHeader, tokens), "Missing or invalid worker Bearer token") : Effect.void;
 
-export const checkCrossSiteCsrf = (req: IncomingMessage): Effect.Effect<void, ControlPlaneError> => {
-  const fetchSite = req.headers["sec-fetch-site"];
-  if (fetchSite === "cross-site") {
+/**
+ * Refuse a change that a browser asks for on behalf of a page from elsewhere: it adds the sign-in it keeps to
+ * those as well. It says whose page asked in Sec-Fetch-Site, which no page can set, but only to https and loopback
+ * addresses. To any other it says just the page's Origin, which has to be the address in Host, or one of
+ * `allowedHosts` where a proxy changed that. A program says neither, and has no sign-in that a page could use.
+ */
+export const checkCrossSiteCsrf = (req: IncomingMessage, allowedHosts: ReadonlyArray<string>): Effect.Effect<void, ControlPlaneError> => {
+  const { "sec-fetch-site": fetchSite, origin, host = "" } = req.headers;
+  if (fetchSite === "same-origin") return Effect.void;
+  // "none" is what the person did themselves, such as typing the address.
+  if (fetchSite !== undefined && fetchSite !== "none") {
     return Effect.fail(refuse("unauthorized", "Cross-site state-mutating request rejected"));
   }
-  return Effect.void;
+  if (origin === undefined) return Effect.void;
+  const page = URL.canParse(origin) ? new URL(origin) : undefined;
+  if (page !== undefined) {
+    // Read as an address of the page's own kind, so that a proxy may name a port that goes without saying, such as 80.
+    const here = `${page.protocol}//${host}`;
+    if ((URL.canParse(here) && new URL(here).host === page.host) || isAllowedHost(page.hostname, allowedHosts)) return Effect.void;
+  }
+  return Effect.fail(
+    refuse(
+      "unauthorized",
+      `Refused a change from a page at ${origin}, because this control plane was reached as ${host}. If you opened the workbench there through a proxy, have the proxy keep the Host header, or add the name to FACTORIFY_ALLOWED_HOSTS.`,
+    ),
+  );
 };
 
 export const sendJson = (res: ServerResponse, status: number, body: object) => {

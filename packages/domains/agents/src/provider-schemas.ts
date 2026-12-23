@@ -114,10 +114,19 @@ export const WorkerOAuthPollSchema = Schema.Struct({
 });
 export type WorkerOAuthPoll = typeof WorkerOAuthPollSchema.Type;
 
+/** The workbench links to it, so it may not be an address that runs something, such as `javascript:`. */
+const WebAddress = Schema.String.pipe(
+  Schema.check(
+    Schema.makeFilter((text) =>
+      URL.canParse(text) && ["https:", "http:"].includes(new URL(text).protocol) ? undefined : "Give an address that starts with https:// or http://",
+    ),
+  ),
+);
+
 export const WorkerOAuthReportSchema = Schema.Struct({
   flowId: optionalText,
   status: Schema.optionalKey(OAuthFlowStatusSchema),
-  signInUrl: changeOfText,
+  signInUrl: Schema.optionalKey(Schema.NullOr(WebAddress)),
   userCode: changeOfText,
   detailMessage: changeOfText,
   providerStatuses: Schema.optionalKey(

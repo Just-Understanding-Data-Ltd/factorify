@@ -154,6 +154,19 @@ describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () =
     );
     expect(cancelled.flow.status).toBe("authenticated");
   });
+  // The workbench puts the address into a link.
+  it("takes only a web address as the page where an operator signs in", async () => {
+    const { base } = await boot();
+    const { flow } = await readJson(postJson(`${base}/v1/providers/claude/oauth/start`, {}), OAuthFlow);
+    const report = async (signInUrl: string | null) =>
+      (await postJson(`${base}/v1/workers/oauth/update`, { flowId: flow.flowId, status: "awaiting_code", signInUrl }, worker)).status;
+    for (const address of ["javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,x", "file:///etc/hosts", "claude.ai/login", ""]) {
+      expect(await report(address), address).toBe(400);
+    }
+    const after = await readJson(fetch(`${base}/v1/providers/claude/oauth/flows/${flow.flowId}`), OAuthFlow);
+    expect(after.flow.status).toBe("pending");
+    for (const address of ["https://claude.ai/oauth/authorize?state=abc", "http://127.0.0.1:1455/login", null]) expect(await report(address)).toBe(200);
+  });
   // The login CLI gives up after 5 minutes, so a flow untouched for 10 has ended. The maintenance
   // sweep expires it: reading it writes nothing (INV-DISPATCH-023).
   it("a sign-in flow nobody finished expires", async () => {

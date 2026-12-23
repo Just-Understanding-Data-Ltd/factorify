@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { Cause, Effect, Fiber, Option } from "effect";
+import { Cause, Effect, Fiber } from "effect";
 import { atHome, codeVersion, CONTROL_PLANE_DEFAULTS, missingR2Settings, r2FromEnv } from "@factorify/config";
 import {
   configWarnings,
@@ -24,7 +24,7 @@ import {
   sweepControlPlane,
 } from "@factorify/application/control-plane";
 import { BUILD_PAGE } from "@factorify/application/control-plane/schemas";
-import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, logServerError, operatorRequired, sendJson } from "./http-security";
+import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isAllowedHost, logServerError, sendJson, verifyOperator } from "./http-security";
 import { handleRunAttachmentUpload } from "./media-upload";
 import { collectBody } from "./request-body";
 import { handlePublishedFileRead, handleRunFileUpload, isRunFileUpload } from "./run-file-upload";
@@ -77,7 +77,7 @@ export interface ControlPlaneServerOptions {
   readonly operatorToken?: string;
   readonly resendApiKey?: string;
   readonly r2Config?: R2S3Config;
-  /** Extra Host names a loopback control plane answers to (FACTORIFY_ALLOWED_HOSTS). */
+  /** Extra Host names a loopback control plane answers to, and the names of its workbench behind a proxy (FACTORIFY_ALLOWED_HOSTS). */
   readonly allowedHosts?: ReadonlyArray<string>;
 }
 
@@ -110,7 +110,7 @@ const hostHeaderAllowed = (
 ): boolean => {
   if (!isLoopbackHost(boundHost) || header === undefined) return true;
   const name = hostHeaderName(header);
-  return isLoopbackHost(name) || name.endsWith(".localhost") || allowed.some((a) => a.trim().toLowerCase() === name);
+  return isLoopbackHost(name) || name.endsWith(".localhost") || isAllowedHost(name, allowed);
 };
 
 export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
@@ -177,9 +177,9 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     const tokens: ControlPlaneTokens = {
       worker: opts.workerBearerToken,
       operator: opts.operatorToken,
-      // A lookup that fails admits nobody.
-      accountRole: (token) => Option.getOrUndefined(runSync(Effect.option(useCaseDeps.serviceAccounts.authenticate(token))))?.role,
+      accountRole: (token) => Effect.map(useCaseDeps.serviceAccounts.authenticate(token), (account) => account?.role),
     };
+    const admitsOperator = (authHeader: string | undefined) => runSync(Effect.isSuccess(verifyOperator(authHeader, tokens)));
     const { runtimeMetrics, backup: runBackup } = useCaseDeps;
     // Seeds the built-in providers.
     const providers = yield* useCaseDeps.providerCredentials.ensureDefaults().pipe(
@@ -214,7 +214,10 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         }
       });
       const program = Effect.gen(function* () {
-        const url = new URL(req.url ?? "/", `http://${opts.host}:${opts.port}`);
+        // Only its path and query count.
+        const here = "http://control-plane";
+        if (!URL.canParse(rawReqUrl, here)) return yield* refuse("bad_request", "The address of the request cannot be read");
+        const url = new URL(rawReqUrl, here);
         const method = req.method ?? "GET";
         const isBinaryAttachmentUpload = method === "POST" && /^\/v1\/runs\/[^/]+\/attachments$/.test(url.pathname);
         const bodyText =
@@ -236,8 +239,10 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
           res,
         };
 
-        // Before any handler: a browser on another site must not change state here.
-        if (method !== "GET" && method !== "HEAD") yield* checkCrossSiteCsrf(req);
+        // Before any handler: a page from elsewhere must not change state here. A webhook delivery proves who it is
+        // from with its signature, which no browser adds, so its sender may name any Origin.
+        const isWebhookDelivery = /^\/v1\/webhooks\/[^/]+\/ingest$/.test(url.pathname);
+        if (method !== "GET" && method !== "HEAD" && !isWebhookDelivery) yield* checkCrossSiteCsrf(req, opts.allowedHosts ?? []);
 
         // Both check each use case's own auth.
         if (yield* serveUseCase(ctx)) return;
@@ -246,9 +251,9 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         if (yield* handlePublishedFileRead(ctx, useCaseDeps, tokens)) return;
 
         // Everything else is for operators: docs, live events, media, uploads and the workbench itself.
-        if (tokens.operator !== undefined && !isOperatorRequest(ctx.authHeader, tokens)) return yield* operatorRequired();
+        yield* verifyOperator(ctx.authHeader, tokens);
 
-        if (yield* handleTransportRoute(ctx, { ...useCaseDeps, activeSseResponses })) return;
+        if (yield* handleTransportRoute(ctx, { ...useCaseDeps, activeSseResponses, admitsOperator })) return;
 
         if (yield* handleRunAttachmentUpload(ctx, useCaseDeps)) return;
 
@@ -260,8 +265,9 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
           Effect.sync(() => {
             if (!res.headersSent) {
               const { status, body } = errorResponse(err);
-              // Makes a browser ask for the operator token.
-              if (status === 401 && tokens.operator !== undefined) res.setHeader("WWW-Authenticate", 'Basic realm="Factorify", charset="UTF-8"');
+              // Makes a browser ask for the operator token. One that sent it was refused for something else, and would ask
+              // for it again and again in place of showing what that is.
+              if (status === 401 && !admitsOperator(req.headers.authorization)) res.setHeader("WWW-Authenticate", 'Basic realm="Factorify", charset="UTF-8"');
               sendJson(res, status, body);
             }
           }),
