@@ -73,6 +73,24 @@ describe("T3 Code", { timeout: 30_000 }, () => {
     expect(JSON.stringify(outputs)).not.toMatch(/earlier/);
   });
 
+  it("gives a thread that goes on the model the turn names, before the message", async () => {
+    const onward = { conversation: { nativeSessionId: "thread-old" } };
+    const { t3, run, seen } = await attempt({}, { ...onward, model: "codex/model-a", reasoning: "low" });
+    expect(await run()).toMatchObject({ success: { text: ANSWER } });
+    expect(t3.calls("t3_thread_configure")).toEqual([
+      { threadId: "thread-old", modelSelection: { instanceId: "codex", model: "model-a", options: { reasoningEffort: "low" } } },
+    ]);
+    expect(seen()).toMatch(/"t3_thread_configure"[^]*"t3_thread_send"/);
+
+    const free = await attempt({}, { ...onward, model: "auto" });
+    expect(await free.run()).toMatchObject({ _tag: "Success" });
+    expect(free.t3.calls("t3_thread_configure")).toEqual([]);
+
+    const refused = await attempt({ refusals: { t3_thread_configure: "Model model-z is not offered by codex" } }, { ...onward, model: "codex/model-z" });
+    expect(failureOf(await refused.run())).toMatchObject({ reason: "failed", message: "Model model-z is not offered by codex" });
+    expect(refused.t3.calls("t3_thread_send")).toEqual([]);
+  });
+
   it("tells of each piece once, and takes the last message as the answer", async () => {
     const command = { type: "command_execution", title: "Command", text: "$ ls" };
     const { run, outputs } = await attempt({
