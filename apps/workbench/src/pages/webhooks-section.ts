@@ -93,10 +93,8 @@ export const WebhooksSection = Html.component({
       FilterPathChanged: ({ value }) => $.evolve({ filterPath: value }),
       FilterValueChanged: ({ value }) => $.evolve({ filterValue: value }),
       SubmitCreate: () => {
-        if (!$.model.name.trim() || !$.model.factoryId.trim()) {
-          return $.send(ToastProvider, toast.error({ id: "wh-err", title: "Name and factory are required" }));
-        }
-        return $.evolve({ busy: true, createOpen: false }).run(
+        if (!$.model.name.trim()) return $;
+        return $.evolve({ busy: true }).run(
           CreateWebhookCommand.make({
             name: $.model.name.trim(),
             factoryId: $.model.factoryId.trim(),
@@ -110,6 +108,7 @@ export const WebhooksSection = Html.component({
       CreatedSecret: ({ secret, name }) =>
         $.send(ToastProvider, toast.success({ id: `wh-ok-${name}`, title: `Created signed webhook "${name}"` })).evolve({
           busy: false,
+          createOpen: false,
           newSecretBanner: secret,
         }),
       DismissSecret: () => $.evolve({ newSecretBanner: null }),

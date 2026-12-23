@@ -81,6 +81,8 @@ const ProvidersMsg = UiSchema.TaggedEnum({
   SubmitAddProvider: {},
   RefreshNow: {},
   PollTick: {},
+  ProviderAdded: { providerId: Schema.String, displayName: Schema.String },
+  Saved: { message: Schema.String },
   Done: { message: Schema.String },
   Failed: { error: Schema.String },
 });
@@ -199,12 +201,12 @@ export const ProvidersPage = Html.component({
             baseUrl: form.baseUrlInput,
             defaultModel: form.defaultModelInput,
             homePath: form.homePathInput,
-          }).pipe(ends(() => did(`Saved ${providerId} credentials`))),
+          }).pipe(ends(() => ProvidersMsg.Saved({ message: `Saved ${providerId} credentials` }))),
         );
       },
       ClearApiKey: ({ providerId }) =>
         $.evolve({ busy: true }).run(
-          ClearProviderKeyCommand.make({ providerId }).pipe(ends(() => did(`Removed BYOK API key for ${providerId} (reverted to OAuth)`))),
+          ClearProviderKeyCommand.make({ providerId }).pipe(ends(() => ProvidersMsg.Saved({ message: `Removed BYOK API key for ${providerId} (reverted to OAuth)` }))),
         ),
       DeleteProvider: ({ providerId }) =>
         $.evolve({ busy: true, selectedId: "claude", draftProviderId: "", apiKeyInput: "" }).run(
@@ -244,10 +246,8 @@ export const ProvidersPage = Html.component({
       SubmitAddProvider: () => {
         const providerId = $.model.addId.trim();
         const displayName = $.model.addName.trim() || providerId;
-        if (!providerId) {
-          return $.send(ToastProvider, toast.error({ id: "prov-err", title: "Provider ID is required" }));
-        }
-        return $.evolve({ busy: true, addOpen: false, selectedId: providerId, draftProviderId: "", apiKeyInput: "" }).run(
+        if (!providerId) return $;
+        return $.evolve({ busy: true }).run(
           CreateProviderCommand.make({
             providerId,
             displayName,
@@ -257,12 +257,23 @@ export const ProvidersPage = Html.component({
             ...($.model.addBaseUrl.trim() ? { baseUrl: $.model.addBaseUrl.trim() } : {}),
             ...($.model.addModel.trim() ? { defaultModel: $.model.addModel.trim() } : {}),
             ...($.model.addHomePath.trim() ? { homePath: $.model.addHomePath.trim() } : {}),
-          }).pipe(ends(() => did(`Added provider ${displayName}`))),
+          }).pipe(ends(({ provider }) => ProvidersMsg.ProviderAdded({ providerId: provider.providerId, displayName: provider.displayName }))),
         );
       },
       RefreshNow: () => $.run(refresh("all")),
       PollTick: () => (providers.some((p) => p.activeOAuthFlow !== null) ? $.run(refresh("all")) : $.model),
+      ProviderAdded: ({ providerId, displayName }) =>
+        $.send(ToastProvider, toast.success({ id: `prov-added-${providerId}`, title: `Added provider ${displayName}` })).evolve({
+          busy: false,
+          addOpen: false,
+          selectedId: providerId,
+          draftProviderId: "",
+          apiKeyInput: "",
+          ...NOTHING_TO_ADD,
+        }),
       Done: ({ message: text }) =>
+        $.send(ToastProvider, toast.success({ id: `prov-${text}`, title: text })).evolve({ busy: false, oauthCodeInput: "" }),
+      Saved: ({ message: text }) =>
         $.send(ToastProvider, toast.success({ id: `prov-${text}`, title: text })).evolve({
           busy: false,
           apiKeyInput: "",

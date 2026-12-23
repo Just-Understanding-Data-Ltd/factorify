@@ -2,13 +2,18 @@ import { Head } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
+import { toast, ToastProvider } from "./components/ui/sonner";
 import { WorkbenchApiError } from "./domain/errors";
+import type { ProviderCredentialView } from "./domain/types";
 import { ProvidersPage } from "./pages/providers-page";
-import { DeleteProviderCommand, UpdateProviderCommand } from "./queries";
+import { CreateProviderCommand, DeleteProviderCommand, StartProviderOAuthCommand, SubmitProviderOAuthCodeCommand, UpdateProviderCommand } from "./queries";
 import { anyAnswer, button } from "./testing";
 import { providerView } from "./testing/fixtures";
 
 const apiKey = HtmlLocator.placeholder("Paste provider API key (never returned in plaintext after save)");
+const model = HtmlLocator.placeholder("e.g. sonnet, auto, gpt-5.4-codex");
+/** The button of the form, not the one that opens it. */
+const submit = Locator.make("the form's own button", (root) => Locator.all(root, button("Add Provider")).slice(1));
 
 describe("the provider settings", () => {
   // Left in its field, the key of one provider was saved as the key of the next one shown.
@@ -33,6 +38,73 @@ describe("the provider settings", () => {
       .expectHas(
         UpdateProviderCommand.make({ providerId: "claude", authMode: "api_key", apiKey: "a-new-key", baseUrl: "https://api.example.com", defaultModel: "sonnet", homePath: "/h" }).pipe(anyAnswer),
       );
+  });
+
+  const busy = new WorkbenchApiError({ status: 500, message: "Busy", path: "/" });
+  const refused = toast.error({ id: "prov-fail", title: "Provider update failed", description: "Busy" });
+
+  it("keep the form of a new provider open, with its words, when the control plane refuses", () => {
+    const id = HtmlLocator.placeholder("e.g. openrouter-fast or claude-team");
+    const key = HtmlLocator.placeholder("sk-...");
+    HtmlScene.start(ProvidersPage, {})
+      .loaded("providers", [providerView("claude")])
+      .click(button("Add Provider"))
+      .type(id, "team")
+      .type(key, "a-key")
+      .click(submit)
+      .fail(CreateProviderCommand, busy)
+      .sent(ToastProvider, refused)
+      .expect(id).toHaveValue("team")
+      .expect(key).toHaveValue("a-key");
+  });
+
+  // The control plane makes an id of what is typed, so a provider of the typed name may not exist.
+  it("show a new provider under the id that it was given", () => {
+    const team = providerView("my-team", { displayName: "My Team", isBuiltin: false });
+    HtmlScene.start(ProvidersPage, {})
+      .loaded("providers", [providerView("claude")])
+      .click(button("Add Provider"))
+      .type(HtmlLocator.placeholder("e.g. openrouter-fast or claude-team"), "My Team")
+      .click(submit)
+      .resolve(CreateProviderCommand, { provider: team })
+      .sent(ToastProvider, toast.success({ id: "prov-added-my-team", title: "Added provider My Team" }))
+      .expect(submit).toBeAbsent()
+      .loaded("providers", [providerView("claude"), team])
+      .expect(Locator.text("id: my-team")).toExist();
+  });
+
+  const flow: NonNullable<ProviderCredentialView["activeOAuthFlow"]> = {
+    flowId: "flow-1", providerId: "claude", status: "awaiting_code", authMethod: "claudeai", signInUrl: null, userCode: null, hasSubmittedCode: false,
+    workerId: null, detailMessage: null, createdAt: "2026-12-21T07:00:00Z", updatedAt: "2026-12-21T07:00:00Z",
+  };
+  const signingIn = (activeOAuthFlow: ProviderCredentialView["activeOAuthFlow"]) =>
+    HtmlScene.start(ProvidersPage, {}).loaded("providers", [providerView("claude", { protocol: "claude-agent-rpc", authMode: "oauth", homePath: "/h", activeOAuthFlow })]);
+
+  it("keep what is typed while a sign-in starts", () => {
+    const started = "Started OAuth sign-in for claude";
+    signingIn(null)
+      .type(model, "opus")
+      .click(button("Sign In with OAuth"))
+      .resolve(StartProviderOAuthCommand, { flow })
+      .sent(ToastProvider, toast.success({ id: `prov-${started}`, title: started }))
+      .expect(model).toHaveValue("opus")
+      .click(button("Save Provider Settings"))
+      .expectHas(UpdateProviderCommand.make({ providerId: "claude", authMode: "oauth", baseUrl: "", defaultModel: "opus", homePath: "/h" }).pipe(anyAnswer));
+  });
+
+  it("keep the code of a sign-in until it was taken", () => {
+    const code = HtmlLocator.placeholder("Paste one-time code from browser (if prompted)...");
+    const taken = "Submitted one-time OAuth code to worker";
+    signingIn(flow)
+      .type(code, "1234")
+      .click(button("Submit Code"))
+      .fail(SubmitProviderOAuthCodeCommand, busy)
+      .sent(ToastProvider, refused)
+      .expect(code).toHaveValue("1234")
+      .click(button("Submit Code"))
+      .resolve(SubmitProviderOAuthCodeCommand, { flow })
+      .sent(ToastProvider, toast.success({ id: `prov-${taken}`, title: taken }))
+      .expect(code).toHaveValue("");
   });
 
   it("name the page in the browser's tab", () => {

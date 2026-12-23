@@ -48,6 +48,7 @@ const DashboardMsg = UiSchema.TaggedEnum({
   DrainWorker: { workerId: Schema.String },
   AckAlert: { alertId: Schema.String },
   BackupDb: {},
+  QueueCreated: { message: Schema.String },
   ActionSucceeded: { message: Schema.String },
   ActionFailed: { message: Schema.String },
 });
@@ -446,7 +447,7 @@ export const DashboardPage = Html.component({
         const kind = $.model.queueKindDraft === "resource" ? "resource" : "intake";
         const maxConcurrency = Math.max(1, Number($.model.queueConcDraft) || 3);
         return $.evolve({ busy: true }).run(
-          CreateQueueCommand.make({ id, kind, maxConcurrency, priorityPolicy: "priority" }).pipe(ends(() => did(`Queue "${id}" created (uncapped) and synced to config.toml`))),
+          CreateQueueCommand.make({ id, kind, maxConcurrency, priorityPolicy: "priority" }).pipe(ends(() => DashboardMsg.QueueCreated({ message: `Queue "${id}" created (uncapped) and synced to config.toml` }))),
         );
       },
       QueueAction: ({ queueId, action }) =>
@@ -465,12 +466,14 @@ export const DashboardPage = Html.component({
         $.evolve({ busy: true }).run(
           BackupDbCommand.make({}).pipe(ends(() => did("SQLite WAL backup completed"))),
         ),
-      ActionSucceeded: ({ message: text }) =>
+      QueueCreated: ({ message: text }) =>
         $.send(ToastProvider, toast.success({ id: `dash-${text}`, title: text })).evolve({
           busy: false,
           showNewQueue: false,
           queueIdDraft: "",
         }),
+      ActionSucceeded: ({ message: text }) =>
+        $.send(ToastProvider, toast.success({ id: `dash-${text}`, title: text })).evolve({ busy: false }),
       ActionFailed: ({ message: text }) =>
         $.send(ToastProvider, toast.error({ id: "dash-err", title: "Action failed", description: text })).evolve({
           busy: false,

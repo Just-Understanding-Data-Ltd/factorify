@@ -42,8 +42,9 @@ const BenchMsg = UiSchema.TaggedEnum({
   FactoryChanged: { value: Schema.String },
   DescChanged: { value: Schema.String },
   SubmitCreate: {},
+  SuiteCreated: { suiteId: Schema.String, name: Schema.String },
   Refresh: {},
-  Done: { message: Schema.String, selectSuiteId: Schema.optional(Schema.String) },
+  Done: { message: Schema.String },
   Failed: { error: Schema.String },
 });
 
@@ -99,7 +100,7 @@ export const BenchmarksPage = Html.component({
           RunBenchmarkSuiteCommand.make({
             suiteId,
             ...($.model.selectedArmIds.length > 0 ? { armIds: [...$.model.selectedArmIds] } : {}),
-          }).pipe(ends((r) => BenchMsg.Done({ message: `Offline replay completed (winner: ${r.matrix.winnerArmId ?? "n/a"})`, selectSuiteId: suiteId }))),
+          }).pipe(ends((r) => BenchMsg.Done({ message: `Offline replay completed (winner: ${r.matrix.winnerArmId ?? "n/a"})` }))),
         ),
       PromoteArm: ({ suiteId, armId }) =>
         $.evolve({ busy: true }).run(
@@ -117,23 +118,25 @@ export const BenchmarksPage = Html.component({
       FactoryChanged: ({ value }) => $.evolve({ factoryId: value }),
       DescChanged: ({ value }) => $.evolve({ description: value }),
       SubmitCreate: () => {
-        if (!$.model.name.trim()) {
-          return $.send(ToastProvider, toast.error({ id: "b-err", title: "Suite name is required" }));
-        }
-        return $.evolve({ busy: true, createOpen: false }).run(
+        if (!$.model.name.trim()) return $;
+        return $.evolve({ busy: true }).run(
           CreateBenchmarkSuiteCommand.make({
             name: $.model.name.trim(),
             factoryId: $.model.factoryId.trim() || EXAMPLE_FACTORY,
             description: $.model.description.trim(),
-          }).pipe(ends((r) => BenchMsg.Done({ message: `Created suite "${r.suite.name}"`, selectSuiteId: r.suite.id }))),
+          }).pipe(ends(({ suite }) => BenchMsg.SuiteCreated({ suiteId: suite.id, name: suite.name }))),
         );
       },
-      Refresh: () => $.run(refresh("all")),
-      Done: ({ message: text, selectSuiteId }) =>
-        $.send(ToastProvider, toast.success({ id: `bench-${text}`, title: text })).evolve({
+      SuiteCreated: ({ suiteId, name }) =>
+        $.send(ToastProvider, toast.success({ id: `bench-suite-${suiteId}`, title: `Created suite "${name}"` })).evolve({
           busy: false,
-          ...(selectSuiteId ? { selectedSuiteId: selectSuiteId } : {}),
+          createOpen: false,
+          selectedSuiteId: suiteId,
+          selectedArmIds: [],
         }),
+      Refresh: () => $.run(refresh("all")),
+      Done: ({ message: text }) =>
+        $.send(ToastProvider, toast.success({ id: `bench-${text}`, title: text })).evolve({ busy: false }),
       Failed: ({ error }) =>
         $.send(ToastProvider, toast.error({ id: "bench-fail", title: "Benchmark action failed", description: error })).evolve({
           busy: false,

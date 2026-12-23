@@ -135,7 +135,19 @@ describe("the signed webhooks", () => {
       .sent(ToastProvider, toast.success({ id: "wh-ok-CMS", title: 'Created signed webhook "CMS"' }))
       .expect(text("the-secret")).toExist()
       .click(button("Dismiss"))
-      .expect(text("the-secret")).toBeAbsent();
+      .expect(text("the-secret")).toBeAbsent()
+      .expect(button("Create Webhook")).toBeAbsent();
+  });
+
+  it("keep their form open, with its words, when the control plane refuses", () => {
+    const name = placeholder("e.g. CMS Publish or Sentry Fatal");
+    open()
+      .click(button("New Webhook"))
+      .type(name, "Alerts")
+      .click(button("Create Webhook"))
+      .fail(CreateWebhookCommand, busy)
+      .sent(ToastProvider, toast.error({ id: "wh-fail", title: "Webhook action failed", description: "Busy" }))
+      .expect(name).toHaveValue("Alerts");
   });
 });
 
@@ -180,6 +192,33 @@ describe("the offline benchmarks", () => {
       .change(choice("clips"), "clips")
       .click(button("Create Suite"))
       .expectHas(CreateBenchmarkSuiteCommand.make({ name: "Silver", factoryId: "clips", description: "" }).pipe(anyAnswer));
+  });
+
+  it("keep their form open, with its words, when the control plane refuses", () => {
+    const name = placeholder("e.g. Golden 20 Production Runs");
+    open()
+      .click(button("New Suite"))
+      .type(name, "Silver")
+      .click(button("Create Suite"))
+      .fail(CreateBenchmarkSuiteCommand, busy)
+      .sent(ToastProvider, toast.error({ id: "bench-fail", title: "Benchmark action failed", description: "Busy" }))
+      .expect(name).toHaveValue("Silver");
+  });
+
+  // The arms that were picked for one suite were once replayed on the next.
+  it("show a new suite once it is made, with none of its arms picked", () => {
+    const silver = { ...suite, id: "suite-2", name: "Silver" };
+    open()
+      .click(button("warm (active)"))
+      .click(button("New Suite"))
+      .type(placeholder("e.g. Golden 20 Production Runs"), "Silver")
+      .click(button("Create Suite"))
+      .resolve(CreateBenchmarkSuiteCommand, { suite: silver })
+      .sent(ToastProvider, toast.success({ id: "bench-suite-suite-2", title: 'Created suite "Silver"' }))
+      .expect(button("Create Suite")).toBeAbsent()
+      .loaded("detail", { suite: silver, cases: [frozen], runs: [] })
+      .click(button("Run Offline Replay"))
+      .expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-2" }).pipe(anyAnswer));
   });
 });
 
@@ -324,5 +363,22 @@ describe("the dashboard", () => {
       .change(choice("resource"), "resource")
       .click(button("Create"))
       .expectHas(CreateQueueCommand.make({ id: "renders", kind: "resource", maxConcurrency: 3, priorityPolicy: "priority" }).pipe(anyAnswer));
+  });
+
+  // Any action that went well once closed the form and threw its text away.
+  it("keeps the form of a new queue until the queue is made, whatever else ends", () => {
+    const id = placeholder("queue-id (e.g. gpu-render)");
+    const made = 'Queue "renders" created (uncapped) and synced to config.toml';
+    open()
+      .click(button("New Queue"))
+      .type(id, "renders")
+      .click(button("Acknowledge"))
+      .resolve(AckAlertCommand, { ok: true })
+      .sent(ToastProvider, toast.success({ id: "dash-Alert acknowledged", title: "Alert acknowledged" }))
+      .expect(id).toHaveValue("renders")
+      .click(button("Create"))
+      .resolve(CreateQueueCommand, { ok: true })
+      .sent(ToastProvider, toast.success({ id: `dash-${made}`, title: made }))
+      .expect(id).toBeAbsent();
   });
 });
