@@ -18,7 +18,7 @@ import { Schema } from "effect";
 import { ReviewSubjectSchema, RunEntrySchema } from "@factorify/sdk/protocol";
 import { RunDiagnosisSchema, WaitingReviewsSchema } from "../../platform/schemas-diagnosis";
 import { RunControlInputSchema, RunFields, RunResumeInputSchema } from "../../platform/schemas-execution";
-import { contract, DELETE, QueryText, QueryWholeNumber, RunIdInput, SPENDS } from "../../platform/contract";
+import { contract, DELETE, QueryFlag, QueryText, QueryWholeNumber, RunIdInput, SPENDS } from "../../platform/contract";
 
 const RunWithPassMarkSchema = Schema.Struct({ ...RunFields, pass_threshold: Schema.Finite }).annotate({ identifier: "RunWithPassMark" });
 const Activities = Schema.Array(RunActivitySchema);
@@ -54,6 +54,7 @@ export const getRunHierarchy = contract({
     runId: Schema.String,
     eventLimit: QueryWholeNumber(500, "How many events, from 10 to 1000."),
     sessionId: QueryText("Only the messages and stream items of this agent session."),
+    withoutTranscript: QueryFlag("true to leave `agentThread` and `streamItems` empty, for a reader who asks for each conversation by itself."),
   }),
   output: Schema.Struct({
     run: RunWithPassMarkSchema,

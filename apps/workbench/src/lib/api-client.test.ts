@@ -46,6 +46,18 @@ describe("the control plane client", () => {
     expect((await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }))).workflowRun).toEqual(queued.workflowRun);
   });
 
+  it("reads a run without what its agents said, which is read for each conversation by itself", async () => {
+    serve(olderRunData());
+    const others = fetch;
+    const searched: Array<string> = [];
+    vi.stubGlobal("fetch", (url: string) => {
+      searched.push(new URL(url, "http://workbench").search);
+      return others(url);
+    });
+    await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }));
+    expect(searched).toEqual(["?withoutTranscript=true"]);
+  });
+
   it("reads the answers of a control plane that still sends stages and of one that no longer does", async () => {
     const run = { ...olderRunData(), stagesJson: '[{"id":"write"}]' };
     const factory = factoryRow("clips");

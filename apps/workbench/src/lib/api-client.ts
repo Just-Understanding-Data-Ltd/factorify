@@ -129,14 +129,17 @@ export const listRuns = ({ rootsOnly, limit = 30, ...filters }: RunListParams) =
     rootsOnly: rootsOnly ? "true" : undefined,
     limit: String(limit),
   });
-/** A run with everything its page shows; a workflow's run also has its entries and, while it is queued, what keeps it from starting. */
-export const getWorkflowHierarchy = (p: Input<typeof cp.runs.getRunHierarchy>) =>
+/**
+ * A run with everything its page shows but what its agents said and did, which is long and read by itself (`getConversation`).
+ * A workflow's run also has its entries and, while it is queued, what keeps it from starting.
+ */
+export const getWorkflowHierarchy = ({ runId }: { readonly runId: string }) =>
   Effect.gen(function* () {
-    const data: WorkflowHierarchyData = yield* ask(cp.runs.getRunHierarchy, p);
+    const data: WorkflowHierarchyData = yield* ask(cp.runs.getRunHierarchy, { runId, withoutTranscript: true });
     const workflow = pinnedWorkflow(data.run.manifest_json);
     if (workflow === null) return data;
-    const findings = data.run.status === "queued" ? ask(cp.runs.diagnoseRun, { runId: p.runId }).pipe(Effect.map((r) => r.findings)) : Effect.succeed([]);
-    const read = yield* Effect.all({ entries: listRunEntries(p.runId), findings }, { concurrency: "unbounded" });
+    const findings = data.run.status === "queued" ? ask(cp.runs.diagnoseRun, { runId }).pipe(Effect.map((r) => r.findings)) : Effect.succeed([]);
+    const read = yield* Effect.all({ entries: listRunEntries(runId), findings }, { concurrency: "unbounded" });
     return { ...data, workflowRun: { workflow, ...read } };
   });
 

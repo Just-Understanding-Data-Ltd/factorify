@@ -68,7 +68,7 @@ const LatestWorkflowRunSchema = Schema.Struct({
 export type LatestWorkflowRun = typeof LatestWorkflowRunSchema.Type;
 export const FactoryShapeSchema = Schema.Struct({ latest: Schema.NullOr(LatestWorkflowRunSchema) });
 
-/** Everything the page of a run shows. */
+/** Everything the page of a run shows but what its agents said and did: that is empty here, and an `AgentConversation` has it. */
 export const WorkflowHierarchyDataSchema = Schema.Struct({
   ...cp.runs.getRunHierarchy.output.fields,
   /** Absent for a run from before workflows were code. */

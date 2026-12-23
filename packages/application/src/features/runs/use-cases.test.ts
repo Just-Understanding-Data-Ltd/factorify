@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "@domains/factory-runs";
 import { approvalGates } from "@domains/factory-runs/schema";
@@ -46,7 +46,7 @@ describe("run use cases", () => {
       db.orm.insert(approvalGates).values(createApprovalGatesFactory({ id: `gate_of_${run_id}`, run_id, status: "pending" })).run();
     }
 
-    const hierarchy = await run(getRunHierarchy.run(deps, { runId: "run_root", eventLimit: 500 }));
+    const hierarchy = await run(getRunHierarchy.run(deps, { runId: "run_root", eventLimit: 500, withoutTranscript: false }));
     expect(hierarchy.childrenTree.map((node) => node.id)).toEqual(["run_child"]);
     // The child's own review is on the child's page.
     expect(hierarchy.pendingApprovals.map(({ id }) => id)).toEqual(["gate_of_run_root"]);
@@ -59,7 +59,7 @@ describe("run use cases", () => {
 
   it("says what the factory of a run and the arm it was made with are called, when it was made with one", async () => {
     const { db, deps } = await setup();
-    const named = (runId: string) => run(getRunHierarchy.run(deps, { runId, eventLimit: 10 })).then(({ factoryName, armSlug }) => ({ factoryName, armSlug }));
+    const named = (runId: string) => run(getRunHierarchy.run(deps, { runId, eventLimit: 10, withoutTranscript: true })).then(({ factoryName, armSlug }) => ({ factoryName, armSlug }));
     db.raw.exec(`UPDATE factories SET name = 'Weekly letter'`);
     expect(await named("run_root")).toEqual({ factoryName: "Weekly letter", armSlug: undefined });
     const { arm } = await run(createBanditArm.run(deps, { factoryId: "example-editorial", slug: "warm-tone", configJson: "{}" }));
@@ -70,7 +70,7 @@ describe("run use cases", () => {
   it("says when the run has more events than it lists", async () => {
     const { deps } = await setup();
     const listed = (eventLimit: number) =>
-      run(getRunHierarchy.run(deps, { runId: "run_root", eventLimit })).then(({ events, moreEvents }) => ({ listed: events.length, moreEvents }));
+      run(getRunHierarchy.run(deps, { runId: "run_root", eventLimit, withoutTranscript: true })).then(({ events, moreEvents }) => ({ listed: events.length, moreEvents }));
     const before = await listed(10);
     expect(before.moreEvents).toBe(false);
     for (let index = 0; index < 201; index += 1) await run(deps.instrumentation.emit({ eventType: "metric_recorded", actor: "w1", runId: "run_root", payload: { index } }));
@@ -82,7 +82,7 @@ describe("run use cases", () => {
   // @spec INV-WF-082
   it("says where a changed workflow first left something out, however much has happened since", async () => {
     const { deps } = await setup();
-    const divergedOn = (runId: string) => run(getRunHierarchy.run(deps, { runId, eventLimit: 10 })).then(({ diverged, events }) => ({ diverged, listed: events.some(({ event_type }) => event_type === "replay_diverged") }));
+    const divergedOn = (runId: string) => run(getRunHierarchy.run(deps, { runId, eventLimit: 10, withoutTranscript: true })).then(({ diverged, events }) => ({ diverged, listed: events.some(({ event_type }) => event_type === "replay_diverged") }));
     await run(claimForW1(deps));
     const step = { runId: "run_root", attempt: 1, kind: "step" } as const;
     for (const name of ["draft", "charge"]) {
@@ -108,8 +108,21 @@ describe("run use cases", () => {
     const all = await run(listRunMessages.run(deps, { runId: "run_root", sessionId: "" }));
     expect(all.messages).toHaveLength(2);
     expect(events.filter((e) => e.type === "run.message")).toHaveLength(2);
-    const hierarchy = await run(getRunHierarchy.run(deps, { runId: "run_root", sessionId: "s2", eventLimit: 500 }));
+    const hierarchy = await run(getRunHierarchy.run(deps, { runId: "run_root", sessionId: "s2", eventLimit: 500, withoutTranscript: false }));
     expect(hierarchy.agentThread.map((m) => m.content_text)).toEqual(["s2"]);
+  });
+
+  it("leaves the transcript out for a reader who asks for each conversation by itself", async () => {
+    const { deps } = await setup();
+    await run(recordRunMessage.run(deps, { runId: "run_root", sessionId: "s1", stageId: "generate", role: "assistant", contentText: "Done" }));
+    await run(recordRunStreamItem.run(deps, { runId: "run_root", itemId: "itm_1", sessionId: "s1", stageId: "generate", itemType: "message_delta", detailText: "Done" }));
+    const said = async (query: object) => {
+      const input = await run(Schema.decodeUnknownEffect(getRunHierarchy.input)({ runId: "run_root", ...query }));
+      const { agentThread, streamItems } = await run(getRunHierarchy.run(deps, input));
+      return [agentThread.length, streamItems.length];
+    };
+    expect(await said({})).toEqual([1, 1]);
+    expect(await said({ withoutTranscript: "true" })).toEqual([0, 0]);
   });
 
   it("appends a streamed text delta to the item it continues", async () => {

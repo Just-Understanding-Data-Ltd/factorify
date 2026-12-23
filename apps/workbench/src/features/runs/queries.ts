@@ -30,7 +30,7 @@ export class RunsListQuery extends Query.Service<RunsListQuery>()("workbench/Run
 export class WorkflowHierarchyQuery extends Query.Service<WorkflowHierarchyQuery>()(
   "workbench/WorkflowHierarchy",
   {
-    args: { runId: Schema.String, sessionId: optStr },
+    args: { runId: Schema.String },
     success: WorkflowHierarchyDataSchema,
     error: WorkbenchApiError,
     staleTime: "5 seconds",

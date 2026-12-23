@@ -57,7 +57,7 @@ export const getRunHierarchy = useCase({
     "agentTranscripts",
     "workflow",
   ],
-  run: (deps, { runId, eventLimit, sessionId }) =>
+  run: (deps, { runId, eventLimit, sessionId, withoutTranscript }) =>
     Effect.gen(function* () {
       const run = yield* deps.dispatch.requireRun(runId);
       const limit = Math.max(10, Math.min(1000, eventLimit));
@@ -71,8 +71,8 @@ export const getRunHierarchy = useCase({
       const { events, hasMore: moreEvents } = yield* deps.instrumentation.listEventsKeyset({ runId, limit });
       const diverged = firstDivergence(deps.db.orm, runId);
       const sessions = yield* deps.agentSessions.list(runId);
-      const agentThread = yield* deps.agentTranscripts.listMessages(runId, filter);
-      const streamItems = yield* deps.agentTranscripts.listStreamItems(runId, filter);
+      const agentThread = withoutTranscript ? [] : yield* deps.agentTranscripts.listMessages(runId, filter);
+      const streamItems = withoutTranscript ? [] : yield* deps.agentTranscripts.listStreamItems(runId, filter);
       const signals = yield* deps.workflow.listSignalsForRun(runId);
       const workflowViewConfig = yield* deps.workflowViews.get(run.factory_id);
       const pendingApprovals = yield* deps.workflow.listPendingApprovals(runId);
