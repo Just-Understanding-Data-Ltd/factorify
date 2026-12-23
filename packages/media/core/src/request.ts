@@ -34,12 +34,7 @@ export const ReferenceRoleSchema = Schema.Literals([
 export type ReferenceRole = typeof ReferenceRoleSchema.Type;
 
 /** A published file, as `publishFile` and an earlier `generate` answer with. */
-export interface MediaArtifact {
-  readonly uri: string;
-  readonly sha256: string;
-  readonly mimeType: string;
-  readonly bytes: number;
-}
+export type MediaArtifact = Pick<GeneratedMedia, "uri" | "sha256" | "mimeType" | "bytes">;
 
 /** A file given to a model. Several of one role keep their order, for prompts that count them. */
 export type MediaReference = {
