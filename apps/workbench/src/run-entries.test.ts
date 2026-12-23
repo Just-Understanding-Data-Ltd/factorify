@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { currentEntries, doneAgainWith, entryDurationMs, entryInFocus, entrySignals, entryTimelineItems, forgottenEntries, outcomeText, pinnedWorkflow } from "./domain/run-entries";
 import { describeWaits } from "./domain/run-waiting";
 import { buildTimelineBars } from "./domain/workflow-history";
-import { entry, worker, workflowRunData } from "./testing/fixtures";
-import type { RunRow, WorkerRow } from "./domain/types";
+import { entry } from "./testing/fixtures";
+import type { Finding } from "@factorify/application/control-plane/schemas";
 import type { RunEntry } from "@factorify/sdk/protocol";
 
 const names = (entries: ReadonlyArray<RunEntry>) => entries.map(({ name }) => name);
@@ -68,13 +68,8 @@ describe("a typed workflow's entries", () => {
 });
 
 describe("what a run waits for", () => {
-  const waits = (
-    entries: ReadonlyArray<RunEntry>,
-    { run, workers = [worker("studio-1")] }: { readonly run: Partial<RunRow>; readonly workers?: ReadonlyArray<WorkerRow> },
-  ) => {
-    const data = workflowRunData(entries, { run, workers });
-    return data.workflowRun ? describeWaits(data.run, data.workflowRun).map(({ text }) => text) : [];
-  };
+  const waits = (entries: ReadonlyArray<RunEntry>, status: string, findings: ReadonlyArray<Finding> = []) =>
+    describeWaits({ status }, { entries, findings });
 
   it("names each wait in words", () => {
     const entries = [
@@ -84,7 +79,7 @@ describe("what a run waits for", () => {
       entry("reply", 5, null, { kind: "signal", status: "waiting" }),
       entry("clip", 6, null, { kind: "child", status: "waiting", childRunId: "run_2" }),
     ];
-    const [review, timer, signal, child, ...rest] = waits(entries, { run: { status: "sleeping" } });
+    const [review, timer, signal, child, ...rest] = waits(entries, "sleeping").map(({ text }) => text);
     expect(review).toBe("A review: approve");
     expect(timer).toMatch(/^The timer cooldown, until \w+ .*\d+:30:00/);
     expect(signal).toBe("The signal reply");
@@ -92,28 +87,27 @@ describe("what a run waits for", () => {
     expect(rest).toEqual([]);
   });
 
-  it("names the capabilities the next step needs, and who has them", () => {
-    const run = { status: "queued", required_capabilities: '["gpu","ffmpeg"]' };
-    const gpu = worker("studio-2", { capabilities_json: '["gpu","ffmpeg","agent"]' });
-    expect(waits([], { run })).toEqual(["A worker with gpu and ffmpeg, and none is online"]);
-    expect(waits([], { run, workers: [worker("studio-1"), gpu] })).toEqual(["A worker with gpu and ffmpeg: studio-2"]);
-    expect(waits([], { run, workers: [worker("studio-1"), { ...gpu, workflows_json: "[]" }] })).toEqual(["A worker with gpu and ffmpeg, and none is online"]);
-  });
-
-  it("says when no online worker runs the workflow at its version", () => {
-    const run = { status: "queued" };
-    expect(waits([], { run })).toEqual([]);
-    for (const workers of [[], [worker("a", { status: "offline" })], [worker("a", { workflows_json: '["article@2"]' })]]) {
-      expect(waits([], { run, workers })).toEqual(["No online worker runs article@1"]);
-    }
-    expect(waits([], { run: { ...run, required_capabilities: '["gpu"]' }, workers: [] })).toEqual([
-      "No online worker runs article@1, and the next step needs gpu",
+  it("says what keeps a queued run from starting as its diagnosis does, and what a person has to do about it", () => {
+    const reply = entry("reply", 1, null, { kind: "signal", status: "waiting" });
+    expect(
+      waits([reply], "queued", [
+        { code: "queue_paused", text: 'Its queue "default" is paused.', todo: "Resume it: pnpm factorify cp queues.resume --queueId default" },
+        { code: "queued_behind", text: "2 runs are ahead of it." },
+      ]),
+    ).toEqual([
+      { text: "The signal reply", stuck: false, entryName: "reply" },
+      { text: 'Its queue "default" is paused. Resume it: pnpm factorify cp queues.resume --queueId default', stuck: true },
+      { text: "2 runs are ahead of it.", stuck: false },
     ]);
   });
 
-  it("shows a running run's waits but no missing worker, and nothing once it is over", () => {
+  it("says nothing of a queued run that the next worker takes", () => {
+    expect(waits([], "queued", [{ code: "next_in_line", text: "Nothing is in its way: the next worker that asks for work takes it." }])).toEqual([]);
+  });
+
+  it("shows a running run's waits, and nothing once it is over", () => {
     const reply = entry("reply", 1, null, { kind: "signal", status: "waiting" });
-    expect(waits([reply], { run: { status: "running" }, workers: [] })).toEqual(["The signal reply"]);
-    for (const status of ["passed", "failed", "cancelled"]) expect(waits([reply], { run: { status }, workers: [] }), status).toEqual([]);
+    expect(waits([reply], "running")).toHaveLength(1);
+    for (const status of ["passed", "failed", "cancelled"]) expect(waits([reply], status), status).toEqual([]);
   });
 });

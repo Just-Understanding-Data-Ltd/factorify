@@ -156,14 +156,13 @@ const QUEUE_ACTIONS = { pause: cp.queues.pauseQueue, resume: cp.queues.resumeQue
 export const listFactories = () => call(FactoriesResponse, cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
 export const listApprovals = () => ask(cp.approvals.listApprovals, {}).pipe(Effect.map((r) => r.approvals));
 
-const listWorkers = () => call(WorkersResponse, cp.workers.listWorkers, {}).pipe(Effect.map((r) => r.workers));
 const listRunEntries = (runId: string) => ask(cp.runs.listRunEntries, { runId }).pipe(Effect.map((r) => r.entries));
 
 export const loadDashboard = () =>
   Effect.all(
     {
       queues: call(Schema.Struct({ queues: Schema.Array(QueueRowSchema) }), cp.queues.listQueues, {}),
-      workers: listWorkers(),
+      workers: call(WorkersResponse, cp.workers.listWorkers, {}),
       factories: listFactories(),
       alerts: call(Schema.Struct({ alerts: Schema.Array(AlertRowSchema) }), cp.studio.listAlerts, {}),
       approvals: listApprovals(),
@@ -178,7 +177,7 @@ export const loadDashboard = () =>
   ).pipe(
     Effect.map((r): DashboardSnapshotData => ({
       queues: r.queues.queues,
-      workers: r.workers,
+      workers: r.workers.workers,
       factories: r.factories,
       alerts: r.alerts.alerts,
       approvals: r.approvals,
@@ -200,13 +199,14 @@ export const listRuns = ({ rootsOnly, unannotatedOnly, limit = 30, ...filters }:
     unannotatedOnly: unannotatedOnly ? "true" : undefined,
     limit: String(limit),
   });
-/** A run with everything its page shows; a workflow's run also has its entries and the workers. */
+/** A run with everything its page shows; a workflow's run also has its entries and, while it is queued, what keeps it from starting. */
 export const getWorkflowHierarchy = (p: Input<typeof cp.runs.getRunHierarchy>) =>
   Effect.gen(function* () {
     const data: WorkflowHierarchyData = yield* ask(cp.runs.getRunHierarchy, p);
     const workflow = pinnedWorkflow(data.run.manifest_json);
     if (workflow === null) return data;
-    const read = yield* Effect.all({ entries: listRunEntries(p.runId), workers: listWorkers() }, { concurrency: "unbounded" });
+    const findings = data.run.status === "queued" ? ask(cp.runs.diagnoseRun, { runId: p.runId }).pipe(Effect.map((r) => r.findings)) : Effect.succeed([]);
+    const read = yield* Effect.all({ entries: listRunEntries(p.runId), findings }, { concurrency: "unbounded" });
     return { ...data, workflowRun: { workflow, ...read } };
   });
 /** The newest run of a factory with its entries, or null when that one is from before workflows were code. */

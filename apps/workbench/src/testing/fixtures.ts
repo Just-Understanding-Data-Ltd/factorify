@@ -1,7 +1,7 @@
 /** The control plane's answers for the tests; run entries are decoded with the protocol's own schema. */
 import { Schema } from "effect";
 import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { defaultWorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
+import { defaultWorkflowDetailViewConfig, type Finding } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import type { BanditArmRow, FactoryRow, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../domain/types";
 
@@ -141,10 +141,10 @@ export const providerView = (providerId: string, over: Partial<ProviderCredentia
 /** The hierarchy of a run of article@1 with these entries. */
 export const workflowRunData = (
   entries: ReadonlyArray<RunEntry>,
-  over: { readonly run?: Partial<WorkflowHierarchyData["run"]>; readonly workers?: ReadonlyArray<WorkerRow> } = {},
+  over: { readonly run?: Partial<WorkflowHierarchyData["run"]>; readonly findings?: ReadonlyArray<Finding> } = {},
 ): WorkflowHierarchyData => ({
   ...olderRunData({ manifest_json: '{"workflow":{"name":"article","version":1}}', status: "running", ...over.run }),
-  workflowRun: { workflow: { name: "article", version: 1 }, entries, workers: over.workers ?? [worker("studio-1")] },
+  workflowRun: { workflow: { name: "article", version: 1 }, entries, findings: over.findings ?? [] },
 });
 
 /** The hierarchy of a finished run from before workflows were code: it has activities and spans, and no entries. */

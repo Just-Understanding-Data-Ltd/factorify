@@ -7,7 +7,7 @@ import { defaultWorkflowDetailViewConfig } from "@factorify/application/control-
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import type { FactoryRow, WorkflowHierarchyData } from "./domain/types";
 import { Answered, anyAnswer, button, inWorkbench } from "./testing";
-import { entry, factoryRow, olderRunData, runRow, worker, workflowRunData } from "./testing/fixtures";
+import { entry, factoryRow, olderRunData, runRow, workflowRunData } from "./testing/fixtures";
 import { getLatestWorkflowRun, getWorkflowHierarchy, listFactories } from "./lib/api-client";
 import { FactoriesCard, FactoryShape } from "./components/shared/factories-card";
 import { toast, ToastProvider } from "./components/ui/sonner";
@@ -44,6 +44,9 @@ const reviewRewind = (rewindToStage: string) =>
     payloadJson: JSON.stringify({ decision: "rewind", reviewer: "operator", rewindToStage }, null, 2),
     wakeRun: true,
   }).pipe(anyAnswer);
+
+/** What a diagnosis says of a run whose queue is paused. */
+const paused = { code: "queue_paused", text: 'Its queue "default" is paused.', todo: "Resume it: pnpm factorify cp queues.resume --queueId default" };
 
 const article: ReadonlyArray<RunEntry> = [
   entry("facts", 1, 2, { costMillicents: 12_000 }),
@@ -127,10 +130,8 @@ describe("a run's page", () => {
   it("says what the run waits for", () => {
     const panel = attr("data-run-waits");
     open(waiting)
-      .expect(panel).toHaveText(/The child run clip \(run_2\).*A review: approve/)
-      .expect(text("No online worker runs article@1")).toBeAbsent();
-    open(workflowRunData([], { run: { status: "queued" }, workers: [worker("studio-1", { workflows_json: "[]" })] }))
-      .expect(panel).toHaveText(/No online worker runs article@1/);
+      .expect(panel).toHaveText(/The child run clip \(run_2\).*A review: approve/);
+    open(workflowRunData([], { run: { status: "queued" }, findings: [paused] })).expect(panel).toHaveText(/Its queue "default" is paused\. Resume it/);
     open(workflowRunData([], { run: { status: "running" } })).expect(panel).toBeAbsent();
   });
 
@@ -437,10 +438,12 @@ describe("the control plane client", () => {
   const serve = ({ workflowRun, ...hierarchy }: WorkflowHierarchyData) => {
     const asked: Array<string> = [];
     const entries = Schema.encodeSync(Schema.Array(RunEntrySchema))(workflowRun?.entries ?? []);
+    const { id, title, factory_id: factoryId, queue_id: queueId, status, attempts } = hierarchy.run;
+    const diagnosed = { id, title, factoryId, queueId, status, step: "", workflow: "article@1", attempts };
     const answers = new Map<string, object>([
       ["/v1/runs/run_1/hierarchy", hierarchy],
       ["/v1/runs/run_1/entries", { entries }],
-      ["/v1/workers", { workers: workflowRun?.workers ?? [] }],
+      ["/v1/runs/run_1/diagnosis", { run: diagnosed, findings: workflowRun?.findings ?? [] }],
       ["/v1/runs", { runs: [runRow(hierarchy.run)], nextCursor: null, hasMore: false, totalCount: 1 }],
     ]);
     vi.stubGlobal("fetch", (url: string) => {
@@ -452,13 +455,17 @@ describe("the control plane client", () => {
     return asked;
   };
 
-  it("reads a run's entries, and the workers that could run it, with the run", async () => {
+  it("reads a run's entries with the run, and what keeps it from starting while it is queued", async () => {
     const asked = serve(waiting);
     const data = await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }));
     expect(data.workflowRun).toEqual(waiting.workflowRun);
-    expect([...asked].sort()).toEqual(["/v1/runs/run_1/entries", "/v1/runs/run_1/hierarchy", "/v1/workers"]);
+    expect([...asked].sort()).toEqual(["/v1/runs/run_1/entries", "/v1/runs/run_1/hierarchy"]);
     const { latest } = await Effect.runPromise(getLatestWorkflowRun("articles"));
     expect(latest?.entries).toEqual(article);
+
+    const queued = workflowRunData([], { run: { status: "queued" }, findings: [paused] });
+    serve(queued);
+    expect((await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }))).workflowRun).toEqual(queued.workflowRun);
   });
 
   it("reads the answers of a control plane that still sends stages and of one that no longer does", async () => {

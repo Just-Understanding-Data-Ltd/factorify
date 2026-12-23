@@ -167,11 +167,11 @@ export const DashboardSnapshotDataSchema = Schema.Struct({
 });
 export type DashboardSnapshotData = typeof DashboardSnapshotDataSchema.Type;
 
-/** What only a run of a typed workflow has: its journal's entries, and the workers that could carry on with it. */
+/** What only a run of a typed workflow has: its journal's entries and, while it is queued, what keeps it from starting. */
 const WorkflowRunSchema = Schema.Struct({
   workflow: WorkflowRefSchema,
   entries: cp.runs.listRunEntries.output.fields.entries,
-  workers: Schema.Array(WorkerRowSchema),
+  findings: cp.runs.diagnoseRun.output.fields.findings,
 });
 export type WorkflowRun = typeof WorkflowRunSchema.Type;
 
