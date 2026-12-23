@@ -56,7 +56,7 @@ export const listProviders = useCase({
 
 export const createProvider = useCase({
   ...contract.createProvider,
-  deps: ["providerCredentials", "enterpriseRepo", "bus"],
+  deps: ["providerCredentials", "auditLog", "bus"],
   run: (deps, input) =>
     Effect.gen(function* () {
       const providerId = slugProviderId(input.providerId);
@@ -79,7 +79,7 @@ export const createProvider = useCase({
           ...(input.defaultModel ? { defaultModel: input.defaultModel } : {}),
         })
         .pipe(Effect.mapError(fromDomainError));
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "provider.created",
         resourceType: "provider",
@@ -93,13 +93,13 @@ export const createProvider = useCase({
 
 export const startProviderOAuth = useCase({
   ...contract.startProviderOAuth,
-  deps: ["providerCredentials", "enterpriseRepo"],
+  deps: ["providerCredentials", "auditLog"],
   run: (deps, { providerId, authMethod }) =>
     Effect.gen(function* () {
       const flow = yield* deps.providerCredentials
         .startOAuthFlow(providerId, authMethod ?? "oauth")
         .pipe(Effect.mapError(fromDomainError));
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "provider.oauth_started",
         resourceType: "provider",
@@ -147,12 +147,12 @@ export const cancelProviderOAuth = useCase({
 
 export const clearProviderApiKey = useCase({
   ...contract.clearProviderApiKey,
-  deps: ["providerCredentials", "enterpriseRepo", "bus"],
+  deps: ["providerCredentials", "auditLog", "bus"],
   run: (deps, { providerId }) =>
     Effect.gen(function* () {
       const provider = yield* deps.providerCredentials.clearApiKey(providerId).pipe(Effect.mapError(fromDomainError));
       if (!provider) return yield* providerNotFound();
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "provider.api_key_cleared",
         resourceType: "provider",
@@ -166,14 +166,14 @@ export const clearProviderApiKey = useCase({
 
 export const updateProvider = useCase({
   ...contract.updateProvider,
-  deps: ["providerCredentials", "enterpriseRepo", "bus"],
+  deps: ["providerCredentials", "auditLog", "bus"],
   run: (deps, { providerId, ...changes }) =>
     Effect.gen(function* () {
       const provider = yield* deps.providerCredentials
         .updateProvider(providerId, changes)
         .pipe(Effect.mapError(fromDomainError));
       if (!provider) return yield* providerNotFound();
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "provider.updated",
         resourceType: "provider",
@@ -191,7 +191,7 @@ export const updateProvider = useCase({
 
 export const deleteProvider = useCase({
   ...contract.deleteProvider,
-  deps: ["providerCredentials", "enterpriseRepo", "bus"],
+  deps: ["providerCredentials", "auditLog", "bus"],
   run: (deps, { providerId }) =>
     Effect.gen(function* () {
       const deleted = yield* deps.providerCredentials
@@ -203,7 +203,7 @@ export const deleteProvider = useCase({
           message: "Custom provider not found (built-in providers cannot be deleted)",
         });
       }
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "provider.deleted",
         resourceType: "provider",

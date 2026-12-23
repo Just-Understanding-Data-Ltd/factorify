@@ -20,7 +20,7 @@ export const listBenchmarks = useCase({
 
 export const createBenchmark = useCase({
   ...contract.createBenchmark,
-  deps: ["benchmarks", "enterpriseRepo"],
+  deps: ["benchmarks", "auditLog"],
   run: (deps, input) =>
     Effect.gen(function* () {
       const suite = yield* deps.benchmarks
@@ -31,7 +31,7 @@ export const createBenchmark = useCase({
           ...(input.baselineArmId ? { baselineArmId: input.baselineArmId } : {}),
         })
         .pipe(Effect.mapError(fromDomainError));
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "benchmark.suite_created",
         resourceType: "benchmark",
@@ -70,14 +70,14 @@ export const addBenchmarkCase = useCase({
 
 export const replayBenchmark = useCase({
   ...contract.replayBenchmark,
-  deps: ["benchmarks", "enterpriseRepo"],
+  deps: ["benchmarks", "auditLog"],
   run: (deps, { suiteId, armIds }) =>
     Effect.gen(function* () {
       const replay = yield* deps.benchmarks
         .runSuiteReplay({ suiteId, ...(armIds ? { armIds } : {}) })
         .pipe(Effect.mapError(fromDomainError));
       if (!replay) return yield* suiteNotFound();
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "benchmark.replayed",
         resourceType: "benchmark",
@@ -90,13 +90,13 @@ export const replayBenchmark = useCase({
 
 export const promoteBenchmarkArm = useCase({
   ...contract.promoteBenchmarkArm,
-  deps: ["benchmarks", "enterpriseRepo", "bus"],
+  deps: ["benchmarks", "auditLog", "bus"],
   run: (deps, { suiteId, armId }) =>
     Effect.gen(function* () {
       const promotion = yield* deps.benchmarks
         .promoteWinnerArm(suiteId, armId)
         .pipe(Effect.mapError(fromDomainError));
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "benchmark.arm_promoted",
         resourceType: "bandit_arm",

@@ -30,19 +30,19 @@ export const listAnnotations = useCase({
 
 /** Tell whoever audits or follows a run that something was said about it. */
 export const announceAnnotation = (
-  deps: Pick<ControlPlaneDeps, "enterpriseRepo" | "instrumentation" | "bus">,
+  deps: Pick<ControlPlaneDeps, "auditLog" | "instrumentation" | "bus">,
   said: { readonly runId: string; readonly factoryId: string; readonly verdict: AnnotationVerdict; readonly reviewer: string; readonly tags?: ReadonlyArray<string> | undefined },
 ) =>
   Effect.gen(function* () {
     const { runId, factoryId, verdict, reviewer, tags = [] } = said;
-    yield* deps.enterpriseRepo.recordAudit({ actor: reviewer, action: "annotation.created", resourceType: "run", resourceId: runId, detail: { verdict } });
+    yield* deps.auditLog.record({ actor: reviewer, action: "annotation.created", resourceType: "run", resourceId: runId, detail: { verdict } });
     yield* deps.instrumentation.emit({ eventType: "annotation_recorded", actor: reviewer, runId, factoryId, payload: { verdict, tagCount: tags.length } });
     deps.bus.emit("annotation.created", { runId, verdict });
   });
 
 export const createAnnotation = useCase({
   ...contract.createAnnotation,
-  deps: ["runReviews", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["runReviews", "auditLog", "instrumentation", "bus"],
   run: (deps, input) =>
     Effect.gen(function* () {
       const kept = yield* deps.runReviews.annotate(input);

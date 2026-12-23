@@ -40,13 +40,13 @@ export const getWorkflowView = useCase({
 
 export const saveWorkflowView = useCase({
   ...contract.saveWorkflowView,
-  deps: ["workflowViews", "enterpriseRepo"],
+  deps: ["workflowViews", "auditLog"],
   run: (deps, config) =>
     Effect.gen(function* () {
       const { factoryId } = config;
       yield* deps.workflowViews.save(factoryId, config).pipe(Effect.mapError(fromDomainError));
       const saved = yield* deps.workflowViews.get(factoryId).pipe(Effect.mapError(fromDomainError));
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "workflow_view.updated",
         resourceType: "factory",
@@ -76,21 +76,21 @@ export const getReviewSettings = useCase({
 
 /** Every change of the settings is audited and announced, whether they were edited or put back. */
 const reviewSettingsChanged = (
-  deps: Pick<ControlPlaneDeps, "enterpriseRepo" | "instrumentation" | "bus">,
+  deps: Pick<ControlPlaneDeps, "auditLog" | "instrumentation" | "bus">,
   change: "updated" | "reset",
   factoryId: string,
   { mode, quickTags, autoPlay, autoAdvance }: ReviewSettings,
 ) =>
   Effect.gen(function* () {
     const detail = { change, mode, quickTags: quickTags.join(", "), autoPlay, autoAdvance };
-    yield* deps.enterpriseRepo.recordAudit({ actor: "operator", action: `review-settings.${change}`, resourceType: "factory", resourceId: factoryId, detail });
+    yield* deps.auditLog.record({ actor: "operator", action: `review-settings.${change}`, resourceType: "factory", resourceId: factoryId, detail });
     yield* deps.instrumentation.emit({ eventType: "review_settings_updated", actor: "operator", factoryId, payload: detail });
     deps.bus.emit(`review-settings.${change}`, { factoryId });
   });
 
 export const saveReviewSettings = useCase({
   ...contract.saveReviewSettings,
-  deps: ["reviewSettings", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["reviewSettings", "auditLog", "instrumentation", "bus"],
   run: (deps, { factoryId, ...settings }) =>
     Effect.gen(function* () {
       yield* deps.reviewSettings.save(factoryId, settings);
@@ -101,7 +101,7 @@ export const saveReviewSettings = useCase({
 
 export const resetReviewSettings = useCase({
   ...contract.resetReviewSettings,
-  deps: ["reviewSettings", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["reviewSettings", "auditLog", "instrumentation", "bus"],
   run: (deps, { factoryId }) =>
     Effect.gen(function* () {
       const settings = yield* deps.reviewSettings.reset(factoryId);

@@ -232,7 +232,7 @@ export const uploadRunAttachment = (
 
 export const resumeRun = useCase({
   ...contract.resumeRun,
-  deps: ["workflow", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["workflow", "auditLog", "instrumentation", "bus"],
   run: (deps, { runId, ...body }) =>
     Effect.gen(function* () {
       const invalidateDownstream = body.invalidateDownstream ?? true;
@@ -251,7 +251,7 @@ export const resumeRun = useCase({
       });
       // The reset's run_reset event, and any child run it cancelled, committed with it; announce them to live subscribers.
       for (const event of resetEvents) deps.instrumentation.announce(event);
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: out.mode === "fork" ? "run.session_forked_and_resumed" : "run.resumed",
         resourceType: "run",

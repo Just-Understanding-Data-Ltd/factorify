@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { makeAuditLog } from "@domains/audit";
 import { makeWebhookTriggers, signWebhookPayload } from "@domains/factories";
 import { addFactories } from "../run-workflow/testing";
-import { makeEnterpriseRepo } from "../db/enterprise-repo";
 import { createSecretsCipher } from "../db/secrets-crypto";
 import { failureCode, openUseCaseTestDb } from "./testing";
 import {
@@ -20,7 +20,7 @@ const setup = async () => {
   const cipher = await Effect.runPromise(createSecretsCipher(":memory:"));
   const deps = {
     webhooks: makeWebhookTriggers(testDb.db.orm, cipher),
-    enterpriseRepo: makeEnterpriseRepo(testDb.db),
+    auditLog: makeAuditLog(testDb.db.orm),
     bus: testDb.bus,
   };
   const { trigger, signingSecretOnce } = await Effect.runPromise(

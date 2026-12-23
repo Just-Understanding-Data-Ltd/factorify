@@ -35,7 +35,7 @@ import { writeVerticalPlugin } from "./plugins";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
 
-export const PROPOSAL_DEPS = ["db", "configStore", "factoryDefinitions", "rubrics", "arms", "enterpriseRepo", "instrumentation", "providerCredentials", "bus"] as const;
+export const PROPOSAL_DEPS = ["db", "configStore", "factoryDefinitions", "rubrics", "arms", "auditLog", "instrumentation", "providerCredentials", "bus"] as const;
 type ProposalDeps = Pick<ControlPlaneDeps, (typeof PROPOSAL_DEPS)[number]>;
 
 export const HOW_TO_ENABLE_GEPA = "GEPA is off. Set enabled = true under [gepa] in config.toml and restart the control plane";
@@ -229,7 +229,7 @@ const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<Re
 
     const { runId, runConfigSha256, input } = made;
     const asked = { factoryId: factory.id, parentArmId: input.parentArmId, agent: input.agent, learntFromRuns: input.traces.length };
-    yield* deps.enterpriseRepo.recordAudit({ actor: request.actor, action: "gepa.triggered", resourceType: "gepa", resourceId: runId, detail: asked });
+    yield* deps.auditLog.record({ actor: request.actor, action: "gepa.triggered", resourceType: "gepa", resourceId: runId, detail: asked });
     yield* deps.instrumentation.emit({
       eventType: "run_created",
       actor: request.actor,

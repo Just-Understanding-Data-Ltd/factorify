@@ -1,7 +1,7 @@
 import { makeServiceAccounts } from "@domains/auth";
 import { makeAgentSessions, makeAgentTranscripts, makeProviderCredentials } from "@domains/agents";
 import { makeAnnotations, makeReviewSettings } from "@domains/annotations";
-import { makeAlerts } from "@domains/audit";
+import { makeAlerts, makeAuditLog } from "@domains/audit";
 import { makeArms } from "@domains/bandit-arms";
 import { makeBenchmarks, makeFactoryDefinitions, makeWebhookTriggers, makeWorkflowSchedules, makeWorkflowViews } from "@domains/factories";
 import {
@@ -9,6 +9,7 @@ import {
   makeRunComparisons,
   makeRunEnrichments,
   makeRunHierarchy,
+  makeRunList,
   makeRunMetrics,
   makeRunReviews,
   makeRunSpans,
@@ -17,11 +18,11 @@ import {
 import { makeWorkerRegistry } from "@domains/hosts";
 import { makeRubrics } from "@domains/rubrics";
 import { makeSpendLedger } from "@domains/spend";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { type EventBus, makeResendNotifier } from "./adapters";
 import { makeBackupRunner } from "./backup";
 import type { SecretsCipher } from "@factorify/runtime";
 import type { ConfigStore } from "./config-store";
-import { makeEnterpriseRepo } from "./db/enterprise-repo";
 import { makeExecutionRepo } from "./db/execution-repo";
 import type { SqliteDb } from "./db/sqlite";
 import { makeInstrumentation } from "./instrumentation";
@@ -56,7 +57,7 @@ interface ControlPlaneResources {
 export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlPlaneDeps => {
   const { db, configStore, secretsCipher, bus, r2Config } = resources;
   const execRepo = makeExecutionRepo(db);
-  const enterpriseRepo = makeEnterpriseRepo(db);
+  const auditLog = makeAuditLog(db.orm);
   const instrumentation = makeInstrumentation(db, bus);
   const queueAndon = makeQueueAndonService({
     db,
@@ -75,7 +76,8 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     factoryDefinitions: makeFactoryDefinitions(db.orm),
     rubrics: makeRubrics(db.orm),
     spendLedger: makeSpendLedger(db.orm),
-    enterpriseRepo,
+    auditLog,
+    runList: makeRunList(db.orm, PROPOSAL_FACTORY_ID),
     enrichmentRepo: makeRunEnrichments(db.orm),
     instrumentation,
     workflow: makeSqliteWorkflowOrchestrator(db, () => configStore.getConfig().runs),
@@ -97,7 +99,7 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     bus,
     backup: makeBackupRunner({
       db,
-      enterpriseRepo,
+      auditLog,
       instrumentation,
       ...(r2Config ? { r2Config } : {}),
       ...(resources.localBackupsDir === undefined ? {} : { localBackupsDir: resources.localBackupsDir }),

@@ -45,3 +45,5 @@ export const makeAuditLog = (db: ControlPlaneSqlite) => ({
         .all(),
     ),
 });
+
+export type AuditLog = ReturnType<typeof makeAuditLog>;

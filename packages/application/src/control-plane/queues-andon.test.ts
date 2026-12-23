@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { requestRunCancel } from "@domains/factory-runs";
 import { failureOf, parseJson, run } from "@factorify/testing/testing";
+import { proposeUniqueTopics } from "./propose-topics";
 import { parseCsvToItems } from "./queues-andon";
 import { QueuePushBodySchema, type WorkerCompleteInput } from "./schemas";
 import { addFactories, openFactoryTestDeps, pushRun, registerArticleWorker, T0 } from "./run-workflow/testing";
@@ -358,7 +359,7 @@ describe("runs created from a push or a topic proposal", () => {
       .run(FACTORY);
     await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, armId: "bold", items: [{ runId: "pushed", title: "p", payloadJson: "{}" }] }));
     await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, armId: "auto", items: [{ runId: "sampled", title: "s", payloadJson: "{}" }] }));
-    await run(deps.enterpriseRepo.proposeUniqueTopics("default", { factoryId: FACTORY, armId: "bold", topics: [{ title: "t", payloadJson: "{}" }] }));
+    await run(proposeUniqueTopics(deps.db, "default", { factoryId: FACTORY, armId: "bold", topics: [{ title: "t", payloadJson: "{}" }] }));
 
     const runs = db.raw.prepare(`SELECT id, arm_id, root_run_id, current_stage, manifest_json FROM factory_runs ORDER BY rowid`).all();
     expect(runs).toHaveLength(3);
@@ -377,7 +378,7 @@ describe("runs created from a push or a topic proposal", () => {
     }
     const titles = Array.from({ length: 6 }, (_, index) => ({ title: `item ${index}`, payloadJson: "{}" }));
     await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: titles }));
-    await run(deps.enterpriseRepo.proposeUniqueTopics("default", { factoryId: FACTORY, topics: [{ title: "a topic", payloadJson: "{}" }] }));
+    await run(proposeUniqueTopics(deps.db, "default", { factoryId: FACTORY, topics: [{ title: "a topic", payloadJson: "{}" }] }));
 
     const arms = db.raw.prepare(`SELECT arm_id FROM factory_runs`).all().map((created) => created["arm_id"]);
     expect(arms).toHaveLength(7);
@@ -549,13 +550,33 @@ describe("a topic both proposed and pushed", () => {
     const push = (title: string) =>
       run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: [{ title, payloadJson: "{}" }] }));
     const propose = (title: string) =>
-      run(deps.enterpriseRepo.proposeUniqueTopics("default", { factoryId: FACTORY, topics: [{ title, payloadJson: "{}" }] }));
+      run(proposeUniqueTopics(deps.db, "default", { factoryId: FACTORY, topics: [{ title, payloadJson: "{}" }] }));
 
     await propose("Why Rivers Bend");
     expect((await push(" why rivers bend")).skippedDuplicates).toBe(1);
     await push("How Tides Work");
     expect((await propose("how tides work")).rejected).toHaveLength(1);
     expect(runCount()).toBe(2);
+  });
+});
+
+describe("proposed topics", () => {
+  it("are known by their title in any case, also beyond plain ASCII, whatever comes with it", async () => {
+    const { deps } = await setup();
+    const propose = (title: string, payloadJson: string) => run(proposeUniqueTopics(deps.db, "default", { factoryId: FACTORY, topics: [{ title, payloadJson }] }));
+    const first = await propose("École", "{}");
+    expect(await propose("école", '{"tone":"dry"}')).toEqual({
+      accepted: [],
+      rejected: [{ title: "école", reason: "duplicate_existing", existingRunId: first.accepted[0]?.runId }],
+    });
+  });
+
+  it("leave no queue behind when they are refused", async () => {
+    const { deps, db } = await setup();
+    const queues = () => db.raw.prepare(`SELECT id FROM queues ORDER BY id`).all();
+    const before = queues();
+    expect(await failureOf(proposeUniqueTopics(deps.db, "typo", { factoryId: "nobody", topics: [{ title: "t", payloadJson: "{}" }] }))).toMatchObject({ code: "bad_request" });
+    expect(queues()).toEqual(before);
   });
 });
 

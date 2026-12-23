@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { type FactoryEventType, makeFactoryEventEnvelope } from "@domains/factory-runs";
+import { factoryRuns } from "@domains/factory-runs/schema";
+import { createFactoryRunsFactory } from "@domains/factory-runs/testing";
 import { run, tempDir } from "@factorify/testing/testing";
 import { createConfigStore } from "../config-store";
 import { backupDatabase, checkHealth } from "./admin";
@@ -36,7 +38,7 @@ const setup = async (configToml?: string) => {
 
 /** The audit entries for one resource, sorted: entries written in the same millisecond have no order. */
 const auditOf = async (deps: ControlPlaneDeps, resourceId: string) =>
-  (await run(deps.enterpriseRepo.listAuditKeyset({ limit: 200 }))).items
+  (await run(deps.auditLog.page({ limit: 200 })))
     .filter((row) => row.resource_id === resourceId)
     .map((row) => `${row.actor} ${row.action}`)
     .sort();
@@ -121,6 +123,17 @@ describe("worker use cases", () => {
     const job = (await run(claimRun.run(deps, { workerId: "w1" }))).job;
     await run(deps.runWorkflow.startStep("w1", { runId: job?.id ?? "", attempt: job?.attempts ?? 0, name: "render", kind: "step" }));
     expect(await held()).toEqual(new Map([["w1", [{ runId: job?.id, title: job?.title, step: "render" }]], ["w2", []]]));
+    close();
+  });
+
+  it("lists all the runs that a worker holds, however many there are", async () => {
+    const { deps, close } = await setup();
+    await run(registerWorker.run(deps, register));
+    for (let n = 0; n <= 200; n += 1) {
+      const id = `r${String(n).padStart(3, "0")}`;
+      deps.db.orm.insert(factoryRuns).values(createFactoryRunsFactory({ id, status: "running", leased_by_worker: "w1" })).run();
+    }
+    expect((await run(listWorkers.run(deps, {}))).workers[0]?.holds).toHaveLength(201);
     close();
   });
 

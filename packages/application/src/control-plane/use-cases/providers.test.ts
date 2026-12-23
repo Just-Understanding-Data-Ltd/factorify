@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { makeAuditLog } from "@domains/audit";
 import { makeProviderCredentials } from "@domains/agents";
-import { makeEnterpriseRepo } from "../db/enterprise-repo";
 import { createSecretsCipher } from "../db/secrets-crypto";
 import {
   cancelProviderOAuth,
@@ -24,7 +24,7 @@ const setup = async () => {
   const cipher = await Effect.runPromise(createSecretsCipher(":memory:"));
   const deps = {
     providerCredentials: makeProviderCredentials(testDb.db.orm, cipher),
-    enterpriseRepo: makeEnterpriseRepo(testDb.db),
+    auditLog: makeAuditLog(testDb.db.orm),
     bus: testDb.bus,
   };
   await Effect.runPromise(deps.providerCredentials.ensureDefaults());

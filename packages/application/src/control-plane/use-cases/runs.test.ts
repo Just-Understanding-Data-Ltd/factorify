@@ -94,8 +94,8 @@ describe("run use cases", () => {
     );
     expect(sent.matchedWaiter).toBe(false);
     expect(sent.signal.status).toBe("delivered");
-    const audit = await run(deps.enterpriseRepo.listAuditKeyset({}));
-    expect(audit.items.map((entry) => entry.action)).toContain("workflow.signal.sent");
+    const audit = await run(deps.auditLog.page({ limit: 10 }));
+    expect(audit.map((entry) => entry.action)).toContain("workflow.signal.sent");
     db.raw.close();
   });
 

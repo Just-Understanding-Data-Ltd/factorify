@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { makeBenchmarks } from "@domains/factories";
 import { describe, expect, it } from "vitest";
-import { makeEnterpriseRepo } from "../db/enterprise-repo";
+import { makeAuditLog } from "@domains/audit";
 import {
   addBenchmarkCase,
   createBenchmark,
@@ -26,7 +26,7 @@ const setup = async () => {
   );
   const deps = {
     benchmarks: makeBenchmarks(testDb.db.orm),
-    enterpriseRepo: makeEnterpriseRepo(testDb.db),
+    auditLog: makeAuditLog(testDb.db.orm),
     bus: testDb.bus,
   };
   return { ...testDb, deps };

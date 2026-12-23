@@ -34,11 +34,11 @@ export const listWebhooks = useCase({
 
 export const createWebhook = useCase({
   ...contract.createWebhook,
-  deps: ["webhooks", "enterpriseRepo", "bus"],
+  deps: ["webhooks", "auditLog", "bus"],
   run: (deps, input) =>
     Effect.gen(function* () {
       const created = yield* deps.webhooks.createTrigger(input).pipe(Effect.mapError(fromDomainError));
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "webhook.created",
         resourceType: "webhook",

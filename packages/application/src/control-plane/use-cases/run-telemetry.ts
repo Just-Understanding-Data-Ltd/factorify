@@ -4,28 +4,26 @@
  */
 import { Effect } from "effect";
 import { correctArmReward } from "@domains/bandit-arms";
-import { insertRunMetric, rescoreRun, settleRunReward, toOtlpExport } from "@domains/factory-runs";
+import { insertRunMetric, isRunBucket, rescoreRun, RUN_BUCKETS, settleRunReward, toOtlpExport } from "@domains/factory-runs";
 import { SCORE_METRIC } from "@factorify/sdk/factory-settings";
+import { keysetPage, readKeysetCursor } from "../db/keyset";
 import { refuse, useCase } from "../use-case";
 import * as contract from "../catalog/run-telemetry";
 import { requireRun } from "./runs";
 
 export const listRuns = useCase({
   ...contract.listRuns,
-  deps: ["enterpriseRepo"],
-  run: (deps, input) =>
-    deps.enterpriseRepo.listRunsKeyset({
-      ...(input.factoryId ? { factoryId: input.factoryId } : {}),
-      ...(input.status ? { status: input.status } : {}),
-      ...(input.bucket ? { bucket: input.bucket } : {}),
-      ...(input.stage ? { stage: input.stage } : {}),
-      ...(input.search ? { search: input.search } : {}),
-      ...(input.cursor ? { cursor: input.cursor } : {}),
-      ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
-      ...(input.rootsOnly ? { rootsOnly: true } : {}),
-      unannotatedOnly: input.unannotatedOnly,
-      onlyDisagreements: input.onlyDisagreements,
-      limit: input.limit,
+  deps: ["runList"],
+  run: (deps, { cursor, ...input }) =>
+    Effect.gen(function* () {
+      const limit = Math.min(200, input.limit);
+      // An empty query value asks for nothing.
+      const bucket = input.bucket || undefined;
+      if (bucket !== undefined && !isRunBucket(bucket)) return yield* refuse("bad_request", `Unknown queue bucket "${bucket}" (allowed: ${RUN_BUCKETS.join(", ")})`);
+      const after = yield* readKeysetCursor(cursor, "Invalid keyset cursor on /v1/runs");
+      const { runs: found, totalCount } = yield* deps.runList.page({ ...input, bucket, after, limit });
+      const { items: runs, ...page } = keysetPage(found, limit);
+      return { runs, ...page, totalCount };
     }),
 });
 

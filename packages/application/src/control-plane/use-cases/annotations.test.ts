@@ -132,6 +132,6 @@ it("a judge that found a hard blocker did not pass the run, whatever its score",
 
   const { annotations } = yield* t.deps.annotations.list({ runId: "blocked" }, { limit: 5 });
   expect(annotations).toMatchObject([{ judgePassed: false }]);
-  expect(yield* t.deps.enterpriseRepo.listRunsKeyset({ onlyDisagreements: true })).toMatchObject({ runs: [] });
+  expect(yield* t.deps.runList.page({ onlyDisagreements: true, limit: 50 })).toMatchObject({ runs: [] });
   expect(measureArms(t.db.orm, "fac", 80)).toMatchObject([{ armId: "arm-1", humanAgreement0to1: 1 }]);
 })));

@@ -16,7 +16,7 @@ export const listRunSignals = useCase({
 
 export const sendRunSignal = useCase({
   ...contract.sendRunSignal,
-  deps: ["execRepo", "workflow", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["execRepo", "workflow", "auditLog", "instrumentation", "bus"],
   precondition: runMustExist,
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
@@ -41,7 +41,7 @@ export const sendRunSignal = useCase({
         resolvedApprovalId: out.resolvedApprovalId,
         nextRunStatus: out.nextRunStatus,
       };
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: out.signal.sender,
         action: "workflow.signal.sent",
         resourceType: "run",

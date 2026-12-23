@@ -76,7 +76,7 @@ export const listBandits = useCase({
 
 export const createBanditArm = useCase({
   ...contract.createBanditArm,
-  deps: ["arms", "factoryDefinitions", "enterpriseRepo", "instrumentation", "bus", "providerCredentials"],
+  deps: ["arms", "factoryDefinitions", "auditLog", "instrumentation", "bus", "providerCredentials"],
   run: (deps, input) =>
     Effect.gen(function* () {
       const slug = input.slug.trim();
@@ -104,7 +104,7 @@ export const createBanditArm = useCase({
       if (!arm) {
         return yield* new ControlPlaneError({ code: "db_error", message: "Failed to persist new bandit arm" });
       }
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "bandit.arm_created",
         resourceType: "bandit_arm",
@@ -152,12 +152,12 @@ export const selectBanditArm = useCase({
 
 export const decayBandits = useCase({
   ...contract.decayBandits,
-  deps: ["arms", "enterpriseRepo", "instrumentation"],
+  deps: ["arms", "auditLog", "instrumentation"],
   run: (deps, { factoryId, decayFactor }) =>
     Effect.gen(function* () {
       const scope = factoryId ? { factoryId } : {};
       const out = yield* deps.arms.decay({ ...scope, decayFactor: decayFactor ?? 0.95 });
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "bandit.drift_decayed",
         resourceType: "bandit",
@@ -176,13 +176,13 @@ export const decayBandits = useCase({
 
 export const setBanditArmStatus = useCase({
   ...contract.setBanditArmStatus,
-  deps: ["arms", "enterpriseRepo", "instrumentation"],
+  deps: ["arms", "auditLog", "instrumentation"],
   run: (deps, { armId, status }) =>
     Effect.gen(function* () {
       if (!(yield* deps.arms.setStatus(armId, status))) {
         return yield* new ControlPlaneError({ code: "not_found", message: `Bandit arm "${armId}" not found` });
       }
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "bandit.status_updated",
         resourceType: "bandit",

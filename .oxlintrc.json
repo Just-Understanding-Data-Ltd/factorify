@@ -24,7 +24,6 @@
       "error",
       {
         "legacy": [
-          "packages/application/src/control-plane/db/enterprise-repo.ts",
           "packages/application/src/control-plane/db/execution-repo.ts",
           "packages/application/src/control-plane/db/migrations.ts",
           "packages/application/src/control-plane/db/sqlite.ts",

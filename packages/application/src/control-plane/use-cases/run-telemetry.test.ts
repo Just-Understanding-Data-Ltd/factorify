@@ -80,7 +80,7 @@ describe("run telemetry use cases", () => {
     const listed = async (bucket: string) => (await run(listRuns.run(deps, { bucket, rootsOnly: false, unannotatedOnly: false, onlyDisagreements: false, limit: 50 }))).runs.map(({ id }) => id);
     expect((await listed("human-approval")).sort()).toEqual(["half-waiting", "waiting-human-review"]);
     expect(await listed("unjudged")).toEqual(["passed"]);
-    expect((await run(deps.enterpriseRepo.getDashboardAnalytics())).bucketCounts).toMatchObject({ "human-approval": 2, unjudged: 1 });
+    expect((await run(deps.runList.analytics())).bucketCounts).toMatchObject({ "human-approval": 2, unjudged: 1 });
     db.raw.close();
   });
 
@@ -93,7 +93,7 @@ describe("run telemetry use cases", () => {
     );
     expect(page.runs.map((r) => r.status).sort()).toEqual(["cancelled", "failed", "paused", "rejected", "terminated", "timed_out"]);
     // The count beside the bucket comes from the same definition as its list.
-    expect((await run(deps.enterpriseRepo.getDashboardAnalytics())).bucketCounts).toMatchObject({ paused: 6, "in-flight": 1, passed: 1 });
+    expect((await run(deps.runList.analytics())).bucketCounts).toMatchObject({ paused: 6, "in-flight": 1, passed: 1 });
     db.raw.close();
   });
 

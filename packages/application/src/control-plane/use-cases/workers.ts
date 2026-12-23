@@ -3,6 +3,7 @@
  * worker RPC needs the worker Bearer token; an operator may also drain a worker from the workbench.
  */
 import { Effect, Schema } from "effect";
+import { heldRuns } from "@domains/factory-runs";
 import { clampLeaseTtlSec, ControlPlaneError } from "../schemas";
 import { CallerSchema, fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/workers";
@@ -11,24 +12,22 @@ import type { ClaimSpendLimits } from "../worker-runtime";
 
 export const listWorkers = useCase({
   ...contract.listWorkers,
-  deps: ["workerRegistry", "enterpriseRepo"],
+  deps: ["db", "workerRegistry"],
   run: (deps) =>
     Effect.gen(function* () {
       const workers = yield* deps.workerRegistry.list().pipe(Effect.mapError(fromDomainError));
-      const { runs } = yield* deps.enterpriseRepo.listRunsKeyset({ status: "running", limit: 200 });
-      const heldBy = (workerId: string) =>
-        runs.filter((run) => run.leased_by_worker === workerId).map(({ id, title, current_stage }) => ({ runId: id, title, step: current_stage }));
-      return { workers: workers.map((worker) => ({ ...worker, holds: heldBy(worker.worker_id) })) };
+      const held = yield* heldRuns(deps.db.orm);
+      return { workers: workers.map((worker) => ({ ...worker, holds: held.get(worker.worker_id) ?? [] })) };
     }),
 });
 
 export const registerWorker = useCase({
   ...contract.registerWorker,
-  deps: ["workerRegistry", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["workerRegistry", "auditLog", "instrumentation", "bus"],
   run: (deps, input) =>
     Effect.gen(function* () {
       yield* deps.workerRegistry.register(input).pipe(Effect.mapError(fromDomainError));
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: `worker:${input.workerId}`,
         action: "worker.registered",
         resourceType: "worker",
@@ -97,7 +96,7 @@ const actorOf = (caller: typeof CallerSchema.Type) => (caller === "worker" ? "wo
 export const drainWorker = useCase({
   ...contract.drainWorker,
   input: Schema.Struct({ ...contract.drainWorker.input.fields, caller: CallerSchema }),
-  deps: ["workerRegistry", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["workerRegistry", "auditLog", "instrumentation", "bus"],
   run: (deps, { workerId, caller }) =>
     Effect.gen(function* () {
       const drained = yield* deps.workerRegistry.drain(workerId).pipe(Effect.mapError(fromDomainError));
@@ -105,7 +104,7 @@ export const drainWorker = useCase({
         return yield* new ControlPlaneError({ code: "not_found", message: `Worker "${workerId}" not found` });
       }
       const actor = actorOf(caller);
-      yield* deps.enterpriseRepo.recordAudit({ actor, action: "worker.drained", resourceType: "worker", resourceId: workerId });
+      yield* deps.auditLog.record({ actor, action: "worker.drained", resourceType: "worker", resourceId: workerId });
       yield* deps.instrumentation.emit({ eventType: "worker_drained", actor, workerId });
       deps.bus.emit("worker.draining", { workerId });
       return { ok: true as const, status: "draining" as const };
@@ -115,7 +114,7 @@ export const drainWorker = useCase({
 export const resumeWorker = useCase({
   ...contract.resumeWorker,
   input: Schema.Struct({ ...contract.resumeWorker.input.fields, caller: CallerSchema }),
-  deps: ["workerRegistry", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["workerRegistry", "auditLog", "instrumentation", "bus"],
   run: (deps, { workerId, caller }) =>
     Effect.gen(function* () {
       const status = yield* deps.workerRegistry.resume(workerId).pipe(Effect.mapError(fromDomainError));
@@ -123,7 +122,7 @@ export const resumeWorker = useCase({
         return yield* new ControlPlaneError({ code: "not_found", message: `Worker "${workerId}" not found` });
       }
       const actor = actorOf(caller);
-      yield* deps.enterpriseRepo.recordAudit({ actor, action: "worker.resumed", resourceType: "worker", resourceId: workerId });
+      yield* deps.auditLog.record({ actor, action: "worker.resumed", resourceType: "worker", resourceId: workerId });
       yield* deps.instrumentation.emit({ eventType: "worker_resumed", actor, workerId });
       deps.bus.emit("worker.resumed", { workerId });
       return { ok: true as const, status };
@@ -132,7 +131,7 @@ export const resumeWorker = useCase({
 
 export const deregisterWorker = useCase({
   ...contract.deregisterWorker,
-  deps: ["execRepo", "enterpriseRepo", "instrumentation", "bus", "configStore"],
+  deps: ["execRepo", "auditLog", "instrumentation", "bus", "configStore"],
   run: (deps, { workerId }) =>
     Effect.gen(function* () {
       const released = yield* deps.execRepo.deregisterWorker(workerId, deps.configStore.getConfig().retry, new Date());
@@ -144,7 +143,7 @@ export const deregisterWorker = useCase({
         deadLetteredRuns: released.deadLettered,
         cancelledRuns: released.cancelled,
       };
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: `worker:${workerId}`,
         action: "worker.deregistered",
         resourceType: "worker",

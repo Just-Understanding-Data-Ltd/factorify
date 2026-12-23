@@ -8,10 +8,10 @@ import { basename, dirname, join } from "node:path";
 import { getTableName } from "drizzle-orm";
 import { Effect } from "effect";
 import { type ControlPlaneError, newId, refuse } from "@factorify/runtime";
+import { makeAuditLog } from "@domains/audit";
 import { storedRowWriter } from "@domains/factory-runs";
 import { makeEventBus } from "../adapters";
 import { makeBackupRunner } from "../backup";
-import { makeEnterpriseRepo } from "../db/enterprise-repo";
 import { controlPlaneSchema } from "../db/schema";
 import { openSqliteDb, type SqliteDb } from "../db/sqlite";
 import { makeInstrumentation } from "../instrumentation";
@@ -111,6 +111,6 @@ export const importControlPlane = (input: ImportInput): Effect.Effect<ImportRepo
 
 /** On this disk, also for a control plane that keeps its backups in R2, as that is where it is wanted if this goes wrong. */
 const backUp = (db: SqliteDb): Effect.Effect<string, ControlPlaneError> =>
-  makeBackupRunner({ db, localBackupsDir: join(dirname(db.path), "backups"), enterpriseRepo: makeEnterpriseRepo(db), instrumentation: makeInstrumentation(db, makeEventBus()) })("operator").pipe(
+  makeBackupRunner({ db, localBackupsDir: join(dirname(db.path), "backups"), auditLog: makeAuditLog(db.orm), instrumentation: makeInstrumentation(db, makeEventBus()) })("operator").pipe(
     Effect.map(({ localPath }) => String(localPath)),
   );

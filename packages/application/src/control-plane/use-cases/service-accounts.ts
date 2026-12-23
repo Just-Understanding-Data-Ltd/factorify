@@ -12,11 +12,11 @@ export const listServiceAccounts = useCase({
 
 export const createServiceAccount = useCase({
   ...contract.createServiceAccount,
-  deps: ["serviceAccounts", "enterpriseRepo"],
+  deps: ["serviceAccounts", "auditLog"],
   run: (deps, input) =>
     Effect.gen(function* () {
       const created = yield* deps.serviceAccounts.create(input);
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "service_account.created",
         resourceType: "service_account",
@@ -29,14 +29,14 @@ export const createServiceAccount = useCase({
 
 export const revokeServiceAccount = useCase({
   ...contract.revokeServiceAccount,
-  deps: ["serviceAccounts", "enterpriseRepo"],
+  deps: ["serviceAccounts", "auditLog"],
   run: (deps, { accountId }) =>
     Effect.gen(function* () {
       const account = yield* deps.serviceAccounts.revoke(accountId);
       if (!account) {
         return yield* new ControlPlaneError({ code: "not_found", message: `Service account "${accountId}" not found` });
       }
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "service_account.revoked",
         resourceType: "service_account",
