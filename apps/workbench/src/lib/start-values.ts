@@ -4,7 +4,7 @@
  */
 import type { FactoryInputField } from "@factorify/application/control-plane/schemas";
 import { Option, Record, Schema } from "effect";
-import type { FactoryRow } from "@wb/lib/types";
+import type { FactoryRow } from "./types";
 
 export const StartValuesSchema = Schema.Struct({
   way: Schema.Literals(["fields", "json"]),

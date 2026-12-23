@@ -5,7 +5,7 @@ import { controlClass, fieldHintClass, fieldLabelClass, LabelledField } from "@w
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
 import { Segmented } from "@wb/components/ui/toggle-group";
-import { fieldLabel, fieldText, othersIn, type StartField, type StartValues, valuesIn, withField, withText, withWay, wrongIn } from "@wb/features/schedules/start-values";
+import { fieldLabel, fieldText, othersIn, type StartField, type StartValues, valuesIn, withField, withText, withWay, wrongIn } from "@wb/lib/start-values";
 import { cn } from "@wb/lib/utils";
 
 interface Values<Msg> {

@@ -1,9 +1,9 @@
 /** What the list says of a schedule: when it runs next, and how it went the last time. */
 import { Array as Arr } from "effect";
 import { fmtAgo, fmtDayAndTime, fmtFromNow } from "@wb/lib/format";
+import { fieldLabel, missingIn, type StartField, startFieldsOf, startOf } from "@wb/lib/start-values";
 import type { FactoryRow, WorkflowScheduleRow } from "@wb/lib/types";
 import { sentence } from "@wb/lib/utils";
-import { fieldLabel, missingIn, type StartField, startFieldsOf, startOf } from "./start-values";
 
 /** A line, and a smaller one under it. */
 interface Said {

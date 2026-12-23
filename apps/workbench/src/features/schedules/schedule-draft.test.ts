@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { type StartField, startFieldsOf, startOf, withField, withText, withWay } from "../../lib/start-values";
 import type { WorkflowScheduleRow } from "../../lib/types";
 import { factories, factoryRow } from "../../testing/fixtures";
 import { changesIn, freeName, withFactory } from "./run-target";
 import { draftOf, fieldsIn, newDraft, readDraft, restInWords, type ScheduleDraft } from "./schedule-draft";
-import { type StartField, startFieldsOf, startOf, withField, withText, withWay } from "./start-values";
 import { NEW_TIMING, repeating } from "./timing-choice";
 
 const at = "2026-12-21T07:00:00.000Z";
