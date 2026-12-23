@@ -3,8 +3,9 @@
  * how well each does and which to retire, selects an arm, decays old evidence and retires arms, and
  * lets the choice between them keep pace with what is left of their agents' limits.
  */
-import { Effect } from "effect";
+import { Effect, type Schema } from "effect";
 import {
+  armMisfit,
   chooseArm,
   computeBetaCredibleInterval95,
   computeParetoFrontier,
@@ -13,16 +14,20 @@ import {
   declaredAgents,
   judgeArms,
   measureArms,
+  settingNames,
   stampArmConfig,
+  strayNames,
   toBanditState,
   type TwoLevelArmState,
 } from "@domains/bandit-arms";
-import { factoryPassMark } from "@domains/factory-runs";
+import { declaredSchemas, factoryPassMark } from "@domains/factory-runs";
 import { announceArmStatus } from "../../workflows/announce-arm-status";
 import { checkArmAgents } from "../../workflows/arm-agents";
 import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, proposalOf, toldNow } from "../../workflows/gepa";
-import { attempt, decodeJson, isJsonObject } from "@factorify/runtime";
+import { attempt, decodeJson, isJsonObject, parseJsonObject } from "@factorify/runtime";
+import type { WorkflowSchemas } from "@factorify/sdk/protocol";
 import { refuse, useCase } from "../../platform/use-case";
+import { quoted } from "../../platform/words";
 import * as contract from "./contract";
 
 export const listBandits = useCase({
@@ -68,6 +73,18 @@ export const listBandits = useCase({
     }),
 });
 
+/**
+ * Why an arm that a person writes is not saved. The runs of one that does not fit would fail, and a name that neither the
+ * workflow nor another arm of the factory has is a slip, which most likely nothing reads.
+ */
+const armRefusal = (factoryId: string, schemas: WorkflowSchemas, config: Schema.JsonObject, others: ReadonlyArray<Schema.JsonObject>): string | undefined => {
+  const why = armMisfit(schemas, config);
+  if (why !== undefined) return `The arm does not fit the settings of "${factoryId}": ${why}`;
+  const stray = strayNames(schemas, config).filter((name) => !others.some((other) => name in other));
+  if (stray.length === 0) return undefined;
+  return `${quoted(stray)} ${stray.length === 1 ? "is no setting" : "are no settings"} of "${factoryId}". It has: ${settingNames(schemas).join(", ") || "none"}`;
+};
+
 export const createBanditArm = useCase({
   ...contract.createBanditArm,
   deps: ["arms", "factoryDefinitions", "auditLog", "instrumentation", "bus", "providerCredentials"],
@@ -85,6 +102,9 @@ export const createBanditArm = useCase({
       if (factory && factory.workflow_name !== null) {
         const providers = yield* deps.providerCredentials.listProviders();
         yield* checkArmAgents(declaredAgents(factory.agents_json), config, providers).pipe(Effect.mapError((why) => refuse("bad_request", why)));
+        const others = (yield* deps.arms.list(factoryId)).map(({ config_json }) => parseJsonObject(config_json));
+        const refusal = armRefusal(factoryId, declaredSchemas(factory.payload_schema_json), config, others);
+        if (refusal !== undefined) return yield* refuse("bad_request", refusal);
       }
       const { configJson, configHash } = stampArmConfig(config, { role: input.role ?? "explore", createdBy: "operator" });
       const arm = yield* deps.arms.create({

@@ -3,6 +3,7 @@ import { defaultFactorifyConfig } from "@factorify/config";
 import { pruneClosedRunHistory } from "@domains/factory-runs";
 import { failureCode } from "@domains/factory-runs/testing";
 import { ACCEPTED_STEP, promptChars, PROPOSAL_FACTORY_ID, reflectionPrompt } from "@factorify/optimizer";
+import { acceptedBy } from "@factorify/sdk/protocol";
 import { Effect, Schema } from "effect";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -670,6 +671,22 @@ describe("from an accepted proposal to its arm", () => {
     expect(await lost((test) => test.db.raw.exec(`DELETE FROM factories WHERE id = 'news'`))).toContain("is gone");
     expect(await lost((test) => test.db.raw.exec(`UPDATE factories SET improve_json = NULL WHERE id = 'news'`))).toContain("no longer asks");
     expect(await lost((test) => test.load({ agents: [{ name: "writer" }] }).then(() => undefined))).toContain("critic");
+  });
+
+  // @spec INV-WF-127
+  it("makes no arm that the factory's workflow cannot read, and asks for no proposal for one", async () => {
+    const test = await news();
+    await test.article("bad", 40);
+    const { runId } = await test.asked();
+    await test.answer(runId);
+    // The workflow has a new version by then, of which an arm has to set more.
+    await test.load({ schemas: { settings: acceptedBy(Schema.Struct({ tone: Schema.String, words: Schema.Int })) } });
+    await test.sweep();
+    expect(test.arms()).toHaveLength(1);
+    const why = `does not fit the settings of "news": Missing key at ["words"]`;
+    expect(String(test.events("gepa_candidate_refused")[0]?.["payload_json"])).toContain(JSON.stringify(`Its parent, the arm "base", ${why}`));
+    expect(await test.refused()).toBe(`The arm "base" ${why}. Retire it, and improve one that fits`);
+    expect(test.proposals()).toBe(1);
   });
 
   // @spec INV-GEPA-003

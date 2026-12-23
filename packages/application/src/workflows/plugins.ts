@@ -23,7 +23,7 @@ import { inTransaction, isJsonObject, parseJsonObject } from "@factorify/runtime
 import type { SqliteDb } from "../platform/db/sqlite";
 import { ControlPlaneError } from "../platform/schemas";
 import { refuse } from "../platform/use-case";
-import { listed, oneLine } from "../platform/words";
+import { oneLine, quoted } from "../platform/words";
 import { importPluginFiles } from "./plugin-files";
 
 const PluginHeaderSchema = Schema.fromJsonString(
@@ -98,8 +98,6 @@ const readImprove = (
   }
   return Result.map(measuredLearning(improve.success, reward), () => improve.success);
 };
-
-const quoted = (names: ReadonlyArray<string>): string => listed(names.map((name) => `"${name}"`));
 
 /** The arms that their workflows can read, as far as these say what an arm can set, and what to say of the rest. */
 const readableArms = (source: string, factories: FactorifyVerticalPlugin["factories"], arms: FactorifyVerticalPlugin["arms"]) => {

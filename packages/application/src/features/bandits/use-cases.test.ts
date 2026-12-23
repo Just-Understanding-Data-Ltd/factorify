@@ -1,9 +1,10 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { reasoningOption } from "@factorify/provider-core/model";
+import { acceptedBy } from "@factorify/sdk/protocol";
 import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { registerVerticalPlugin } from "../../workflows/plugins";
-import { addStagesFactory } from "../../workflows/run-workflow/testing";
+import { addStagesFactory, factory } from "../../workflows/run-workflow/testing";
 import { createBanditArm, listBandits, selectBanditArm, setBanditArmStatus } from "./use-cases";
 import { listFactories } from "../factories/use-cases";
 import { ArmRoleSchema } from "../../platform/schemas-execution";
@@ -96,6 +97,27 @@ describe("bandit use cases", () => {
 
     const { factories } = await run(listFactories.run(deps, {}));
     expect(factories.map(({ id, agents }) => ({ id, agents }))).toEqual([{ id: "articles", agents: [{ name: "writer", model: "opus" }] }, { id: "old", agents: [] }]);
+  });
+
+  // @spec INV-WF-127
+  it("refuses an arm that its workflow cannot read, or with a setting that nothing has, and says what it can set", async () => {
+    const { db, deps } = await setup();
+    const settings = acceptedBy(Schema.Struct({ tone: Schema.Literals(["direct", "dry"]), words: Schema.optionalKey(Schema.Int) }));
+    // Its code reads "voice" out of the arm as it did before it had settings.
+    const arms = [{ id: "news-first", factoryId: "news", slug: "first", status: "active", configJson: '{"tone":"dry","voice":"calm"}' }] as const;
+    await run(registerVerticalPlugin(db, { id: "v", name: "V", version: "1", rubrics: [], arms, factories: [factory("news", { schemas: { settings } }), factory("silent")] }));
+    const create = (config: object, factoryId = "news") =>
+      run(createBanditArm.run(deps, arm(factoryId, "made", JSON.stringify(config))).pipe(Effect.match({ onSuccess: () => "created", onFailure: ({ code, message }) => `${code}: ${message}` })));
+
+    expect(await create({ tone: "bold", words: "many" })).toBe(
+      'bad_request: The arm does not fit the settings of "news": Expected "direct" | "dry" at ["tone"], Expected number at ["words"]',
+    );
+    expect(await create({ tone: "dry", tonne: "dry", wrods: 3 })).toBe('bad_request: "tonne" and "wrods" are no settings of "news". It has: tone, words');
+    expect(await create({ tone: "dry", wrods: 3 })).toBe('bad_request: "wrods" is no setting of "news". It has: tone, words');
+    expect(await create({ tone: "dry", voice: "warm", provider: "claude", model: "opus", reasoning: "low" })).toBe("created");
+    // What nobody said of a factory is no mistake of the arm.
+    expect(await create({ tone: "bold", tonne: 3 }, "silent")).toBe("created");
+    expect(await create({ tone: "bold" }, "not-loaded-yet")).toBe("created");
   });
 
   it("judges the arms factory by factory, so those of different ones never compete", async () => {

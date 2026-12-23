@@ -5,6 +5,7 @@
  * benchmark. It takes the switch in config.toml and `improve` on the factory (docs/SETTINGS.md).
  */
 import {
+  armMisfit,
   ArmProposalSchema,
   type BanditArmRow,
   collectMeasuredEvidence,
@@ -27,7 +28,7 @@ import {
   withInstructions,
 } from "@domains/bandit-arms";
 import { type FactoryRow, hashRunConfig } from "@domains/factories";
-import { appendFactoryEvent, entryOutcome, factoryPassMark, findEntry, insertQueuedRootRun, makeFactoryEventEnvelope, sha256Hex } from "@domains/factory-runs";
+import { appendFactoryEvent, declaredSchemas, entryOutcome, factoryPassMark, findEntry, insertQueuedRootRun, makeFactoryEventEnvelope, sha256Hex } from "@domains/factory-runs";
 import { someWorkerOffers } from "@domains/hosts";
 import { ACCEPTED_STEP, improveInstructions, optimizerPlugin, Proposal, PROPOSAL_FACTORY_ID, PROPOSAL_QUEUE_ID, type ProposalInput } from "@factorify/optimizer";
 import { ensureIntakeQueue } from "@domains/queues";
@@ -232,6 +233,9 @@ const planProposal = (
       ? no("bad_request", `Factory "${factory.id}" has no active arm to improve`)
       : no("not_found", `Factory "${factory.id}" has no arm "${parentArmId}"`);
   }
+  // Every run of its child would fail as its own do, so nobody pays for one.
+  const misfit = armMisfit(declaredSchemas(factory.payload_schema_json), parseJsonObject(parent.config_json));
+  if (misfit !== undefined) return no("bad_request", `The arm "${parent.slug}" does not fit the settings of "${factory.id}": ${misfit}. Retire it, and improve one that fits`);
 
   const planFor = (agent: NamedAgent): Plan | Refusal => {
     const of = { factoryId: factory.id, arm: { id: parent.armId, slug: parent.slug }, agent: agent.name };
@@ -399,6 +403,8 @@ const armOfProposal = (deps: ProposalDeps, { id: runId, input }: ProposalRecord)
     const config = withInstructions(parseJsonObject(parent.config_json), agent, answer.instructions);
     const providers = yield* deps.providerCredentials.listProviders();
     yield* checkArmAgents(declaredAgents(factory.agents_json), config, providers);
+    const misfit = armMisfit(declaredSchemas(factory.payload_schema_json), config);
+    if (misfit !== undefined) return yield* Effect.fail(`Its parent, the arm "${parent.slug}", does not fit the settings of "${factoryId}": ${misfit}`);
     return { factoryId, parent, config, proposal: { runId, agent, diagnosis: answer.diagnosis, before } };
   });
 

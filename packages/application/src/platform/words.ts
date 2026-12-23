@@ -35,6 +35,9 @@ export const listed = (items: ReadonlyArray<string>, most = Number.POSITIVE_INFI
   return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}`;
 };
 
+/** Names as they are written in code or settings: '"a", "b" and "c"'. */
+export const quoted = (names: ReadonlyArray<string>): string => listed(names.map((name) => `"${name}"`));
+
 export const dollars = (millicents: number): string => `$${(millicents / 100_000).toFixed(2)}`;
 
 const MAX_LINE_CHARS = 300;
