@@ -490,7 +490,7 @@ describe.concurrent("a step under way beside a wait", { timeout: 30_000 }, () =>
               Effect.andThen(slowly("a", 0.1), Effect.andThen(Effect.sleep("7 seconds"), Effect.andThen(Effect.sync(() => (isBack = true)), step("kept", Effect.die("It is in the journal"))))),
               Effect.andThen(slowly("b", 0.2), signalled),
             ],
-            { concurrency: "unbounded", discard: true },
+            { concurrency: "unbounded" },
           ),
         );
         const memory = makeRun(flow);

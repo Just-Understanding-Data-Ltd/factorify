@@ -33,8 +33,8 @@ import { outcomeOf } from "./values";
 /** How long a step may take that does not say. Long enough for any real one. */
 const STEP_TIMEOUT = Duration.hours(24);
 /**
- * How much longer a step may take that waits for an agent, a command or a media job when its time is up. That has
- * the same limit, and knows whether it may be tried again: an agent that a key pays for may not.
+ * How much longer a step may take that waits for an agent, a media job or a command that pays somebody when its time
+ * is up. That has the same limit, and knows whether it may be tried again: an agent that a key pays for may not.
  */
 const CALL_GRACE = Duration.seconds(30);
 /** 23 days. A timer that is set for longer than 2^31 ms rings at once. */
@@ -393,13 +393,13 @@ export const makeAttempt = Effect.fnUntraced(function* (
       Effect.andThen(tookTooLong(timeout)),
       Effect.raceFirst(perform),
     );
-  /** How long a call may take: what is left of its step's timeout, or its own limit when that is shorter. */
-  const limitOf = ({ timeout }: NamedStep, startedAt: number, timeoutSec: number | undefined): Effect.Effect<{ readonly timeoutSec?: number }, StepError> =>
+  /** How long a call may take: what is left of its step's timeout and `more`, or its own limit when that is shorter. */
+  const limitOf = ({ timeout }: NamedStep, startedAt: number, timeoutSec: number | undefined, more = Duration.zero): Effect.Effect<{ readonly timeoutSec?: number }, StepError> =>
     timeout === undefined
       ? Effect.succeed(timeoutSec === undefined ? {} : { timeoutSec })
       : Effect.flatMap(Clock.currentTimeMillis, (now) => {
           const left = Math.ceil((startedAt + Duration.toMillis(Duration.fromInputUnsafe(timeout)) - now) / 1000);
-          return left > 0 ? Effect.succeed({ timeoutSec: Math.min(left, timeoutSec ?? left, LONGEST_CALL_SEC) }) : tookTooLong(timeout);
+          return left > 0 ? Effect.succeed({ timeoutSec: Math.min(left + Duration.toSeconds(more), timeoutSec ?? LONGEST_CALL_SEC, LONGEST_CALL_SEC) }) : tookTooLong(timeout);
         });
 
   /** Run the handler and save what came of it. Uninterruptible, but for the handler itself. */
@@ -459,7 +459,11 @@ export const makeAttempt = Effect.fnUntraced(function* (
                     }),
                   );
                 }),
-              runCommand: (run) => call(run.timeoutSec, (limit) => tools.runCommand({ ...run, ...limit })),
+              runCommand: (run) =>
+                // One that pays nobody can be tried again when the step's time is up, so it is the step that is stopped then, before its own limit comes.
+                run.spends === undefined
+                  ? Effect.flatMap(limitOf(step, startedAt, run.timeoutSec, CALL_GRACE), (limit) => tools.runCommand({ ...run, ...limit }))
+                  : call(run.timeoutSec, (limit) => tools.runCommand({ ...run, ...limit })),
               generateMedia: (request, waiting) => call(waiting?.timeoutSec, (limit) => tools.generateMedia(request, limit)),
               publishFile: (path) =>
                 Effect.tap(tools.publishFile(path), (published) =>

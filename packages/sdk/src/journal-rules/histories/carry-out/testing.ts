@@ -195,7 +195,9 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, tro
         for (const { name, outcome } of before.entries) {
           if (!names.has(name)) continue;
           if (outcome?.ok) forgottenValues.set(name, outcome.value);
-          if (outcome) leftUnfinished.delete(name);
+          // Nothing is known of what the lost worker had done by then.
+          const wasLost = outcome?.ok === false && outcome.error.signature === WORKER_LOST;
+          if (outcome && !wasLost) leftUnfinished.delete(name);
           else leftUnfinished.add(name);
           firstStarted.delete(name);
         }

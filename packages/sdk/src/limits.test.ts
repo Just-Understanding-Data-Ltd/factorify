@@ -4,7 +4,7 @@ import { TestClock } from "effect/testing";
 import { Workflow } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { agent, type AnyWorkflow, askAgent, command, generate, humanReview, judge, sleep, step, StepContext, type StepFailed, type StepHost, workflow, type WorkflowServices } from "./index";
+import { agent, type AnyWorkflow, askAgent, command, generate, humanReview, judge, sleep, step, StepContext, StepError, type StepFailed, type StepHost, workflow, type WorkflowServices } from "./index";
 import { MAX_LIVE_ENTRIES } from "./protocol";
 import { type MemoryRun, memoryRun, type MemoryRunOptions, testHost } from "./testing";
 
@@ -130,7 +130,8 @@ describe("a step that says how long it may take", () => {
           Effect.as(Effect.andThen(agent("research", { timeout: "2 hours", model: "sonnet", prompt: "Tides" }), step("render", { timeout: "6 hours" }, command(["./render.sh"]))), "done"),
         );
         yield* attemptOf(flow, makeRun(flow), host);
-        expect(limits).toEqual([7_200, 21_600]);
+        // The command is stopped with its step, so its own limit comes after that.
+        expect(limits).toEqual([7_200, 21_630]);
       }),
     ));
 
@@ -149,7 +150,7 @@ describe("a step that says how long it may take", () => {
         const calls = Effect.gen(function* () {
           yield* command(["20"], { timeoutSec: 30 });
           yield* askAgent({ model: "sonnet", prompt: "25", timeoutSec: 600 });
-          yield* command(["20"]);
+          yield* askAgent({ model: "sonnet", prompt: "20" });
           return yield* command(["1"]);
         });
         const flow = workflow("w", options, () => step("calls", { timeout: "1 minute" }, calls));
@@ -162,6 +163,30 @@ describe("a step that says how long it may take", () => {
         yield* Fiber.join(running);
         expect(limits).toEqual([30, 40, 15]);
         expect(memory.outcome()).toMatchObject({ ok: false, error: { signature: "step_timeout" } });
+      }),
+    ));
+
+  // @spec INV-WF-080
+  it("stops a command with the step, which is tried again, unless the command has a limit of its own or pays somebody", () =>
+    timed(
+      Effect.gen(function* () {
+        let begun = 0;
+        const host = testHost({
+          command: ({ timeoutSec = 3600 }) =>
+            Effect.andThen(Effect.sync(() => (begun += 1)), Effect.andThen(Effect.sleep(Duration.seconds(timeoutSec)), new StepError({ signature: "command_timeout", message: "It was stopped" }))),
+        });
+        const again = { end: "released", reason: "retry", status: "queued" };
+        const final = { end: "finished", status: "failed" };
+        for (const [index, [own, seconds, end]] of ([[{}, 60, again], [{ timeoutSec: 90 }, 60, again], [{ timeoutSec: 20 }, 20, final], [{ spends: "voice-shop" }, 60, final]] as const).entries()) {
+          const flow = workflow("w", options, () => step("render", { timeout: "1 minute" }, command(["./render.sh"], own)));
+          const running = yield* Effect.forkChild(attemptOf(flow, makeRun(flow), host));
+          yield* until(() => begun === index + 1);
+          yield* TestClock.adjust(Duration.seconds(seconds - 1));
+          yield* settle;
+          expect(running.pollUnsafe()).toBeUndefined();
+          yield* TestClock.adjust("1 second");
+          expect(yield* Fiber.join(running)).toEqual(end);
+        }
       }),
     ));
 
