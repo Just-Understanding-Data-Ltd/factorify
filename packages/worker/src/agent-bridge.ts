@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ClaimSpendLimits, paidCallRefusal } from "@factorify/application/control-plane/worker";
-import { boundedTurn, makeTurnLog, type TurnFailure, type TurnOutput, type TurnTool, type WantedSettings } from "@factorify/provider-core";
+import { boundedTurn, makeTurnLog, type TurnFailure, type TurnOutput, type TurnTool, untilAborted, type WantedSettings } from "@factorify/provider-core";
 import { providerForProtocol } from "@factorify/provider-registry";
 import { Duration, Effect } from "effect";
 import { placeOf, saidUpTo, withConversation } from "./agent-threads";
@@ -13,10 +13,8 @@ import { setupOf } from "./instance-models";
 import { programEnvironment } from "./machine-share";
 import { thisHost } from "./oauth-driver";
 
-const TURN_TIMEOUT_MS = 180_000;
-
 /** How a turn ended for the run, with what the agent answered. */
-export interface AgentTurnOutcome extends ExecutionOutcome {
+export interface AgentTurnOutcome extends Omit<ExecutionOutcome, "stageId" | "durationMs"> {
   readonly answer?: string;
   /** The model that was asked for it. */
   readonly model?: string;
@@ -44,22 +42,20 @@ interface AgentTurn {
   /** The conversation the message belongs to. */
   readonly session: AgentSession | undefined;
   readonly workspacePath: string;
-  readonly signal?: AbortSignal | undefined;
+  readonly signal: AbortSignal;
   readonly spendLimits?: ClaimSpendLimits | undefined;
   /** Told what the agent had said it cost when the turn was interrupted. */
   readonly onCutShort?: ((spend: Pick<ExecutionOutcome, "costMillicents" | "providerId">) => Effect.Effect<void>) | undefined;
-  /** Set when the turn is a stage's own work: its prompt goes to the agent as written. */
-  readonly stage?:
-    | (WantedSettings & {
-        /** Whether the stage has the GPU, so that the agent's own commands need not wait for it. */
-        readonly holdsGpu?: boolean | undefined;
-        readonly timeoutMs: number;
-        readonly model: string | undefined;
-        readonly tools?: ReadonlyArray<TurnTool> | undefined;
-        /** The agent's own record of the conversation is not to be used: it is told what was said. */
-        readonly replay?: boolean | undefined;
-      })
-    | undefined;
+  /** The step whose work the turn is. */
+  readonly stage: WantedSettings & {
+    /** Whether the step has the GPU, so that the agent's own commands need not wait for it. */
+    readonly holdsGpu?: boolean | undefined;
+    readonly timeoutMs: number;
+    readonly model: string | undefined;
+    readonly tools?: ReadonlyArray<TurnTool> | undefined;
+    /** The agent's own record of the conversation is not to be used: it is told what was said. */
+    readonly replay?: boolean | undefined;
+  };
 }
 
 /**
@@ -76,7 +72,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
 
 const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "costMillicents" | "providerId">) => void): Effect.Effect<AgentTurnOutcome> =>
   Effect.gen(function* () {
-    const { run, client, conversations, message: latestMsg, session, workspacePath, signal } = turn;
+    const { run, client, conversations, message: latestMsg, session, workspacePath, signal, stage } = turn;
     const t0 = Date.now();
     const sessionId = latestMsg.session_id;
     const stageId = latestMsg.stage_id || run.current_stage || "build";
@@ -85,8 +81,6 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
     if (provider === undefined) {
       return {
         ok: false,
-        stageId,
-        durationMs: 0,
         errorSignature: "unknown_agent_protocol",
         errorMessage: `This worker has no agent for the protocol "${requestedProtocol}"`,
       };
@@ -101,8 +95,6 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
       // It may have a key, a home or an address of its own. Run without them, it would be another account.
       return {
         ok: false,
-        stageId,
-        durationMs: Date.now() - t0,
         providerId,
         errorSignature: "agent_not_configured",
         errorMessage: `Could not read the settings of provider "${providerId}": ${resolved.failure.message}`,
@@ -112,19 +104,14 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
     const cred = resolved.success;
     const authMode = cred.authMode === "api_key" && cred.apiKey ? "api_key" : "oauth";
 
-    const timeoutMs = turn.stage?.timeoutMs ?? TURN_TIMEOUT_MS;
-    const instruction = latestMsg.content_text.trim();
-    const promptParts = turn.stage ? [instruction] : [
-      `You are operating inside Factorify workflow run "${run.id}" (factory: ${run.factory_id}, stage: ${stageId}, title: ${run.title}).`,
-      ...(instruction.length > 0 ? [`Operator instruction:`, instruction] : [`The operator sent attached media without any text.`]),
-    ];
+    const promptParts = [latestMsg.content_text.trim()];
     if (latestMsg.attachments_json && latestMsg.attachments_json !== "[]") {
       promptParts.push(`Attached media metadata: ${latestMsg.attachments_json}`);
     }
-    const fullPrompt = promptParts.join("\n\n");
+    const fullPrompt = promptParts.filter(Boolean).join("\n\n");
 
     const modelToUse =
-      turn.stage?.model ??
+      stage.model ??
       (cred.defaultModel && cred.defaultModel.trim().length > 0 ? cred.defaultModel.trim() : undefined) ??
       provider.info.defaultModel;
 
@@ -148,20 +135,18 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
       forksAtParentTip && parentSession?.native_session_id && parentSession.native_session_id !== parentSession.session_id
         ? parentSession.native_session_id
         : undefined;
-    const carriesOn = turn.stage?.replay ? undefined : (ownNativeId ?? parentNativeId);
+    const carriesOn = stage.replay ? undefined : (ownNativeId ?? parentNativeId);
 
     // Once the lease is lost (abort), this attempt no longer owns the run: start nothing and
     // write nothing to its transcript, which the new attempt is now working on.
-    const leaseLost = (): ExecutionOutcome => ({
+    const leaseLost = (): AgentTurnOutcome => ({
       ok: false,
-      stageId,
-      durationMs: Date.now() - t0,
       providerId,
       costMillicents: 0,
       errorSignature: "lease_lost",
       errorMessage: "Agent turn stopped: this attempt no longer holds the run's lease",
     });
-    if (signal?.aborted) return leaseLost();
+    if (signal.aborted) return leaseLost();
 
     const setup = setupOf(cred);
     // A key is billed per use. What the turn will cost is not known beforehand, so the least it can
@@ -172,8 +157,6 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
     if (refusal !== undefined || missing !== undefined) {
       return {
         ok: false,
-        stageId,
-        durationMs: Date.now() - t0,
         providerId,
         ...(refusal ?? {
           errorSignature: "agent_not_configured",
@@ -205,7 +188,7 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
     let streamClosed = false;
     const postStreamInOrder = (payload: Parameters<typeof client.postStreamEvent>[1]) => {
       streamPosts = streamPosts.then(() =>
-        streamClosed || signal?.aborted ? undefined : runEffect(client.postStreamEvent(run.id, payload).pipe(Effect.ignore)),
+        streamClosed || signal.aborted ? undefined : runEffect(client.postStreamEvent(run.id, payload).pipe(Effect.ignore)),
       );
     };
 
@@ -240,16 +223,16 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
       return provider.runTurn({
         turnId,
         model: modelToUse,
-        reasoning: turn.stage?.reasoning,
-        options: turn.stage?.options,
-        tools: turn.stage?.tools,
+        reasoning: stage.reasoning,
+        options: stage.options,
+        tools: stage.tools,
         // One that keeps its own conversations does not read `history`.
-        prompt: turn.stage && conversation === undefined && provider.capabilities.resume ? withConversation(said, fullPrompt) : fullPrompt,
+        prompt: conversation === undefined && provider.capabilities.resume ? withConversation(said, fullPrompt) : fullPrompt,
         ...(conversation ? { conversation } : {}),
         history: said,
         workspacePath,
         setup,
-        host: { ...thisHost(), env: programEnvironment(turn.stage?.holdsGpu === true) },
+        host: { ...thisHost(), env: programEnvironment(stage.holdsGpu === true) },
         onOutput: (output) => log.add(output),
       });
     };
@@ -257,7 +240,7 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
       ask(carriesOn).pipe(
         Effect.catch((failure) => {
           // An agent also removes old conversations itself, and then stops before it does anything.
-          const isGone = turn.stage !== undefined && carriesOn !== undefined && !didSomething && !failure.costMillicents;
+          const isGone = carriesOn !== undefined && !didSomething && !failure.costMillicents;
           if (!isGone || (failure.reason !== "crashed" && failure.reason !== "failed")) return Effect.fail(failure);
           startedAnew = true;
           reportedNativeId = false;
@@ -265,22 +248,16 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
           return ask(undefined);
         }),
       ),
-      { timeoutMs, signal },
+      { timeoutMs: stage.timeoutMs, signal },
     ).pipe(Effect.result);
 
-    if (signal?.aborted) return leaseLost();
+    if (signal.aborted) return leaseLost();
 
     // Let the streamed events land before the final message: bounded (well inside the worker's
     // stop grace) and cut short by a lost lease, after which this attempt writes nothing.
-    const leaseLostWhileDraining = signal
-      ? new Promise<void>((done) => signal.addEventListener("abort", () => done(), { once: true }))
-      : new Promise<void>(() => undefined);
-    yield* Effect.promise(() => Promise.race([streamPosts, leaseLostWhileDraining])).pipe(
-      Effect.timeout(Duration.seconds(5)),
-      Effect.ignore,
-    );
+    yield* Effect.promise(() => streamPosts).pipe(Effect.raceFirst(untilAborted(signal)), Effect.timeout(Duration.seconds(5)), Effect.ignore);
     streamClosed = true;
-    if (signal?.aborted) return leaseLost();
+    if (signal.aborted) return leaseLost();
 
     const durationMs = Date.now() - t0;
     const ok = ended._tag === "Success";
@@ -322,7 +299,7 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
       }),
     });
     // A later step may carry on from this answer.
-    yield* (turn.stage ? patiently(saved) : saved).pipe(Effect.ignore);
+    yield* patiently(saved).pipe(Effect.ignore);
 
     yield* client
       .upsertSession({
@@ -334,8 +311,6 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
 
     return {
       ok,
-      stageId,
-      durationMs,
       providerId,
       // An agent also prices the turns its own sign-in pays for, and nobody is billed for those.
       costMillicents: isPaid ? (facts.costMillicents ?? 0) : 0,

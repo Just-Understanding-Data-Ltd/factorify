@@ -82,7 +82,7 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
         const conversations = yield* client.getConversations(run.id);
         const waiting = must(pendingOperatorTurn(conversations.messages), "a message to answer");
         const its = conversations.sessions.find(({ session_id }) => session_id === waiting.session_id);
-        return yield* runAgentTurn({ run, client, conversations, message: waiting, session: its, workspacePath, ...options });
+        return yield* runAgentTurn({ run, client, conversations, message: waiting, session: its, workspacePath, signal: new AbortController().signal, stage: { timeoutMs: 180_000, model: undefined }, ...options });
       }),
     );
   return { bin, answer, posted, transcript: () => posted.filter(({ path }) => path.endsWith("/messages") || path.endsWith("/sessions")) };
