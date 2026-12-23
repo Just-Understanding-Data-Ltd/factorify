@@ -853,6 +853,39 @@ describe("learning from measured reward", () => {
     expect(test.events("gepa_proposal_skipped")).toHaveLength(1);
   });
 
+  // @spec INV-GEPA-009
+  it("takes a run that was measured before it passed for news once it passes", async () => {
+    const test = await news(
+      { enabled: true, everyRuns: 1, maxPerDay: 10 },
+      {
+        reward: { scoreWeight: 0, metrics: [{ metric: "stayed_pct", weight: 1, fullMarkAt: 100, afterHours: { from: 24, to: 48 } }] },
+        improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4 } },
+      },
+    );
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+    for (const [id, stayed] of [["r1", 20], ["r2", 50], ["r3", 60], ["r4", 90]] as const) {
+      await test.article(id, 90);
+      await measure(test, id, "stayed_pct", stayed, { lagHours: 36 });
+    }
+    await run(test.push("r5", "news"));
+    const attempt = await run(test.take("r5"));
+    await measure(test, "r5", "stayed_pct", 55, { lagHours: 36 });
+    await pause();
+    const { runId } = await test.asked({}, new Date());
+    await run(cancelRun.run(test.deps, { runId }));
+
+    // What was recorded since counts for no reward, so only the run that has passed can be news.
+    await pause();
+    await measure(test, "r1", "stayed_pct", 15, { lagHours: 72 });
+    await test.sweep(new Date());
+    expect(test.proposals()).toBe(1);
+    await run(attempt.finish());
+    await measure(test, "r1", "stayed_pct", 15, { lagHours: 72 });
+    await pause();
+    await test.sweep(new Date());
+    expect(test.proposals()).toBe(2);
+  });
+
   // @spec INV-GEPA-013, INV-GEPA-014
   it("handles equal rewards, deterministic ties, disjoint groups, and human overrides", async () => {
     // 1. Equal rewards -> nothing to learn from.
@@ -893,8 +926,8 @@ describe("learning from measured reward", () => {
   });
 
   // @spec INV-GEPA-012
-  it("never mixes arms in a reward cohort", async () => {
-    const test = await rewardFactory();
+  it("never mixes arms in a reward cohort, and takes whole runs of each part of it, one at least", async () => {
+    const test = await rewardFactory({ improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4, worst: 0.1, best: 0.25 } } });
     test.db.raw
       .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, trials, successes, reward_sum, updated_at) VALUES ('other', 'news', 'other', 'active', '{}', 0, 0, 0, 'then')`)
       .run();
@@ -907,23 +940,49 @@ describe("learning from measured reward", () => {
       await run(attempt.finish());
       await measure(test, runId, "stayed_pct", stayed);
     };
-    // Arm `base`: 4 runs with stayed_pct 10, 20, 30, 40 (median 25).
-    for (const [id, val] of [["b1", 10], ["b2", 20], ["b3", 30], ["b4", 40]] as const) await runOn("base", id, val);
-    // Arm `other`: 4 runs with stayed_pct 60, 70, 80, 90 (median 75).
-    for (const [id, val] of [["o1", 60], ["o2", 70], ["o3", 80], ["o4", 90]] as const) await runOn("other", id, val);
+    // Of five runs, a tenth is half a run and a quarter is one and a bit.
+    for (const [id, val] of [["b1", 10], ["b2", 20], ["b3", 30], ["b4", 40], ["b5", 45]] as const) await runOn("base", id, val);
+    for (const [id, val] of [["o1", 60], ["o2", 70], ["o3", 80], ["o4", 90], ["o5", 95]] as const) await runOn("other", id, val);
 
     const baseRun = await test.asked({ parentArmId: "base" });
     const basePayload = test.inputOf(baseRun.runId).payload;
     expect(basePayload.traces.map(({ runId }) => runId)).toEqual(["b1"]);
-    expect(basePayload.goodExamples.map(({ runId }) => runId)).toEqual(["b4"]);
-    expect(basePayload.traces[0]?.problem).toContain("median 25");
+    expect(basePayload.goodExamples.map(({ runId }) => runId)).toEqual(["b5"]);
+    expect(basePayload.traces[0]?.problem).toContain("median 30");
 
     await run(cancelRun.run(test.deps, { runId: baseRun.runId }));
     const otherRun = await test.asked({ parentArmId: "other" });
     const otherPayload = test.inputOf(otherRun.runId).payload;
     expect(otherPayload.traces.map(({ runId }) => runId)).toEqual(["o1"]);
-    expect(otherPayload.goodExamples.map(({ runId }) => runId)).toEqual(["o4"]);
-    expect(otherPayload.traces[0]?.problem).toContain("median 75");
+    expect(otherPayload.goodExamples.map(({ runId }) => runId)).toEqual(["o5"]);
+    expect(otherPayload.traces[0]?.problem).toContain("median 80");
+  });
+
+  // @spec INV-GEPA-014
+  it("takes no more runs of a kind than it may, and refuses when a person overruled all of one", async () => {
+    const test = await news({ enabled: true, maxTraces: 1 }, { reward: rewardFormula, improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4, worst: 0.5, best: 0.5 } } });
+    for (const [id, stayed] of [["r1", 10], ["r2", 20], ["r3", 80], ["r4", 90]] as const) {
+      await test.article(id, 90);
+      await measure(test, id, "stayed_pct", stayed);
+    }
+    const { runId } = await test.asked();
+    const { traces, goodExamples } = test.inputOf(runId).payload;
+    expect([traces, goodExamples].map((of) => of.map((shown) => shown.runId))).toEqual([["r1"], ["r4"]]);
+
+    await run(cancelRun.run(test.deps, { runId }));
+    for (const id of ["r1", "r2"]) await run(createAnnotation.run(test.deps, { runId: id, factoryId: "news", verdict: "good", reviewer: "sam" }));
+    expect(await test.refused()).toMatch(/nothing to learn from.*no usable worst and best measured runs/);
+  });
+
+  it("tells a metric that counts at two ages apart by its hours", async () => {
+    const at = (from: number, to: number) => ({ metric: "stayed_pct", weight: 1, fullMarkAt: 100, afterHours: { from, to } });
+    const test = await rewardFactory({ reward: { scoreWeight: 0, metrics: [at(0, 48), at(160, 200)] } });
+    for (const [id, stayed] of [["r1", 10], ["r2", 40], ["r3", 60], ["r4", 90]] as const) {
+      await test.article(id, 90);
+      await measure(test, id, "stayed_pct", stayed, { lagHours: 24 });
+      await measure(test, id, "stayed_pct", stayed + 5, { lagHours: 168 });
+    }
+    expect(test.inputOf((await test.asked()).runId).payload.traces[0]?.problem).toBe("low measured reward (0.125): stayed_pct (0-48h) 10 (median 50); stayed_pct (160-200h) 15 (median 55)");
   });
 
   // @spec INV-GEPA-008

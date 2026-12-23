@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Fiber } from "effect";
-import { tempDir } from "@factorify/testing/testing";
+import { isAlive, tempDir } from "@factorify/testing/testing";
 import { describe, expect, it, vi } from "vitest";
 import { quickCommand, runProcess } from "./process";
 
@@ -60,6 +60,16 @@ describe("runProcess", () => {
   });
 });
 
+it("passes on all that a program says on stderr, and answers with the end of it", async () => {
+  const program = `process.stderr.write("first ");process.stderr.write("é".repeat(20_000));process.stderr.write(" last")`;
+  let said = "";
+  const end = await Effect.runPromise(
+    runProcess({ process: { bin: process.execPath, args: ["-e", program], env: {} }, cwd: tmpdir(), onStdout: () => undefined, onStderr: (text) => (said += text) }),
+  );
+  expect(said).toBe(`first ${"é".repeat(20_000)} last`);
+  expect(end?.stderr).toMatch(/^é+ last$/);
+});
+
 describe("a program that is killed", () => {
   // It was reported as exit 1, so the system killing a program to get memory back looked like any other failure.
   it("answers 128 and the signal, as a shell does", async () => {
@@ -105,7 +115,7 @@ describe("a program that leaves a helper behind", () => {
     );
     expect(end).toMatchObject({ exitCode: 3, timedOut: false });
     expect(Date.now() - began).toBeLessThan(12_000);
-    await vi.waitFor(() => expect(() => process.kill(Number(stdout), 0)).toThrow());
+    await vi.waitFor(() => expect(isAlive(Number(stdout))).toBe(false));
   }, 20_000);
 });
 
@@ -117,7 +127,7 @@ describe("a program that leaves a helper behind that holds nothing of it", () =>
     const end = await Effect.runPromise(runProcess({ process: { bin: process.execPath, args: ["-e", program], env: {} }, cwd: tmpdir(), onStdout: (text) => (stdout += text) }));
     expect(end).toMatchObject({ exitCode: 0 });
     expect(Number(stdout)).toBeGreaterThan(0);
-    await vi.waitFor(() => expect(() => process.kill(Number(stdout), 0)).toThrow());
+    await vi.waitFor(() => expect(isAlive(Number(stdout))).toBe(false));
   });
 });
 
@@ -133,13 +143,6 @@ describe("quickCommand", () => {
       expect(pid).toBeGreaterThan(0);
       return pid;
     }, { timeout: 4_000 });
-  const isAlive = (pid: number) => {
-    try {
-      return process.kill(pid, 0);
-    } catch {
-      return false;
-    }
-  };
 
   // A sign-in check that hung was left running for every worker that stopped during it.
   it("stops the program, and what it started, with whoever asked", async () => {

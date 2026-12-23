@@ -40,12 +40,15 @@ export const remarksOn = (db: ControlPlaneSqlite, runId: string) =>
     text: [note?.trim() ?? "", ...Option.getOrElse(decodeStrings(tags_json), () => []).map((tag) => `#${tag}`)].filter(Boolean).join(" "),
   }));
 
+/** What a step of a run ended with. */
+type Ended = Pick<RunEntry, "outcome">;
+
 const decodeVerdict = Schema.decodeUnknownOption(
   Schema.Struct({ note: Schema.String, criteria: Schema.optionalKey(Schema.Array(CriterionResultSchema)) }),
 );
 
 /** What a judge found: the criteria the work failed, or else its note. */
-const findingsOf = ({ outcome }: RunEntry): ReadonlyArray<string> => {
+const findingsOf = ({ outcome }: Ended): ReadonlyArray<string> => {
   const verdict = outcome?.ok ? Option.getOrUndefined(decodeVerdict(outcome.value)) : undefined;
   if (!verdict) return [];
   const failed = (verdict.criteria ?? []).filter(({ passed }) => !passed).map(({ id, score, evidence }) => `${id} (${score}): ${evidence}`);
@@ -53,7 +56,7 @@ const findingsOf = ({ outcome }: RunEntry): ReadonlyArray<string> => {
 };
 
 /** What an entry's agent answered, as text. */
-const textOf = ({ outcome }: RunEntry): string => {
+const textOf = ({ outcome }: Ended): string => {
   if (!outcome?.ok) return "";
   const said = answerIn(outcome.value);
   return typeof said === "string" ? said : JSON.stringify(said);
@@ -87,8 +90,8 @@ interface NamedRun {
 interface Lesson {
   readonly problem: string;
   readonly score: number | null;
-  readonly answer: RunEntry | undefined;
-  readonly verdict: RunEntry | undefined;
+  readonly answer: Ended | undefined;
+  readonly verdict: Ended | undefined;
   readonly remarks: ReturnType<typeof remarksOn>;
 }
 
@@ -107,17 +110,15 @@ export const traceOf = ({ id, title }: NamedRun, { problem, score, answer, verdi
     notes,
     ...(output ? { output } : {}),
   };
-  // One that is too long loses first most of what the agent wrote, then what the judge found last, then the oldest notes.
+  // One that is too long loses most of what the agent wrote, and then what the judge found last. There is room for all else.
   const tooLong = () => promptChars(trace) > RUN_CHARS;
   if (tooLong() && output) trace = { ...trace, output: clip(output) };
   while (tooLong() && trace.findings.length > 1) trace = { ...trace, findings: trace.findings.slice(0, -1) };
-  while (tooLong() && trace.notes.length > 1) trace = { ...trace, notes: trace.notes.slice(0, -1) };
   return trace;
 };
 
 /** A run whose work is to be kept up, with what was measured of it if anything was, or undefined when its answer is gone. */
-export const exampleOf = (db: ControlPlaneSqlite, { id, title }: NamedRun, agent: string, measured?: string): GoodExample | undefined => {
-  const { answer } = workOf(db, id, agent);
+export const exampleOf = ({ id, title }: NamedRun, { answer }: Pick<Lesson, "answer">, measured?: string): GoodExample | undefined => {
   const output = answer ? clip(textOf(answer), OUTPUT_CHARS) : "";
   return output ? { runId: id, title: clip(title, TITLE_CHARS), output, ...(measured === undefined ? {} : { feedback: clip(measured, MEASURED_CHARS) }) } : undefined;
 };

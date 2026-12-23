@@ -121,7 +121,7 @@ export const collectProposalEvidence = (
   const passed = finished(sql`status = 'passed'`, RECENT_RUNS).map((run) => ({ ...run, humanVerdict: run.human_verdict }));
   const goodExamples: Array<GoodExample> = [];
   for (const run of harvestGoldenFewShots(passed, { minScore: passMark, max: MAX_GOOD_EXAMPLES })) {
-    const example = exampleOf(db, run, agent);
+    const example = exampleOf(run, workOf(db, run.id, agent));
     if (example && promptChars(traces) + promptChars([...goodExamples, example]) <= EVIDENCE_CHARS) goodExamples.push(example);
   }
   return { traces, goodExamples, newestLessonAt };
@@ -181,7 +181,8 @@ export const collectMeasuredEvidence = (
   const cohortSize = cohort.length;
   if (cohortSize < minRuns) return { kind: "not_enough_runs", cohortSize };
 
-  const ranked = [...cohort].sort((a, b) => a.reward - b.reward || (a.id < b.id ? -1 : 1));
+  // Of two that earned the same, the one that passed last comes first.
+  const ranked = [...cohort].sort((a, b) => a.reward - b.reward);
   const part = (share: number): number => Math.max(1, Math.floor(cohortSize * share));
   // A person overrules what was measured.
   const least = ranked.slice(0, part(worst)).filter(({ humanVerdict }) => humanVerdict !== "good");
@@ -189,7 +190,7 @@ export const collectMeasuredEvidence = (
   const measured = besideOthers(formula, cohort);
   const { traces, goodExamples } = inTurns(
     shownBy(least, maxTraces, (run) => traceOf(run, { ...workOf(db, run.id, agent), problem: `low ${measured(run)}`, score: run.score, remarks: remarksOn(db, run.id) })),
-    shownBy(most, maxTraces, (run) => exampleOf(db, run, agent, `high ${measured(run)}`)),
+    shownBy(most, maxTraces, (run) => exampleOf(run, workOf(db, run.id, agent), `high ${measured(run)}`)),
   );
 
   const rewardOf = (shown: { readonly runId: string } | undefined) => cohort.find(({ id }) => id === shown?.runId)?.reward;

@@ -40,11 +40,12 @@ describe("the runs of an arm that can be compared by what they earned", () => {
   // @spec INV-GEPA-011, INV-GEPA-012
   it("leave out what is not measured in full, and what is of another arm or did not pass", () => {
     const { passed, measure, event, found } = open();
-    passed({ id: "whole" }, { id: "failed", status: "failed" }, { id: "other-arm", arm_id: "other" }, { id: "other-factory", factory_id: "f2" }, { id: "unscored", rubric_score: null }, { id: "late" }, { id: "redone" }, { id: "unmeasured" });
-    for (const id of ["whole", "failed", "other-arm", "other-factory", "unscored", "redone"]) measure(id, 0.5);
+    passed({ id: "whole" }, { id: "failed", status: "failed" }, { id: "other-arm", arm_id: "other" }, { id: "other-factory", factory_id: "f2" }, { id: "unscored", rubric_score: null }, { id: "late" }, { id: "redone" }, { id: "redone-later" }, { id: "unmeasured" });
+    for (const id of ["whole", "failed", "other-arm", "other-factory", "unscored", "redone", "redone-later"]) measure(id, 0.5);
     measure("late", 0.5, 72);
     measure("unmeasured", 0.5, 1, "another");
     event("run_requeued", "redone", 2, { replacedWork: true });
+    event("run_requeued", "redone-later", 3, { replacedWork: true });
     expect(found().map(({ id }) => id)).toEqual(["whole"]);
     // Nobody has to have scored a run whose score does not count.
     expect(found(10, { ...formula, scoreWeight: 0 }).map(({ id }) => id)).toEqual(["unscored", "whole"]);
@@ -52,7 +53,8 @@ describe("the runs of an arm that can be compared by what they earned", () => {
 
   it("are looked for further back when the latest cannot be compared", () => {
     const { passed, measure, found } = open();
-    passed(...["a", "b", "c", "d", "e", "f"].map((id) => ({ id })));
+    // They all passed at the same moment, and no run may come twice or be passed over for that.
+    passed(...["c", "f", "a", "d", "b", "e"].map((id) => ({ id, published_at: at(0) })));
     for (const id of ["a", "b", "c"]) measure(id, 0.5);
     for (const id of ["d", "e", "f"]) measure(id, 0.5, 72);
     expect(found(2).map(({ id }) => id)).toEqual(["c", "b"]);
