@@ -3,10 +3,11 @@
  * git, pnpm, launchctl or ssh, is run through `run`, so a test that puts another machine in its place
  * touches nothing of the real one.
  */
-import { constants, homedir, hostname } from "node:os";
+import { homedir, hostname } from "node:os";
 import { resolve } from "node:path";
-import { type Duration, Effect, type PlatformError, Stream } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { lineReader } from "@factorify/provider-core";
+import { runProcess } from "@factorify/worker";
+import { type Duration, Effect } from "effect";
 import { type CommandFailure, refuse } from "../commands/command";
 
 /** What a program printed, less the last line's end, and how it ended. */
@@ -24,8 +25,6 @@ export interface RunOptions {
   readonly onLine?: ((line: string) => void) | undefined;
 }
 
-type Running<A, E = never> = Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner>;
-
 export interface Machine {
   /** The checkout that this command runs from. */
   readonly checkout: string;
@@ -38,36 +37,34 @@ export interface Machine {
   /** How long a service may take to come back after a restart. */
   readonly patience: Duration.Input;
   /** Runs a program to its end. One that is not there ends with 127, as in a shell. */
-  readonly run: (program: string, args: ReadonlyArray<string>, options?: RunOptions) => Running<Ran>;
+  readonly run: (program: string, args: ReadonlyArray<string>, options?: RunOptions) => Effect.Effect<Ran>;
 }
 
-const SIGNAL_NUMBERS: Readonly<Record<string, number | undefined>> = constants.signals;
-/** The exit code of what a signal ended, as a shell says it. */
-export const signalled = (signal: string): number => 128 + (SIGNAL_NUMBERS[signal] ?? 0);
+/** The lines of an output, each handed on as it comes. */
+const makeOutput = (onLine: RunOptions["onLine"]) => {
+  const lines: Array<string> = [];
+  const { push, end } = lineReader((line) => {
+    lines.push(line);
+    onLine?.(line);
+  });
+  const text = () => {
+    end();
+    return lines.join("\n");
+  };
+  return { push, text };
+};
 
-const linesOf = (output: Stream.Stream<Uint8Array, PlatformError.PlatformError>, onLine: RunOptions["onLine"]) =>
-  output.pipe(
-    Stream.decodeText(),
-    Stream.splitLines,
-    Stream.tap((line) => Effect.sync(() => onLine?.(line))),
-    Stream.runCollect,
-    Effect.map((lines) => lines.join("\n")),
-  );
-
-export const runProgram: Machine["run"] = (program, args, { cwd, env, onLine } = {}) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const child = yield* spawner.spawn(
-      ChildProcess.make(program, [...args], { stdin: "ignore", extendEnv: true, ...(cwd === undefined ? {} : { cwd }), ...(env === undefined ? {} : { env }) }),
+export const runProgram: Machine["run"] = (program, args, { cwd = process.cwd(), env, onLine } = {}) =>
+  Effect.suspend(() => {
+    const [stdout, stderr] = [makeOutput(onLine), makeOutput(onLine)];
+    return runProcess({ process: { bin: program, args, env: { ...process.env, ...env } }, cwd, onStdout: stdout.push, onStderr: stderr.push }).pipe(
+      Effect.map((end) => {
+        if (typeof end?.exitCode === "number") return { exitCode: end.exitCode, stdout: stdout.text(), stderr: stderr.text() };
+        const why = end?.stderr ?? "";
+        return { exitCode: 127, stdout: "", stderr: `${program}: ${why.endsWith("ENOENT") ? "command not found" : why}` };
+      }),
     );
-    const [stdout, stderr, status] = yield* Effect.all([linesOf(child.stdout, onLine), linesOf(child.stderr, onLine), child.exitStatus], { concurrency: "unbounded" });
-    return { exitCode: status._tag === "Exited" ? Number(status.code) : signalled(status.signal), stdout, stderr };
-  }).pipe(
-    Effect.scoped,
-    Effect.catch(({ reason, message }) =>
-      Effect.succeed({ exitCode: 127, stdout: "", stderr: reason._tag === "NotFound" ? `${program}: command not found` : `${program}: ${message}` }),
-    ),
-  );
+  });
 
 export const thisMachine = (): Machine => ({
   checkout: resolve(import.meta.dirname, "../../../.."),
@@ -94,5 +91,5 @@ export const answerOf = (what: string, ran: Ran): Effect.Effect<string, CommandF
   ran.exitCode === 0 ? Effect.succeed(ran.stdout) : Effect.fail(refuse(`${what} failed:\n${lastWords(ran)}`));
 
 /** Runs a program that has to work. */
-export const mustRun = (machine: Machine, what: string, program: string, args: ReadonlyArray<string>, options?: RunOptions): Running<string, CommandFailure> =>
+export const mustRun = (machine: Machine, what: string, program: string, args: ReadonlyArray<string>, options?: RunOptions): Effect.Effect<string, CommandFailure> =>
   machine.run(program, args, options).pipe(Effect.flatMap((ran) => answerOf(what, ran)));

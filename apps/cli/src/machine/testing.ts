@@ -1,8 +1,8 @@
 /** A machine for tests. Its git is the real one. Any other program is a stand-in that the test gives it, or it is not there. */
 import { createServer } from "node:http";
-import { NodeServices } from "@effect/platform-node";
+import { NodeFileSystem } from "@effect/platform-node";
 import { type Files, GIT_ALONE, makeRemote, must, tempDir, writeFiles } from "@factorify/testing/testing";
-import { Effect } from "effect";
+import { Effect, type FileSystem } from "effect";
 import { type Machine, type Ran, runProgram, type RunOptions } from "./machine";
 
 /** A remote with a repository that passes for Factorify's. */
@@ -58,7 +58,7 @@ export const makeMachine = (about: Partial<Machine> & Pick<Machine, "checkout">,
 };
 
 /** Runs a part of a command as a command is run. */
-export const carryOut = <A, E>(effect: Effect.Effect<A, E, NodeServices.NodeServices>): Promise<A> => Effect.runPromise(Effect.provide(effect, NodeServices.layer));
+export const carryOut = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>): Promise<A> => Effect.runPromise(Effect.provide(effect, NodeFileSystem.layer));
 
 /** The same, and answers what it answers or why it does not. */
-export const attempt = <A, E>(effect: Effect.Effect<A, E, NodeServices.NodeServices>): Promise<A | E> => carryOut(Effect.catch(effect, (failure) => Effect.succeed(failure)));
+export const attempt = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>): Promise<A | E> => carryOut(Effect.catch(effect, (failure) => Effect.succeed(failure)));

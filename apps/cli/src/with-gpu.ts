@@ -1,11 +1,8 @@
 /** `factorify with-gpu`: a command of your own takes its turn on this machine's GPU, among the steps of all its workers. */
-import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node";
-import { programEnvironment, readWorkerQueues, takeGpu } from "@factorify/worker";
-import { Effect, Layer, Queue, type Scope } from "effect";
-import { ChildProcess } from "effect/process";
+import { readWorkerQueues, runOnGpu } from "@factorify/worker";
+import { Effect, Queue, type Scope } from "effect";
 import { type CommandResult, isHelp, printed } from "./commands/command";
 import { readCommandLine } from "./flags";
-import { signalled } from "./machine/machine";
 
 /** How long what the command started may take to end once it is told to. */
 const GRACE_MS = 10_000;
@@ -51,45 +48,6 @@ interface WithGpuContext {
   readonly graceMs: number;
 }
 
-/** What it takes of the GPU. */
-interface Taken {
-  readonly queue: string | undefined;
-  readonly memoryGb: number | undefined;
-}
-
-const runInTurn = Effect.fnUntraced(function* (program: string, args: ReadonlyArray<string>, taken: Taken, context: WithGpuContext) {
-  const { graceMs } = context;
-  const signals = yield* context.signals;
-  const say = (line: string) => context.tell(`factorify with-gpu: ${line}`);
-  const turn = process.env["FACTORIFY_HOLDS_GPU"]
-    ? Effect.void
-    : takeGpu({ ...taken, onWait: () => say("waiting for this machine's GPU"), onTrouble: say });
-  const stopped = yield* Effect.raceFirst(Effect.as(turn, undefined), Queue.take(signals));
-  if (stopped !== undefined) return signalled(stopped);
-
-  const scope = yield* Effect.scope;
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      // In a process group of its own, which ends with this inner scope: whatever is left of it is stopped as well.
-      const child = yield* ChildProcess.make(program, args, {
-        stdin: "inherit",
-        stdout: "inherit",
-        stderr: "inherit",
-        env: programEnvironment(true),
-        forceKillAfter: graceMs,
-      });
-      // The time to end runs from the first signal, also when the program itself ends sooner than what it started.
-      yield* Queue.take(signals).pipe(
-        Effect.flatMap((killSignal) => Effect.forkIn(Effect.ignore(child.kill({ killSignal, forceKillAfter: graceMs })), scope)),
-        Effect.forever,
-        Effect.forkIn(scope),
-      );
-      const status = yield* child.exitStatus;
-      return status._tag === "Exited" ? status.code : signalled(status.signal);
-    }),
-  );
-}, Effect.scoped);
-
 /** Run `factorify with-gpu ...`, and answer once the command has ended. */
 export const runWithGpu = async (
   args: ReadonlyArray<string>,
@@ -109,16 +67,15 @@ export const runWithGpu = async (
   const named = queue === undefined ? undefined : readWorkerQueues({ [queue]: 1 });
   if (named?.ok === false) return mistake(`--queue: ${named.message}`);
 
+  const say = (line: string) => tell(`factorify with-gpu: ${line}`);
   return Effect.runPromise(
-    runInTurn(program, rest, { queue, memoryGb }, { tell, signals, graceMs }).pipe(
+    signals.pipe(
+      Effect.flatMap((heard) => runOnGpu({ program, args: rest, queue, memoryGb, signals: heard, graceMs, say })),
+      Effect.scoped,
       Effect.match({
         onSuccess: (exitCode): CommandResult => ({ exitCode, stdout: "", stderr: "" }),
-        onFailure: ({ reason }): CommandResult =>
-          reason._tag === "NotFound"
-            ? { exitCode: 127, stdout: "", stderr: `There is no program ${program}\n` }
-            : { exitCode: 126, stdout: "", stderr: `Could not run ${program}: ${reason.message}\n` },
+        onFailure: ({ exitCode, message }): CommandResult => ({ exitCode, stdout: "", stderr: `${message}\n` }),
       }),
-      Effect.provide(Layer.provide(NodeChildProcessSpawner.layer, Layer.merge(NodeFileSystem.layer, NodePath.layer))),
     ),
   );
 };

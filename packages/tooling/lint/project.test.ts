@@ -1,27 +1,35 @@
-import { expect, it } from "vitest";
+import { API } from "typescript/sync";
+import { afterAll, expect, it } from "vitest";
 import { checkDependencyCycles, checkDomainNames, checkInvariants, checkOwnership, checkRowBuilders, schemaTables } from "./project";
+
+const typescript = new API();
+afterAll(() => typescript.close());
 
 it("discovers multiline renamed and namespaced table factories for ownership comparison", () => {
   const path = "packages/domains/notes/src/schema.ts";
   const tables = schemaTables(
+    typescript,
     path,
     "import { sqliteTable as table } from 'drizzle-orm/sqlite-core'; export const notes = table(\n 'notes', {});",
   );
   expect(tables).toEqual([{ name: "notes", constant: "notes", path }]);
   expect(
     schemaTables(
+      typescript,
       path,
       "import * as sqlite from 'drizzle-orm/sqlite-core'; export const notes = sqlite.sqliteTable('notes', {});",
     ),
   ).toEqual(tables);
   expect(
     schemaTables(
+      typescript,
       path,
       "import * as sqlite from 'drizzle-orm/sqlite-core'; export const notes = sqlite['sqliteTable']('notes', {});",
     ),
   ).toEqual(tables);
   expect(
     schemaTables(
+      typescript,
       path,
       "const sqlite = { sqliteTable() {} }; sqlite.sqliteTable('fake', {});",
     ),

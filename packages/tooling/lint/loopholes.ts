@@ -4,7 +4,7 @@
  */
 import { basename } from "node:path";
 import { Schema } from "effect";
-import { COMPILER_OPTIONS, EFFECT_ERRORS, EXCEPTIONS, LINT_RULES, OFF_EFFECT_DIAGNOSTICS, OFF_LINT_RULES, SCRIPTS } from "./pinned";
+import { ALLOWED_EFFECT_APIS, COMPILER_OPTIONS, EFFECT_ERRORS, EXCEPTIONS, LINT_RULES, OFF_EFFECT_DIAGNOSTICS, OFF_LINT_RULES, SCRIPTS } from "./pinned";
 
 /** Written so that none of them matches this file. */
 const SUPPRESSIONS = [
@@ -105,7 +105,17 @@ const decodeOptions = Schema.decodeSync(
   Schema.fromJsonString(Schema.Struct({ compilerOptions: Schema.Record(Schema.String, Schema.Json) })),
 );
 const decodeEffectPlugin = Schema.decodeUnknownSync(
-  Schema.Tuple([Schema.Struct({ diagnostics: Schema.Literal(true), diagnosticSeverity: Schema.Record(Schema.String, Schema.String) })]),
+  Schema.Tuple([
+    Schema.Struct({
+      diagnostics: Schema.Literal(true),
+      diagnosticSeverity: Schema.Record(Schema.String, Schema.String),
+      allowedExperimentalApis: Schema.optionalKey(Schema.Array(Schema.String)),
+      allowedUnstableApis: Schema.optionalKey(Schema.Array(Schema.String)),
+      // Either would let files off without a change to a severity.
+      overrides: Schema.optionalKey(Schema.Never),
+      ignoreEffectErrorsInTscExitCode: Schema.optionalKey(Schema.Literal(false)),
+    }),
+  ]),
 );
 
 /** Parts of `strict` that could be switched off one at a time. */
@@ -132,10 +142,19 @@ export const checkTsconfig = (path: string, text: string): ReadonlyArray<string>
     if (compilerOptions[name] === false) failures.push(`${path}: ${name} is part of strict. Remove it and fix the code.`);
   }
   if (!isRoot) return failures;
-  const severities = Object.entries(decodeEffectPlugin(compilerOptions["plugins"])[0].diagnosticSeverity);
+  const plugin = decodeEffectPlugin(compilerOptions["plugins"])[0];
+  const severities = Object.entries(plugin.diagnosticSeverity);
   for (const [name, severity] of severities) {
     if (severity === "error" || OFF_EFFECT_DIAGNOSTICS.some((off) => off === name)) continue;
     failures.push(`${path}: Effect's ${name} diagnostic must be "error". Fix what it reports instead.`);
+  }
+  for (const [name, reviewed] of [
+    ["allowedExperimentalApis", ALLOWED_EFFECT_APIS.allowedExperimentalApis],
+    ["allowedUnstableApis", ALLOWED_EFFECT_APIS.allowedUnstableApis],
+  ] as const) {
+    for (const api of plugin[name] ?? []) {
+      if (!reviewed.some((known) => known === api)) failures.push(`${path}: ${name} may not list ${api}, which may still change. A person decides that, in pinned.ts.`);
+    }
   }
   const errors = severities.filter(([, severity]) => severity === "error").length;
   if (errors < EFFECT_ERRORS) failures.push(`${path}: ${EFFECT_ERRORS - errors} of Effect's diagnostics are missing. Put them back as "error".`);

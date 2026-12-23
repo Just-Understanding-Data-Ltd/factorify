@@ -20,7 +20,7 @@ new RuleTester({ cwd: root }).run("effect-platform-io", rule, {
     },
     {
       filename: cliFile,
-      code: "import { NodeServices } from '@effect/platform-node';",
+      code: "import { runProcess } from '@factorify/worker';",
     },
     {
       filename: resolve(root, "apps/cli/src/index.test.ts"),

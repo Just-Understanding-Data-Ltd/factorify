@@ -69,9 +69,8 @@ describe("a command that is run with the GPU", () => {
     const file = join(tempDir(), "no-program");
     writeFileSync(file, "");
     expect(await withGpu("--", "no-such-program").ended).toEqual({ exitCode: 127, stdout: "", stderr: "There is no program no-such-program\n" });
-    const { exitCode, stderr } = await withGpu("--", file).ended;
-    expect(exitCode).toBe(126);
-    expect(stderr).toContain(`Could not run ${file}: PermissionDenied`);
+    expect(await withGpu("--", file).ended).toEqual({ exitCode: 126, stdout: "", stderr: `Could not run ${file}: spawn ${file} EACCES\n` });
+    expect(await withGpu("--", "").ended).toMatchObject({ exitCode: 126 });
   });
 
   // @spec INV-WF-103
@@ -139,6 +138,14 @@ describe("stopping it", () => {
     expect(await ended).toEqual({ code: 5, output: "" });
     expect(lines()).toEqual(["up", "told", "told"]);
   }, 20_000);
+
+  // @spec INV-WF-103
+  it("is not needed for what a command leaves behind when it ends by itself", async () => {
+    const { file, pids } = makeLog();
+    expect(await withGpu(...sh(`sleep 60 & echo $! >> ${file}; exit 4`)).ended).toMatchObject({ exitCode: 4 });
+    expect(pids()).toHaveLength(1);
+    expect(pids().filter(isAlive)).toEqual([]);
+  });
 
   // A shell's background jobs ignore the signal of Ctrl-C.
   // @spec INV-WF-103

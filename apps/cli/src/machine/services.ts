@@ -1,6 +1,5 @@
 /** Factorify as services of this user: launchd's agents on a Mac, systemd's units on Linux. */
 import { dirname, join } from "node:path";
-import type { NodeServices } from "@effect/platform-node";
 import { Effect, FileSystem, Option, Result, Schedule } from "effect";
 import { type CommandFailure, refuse } from "../commands/command";
 import { makeFolder, removeFile, writeFile } from "./files";
@@ -8,7 +7,7 @@ import { answerOf, type Machine, mustRun } from "./machine";
 import { type Code, codeOf, readSettings, type Role } from "./processes";
 import { type InstalledService, launchdFile, readServiceFile, renewedUnit, systemdFile } from "./service-files";
 
-type Asking<A> = Effect.Effect<A, CommandFailure, NodeServices.NodeServices>;
+type Asking<A> = Effect.Effect<A, CommandFailure, FileSystem.FileSystem>;
 
 export interface Service {
   /** What launchd or systemd calls it: `com.factorify.worker`, `factorify-worker.service`. */

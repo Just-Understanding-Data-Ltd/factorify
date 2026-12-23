@@ -208,7 +208,7 @@ describe("factorify update --all", { timeout: 30_000 }, () => {
     const home = tempDir();
     writeFiles(home, { "factorify/package.json": "{}", "bin/node": '#!/bin/sh\npwd\nfor each in "$@"; do echo "$each"; done\n' });
     const { stdout } = await Effect.runPromise(
-      runProgram("sh", ["-c", `chmod +x ${home}/bin/node; ${command}`], { env: { HOME: home, SHELL: "/bin/sh", PATH: `${home}/bin:/usr/bin:/bin` } }).pipe(Effect.provide((await import("@effect/platform-node")).NodeServices.layer)),
+      runProgram("sh", ["-c", `chmod +x ${home}/bin/node; ${command}`], { env: { HOME: home, SHELL: "/bin/sh", PATH: `${home}/bin:/usr/bin:/bin` } }),
     );
     expect(stdout.split("\n").slice(-9)).toEqual([join(home, "factorify"), "--import", "tsx", "apps/cli/src/factorify-cli.ts", "update", "--check", "--json", "--to", "origin/main"]);
     expect((await update("--to", "$(rm x)")).stderr).toContain("--to takes a commit, a branch or a tag");

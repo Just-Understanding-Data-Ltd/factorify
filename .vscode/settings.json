@@ -1,8 +1,7 @@
 {
-  // The workspace's TypeScript loads the Effect language service, so the editor shows what `pnpm lint:effect` does.
-  "typescript.tsdk": "node_modules/typescript/lib",
-  "typescript.enablePromptUseWorkspaceTsdk": true,
-  "js/ts.tsdk.path": "node_modules/typescript/lib",
+  // `pnpm install` adds Effect's diagnostics to the workspace's TypeScript, so the editor shows what `pnpm lint:effect` does.
+  "js/ts.experimental.useTsgo": true,
+  "js/ts.tsdk.path": "./node_modules/typescript/bin",
   "js/ts.tsdk.promptToUseWorkspaceVersion": true,
 
   "editor.codeActionsOnSave": {

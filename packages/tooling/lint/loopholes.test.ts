@@ -104,6 +104,10 @@ it("reports a looser TypeScript or Effect setting", () => {
   expect(loosened('"strict": true', '"strict": true, "noImplicitAny": false')).toHaveLength(1);
   expect(loosened('"floatingEffect": "error"', '"floatingEffect": "warning"')).toHaveLength(2);
   expect(loosened('"floatingEffect": "error",', "")).toHaveLength(1);
+  expect(loosened('"effect/ui"', '"effect/ui", "effect/sql"')).toEqual([expect.stringContaining("allowedExperimentalApis may not list effect/sql")]);
+  expect(loosened('"effect/workflow"', '"effect/workflow", "effect"')).toEqual([expect.stringContaining("allowedUnstableApis may not list effect,")]);
+  expect(() => loosened('"diagnostics": true', '"diagnostics": true, "overrides": []')).toThrow("overrides");
+  expect(() => loosened('"diagnostics": true', '"diagnostics": true, "ignoreEffectErrorsInTscExitCode": true')).toThrow("ignoreEffectErrorsInTscExitCode");
   expect(checkTsconfig("apps/workbench/tsconfig.json", '{ "compilerOptions": { "strict": false, "strictNullChecks": false } }')).toHaveLength(2);
 });
 

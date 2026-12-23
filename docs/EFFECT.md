@@ -54,13 +54,15 @@ Use a real SQLite database, in memory or in a temporary folder, and the real ser
 
 | Command | What it runs |
 | --- | --- |
-| `pnpm type-check` | `tsc --noEmit`, with `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess` and `verbatimModuleSyntax` |
+| `pnpm type-check` | `tsc --noEmit`, with `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess` and `verbatimModuleSyntax`. This is TypeScript 7, the compiler written in Go, with Effect's diagnostics built in |
 | `pnpm lint:oxlint` | Oxlint with its type-aware rules and ours. A warning fails it |
 | `pnpm lint:project` | Rules about the repository as a whole, such as package cycles, who owns a table, and whether every table has a row builder |
-| `pnpm lint:effect` | The Effect language service's diagnostics. A warning fails it |
+| `pnpm lint:effect` | Effect's diagnostics alone. A warning fails it |
 
 `pnpm lint` runs the last three. The root `tsconfig.json` lists the Effect diagnostics; the few that are off are for Effect 3. `packages/tooling/lint/effect-diagnostics.test.ts` checks that the installed package knows each of them for Effect 4, and that an editor shows what the command does.
 
-To see them in an editor, let it use the workspace's TypeScript. `.vscode/settings.json` does that for VS Code.
+`pnpm install` replaces the workspace's `tsc` with the build from `@effect/tsgo` that adds these diagnostics (the `prepare` script). Each release of `@effect/tsgo` knows certain versions of TypeScript, so raise the two together. A script that reads TypeScript code uses `typescript/sync` and `typescript/ast`: `import ts from "typescript"` only holds the version number now.
+
+To see the diagnostics in an editor, let it use the workspace's TypeScript. `.vscode/settings.json` does that for VS Code, with the TypeScript 7 extension (`TypeScriptTeam.native-preview`) installed.
 
 No code suppresses a diagnostic, tests included. A test that needs one to appear writes its program to a temporary folder and runs the checker on it, as `effect-diagnostics.test.ts` does.

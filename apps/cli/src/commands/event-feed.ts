@@ -1,9 +1,8 @@
 /** What happens on the control plane, each event once and in order: as it happens, and from the event log what nobody was there to hear. */
 import { type AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { Effect, Option, Schedule, Schema, Stream, Struct } from "effect";
-import { Sse } from "effect/encoding";
 import type { ControlPlane } from "../control-plane";
-import { type CommandFailure, refuse } from "./command";
+import type { CommandFailure } from "./command";
 
 /** The control plane writes at least every 20 s. When it is silent for longer than this it is gone, though the connection looks open. */
 const SILENCE = "60 seconds";
@@ -60,6 +59,21 @@ const fromLive = (data: string): Option.Option<PlaneEvent> =>
     })),
   );
 
+/** The events in what the control plane sends. Of each there is a line with its name and then one with its data. */
+export const readEvents = <E>(body: Stream.Stream<Uint8Array, E>) =>
+  body.pipe(
+    Stream.decodeText(),
+    Stream.splitLines,
+    Stream.mapAccum(
+      () => "",
+      (name, line) => {
+        const [, field, value = ""] = /^(event|data): (.*)$/.exec(line) ?? [];
+        if (field === "event") return [value, []];
+        return [name, field === "data" ? [{ name, data: value }] : []];
+      },
+    ),
+  );
+
 export const makeEventFeed = (plane: ControlPlane, { types, runId }: { readonly types: ReadonlyArray<string>; readonly runId?: string }) => {
   const given = new Set<string>();
   const isNew = ({ eventId }: PlaneEvent): boolean => !given.has(eventId);
@@ -113,10 +127,8 @@ export const makeEventFeed = (plane: ControlPlane, { types, runId }: { readonly 
     }): Effect.Effect<A, CommandFailure> =>
       Stream.unwrap(Effect.map(plane.liveEvents, (body) => Stream.fromReadableStream({ evaluate: () => body, onError: () => plane.silent("it hung up") }))).pipe(
         Stream.timeoutOrElse({ duration: SILENCE, orElse: () => Stream.fail(plane.silent("it said nothing for a minute")) }),
-        Stream.decodeText(),
-        Stream.pipeThroughChannel(Sse.decode()),
-        Stream.catchTags({ Retry: () => Stream.empty, SseError: ({ message }) => Stream.fail(refuse(message)) }),
-        Stream.mapEffect(({ event: name, data }) => {
+        readEvents,
+        Stream.mapEffect(({ name, data }) => {
           if (name === "connected") {
             if (away !== undefined) on.say("The control plane is back.");
             away = undefined;

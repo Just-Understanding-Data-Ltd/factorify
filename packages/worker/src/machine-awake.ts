@@ -1,5 +1,6 @@
 /** Keeps the machine from falling asleep by itself while its worker holds a run, where the system has a program for that. */
 import { type ChildProcess, spawn } from "node:child_process";
+import { signalGroup } from "@factorify/provider-core/node";
 
 /** The program, which ends with this process as well: a worker that is killed must not keep its machine awake. */
 const programFor = (platform: NodeJS.Platform): readonly [bin: string, ...args: ReadonlyArray<string>] | undefined => {
@@ -30,11 +31,7 @@ export const makeMachineAwake = (platform: NodeJS.Platform = process.platform) =
     }
   };
   const stop = () => {
-    try {
-      if (running?.pid !== undefined) process.kill(-running.pid, "SIGTERM");
-    } catch {
-      // It has just ended.
-    }
+    if (running !== undefined) signalGroup(running, "SIGTERM");
     running = undefined;
   };
 

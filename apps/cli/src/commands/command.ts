@@ -1,6 +1,6 @@
 /** What the commands for a person have in common: how one is described, run and answered. */
-import { NodeServices } from "@effect/platform-node";
-import { Data, Effect } from "effect";
+import { NodeFileSystem } from "@effect/platform-node";
+import { Data, Effect, type FileSystem } from "effect";
 import type { ControlPlane } from "../control-plane";
 import { type CommandLine, readCommandLine, type Takes } from "../flags";
 import type { Machine } from "../machine/machine";
@@ -36,7 +36,7 @@ export interface Command {
   readonly takes: Takes;
   /** What it answers when it is stopped. By default nothing, with the exit code 130 of a program that Ctrl-C ended. */
   readonly stopped?: CommandResult;
-  readonly run: (line: CommandLine, context: CommandContext) => Effect.Effect<CommandResult, CommandFailure, NodeServices.NodeServices>;
+  readonly run: (line: CommandLine, context: CommandContext) => Effect.Effect<CommandResult, CommandFailure, FileSystem.FileSystem>;
 }
 
 /** The command did what it was asked. */
@@ -64,7 +64,7 @@ export const runCommand = (
     command.run(read.line, context).pipe(
       Effect.catch(({ message, exitCode }) => Effect.succeed<CommandResult>({ exitCode, stdout: "", stderr: `${message}\n${exitCode === 2 ? `${usage}\n` : ""}` })),
       Effect.raceFirst(stopped),
-      Effect.provide(NodeServices.layer),
+      Effect.provide(NodeFileSystem.layer),
     ),
   );
 };

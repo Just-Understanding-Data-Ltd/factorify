@@ -10,6 +10,7 @@
     "@effect/platform-node": "catalog:",
     "@factorify/application": "workspace:*",
     "@factorify/config": "workspace:*",
+    "@factorify/provider-core": "workspace:*",
     "@factorify/worker": "workspace:*",
     "effect": "catalog:"
   },

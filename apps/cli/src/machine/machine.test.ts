@@ -1,11 +1,9 @@
-import { NodeServices } from "@effect/platform-node";
 import { Effect } from "effect";
 import { expect, it } from "vitest";
 import { tempDir } from "@factorify/testing/testing";
 import { mustRun, type RunOptions, runProgram, thisMachine } from "./machine";
 
-const run = (program: string, args: ReadonlyArray<string>, options?: RunOptions) =>
-  Effect.runPromise(runProgram(program, args, options).pipe(Effect.provide(NodeServices.layer)));
+const run = (program: string, args: ReadonlyArray<string>, options?: RunOptions) => Effect.runPromise(runProgram(program, args, options));
 
 const sh = (script: string, options?: RunOptions) => run("sh", ["-c", script], options);
 
@@ -26,7 +24,7 @@ it("says so, as a shell does, when there is no such program or it was stopped", 
 
 it("answers what a program printed, or fails with the end of what it said", async () => {
   const must = (script: string) =>
-    Effect.runPromise(mustRun(thisMachine(), "Counting", "sh", ["-c", script]).pipe(Effect.catch((failure) => Effect.succeed(failure)), Effect.provide(NodeServices.layer)));
+    Effect.runPromise(mustRun(thisMachine(), "Counting", "sh", ["-c", script]).pipe(Effect.catch((failure) => Effect.succeed(failure))));
   expect(await must("echo one; echo two")).toBe("one\ntwo");
   expect(await must("echo out; echo why >&2; exit 1")).toMatchObject({ message: "Counting failed:\n  why", exitCode: 1 });
   expect(await must("seq 1 40; exit 1")).toMatchObject({ message: `Counting failed:\n${Array.from({ length: 15 }, (_, i) => `  ${26 + i}`).join("\n")}` });

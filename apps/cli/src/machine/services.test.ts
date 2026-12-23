@@ -1,8 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { NodeServices } from "@effect/platform-node";
 import { writeFiles } from "@factorify/testing/testing";
-import type { Effect } from "effect";
+import type { Effect, FileSystem } from "effect";
 import { describe, expect, it } from "vitest";
 import { CommandFailure } from "../commands/command";
 import { type InstalledService, readServiceFile } from "./service-files";
@@ -16,7 +15,7 @@ const setup = (platform: string, programs: Readonly<Record<string, StandInProgra
   return { machine, manager, ran, home: machine.home };
 };
 
-const why = async <A>(effect: Effect.Effect<A, CommandFailure, NodeServices.NodeServices>): Promise<string | undefined> => {
+const why = async <A>(effect: Effect.Effect<A, CommandFailure, FileSystem.FileSystem>): Promise<string | undefined> => {
   const answer = await attempt(effect);
   return answer instanceof CommandFailure ? answer.message : undefined;
 };

@@ -1,11 +1,15 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { Schema } from "effect";
-import ts from "typescript";
-import { expect, it } from "vitest";
+import { isStringLiteral } from "typescript/ast";
+import { API, ModuleKind } from "typescript/sync";
+import { afterAll, expect, it } from "vitest";
 import { BROWSER_ENTRIES } from "./rules/import-boundaries.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
+const typescript = new API({ cwd: root });
+afterAll(() => typescript.close());
+
 const decodeManifest = Schema.decodeSync(
   Schema.fromJsonString(Schema.Struct({ name: Schema.String, exports: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) })),
 );
@@ -19,10 +23,10 @@ const entries = new Map(
 );
 
 /** What a file imports when it runs, so without its types. */
-const importsOf = (file: string) => {
-  const compilerOptions = { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext, verbatimModuleSyntax: true };
-  const { outputText } = ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions });
-  return ts.preProcessFile(outputText, true, true).importedFiles.map(({ fileName }) => fileName);
+const importsOf = (file: string): ReadonlyArray<string> => {
+  const { outputText } = typescript.transpileModuleFromFile(file, { compilerOptions: { module: ModuleKind.ESNext, verbatimModuleSyntax: true } });
+  using parsed = typescript.createSourceFile(`${file}.js`, outputText);
+  return parsed.sourceFile.imports.flatMap((name) => (isStringLiteral(name) ? [name.text] : []));
 };
 
 /** What a file runs with: our own files, and the packages that are not ours. */

@@ -146,7 +146,7 @@ export interface SignInStatus {
 export interface AgentProcess {
   readonly bin: string;
   readonly args: ReadonlyArray<string>;
-  readonly env: Readonly<Record<string, string>>;
+  readonly env: Readonly<Record<string, string | undefined>>;
   readonly stdinText?: string;
 }
 

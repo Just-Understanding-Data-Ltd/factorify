@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { Schema } from "effect";
-import ts from "typescript";
+import { API, flattenDiagnosticMessage } from "typescript/sync";
 import { repositoryRoot } from "./context.mjs";
 import { checkCovered, checkFileNames, checkOxlintConfig, checkScripts, checkSuppressions, checkTsconfig, isCode } from "./loopholes";
 import plugin from "./plugin.mjs";
@@ -11,6 +11,8 @@ import { checkDependencyCycles, checkDomainNames, checkInvariants, checkOwnershi
 import { checkFileForHardcodedSecrets, isScanned } from "./secrets";
 
 const root = repositoryRoot(process.cwd());
+/** Starts the compiler as a process, which ends with this script. */
+using typescript = new API({ cwd: root });
 
 const packagesIn = async (directory: string): Promise<ReadonlyArray<string>> =>
   (await readdir(join(root, directory), { withFileTypes: true }))
@@ -22,7 +24,7 @@ const tables = (
   await Promise.all(
     domains.map(async (domain) => {
       const path = `${domain}/src/schema.ts`;
-      return existsSync(join(root, path)) ? schemaTables(path, await readFile(join(root, path), "utf8")) : [];
+      return existsSync(join(root, path)) ? schemaTables(typescript, path, await readFile(join(root, path), "utf8")) : [];
     }),
   )
 ).flat();
@@ -45,17 +47,15 @@ const read = (path: string) => readFile(join(root, path), "utf8");
 const files = spawnSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 })
   .stdout.split("\n")
   .filter((path) => path !== "" && existsSync(join(root, path)));
-const program = ts.getParsedCommandLineOfConfigFile(join(root, "tsconfig.json"), undefined, {
-  ...ts.sys,
-  onUnRecoverableConfigFileDiagnostic: ({ messageText }) => console.error(ts.flattenDiagnosticMessageText(messageText, "\n")),
-});
-const typeChecked = new Set((program?.fileNames ?? []).map((file) => relative(root, file).split(sep).join("/")));
+const program = typescript.parseConfigFile(join(root, "tsconfig.json"));
+const typeChecked = new Set(program.fileNames.map((file) => relative(root, file).split(sep).join("/")));
 const readAll = (paths: ReadonlyArray<string>) => Promise.all(paths.map(async (path) => ({ path, text: await read(path) })));
 const code = await readAll(files.filter(isCode));
 const secrets = await Promise.all(files.filter(isScanned).map(async (path) => checkFileForHardcodedSecrets(path, await read(path))));
 
 const failures = [
   ...(files.length === 0 ? ["git lists no files, so nothing was checked. Run this in a checkout."] : []),
+  ...program.errors.map((error) => `tsconfig.json: ${flattenDiagnosticMessage(error, "\n")}`),
   ...code.flatMap(({ path, text }) => checkSuppressions(path, text)),
   ...checkFileNames(files),
   ...checkCovered(files, typeChecked),

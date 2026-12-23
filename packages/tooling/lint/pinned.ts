@@ -57,7 +57,25 @@ export const OFF_EFFECT_DIAGNOSTICS = [
 ] as const;
 
 /** How many of Effect's diagnostics are errors. */
-export const EFFECT_ERRORS = 41;
+export const EFFECT_ERRORS = 47;
+
+/**
+ * The parts of Effect we use although their own authors say they may still change. An upgrade of Effect
+ * can break them without a new major version. Anything outside these lists is an error.
+ */
+export const ALLOWED_EFFECT_APIS = {
+  allowedExperimentalApis: ["effect/Effect#withSupervisor", "effect/FiberDiagnostics", "effect/Supervisor", "effect/ui"],
+  allowedUnstableApis: [
+    "@effect/platform-node/NodeFileSystem",
+    "@effect/platform-node/NodeHttpServer",
+    "effect/ByteSize",
+    "effect/FileSystem",
+    "effect/ai",
+    "effect/http",
+    "effect/reactivity/AsyncResult",
+    "effect/workflow",
+  ],
+} as const;
 
 /** What tsconfig.json must say. `skipLibCheck` stays on: Drizzle's own declarations do not compile. */
 export const COMPILER_OPTIONS = {
@@ -72,14 +90,14 @@ export const COMPILER_OPTIONS = {
   verbatimModuleSyntax: true,
 } as const;
 
-/** The commands behind `pnpm type-check`, `pnpm lint` and `pnpm test`. */
+/** The commands behind `pnpm type-check`, `pnpm lint` and `pnpm test`, and what gives `tsc` Effect's diagnostics. */
 export const SCRIPTS = {
+  prepare: "effect-tsgo patch --typescript --no-oxlint",
   "type-check": "tsc --noEmit",
   lint: "pnpm lint:oxlint && pnpm lint:project && pnpm lint:effect",
   "lint:oxlint": "oxlint apps packages verticals/example vitest.config.ts --deny-warnings",
   "lint:project": "tsx packages/tooling/lint/check-project.ts",
-  "lint:effect":
-    "node --max-old-space-size=4096 ./node_modules/@effect/language-service/cli.js diagnostics --project tsconfig.json --format text --severity error,warning --strict",
+  "lint:effect": "effect-tsgo diagnostics --project tsconfig.json --format text --severity error,warning --strict",
   test: "vitest run",
   check: "pnpm type-check && pnpm lint && pnpm test && pnpm build",
 } as const;

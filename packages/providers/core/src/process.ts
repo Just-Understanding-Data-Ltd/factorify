@@ -10,7 +10,7 @@ const MAX_STDERR_CHARS = 4000;
 const LAST_OUTPUT_MS = 1_000;
 
 export interface ProcessEnd {
-  /** Null when the program could not be started; 128 and the signal for one that a signal ended, as in a shell. */
+  /** As `exitCodeOf` gives it, or null when the program could not be started. */
   readonly exitCode: number | null;
   readonly timedOut: boolean;
   /** The end of what it wrote to stderr, or why it did not start. */
@@ -23,6 +23,18 @@ export interface ProcessInput {
   /** Close its input, which tells it that nothing more will come. It is stopped if it stays. */
   readonly end: () => void;
 }
+
+/** A program's exit code; for one that a signal ended 128 and the signal, as in a shell. */
+export const exitCodeOf = (code: number | null, signal: NodeJS.Signals | null): number => code ?? (signal === null ? 1 : 128 + constants.signals[signal]);
+
+/** Sends a signal to a program that has a process group of its own, and to all that is left of what it started. */
+export const signalGroup = (child: ChildProcess, signal: NodeJS.Signals): void => {
+  try {
+    if (child.pid !== undefined) process.kill(-child.pid, signal);
+  } catch {
+    child.kill(signal);
+  }
+};
 
 /**
  * Run a program to its end in its own process group, handing on each piece of its output. A timeout
@@ -37,18 +49,12 @@ export const runProcess = (run: {
   readonly timeoutMs?: number | undefined;
   readonly signal?: AbortSignal | undefined;
   readonly onStdout: (text: string) => void;
+  readonly onStderr?: ((text: string) => void) | undefined;
   /** Keeps the program's input open and hands it over. Without this, it is closed after `stdinText`. */
   readonly onStart?: ((input: ProcessInput) => void) | undefined;
 }): Effect.Effect<ProcessEnd | null> =>
   Effect.callback<ProcessEnd | null>((resume) => {
     let killTimer: ReturnType<typeof setTimeout> | undefined;
-    const signalGroup = (child: ChildProcess, sig: NodeJS.Signals) => {
-      try {
-        if (child.pid !== undefined) process.kill(-child.pid, sig);
-      } catch {
-        child.kill(sig);
-      }
-    };
     // Once only: an abort is also an interruption, and a second SIGTERM would kill what the first one made the
     // program start, such as a script's own clean-up.
     const stopChild = (child: ChildProcess) => {
@@ -111,7 +117,9 @@ export const runProcess = (run: {
     let stderr = "";
     const stderrDecoder = new TextDecoder();
     child.stderr.on("data", (chunk: Uint8Array) => {
-      stderr = (stderr + stderrDecoder.decode(chunk, { stream: true })).slice(-MAX_STDERR_CHARS);
+      const text = stderrDecoder.decode(chunk, { stream: true });
+      run.onStderr?.(text);
+      stderr = (stderr + text).slice(-MAX_STDERR_CHARS);
     });
 
     let timedOut = false;
@@ -138,7 +146,7 @@ export const runProcess = (run: {
     child.on("exit", () => {
       leftBehind = setTimeout(() => stopChild(child), LAST_OUTPUT_MS);
     });
-    child.on("close", (code, signal) => end(code ?? (signal === null ? 1 : 128 + constants.signals[signal]), stderr));
+    child.on("close", (code, signal) => end(exitCodeOf(code, signal), stderr));
 
     // Whoever interrupted this may let go of the job next, so wait until the program has gone.
     return Effect.callback<void>((stopped) => {

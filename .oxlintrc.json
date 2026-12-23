@@ -34,6 +34,7 @@
     "factorify/effect-platform-io": "error",
     "factorify/max-file-lines": "error",
     "factorify/datatable-url-state": "error",
+    "factorify/no-generic-services": "error",
     "factorify/no-hidden-any": "error",
     "factorify/no-invented-types": "error",
     "factorify/no-jsdoc-casts": "error",

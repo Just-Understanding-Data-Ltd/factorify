@@ -92,7 +92,8 @@ export const programEnvironment = (holdsGpu: boolean): Environment => ({
   FACTORIFY_HOLDS_GPU: holdsGpu ? "1" : undefined,
 });
 
-const isAlive = (pid: number): boolean => {
+/** Whether a process is there, or with a negative number anything of a process group. */
+export const isAlive = (pid: number): boolean => {
   try {
     return process.kill(pid, 0);
   } catch (error) {
