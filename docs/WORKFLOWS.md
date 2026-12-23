@@ -292,6 +292,8 @@ A waiting run holds no worker, and a restart does not lose the time that has pas
 pnpm factorify cp signals.send --runId <runId> --signalName reply --payloadJson '{"ok":true}'
 ```
 
+Wait for anything outside with a signal, or in a step. A workflow that waits between its steps for something else holds its worker, so it fails with `workflow_stuck`: after a minute when nothing but its own code could end the wait, as with a `Deferred`, and after an hour of a promise, a call or an `Effect.sleep`.
+
 ## Running on a schedule
 
 The workbench's Schedules page queues runs of a factory by a cron expression, in a time zone of your choice. Its overlap policy says what happens when the last run is still open:

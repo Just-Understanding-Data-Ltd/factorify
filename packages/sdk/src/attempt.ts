@@ -24,7 +24,7 @@ import {
   Supervisor,
 } from "effect";
 import { choiceOf } from "./settings";
-import { describeFailure, WorkflowMistake } from "./failure";
+import { describeFailure, WorkflowMistake, WorkflowStuck } from "./failure";
 import { type JournalError, type RunJournal, StepError, type StepHost, type StepNotes, type StepReport } from "./journal";
 import { type Artifact, type AskedAgent, type EntryKind, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";
 import { type NamedStep, StepContext } from "./runtime";
@@ -32,6 +32,10 @@ import { outcomeOf } from "./values";
 
 /** How long a step may take that does not say. Long enough for any real one. */
 const STEP_TIMEOUT = Duration.hours(24);
+
+/** How long a workflow may wait for nothing the engine knows of: with all of its code blocked, and with a call of its own out. */
+const BLOCKED_LIMIT_MS = 60_000;
+const PENDING_LIMIT_MS = 3_600_000;
 
 /** Why the attempt stopped before the workflow ended. */
 export type Stop = { readonly stop: "cancelled" } | { readonly stop: "leave"; readonly because: LeaveRunInput["because"] };
@@ -57,7 +61,7 @@ const pause = (ms: number) =>
 export interface Attempt {
   /** Say what is wrong with the workflow's code. Ends that code at once, so that it cannot swallow it. */
   readonly mistake: (message: string) => Effect.Effect<never>;
-  /** Dies with the first mistake there is. */
+  /** Dies with the first mistake there is, and when the workflow is stuck. */
   readonly mistaken: Effect.Effect<never>;
   /** Take a name for something in this run. Using one twice is a mistake: the second would get the first one's value. */
   readonly claim: (name: string) => Effect.Effect<void>;
@@ -196,6 +200,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
     Effect.acquireUseRelease(
       Effect.suspend(() => {
         underWay += 1;
+        quietSince = undefined;
         return Effect.provideService(Effect.forkIn(work, scope, { startImmediately: true }), Supervisor.Supervisor, outerSupervisor);
       }),
       Fiber.join,
@@ -502,6 +507,21 @@ export const makeAttempt = Effect.fnUntraced(function* (
     return waits.size > 0 ? Effect.succeed({ stop: "leave", because: { reason: "waiting", names: [...waits] } }) : undefined;
   };
 
+  /** Since when the workflow has waited for nothing the engine knows of, and since when all of its code was blocked as well. */
+  let quietSince: { readonly at: number; blockedAt: number | undefined } | undefined;
+  const endWhenStuck = (idle: boolean): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      quietSince ??= { at: now, blockedAt: undefined };
+      quietSince.blockedAt = idle ? (quietSince.blockedAt ?? now) : undefined;
+      const isBlocked = now - (quietSince.blockedAt ?? now) >= BLOCKED_LIMIT_MS;
+      if (!isBlocked && now - quietSince.at < PENDING_LIMIT_MS) return;
+      const last = [...kept.keys()].filter((name) => !isNote(name)).at(-1);
+      const where = last === undefined ? "from its start" : `after "${last}"`;
+      const message = `The workflow has waited ${isBlocked ? "a minute" : "an hour"} ${where} for something that is no step and no wait. Wait with sleep, waitForSignal or humanReview, and call what is outside in a step`;
+      yield* Deferred.die(wrong, new WorkflowStuck({ message }));
+    });
+
   const nothingLeftToDo: Effect.Effect<Stop, JournalError> = Effect.gen(function* () {
     while (true) {
       stirred.closeUnsafe();
@@ -524,6 +544,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
       }
       const stop = idle && underWay === 0 ? reasonToStop() : undefined;
       if (stop) return yield* stop;
+      if (started > 0 && running === 0 && underWay === 0 && blocked.size === 0 && held.size === 0) yield* endWhenStuck(idle);
+      else quietSince = undefined;
       yield* Effect.raceFirst(stirred.await, pause(idle ? 1000 : 10));
     }
   });

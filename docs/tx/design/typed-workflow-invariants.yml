@@ -406,9 +406,15 @@ invariants:
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/diverged.test.ts
+  - id: INV-WF-083
+    rule: "When a workflow has no step under way or waiting for room and waits for no review, signal, timer or child run, the engine shall end its run as failed with workflow_stuck, which is not tried again and names the entry that finished last: after a minute when all of its code is blocked, and after an hour when a call or a clock of its own is out. Its compensations shall run."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/sdk/src/limits.test.ts
 
 failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."
+  - "A workflow waits between its steps for something that never comes: it would hold its worker for ever, so its run is ended (INV-WF-083). While another branch waits for a review, a signal, a timer or a child run, a call of its own that never answers still holds the worker."
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."
   - "A review is answered while the worker is putting the run down: the run is queued again at once (INV-WF-013)."
   - "A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-WF-023, INV-WF-024)."

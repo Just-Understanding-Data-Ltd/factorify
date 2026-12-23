@@ -15,6 +15,12 @@ export class WorkflowMistake extends Schema.TaggedError<WorkflowMistake>()("Work
   message: Schema.String,
 }) {}
 
+/** The workflow waits for something that will not come. Trying again would end the same way. */
+export class WorkflowStuck extends Schema.TaggedError<WorkflowStuck>()("WorkflowStuck", {
+  signature: Schema.tag("workflow_stuck"),
+  message: Schema.String,
+}) {}
+
 /** The most characters of a failure that are kept. */
 export const MAX_MESSAGE_CHARS = 10_000;
 const isSigned = Schema.is(Schema.Struct({ signature: Schema.String, message: Schema.String }));

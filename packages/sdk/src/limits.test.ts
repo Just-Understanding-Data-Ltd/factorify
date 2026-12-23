@@ -1,9 +1,10 @@
 /** What stops a run that would otherwise go on for ever. */
 import { Deferred, Duration, Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { Workflow } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { type AnyWorkflow, generate, judge, step, StepContext, type StepHost, workflow } from "./index";
+import { type AnyWorkflow, generate, judge, step, StepContext, type StepFailed, type StepHost, workflow, type WorkflowServices } from "./index";
 import { type MemoryRun, memoryRun, type MemoryRunOptions, testHost } from "./testing";
 
 const options = { version: 1, input: Schema.Null };
@@ -107,6 +108,91 @@ describe("a step that does not end", () => {
           yield* Fiber.join(running);
           expect(memory.outcome()).toMatchObject({ ok: false, error: { signature: "step_timeout" } });
         }
+      }),
+    ));
+});
+
+describe("a workflow that waits for something that never comes", () => {
+  type Code = Effect.Effect<void, StepFailed, WorkflowServices>;
+  const draft = step("draft", Effect.succeed("done"));
+  /** Start an attempt, and go on once it has saved its first step and waits. */
+  const begin = Effect.fnUntraced(function* (code: Code, host?: StepHost) {
+    const flow = workflow("w", options, () => Effect.andThen(draft, Effect.as(code, "done")));
+    const memory = makeRun(flow);
+    const running = yield* Effect.forkChild(attemptOf(flow, memory, host));
+    yield* until(() => memory.entries()[0]?.outcome !== undefined);
+    yield* settle;
+    return { memory, running };
+  });
+  /** Long enough for the engine to look around. */
+  const looked = TestClock.withLive(Effect.sleep(1100));
+
+  // @spec INV-WF-083
+  it.each<[string, Code, Duration.Input, Duration.Input]>([
+    ["a minute when all of its code is blocked", Effect.never, "59 seconds", "1 second"],
+    ["a minute when nobody completes its deferred", Effect.flatMap(Deferred.make<void>(), Deferred.await), "59 seconds", "1 second"],
+    ["an hour when something outside may still answer", Effect.promise(() => new Promise<void>(() => undefined)), "59 minutes", "1 minute"],
+  ])("fails after %s, and names the entry that finished last", (_, code, before, rest) =>
+    timed(
+      Effect.gen(function* () {
+        const { memory, running } = yield* begin(code);
+        yield* TestClock.adjust(before);
+        yield* looked;
+        expect(running.pollUnsafe()).toBeUndefined();
+        yield* TestClock.adjust(rest);
+        expect(yield* Fiber.join(running)).toEqual({ end: "finished", status: "failed" });
+        const outcome = memory.outcome();
+        expect(outcome).toMatchObject({ ok: false, error: { signature: "workflow_stuck" } });
+        expect(outcome?.ok === false && outcome.error.message).toMatch(/after "draft".*waitForSignal/);
+      }),
+    ),
+  );
+
+  // @spec INV-WF-083
+  it("undoes what it had done", () =>
+    timed(
+      Effect.gen(function* () {
+        const undo = Workflow.withCompensation(() => Effect.ignore(step("release", Effect.succeed("released"))));
+        const { memory, running } = yield* begin(Effect.andThen(undo(step("reserve", Effect.succeed("reserved"))), Effect.never));
+        yield* until(() => memory.entries()[1]?.outcome !== undefined);
+        yield* settle;
+        yield* TestClock.adjust("1 minute");
+        yield* Fiber.join(running);
+        expect(memory.entries().map(({ name }) => name)).toEqual(["draft", "reserve", "release"]);
+        expect(memory.status()).toBe("failed");
+      }),
+    ));
+
+  // @spec INV-WF-083
+  it("is left alone while a step is under way or waits for room, and has its time again after each", () =>
+    timed(
+      Effect.gen(function* () {
+        const [gate, room, film, last] = yield* Effect.all([Deferred.make<void>(), Deferred.make<void>(), Deferred.make<void>(), Deferred.make<void>()]);
+        const host = testHost({
+          takeRoom: (needs) => Effect.as(needs.length > 0 ? Deferred.await(room) : Effect.void, "taken" as const),
+        });
+        const { memory, running } = yield* begin(
+          Effect.gen(function* () {
+            yield* Deferred.await(gate);
+            yield* step("film", { needs: ["gpu"] }, Effect.as(Deferred.await(film), "film"));
+            yield* Deferred.await(last);
+          }),
+          host,
+        );
+        yield* TestClock.adjust("40 seconds");
+        yield* Deferred.succeed(gate, undefined);
+        for (const next of [room, film]) {
+          yield* TestClock.adjust("3 hours");
+          yield* looked;
+          expect(running.pollUnsafe()).toBeUndefined();
+          yield* Deferred.succeed(next, undefined);
+          yield* settle;
+        }
+        yield* TestClock.adjust("40 seconds");
+        yield* looked;
+        yield* Deferred.succeed(last, undefined);
+        yield* Fiber.join(running);
+        expect(memory.outcome()).toEqual({ ok: true, value: "done" });
       }),
     ));
 });
