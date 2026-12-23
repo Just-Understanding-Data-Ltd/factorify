@@ -129,12 +129,12 @@ const r2Attempt = <A>(operation: string, work: (interrupted: AbortSignal) => Pro
 /** Lets go of a body nobody reads, so that its connection is free again. */
 const drop = (res: Response): void => void res.body?.cancel().catch(() => undefined);
 
-/** The slowest transfer worth waiting for, on top of the usual timeout. */
-const MIN_BYTES_PER_MS = 500;
+/** How long a file of this size may take to arrive, over the slowest link worth waiting for. */
+export const transferTimeoutMs = (bytes: number): number => DEFAULT_R2_TIMEOUT_MS + Math.ceil(bytes / 500);
 
 /** Stops a request that moves `bytes` when it is interrupted or takes far too long. */
 const transferSignal = (interrupted: AbortSignal, bytes: number): AbortSignal =>
-  AbortSignal.any([interrupted, AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS + Math.ceil(bytes / MIN_BYTES_PER_MS))]);
+  AbortSignal.any([interrupted, AbortSignal.timeout(transferTimeoutMs(bytes))]);
 
 interface PutTarget {
   readonly cfg: R2S3Config;

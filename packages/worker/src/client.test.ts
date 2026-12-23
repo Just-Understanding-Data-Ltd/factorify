@@ -1,8 +1,11 @@
+import { Server as HttpServer } from "node:http";
+import { Server } from "node:net";
 import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { boot } from "@factorify/control-plane/testing";
-import { failureOf, must, run } from "@factorify/testing/testing";
+import { failureOf, interceptFetch, must, run } from "@factorify/testing/testing";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type ControlPlaneClient, isTransient, makeControlPlaneClient, patiently, WorkerClientError } from "./client";
 import { fakeControlPlane } from "./testing";
 
@@ -66,6 +69,22 @@ describe("a worker's calls to its control plane", () => {
     const cp = await fakeControlPlane(() => ({ status: (tries += 1) === 1 ? 503 : 200 }));
     await run(patiently(clientOf(cp.url).drain(1_000), { baseMs: 1_100, times: 1 }));
     expect(cp.calls).toHaveLength(2);
+  });
+
+  // The control plane cut the largest films off after 30 minutes, and the worker sent them again from the start.
+  it("have as long to send the largest file as the control plane gives it to arrive", async () => {
+    const listen = vi.spyOn(Server.prototype, "listen");
+    await boot();
+    const server = must(listen.mock.contexts.find((one) => one instanceof HttpServer), "the control plane's server");
+    listen.mockRestore();
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    interceptFetch(() => Response.json({ uri: "file:///film.mp4", sha256: "", mimeType: "video/mp4", bytes: 1 }));
+    const bytes = defaultFactorifyConfig.storage.workerUploadMaxMb * 1024 * 1024;
+    await run(clientOf("http://127.0.0.1:9").uploadFile({ runId: "run_a", attempt: 1, name: "film.mp4", mimeType: "video/mp4", path: import.meta.filename, sha256: "0", bytes }));
+    const [[worker] = []] = timeout.mock.calls;
+    timeout.mockRestore();
+    expect(worker).toBeGreaterThan(60 * 60_000);
+    expect(server.requestTimeout).toBe(worker);
   });
 });
 

@@ -28,6 +28,7 @@ import {
   type FactoryEventPayloadValue,
   type FactoryEventType,
   type SessionUpsertInput,
+  transferTimeoutMs,
   type WorkerOAuthReport,
 } from "@factorify/application/control-plane/worker";
 
@@ -64,8 +65,6 @@ export type ClaimedRun = NonNullable<AnswerOf<typeof workers.claimRun>["job"]>;
 /** Finishing a run also publishes its result, which can upload text. */
 const JOURNAL_TIMEOUT_MS = 60_000;
 const READ_FILE_TIMEOUT_MS = 5 * 60_000;
-/** The slowest upload worth waiting for, on top of the usual timeout. */
-const MIN_UPLOAD_BYTES_PER_MS = 500;
 
 /** A run's conversations: every message, and the session each belongs to. */
 export type Conversations = Pick<AnswerOf<typeof sessions.listSessions>, "sessions"> & Pick<AnswerOf<typeof runTranscripts.listRunMessages>, "messages">;
@@ -205,7 +204,7 @@ export const makeControlPlaneClient = (cfg: {
           endpoint: "upload-file",
           place: [file.runId, "files", file.name],
           query: { attempt: String(file.attempt) },
-          timeoutMs: JOURNAL_TIMEOUT_MS + Math.ceil(file.bytes / MIN_UPLOAD_BYTES_PER_MS),
+          timeoutMs: transferTimeoutMs(file.bytes),
         },
         // A blob of a file is read as it is sent, so a large video never sits in memory.
         () => openAsBlob(file.path).then((body) => ({ method: "PUT", headers: { "content-type": file.mimeType, "x-artifact-sha256": file.sha256 }, body })),

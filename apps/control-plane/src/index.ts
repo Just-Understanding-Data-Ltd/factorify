@@ -23,6 +23,7 @@ import {
   runScheduleTicker,
   type SqliteDb,
   sweepControlPlane,
+  transferTimeoutMs,
 } from "@factorify/application/control-plane";
 import { BUILD_PAGE } from "@factorify/application/control-plane/schemas";
 import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isAllowedHost, logServerError, sendJson, verifyOperator } from "./http-security";
@@ -35,10 +36,10 @@ import { makeUseCaseMcp } from "./use-case-mcp";
 import { makeWebPage } from "./web-page";
 
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
+/** How long any request may take to arrive, unless the largest file that a worker may send needs longer. */
+const REQUEST_TIMEOUT_MS = 30 * 60_000;
 /** How long a JSON body may take to arrive. */
 const BODY_TIMEOUT = "120 seconds";
-/** How long any request may take to arrive: a worker's finished video over a slow link. */
-const REQUEST_TIMEOUT_MS = 30 * 60_000;
 /**
  * How long a stop lets clients finish before it cuts them off. A service manager gives the whole stop
  * 20 seconds (ExitTimeOut in the command line's service-files.ts), and the database is closed after this.
@@ -284,7 +285,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     });
 
     server.headersTimeout = 30_000;
-    server.requestTimeout = REQUEST_TIMEOUT_MS;
+    server.requestTimeout = Math.max(REQUEST_TIMEOUT_MS, transferTimeoutMs(configStore.getConfig().storage.workerUploadMaxMb * 1024 * 1024));
 
     yield* Effect.callback<void, ControlPlaneError>((resume) => {
       const failed = (err: Error) => resume(refuse("external_error", `Cannot listen on ${opts.host}:${opts.port}: ${err.message}`));
