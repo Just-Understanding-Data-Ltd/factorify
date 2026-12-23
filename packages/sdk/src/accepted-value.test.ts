@@ -1,6 +1,6 @@
 import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { acceptedBy, fieldsOf, inPart, whyItDoesNotFit } from "./accepted-value";
+import { acceptedBy, alternativesOf, fieldsOf, inPart, jsonSchemaOf, whyItDoesNotFit } from "./accepted-value";
 
 interface Tree {
   readonly name: string;
@@ -79,8 +79,9 @@ describe("what a signal's wait accepts", () => {
   });
 });
 
+const accepted = <A, I>(schema: Schema.Codec<A, I>) => acceptedBy(schema) ?? { schema: {}, definitions: {} };
+
 describe("the fields of an object", () => {
-  const accepted = <A, I>(schema: Schema.Codec<A, I>) => acceptedBy(schema) ?? { schema: {}, definitions: {} };
   const Topic = Schema.Struct({ topic: Schema.String, words: Schema.optionalKey(Schema.Finite) });
 
   it("are named with what each takes, also when the object has a name of its own", () => {
@@ -105,5 +106,23 @@ describe("the fields of an object", () => {
       expect(whyItDoesNotFit(inPart(whole), { words: "many" })).toBe('Expected number at ["words"]');
     }
     expect(whyItDoesNotFit(inPart(accepted(Schema.String)), 3)).toBe("Expected string");
+  });
+});
+
+describe("what is accepted, for whoever reads it", () => {
+  const Name = Schema.String.annotate({ identifier: "Name" });
+
+  it("is one JSON Schema with its definitions, and an object where no field is known", () => {
+    expect(jsonSchemaOf(accepted(Schema.String))).toEqual({ type: "string" });
+    expect(jsonSchemaOf(accepted(Name))).toEqual({ $ref: "#/$defs/Name", $defs: { Name: { type: "string" } } });
+    expect(jsonSchemaOf(accepted(Schema.Struct({}).annotate({ description: "Nothing" })))).toEqual({ type: "object", description: "Nothing" });
+  });
+
+  it("is taken apart where it is a choice, without the words for numbers that JSON lacks", () => {
+    const kinds = <A, I>(schema: Schema.Codec<A, I>) => alternativesOf(accepted(schema));
+    expect(kinds(Schema.String)).toEqual([{ type: "string" }]);
+    expect(kinds(Schema.Number)).toEqual([{ type: "number" }]);
+    expect(kinds(Schema.Union([Name, Schema.NullOr(Schema.Literals(["a", 1]))]))).toEqual([{ type: "string" }, { type: "string", enum: ["a"] }, { type: "number", enum: [1] }, { type: "null" }]);
+    expect(kinds(Schema.Union([Name, Schema.Boolean]).annotate({ identifier: "Either" }))).toEqual([{ type: "string" }, { type: "boolean" }]);
   });
 });

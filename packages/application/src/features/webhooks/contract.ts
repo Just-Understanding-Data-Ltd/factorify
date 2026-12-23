@@ -33,6 +33,7 @@ export const listWebhooks = contract({
 export const createWebhook = contract({
   id: "webhooks.create",
   summary: "Create a signed webhook trigger for a factory. Its signing secret is returned this once.",
+  details: "`payloadMap` makes the input of a run out of a delivery, whose whole body is the input without one. A map that gives no field for something the factory needs is refused: `input` of factories.get says what it takes.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/webhooks", successStatus: 201 },
   input: WebhookCreateInputSchema,
@@ -43,7 +44,7 @@ export const createWebhook = contract({
 export const ingestWebhook = contract({
   id: "webhooks.ingest",
   summary: "Accept a signed delivery: verify its signature, skip duplicates and filtered events, enqueue a run.",
-  details: "A body counts once. To send the same one again, sign `<delivery id>.<body>`.",
+  details: "A body counts once. To send the same one again, sign `<delivery id>.<body>`. One that the factory cannot take is refused with 400 and does not count.",
   auth: "signed-webhook",
   http: {
     method: "POST",

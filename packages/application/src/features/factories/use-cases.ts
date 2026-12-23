@@ -1,7 +1,7 @@
 /**
- * Factories as the workbench shows them: each with the settings a new arm can have, the layout of its
- * workflow detail page, the settings of its review page and who approves its work. An operator can change or reset
- * the last three.
+ * Factories as the workbench shows them, each with the settings a new arm can have, and one as a document for whoever
+ * works with it. An operator can change or reset the layout of its workflow detail page, the settings of its review
+ * page and who approves its work.
  */
 import { Effect, Struct } from "effect";
 import { declaredAgents } from "@domains/bandit-arms";
@@ -13,6 +13,7 @@ import { countWaiting, letWaitingRunsGo } from "../../workflows/review-rule";
 import type { ReviewSettings } from "@factorify/sdk/protocol";
 import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
+import { factoryDocument } from "./factory-document";
 
 export const listFactories = useCase({
   ...contract.listFactories,
@@ -34,6 +35,26 @@ export const listFactories = useCase({
         }),
         rubrics: (yield* deps.rubrics.list()).filter(({ id }) => !optimizerPlugin.rubrics.some((rubric) => rubric.id === id)),
       };
+    }),
+});
+
+/** A factory that people work with: not the one of proposals, which is Factorify's own. */
+const findFactory = (deps: Pick<ControlPlaneDeps, "factoryDefinitions">, factoryId: string) =>
+  deps.factoryDefinitions
+    .find(factoryId)
+    .pipe(Effect.flatMap((factory) => (factory && factoryId !== PROPOSAL_FACTORY_ID ? Effect.succeed(factory) : refuse("not_found", `There is no factory "${factoryId}"`))));
+
+export const getFactory = useCase({
+  ...contract.getFactory,
+  deps: ["factoryDefinitions", "rubrics", "arms", "reviewSettings"],
+  run: (deps, { factoryId }) =>
+    Effect.gen(function* () {
+      const factory = yield* findFactory(deps, factoryId);
+      return factoryDocument(factory, {
+        rubric: (yield* deps.rubrics.list()).find(({ id }) => id === factory.default_rubric_id),
+        arms: yield* deps.arms.list(factoryId),
+        review: yield* deps.reviewSettings.get(factoryId),
+      });
     }),
 });
 
@@ -116,12 +137,6 @@ export const resetReviewSettings = useCase({
     }),
 });
 
-/** A factory that people work with: not the one of proposals, which is Factorify's own. */
-const findFactory = (deps: Pick<ControlPlaneDeps, "factoryDefinitions">, factoryId: string) =>
-  deps.factoryDefinitions
-    .find(factoryId)
-    .pipe(Effect.flatMap((factory) => (factory && factoryId !== PROPOSAL_FACTORY_ID ? Effect.succeed(factory) : refuse("not_found", `There is no factory "${factoryId}"`))));
-
 /** Keep who a person wants to approve a factory's work, or go back to what its code says. */
 const changeApproval = (
   deps: Pick<ControlPlaneDeps, "db" | "factoryDefinitions" | "auditLog" | "instrumentation" | "bus">,
@@ -169,6 +184,7 @@ export const applyApproval = useCase({
 
 export const factoryUseCases = [
   listFactories,
+  getFactory,
   getWorkflowView,
   saveWorkflowView,
   resetWorkflowView,

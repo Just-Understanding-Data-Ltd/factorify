@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { openTestDb, run } from "@factorify/testing/testing";
-import { makeRubrics, upsertRubric } from "./rubric-rows";
+import { criteriaOf, makeRubrics, upsertRubric } from "./rubric-rows";
 import { rubrics } from "./schema";
 
 it("lists the rubrics by id, each as its vertical last declared it", async () => {
@@ -15,4 +15,10 @@ it("lists the rubrics by id, each as its vertical last declared it", async () =>
   const changed = { id: "short", name: "Kürzer", version: "2", pass_threshold: 90, criteria_json: `[{"id":"length"}]`, updated_at: "later" };
   upsertRubric(db, changed);
   expect(await run(list())).toEqual([clear, changed]);
+});
+
+it("reads the criteria of a rubric, whichever way its vertical wrote them", () => {
+  const written = [{ id: "true", label: "Every fact is true", weight: 3, hardBlocker: true }, { id: "clear", label: "Easy to follow" }, "Short"];
+  expect(criteriaOf(JSON.stringify(written))).toEqual([{ id: "true", label: "Every fact is true", weight: 3, blocker: true }, { id: "clear", label: "Easy to follow" }, { label: "Short" }]);
+  for (const other of [undefined, "", "{}", '[{"id":"length"}]']) expect(criteriaOf(other)).toEqual([]);
 });

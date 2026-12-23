@@ -68,7 +68,8 @@ export const listBandits = contract({
 export const createBanditArm = contract({
   id: "bandits.createArm",
   summary: "Create a bandit arm from an operator-typed config, stamped with its role and config hash.",
-  details: "409 when the factory has an arm of that name already: a run may name its arm.",
+  details:
+    "`configJson` is one object with `provider`, `model`, `reasoning` and `agents`, as far as the arm changes them, beside the workflow's own settings, which `settings` of factories.get lists. An arm that the workflow cannot read is refused, and so is a setting that neither the workflow nor another arm has. 409 when the factory has an arm of that name already: a run may name its arm.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/bandits/arms", successStatus: 201 },
   input: BanditArmCreateInputSchema,

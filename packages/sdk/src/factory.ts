@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 import type { Agent } from "./agent";
 import { type ApprovalMode, type ArmStatus, type Improve, inWords, type RewardFormula, type Unit } from "./factory-settings";
 import type { CommonFileType } from "./file-types";
-import { typesNamedBy } from "./output";
+import { typeNamedBy } from "./output";
 import type { ReviewSettings } from "./protocol";
 import type { Criteria, Criterion, RubricCriterion } from "./rubric";
 import type { WrittenSettings } from "./settings";
@@ -209,11 +209,11 @@ const approvalOf = ({ approval = "person", approvalMode, autoApproveMinScore }: 
   return { approvalMode: approvalMode ?? mode, ...(from === undefined ? {} : { autoApproveMinScore: from }) };
 };
 
-/** The type that a workflow's output names: of its text, which needs a file to be kept in, or else of its file. */
+/** The type that a workflow says its text or its file has. */
 const outputTypeOf = ({ schemas }: AnyWorkflow): OutputType | undefined => {
   const output = schemas?.().output;
-  const { text = [], files = [] } = output ? typesNamedBy(output) : {};
-  return [...text, ...files].find(isOutputType);
+  const type = output && typeNamedBy(output);
+  return isOutputType(type) ? type : undefined;
 };
 
 /** Fill in what a factory leaves out. One that is complete stays as it is. */

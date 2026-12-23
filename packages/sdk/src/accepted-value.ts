@@ -47,6 +47,28 @@ export const fieldsOf = (accepted: AcceptedValue): ReadonlyArray<Field> =>
       Object.entries(properties).map(([name, schema]) => ({ name, schema: itself({ ...accepted, schema }), isRequired: required.includes(name) })),
   });
 
+const readChoice = Schema.decodeUnknownOption(Schema.Struct({ anyOf: Schema.Array(Schema.JsonObject) }));
+const oneByOne = (schema: Schema.JsonObject): ReadonlyArray<Schema.JsonObject> =>
+  Option.match(readChoice(schema), { onNone: () => [schema], onSome: ({ anyOf }) => anyOf.flatMap(oneByOne) });
+/** The words that stand for numbers which JSON lacks. */
+const standsForNumbers = Schema.is(Schema.Struct({ enum: Schema.Array(Schema.Literals(["Infinity", "-Infinity", "NaN"])) }));
+
+/** What a value may be, one by one where that is a choice. */
+export const alternativesOf = (accepted: AcceptedValue): ReadonlyArray<Schema.JsonObject> =>
+  oneByOne(itself(accepted))
+    .map((schema) => itself({ ...accepted, schema }))
+    .filter((schema) => !standsForNumbers(schema));
+
+/** An object of which no field is known, as Effect says it: anything but null. */
+const isBare = Schema.is(Schema.Struct({ not: Schema.Struct({ type: Schema.Literal("null") }) }));
+
+/** What is accepted as one JSON Schema that stands by itself, for whoever reads it. */
+export const jsonSchemaOf = ({ schema: { not, ...schema }, definitions }: AcceptedValue): Schema.JsonObject => ({
+  ...(isBare({ not }) ? { type: "object" } : not === undefined ? {} : { not }),
+  ...schema,
+  ...(Object.keys(definitions).length > 0 ? { $defs: definitions } : {}),
+});
+
 /** What is accepted of an object as long as fields may still be missing. */
 export const inPart = (accepted: AcceptedValue): AcceptedValue => {
   const { required: _required, ...schema } = itself(accepted);

@@ -121,7 +121,7 @@ export const listWaitingReviews = contract({
 export const spawnChildRun = contract({
   id: "runs.spawnChild",
   summary: "Spawn a sub-workflow run under a parent run's step.",
-  details: "Children go up to 8 levels deep. The same child again answers with the run there is, and creates nothing.",
+  details: "Children go up to 8 levels deep. The same child again answers with the run there is, and creates nothing. An input that the child's factory cannot take is refused: `input` of factories.get says what it takes.",
   auth: "tailscale-operator",
   // The body's runId names the child, so the parent's path parameter has its own name.
   http: {

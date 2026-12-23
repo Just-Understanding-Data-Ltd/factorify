@@ -568,9 +568,14 @@ invariants:
     test_ref: packages/application/src/features/bandits/use-cases.test.ts
   - id: INV-WF-128
     rule: "What a new arm of a factory is offered to set (`payloadFields`) shall be the settings that its workflow declares, each with its choices and what the workflow says of it. Only while the workflow declares none shall it be guessed from what the factory's arms set already."
-    enforcement: unit_test
+    enforcement: integration_test
     subsystem: checks
     test_ref: packages/domains/factories/src/payload-schema.test.ts
+  - id: INV-WF-129
+    rule: "`factories.get` shall answer with one factory whole: its workflow, the JSON Schemas of a run's input and result and of an arm's settings, what one good run makes, its agents, its rubric with each criterion, its arms with their settings and status, who approves its work, its reward, what may be improved, and how it is reviewed. Nothing of it shall be JSON as text. What the factory's code does not say shall be null, or absent, and never a guess."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/features/factories/use-cases.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test

@@ -1,9 +1,10 @@
 import { Schema } from "effect";
 import { FactoryApprovalSchema, FactoryInputFieldSchema, FactoryPayloadFieldSchema, FactorySchema, WorkflowDetailViewConfigSchema } from "@domains/factories/api";
-import { RubricSchema } from "@domains/rubrics/api";
-import { ApprovalModeSchema } from "@factorify/sdk/factory-settings";
-import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
-import { AgentSchema } from "@factorify/sdk/settings";
+import { CriterionSchema, RubricSchema } from "@domains/rubrics/api";
+import { ReasoningLevelSchema } from "@factorify/provider-core/model";
+import { ApprovalModeSchema, ArmStatusSchema, ImproveSchema, RewardFormulaSchema, UnitSchema } from "@factorify/sdk/factory-settings";
+import { ReviewSettingsSchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
+import { AgentSchema, AgentSettings } from "@factorify/sdk/settings";
 import { contract, DELETE, WRITE_IDEMPOTENT } from "../../platform/contract";
 
 const FactoryIdInput = Schema.Struct({ factoryId: Schema.String });
@@ -18,6 +19,7 @@ const ApprovalChanged = Schema.Struct({ ok: Schema.Literal(true), factoryId: Sch
 export const listFactories = contract({
   id: "factories.list",
   summary: "List every factory with what a run of it is given and what a new arm can set, and every rubric.",
+  details: "factories.get reads one of them whole.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/factories" },
   input: Schema.Struct({}),
@@ -36,6 +38,78 @@ export const listFactories = contract({
       }),
     ),
     rubrics: Schema.Array(RubricSchema),
+  }),
+});
+
+const FactoryArm = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String.annotate({ description: "What a run may name it by, as by its id." }),
+  status: ArmStatusSchema.annotate({ description: "New runs try an active one. A candidate waits for a person to make it active, and a retired one is not tried any more." }),
+  provider: Schema.optionalKey(Schema.String).annotate({ description: "The provider, by its id, of agents that name none." }),
+  model: Schema.optionalKey(Schema.String).annotate({ description: "The model of agents that name none." }),
+  reasoning: Schema.optionalKey(ReasoningLevelSchema).annotate({ description: "How much agents think that do not say so themselves." }),
+  agents: Schema.optionalKey(Schema.Record(Schema.String, Schema.toType(AgentSettings))).annotate({ description: "What it changes of an agent, by the agent's name." }),
+  settings: Schema.JsonObject.annotate({ description: "What it sets of the workflow's own `settings`." }),
+  misfit: Schema.optionalKey(Schema.String).annotate({ description: "Why each of its runs would fail: the workflow cannot read what it sets." }),
+});
+
+export const getFactory = contract({
+  id: "factories.get",
+  summary: "Read one factory as one document: what a run takes and answers with, its agents, its rubric, its arms and what an arm can set, and who approves its work.",
+  details:
+    "A run whose input does not fit `input` is refused, and so is an arm that does not fit `settings`. Both are JSON Schema, and null where the factory's code does not say: nothing is refused then. How well each arm does is in bandits.list.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/factories/:factoryId" },
+  input: FactoryIdInput,
+  output: Schema.Struct({
+    id: Schema.String.annotate({ description: "What its runs, arms, schedules and webhooks name it by." }),
+    name: Schema.String.annotate({ description: "What people read." }),
+    version: Schema.String.annotate({ description: "Kept with every run, to tell results of before a change from those after it." }),
+    vertical: Schema.String.annotate({ description: "The vertical whose code defines it." }),
+    workflow: Schema.NullOr(WorkflowRefSchema).annotate({ description: "What carries out its runs. Null until its vertical has been loaded with one." }),
+    input: Schema.NullOr(Schema.JsonObject).annotate({ description: "The JSON Schema of a run's input, which queues.push takes as `payloadJson`. Null when its code does not say." }),
+    output: Schema.NullOr(
+      Schema.Struct({
+        types: Schema.Array(Schema.String).annotate({
+          description: "The media types that a result can have. A value that is neither text nor a file is kept as application/json. Empty for a file of any type.",
+        }),
+        schema: Schema.NullOr(Schema.JsonObject).annotate({ description: "The JSON Schema of the result. Null when its code gives only a type." }),
+      }),
+    ).annotate({ description: "What comes out of a run. Null when its code does not say." }),
+    unit: Schema.NullOr(UnitSchema).annotate({ description: "What one good run makes, such as an article. Costs are told for each. Null when its code does not say." }),
+    settings: Schema.NullOr(Schema.JsonObject).annotate({
+      description:
+        "The JSON Schema of what an arm can set beside `provider`, `model`, `reasoning` and `agents`. bandits.createArm takes all of these in one object, `configJson`. Null when its code does not say.",
+    }),
+    agents: Schema.Array(AgentSchema).annotate({
+      description:
+        "The agents that its code names, each as it is without an arm: the provider that answers (`instanceId`), its model, how much it thinks, the model's own `options`, what each conversation begins with (`instructions`) and its `tools`. An arm can change all but the tools.",
+    }),
+    rubric: Schema.NullOr(
+      Schema.Struct({
+        id: Schema.String,
+        name: Schema.String,
+        version: Schema.String,
+        passMark: Schema.Finite.annotate({ description: "The score, 0 to 100, from which work passes." }),
+        criteria: Schema.Array(CriterionSchema).annotate({ description: "What the score is made of. Empty when a judge gives one for the whole work." }),
+      }),
+    ).annotate({ description: "What its work is judged by. Null when it has none, and then work passes from a score of 85." }),
+    arms: Schema.Array(FactoryArm).annotate({ description: "The ways of doing the work, the one that has earned most first." }),
+    approval: FactoryApprovalSchema.annotate({
+      description: "Who approves its work, in the words of factories.setApproval, whether a person chose that (`isChosen`) and what its code says (`byCode`).",
+    }),
+    reward: Schema.NullOr(RewardFormulaSchema).annotate({
+      description:
+        "What a run that passed earns its arm, from 0 to 1: the mean, by weight, of its score and of these metrics. A metric earns a part of `fullMarkAt`, or all of it from `hitAt` on, and counts as it was measured `afterHours` after the run. Null when the score alone counts.",
+    }),
+    improve: Schema.NullOr(ImproveSchema).annotate({
+      description:
+        "The agents whose instructions proposals.create may improve, and what must stay as it is (`keep`). A proposal learns from what judges and people said, or with `learnFrom` from the runs that earned least and most, a `worst` and a `best` part of `minRuns` or more. Null when there are none.",
+    }),
+    review: Schema.toType(ReviewSettingsSchema).annotate({
+      description:
+        "How its work is reviewed, as factories.saveReviewSettings takes it: one result at a time or two side by side (`mode`), the tags on offer, and whether films play and the next run comes up by themselves.",
+    }),
   }),
 });
 
@@ -137,6 +211,7 @@ export const applyApproval = contract({
 
 export const contracts = [
   listFactories,
+  getFactory,
   getWorkflowView,
   saveWorkflowView,
   resetWorkflowView,

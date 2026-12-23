@@ -5,6 +5,8 @@ import { MEDIA_TYPE } from "./file-types";
 import { type ReviewSettings, WorkflowRefSchema } from "./protocol";
 import { AgentSchema } from "./settings";
 
+export { resultTypes } from "./output";
+
 /** An id or a key as people read it: `short-article` is "Short article". */
 export const inWords = (id: string): string =>
   id

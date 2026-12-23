@@ -3,7 +3,7 @@
  * Plain data and pure rules, for the control plane and a browser too.
  */
 import { type ReasoningLevel, ReasoningLevelSchema, TurnSettingsSchema, type TurnSettings } from "@factorify/provider-core/model";
-import { Result, Schema, SchemaTransformation } from "effect";
+import { Result, Schema, SchemaTransformation, Struct } from "effect";
 import { type AgentChoice, AgentChoiceSchema, type AgentThread } from "./protocol";
 
 /** What a worker registers for an instance it can ask, and a step that asks it needs. */
@@ -104,19 +104,17 @@ const over = (below: Setup, above: Layer): Setup => {
   };
 };
 
-const decodeArm = Schema.decodeUnknownResult(
-  Schema.Struct({
-    provider: Schema.optional(Schema.String),
-    model: Schema.optional(Schema.String),
-    reasoning: Schema.optional(ReasoningLevelSchema),
-    agents: Schema.optional(Schema.Record(Schema.String, AgentSettings)),
-  }),
-  { onExcessProperty: "error" },
-);
+const ArmAgents = Schema.Struct({
+  provider: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(Schema.String),
+  reasoning: Schema.optionalKey(ReasoningLevelSchema),
+  agents: Schema.optionalKey(Schema.Record(Schema.String, AgentSettings)),
+});
+const decodeArm = Schema.decodeUnknownResult(ArmAgents, { onExcessProperty: "error" });
 
 /** The settings for agents in an arm, whose other settings are the workflow's own. Fails with why they cannot be read. */
-const readArm = ({ provider, model, reasoning, agents }: Schema.JsonObject) =>
-  Result.mapError(decodeArm({ provider, model, reasoning, agents }), ({ message }) => `The arm's settings for agents cannot be used: ${message}`);
+export const readArm = (arm: Schema.JsonObject): Result.Result<typeof ArmAgents.Type, string> =>
+  Result.mapError(decodeArm(Struct.pick(arm, ["provider", "model", "reasoning", "agents"])), ({ message }) => `The arm's settings for agents cannot be used: ${message}`);
 
 /** Only what says who answers and how, without the settings that nothing set. */
 export const choiceOf = ({ agent, instanceId, model, reasoning, options = {} }: Setup & { readonly agent?: string | undefined }): AgentChoice => ({

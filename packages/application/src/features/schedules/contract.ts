@@ -17,7 +17,7 @@ export const listSchedules = contract({
 export const createSchedule = contract({
   id: "schedules.create",
   summary: "Create a schedule that enqueues runs for a factory on a cron expression.",
-  details: "`overlapPolicy` says what happens when earlier runs of it are still open: skip this time (the default), allow both, buffer_one to start once they have ended, or cancel_other to cancel them first.",
+  details: "`overlapPolicy` says what happens when earlier runs of it are still open: skip this time (the default), allow both, buffer_one to start once they have ended, or cancel_other to cancel them first. `payloadJson` is the input of each run, and also changes settings of its arm. One that the factory cannot take is refused: factories.get says what it takes.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/schedules", successStatus: 201 },
   input: ScheduleCreateInputSchema,
@@ -48,7 +48,7 @@ export const getSchedule = contract({
 export const updateSchedule = contract({
   id: "schedules.update",
   summary: "Change a schedule's cron, timezone, target, payload or status (pause and resume).",
-  details: "Another factory lets go of a pinned arm, unless `armId` names a new one.",
+  details: "Another factory lets go of a pinned arm, unless `armId` names a new one. `payloadJson` is checked as in schedules.create.",
   auth: "tailscale-operator",
   http: { method: "PATCH", path: "/v1/schedules/:scheduleId" },
   input: Schema.Struct({ ...ScheduleUpdateInputSchema.fields, ...ScheduleIdInput.fields }),

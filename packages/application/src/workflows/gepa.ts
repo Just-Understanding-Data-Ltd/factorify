@@ -27,12 +27,13 @@ import {
   proposalsToCollect,
   withInstructions,
 } from "@domains/bandit-arms";
-import { type FactoryRow, hashRunConfig } from "@domains/factories";
+import { type FactoryRow, hashRunConfig, improveOf, rewardOf } from "@domains/factories";
 import { appendFactoryEvent, declaredSchemas, entryOutcome, factoryPassMark, findEntry, insertQueuedRootRun, makeFactoryEventEnvelope, sha256Hex } from "@domains/factory-runs";
 import { someWorkerOffers } from "@domains/hosts";
 import { ACCEPTED_STEP, improveInstructions, optimizerPlugin, Proposal, PROPOSAL_FACTORY_ID, PROPOSAL_QUEUE_ID, type ProposalInput } from "@factorify/optimizer";
 import { ensureIntakeQueue } from "@domains/queues";
-import { ImproveSchema, type MeasuredLearning, measuredLearning, RewardFormulaSchema } from "@factorify/sdk/factory-settings";
+import { criteriaOf } from "@domains/rubrics";
+import { type MeasuredLearning, measuredLearning } from "@factorify/sdk/factory-settings";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { agentCapability, choose, type NamedAgent } from "@factorify/sdk/settings";
 import { Effect, Option, Result, Schema } from "effect";
@@ -51,14 +52,8 @@ type Db = ControlPlaneDeps["db"];
 
 export const HOW_TO_ENABLE_GEPA = "GEPA is off. Set enabled = true under [gepa] in config.toml and restart the control plane";
 
-const decodeImprove = Schema.decodeUnknownOption(Schema.fromJsonString(ImproveSchema));
-const decodeReward = Schema.decodeUnknownOption(Schema.fromJsonString(RewardFormulaSchema));
 const decodeArmProposal = Schema.decodeUnknownOption(Schema.fromJsonString(ArmProposalSchema));
 const decodeProposal = Schema.decodeUnknownOption(Proposal);
-/** A rubric's criteria as `defineFactory` writes them, or as plain sentences. */
-const decodeCriteria = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Array(Schema.Union([Schema.String, Schema.Struct({ id: Schema.String, label: Schema.String })]))),
-);
 
 /** What to improve. Without an arm it is the best active one, and without an agent they take turns. */
 interface ProposalTarget {
@@ -89,7 +84,7 @@ export const lastProposalFor = ({ db }: Pick<ProposalDeps, "db">, factoryId: str
 };
 
 /** The agents whose instructions a factory lets GEPA improve. */
-export const improvedAgents = (factory: FactoryRow): ReadonlyArray<string> => Option.getOrUndefined(decodeImprove(factory.improve_json))?.agents ?? [];
+export const improvedAgents = (factory: FactoryRow): ReadonlyArray<string> => improveOf(factory)?.agents ?? [];
 
 /** What a proposed arm changes and why, for whoever decides on it. */
 export const proposalOf = (arm: BanditArmRow) =>
@@ -117,16 +112,16 @@ export const acceptedAnswer = (db: Db, runId: string): Proposal | undefined => {
 
 /** The rules the new instructions must respect: the rubric's criteria, and what the factory asks to keep. */
 const rulesToKeep = (criteriaJson: string | undefined, keep: ReadonlyArray<string>): ReadonlyArray<string> => [
-  ...Option.getOrElse(decodeCriteria(criteriaJson), () => []).map((criterion) => (typeof criterion === "string" ? criterion : criterion.label)),
+  ...criteriaOf(criteriaJson).map(({ label }) => label),
   ...keep,
 ];
 
 /** What a factory lets GEPA improve, and how that learns if not from verdicts. Or why it lets it improve nothing. */
-const improvementOf = ({ improve_json, reward_json }: Pick<FactoryRow, "improve_json" | "reward_json">) =>
-  Option.match(decodeImprove(improve_json), {
-    onNone: () => Result.fail('has not opted in. Add improve: { agents: ["<agent>"] } to its definition and load it again'),
-    onSome: (improve) => Result.map(measuredLearning(improve, Option.getOrUndefined(decodeReward(reward_json))), (learning) => ({ improve, learning })),
-  });
+const improvementOf = (factory: FactoryRow) => {
+  const improve = improveOf(factory);
+  if (!improve) return Result.fail('has not opted in. Add improve: { agents: ["<agent>"] } to its definition and load it again');
+  return Result.map(measuredLearning(improve, rewardOf(factory)), (learning) => ({ improve, learning }));
+};
 
 /** What a proposal is planned with, apart from the runs it learns from. */
 interface Prepared {

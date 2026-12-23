@@ -1,9 +1,9 @@
 /** What each factory is, as its vertical declares it, and who a person wants to approve its work. */
 import { and, eq, ne } from "drizzle-orm";
-import { type Effect, Schema } from "effect";
+import { type Effect, Option, Schema } from "effect";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
-import { ApprovalModeSchema } from "@factorify/sdk/factory-settings";
+import { ApprovalModeSchema, type Improve, ImproveSchema, type RewardFormula, RewardFormulaSchema } from "@factorify/sdk/factory-settings";
 import type { ApprovalRule, FactoryApproval } from "./factory-schema";
 import { factories } from "./schema";
 
@@ -34,6 +34,15 @@ export const approvalOf = (
   const chosen = factory.chosen_approval_mode === null ? undefined : storedRule(factory.chosen_approval_mode, factory.chosen_auto_approve_min_score);
   return { ...(chosen ?? byCode), isChosen: chosen !== undefined, byCode };
 };
+
+const decodeReward = Schema.decodeUnknownOption(Schema.fromJsonString(RewardFormulaSchema));
+const decodeImprove = Schema.decodeUnknownOption(Schema.fromJsonString(ImproveSchema));
+
+/** What a finished run earns its arm, where its vertical says so. */
+export const rewardOf = ({ reward_json }: Pick<FactoryRow, "reward_json">): RewardFormula | undefined => Option.getOrUndefined(decodeReward(reward_json));
+
+/** What it lets proposals improve, if anything. */
+export const improveOf = ({ improve_json }: Pick<FactoryRow, "improve_json">): Improve | undefined => Option.getOrUndefined(decodeImprove(improve_json));
 
 /** Keep who a person wants to approve a factory's work, or without a `rule` go back to its vertical's. Whether people work with such a factory. */
 export const chooseApproval = (db: ControlPlaneSqlite, factoryId: string, rule: ApprovalRule | undefined): boolean =>

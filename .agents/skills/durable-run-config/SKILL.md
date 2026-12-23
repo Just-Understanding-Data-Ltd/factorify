@@ -24,7 +24,7 @@ The factory's `approval` is not saved with the run. A change counts at once for 
 ## Rules
 
 1. **Name every setting.** A number or a model name in a handler that someone may want to change is a setting: put it in `input` or in the workflow's `settings`.
-2. **Declare it with a schema.** Then an arm that sets something else does not compile, and a run whose arm does not fit fails before it does anything:
+2. **Declare it with a schema.** Then an arm that sets something else does not compile, one that a person or a proposal makes is refused when it is saved, and a run whose arm does not fit fails before it does anything:
    ```ts
    settings: { tone: Schema.Literals(["direct", "dry"]), drafts: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(3))) },
    ```

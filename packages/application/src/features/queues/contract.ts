@@ -56,7 +56,7 @@ export const createQueue = contract({
 export const pushToQueue = contract({
   id: "queues.push",
   summary: `Push a batch of up to ${MAX_BATCH_ITEMS} items onto a queue as new runs of a factory.`,
-  details: "An item is skipped when a run of the factory had the same title and input, and `duplicateRunIds` names that run. A run that failed, timed out, was cancelled or was terminated does not count, so its input can be pushed again.",
+  details: "An item is skipped when a run of the factory had the same title and input, and `duplicateRunIds` names that run. A run that failed, timed out, was cancelled or was terminated does not count, so its input can be pushed again. One input that the factory cannot take refuses the whole batch: `input` of factories.get says what it takes.",
   auth: "tailscale-operator",
   http: {
     method: "POST",
@@ -71,7 +71,7 @@ export const pushToQueue = contract({
 export const pushCsvToQueue = contract({
   id: "queues.pushCsv",
   summary: `Push a CSV of up to ${MAX_BATCH_ITEMS} rows (one run per data row, titled by its title, topic or name column) onto a queue.`,
-  details: "Every column is in the run's payload. Duplicates are skipped as in queues.push.",
+  details: "Every column is in the run's payload, as text. Duplicates are skipped and inputs are checked as in queues.push.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues/:queueId/push-csv", rawBodyField: "csv" },
   input: Schema.Struct({
@@ -87,7 +87,7 @@ export const pushCsvToQueue = contract({
 export const proposeTopics = contract({
   id: "queues.proposeTopics",
   summary: `Queue up to ${MAX_BATCH_ITEMS} proposed topics as runs, rejecting any already seen for the factory.`,
-  details: "A topic was seen when a run of the factory, or an earlier topic of the list, has the same title, whatever its upper and lower case. `rejected` says which.",
+  details: "A topic was seen when a run of the factory, or an earlier topic of the list, has the same title, whatever its upper and lower case. `rejected` says which. The inputs of the others are checked as in queues.push.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues/:queueId/propose-topics" },
   input: Schema.Struct({ ...TopicProposalInputSchema.fields, ...QueueIdInput.fields }),

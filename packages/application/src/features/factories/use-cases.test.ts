@@ -1,12 +1,15 @@
-import { Effect } from "effect";
-import { expect, it } from "vitest";
+import { Effect, Schema } from "effect";
+import { describe, expect, it } from "vitest";
 import { defaultWorkflowDetailViewConfig } from "@domains/factories/api";
 import { factories, workflowViews } from "@domains/factories/schema";
 import { createWorkflowViewsFactory } from "@domains/factories/testing";
-import { optimizerPlugin } from "@factorify/optimizer";
+import { optimizerPlugin, PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
+import { Agent, ArtifactSchema, defineFactory, definePlugin, FileOf, TextOf, workflow } from "@factorify/sdk";
+import { DEFAULT_REVIEW_SETTINGS } from "@factorify/sdk/protocol";
+import { failureCode } from "../../platform/testing";
 import { registerVerticalPlugin } from "../../workflows/plugins";
-import { openWorkflowTest } from "../../workflows/run-workflow/testing";
-import { getWorkflowView, listFactories, resetWorkflowView, saveWorkflowView } from "./use-cases";
+import { factory, openWorkflowTest } from "../../workflows/run-workflow/testing";
+import { getFactory, getWorkflowView, listFactories, resetWorkflowView, saveWorkflowView } from "./use-cases";
 
 it("lists what people work with, without the built-in factory and its rubric or a column that nothing reads", () => Effect.runPromise(Effect.gen(function* () {
   const { db, deps } = yield* openWorkflowTest();
@@ -29,6 +32,150 @@ it("says what a run of a factory is given, as far as its workflow does", () => E
     { key: "sources", label: "Sources", type: "json", isRequired: false, example: ["An example"] },
   ]);
 })));
+
+describe("one factory as one document", () => {
+  const Place = Schema.Struct({ town: Schema.String }).annotate({ identifier: "Place" });
+  const guide = workflow(
+    "town-guide",
+    {
+      version: 3,
+      input: Schema.Struct({ place: Place, days: Schema.optionalKey(Schema.Finite) }),
+      output: TextOf("text/html"),
+      agents: [Agent("writer", { model: "sonnet", instructions: "Write plainly." }), Agent("critic")],
+      settings: { tone: Schema.Literals(["direct", "dry"]).annotate({ description: "How it speaks" }) },
+    },
+    () => Effect.succeed("<p>Go there.</p>"),
+  );
+  const townGuide = defineFactory({
+    workflow: guide,
+    approval: { from: 90 },
+    rubric: { passMark: 80, criteria: { true: { label: "Every fact is true", weight: 3, blocker: true }, clear: { label: "Easy to follow" } } },
+    arms: { direct: { settings: { tone: "direct" } }, dry: { settings: { tone: "dry" }, model: "opus", agents: { writer: { reasoning: "high" } }, status: "candidate" } },
+    reward: { scoreWeight: 1, metrics: [{ metric: "views", weight: 2, fullMarkAt: 1000 }] },
+    improve: { agents: ["writer"], keep: ["Name every place"] },
+    review: { quickTags: ["Too long"] },
+    unit: { name: "guide" },
+  });
+  const townGuides = definePlugin({ id: "towns", name: "Towns", version: "2", factories: [townGuide] });
+
+  // @spec INV-WF-129
+  it("says what its code says, in the words that the code has for it", () => Effect.runPromise(Effect.gen(function* () {
+    const { db, deps } = yield* openWorkflowTest();
+    yield* registerVerticalPlugin(db, townGuides);
+    expect((yield* getFactory.execute(deps, { factoryId: "town-guide" })).output).toEqual({
+      id: "town-guide",
+      name: "Town guide",
+      version: "1.0.0",
+      vertical: "towns",
+      workflow: { name: "town-guide", version: 3 },
+      input: {
+        type: "object",
+        properties: { place: { $ref: "#/$defs/Place" }, days: { type: "number" } },
+        required: ["place"],
+        additionalProperties: true,
+        $defs: { Place: { type: "object", properties: { town: { type: "string" } }, required: ["town"], additionalProperties: true } },
+      },
+      output: { types: ["text/html"], schema: { type: "string", contentMediaType: "text/html" } },
+      unit: { name: "guide" },
+      settings: {
+        type: "object",
+        properties: { tone: { type: "string", enum: ["direct", "dry"], description: "How it speaks" } },
+        required: ["tone"],
+        additionalProperties: true,
+      },
+      agents: [{ name: "writer", model: "sonnet", instructions: "Write plainly." }, { name: "critic" }],
+      rubric: {
+        id: "town-guide-rubric",
+        name: "Town guide rubric",
+        version: "1.0.0",
+        passMark: 80,
+        criteria: [
+          { id: "true", label: "Every fact is true", weight: 3, blocker: true },
+          { id: "clear", label: "Easy to follow", weight: 1, blocker: false },
+        ],
+      },
+      arms: [
+        { id: "town-guide-direct", name: "direct", status: "active", settings: { tone: "direct" } },
+        { id: "town-guide-dry", name: "dry", status: "candidate", model: "opus", agents: { writer: { reasoning: "high" } }, settings: { tone: "dry" } },
+      ],
+      approval: { mode: "auto_approve", minScore: 90, isChosen: false, byCode: { mode: "auto_approve", minScore: 90 } },
+      reward: { scoreWeight: 1, metrics: [{ metric: "views", weight: 2, fullMarkAt: 1000 }] },
+      improve: { agents: ["writer"], keep: ["Name every place"] },
+      review: { ...DEFAULT_REVIEW_SETTINGS, quickTags: ["Too long"] },
+    });
+  })));
+
+  // @spec INV-WF-129
+  it("says nothing of what its code does not say", () => Effect.runPromise(Effect.gen(function* () {
+    const { deps } = yield* openWorkflowTest();
+    expect((yield* getFactory.execute(deps, { factoryId: "fac" })).output).toEqual({
+      id: "fac",
+      name: "fac",
+      version: "1.0.0",
+      vertical: "test",
+      workflow: { name: "article", version: 1 },
+      input: null,
+      output: null,
+      unit: null,
+      settings: null,
+      agents: [],
+      rubric: { id: "rb", name: "Rubric", version: "1", passMark: 80, criteria: [{ label: "clear" }] },
+      arms: [{ id: "arm-1", name: "one", status: "active", settings: { tone: "dry" } }],
+      approval: { mode: "needs_human_approve", minScore: null, isChosen: false, byCode: { mode: "needs_human_approve", minScore: null } },
+      reward: null,
+      improve: null,
+      review: DEFAULT_REVIEW_SETTINGS,
+    });
+  })));
+
+  it("says of an arm why its runs would fail, and nothing of what an arm notes about itself", () => Effect.runPromise(Effect.gen(function* () {
+    const { db, deps } = yield* openWorkflowTest();
+    const stored = { ...townGuides, factories: townGuides.factories.map(({ schemas: _schemas, ...each }) => each) };
+    const arms = [
+      { id: "a", factoryId: "town-guide", slug: "warm", status: "active", configJson: '{"tone":"warm","role":"explore","configHash":"1","createdBy":"operator"}' },
+      { id: "b", factoryId: "town-guide", slug: "deep", status: "active", configJson: '{"tone":"dry","model":"opus","reasoning":"endless"}' },
+    ] as const;
+    yield* registerVerticalPlugin(db, { ...stored, arms });
+    yield* registerVerticalPlugin(db, { ...townGuides, arms: [] });
+    const [warm, deep] = (yield* getFactory.run(deps, { factoryId: "town-guide" })).arms;
+    expect(warm).toEqual({ id: "a", name: "warm", status: "active", settings: { tone: "warm" }, misfit: 'Expected "direct" | "dry" at ["tone"]' });
+    expect(deep).toMatchObject({ name: "deep", settings: { tone: "dry" } });
+    expect(deep?.misfit).toMatch(/^The arm's settings for agents cannot be used: .*"reasoning"/);
+  })));
+
+  const makes = <A, I extends Schema.Json>(what: string, types: ReadonlyArray<string>, output: Schema.Codec<A, I>) => ({
+    what,
+    types,
+    makers: definePlugin({ id: "makers", name: "Makers", version: "1", factories: [defineFactory({ workflow: workflow("maker", { version: 1, input: Schema.Struct({}), output }, () => Effect.never) })] }),
+  });
+  it.each([
+    makes("a file of one of two types", ["video/mp4", "video/webm"], FileOf("video/mp4", "video/webm")),
+    makes("a file of any type", [], ArtifactSchema),
+    makes("text, which is kept as Markdown", ["text/markdown"], Schema.String),
+    makes("a value", ["application/json"], Schema.Struct({ mimeType: Schema.Literal("text/csv") })),
+    makes("a value that has a name", ["application/json"], Place),
+    makes("a number", ["application/json"], Schema.Number),
+    makes("text or a value", ["text/csv", "application/json"], Schema.Union([TextOf("text/csv"), Place, Schema.Array(Schema.Int)])),
+  ])("says of which type the results are: $what", ({ makers, types }) => Effect.runPromise(Effect.gen(function* () {
+    const { db, deps } = yield* openWorkflowTest();
+    yield* registerVerticalPlugin(db, makers);
+    const made = yield* getFactory.run(deps, { factoryId: "maker" });
+    expect(made.output?.types).toEqual(types);
+    expect(made.input).toEqual({ type: "object" });
+  })));
+
+  it("knows of an older factory which type its code gave, unless that is what it has without one", () => Effect.runPromise(Effect.gen(function* () {
+    const { db, deps } = yield* openWorkflowTest();
+    yield* registerVerticalPlugin(db, { id: "v", name: "V", version: "1", rubrics: [], arms: [], factories: [factory("films", { outputType: "video/mp4", defaultRubricId: "gone" })] });
+    expect(yield* getFactory.run(deps, { factoryId: "films" })).toMatchObject({ output: { types: ["video/mp4"], schema: null }, rubric: null, arms: [] });
+  })));
+
+  it.each(["nowhere", PROPOSAL_FACTORY_ID])("is not there for %s", (factoryId) => Effect.runPromise(Effect.gen(function* () {
+    const { db, deps } = yield* openWorkflowTest();
+    yield* registerVerticalPlugin(db, optimizerPlugin);
+    expect(yield* failureCode(getFactory.run(deps, { factoryId }))).toBe("not_found");
+  })));
+});
 
 it("records that a factory's page was put back as it came", () => Effect.runPromise(Effect.gen(function* () {
   const { deps } = yield* openWorkflowTest();

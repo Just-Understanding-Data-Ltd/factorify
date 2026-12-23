@@ -74,7 +74,7 @@ export const inputFieldsOf = ({ input }: WorkflowSchemas): ReadonlyArray<Factory
     ? []
     : fieldsOf(input).map(({ name, schema, isRequired }) => {
         const node = nodeOf(schema);
-        const plain = fieldFor(name, schema);
+        const plain = fieldFor(name, { ...input, schema });
         const said = Option.getOrUndefined(saidExample(node));
         const example = Option.filter(guess(schema, input.definitions), (value) => whyItDoesNotFit({ ...input, schema }, value) === undefined);
         return {

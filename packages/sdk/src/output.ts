@@ -1,6 +1,6 @@
 /** What a workflow makes: the types of its text and of its files, said in its `output` and read from there. */
 import { Option, Schema } from "effect";
-import type { AcceptedValue } from "./accepted-value";
+import { type AcceptedValue, alternativesOf } from "./accepted-value";
 import type { CommonFileType } from "./file-types";
 import { type Artifact, ArtifactSchema } from "./protocol";
 
@@ -17,18 +17,24 @@ export const FileOf = (type: FileType, ...others: ReadonlyArray<FileType>): Sche
   return Schema.Struct({ ...ArtifactSchema.fields, mimeType });
 };
 
-const Typed = Schema.Struct({
-  contentMediaType: Schema.optionalKey(Schema.String),
-  properties: Schema.optionalKey(Schema.Struct({ mimeType: Schema.optionalKey(Schema.Struct({ enum: Schema.optionalKey(Schema.Array(Schema.String)) })) })),
-});
-const readTyped = Schema.decodeUnknownOption(Typed);
-const readChoice = Schema.decodeUnknownOption(Schema.Struct({ anyOf: Schema.Array(Schema.Json) }));
+const readText = Schema.decodeUnknownOption(Schema.Struct({ type: Schema.Literal("string"), contentMediaType: Schema.optionalKey(Schema.String) }));
+/** A published file, by the fields it has. */
+const readFile = Schema.decodeUnknownOption(
+  Schema.Struct({ properties: Schema.Struct({ uri: Schema.Json, sha256: Schema.Json, mimeType: Schema.Struct({ enum: Schema.optionalKey(Schema.Array(Schema.String)) }) }) }),
+);
 
-/** The types an output names, as its JSON Schema says them. Empty when it names none. */
-export const typesNamedBy = ({ schema }: AcceptedValue): { readonly text: ReadonlyArray<string>; readonly files: ReadonlyArray<string> } => {
-  const parts = Option.match(readChoice(schema), { onNone: () => [schema], onSome: ({ anyOf }) => anyOf }).flatMap((part) => Option.toArray(readTyped(part)));
-  return {
-    text: parts.flatMap(({ contentMediaType }) => contentMediaType ?? []),
-    files: parts.flatMap(({ properties }) => properties?.mimeType?.enum ?? []),
-  };
+/** What can come out, one by one: text, a file, or neither. */
+const partsOf = (output: AcceptedValue) =>
+  alternativesOf(output).map((part) => ({ text: Option.getOrUndefined(readText(part)), file: Option.getOrUndefined(readFile(part))?.properties.mimeType }));
+
+/** The type that an output names: of its text, which needs a file to be kept in, or else of its file. */
+export const typeNamedBy = (output: AcceptedValue): string | undefined => {
+  const parts = partsOf(output);
+  const [type] = [...parts.flatMap(({ text }) => text?.contentMediaType ?? []), ...parts.flatMap(({ file }) => file?.enum ?? [])];
+  return type;
 };
+
+/** The types that a result can have, where text is kept as `textType` and what is neither text nor a file as JSON. None for a file whose type is left open. */
+export const resultTypes = (output: AcceptedValue, textType: string): ReadonlyArray<string> => [
+  ...new Set(partsOf(output).flatMap(({ text, file }) => (text ? [textType] : file ? (file.enum ?? []) : ["application/json"]))),
+];

@@ -1,7 +1,7 @@
 import { ARM_MARKS } from "@domains/bandit-arms/api";
 import { REASONING_LEVELS } from "@factorify/provider-core/model";
 import { inWords } from "@factorify/sdk/factory-settings";
-import { fieldsOf, type WorkflowSchemas } from "@factorify/sdk/protocol";
+import { type AcceptedValue, alternativesOf, fieldsOf, type WorkflowSchemas } from "@factorify/sdk/protocol";
 import { Array as Arr, Option, Schema } from "effect";
 
 export const FactoryPayloadFieldSchema = Schema.Struct({
@@ -24,10 +24,6 @@ const AGENT_FIELDS: ReadonlyArray<FactoryPayloadField> = [
 ];
 const forAgents = new Set(AGENT_FIELDS.map(({ key }) => key));
 
-const readAlternatives = Schema.decodeUnknownOption(Schema.Struct({ anyOf: Schema.Array(Schema.JsonObject) }));
-const alternativesOf = (schema: Schema.JsonObject): ReadonlyArray<Schema.JsonObject> =>
-  Option.match(readAlternatives(schema), { onNone: () => [schema], onSome: ({ anyOf }) => anyOf.flatMap(alternativesOf) });
-
 /** A text, a number, a yes/no or nothing as JSON Schema says it, with the choices when there are some. */
 const PlainSchema = Schema.Struct({
   type: Schema.Literals(["string", "number", "integer", "boolean", "null"]),
@@ -37,14 +33,14 @@ const readPlain = Schema.decodeUnknownOption(Schema.Array(PlainSchema));
 const readDescription = Schema.decodeUnknownOption(Schema.Struct({ description: Schema.String }));
 
 /** The field that a form shows for a value. A list, an object or a mixture of kinds has none. */
-export const fieldFor = (key: string, schema: Schema.JsonObject): FactoryPayloadField | undefined => {
-  const alternatives = alternativesOf(schema);
-  // Null stands for a setting that is left out, and "NaN" is among the words for the numbers that JSON lacks.
-  const kinds = Option.getOrElse(readPlain(alternatives), () => []).filter((kind) => kind.type !== "null" && !kind.enum?.includes("NaN"));
+export const fieldFor = (key: string, value: AcceptedValue): FactoryPayloadField | undefined => {
+  const alternatives = alternativesOf(value);
+  // Null stands for one that is left out.
+  const kinds = Option.getOrElse(readPlain(alternatives), () => []).filter(({ type }) => type !== "null");
   const [type, ...others] = new Set(kinds.map((kind) => (kind.type === "integer" ? "number" : kind.type)));
   if (type === undefined || type === "null" || others.length > 0) return undefined;
   const choices = kinds.every((kind) => kind.enum) ? kinds.flatMap((kind) => kind.enum ?? []).map(String) : [];
-  const [said] = [schema, ...alternatives].flatMap((each) => Option.toArray(readDescription(each)));
+  const [said] = [value.schema, ...alternatives].flatMap((each) => Option.toArray(readDescription(each)));
   const description = [...(said ? [said.description] : []), ...(type === "number" && choices.length > 0 ? [`One of ${choices.join(", ")}`] : [])].join(". ");
   return {
     key,
@@ -70,7 +66,7 @@ export const payloadFieldsOf = ({ settings }: WorkflowSchemas, armConfigsJson: R
   const guessed = [...examples].map(
     ([key, value]): FactoryPayloadField => ({ key, label: inWords(key), type: typeof value === "string" ? "string" : typeof value === "number" ? "number" : "boolean" }),
   );
-  const fields = settings ? fieldsOf(settings).flatMap(({ name, schema }) => Arr.fromNullishOr(fieldFor(name, schema))) : guessed;
+  const fields = settings ? fieldsOf(settings).flatMap(({ name, schema }) => Arr.fromNullishOr(fieldFor(name, { ...settings, schema }))) : guessed;
   return [
     ...AGENT_FIELDS,
     ...fields.filter(({ key }) => !forAgents.has(key)).map((field) => ({ ...field, ...(examples.has(field.key) ? { defaultValue: examples.get(field.key) } : {}) })),
