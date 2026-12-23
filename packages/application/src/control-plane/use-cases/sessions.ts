@@ -1,6 +1,6 @@
 /**
  * Agent sessions: the native agent sessions (ACP, Claude, Codex, pi, OpenAI-compatible) a worker
- * opens for a run's stages, and the thread events each one produced.
+ * opens for a run's stages.
  */
 import { Effect } from "effect";
 import { ControlPlaneError } from "../schemas";
@@ -44,8 +44,7 @@ export const getSession = useCase({
       if (!session) {
         return yield* new ControlPlaneError({ code: "not_found", message: `Session "${sessionId}" not found` });
       }
-      const events = yield* deps.agentSessions.listThreadEvents(sessionId).pipe(Effect.mapError(fromDomainError));
-      return { session, events };
+      return { session };
     }),
 });
 

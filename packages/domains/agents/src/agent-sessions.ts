@@ -1,16 +1,15 @@
 /**
  * Agent sessions on the control-plane SQLite database: the canonical session id of each native
  * harness session (a Claude UUID, an agy conversation id, a Codex thread id, a pi file) a worker
- * opened for a run's stage, and the thread events recorded against it.
+ * opened for a run's stage.
  */
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { currentProtocol } from "@factorify/provider-registry/catalog";
 import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
-import { agentSessions, agentThreads } from "./schema";
+import { agentSessions } from "./schema";
 
 export type AgentSession = typeof agentSessions.$inferSelect;
-export type AgentThreadRow = typeof agentThreads.$inferSelect;
 
 export interface AgentSessionUpsert {
   readonly sessionId: string;
@@ -149,17 +148,6 @@ export const makeAgentSessions = (db: ControlPlaneSqlite) => ({
       runId
         ? db.select().from(agentSessions).where(eq(agentSessions.run_id, runId)).orderBy(desc(agentSessions.updated_at)).all()
         : db.select().from(agentSessions).orderBy(desc(agentSessions.updated_at)).limit(RECENT_SESSION_LIMIT).all(),
-    ),
-
-  /** A session's thread events in turn order. */
-  listThreadEvents: (sessionId: string): Effect.Effect<ReadonlyArray<AgentThreadRow>, AgentSessionError> =>
-    attempt("all", () =>
-      db
-        .select()
-        .from(agentThreads)
-        .where(eq(agentThreads.session_id, sessionId))
-        .orderBy(asc(agentThreads.turn_index), asc(agentThreads.created_at))
-        .all(),
     ),
 });
 

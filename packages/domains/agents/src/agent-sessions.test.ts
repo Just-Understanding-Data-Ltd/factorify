@@ -8,11 +8,11 @@ import {
   openRunSession,
   reactivateSession,
 } from "./agent-sessions";
-import { agentSessions, agentThreads } from "./schema";
-import { createAgentSessionsFactory, createAgentThreadsFactory } from "./testing";
+import { agentSessions } from "./schema";
+import { createAgentSessionsFactory } from "./testing";
 
 const setup = () => {
-  const { db } = openTestDb(agentSessions, agentThreads);
+  const { db } = openTestDb(agentSessions);
   return { db, sessions: makeAgentSessions(db) };
 };
 
@@ -73,19 +73,6 @@ describe("agent sessions", () => {
     expect(recent).toHaveLength(100);
     expect(recent[0]?.session_id).toBe("ses_101");
     expect(await run(sessions.list(""))).toHaveLength(100);
-  });
-
-  it("lists a session's thread events by turn, then time", async () => {
-    const { db, sessions } = setup();
-    for (const [id, turn, at] of [
-      ["ev_c", 1, "2026-01-01T00:00:00.000Z"],
-      ["ev_b", 0, "2026-01-01T00:00:02.000Z"],
-      ["ev_a", 0, "2026-01-01T00:00:01.000Z"],
-    ] as const) {
-      await db.insert(agentThreads).values(createAgentThreadsFactory({ id, session_id: "ses_1", turn_index: turn, created_at: at }));
-    }
-    await db.insert(agentThreads).values(createAgentThreadsFactory({ id: "ev_other", session_id: "ses_2" }));
-    expect((await run(sessions.listThreadEvents("ses_1"))).map((e) => e.id)).toEqual(["ev_a", "ev_b", "ev_c"]);
   });
 
   it("finds, opens and reactivates a run's sessions inside the caller's transaction", () => {

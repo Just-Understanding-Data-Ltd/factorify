@@ -143,22 +143,6 @@ export const agentSessions = sqliteTable(
   ],
 );
 
-/** The events of an agent session, in turn order. */
-export const agentThreads = sqliteTable(
-  "agent_threads",
-  {
-    id: text("id").primaryKey(),
-    session_id: text("session_id").notNull(),
-    run_id: text("run_id"),
-    stage_id: text("stage_id"),
-    turn_index: integer("turn_index").notNull(),
-    event_tag: text("event_tag").notNull(),
-    payload_json: text("payload_json").notNull(),
-    created_at: text("created_at").notNull(),
-  },
-  (t) => [index("idx_threads_session").on(t.session_id, t.turn_index)],
-);
-
 export const controlPlaneTables = {
   providerCredentials,
   providerOAuthFlows,
@@ -166,5 +150,4 @@ export const controlPlaneTables = {
   agentStreamItems,
   providerQuotas,
   agentSessions,
-  agentThreads,
 };
