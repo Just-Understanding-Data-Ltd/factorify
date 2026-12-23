@@ -1,12 +1,12 @@
-import { testWorkflow } from "@factorify/sdk/testing";
+import { neverUsed, testFactory, testWorkflow } from "@factorify/sdk/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { article, articleV1, articleV2, editorial } from "./index";
+import { articleV1, articleV2, editorial } from "./index";
 
 const run = Effect.runPromise;
 /** What the critic says of each criterion: this score, and a problem when there is one. */
 const verdict = (score: number, problem = "") => ({
-  criteria: ["fact_accuracy", "reader_clarity", "zero_slop"].map((id) => ({ id, score, passed: problem === "" || id !== "reader_clarity", evidence: problem })),
+  criteria: editorial.rubric.criteria.map(({ id }) => ({ id, score, passed: problem === "" || id !== "reader_clarity", evidence: problem })),
 });
 
 /** A writer that numbers its drafts, and a critic that gives these verdicts in turn. */
@@ -14,12 +14,10 @@ const start = (...verdicts: ReadonlyArray<ReturnType<typeof verdict>>) => {
   let judged = 0;
   const written: Array<string | undefined> = [];
   return Effect.map(
-    testWorkflow(article, {
+    testFactory(editorial, {
+      arm: "dry",
       input: { audience: "anglers" },
       title: "Why rivers bend",
-      arm: { tone: "dry" },
-      passMark: editorial.rubric.passMark,
-      rubric: JSON.stringify(editorial.rubric.criteria),
       agent: {
         researcher: { facts: ["Water is lazy", "Banks wear away"] },
         writer: (_ask, step) => `The ${step} text`,
@@ -34,7 +32,7 @@ const start = (...verdicts: ReadonlyArray<ReturnType<typeof verdict>>) => {
   );
 };
 
-describe("the example article workflow", () => {
+describe("the example factory", () => {
   it("publishes the draft that a person approved", () =>
     run(
       Effect.gen(function* () {
@@ -82,4 +80,7 @@ describe("the example article workflow", () => {
         expect(test.asked().map(({ step }) => step)).toEqual(["research", "draft-1", "eval-1", "draft-1", "eval-1"]);
       }),
     ));
+
+  // The last one, because it goes by the runs of those before it.
+  it("reads every setting of its arms, and judges by every criterion", () => expect(neverUsed(editorial)).toEqual([]));
 });
