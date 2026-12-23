@@ -396,6 +396,11 @@ invariants:
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
+  - id: INV-WF-086
+    rule: "When several timers of one run are due and not finished yet, the control plane shall finish them in the order of their time, whether the clock sweep, a wait that is asked for or a worker that leaves the run is the first to look at one."
+    enforcement: integration_test
+    subsystem: waits
+    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key and is told that it was started before (INV-WF-085)."

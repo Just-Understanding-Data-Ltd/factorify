@@ -18,7 +18,7 @@ import {
   type FactoryEventEnvelope,
   findEntry,
   findWorkflowRun,
-  finishDueTimer,
+  finishDueTimers,
   finishedEntries,
   finishEntry,
   forgottenValue,
@@ -374,8 +374,9 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
   const readWait = (row: RunEntryRow, at: string): EntryOutcome | undefined => {
     const outcome = entryOutcome(row);
     if (outcome) return outcome;
-    const answered = (row.kind === "timer" && finishDueTimer(orm, row, at)) || (row.kind === "signal" && takeBufferedSignal(orm, row, at));
-    const now = answered ? findEntry(orm, row.run_id, row.activity_name) : undefined;
+    if (row.kind === "timer") finishDueTimers(orm, row.run_id, at);
+    if (row.kind === "signal") takeBufferedSignal(orm, row, at);
+    const now = findEntry(orm, row.run_id, row.activity_name);
     return now && entryOutcome(now);
   };
 

@@ -24,18 +24,27 @@ export const answerWait = (
   return wakeForAnswer(db, { runId: row.run_id, actor: answer.actor, reason: answer.reason, at: answer.at });
 };
 
-/** Finish a timer that is due. True when it was. */
-export const finishDueTimer = (db: ControlPlaneSqlite, row: RunEntryRow, at: string): boolean =>
-  row.wake_at !== null && row.wake_at <= at && finishEntry(db, row, { outcome: { ok: true, value: null }, at });
-
-/** The timers of typed workflows that are due at `now`. */
-export const dueTimers = (db: ControlPlaneSqlite, now: string): ReadonlyArray<RunEntryRow> =>
+/** The timers of typed workflows that are due at `now`, or those of one run, in the order they came due. */
+export const dueTimers = (db: ControlPlaneSqlite, now: string, runId?: string): ReadonlyArray<RunEntryRow> =>
   db
     .select()
     .from(workflowJournal)
-    .where(and(eq(workflowJournal.status, "sleeping"), lte(workflowJournal.wake_at, now), eq(workflowJournal.kind, "timer")))
+    .where(
+      and(
+        eq(workflowJournal.status, "sleeping"),
+        lte(workflowJournal.wake_at, now),
+        eq(workflowJournal.kind, "timer"),
+        runId === undefined ? undefined : eq(workflowJournal.run_id, runId),
+      ),
+    )
+    .orderBy(workflowJournal.wake_at, workflowJournal.started_seq)
     .all()
     .flatMap((row) => asEntryRow(row) ?? []);
+
+/** Finish every timer of a run that is due, whichever was asked about, so that the one whose time came first is first. */
+export const finishDueTimers = (db: ControlPlaneSqlite, runId: string, at: string): void => {
+  for (const timer of dueTimers(db, at, runId)) finishEntry(db, timer, { outcome: { ok: true, value: null }, at });
+};
 
 const signalOutcome = (payloadJson: string): EntryOutcome => ({
   ok: true,

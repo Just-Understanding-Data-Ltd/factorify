@@ -164,7 +164,7 @@ invariants:
     subsystem: journal
     test_ref: packages/domains/factory-runs/src/durable-journal.test.ts
   - id: INV-DUR-021
-    rule: "When the clock sweep runs at an injected time now, it shall finish only the timers whose wake_at is at or before now, and shall wake a run only when it was put down for that timer; a due timer whose run was not put down for it shall finish all the same, so that it is not scanned again."
+    rule: "When the clock sweep runs at an injected time now, it shall finish every live timer whose wake_at is at or before now, whatever its run is doing, and no other, and shall queue a run again only when the run was put down for that timer."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/domains/factory-runs/src/durable-journal.test.ts

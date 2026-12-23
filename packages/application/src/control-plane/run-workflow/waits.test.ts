@@ -173,6 +173,18 @@ describe("timers", () => {
     expect(yield* (yield* t.take("r1")).ask(timer("cool", 1000))).toMatchObject({ state: "ready" });
   })));
 
+  // @spec INV-WF-086
+  it.each(["asked for", "waited for"])("finishes timers in the order of their time when no sweep has seen them: the later one is %s first", (seen) => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(timer("long", 2000));
+    yield* run.ask(timer("short", 1000));
+    later(3000);
+    if (seen === "asked for") expect(yield* run.ask(timer("long", 2000))).toMatchObject({ state: "ready" });
+    else expect(yield* run.waitFor("long", "short")).toBe("queued");
+    const again = seen === "asked for" ? run : yield* t.take("r1");
+    expect((yield* again.open()).finished.map(({ name }) => name)).toEqual(["write", "short", "long"]);
+  })));
+
   it("finishes at once with no time to wait, and refuses a time that is not one", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     expect(yield* run.ask(timer("now", 0))).toMatchObject({ state: "ready" });

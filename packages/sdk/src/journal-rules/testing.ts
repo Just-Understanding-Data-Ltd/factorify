@@ -368,6 +368,19 @@ export const journalRules: ReadonlyArray<JournalRule> = [
     }),
   },
   {
+    rule: "timers that are due at the same time finish in the order of their time",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const run = yield* trial.claim;
+      yield* run.askWait(timer("two-hours", 7_200_000));
+      yield* run.askWait(timer("one-hour", 3_600_000));
+      yield* run.askWait(timer("a-day", 86_400_000));
+      yield* waitFor(run, "two-hours", "one-hour", "a-day");
+      yield* trial.passTime(10_800_000);
+      same(namesIn(yield* (yield* trial.claim).open), ["one-hour", "two-hours"]);
+    }),
+  },
+  {
     rule: "a run is put down only for waits it asked for, and only their answers wake it",
     check: Effect.fnUntraced(function* (open, same) {
       const trial = yield* open();
