@@ -641,7 +641,8 @@ describe("starting a step", () => {
       }),
     ));
 
-  it("tells the reviewer's note to the step the run was sent back to, and to no other", () =>
+  // @spec INV-WF-021
+  it.each(["as each step starts", "only when the run is opened, as an older control plane does"])("tells the reviewer's note to the step the run was sent back to, and to no other: %s", (when) =>
     run(
       Effect.gen(function* () {
         const heard: Array<string> = [];
@@ -650,7 +651,13 @@ describe("starting a step", () => {
         const memory = makeRun(flow);
         yield* attemptOf(flow, memory);
         memory.rewind("draft", "Shorter");
-        yield* attemptOf(flow, memory);
+        const journal = memory.claim();
+        const older: RunJournal = {
+          ...journal,
+          startStep: (entry) => Effect.map(journal.startStep(entry), (reply) => (reply.next === "run" ? { ...reply, feedback: undefined } : reply)),
+        };
+        const newer = { ...journal, open: Effect.map(journal.open, (open) => ({ ...open, feedback: undefined })) };
+        yield* runWorkflow(flow, { journal: when === "as each step starts" ? newer : older, host: testHost() });
         expect(heard).toEqual(["draft: undefined", "title: undefined", "draft: Shorter", "title: undefined"]);
       }),
     ));

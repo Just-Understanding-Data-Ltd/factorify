@@ -162,6 +162,7 @@ export const OpenRunSchema = Schema.Struct({
   passMark: Schema.Number,
   /** Every finished entry, in the order they finished. */
   finished: Schema.Array(Schema.Struct({ name: Schema.String, kind: EntryKindSchema, outcome: EntryOutcomeSchema })),
+  /** What the run was last sent back with. For workers that do not read it from the answer to a step's start. */
   feedback: Schema.optional(FeedbackSchema),
 });
 export type OpenRun = typeof OpenRunSchema.Type;
@@ -176,8 +177,16 @@ export const StartStepInputSchema = Schema.Struct({
 export type StartStepInput = typeof StartStepInputSchema.Type;
 
 export const StartStepReplySchema = Schema.Union([
-  /** Do the work. `runSpentMillicents` is what the run has cost so far. */
-  Schema.Struct({ next: Schema.Literal("run"), runSpentMillicents: Schema.Number }),
+  /** Do the work. */
+  Schema.Struct({
+    next: Schema.Literal("run"),
+    /** What the run has cost so far. */
+    runSpentMillicents: Schema.Number,
+    /** An earlier attempt started this step and did not finish it. */
+    startedBefore: Schema.optional(Schema.Boolean),
+    /** What the step was sent back with, until it finishes well. */
+    feedback: Schema.optional(FeedbackSchema),
+  }),
   /** The step had already finished. */
   Schema.Struct({ next: Schema.Literal("finished"), outcome: EntryOutcomeSchema }),
   /** The run's cancellation was requested. */

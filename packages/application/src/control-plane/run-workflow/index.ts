@@ -155,9 +155,9 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       };
     });
 
-  /** What was asked for when the run was last sent back, until the step it went back to has finished again. */
-  const feedbackFor = (runId: string): Feedback | undefined => {
-    const sentBack = lastSentBack(orm, runId);
+  /** What was asked for when the run was last sent back, or sent back to `step`, until that step has finished again. */
+  const feedbackFor = (runId: string, step?: string): Feedback | undefined => {
+    const sentBack = lastSentBack(orm, runId, step);
     if (!sentBack) return undefined;
     const again = findEntry(orm, runId, sentBack.step);
     if (again && again.finished_seq !== null) return undefined;
@@ -180,7 +180,14 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           if (row) restartEntry(orm, row, { attempt, workerId, at });
           else startEntry(orm, { runId, name, kind, attempt, workerId, at });
           enterStage(orm, { runId, stageId: stepOfEntry(name), at });
-          const reply = { next: "run", runSpentMillicents: run.cost_millicents } as const;
+          const feedback = feedbackFor(runId, name);
+          const reply: StartStepReply = {
+            next: "run",
+            runSpentMillicents: run.cost_millicents,
+            // By its times too, for a worker that asks again because it never got the answer.
+            ...(row && (row.attempt !== attempt || row.started_at !== row.created_at) ? { startedBefore: true } : {}),
+            ...(feedback ? { feedback } : {}),
+          };
           // A call the worker sent again starts nothing new.
           return row?.attempt === attempt ? { reply } : { reply, started: run };
         },

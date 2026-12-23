@@ -49,7 +49,7 @@ const lines = yield* step("count", { needs: ["gpu:light"], success: Schema.Numbe
 - **The name** is unique in a run. In a loop, number it: `draft-1`, `draft-2`.
 - **`success`** is the schema of the value. Leave it out for text. Put anything over 262,144 characters in a [file](#files).
 - **`needs`** names the [worker queues](SETTINGS.md#worker-queues) the step takes room in. A run goes to a worker that has them.
-- **The handler** is any Effect. `command(["ffmpeg", "-i", "in.mp4", "out.mp4"])` runs a program and answers with what it printed, and `publishFile("out.mp4")` publishes a file. In your own, `StepContext` gives `tools`, `addCost`, `feedback` and `idempotencyKey`.
+- **The handler** is any Effect. `command(["ffmpeg", "-i", "in.mp4", "out.mp4"])` runs a program and answers with what it printed, and `publishFile("out.mp4")` publishes a file. In your own, `StepContext` gives `tools`, `addCost`, `feedback`, `idempotencyKey` and `startedBefore`.
 
 [`agent`](#agents), [`judge`](#judging) and [`generate`](#images-video-and-sound) are steps that come ready made. Steps never go inside a handler.
 

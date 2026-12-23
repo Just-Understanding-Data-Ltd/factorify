@@ -167,7 +167,7 @@ invariants:
     subsystem: rewind
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
   - id: INV-WF-021
-    rule: "When a run is sent back to a step, the control plane shall give that step alone the note and the value it had before, on every attempt until it finishes."
+    rule: "When a run is sent back to a step, the control plane shall give that step alone the note and the value it had before, on every attempt until it finishes well, also when the run is sent back to another step meanwhile."
     enforcement: integration_test
     subsystem: rewind
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
@@ -391,9 +391,14 @@ invariants:
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
+  - id: INV-WF-085
+    rule: "When a step starts whose entry an earlier attempt started and left unfinished, the control plane shall say so, a handler shall be able to see it, and an agent that does the step shall be told that an earlier try may have left work behind."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
 
 failure_modes:
-  - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."
+  - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key and is told that it was started before (INV-WF-085)."
   - "A review is answered while the worker is putting the run down: the run is queued again at once (INV-WF-013)."
   - "A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-WF-023, INV-WF-024)."
   - "A step that must not be retried failed: the run fails, and a person can run it again from that step (INV-WF-020)."

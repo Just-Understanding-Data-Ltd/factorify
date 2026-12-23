@@ -27,6 +27,8 @@ export class StepContext extends Context.Service<
     readonly arm: Schema.JsonObject;
     /** The same each time this step runs, for a service that must not do the same paid thing twice. */
     readonly idempotencyKey: string;
+    /** An earlier attempt started this step and did not finish it: files it made and things it did may remain. */
+    readonly startedBefore: boolean;
     /** Present when the run was sent back to this step: what was asked for, and what the step made before. */
     readonly feedback: Feedback | undefined;
     /** Record money spent. It is reported even when the step then fails. */

@@ -233,7 +233,7 @@ describe("retries", () => {
     later(defaultFactorifyConfig.retry.initialIntervalSec * 1000);
     const second = yield* t.take("r1");
     expect((yield* second.open()).finished.map((f) => f.name)).toEqual(["plan"]);
-    expect(yield* second.startStep("write")).toEqual({ next: "run", runSpentMillicents: 5 });
+    expect(yield* second.startStep("write")).toEqual({ next: "run", runSpentMillicents: 5, startedBefore: true });
     yield* second.finishStep("write", ok("text"), { costMillicents: 5 });
     const write = (yield* t.entries("r1")).at(-1);
     expect(write).toMatchObject({ name: "write", attempt: 2, costMillicents: 10, status: "completed" });

@@ -169,9 +169,9 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       same(yield* start(old, "draw"), { next: "run", runSpentMillicents: 28 });
       const run = yield* trial.claim;
       for (const _ of [1, 2]) same(yield* refusal(finish(old, "draw", ok(), 10)), "lease_lost");
-      same(yield* start(run, "write"), { next: "run", runSpentMillicents: 38 });
+      same(yield* start(run, "write"), { next: "run", runSpentMillicents: 38, startedBefore: true });
       yield* finish(run, "write", ok(), 25);
-      same(yield* start(run, "draw"), { next: "run", runSpentMillicents: 63 });
+      same(yield* start(run, "draw"), { next: "run", runSpentMillicents: 63, startedBefore: true });
     }),
   },
   {
@@ -192,6 +192,23 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       same(yield* refusal(start(run, "go")), "refused");
       same(yield* refusal(run.finish({ outcome: large })), "refused");
       same(yield* trial.status, "running");
+    }),
+  },
+  {
+    rule: "a step is told that an earlier attempt started it and did not finish it",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const fresh = { next: "run", runSpentMillicents: 0 } as const;
+      const again = { ...fresh, startedBefore: true };
+      const first = yield* trial.claim;
+      for (const _ of [1, 2]) same(yield* start(first, "write"), fresh);
+      const second = yield* trial.claim;
+      // Also when the first answer was lost and the worker asks once more.
+      for (const _ of [1, 2]) same(yield* start(second, "write"), again);
+      yield* finish(second, "write", ok());
+      same(yield* start(second, "draw"), fresh);
+      yield* failForNow(second, "draw");
+      same(yield* start(yield* trial.claim, "draw"), again);
     }),
   },
   {
@@ -403,6 +420,43 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* trial.sendBack("ok", "text", "try again");
       // It made nothing the last time, so it is shown what it made before that.
       same((yield* (yield* trial.claim).open).feedback, { step: "text", note: "try again", previous: "one" });
+    }),
+  },
+  {
+    rule: "a step is told what it was sent back with until it finishes well, also when the run is sent back to another one meanwhile",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const told = (journal: RunJournal, name: string) => Effect.map(start(journal, name), (reply) => (reply.next === "run" ? (reply.feedback ?? "nothing") : reply.next));
+      const sentBack = Effect.fnUntraced(function* (journal: RunJournal, to: string, note: string) {
+        yield* putDown(journal, "ok");
+        yield* trial.sendBack("ok", to, note);
+        return yield* trial.claim;
+      });
+      const shorter = { step: "text", note: "shorter", previous: "long" };
+      let run = yield* trial.claim;
+      yield* done(run, "write");
+      yield* start(run, "text");
+      yield* start(run, "image");
+      yield* finish(run, "image", ok("cold"));
+      yield* finish(run, "text", ok("long"));
+      run = yield* sentBack(run, "text", "shorter");
+      run = yield* sentBack(run, "image", "warmer");
+      same(yield* told(run, "text"), shorter);
+      same(yield* told(run, "image"), { step: "image", note: "warmer", previous: "cold" });
+      yield* finish(run, "image", ok("warm"));
+      yield* run.leave({ reason: "elsewhere", step: "text", needs: [] });
+      run = yield* trial.claim;
+      same(yield* told(run, "text"), shorter);
+      yield* finish(run, "text", failed("no_idea"));
+      yield* run.finish({ outcome: failed("no_idea") });
+      yield* trial.rerun;
+      run = yield* trial.claim;
+      same(yield* told(run, "text"), shorter, "after it failed for good");
+      yield* finish(run, "text", ok("short"));
+      run = yield* sentBack(run, "write", "new topic");
+      same(yield* told(run, "write"), { step: "write", note: "new topic", previous: "write" });
+      yield* finish(run, "write", ok("other"));
+      for (const name of ["text", "image"]) same(yield* told(run, name), "nothing", name);
     }),
   },
   {

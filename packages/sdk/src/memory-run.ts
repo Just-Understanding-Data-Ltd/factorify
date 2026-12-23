@@ -23,6 +23,8 @@ export interface MemoryEntry {
   readonly kind: EntryKind;
   /** The attempt that last worked on it. */
   attempt: number;
+  /** The attempt that started it. */
+  readonly firstAttempt: number;
   readonly startedSeq: number;
   finishedSeq?: number;
   outcome?: EntryOutcome;
@@ -94,7 +96,8 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   let status: MemoryRunStatus = "queued";
   let waitingFor: ReadonlyArray<string> = [];
   let ended: EntryOutcome | undefined;
-  let sentBack: Omit<Feedback, "previous"> | undefined;
+  /** What each step was sent back with that has not finished well since, the latest one last. */
+  const sentBack = new Map<string, Omit<Feedback, "previous">>();
   let cancelling = false;
   let attempt = 0;
   /** Attempts that failed since the last step or verdict finished. */
@@ -106,6 +109,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   const finish = (entry: MemoryEntry, outcome: EntryOutcome) => {
     entry.outcome = copy(outcome);
     entry.finishedSeq = ++seq;
+    if (outcome.ok) sentBack.delete(entry.name);
     // What a step only noted is no progress.
     if ((entry.kind === "step" || entry.kind === "eval") && !isNote(entry.name)) failures = 0;
   };
@@ -137,11 +141,11 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     cancelling = false;
     status = "queued";
   };
-  const feedback = (): Feedback | undefined => {
-    if (!sentBack || entries.get(sentBack.step)?.outcome) return undefined;
-    const { step } = sentBack;
+  const feedback = (step = [...sentBack.keys()].at(-1)): Feedback | undefined => {
+    const asked = step === undefined || entries.get(step)?.outcome ? undefined : sentBack.get(step);
+    if (!asked) return undefined;
     const previous = forgotten.flatMap(({ name, outcome }) => (name === step && outcome?.ok ? [outcome.value] : [])).at(-1);
-    return { ...sentBack, ...(previous === undefined ? {} : { previous }) };
+    return { ...asked, ...(previous === undefined ? {} : { previous }) };
   };
   /** The last verdict on the work, and whether a review passed it since. */
   const lastVerdict = () => {
@@ -190,6 +194,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
         name,
         kind,
         attempt: mine,
+        firstAttempt: mine,
         startedSeq: ++seq,
         costMillicents: 0,
         ...(wait ? { wait: copy(wait) } : {}),
@@ -220,7 +225,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           if (entry.kind !== kind) return refuse(`"${name}" is already a ${entry.kind}`);
           if (entry.outcome) return { next: "finished", outcome: entry.outcome };
           entry.attempt = mine;
-          return { next: "run", runSpentMillicents: spent };
+          return { next: "run", runSpentMillicents: spent, ...(entry.firstAttempt === mine ? {} : { startedBefore: true }), feedback: feedback(name) };
         }),
       finishStep: ({ name, kind, outcome, retryable, costMillicents = 0, score, blockers, agents }) =>
         Effect.suspend(() => {
@@ -320,7 +325,8 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     rewind: (to, note, more) => {
       const finishedSeq = entries.get(to)?.finishedSeq;
       if (finishedSeq === undefined) return;
-      sentBack = { step: to, note, ...more };
+      sentBack.delete(to);
+      sentBack.set(to, { step: to, note, ...more });
       // What started before the step finished cannot depend on what it produced.
       again((entry) => entry.name === to || entry.startedSeq > finishedSeq);
     },

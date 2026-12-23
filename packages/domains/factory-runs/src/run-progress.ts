@@ -3,7 +3,7 @@
  * count against the retry limit, the step it is at and its latest score. Every function joins the
  * caller's transaction.
  */
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, max, notLike, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, max, notExists, notLike, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { filledIn, readRemarks } from "@domains/annotations";
 import { annotations } from "@domains/annotations/schema";
@@ -48,16 +48,36 @@ export const recordDecidedGate = (db: ControlPlaneSqlite, gate: DecidedGate): vo
 };
 
 /**
- * Where a run was last sent back to, and what was asked for. A later approval does not hide it: other
- * branches may be approved while the step has yet to run again.
+ * Where a run was last sent back to, and what was asked for, or when it was last sent back to `step`.
+ * It is over once that step has finished well, which nothing else hides: other branches may be approved,
+ * or sent back too, while the step has yet to run again.
  */
-export const lastSentBack = (db: ControlPlaneSqlite, runId: string): Omit<Feedback, "previous"> | undefined => {
+export const lastSentBack = (db: ControlPlaneSqlite, runId: string, step?: string): Omit<Feedback, "previous"> | undefined => {
+  const finishedWell = db
+    .select({ id: workflowJournal.id })
+    .from(workflowJournal)
+    .where(
+      and(
+        eq(workflowJournal.run_id, approvalGates.run_id),
+        eq(workflowJournal.activity_name, approvalGates.rewind_to_stage),
+        gt(workflowJournal.finished_at, approvalGates.resolved_at),
+        sql`json_extract(${workflowJournal.result_json}, '$.ok') = 1`,
+      ),
+    );
   const last = db
     .select({ note: approvalGates.note, step: approvalGates.rewind_to_stage, tags_json: annotations.tags_json, data_json: annotations.data_json })
     .from(approvalGates)
     // An operator's resume goes back to a step without an annotation.
     .leftJoin(annotations, eq(annotations.id, approvalGates.annotation_id))
-    .where(and(eq(approvalGates.run_id, runId), eq(approvalGates.status, "resolved"), eq(approvalGates.decision, "rewind")))
+    .where(
+      and(
+        eq(approvalGates.run_id, runId),
+        eq(approvalGates.status, "resolved"),
+        eq(approvalGates.decision, "rewind"),
+        step === undefined ? undefined : eq(approvalGates.rewind_to_stage, step),
+        notExists(finishedWell),
+      ),
+    )
     .orderBy(desc(approvalGates.resolved_at), desc(sql`${approvalGates}.rowid`))
     .limit(1)
     .get();

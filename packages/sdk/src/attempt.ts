@@ -25,7 +25,7 @@ import {
 import { choiceOf } from "./settings";
 import { describeFailure, WorkflowMistake } from "./failure";
 import { type JournalError, type RunJournal, StepError, type StepHost, type StepNotes, type StepReport } from "./journal";
-import { type Artifact, type AskedAgent, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";
+import { type Artifact, type AskedAgent, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type StartStepReply, type Wait } from "./protocol";
 import { type NamedStep, StepContext } from "./runtime";
 import { outcomeOf } from "./values";
 
@@ -253,13 +253,14 @@ export const makeAttempt = Effect.fnUntraced(function* (
     );
 
   type Entry = Pick<NamedStep, "name" | "kind">;
-  const begin = ({ name, kind }: Entry): Effect.Effect<{ readonly outcome: EntryOutcome } | { readonly runSpentMillicents: number }, JournalError> =>
+  type Begun = Extract<StartStepReply, { readonly next: "run" }>;
+  const begin = ({ name, kind }: Entry): Effect.Effect<{ readonly outcome: EntryOutcome } | Begun, JournalError> =>
     Effect.flatMap(journal.startStep({ name, kind }), (reply) => {
       if (reply.next === "cancel") return Effect.andThen(Deferred.succeed(over, { stop: "cancelled" }), Effect.interruptible(Effect.never));
-      return Effect.succeed(reply.next === "finished" ? { outcome: reply.outcome } : { runSpentMillicents: reply.runSpentMillicents });
+      return Effect.succeed(reply.next === "finished" ? { outcome: reply.outcome } : reply);
     });
-  const start = (entry: Entry, work: (runSpentMillicents: number) => Effect.Effect<Next, JournalError>): Effect.Effect<Next, JournalError> =>
-    Effect.flatMap(begin(entry), (begun) => ("outcome" in begun ? Effect.succeed(begun) : work(begun.runSpentMillicents)));
+  const start = (entry: Entry, work: (begun: Begun) => Effect.Effect<Next, JournalError>): Effect.Effect<Next, JournalError> =>
+    Effect.flatMap(begin(entry), (begun) => ("outcome" in begun ? Effect.succeed(begun) : work(begun)));
 
   /** A tool must not go on without the journal: what it starts and pays for would be forgotten. */
   const journalled = <A>(call: Effect.Effect<A, JournalError>): Effect.Effect<A, StepError> =>
@@ -331,7 +332,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
     });
 
   /** Run the handler and save what came of it. Uninterruptible, but for the handler itself. */
-  const perform = (step: NamedStep, runSpentMillicents: number): Effect.Effect<Next, JournalError> =>
+  const perform = (step: NamedStep, { runSpentMillicents, startedBefore = false, feedback: told }: Begun): Effect.Effect<Next, JournalError> =>
     Effect.gen(function* () {
       const { name, kind } = step;
       const startedAt = yield* Clock.currentTimeMillis;
@@ -351,7 +352,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
             sessionId = id;
           }),
       };
-      const feedback = open.feedback?.step === name ? open.feedback : undefined;
+      // An older control plane only says it when the run is opened.
+      const feedback = told ?? (open.feedback?.step === name ? open.feedback : undefined);
       const exit = yield* host.tools({ name, needs: step.needs, run: open, runSpentMillicents, feedback, report, notes: notesOf(name) }).pipe(
         Effect.flatMap((tools) =>
           Effect.provideService(step.perform, StepContext, {
@@ -360,6 +362,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
             attempt,
             arm: open.arm,
             idempotencyKey: `${runId}/${name}`,
+            startedBefore,
             feedback,
             addCost: tools.addCost,
             tools: {
@@ -429,7 +432,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
           (room): Effect.Effect<Next, JournalError> =>
             room === "elsewhere"
               ? Effect.succeed({ blocked: { reason: "elsewhere", step: named.name, needs: named.needs } })
-              : start(named, (runSpentMillicents) => perform(named, runSpentMillicents)),
+              : start(named, (begun) => perform(named, begun)),
         ),
       ),
     );
