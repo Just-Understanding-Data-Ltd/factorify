@@ -111,15 +111,15 @@ export const WebhooksSection = Html.component({
       DismissSecret: () => $.evolve({ newSecretBanner: null }),
       ToggleEnabled: ({ id, enabled }) =>
         $.evolve({ busy: true }).run(
-          ToggleWebhookCommand.make({ id, enabled }).pipe(ends(() => did(enabled ? "Webhook enabled" : "Webhook paused"))),
+          ToggleWebhookCommand.make({ triggerId: id, enabled }).pipe(ends(() => did(enabled ? "Webhook enabled" : "Webhook paused"))),
         ),
       SendTest: ({ id }) =>
         $.evolve({ busy: true }).run(
-          TestWebhookCommand.make({ id }).pipe(ends((r) => WebhookMsg.Done(webhookTestToast(r)))),
+          TestWebhookCommand.make({ triggerId: id }).pipe(ends((r) => WebhookMsg.Done(webhookTestToast(r)))),
         ),
       DeleteOne: ({ id }) =>
         $.evolve({ busy: true }).run(
-          DeleteWebhookCommand.make({ id }).pipe(ends(() => did("Deleted webhook trigger"))),
+          DeleteWebhookCommand.make({ triggerId: id }).pipe(ends(() => did("Deleted webhook trigger"))),
         ),
       // The form needs the factories too, and they may have failed together with the webhooks.
       Refresh: () => $.run(refresh("all")),

@@ -10,7 +10,6 @@ import {
   CreateBanditArmResponseSchema,
   GepaAskedSchema,
   ResumeRunResponseSchema,
-  ScheduleTriggerResponseSchema,
   WorkflowDetailViewConfigSchema,
 } from "@wb/domain/types";
 import * as api from "@wb/lib/api-client";
@@ -34,62 +33,49 @@ import { optBool, optNum, optStr } from "@wb/domain/field-schemas";
 export class CreateScheduleCommand extends Command.Service<CreateScheduleCommand>()(
   "workbench/CreateSchedule",
   {
-    args: {
-      name: Schema.String,
-      factoryId: Schema.String,
-      queueId: optStr,
-      armId: optStr,
-      cronExpr: Schema.String,
-      timezone: optStr,
-      overlapPolicy: Schema.optional(Schema.Literals(["skip", "allow", "buffer_one", "cancel_other"])),
-      batchSize: optNum,
-      payloadJson: optStr,
-    },
-    success: ApiAckResponseSchema,
+    args: cp.schedules.createSchedule.input.fields,
+    success: cp.schedules.createSchedule.output,
     error: WorkbenchApiError,
     invalidates: () => [SchedulesTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer(api.createSchedule);
+  static readonly layer = this.toLayer((schedule) => api.ask(cp.schedules.createSchedule, schedule));
 }
 
 export class UpdateScheduleCommand extends Command.Service<UpdateScheduleCommand>()(
   "workbench/UpdateSchedule",
   {
-    args: {
-      scheduleId: Schema.String,
-      status: Schema.Literals(["active", "paused"]),
-    },
-    success: ApiAckResponseSchema,
+    args: cp.schedules.updateSchedule.input.fields,
+    success: cp.schedules.updateSchedule.output,
     error: WorkbenchApiError,
     invalidates: () => [SchedulesTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer(api.updateSchedule);
+  static readonly layer = this.toLayer((changes) => api.ask(cp.schedules.updateSchedule, changes));
 }
 
 export class TriggerScheduleCommand extends Command.Service<TriggerScheduleCommand>()(
   "workbench/TriggerSchedule",
   {
-    args: { scheduleId: Schema.String },
-    success: ScheduleTriggerResponseSchema,
+    args: cp.schedules.triggerSchedule.input.fields,
+    success: cp.schedules.triggerSchedule.output,
     error: WorkbenchApiError,
     invalidates: () => [SchedulesTag, WorkflowsTag, QueueTag, DashboardTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer((args) => api.triggerSchedule(args.scheduleId));
+  static readonly layer = this.toLayer((schedule) => api.ask(cp.schedules.triggerSchedule, schedule));
 }
 
 export class DeleteScheduleCommand extends Command.Service<DeleteScheduleCommand>()(
   "workbench/DeleteSchedule",
   {
-    args: { scheduleId: Schema.String },
-    success: ApiAckResponseSchema,
+    args: cp.schedules.deleteSchedule.input.fields,
+    success: cp.schedules.deleteSchedule.output,
     error: WorkbenchApiError,
     invalidates: () => [SchedulesTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer((args) => api.deleteSchedule(args.scheduleId));
+  static readonly layer = this.toLayer((schedule) => api.ask(cp.schedules.deleteSchedule, schedule));
 }
 
 export class RefreshTagsCommand extends Command.Service<RefreshTagsCommand>()("workbench/RefreshTags", {

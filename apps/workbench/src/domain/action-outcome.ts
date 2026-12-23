@@ -10,9 +10,9 @@ type ActionToast = typeof ActionToast.Type;
  */
 export const scheduleTriggerToast = (
   name: string,
-  result: { readonly outcome?: string; readonly createdRunIds?: ReadonlyArray<string> },
+  result: { readonly outcome: string; readonly createdRunIds: ReadonlyArray<string> },
 ): ActionToast => {
-  const created = result.createdRunIds?.length ?? 0;
+  const created = result.createdRunIds.length;
   if (result.outcome === "triggered" && created > 0) {
     return { tone: "success", message: `Triggered "${name}": ${created} ${created === 1 ? "run" : "runs"} queued` };
   }

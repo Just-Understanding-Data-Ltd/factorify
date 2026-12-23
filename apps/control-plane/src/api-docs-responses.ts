@@ -1,11 +1,5 @@
 /** An example answer of each operation that does not declare its answer yet, by use case id, for the web page of the reference. Long answers are cut short. */
 export const RESPONSE_EXAMPLES: Readonly<Record<string, string>> = {
-  "schedules.list":
-    '{"schedules":[{"id":"sch_1","name":"Morning Batch","cron_expr":"0 7 * * *","timezone":"Europe/London","status":"active","upcomingRuns":["2026-12-22T07:00:00.000Z"]}]}',
-  "schedules.create": '{"ok":true,"schedule":{"id":"sch_1","status":"active","next_run_at":"2026-12-22T07:00:00.000Z"}}',
-  "schedules.trigger": '{"ok":true,"outcome":"triggered","createdRunIds":["run_sched_1"]}',
-  "schedules.update": '{"ok":true,"schedule":{"id":"sch_1","status":"paused"}}',
-  "schedules.delete": '{"ok":true,"deleted":true,"scheduleId":"sch_1"}',
   "runs.get": '{"run":{},"artifacts":[],"metrics":[],"sessions":[],"spans":[],"events":[]}',
   "runs.hierarchy":
     '{"run":{},"breadcrumb":[],"childrenTree":[],"activities":[],"activitiesByStage":{},"spans":[],"events":[],"sessions":[],"agentThread":[]}',

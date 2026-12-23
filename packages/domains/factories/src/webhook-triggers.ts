@@ -21,36 +21,16 @@ import {
   verifyWebhookHmacSha256,
 } from "./webhook-trigger";
 import {
-  type WebhookDeliveryStatus,
+  type WebhookDeliveryOutcome,
   type WebhookFilterRule,
   WebhookFilterRuleSchema,
   type WebhookPayloadMapEntry,
   WebhookPayloadMapEntrySchema,
+  type WebhookTriggerView,
 } from "./webhook-trigger-schema";
 
 export type WebhookTrigger = typeof webhookTriggers.$inferSelect;
 export type WebhookDelivery = typeof webhookDeliveries.$inferSelect;
-
-/** A trigger as operators see it: the signing secret appears only as a hint. */
-export interface WebhookTriggerView {
-  readonly id: string;
-  readonly name: string;
-  readonly factoryId: string;
-  readonly queueId: string;
-  readonly armId: string;
-  readonly secretHint: string;
-  readonly signatureHeader: string;
-  readonly idempotencyHeader: string;
-  readonly filterRules: ReadonlyArray<WebhookFilterRule>;
-  readonly payloadMap: ReadonlyArray<WebhookPayloadMapEntry>;
-  readonly enabled: boolean;
-  readonly totalDeliveries: number;
-  readonly matchedDeliveries: number;
-  readonly lastDeliveryAt: string | null;
-  readonly ingestPath: string;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
 
 export interface CreateWebhookTriggerInput {
   readonly name: string;
@@ -70,12 +50,6 @@ export interface UpdateWebhookTriggerInput {
   readonly queueId?: string;
   readonly armId?: string;
   readonly filterRules?: ReadonlyArray<WebhookFilterRule>;
-}
-
-export interface WebhookDeliveryOutcome {
-  readonly status: WebhookDeliveryStatus;
-  readonly runId?: string;
-  readonly detail: string;
 }
 
 export interface IngestDeliveryInput {

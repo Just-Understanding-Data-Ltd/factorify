@@ -12,7 +12,6 @@ import {
   FactoryRowSchema,
   FactoryShapeSchema,
   RunsPageDataSchema,
-  SchedulesListDataSchema,
   SessionRowSchema,
   WorkflowHierarchyDataSchema,
 } from "@wb/domain/types";
@@ -42,12 +41,12 @@ export class DashboardQuery extends Query.Service<DashboardQuery>()("workbench/D
 }
 
 export class SchedulesQuery extends Query.Service<SchedulesQuery>()("workbench/Schedules", {
-  success: SchedulesListDataSchema,
+  success: cp.schedules.listSchedules.output,
   error: WorkbenchApiError,
   staleTime: "10 seconds",
   tags: [SchedulesTag],
 }) {
-  static readonly layer = this.toLayer(api.listSchedules);
+  static readonly layer = this.toLayer(() => api.ask(cp.schedules.listSchedules, {}));
 }
 
 export class FactoriesQuery extends Query.Service<FactoriesQuery>()("workbench/Factories", {

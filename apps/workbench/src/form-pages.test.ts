@@ -81,7 +81,7 @@ describe("the schedules", () => {
     const first = (name: string) => Locator.make(`the first ${name}`, (root) => Locator.all(root, button(name)).slice(0, 1));
     const skipped = '"Daily" skipped: its previous runs are still active';
     open().expect(text("arm: warm")).toExist().click(first("Trigger Now")).expectHas(triggered)
-      .resolve(TriggerScheduleCommand, { outcome: "skipped", createdRunIds: [] })
+      .resolve(TriggerScheduleCommand, { ok: true, scheduleId: "sch-1", scheduleName: "Daily", factoryId: "articles", queueId: "default", outcome: "skipped", createdRunIds: [], nextRunAt: at })
       .sent(ToastProvider, toast.warning({ id: `sched-${skipped}`, title: skipped }));
     open().click(button("Pause")).expectHas(UpdateScheduleCommand.make({ scheduleId: "sch-1", status: "paused" }).pipe(anyAnswer));
     open().click(button("Resume")).expectHas(UpdateScheduleCommand.make({ scheduleId: "sch-2", status: "active" }).pipe(anyAnswer));
@@ -138,21 +138,21 @@ describe("the schedules", () => {
 describe("the signed webhooks", () => {
   const webhook: WebhookTriggerView = {
     id: "wh-1", name: "CMS", factoryId: "articles", queueId: "default", armId: "auto", secretHint: "..ab", signatureHeader: "X-Signature", idempotencyHeader: "X-Id",
-    filterRules: [], enabled: true, totalDeliveries: 4, matchedDeliveries: 2, lastDeliveryAt: null, ingestPath: "/v1/hooks/wh-1", createdAt: at, updatedAt: at,
+    filterRules: [], payloadMap: [], enabled: true, totalDeliveries: 4, matchedDeliveries: 2, lastDeliveryAt: null, ingestPath: "/v1/hooks/wh-1", createdAt: at, updatedAt: at,
   };
   const open = () => HtmlScene.start(WebhooksSection, {}).loaded("webhooks", [webhook]).loaded("factories", factories);
 
   it("are tested, paused and deleted", () => {
-    open().expect(text("deliveries: 2/4")).toExist().click(button("Test")).expectHas(TestWebhookCommand.make({ id: "wh-1" }).pipe(anyAnswer));
-    open().click(button("Pause")).expectHas(ToggleWebhookCommand.make({ id: "wh-1", enabled: false }).pipe(anyAnswer));
-    open().click(button("Delete webhook")).expectHas(DeleteWebhookCommand.make({ id: "wh-1" }).pipe(anyAnswer));
+    open().expect(text("deliveries: 2/4")).toExist().click(button("Test")).expectHas(TestWebhookCommand.make({ triggerId: "wh-1" }).pipe(anyAnswer));
+    open().click(button("Pause")).expectHas(ToggleWebhookCommand.make({ triggerId: "wh-1", enabled: false }).pipe(anyAnswer));
+    open().click(button("Delete webhook")).expectHas(DeleteWebhookCommand.make({ triggerId: "wh-1" }).pipe(anyAnswer));
   });
 
   it("say how a test went, and warn when it queued nothing", () => {
     const tested = () => open().click(button("Test"));
     tested().resolve(TestWebhookCommand, { ok: true, status: "enqueued", detail: "Enqueued run r1" })
       .sent(ToastProvider, toast.success({ id: "wh-Enqueued run r1", title: "Enqueued run r1" }));
-    tested().resolve(TestWebhookCommand, { ok: false, status: "disabled", detail: "Webhook trigger is paused" })
+    tested().resolve(TestWebhookCommand, { ok: true, status: "disabled", detail: "Webhook trigger is paused" })
       .sent(ToastProvider, toast.warning({ id: "wh-Webhook trigger is paused", title: "Webhook trigger is paused" }));
   });
 

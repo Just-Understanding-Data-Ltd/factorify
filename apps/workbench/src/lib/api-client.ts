@@ -37,13 +37,7 @@ import {
   RunHierarchyResponseSchema,
   RunsPageDataSchema,
   RuntimeMetricsSchema,
-  ScheduleTriggerResponseSchema,
-  SchedulesListDataSchema,
   SessionRowSchema,
-  WebhookCreatedSchema,
-  WebhookResponseSchema,
-  WebhookTestResultSchema,
-  WebhookTriggerViewSchema,
   WorkerRowSchema,
   type AttachmentRef,
   type DashboardSnapshotData,
@@ -258,12 +252,6 @@ export const submitReview = ({ runId, factoryId, approvalId, verdict, to, ...rem
 export const answerComparison = (answer: Omit<Input<typeof cp.comparisons.answerComparison>, "reviewer">) =>
   ask(cp.comparisons.answerComparison, { ...answer, reviewer: REVIEWER });
 
-export const listSchedules = () => call(SchedulesListDataSchema, cp.schedules.listSchedules, {});
-export const createSchedule = (p: Input<typeof cp.schedules.createSchedule>) => call(ApiAckResponseSchema, cp.schedules.createSchedule, p);
-export const updateSchedule = (p: Input<typeof cp.schedules.updateSchedule>) => call(ApiAckResponseSchema, cp.schedules.updateSchedule, p);
-export const triggerSchedule = (scheduleId: string) => call(ScheduleTriggerResponseSchema, cp.schedules.triggerSchedule, { scheduleId });
-export const deleteSchedule = (scheduleId: string) => call(ApiAckResponseSchema, cp.schedules.deleteSchedule, { scheduleId });
-
 export const listEvents = (filters: Omit<Input<typeof cp.events.eventLog>, "limit">) => call(EventsPageSchema, cp.events.eventLog, { ...filters, limit: "40" });
 export const listSessions = (runId?: string) =>
   call(Schema.Struct({ sessions: Schema.Array(SessionRowSchema) }), cp.sessions.listSessions, { runId }).pipe(Effect.map((r) => r.sessions));
@@ -290,14 +278,6 @@ export const submitProviderOAuthCode = (providerId: string, flowId: string, code
   call(ProviderOAuthFlowResponseSchema, cp.providers.submitProviderOAuthCode, { providerId, flowId, code });
 export const cancelProviderOAuth = (providerId: string, flowId: string) =>
   call(ProviderOAuthFlowResponseSchema, cp.providers.cancelProviderOAuth, { providerId, flowId });
-
-export const listWebhooks = () =>
-  call(Schema.Struct({ triggers: Schema.Array(WebhookTriggerViewSchema) }), cp.webhooks.listWebhooks, {}).pipe(Effect.map((r) => r.triggers));
-export const createWebhook = (p: Input<typeof cp.webhooks.createWebhook>) => call(WebhookCreatedSchema, cp.webhooks.createWebhook, p);
-export const updateWebhook = (triggerId: string, p: Omit<Input<typeof cp.webhooks.updateWebhook>, "triggerId">) =>
-  call(WebhookResponseSchema, cp.webhooks.updateWebhook, { ...p, triggerId });
-export const deleteWebhook = (triggerId: string) => call(ApiAckResponseSchema, cp.webhooks.deleteWebhook, { triggerId });
-export const testWebhook = (triggerId: string) => call(WebhookTestResultSchema, cp.webhooks.testWebhook, { triggerId, rawBody: "{}" });
 
 export const listBenchmarks = () =>
   call(Schema.Struct({ suites: Schema.Array(BenchmarkSuiteSummarySchema) }), cp.benchmarks.listBenchmarks, {}).pipe(Effect.map((r) => r.suites));

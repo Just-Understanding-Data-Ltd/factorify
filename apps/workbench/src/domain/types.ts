@@ -1,8 +1,8 @@
+import { type AnswerOf, type controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { Schema } from "effect";
 import {
   AttachmentRefSchema,
   BenchmarkComparisonMatrix,
-  WebhookFilterRuleSchema,
   WorkflowDetailViewConfigSchema,
   WorkflowViewSectionIdSchema,
   WorkflowViewTabIdSchema,
@@ -432,50 +432,10 @@ export const BanditsPageDataSchema = Schema.Struct({
 });
 export type BanditsPageData = typeof BanditsPageDataSchema.Type;
 
-/** POST /v1/schedules/:id/trigger: only "triggered" with runs enqueued anything. */
-export const ScheduleTriggerResponseSchema = Schema.Struct({
-  ok: Schema.optionalKey(Schema.Boolean),
-  outcome: Schema.optionalKey(Schema.Literals(["triggered", "skipped", "buffered", "duplicate"])),
-  createdRunIds: Schema.optionalKey(Schema.Array(Schema.String)),
-});
 export const ApiAckResponseSchema = Schema.Struct({ ok: Schema.optionalKey(Schema.Boolean) });
-const CronPresetSchema = Schema.Struct({
-  id: Schema.String,
-  label: Schema.String,
-  cronExpr: Schema.String,
-  description: Schema.String,
-});
 
-const WorkflowScheduleRowSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  factory_id: Schema.String,
-  queue_id: Schema.String,
-  arm_id: Schema.String,
-  cron_expr: Schema.String,
-  timezone: Schema.String,
-  status: Schema.Literals(["active", "paused"]),
-  overlap_policy: Schema.Literals(["skip", "allow", "buffer_one", "cancel_other"]),
-  batch_size: Schema.Number,
-  priority: Schema.Literals(["high", "normal", "low"]),
-  payload_json: Schema.String,
-  next_run_at: Schema.String,
-  last_run_at: NullableString,
-  last_run_id: NullableString,
-  total_runs: Schema.Number,
-  skipped_runs: Schema.Number,
-  buffered_pending: Schema.Number,
-  last_error: NullableString,
-  created_at: Schema.String,
-  updated_at: Schema.String,
-  upcomingRuns: Schema.Array(Schema.String),
-});
-export type WorkflowScheduleRow = typeof WorkflowScheduleRowSchema.Type;
+export type WorkflowScheduleRow = AnswerOf<typeof cp.schedules.listSchedules>["schedules"][number];
 
-export const SchedulesListDataSchema = Schema.Struct({
-  schedules: Schema.Array(WorkflowScheduleRowSchema),
-  presets: Schema.Array(CronPresetSchema),
-});
 const ProviderOAuthFlowViewSchema = Schema.Struct({
   flowId: Schema.String,
   providerId: Schema.String,
@@ -521,25 +481,7 @@ export const ProviderCredentialViewSchema = Schema.Struct({
 });
 export type ProviderCredentialView = typeof ProviderCredentialViewSchema.Type;
 
-export const WebhookTriggerViewSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  factoryId: Schema.String,
-  queueId: Schema.String,
-  armId: Schema.String,
-  secretHint: Schema.String,
-  signatureHeader: Schema.String,
-  idempotencyHeader: Schema.String,
-  filterRules: Schema.Array(WebhookFilterRuleSchema),
-  enabled: Schema.Boolean,
-  totalDeliveries: Schema.Number,
-  matchedDeliveries: Schema.Number,
-  lastDeliveryAt: NullableString,
-  ingestPath: Schema.String,
-  createdAt: Schema.String,
-  updatedAt: Schema.String,
-});
-export type WebhookTriggerView = typeof WebhookTriggerViewSchema.Type;
+export type WebhookTriggerView = AnswerOf<typeof cp.webhooks.listWebhooks>["triggers"][number];
 
 const BenchmarkSuiteSchema = Schema.Struct({
   id: Schema.String,
@@ -602,17 +544,7 @@ export type AuditPage = typeof AuditPageSchema.Type;
 
 export const ProviderResponseSchema = Schema.Struct({ provider: ProviderCredentialViewSchema });
 export const ProviderOAuthFlowResponseSchema = Schema.Struct({ flow: ProviderOAuthFlowViewSchema });
-export const WebhookResponseSchema = Schema.Struct({ trigger: WebhookTriggerViewSchema });
-/** POST /v1/webhooks: the signing secret is shown once, here, and never again. */
-export const WebhookCreatedSchema = Schema.Struct({ trigger: WebhookTriggerViewSchema, signingSecretOnce: Schema.String });
-export type WebhookCreated = typeof WebhookCreatedSchema.Type;
 
-export const WebhookTestResultSchema = Schema.Struct({
-  ok: Schema.Boolean,
-  status: Schema.String,
-  runId: Schema.optionalKey(Schema.String),
-  detail: Schema.String,
-});
 const BenchmarkSuiteRefSchema = Schema.Struct({ id: Schema.String, name: Schema.String });
 
 export const BenchmarkSuiteCreatedSchema = Schema.Struct({ suite: BenchmarkSuiteRefSchema });

@@ -19,4 +19,48 @@ export const WebhookPayloadMapEntrySchema = Schema.Struct({
 
 export type WebhookPayloadMapEntry = typeof WebhookPayloadMapEntrySchema.Type;
 
-export type WebhookDeliveryStatus = "enqueued" | "filtered" | "duplicate" | "unauthorized" | "disabled" | "not_found";
+/** A trigger as operators see it: the signing secret appears only as a hint. */
+export const WebhookTriggerViewSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  factoryId: Schema.String,
+  queueId: Schema.String,
+  armId: Schema.String,
+  secretHint: Schema.String,
+  signatureHeader: Schema.String,
+  idempotencyHeader: Schema.String,
+  filterRules: Schema.Array(WebhookFilterRuleSchema),
+  payloadMap: Schema.Array(WebhookPayloadMapEntrySchema),
+  enabled: Schema.Boolean,
+  totalDeliveries: Schema.Finite,
+  matchedDeliveries: Schema.Finite,
+  lastDeliveryAt: Schema.NullOr(Schema.String),
+  ingestPath: Schema.String,
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+});
+export type WebhookTriggerView = typeof WebhookTriggerViewSchema.Type;
+
+/** A delivery as it is kept: one that was refused, or seen before, leaves none. */
+export const WebhookDeliverySchema = Schema.Struct({
+  id: Schema.String,
+  trigger_id: Schema.String,
+  delivery_key: Schema.String,
+  status: Schema.Literals(["enqueued", "filtered"]),
+  enqueued_run_id: Schema.NullOr(Schema.String),
+  detail: Schema.String,
+  created_at: Schema.String,
+  /** The hash of the text its signature covers, which counts once; null for an operator's test. */
+  signed_sha256: Schema.NullOr(Schema.String),
+});
+
+const WebhookDeliveryStatusSchema = Schema.Literals(["enqueued", "filtered", "duplicate", "unauthorized", "disabled", "not_found"]);
+export type WebhookDeliveryStatus = typeof WebhookDeliveryStatusSchema.Type;
+
+/** What became of a delivery. */
+export const WebhookDeliveryOutcomeSchema = Schema.Struct({
+  status: WebhookDeliveryStatusSchema,
+  runId: Schema.optionalKey(Schema.String),
+  detail: Schema.String,
+});
+export type WebhookDeliveryOutcome = typeof WebhookDeliveryOutcomeSchema.Type;
