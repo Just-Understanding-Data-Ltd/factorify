@@ -384,7 +384,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
     });
 
   /** Run the handler and save what came of it. Uninterruptible, but for the handler itself. */
-  const perform = (step: NamedStep, { runSpentMillicents, startedBefore = false, feedback: told }: Begun): Effect.Effect<Next, JournalError> =>
+  const perform = (step: NamedStep, { runSpentMillicents, spendLimit, startedBefore = false, feedback: told }: Begun): Effect.Effect<Next, JournalError> =>
     Effect.gen(function* () {
       const { name, kind } = step;
       const startedAt = yield* Clock.currentTimeMillis;
@@ -412,7 +412,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       };
       // An older control plane only says it when the run is opened.
       const feedback = told ?? (open.feedback?.step === name ? open.feedback : undefined);
-      const exit = yield* host.tools({ name, needs: step.needs, run: open, runSpentMillicents, feedback, report, notes: notesOf(name) }).pipe(
+      const exit = yield* host.tools({ name, needs: step.needs, run: open, runSpentMillicents, spendLimit, feedback, report, notes: notesOf(name) }).pipe(
         Effect.flatMap((tools) =>
           Effect.provideService(inTime(step), StepContext, {
             runId,

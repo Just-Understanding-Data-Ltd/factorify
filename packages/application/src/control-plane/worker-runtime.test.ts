@@ -161,6 +161,8 @@ describe("paidCallRefusal", () => {
     });
     expect(paidCallRefusal(limits, { providerId: "other", estimatedMillicents: 1 })?.errorSignature).toBe("spend_refused:provider-blocked");
     expect(paidCallRefusal(limits, { providerId: "other", estimatedMillicents: 0 })).toBeUndefined();
+    const today = { ...limits, perRunMaxMillicents: null, spendLimit: { cap: "queue", millicents: 100 } } as const;
+    expect(paidCallRefusal(today, { providerId: "fal", estimatedMillicents: 1 })).toMatchObject({ errorSignature: "spend_refused:queue", retryable: true });
     expect(paidCallRefusal(undefined, { providerId: "other", estimatedMillicents: 1 })).toBeUndefined();
   });
 });

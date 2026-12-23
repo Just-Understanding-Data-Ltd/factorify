@@ -51,7 +51,7 @@ const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readon
   return {
     ledger,
     /** One attempt, with the ledger told of what is saved as workflow-run.ts does. */
-    attempt: (flow: AnyWorkflow, memory: ReturnType<typeof memoryRun>) => {
+    attempt: (flow: AnyWorkflow, memory: Pick<ReturnType<typeof memoryRun>, "claim">) => {
       const journal = memory.claim();
       return Effect.runPromise(
         runWorkflow(flow, {
@@ -101,6 +101,23 @@ describe("generate on a worker", () => {
     const refused = memory.entries().find(({ name }) => name === "two")?.outcome;
     expect(refused?.ok === false && refused.error.signature).toContain("spend");
     expect(ledger.total()).toBe(4000);
+  });
+
+  // @spec INV-DISPATCH-031
+  it("puts the run down before a job that would pass what is left of the day", async () => {
+    const flow = workflow("film", options, () => clip("clip", "Low tide"));
+    const provider = fakeMedia();
+    const { attempt } = machine({ media: [provider] });
+    const memory = memoryRun({ workflow: flow, input: null });
+    const day = (millicents: number) => ({
+      claim: () => {
+        const journal = memory.claim();
+        return { ...journal, startStep: (each: Parameters<typeof journal.startStep>[0]) => Effect.map(journal.startStep(each), (reply) => (reply.next === "run" ? { ...reply, spendLimit: { cap: "daily" as const, millicents } } : reply)) };
+      },
+    });
+    expect(await attempt(flow, day(3_999))).toMatchObject({ end: "released", reason: "retry" });
+    expect(provider.paid).toHaveLength(0);
+    expect(await attempt(flow, day(4_000))).toMatchObject({ status: "completed" });
   });
 
   it("hands the run to a worker that has the provider", async () => {

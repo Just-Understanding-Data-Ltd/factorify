@@ -18,6 +18,7 @@ import type {
   LeaveRunInput,
   LeaveRunReply,
   OpenRun,
+  RunSpendLimit,
   StartStepInput,
   StartStepReply,
   StopStepInput,
@@ -144,6 +145,7 @@ export interface StepHost {
     readonly needs: ReadonlyArray<string>;
     readonly run: OpenRun;
     readonly runSpentMillicents: number;
+    readonly spendLimit?: RunSpendLimit | undefined;
     readonly feedback: Feedback | undefined;
     readonly report: StepReport;
     readonly notes: StepNotes;

@@ -6,7 +6,7 @@ import { type ClaimSpendLimits, readWorkerQueues, type WorkerQueueSettings } fro
 import { memoryNotes, tinyFile } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
 import type { HostTools } from "@factorify/sdk";
-import type { OpenRun } from "@factorify/sdk/protocol";
+import type { OpenRun, RunSpendLimit } from "@factorify/sdk/protocol";
 import { failureOf, fakeR2Config, must, openFakeR2, run } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -75,13 +75,14 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   const open: OpenRun = { workflow: { name: "tea", version: 1 }, title: "Tea", input: {}, arm: options.arm ?? {}, passMark: 80, finished: [] };
   const costs: Array<readonly [string, number, string | undefined]> = [];
   const sessions = new Map<string, string>();
-  const step = async (name: string, runSpentMillicents = 0, needs: ReadonlyArray<string> = []): Promise<HostTools> => {
+  const step = async (name: string, runSpentMillicents = 0, needs: ReadonlyArray<string> = [], spendLimit?: RunSpendLimit): Promise<HostTools> => {
     const tools = await Effect.runPromise(
       host.tools({
         name,
         needs,
         run: open,
         runSpentMillicents,
+        spendLimit,
         feedback: undefined,
         notes: memoryNotes(),
         report: {
@@ -397,6 +398,21 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     ledger.settle("voice", 200);
     expect(await failureOf(askAgent({ instanceId: "openai-compat", prompt: "one" }))).toMatchObject({ signature: "agent_not_configured" });
     expect(ledger.total()).toBe(200);
+  });
+
+  // @spec INV-DISPATCH-031
+  it("refuses a paid agent for today once the day's cap leaves the run nothing, by what was said last and also without a cap of its own", async () => {
+    const { step } = await claimed();
+    const ask = async (name: string, spendLimit?: RunSpendLimit) => failureOf((await step(name, 90, [], spendLimit)).askAgent({ instanceId: "openai-compat", prompt: "one" }));
+    // It gets as far as its settings.
+    expect(await ask("one", { cap: "daily", millicents: 91 })).toMatchObject({ signature: "agent_not_configured" });
+    expect(await ask("two", { cap: "daily", millicents: 90 })).toMatchObject({ signature: "spend_refused:daily", retryable: true });
+    expect(await ask("three", { cap: "queue", millicents: 90 })).toMatchObject({ signature: "spend_refused:queue", retryable: true });
+    const own = await ask("four", { cap: "per-run", millicents: 90 });
+    expect(own).toMatchObject({ signature: "spend_refused:per-run" });
+    expect(own.retryable).toBeUndefined();
+    // The cap was raised.
+    expect(await ask("five")).toMatchObject({ signature: "agent_not_configured" });
   });
 
   it("owes less once a step corrects an estimate it had noted", async () => {

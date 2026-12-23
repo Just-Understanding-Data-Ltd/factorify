@@ -82,14 +82,18 @@ import {
 } from "@factorify/sdk/protocol";
 import type { EventBus } from "../adapters";
 import { storeRunText } from "../artifacts";
+import { runSpendLimit } from "../claim-rules";
 import { announceChildSpawn, childSpawnContext } from "../child-spawn";
 import type { SqliteDb } from "../db/sqlite";
 import type { Instrumentation } from "../instrumentation";
-import { newHexId } from "@factorify/runtime";
+import { newHexId, utcDayStart } from "@factorify/runtime";
 import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../schemas";
 import { adaptQueueLimit } from "../queue-limit";
 import { refuse } from "../use-case";
+import { isRefusedForToday } from "../worker-runtime";
+
+const DAY_MS = 86_400_000;
 
 const tooLarge = (outcome: EntryOutcome, what: string): ControlPlaneError | undefined => {
   const size = JSON.stringify(outcome.ok ? outcome.value : outcome.error).length;
@@ -199,9 +203,11 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           const feedback = feedbackFor(runId, name);
           // By its times too, for a worker that asks again because it never got the answer.
           const wasLeft = row !== undefined && (row.attempt !== attempt || row.started_at !== row.created_at);
+          const spendLimit = runSpendLimit(orm, run, deps.getConfig(), at);
           const reply: StartStepReply = {
             next: "run",
             runSpentMillicents: run.cost_millicents,
+            ...(spendLimit ? { spendLimit } : {}),
             ...(wasLeft || wasCutOff(orm, runId, name) ? { startedBefore: true } : {}),
             ...(feedback ? { feedback } : {}),
           };
@@ -251,8 +257,8 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           const oversize = tooLarge(outcome, `step "${name}"`);
           if (oversize) return oversize;
           if (!outcome.ok && input.retryable === true) {
-            const used = attemptsUsed(orm, runId);
-            if (used < deps.getConfig().retry.maxAttempts) return { reply: { next: "retry" }, ...(noteRetry(orm, row, at) ? { reported: run } : {}) };
+            const mayRetry = isRefusedForToday(outcome.error.signature) || attemptsUsed(orm, runId) < deps.getConfig().retry.maxAttempts;
+            if (mayRetry) return { reply: { next: "retry" }, ...(noteRetry(orm, row, at) ? { reported: run } : {}) };
           }
           finishEntry(orm, row, { outcome, at, attempt, workerId, durationMs: input.durationMs, score, blockers, artifact, agents });
           if (artifact) recordStepOutput(orm, { runId, ...artifact }, at);
@@ -441,7 +447,8 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         if (pendingCancelRequest(orm, runId) !== undefined) {
           return { complete: { runId, attempt, stageId, ok: false, durationMs: 0, errorSignature: "cancelled" } };
         }
-        if (because.reason === "retry") {
+        const isForToday = because.reason === "retry" && isRefusedForToday(because.error.signature);
+        if (because.reason === "retry" && !isForToday) {
           const { signature: errorSignature, message: errorMessage } = because.error;
           return { complete: { runId, attempt, stageId, ok: false, retryable: true, durationMs: 0, errorSignature, errorMessage } };
         }
@@ -470,7 +477,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             ended: "let_go",
           }),
         ];
-        const requeue = (reason: string, needs: string | null): LeaveDecision => {
+        const requeue = (reason: string, needs: string | null, more: { readonly not_before?: string; readonly last_error?: string } = {}): LeaveDecision => {
           const queued = transitionRun(orm, {
             runId,
             from: ["running"],
@@ -478,12 +485,21 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             kind: "release",
             actor: `worker:${workerId}`,
             reason,
-            set: { ...CLEAR_RUN_LEASE, current_stage: stageId, not_before: null, required_capabilities: needs },
+            set: { ...CLEAR_RUN_LEASE, current_stage: stageId, not_before: null, required_capabilities: needs, ...more },
             at,
             event: { stageId, workerId },
           });
           return { status: "queued", events: [...transitionEvents(queued), ...close("handed_on")], reviews: [] };
         };
+        if (because.reason === "retry") {
+          // The claim holds the run while the cap is spent, and lets it go on when a person raises it. When a
+          // little is left, too little for this call, only the day after the one it was refused on helps.
+          const left = runSpendLimit(orm, run, deps.getConfig(), at);
+          const isSpent = left !== undefined && left.millicents <= run.cost_millicents;
+          const refusedOn = utcDayStart(new Date(findEntry(orm, runId, stageId)?.started_at ?? at));
+          const nextDay = new Date(Date.parse(refusedOn) + DAY_MS).toISOString();
+          return requeue("spend_cap_reached", null, { last_error: because.error.message, ...(isSpent ? {} : { not_before: nextDay }) });
+        }
         if (because.reason === "elsewhere") {
           return requeue("step_needs_another_worker", because.needs.length > 0 ? JSON.stringify(because.needs) : null);
         }

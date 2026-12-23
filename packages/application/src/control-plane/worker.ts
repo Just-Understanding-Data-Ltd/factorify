@@ -27,6 +27,7 @@ export {
 } from "@domains/hosts/api";
 export type { WorkerOAuthReport } from "@domains/agents";
 export type { ClaimSpendLimits } from "@domains/spend/api";
+export type { PaidCallLimits } from "@domains/spend";
 export {
   buildR2SignedRequest,
   type FactoryEventPayloadValue,

@@ -43,6 +43,8 @@ const QueueAdmissionRows = Schema.Array(
   }),
 );
 
+const SpendLeftRows = Schema.Array(Schema.Struct({ millicents: Schema.Number }));
+
 /** Why a queue leases no run now. */
 export type QueueRefusal =
   | { readonly reason: "missing" | "paused" | "draining" }
@@ -80,6 +82,14 @@ export const queueRefusal = (
   if (running >= limit) return { reason: "full", running, limit };
   return capMillicents !== null && spentMillicents >= capMillicents ? { reason: "spent", spentMillicents, capMillicents } : undefined;
 };
+
+/** What is left of a queue's own cap on what is billed since `dayStartIso` (UTC midnight); undefined when it has none. */
+export const queueSpendLeft = (db: ControlPlaneSqlite, queueId: string, dayStartIso: string): number | undefined =>
+  Schema.decodeUnknownSync(SpendLeftRows)(
+    db.all(sql`SELECT q.spend_cap_millicents - (SELECT COALESCE(SUM(s.millicents), 0) FROM spend_entries s
+        WHERE s.queue_id = q.id AND s.cost_kind = 'billed' AND s.created_at >= ${dayStartIso}) AS millicents
+      FROM queues q WHERE q.id = ${queueId} AND q.spend_cap_millicents IS NOT NULL`),
+  )[0]?.millicents;
 
 /** Billed over all queues since `dayStartIso` (UTC midnight), with what the runs under way may still bill under `perRunCapMillicents`. */
 export const spentToday = (

@@ -223,7 +223,7 @@ invariants:
     subsystem: events
     test_ref: packages/application/src/control-plane/use-cases/operations.test.ts
   - id: INV-DISPATCH-031
-    rule: "While a per-run spend cap is enforced, the control plane shall count what the running runs may still spend under it against the daily cap and against their queue's cap when a worker claims, so that runs claimed together cannot pass those caps together; at most the last run claimed can pass one."
+    rule: "While a per-run spend cap is enforced, the control plane shall count what the running runs may still spend under it against the daily cap and against their queue's cap when a worker claims, so that runs claimed together cannot pass those caps together; at most the last run claimed can pass one. When a step starts, the control plane shall say which leaves the run the least, its own cap, what is left of the day's or what is left of its queue's, and how much that is, and the worker shall check every paid call against what it was told last and refuse one that would pass it, naming the cap. Runs that go on at the same time can still pass a cap of the day by what each buys within one step."
     enforcement: integration_test
     subsystem: workers
     test_ref: packages/application/src/control-plane/run-workflow/spend-caps.test.ts
@@ -377,6 +377,11 @@ invariants:
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-DISPATCH-071
+    rule: "When the cap of the day or of a run's queue refuses a paid call of the run, the control plane shall put the run back on its queue without using up a try, and shall not lease it again that UTC day, unless the cap was spent and is raised. The run shall then go on with its finished steps."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/application/src/control-plane/run-workflow/spend-caps.test.ts
 
 failure_modes:
   - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."

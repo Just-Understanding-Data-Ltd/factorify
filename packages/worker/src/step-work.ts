@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { accessSync, constants, copyFileSync, mkdirSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, extname, join, resolve, sep } from "node:path";
 import {
-  type ClaimSpendLimits,
+  type PaidCallLimits,
   pendingOperatorTurn,
   putR2File,
   sha256OfFile,
@@ -63,7 +63,7 @@ export interface AgentQuestion extends WantedSettings {
   /** A conversation to carry on. What was said in it after the thread's last answer is left out. */
   readonly thread?: AgentThread | undefined;
   readonly tools?: ReadonlyArray<TurnTool> | undefined;
-  readonly spendLimits: ClaimSpendLimits | undefined;
+  readonly spendLimits: PaidCallLimits | undefined;
   /** The messages that the attempt's questions answer or carry on from, so that no two take the same one. */
   readonly answering: Set<string>;
   /** Told what the question has cost so far, each time its agent names a price. */

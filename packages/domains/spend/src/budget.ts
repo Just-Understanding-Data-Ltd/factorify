@@ -1,17 +1,23 @@
 import type { ClaimSpendLimits } from "./api";
 
+/** What a paid call is checked against: what the claim said, and what the worker has heard since. */
+export interface PaidCallLimits extends ClaimSpendLimits {
+  /** The cap that left the run the least when it last started a step, and what the run may have cost in all to stay within it. */
+  readonly spendLimit?: { readonly cap: "per-run" | "daily" | "queue"; readonly millicents: number } | undefined;
+}
+
 export interface PaidCallRefusal {
-  readonly trippedCap: "provider-blocked" | "per-run";
+  readonly trippedCap: "provider-blocked" | "per-run" | "daily" | "queue";
   readonly reason: string;
 }
 
-/** What stops a run from making a paid call, or undefined when nothing does. The claim holds the caps of a queue and of a day. */
+/** What stops a run from making a paid call, or undefined when nothing does. */
 export const checkPaidCall = (
-  limits: ClaimSpendLimits,
+  limits: PaidCallLimits,
   call: { readonly providerId: string; readonly estimatedMillicents: number },
 ): PaidCallRefusal | undefined => {
   if (call.estimatedMillicents <= 0) return undefined;
-  const { perRunMaxMillicents, allowedBilledProviders } = limits;
+  const { perRunMaxMillicents, allowedBilledProviders, spendLimit } = limits;
   if (allowedBilledProviders.length > 0 && !allowedBilledProviders.includes(call.providerId)) {
     return {
       trippedCap: "provider-blocked",
@@ -19,8 +25,15 @@ export const checkPaidCall = (
     };
   }
   const total = limits.runSpentMillicents + call.estimatedMillicents;
+  // First, because it is for good: tomorrow does not help a run that has reached its own cap.
   if (perRunMaxMillicents !== null && total > perRunMaxMillicents) {
     return { trippedCap: "per-run", reason: `Run AI spend cap exceeded (${total} > ${perRunMaxMillicents} millicents)` };
   }
-  return undefined;
+  if (spendLimit === undefined || total <= spendLimit.millicents) return undefined;
+  const { cap, millicents } = spendLimit;
+  const reason =
+    cap === "per-run"
+      ? `Run AI spend cap exceeded (${total} > ${millicents} millicents)`
+      : `${cap === "daily" ? "Today's spend cap" : "Today's spend cap of the queue"} does not leave enough for this call: with it the run would have cost ${total} millicents, and it may cost ${millicents} today`;
+  return { trippedCap: cap, reason };
 };

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ClaimSpendLimits, paidCallRefusal } from "@factorify/application/control-plane/worker";
+import { type PaidCallLimits, paidCallRefusal } from "@factorify/application/control-plane/worker";
 import { boundedTurn, makeTurnLog, type TurnFailure, type TurnOutput, type TurnTool, untilAborted, type WantedSettings } from "@factorify/provider-core";
 import { providerForProtocol } from "@factorify/provider-registry";
 import { Duration, Effect } from "effect";
@@ -48,7 +48,7 @@ interface AgentTurn {
   readonly signal: AbortSignal;
   /** The first wait before the control plane is asked again to store the answer. */
   readonly retryBaseMs: number;
-  readonly spendLimits?: ClaimSpendLimits | undefined;
+  readonly spendLimits?: PaidCallLimits | undefined;
   /** Told what the turn has cost so far, each time the agent names a price. */
   readonly onSpend?: ((spend: Spend) => void) | undefined;
   /** The step whose work the turn is. */

@@ -1,4 +1,4 @@
-import { getTableColumns } from "drizzle-orm";
+import { eq, getTableColumns } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { factoryRuns } from "@domains/factory-runs/schema";
 import { spendEntries } from "@domains/spend/schema";
@@ -6,7 +6,7 @@ import { inTransaction, refuse } from "@factorify/runtime";
 import { rowBuilder } from "@factorify/testing";
 import { failureOf, openTestDb, run } from "@factorify/testing/testing";
 import { QueueSchema } from "./api";
-import { queueRefusal, spentToday } from "./control-plane-queues";
+import { queueRefusal, queueSpendLeft, spentToday } from "./control-plane-queues";
 import { clearQueueFailures, countQueueFailure, ensureIntakeQueue, findQueue, listQueues, setQueueStatus, upsertQueue } from "./queue-rows";
 import { queues } from "./schema";
 
@@ -133,6 +133,19 @@ describe("what was spent today", () => {
       db.insert(spendEntries).values(anEntry({ cost_kind: "billed", ...entry })).run();
     }
     expect(spent()).toBe(12);
+  });
+
+  // @spec INV-DISPATCH-031
+  it("says what is left of a queue's own cap today, and nothing for one without a cap", () => {
+    const db = open();
+    for (const id of ["q", "other"]) ensureIntakeQueue(db, { id, updatedAt: AT });
+    expect(queueSpendLeft(db, "q", MIDNIGHT)).toBeUndefined();
+    db.update(queues).set({ spend_cap_millicents: 100 }).run();
+    for (const entry of [{ queue_id: "q" }, { queue_id: "other" }, { queue_id: "q", created_at: "2026-05-31T23:59:59.999Z" }, { queue_id: "q", cost_kind: "subscription-equivalent" }]) {
+      db.insert(spendEntries).values(anEntry({ cost_kind: "billed", created_at: AT, millicents: 120, ...entry })).run();
+    }
+    db.update(queues).set({ spend_cap_millicents: 150 }).where(eq(queues.id, "other")).run();
+    expect(["q", "other"].map((id) => queueSpendLeft(db, id, MIDNIGHT))).toEqual([-20, 30]);
   });
 
   // @spec INV-DISPATCH-031

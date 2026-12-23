@@ -1,3 +1,4 @@
+import type { ClaimSpendLimits, PaidCallLimits } from "@factorify/application/control-plane/worker";
 import type { OwedSpend } from "./owed-spend";
 import type { Spend } from "./runtime-config";
 
@@ -11,11 +12,14 @@ export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void
   let told = 0;
   let atStart: number | undefined;
   let settled = 0;
+  let spendLimit: PaidCallLimits["spendLimit"];
   const owed = new Map<string, { readonly costMillicents: number; readonly providerId?: string | undefined }>();
   const stillOwed = (): ReadonlyArray<OwedSpend> => [...owed].flatMap(([step, spend]) => (spend.costMillicents !== 0 ? [{ step, ...spend }] : []));
+  const total = (): number => [...owed.values()].reduce((sum, { costMillicents }) => sum + costMillicents, Math.max(told, (atStart ?? 0) + settled));
   return {
-    /** The control plane's own total, given when a step starts. */
-    known: (runSpentMillicents: number): void => {
+    /** The control plane's own total, and what it lets the run spend now, given when a step starts. */
+    known: (runSpentMillicents: number, limit?: PaidCallLimits["spendLimit"]): void => {
+      spendLimit = limit;
       atStart ??= runSpentMillicents;
       told = Math.max(told, runSpentMillicents);
     },
@@ -35,7 +39,12 @@ export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void
       settled += costMillicents;
       if (owed.delete(step)) onOwed(stillOwed());
     },
-    total: (): number => [...owed.values()].reduce((sum, { costMillicents }) => sum + costMillicents, Math.max(told, (atStart ?? 0) + settled)),
+    total,
+    /** What the next paid call is checked against. A queue's cap holds also when the claim named no limits. */
+    limits: (claimed: ClaimSpendLimits | undefined): PaidCallLimits | undefined =>
+      claimed === undefined && spendLimit === undefined
+        ? undefined
+        : { perRunMaxMillicents: null, allowedBilledProviders: [], ...claimed, runSpentMillicents: total(), spendLimit },
     owed: stillOwed,
   };
 };
