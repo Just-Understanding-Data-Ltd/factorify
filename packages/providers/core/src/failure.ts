@@ -1,8 +1,8 @@
 import { TurnFailure, type TurnFailureReason, type TurnTool } from "./contract";
 
-/** 429 counts only as a number of its own: a time, a size or an amount may have the same digits. */
+/** 429 counts only as a number of its own: a time, a size, a line of a program or an id may have the same digits. */
 export const isRateLimitMsg = (text: string): boolean =>
-  /rate.?limit|(?<![\d.,])429(?![.,]?\d)|quota.?exceeded|usage limit|hit your (usage )?limit|overloaded/i.test(text);
+  /rate.?limit|(?<![\d.,])429(?![.,:]?\d|[a-z])|quota.?exceeded|usage limit|hit your (usage )?limit|overloaded/i.test(text);
 
 const SIGNED_OUT =
   /not (?:logged|signed) in|(?:run|use) [`'"]?[\w -]*\/?login|please (?:log|sign) ?in|(?:authentication|login|sign-in) (?:is )?required|\bunauthorized\b|\b401\b|(?:invalid|no|incorrect|missing)[ _]api[ _]key/i;
