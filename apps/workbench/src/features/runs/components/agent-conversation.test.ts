@@ -28,6 +28,8 @@ const ran = (status: string, sessions: ReadonlyArray<SessionRow>, over: Partial<
 });
 const providers = [providerView("claude", { offered: { models: [{ id: "opus", label: "Opus 4.5" }], fallbackOptions: [], reportedAt: at(0), workerId: "studio-1" } })];
 
+const busy = new WorkbenchApiError({ status: 503, message: "Busy", path: "/v1" });
+
 const open = (data: WorkflowHierarchyData, props: { readonly stageId?: string; readonly sessionId?: string | null } = {}) =>
   HtmlScene.start(AgentConversation, { runId: "run_1", stageId: "draft", sessionId: null, ...props })
     .loaded("run", data)
@@ -127,6 +129,10 @@ describe("a review that the run waits for", () => {
       .resolve(SubmitReviewCommand, { ok: true })
       .sent(ToastProvider, toast.success({ id: "conversation-review", title: "Approved" }))
       .expect(button("Approve")).toBeDisabled(false);
+  });
+
+  it("can still be answered when the page could not be read again", () => {
+    waiting().loadFailed("run", busy).loadFailed("providers", busy).expect(text("Claude Code, Opus 4.5, high reasoning")).toExist().click(button("Approve")).expectHas(verdict("good"));
   });
 
   it("says why an answer was not taken", () => {

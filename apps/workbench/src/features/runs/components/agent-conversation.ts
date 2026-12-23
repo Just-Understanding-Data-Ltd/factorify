@@ -20,7 +20,7 @@ import { agentInWords, agentName, agentsAsked, conversationAt, conversationsOf, 
 import { Icon } from "@wb/lib/icon";
 import { XIcon } from "@wb/lib/icons";
 import { refresh } from "@wb/lib/queries";
-import { answeredBy, lastLoaded, loadedOr } from "@wb/lib/results";
+import { answeredBy, lastLoaded } from "@wb/lib/results";
 import type { WorkflowHierarchyData } from "@wb/lib/types";
 
 const Verdict = Schema.Literals(["good", "bad", "rewind"]);
@@ -121,7 +121,7 @@ export const AgentConversation = Html.component({
       DraftChanged: ({ isBlank }) => $.evolve({ hasDraft: !isBlank, isWarned: false }),
       Sent: ({ sessionId }) => $.evolve({ picked: sessionId ?? $.model.picked, copy: null }),
       Decided: ({ approvalId, verdict }) => {
-        const data = loadedOr($.queries.run, null);
+        const data = lastLoaded($.queries.run);
         if (data === null || $.model.isDeciding) return $.model;
         return $.evolve({ isDeciding: true }).run(
           SubmitReviewCommand.make({ runId: $.props.runId, factoryId: data.run.factory_id, approvalId, verdict }).pipe(
@@ -169,7 +169,7 @@ export const AgentConversation = Html.component({
                     conversation,
                     runStatus: run.status,
                     step: place.stageId,
-                    agent: session === null ? "No agent has worked on this step yet" : agentInWords(session, agentsAsked(workflowRun?.entries ?? [], session), loadedOr(h.queries.providers, [])),
+                    agent: session === null ? "No agent has worked on this step yet" : agentInWords(session, agentsAsked(workflowRun?.entries ?? [], session), lastLoaded(h.queries.providers) ?? []),
                     // It takes the focus, so that a screen reader says who this is and no button looks pressed.
                     heading: (...words) => dialog.title(dialog.initialFocus(h.h2.attr("tabindex", "-1").class("min-w-0 truncate text-sm font-medium outline-none"))).children(...words),
                   }),
