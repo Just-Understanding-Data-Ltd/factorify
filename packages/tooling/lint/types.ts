@@ -8,8 +8,6 @@ type Visitor = ReturnType<NonNullable<Rule["create"]>>;
 export type Visited<Key extends keyof Visitor> = Parameters<NonNullable<Visitor[Key]>>[0];
 /** A function that has a body. */
 export type FunctionNode = Visited<"FunctionDeclaration"> | Visited<"ArrowFunctionExpression">;
-/** Anything whose type parameters the code inside it can name. */
-export type GenericNode = FunctionNode | Visited<"FunctionExpression"> | Visited<"ClassDeclaration"> | Visited<"TSFunctionType"> | Visited<"TSMethodSignature">;
 /** Anything that can have type parameters and an answer. */
 export type SignatureNode =
   | FunctionNode

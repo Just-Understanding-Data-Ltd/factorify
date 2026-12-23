@@ -11,50 +11,21 @@ const rule = {
   meta: {
     type: "problem",
     schema: [],
-    docs: { description: "Ban Effect services whose type depends on a type parameter." },
+    docs: { description: "Ban Effect services that are made inside something with type parameters." },
     messages: {
       generic:
-        "Effect finds a service by its key, so this one is the same whatever {{name}} is. Declare one service for each type, or put the type parameter on a method.",
+        "Effect finds a service by its key, so this one is the same for every type that the code around it is used with. Declare one service for each type, outside, or put the type parameter on a method.",
     },
   },
   create(context) {
     const nameOf = effectNames(context);
-    /** @param {import('../types.ts').AstNode} callee */
-    const makesService = (callee) => /^Context\.(?:Service|Reference)$/.test(nameOf(callee));
-
-    /** The type parameters of everything around the code being read, from the outside in. @type {Array<ReadonlySet<string>>} */
-    const around = [];
-    /** How much of that is around the service whose type arguments are being read. @type {number | undefined} */
-    let aroundService;
-    /** @param {import('../types.ts').GenericNode} node */
-    const enter = (node) => void around.push(new Set(node.typeParameters?.params.map(({ name }) => name.name)));
-    const leave = () => void around.pop();
     return {
-      FunctionDeclaration: enter,
-      "FunctionDeclaration:exit": leave,
-      FunctionExpression: enter,
-      "FunctionExpression:exit": leave,
-      ArrowFunctionExpression: enter,
-      "ArrowFunctionExpression:exit": leave,
-      ClassDeclaration: enter,
-      "ClassDeclaration:exit": leave,
-      ClassExpression: enter,
-      "ClassExpression:exit": leave,
-      TSFunctionType: enter,
-      "TSFunctionType:exit": leave,
-      TSMethodSignature: enter,
-      "TSMethodSignature:exit": leave,
-      TSTypeParameterInstantiation({ parent }) {
-        if (aroundService === undefined && parent.type === "CallExpression" && makesService(parent.callee)) aroundService = around.length;
-      },
-      "TSTypeParameterInstantiation:exit"({ parent }) {
-        if (parent.type === "CallExpression" && makesService(parent.callee)) aroundService = undefined;
-      },
-      TSTypeReference({ typeName }) {
-        if (aroundService === undefined || typeName.type !== "Identifier") return;
-        const { name } = typeName;
-        const declared = around.map((names) => names.has(name)).lastIndexOf(true);
-        if (declared !== -1 && declared < aroundService) context.report({ node: typeName, messageId: "generic", data: { name } });
+      CallExpression(node) {
+        if (!/^Context\.(?:Service|Reference)$/.test(nameOf(node.callee))) return;
+        /** @type {import('../types.ts').AstNode | null} */
+        let around = node.parent;
+        while (around && !("typeParameters" in around && around.typeParameters)) around = around.parent;
+        if (around) context.report({ node, messageId: "generic" });
       },
     };
   },

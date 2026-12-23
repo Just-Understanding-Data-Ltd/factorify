@@ -97,6 +97,20 @@ it("fails the type check and the lint for a floating Effect that TypeScript alon
   expect(decodeReport(good.stdout).summary).toMatchObject({ filesChecked: 1, errors: 0, warnings: 0 });
 }, 90_000);
 
+it("accepts a service that is made for any type and hands out a text as a number, so factorify/no-generic-services has to refuse it", async () => {
+  const { config, input } = await project("generic", [
+    'import { Context, Effect } from "effect";',
+    'const box = <A>() => Context.Service<"Box", { readonly get: () => A }>("Box");',
+    "const asked = Effect.map(box<number>(), ({ get }) => get());",
+    'const count: number = Effect.runSync(Effect.provideService(asked, box<string>(), { get: () => "many" }));',
+    "console.log(typeof count);",
+  ].join("\n"));
+  const typeCheck = run([tsc, "--project", config, "--noEmit"]);
+  expect(typeCheck.status, typeCheck.stdout).toBe(0);
+  const ran = run(["--import", "tsx", input]);
+  expect(ran.stdout, ran.stderr).toBe("string\n");
+}, 45_000);
+
 it("fails the type check for a diagnostic whose name is unknown, so that an upgrade cannot drop one unseen", async () => {
   const renamed = await project("renamed", "export const a = 1;\n", {
     plugins: [{ name: "@effect/language-service", diagnosticSeverity: { floatingEffects: "error" } }],

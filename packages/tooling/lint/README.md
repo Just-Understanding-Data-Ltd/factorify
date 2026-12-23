@@ -28,7 +28,7 @@ pnpm exec vitest run --project lint
 | `factorify/effect-ui` | The workbench has no React, calls the API through its one client, and disables a `Button` through its `props` |
 | `factorify/datatable-url-state` | Table sorting, filters and pages live in the URL |
 | `factorify/no-hidden-any` | No library call that answers `any` or believes a type argument: `JSON.parse`, `.json()`, `Reflect.*`, `Object.assign`, `new Proxy`, `sql<T>`, bare `vi.fn()` |
-| `factorify/no-generic-services` | No service whose type depends on a type parameter: Effect finds it by its key alone |
+| `factorify/no-generic-services` | No service is made inside something with type parameters: Effect finds it by its key alone, whatever its type |
 | `factorify/no-type-predicate` | No written `x is T` or `asserts`, which TypeScript believes whatever the body does |
 | `factorify/no-overloads` | No overloads, which TypeScript compares only loosely with the body |
 | `factorify/no-invented-types` | No `declare`, namespaces, `!` after a name, or type parameter that only the answer mentions |
