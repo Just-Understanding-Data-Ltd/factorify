@@ -5,8 +5,8 @@
  */
 import { createHash } from "node:crypto";
 import { and, asc, eq, max, ne, sql } from "drizzle-orm";
-import { Data, Effect, Option, Schema } from "effect";
-import { decodeJson, idsOf, newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import { type Effect, Option, Schema } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeJson, idsOf, newHexId } from "@factorify/runtime";
 import { listRunAttachmentArtifacts, type RunArtifact } from "./run-artifacts";
 import {
   NEW_RUN_STAGE,
@@ -27,11 +27,6 @@ export type RunActivity = typeof runActivities.$inferSelect;
 export interface ChildWorkflowNode extends DescendantRun {
   readonly children: ReadonlyArray<ChildWorkflowNode>;
 }
-
-export class RunHierarchyError extends Data.TaggedError("RunHierarchyError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
 
 /**
  * The attempt number a new activity of a run's stage takes: one past the highest recorded. The
@@ -285,23 +280,21 @@ const buildChildTree = (
       return { ...run, children: buildChildTree(run.id, runs, visited) };
     });
 
-const attempt = sqliteAttempt((failure) => new RunHierarchyError(failure));
-
 /** The run hierarchy service on the control-plane database. */
 export const makeRunHierarchy = (db: ControlPlaneSqlite) => ({
   /** The run and its ancestors, root first. */
-  breadcrumb: (runId: string): Effect.Effect<ReadonlyArray<RunBreadcrumbNode>, RunHierarchyError> =>
+  breadcrumb: (runId: string): Effect.Effect<ReadonlyArray<RunBreadcrumbNode>, ControlPlaneError> =>
     attempt("all", () => runBreadcrumb(db, runId)),
 
   /** The run's sub-workflows as a tree, MAX_WORKFLOW_DEPTH levels deep at most. */
-  childrenTree: (runId: string): Effect.Effect<ReadonlyArray<ChildWorkflowNode>, RunHierarchyError> =>
+  childrenTree: (runId: string): Effect.Effect<ReadonlyArray<ChildWorkflowNode>, ControlPlaneError> =>
     attempt("all", () => buildChildTree(runId, descendantRuns(db, runId, MAX_WORKFLOW_DEPTH), new Set([runId]))),
 
-  countDirectChildren: (runId: string): Effect.Effect<number, RunHierarchyError> =>
+  countDirectChildren: (runId: string): Effect.Effect<number, ControlPlaneError> =>
     attempt("get", () => countChildRuns(db, runId)),
 
   /** A run's activities in the order they ran; for one stage, by attempt. */
-  listActivities: (runId: string, stageId?: string): Effect.Effect<ReadonlyArray<RunActivity>, RunHierarchyError> =>
+  listActivities: (runId: string, stageId?: string): Effect.Effect<ReadonlyArray<RunActivity>, ControlPlaneError> =>
     attempt("all", () =>
       db
         .select()
@@ -316,7 +309,7 @@ export const makeRunHierarchy = (db: ControlPlaneSqlite) => ({
     ),
 
   /** The images and clips uploaded to a run, oldest first. */
-  listAttachments: (runId: string): Effect.Effect<ReadonlyArray<RunArtifact>, RunHierarchyError> =>
+  listAttachments: (runId: string): Effect.Effect<ReadonlyArray<RunArtifact>, ControlPlaneError> =>
     attempt("all", () => listRunAttachmentArtifacts(db, runId)),
 });
 

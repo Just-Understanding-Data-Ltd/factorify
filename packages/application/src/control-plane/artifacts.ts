@@ -8,7 +8,7 @@ import { Effect, Option, Schema } from "effect";
 import { ATTEMPT_ACTIVITY_KIND, isSafeRunId, type PublishedFile, publishedFileAt, publishedPath, publishedR2Key, putR2Buffer, type R2S3Config, type RunArtifact, sha256Hex } from "@domains/factory-runs";
 import { type Artifact, mimeTypeOf, type Side, textFileOf } from "@factorify/sdk/protocol";
 import { ControlPlaneError } from "./schemas";
-import { type ControlPlaneDeps, fromDomainError, refuse } from "./use-case";
+import { type ControlPlaneDeps, refuse } from "./use-case";
 
 /** Where an artifact's bytes live. A `record` has no servable bytes, so its row is returned as JSON. */
 export type ArtifactSource =
@@ -36,14 +36,14 @@ const findSibling = (
 ): Effect.Effect<LocatedArtifact | undefined, ControlPlaneError> =>
   Effect.gen(function* () {
     if (!SIBLING_FILENAME.test(filename)) return undefined;
-    const enrichments = yield* deps.enrichmentRepo.listForRun(runId).pipe(Effect.mapError(fromDomainError));
+    const enrichments = yield* deps.enrichmentRepo.listForRun(runId);
     const probe = enrichments.find(
       ({ enricher_id, items_json }) =>
         enricher_id === "core-media-probe" &&
         Option.exists(decodeProbeItems(items_json), (items) => items.some((item) => item.filename === filename)),
     );
     if (!probe) return undefined;
-    const activities = yield* deps.runHierarchy.listActivities(runId).pipe(Effect.mapError(fromDomainError));
+    const activities = yield* deps.runHierarchy.listActivities(runId);
     const during = activities
       .filter((each) => each.activity_kind === ATTEMPT_ACTIVITY_KIND && each.started_at !== null && each.started_at <= probe.created_at)
       .at(-1);

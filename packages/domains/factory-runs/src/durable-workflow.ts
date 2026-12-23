@@ -22,11 +22,10 @@
  */
 import { and, asc, count, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import { Effect, Option } from "effect";
-import { decodeJson, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import { attempt, ControlPlaneError, type ControlPlaneSqlite, decodeJson, inTransaction, refuse } from "@factorify/runtime";
 import type { RunEntry } from "@factorify/sdk/protocol";
 import { applyApprovalDecision, type ApprovalGate, checkDecision, withRewindTarget } from "./approval-gates";
 import { runStatus, wakeHeldRun } from "./control-plane-runs";
-import { DurableWorkflowError } from "./durable-workflow-error";
 import { type ApprovalDecision, HUMAN_APPROVAL_SIGNAL, isHumanApprovalSignal, parseHumanApprovalSignalPayload } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { transitionEvents } from "./run-state-machine";
@@ -50,12 +49,9 @@ export interface SignalLimits {
 /** Signal names with this prefix belong to the control plane (a cancel request); clients may not send them. */
 const RESERVED_SIGNAL_PREFIX = "__";
 
-const reservedNameError = (signalName: string): DurableWorkflowError | undefined =>
+const reservedNameError = (signalName: string): ControlPlaneError | undefined =>
   signalName.trim().startsWith(RESERVED_SIGNAL_PREFIX)
-    ? new DurableWorkflowError({
-        code: "bad_request",
-        message: `Signal "${signalName.trim()}" uses the reserved prefix "${RESERVED_SIGNAL_PREFIX}"`,
-      })
+    ? refuse("bad_request", `Signal "${signalName.trim()}" uses the reserved prefix "${RESERVED_SIGNAL_PREFIX}"`)
     : undefined;
 
 export interface SendSignalParams {
@@ -82,24 +78,13 @@ export interface SendSignalResult {
   readonly events: ReadonlyArray<FactoryEventEnvelope>;
 }
 
-const IMMEDIATE = { behavior: "immediate" } as const;
-
 const nowIso = () => new Date().toISOString();
 
-const attempt = sqliteAttempt((failure) => new DurableWorkflowError(failure));
-
-/**
- * Fail with the refusal a transaction returned instead of throwing it, so the transaction still
- * commits what it wrote before refusing.
- */
-const failOnRefusal = <A>(result: A | DurableWorkflowError): Effect.Effect<A, DurableWorkflowError> =>
-  result instanceof DurableWorkflowError ? Effect.fail(result) : Effect.succeed(result);
-
 /** A conflict when the run is in a terminal status: a finished run takes no more signals (INV-DUR-011). */
-const finishedRunRefusal = (db: ControlPlaneSqlite, runId: string): DurableWorkflowError | undefined => {
+const finishedRunRefusal = (db: ControlPlaneSqlite, runId: string): ControlPlaneError | undefined => {
   const status = runStatus(db, runId);
   return TERMINAL_RUN_STATUSES.some((terminal) => terminal === status)
-    ? new DurableWorkflowError({ code: "conflict", message: `Run "${runId}" is ${status}: no signal can be sent to it` })
+    ? refuse("conflict", `Run "${runId}" is ${status}: no signal can be sent to it`)
     : undefined;
 };
 
@@ -179,7 +164,7 @@ const pendingGateForSignal = (
 /** The durable workflow service on the control-plane database. */
 export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
   /** A run's signals, newest first (at most 200). */
-  listSignalsForRun: (runId: string): Effect.Effect<ReadonlyArray<WorkflowSignal>, DurableWorkflowError> =>
+  listSignalsForRun: (runId: string): Effect.Effect<ReadonlyArray<WorkflowSignal>, ControlPlaneError> =>
     attempt("all", () =>
       db
         .select()
@@ -200,118 +185,110 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
    * `conflict`, storing nothing, when the run is finished, when no review waits for the decision,
    * or when the decision's run no longer waits for review (the gate is superseded); `bad_request` for a rewind to a stage the run lacks.
    */
-  sendSignal: (params: SendSignalParams): Effect.Effect<SendSignalResult, DurableWorkflowError> =>
+  sendSignal: (params: SendSignalParams): Effect.Effect<SendSignalResult, ControlPlaneError> =>
     Effect.gen(function* () {
       const signalName = params.signalName.trim();
       if (signalName.length === 0) {
-        return yield* new DurableWorkflowError({ code: "bad_request", message: "signalName is required" });
+        return yield* refuse("bad_request", "signalName is required");
       }
       const reserved = reservedNameError(signalName);
       if (reserved) return yield* reserved;
       const payloadJson = params.payloadJson?.trim() ? params.payloadJson.trim() : "{}";
       if (Option.isNone(decodeJson(payloadJson))) {
-        return yield* new DurableWorkflowError({ code: "bad_request", message: "payloadJson must be valid JSON" });
+        return yield* refuse("bad_request", "payloadJson must be valid JSON");
       }
       const payloadBytes = new TextEncoder().encode(payloadJson).byteLength;
       if (payloadBytes > params.limits.signalPayloadMaxBytes) {
-        return yield* new DurableWorkflowError({
-          code: "payload_too_large",
-          message: `Signal payload is ${payloadBytes} bytes; the limit is ${params.limits.signalPayloadMaxBytes}`,
-        });
+        return yield* refuse("payload_too_large", `Signal payload is ${payloadBytes} bytes; the limit is ${params.limits.signalPayloadMaxBytes}`);
       }
       const sender = params.sender?.trim() || "operator";
       const note = params.note?.trim() || null;
       const requestId = params.requestId?.trim() || null;
 
-      return yield* attempt("tx", () =>
-        db.transaction((tx): SendSignalResult | DurableWorkflowError => {
-          const at = nowIso();
-          const original = requestId
-            ? tx
-                .select()
-                .from(workflowSignals)
-                .where(and(eq(workflowSignals.run_id, params.runId), eq(workflowSignals.request_id, requestId)))
-                .get()
-            : undefined;
-          if (original) {
-            return {
-              signal: original,
-              matchedWaiter: false,
-              resolvedApprovalId: original.approval_id,
-              nextRunStatus: null,
-              duplicate: true,
-              events: [],
-            };
-          }
-          const finished = finishedRunRefusal(tx, params.runId);
-          if (finished) return finished;
-          const waiting = oldestSignal(tx, params.runId, signalNameMatches(signalName), "waiting");
-          if (!waiting && openSignalCount(tx, params.runId) >= params.limits.maxOpenSignalsPerRun) {
-            return new DurableWorkflowError({
-              code: "payload_too_large",
-              message: `Run "${params.runId}" already holds ${params.limits.maxOpenSignalsPerRun} open signals`,
-            });
-          }
-          const linkedApprovalId = waiting?.approval_id ?? null;
-          const given =
-            isHumanApprovalSignal(signalName) || linkedApprovalId !== null
-              ? parseHumanApprovalSignalPayload(payloadJson, sender, note ?? undefined)
-              : null;
-          const gate = given ? pendingGateForSignal(tx, params.runId, signalName, linkedApprovalId) : undefined;
-          // Kept for later, it would approve work nobody has seen, or be forgotten while a reviewer thinks it was taken.
-          if (given && !gate && !waiting) {
-            return new DurableWorkflowError({ code: "conflict", message: `No review of run "${params.runId}" waits for this decision` });
-          }
-          const decision = given && gate ? withRewindTarget(tx, gate, given) : given;
-          const rewind = decision && gate ? checkDecision(tx, gate, decision, at) : undefined;
-          if (rewind instanceof DurableWorkflowError) return rewind;
-
-          const signal = deliverSignal(
-            tx,
-            waiting,
-            { runId: params.runId, signalName, payloadJson, sender, note, stageId: params.stageId, requestId },
-            at,
-          );
-          if (decision && gate) {
-            const { events, nextStatus } = applyApprovalDecision(tx, gate, decision, rewind, at);
-            tx.update(workflowSignals).set({ approval_id: gate.id }).where(eq(workflowSignals.id, signal.id)).run();
-            return {
-              signal: { ...signal, approval_id: gate.id },
-              matchedWaiter: waiting !== undefined,
-              resolvedApprovalId: gate.id,
-              nextRunStatus: nextStatus,
-              duplicate: false,
-              events,
-            };
-          }
-
-          const answered = answerWithSignal(tx, signal, at);
-          if (answered) {
-            return {
-              signal: answered.signal,
-              matchedWaiter: true,
-              resolvedApprovalId: null,
-              nextRunStatus: answered.events.length > 0 ? "queued" : null,
-              duplicate: false,
-              events: answered.events,
-            };
-          }
-
-          const woke = params.wakeRun === true ? wakeHeldRun(tx, params.runId, at) : undefined;
+      return yield* inTransaction(db, (tx): SendSignalResult | ControlPlaneError => {
+        const at = nowIso();
+        const original = requestId
+          ? tx
+              .select()
+              .from(workflowSignals)
+              .where(and(eq(workflowSignals.run_id, params.runId), eq(workflowSignals.request_id, requestId)))
+              .get()
+          : undefined;
+        if (original) {
           return {
-            signal,
-            matchedWaiter: waiting !== undefined,
-            resolvedApprovalId: null,
-            nextRunStatus: woke?.ok === true ? "queued" : null,
-            duplicate: false,
-            events: woke === undefined ? [] : transitionEvents(woke),
+            signal: original,
+            matchedWaiter: false,
+            resolvedApprovalId: original.approval_id,
+            nextRunStatus: null,
+            duplicate: true,
+            events: [],
           };
-        }, IMMEDIATE),
-      ).pipe(Effect.flatMap(failOnRefusal));
+        }
+        const finished = finishedRunRefusal(tx, params.runId);
+        if (finished) return finished;
+        const waiting = oldestSignal(tx, params.runId, signalNameMatches(signalName), "waiting");
+        if (!waiting && openSignalCount(tx, params.runId) >= params.limits.maxOpenSignalsPerRun) {
+          return refuse("payload_too_large", `Run "${params.runId}" already holds ${params.limits.maxOpenSignalsPerRun} open signals`);
+        }
+        const linkedApprovalId = waiting?.approval_id ?? null;
+        const given =
+          isHumanApprovalSignal(signalName) || linkedApprovalId !== null
+            ? parseHumanApprovalSignalPayload(payloadJson, sender, note ?? undefined)
+            : null;
+        const gate = given ? pendingGateForSignal(tx, params.runId, signalName, linkedApprovalId) : undefined;
+        // Kept for later, it would approve work nobody has seen, or be forgotten while a reviewer thinks it was taken.
+        if (given && !gate && !waiting) {
+          return refuse("conflict", `No review of run "${params.runId}" waits for this decision`);
+        }
+        const decision = given && gate ? withRewindTarget(tx, gate, given) : given;
+        const rewind = decision && gate ? checkDecision(tx, gate, decision, at) : undefined;
+        if (rewind instanceof ControlPlaneError) return rewind;
+
+        const signal = deliverSignal(
+          tx,
+          waiting,
+          { runId: params.runId, signalName, payloadJson, sender, note, stageId: params.stageId, requestId },
+          at,
+        );
+        if (decision && gate) {
+          const { events, nextStatus } = applyApprovalDecision(tx, gate, decision, rewind, at);
+          tx.update(workflowSignals).set({ approval_id: gate.id }).where(eq(workflowSignals.id, signal.id)).run();
+          return {
+            signal: { ...signal, approval_id: gate.id },
+            matchedWaiter: waiting !== undefined,
+            resolvedApprovalId: gate.id,
+            nextRunStatus: nextStatus,
+            duplicate: false,
+            events,
+          };
+        }
+
+        const answered = answerWithSignal(tx, signal, at);
+        if (answered) {
+          return {
+            signal: answered.signal,
+            matchedWaiter: true,
+            resolvedApprovalId: null,
+            nextRunStatus: answered.events.length > 0 ? "queued" : null,
+            duplicate: false,
+            events: answered.events,
+          };
+        }
+
+        const woke = params.wakeRun === true ? wakeHeldRun(tx, params.runId, at) : undefined;
+        return {
+          signal,
+          matchedWaiter: waiting !== undefined,
+          resolvedApprovalId: null,
+          nextRunStatus: woke?.ok === true ? "queued" : null,
+          duplicate: false,
+          events: woke === undefined ? [] : transitionEvents(woke),
+        };
+      });
     }),
 
   /** Gates waiting for a reviewer, oldest first. */
-  listPendingApprovals: (): Effect.Effect<ReadonlyArray<ApprovalGate>, DurableWorkflowError> =>
+  listPendingApprovals: (): Effect.Effect<ReadonlyArray<ApprovalGate>, ControlPlaneError> =>
     attempt("all", () =>
       db
         .select()
@@ -338,47 +315,42 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
       /** The run transition the decision recorded, to announce after commit. */
       readonly events: ReadonlyArray<FactoryEventEnvelope>;
     },
-    DurableWorkflowError
+    ControlPlaneError
   > =>
-    attempt("tx", () =>
-      db.transaction((tx) => {
-        const at = nowIso();
-        const gate = tx.select().from(approvalGates).where(eq(approvalGates.id, approvalId)).get();
-        if (!gate) {
-          return new DurableWorkflowError({ code: "not_found", message: `Approval gate "${approvalId}" not found` });
-        }
-        if (gate.status !== "pending") {
-          return new DurableWorkflowError({
-            code: "conflict",
-            message: `Approval gate "${approvalId}" is already resolved or superseded`,
-          });
-        }
-        const decision = withRewindTarget(tx, gate, input);
-        const rewind = checkDecision(tx, gate, decision, at);
-        if (rewind instanceof DurableWorkflowError) return rewind;
-        // The waiter takes the decision before the run moves: a run the decision ends times out
-        // whatever it still waits on.
-        tx.update(workflowSignals)
-          .set({
-            status: "delivered",
-            payload_json: JSON.stringify({
-              decision: decision.decision,
-              reviewer: decision.reviewer,
-              ...(decision.note ? { note: decision.note } : {}),
-              ...(decision.rewindToStage ? { rewindToStage: decision.rewindToStage } : {}),
-            }),
-            sender: input.reviewer,
-            ...(input.note !== undefined ? { note: input.note } : {}),
-            delivered_at: at,
-          })
-          .where(and(eq(workflowSignals.approval_id, approvalId), eq(workflowSignals.status, "waiting")))
-          .run();
-        return { approvalId, runId: gate.run_id, ...applyApprovalDecision(tx, gate, decision, rewind, at) };
-      }, IMMEDIATE),
-    ).pipe(Effect.flatMap(failOnRefusal)),
+    inTransaction(db, (tx) => {
+      const at = nowIso();
+      const gate = tx.select().from(approvalGates).where(eq(approvalGates.id, approvalId)).get();
+      if (!gate) {
+        return refuse("not_found", `Approval gate "${approvalId}" not found`);
+      }
+      if (gate.status !== "pending") {
+        return refuse("conflict", `Approval gate "${approvalId}" is already resolved or superseded`);
+      }
+      const decision = withRewindTarget(tx, gate, input);
+      const rewind = checkDecision(tx, gate, decision, at);
+      if (rewind instanceof ControlPlaneError) return rewind;
+      // The waiter takes the decision before the run moves: a run the decision ends times out
+      // whatever it still waits on.
+      tx.update(workflowSignals)
+        .set({
+          status: "delivered",
+          payload_json: JSON.stringify({
+            decision: decision.decision,
+            reviewer: decision.reviewer,
+            ...(decision.note ? { note: decision.note } : {}),
+            ...(decision.rewindToStage ? { rewindToStage: decision.rewindToStage } : {}),
+          }),
+          sender: input.reviewer,
+          ...(input.note !== undefined ? { note: input.note } : {}),
+          delivered_at: at,
+        })
+        .where(and(eq(workflowSignals.approval_id, approvalId), eq(workflowSignals.status, "waiting")))
+        .run();
+      return { approvalId, runId: gate.run_id, ...applyApprovalDecision(tx, gate, decision, rewind, at) };
+    }),
 
   /** A run's journal, oldest first. */
-  listJournalForRun: (runId: string): Effect.Effect<ReadonlyArray<JournalEntry>, DurableWorkflowError> =>
+  listJournalForRun: (runId: string): Effect.Effect<ReadonlyArray<JournalEntry>, ControlPlaneError> =>
     attempt("all", () =>
       db
         .select()
@@ -389,7 +361,7 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
     ),
 
   /** Every entry of a run's typed workflow, forgotten ones included, in the order they started. */
-  listEntriesForRun: (runId: string): Effect.Effect<ReadonlyArray<RunEntry>, DurableWorkflowError> =>
+  listEntriesForRun: (runId: string): Effect.Effect<ReadonlyArray<RunEntry>, ControlPlaneError> =>
     attempt("all", () => listRunEntries(db, runId)),
 
   /**
@@ -406,18 +378,16 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
       /** The wake of each run, to announce after commit. */
       readonly events: ReadonlyArray<FactoryEventEnvelope>;
     },
-    DurableWorkflowError
+    ControlPlaneError
   > =>
-    attempt("tx", () =>
-      db.transaction((tx) => {
-        let wokenCount = 0;
-        const events: Array<FactoryEventEnvelope> = [];
-        for (const timer of dueTimers(tx, now)) {
-          const woke = answerWait(tx, timer, { outcome: { ok: true, value: null }, actor: "clock", reason: "timer_due", at: now });
-          if (woke.length > 0) wokenCount += 1;
-          events.push(...woke);
-        }
-        return { wokenCount, events };
-      }, IMMEDIATE),
-    ),
+    inTransaction(db, (tx) => {
+      let wokenCount = 0;
+      const events: Array<FactoryEventEnvelope> = [];
+      for (const timer of dueTimers(tx, now)) {
+        const woke = answerWait(tx, timer, { outcome: { ok: true, value: null }, actor: "clock", reason: "timer_due", at: now });
+        if (woke.length > 0) wokenCount += 1;
+        events.push(...woke);
+      }
+      return { wokenCount, events };
+    }),
 });

@@ -3,7 +3,7 @@
  */
 import { Effect, Option } from "effect";
 import { decodeJson, isJsonObject } from "@factorify/runtime";
-import { fromDomainError, refuse, useCase } from "../use-case";
+import { refuse, useCase } from "../use-case";
 import * as contract from "../catalog/enrichments";
 import { requireRun } from "./runs";
 
@@ -12,11 +12,7 @@ const MAX_TAGS = 100;
 export const listRunEnrichments = useCase({
   ...contract.listRunEnrichments,
   deps: ["enrichmentRepo"],
-  run: (deps, { runId }) =>
-    deps.enrichmentRepo.listForRun(runId).pipe(
-      Effect.mapError(fromDomainError),
-      Effect.map((enrichments) => ({ runId, enrichments })),
-    ),
+  run: (deps, { runId }) => deps.enrichmentRepo.listForRun(runId).pipe(Effect.map((enrichments) => ({ runId, enrichments }))),
 });
 
 export const upsertRunEnrichment = useCase({
@@ -32,9 +28,7 @@ export const upsertRunEnrichment = useCase({
       if (input.featuresJson !== undefined && !Option.exists(decodeJson(input.featuresJson), isJsonObject)) {
         return yield* refuse("bad_request", "featuresJson must be a valid JSON object");
       }
-      const out = yield* deps.enrichmentRepo
-        .upsertForRun({ runId, factoryId: run.factory_id, input })
-        .pipe(Effect.mapError(fromDomainError));
+      const out = yield* deps.enrichmentRepo.upsertForRun({ runId, factoryId: run.factory_id, input });
       yield* deps.instrumentation.emit({
         eventType: "run_enriched",
         actor: "enricher",

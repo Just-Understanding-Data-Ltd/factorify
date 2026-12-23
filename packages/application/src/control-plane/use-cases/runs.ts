@@ -69,8 +69,8 @@ export const getRun = useCase({
       const sessions = yield* deps.agentSessions.list(runId).pipe(Effect.mapError(fromDomainError));
       const spans = yield* deps.runSpans.listForRun(runId);
       const { events } = yield* deps.instrumentation.listEventsKeyset({ runId, limit: 200 });
-      const childCount = yield* deps.runHierarchy.countDirectChildren(runId).pipe(Effect.mapError(fromDomainError));
-      const activities = yield* deps.runHierarchy.listActivities(runId).pipe(Effect.mapError(fromDomainError));
+      const childCount = yield* deps.runHierarchy.countDirectChildren(runId);
+      const activities = yield* deps.runHierarchy.listActivities(runId);
       const messages = yield* deps.agentTranscripts.listMessages(runId).pipe(Effect.mapError(fromDomainError));
       return { run, childCount, artifacts, metrics, sessions, spans, events, activities, messages };
     }),
@@ -93,9 +93,9 @@ export const getRunHierarchy = useCase({
       const run = yield* requireRun(deps.execRepo, runId);
       const limit = Math.max(10, Math.min(1000, eventLimit));
       const filter = transcriptFilter({ sessionId });
-      const breadcrumb = yield* deps.runHierarchy.breadcrumb(runId).pipe(Effect.mapError(fromDomainError));
-      const childrenTree = yield* deps.runHierarchy.childrenTree(runId).pipe(Effect.mapError(fromDomainError));
-      const activities = yield* deps.runHierarchy.listActivities(runId).pipe(Effect.mapError(fromDomainError));
+      const breadcrumb = yield* deps.runHierarchy.breadcrumb(runId);
+      const childrenTree = yield* deps.runHierarchy.childrenTree(runId);
+      const activities = yield* deps.runHierarchy.listActivities(runId);
       const journal = yield* deps.workflow.listJournalForRun(runId);
       const spans = yield* deps.runSpans.listForRun(runId);
       const { events } = yield* deps.instrumentation.listEventsKeyset({ runId, limit });
@@ -104,7 +104,7 @@ export const getRunHierarchy = useCase({
       const streamItems = yield* deps.agentTranscripts.listStreamItems(runId, filter).pipe(Effect.mapError(fromDomainError));
       const signals = yield* deps.workflow.listSignalsForRun(runId);
       const workflowViewConfig = yield* deps.workflowViews.get(run.factory_id).pipe(Effect.mapError(fromDomainError));
-      const attachments = yield* deps.runHierarchy.listAttachments(runId).pipe(Effect.mapError(fromDomainError));
+      const attachments = yield* deps.runHierarchy.listAttachments(runId);
       const pending = yield* deps.workflow.listPendingApprovals();
       return {
         run,
@@ -174,10 +174,9 @@ export const listRunActivities = useCase({
   ...contract.listRunActivities,
   deps: ["runHierarchy"],
   run: (deps, { runId, stageId }) =>
-    deps.runHierarchy.listActivities(runId, stageId).pipe(
-      Effect.mapError(fromDomainError),
-      Effect.map((activities) => ({ runId, activities, activitiesByStage: groupActivitiesByStage(activities) })),
-    ),
+    deps.runHierarchy
+      .listActivities(runId, stageId)
+      .pipe(Effect.map((activities) => ({ runId, activities, activitiesByStage: groupActivitiesByStage(activities) }))),
 });
 
 export const listRunAttachments = useCase({
@@ -186,7 +185,7 @@ export const listRunAttachments = useCase({
   run: (deps, { runId }) =>
     Effect.gen(function* () {
       yield* requireRun(deps.execRepo, runId);
-      const rows = yield* deps.runHierarchy.listAttachments(runId).pipe(Effect.mapError(fromDomainError));
+      const rows = yield* deps.runHierarchy.listAttachments(runId);
       return {
         runId,
         attachments: rows.map((row) => ({
