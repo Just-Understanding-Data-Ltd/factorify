@@ -33,6 +33,7 @@ pnpm exec vitest run --project lint
 | `factorify/no-jsdoc-casts` | The same for types written in the comments of a `.mjs` file |
 | `factorify/no-skipped-tests` | No test that is skipped, runs alone or is meant to fail |
 | `factorify/max-file-lines` | 800 lines of code in a module, 2,000 in a test or an app's entry |
+| `typescript/method-signature-style` | A type says `save: (note: Note) => void`, not `save(note: Note): void`, whose parameters TypeScript checks less strictly |
 | `typescript/*` | No `any`, type assertions (except `as const`) or `!`, and with type information (`oxlint-tsgolint`) no use of a value whose type is a hidden `any` |
 
 Three rules list exceptions in `.oxlintrc.json`. `pinned.ts` holds how many each may have, and `exceptions.test.ts` fails when one is no longer needed.

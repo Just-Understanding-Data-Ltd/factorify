@@ -29,6 +29,7 @@ An error is solved, not hidden. `pnpm lint` refuses each way of making TypeScrip
 | `Array.isArray` on a union with a readonly array | `typeof x === "string"` for the other case, or `Schema.is(Schema.Array(...))` |
 | `get<T>(sql: string): T` | Take a schema of `T`, and decode with it: `get(NoteRow, sql)` |
 | `sql<number>`, `.$type<T>()`, `querySelector<T>()` | `.mapWith(Number)`, a column's `enum`, `instanceof` |
+| `save(note: Note): void` in a type | `save: (note: Note) => void`. TypeScript lets the other form be implemented by a function that accepts less |
 | Overloads | One signature. A union of argument lists covers optional leading arguments |
 | `let note!: Note`, `declare`, a `.d.ts` file, a namespace | A real value, or a type that includes `undefined`. Import what a library exports |
 | `vi.fn()` | `vi.fn<() => void>()`, or the implementation |

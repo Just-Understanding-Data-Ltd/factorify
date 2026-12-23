@@ -8,6 +8,7 @@ export const LINT_RULES = [
   "typescript/consistent-type-assertions",
   "typescript/no-non-null-assertion",
   "typescript/no-explicit-any",
+  "typescript/method-signature-style",
   "typescript/no-unsafe-argument",
   "typescript/no-unsafe-assignment",
   "typescript/no-unsafe-call",
