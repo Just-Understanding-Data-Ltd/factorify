@@ -1,14 +1,11 @@
 /** Claude Code, through its vendor's Agent SDK and the program that is installed on this machine. */
 import type { McpHttpServerConfig, ModelInfo, Options } from "@anthropic-ai/claude-agent-sdk";
 import {
-  type AgentProvider,
   chosenModel,
   makeTurnLog,
-  modelsPerInstance,
   type ProviderInstance,
   type ProviderModel,
   reasoningOption,
-  settingsFor,
   type SignInStatus,
   TurnFailure,
   turnFailure,
@@ -18,17 +15,15 @@ import {
 } from "@factorify/provider-core";
 import {
   agentEnvironment,
-  isInstalled,
   modelsFolder,
   prepared,
-  programSignIn,
+  programProvider,
   TOOL_PATIENCE_SEC,
   TOOL_SERVER,
   type ToolServer,
   TOOLS_TOKEN,
   TOOLS_URL,
   turnOutcome,
-  withTools,
 } from "@factorify/provider-core/node";
 import { Effect, Option, Schema, Stream } from "effect";
 import { claudeInfo } from "./info";
@@ -137,7 +132,7 @@ const listModels = (instance: ProviderInstance): Effect.Effect<ReadonlyArray<Pro
 };
 
 /** Read the turn to its end. */
-const converse = ({ query, hasEnded, end }: Session, request: TurnRequest, bin: string): Effect.Effect<TurnResult, TurnFailure> =>
+const readTurn = ({ query, hasEnded, end }: Session, request: TurnRequest, bin: string): Effect.Effect<TurnResult, TurnFailure> =>
   Effect.gen(function* () {
     const log = makeTurnLog(request.onOutput);
     const read = messageReader(request.turnId);
@@ -162,8 +157,6 @@ const converse = ({ query, hasEnded, end }: Session, request: TurnRequest, bin: 
     return outcome instanceof TurnFailure ? yield* outcome : outcome;
   });
 
-const models = modelsPerInstance(listModels);
-
 const decodeAuthStatus = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
@@ -174,24 +167,20 @@ const decodeAuthStatus = Schema.decodeUnknownOption(
   ),
 );
 
-export const claudeProvider: AgentProvider = {
+export const claudeProvider = programProvider({
   info: claudeInfo,
   capabilities: { resume: true, fork: true, tools: true },
-  missingSetup: () => undefined,
-  isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || BIN, host.env)),
-  models,
-  runTurn: (request) =>
+  bin: BIN,
+  homeVariable: HOME_VARIABLE,
+  chosenModel: nameOf,
+  listModels,
+  converse: (request, settings, tools) =>
     Effect.gen(function* () {
-      const settings = yield* settingsFor({ displayName, models: models(request) }, nameOf(request.model), request);
-      return yield* withTools(displayName, request.tools, (tools) =>
-        Effect.gen(function* () {
-          const options = turnOptions(request, settings, tools);
-          const session = yield* openSession(request.prompt, options);
-          return yield* converse(session, request, options.pathToClaudeCodeExecutable);
-        }).pipe(Effect.scoped),
-      );
-    }),
-  signIn: programSignIn(BIN, HOME_VARIABLE, {
+      const options = turnOptions(request, settings, tools);
+      const session = yield* openSession(request.prompt, options);
+      return yield* readTurn(session, request, options.pathToClaudeCodeExecutable);
+    }).pipe(Effect.scoped),
+  signIn: {
     loginArgs: ["auth", "login"],
     hosts: ["claude.ai", "claude.com", "anthropic.com"],
     command: "claude auth login",
@@ -207,5 +196,5 @@ export const claudeProvider: AgentProvider = {
           }),
         ),
       ),
-  }),
-};
+  },
+});

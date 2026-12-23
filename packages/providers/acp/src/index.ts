@@ -23,7 +23,7 @@ import {
   agentEnvironment,
   configuredKey,
   crashOf,
-  isInstalled,
+  isProgramHere,
   type IsolatedHome,
   modelsFolder,
   noOtherAddress,
@@ -251,7 +251,7 @@ const listModels = (agent: AcpAgent, instance: ProviderInstance): Effect.Effect<
   });
 
 export const acpProvider = (agent: AcpAgent): AgentProvider => ({
-  isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || agent.bin, host.env)),
+  isPresent: isProgramHere(agent.bin),
   models: modelsPerInstance((instance) => listModels(agent, instance)),
   info: agent.info,
   capabilities: { resume: true, fork: false, tools: agent.tools },

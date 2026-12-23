@@ -1,14 +1,11 @@
 /** Codex: `codex app-server`, over the protocol its own apps use. */
 import { join } from "node:path";
 import {
-  type AgentProvider,
   chosenModel,
   makeTurnLog,
-  modelsPerInstance,
   type ProviderInstance,
   type ProviderModel,
   reasonOf,
-  settingsFor,
   type SignInStatus,
   type TurnFailure,
   turnFailure,
@@ -17,7 +14,7 @@ import {
   type TurnResult,
   type TurnSettings,
 } from "@factorify/provider-core";
-import { configuredKey, isInstalled, modelsFolder, programSignIn, readAuthFile, statusFromFile, type ToolServer, withTools } from "@factorify/provider-core/node";
+import { configuredKey, modelsFolder, programProvider, readAuthFile, statusFromFile, type ToolServer } from "@factorify/provider-core/node";
 import { Deferred, Effect, type Option, type Schema } from "effect";
 import type { Connection, Method, ParamsOf } from "./connection";
 import { failureFrom, makeTurnReader, type TurnEnd, type TurnReader } from "./events";
@@ -91,7 +88,7 @@ const outcomeOf = ({ status, error }: TurnEnd, log: TurnLog): TurnResult | TurnF
   return turnFailure(failure.reason, failure.message, { said: text || failure.message });
 };
 
-const runTurn = (request: TurnRequest, settings: TurnSettings, tools: ToolServer | undefined): Effect.Effect<TurnResult, TurnFailure> =>
+const converse = (request: TurnRequest, settings: TurnSettings, tools: ToolServer | undefined): Effect.Effect<TurnResult, TurnFailure> =>
   Effect.gen(function* () {
     const log = makeTurnLog(request.onOutput);
     const ended = yield* Deferred.make<TurnEnd, TurnFailure>();
@@ -132,21 +129,16 @@ const chosenCodexModel = (model: string): string | undefined => chosenModel(mode
 /** What `auth.json` holds for a sign-in with an account. */
 const ACCOUNT = ["tokens", "personal_access_token", "agent_identity"];
 
-const models = modelsPerInstance(listModels);
-
-export const codexProvider: AgentProvider = {
+export const codexProvider = programProvider({
   info: codexInfo,
   capabilities: { resume: true, fork: true, tools: true },
-  models,
-  missingSetup: () => undefined,
-  isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || BIN, host.env)),
+  bin: BIN,
+  homeVariable: HOME_VARIABLE,
+  chosenModel: chosenCodexModel,
+  listModels,
   // No fallbackOptions: which levels there are depends on the model.
-  runTurn: (request) =>
-    Effect.gen(function* () {
-      const settings = yield* settingsFor({ displayName, models: models(request) }, chosenCodexModel(request.model), request);
-      return yield* withTools(displayName, request.tools, (tools) => runTurn(request, settings, tools));
-    }),
-  signIn: programSignIn(BIN, HOME_VARIABLE, {
+  converse,
+  signIn: {
     loginArgs: ["login", "--device-auth"],
     hosts: ["auth.openai.com", "chatgpt.com", "openai.com"],
     command: "codex login",
@@ -158,5 +150,5 @@ export const codexProvider: AgentProvider = {
           ? { oauthStatus: "authenticated", oauthAccount: "An API key, which is billed" }
           : { oauthStatus: "unauthenticated", oauthAccount: null };
       }),
-  }),
-};
+  },
+});
