@@ -35,7 +35,7 @@ export const SelectField = <Msg>(
   Field(
     h,
     label,
-    NativeSelect(h, { size: "sm", class: "h-8 w-full text-xs bg-zinc-900", value, onChange }).children(nativeSelectOptions(h, options)),
+    NativeSelect(h, { class: "w-full text-xs bg-zinc-900", value, onChange }).children(nativeSelectOptions(h, options)),
   );
 
 export const CheckboxField = <Msg>(
