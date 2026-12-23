@@ -282,6 +282,17 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     server.headersTimeout = 30_000;
     server.requestTimeout = REQUEST_TIMEOUT_MS;
 
+    yield* Effect.callback<void, ControlPlaneError>((resume) => {
+      const failed = (err: Error) => resume(refuse("external_error", `Cannot listen on ${opts.host}:${opts.port}: ${err.message}`));
+      server.once("error", failed);
+      server.listen(opts.port, opts.host, () => {
+        server.off("error", failed);
+        resume(Effect.void);
+      });
+    }).pipe(Effect.tapError(() => db.close()));
+    const addr = server.address();
+    const boundPort = typeof addr === "object" && addr ? addr.port : opts.port;
+
     let reaperRunning = false;
     const reaperTimer = setInterval(() => {
       if (reaperRunning) return;
@@ -303,13 +314,6 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
 
     const schedulerFiber = yield* runScheduleTicker(useCaseDeps).pipe(Effect.forkDetach);
     const localFilesFiber = yield* runLocalFileMover(useCaseDeps).pipe(Effect.forkDetach);
-
-    yield* Effect.callback<void>((resume) => {
-      server.listen(opts.port, opts.host, () => resume(Effect.void));
-    });
-
-    const addr = server.address();
-    const boundPort = typeof addr === "object" && addr ? addr.port : opts.port;
 
     return {
       ...useCaseDeps,
