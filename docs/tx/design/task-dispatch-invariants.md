@@ -47,7 +47,8 @@ In packages/domains:
 - factory-runs/src: run-attempts.ts (one record for each attempt), retry-policy.ts (the backoff) and
   run-retention.ts (INV-DISPATCH-003, 009, 010, 024, 025).
 - agents/src: the conversations of a run's agents: agent-transcripts.ts (messages and stream items) and
-  agent-sessions.ts (INV-DISPATCH-060, 063).
+  agent-sessions.ts (INV-DISPATCH-060, 063, 065). A trigger in the application layer's db/migrations.ts closes
+  what an attempt left open (INV-DISPATCH-064).
 - factories/src/workflow-schedules.ts and schedule.ts (INV-DISPATCH-019 to 021, 028, 038 to 041).
 
 The settings are in the [retry], [schedules] and [retention] sections of config.toml.
@@ -122,6 +123,8 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-061 | When an agent has answered, the worker shall try to store the answer in its session for as long as it tries to save a step's outcome, and shall not finish the step with an answer that is not stored: it shall hand the step back with the turn's cost, to be tried again while the control plane cannot be reached, and for good when the control plane refused the answer. (worker-runtime) | integration_test | packages/worker/src/step-host.test.ts |
 | INV-DISPATCH-062 | When a step answers its operator, the worker shall give the agent every message the operator wrote in that conversation since its last answer, in order; a turn that failed for now shall not count as an answer. (worker-runtime) | integration_test | packages/worker/src/step-host.test.ts |
 | INV-DISPATCH-063 | When a worker names the attempt it writes for and no longer holds the run's lease for it, the control plane shall refuse its message, stream item or session with conflict and store nothing. (transcripts) | integration_test | packages/domains/agents/src/agent-transcripts.test.ts |
+| INV-DISPATCH-064 | When an attempt ends, however it ends, the control plane shall mark every transcript item the attempt left in progress as failed and cut short, and shall leave no session of the run active; a session that a person resumes after that shall stay active. (transcripts) | integration_test | packages/application/src/control-plane/run-workflow/transcripts.test.ts |
+| INV-DISPATCH-065 | When a run's workflow has returned while the last message of a step is an operator's without an answer, the control plane shall close that message with a note that the run ended first; a run whose workflow failed keeps it, since a resume may still answer it. (transcripts) | integration_test | packages/application/src/control-plane/run-workflow/transcripts.test.ts |
 
 ## Failure Modes
 

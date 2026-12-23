@@ -460,6 +460,17 @@ CREATE INDEX IF NOT EXISTS idx_stream_items_run
   ON agent_stream_items(run_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_stream_items_session
   ON agent_stream_items(session_id, created_at ASC);
+-- A trigger, as attempts end in many places and the runs' own domain does not know the agents' tables.
+CREATE TRIGGER IF NOT EXISTS trg_runs_cut_answers_short
+  AFTER UPDATE OF status ON factory_runs
+  WHEN OLD.status = 'running' AND NEW.status <> 'running'
+  BEGIN
+    UPDATE agent_stream_items
+      SET status = 'failed', updated_at = NEW.updated_at,
+        detail_text = detail_text || iif(detail_text = '', '', char(10, 10)) || 'Cut short: the attempt ended first.'
+      WHERE run_id = NEW.id AND status = 'inProgress';
+    UPDATE agent_sessions SET status = 'paused', updated_at = NEW.updated_at WHERE run_id = NEW.id AND status = 'active';
+  END;
 
 CREATE TABLE IF NOT EXISTS provider_quotas (
   provider_id TEXT PRIMARY KEY,
