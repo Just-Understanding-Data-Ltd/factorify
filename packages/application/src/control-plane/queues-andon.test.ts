@@ -432,6 +432,17 @@ describe("the queue of a push or a topic proposal", () => {
     }
   });
 
+  it("is not made by a push that is refused, for its factory or for a run id that is taken", async () => {
+    const { deps, push, runCount } = await setup();
+    await push("r1");
+    const pushTo = (factoryId: string, runId?: string) =>
+      deps.queueAndon.pushBatch("typo", { factoryId, items: [{ title: "new", payloadJson: "{}" }, { ...(runId ? { runId } : {}), title: "t", payloadJson: "{}" }] });
+    expect(await failureOf(pushTo("no-such-factory"))).toMatchObject({ code: "bad_request" });
+    expect(await failureOf(pushTo(FACTORY, "r1"))).toMatchObject({ code: "conflict" });
+    expect(await run(deps.execRepo.getQueue("typo"))).toBeUndefined();
+    expect(runCount()).toBe(1);
+  });
+
   it("is not made by a proposal that is refused", async () => {
     const { deps } = await setup();
     const refused = deps.enterpriseRepo.proposeUniqueTopics("typo", { factoryId: "no-such-factory", topics: [{ title: "t", payloadJson: "{}" }] });
