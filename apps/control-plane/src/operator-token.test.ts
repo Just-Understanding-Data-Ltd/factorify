@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
-import { postJson, testServers } from "./test-http";
+import { tempDir } from "@factorify/testing/testing";
+import { boot, postJson } from "./testing";
 
 const WORKER = "worker-token-for-tests";
 const OPERATOR = "operator-token-for-tests";
@@ -15,8 +16,6 @@ const basic = (user: string, password: string) => ({
 const Created = Schema.Struct({ account: Schema.Struct({ id: Schema.String }), tokenOnce: Schema.String });
 
 describe("the operator token", () => {
-  const { boot, tempDir } = testServers();
-
   const secured = async () => {
     const webDistDir = join(tempDir(), "web");
     mkdirSync(webDistDir);

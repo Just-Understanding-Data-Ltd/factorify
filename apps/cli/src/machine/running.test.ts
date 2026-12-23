@@ -2,15 +2,13 @@
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { must, writeFiles } from "@factorify/testing/testing";
 import { describe, expect, it, vi } from "vitest";
-import { cliTests, inAMoment } from "../commands/testing";
+import { inAMoment, open } from "../commands/testing";
 import { makeControlPlane } from "../control-plane";
 import type { Machine } from "./machine";
 import type { Role, Settings } from "./processes";
 import { bringUp, drain, resume, type Running, runningOf, untilIdle } from "./running";
 import { type KnownService, serviceManager } from "./services";
 import { attempt, carryOut, makeMachine, said } from "./testing";
-
-const { open } = cliTests();
 
 const service = (role: Role, settings: Settings, id = `factorify-${role}.service`): KnownService => ({ id, pid: 1, code: { role, folder: "/opt/factorify", settings } });
 

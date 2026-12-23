@@ -6,7 +6,7 @@ import { TestClock } from "effect/testing";
 import { describe, expect, it, vi } from "vitest";
 import type { ControlPlaneClient, ProviderCredential } from "./client";
 import { makeModelReporter } from "./instance-models";
-import { fakeProgram } from "./test-support";
+import { fakeProgram } from "./testing";
 
 /** A machine with a `codex` that lists one model, and notes each time it is asked. */
 const machine = (hangs = false) => {

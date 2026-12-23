@@ -11,9 +11,7 @@ import type { Machine } from "../machine/machine";
 import type { Settings } from "../machine/processes";
 import { readServiceFile } from "../machine/service-files";
 import { factorifyRemote, freePort, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
-import { cliTests, inAMoment } from "./testing";
-
-const { open } = cliTests();
+import { inAMoment, open } from "./testing";
 
 const PLANE = "factorify-control-plane.service";
 const WORKER_TOKEN = "worker-token-of-this-test";

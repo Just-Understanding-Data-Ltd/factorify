@@ -483,6 +483,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@factorify/testing':
+        specifier: workspace:*
+        version: link:../../testing
 
   packages/media/elevenlabs:
     dependencies:
@@ -571,6 +575,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@factorify/testing':
+        specifier: workspace:*
+        version: link:../../testing
 
   packages/providers/cursor:
     dependencies:
@@ -616,6 +624,9 @@ importers:
       '@factorify/provider-testing':
         specifier: workspace:*
         version: link:../testing
+      '@factorify/testing':
+        specifier: workspace:*
+        version: link:../../testing
 
   packages/providers/opencode:
     dependencies:
@@ -697,6 +708,9 @@ importers:
       '@factorify/provider-testing':
         specifier: workspace:*
         version: link:../testing
+      '@factorify/testing':
+        specifier: workspace:*
+        version: link:../../testing
 
   packages/providers/testing:
     dependencies:

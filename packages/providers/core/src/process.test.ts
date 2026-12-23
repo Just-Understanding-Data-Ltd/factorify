@@ -1,18 +1,13 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Fiber } from "effect";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { tempDir } from "@factorify/testing/testing";
+import { describe, expect, it, vi } from "vitest";
 import { quickCommand, runProcess } from "./process";
 
 // The real grace is five seconds, which one of these tests waits for in full.
 vi.mock("./stop", async (original) => ({ ...(await original<typeof import("./stop")>()), AGENT_KILL_GRACE_MS: 1_500 }));
-
-const folder = () => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-process-"));
-  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-  return dir;
-};
 
 /** Start a program of this JavaScript, and answer once it has written the file `up`. */
 const started = async (dir: string, program: string, signal?: AbortSignal) => {
@@ -26,7 +21,7 @@ const started = async (dir: string, program: string, signal?: AbortSignal) => {
 describe("runProcess", () => {
   // @spec INV-DISPATCH-015
   it("never starts a program once its signal has fired", async () => {
-    const dir = folder();
+    const dir = tempDir();
     const args = ["-e", `require("fs").writeFileSync("up","")`];
     const end = await Effect.runPromise(runProcess({ process: { bin: process.execPath, args, env: {} }, cwd: dir, signal: AbortSignal.abort(), onStdout: () => undefined }));
     expect(end).toBeNull();
@@ -36,14 +31,14 @@ describe("runProcess", () => {
   // @spec INV-DISPATCH-015
   it("ends a running program when its signal fires, with nobody interrupting it", async () => {
     const abort = new AbortController();
-    const running = await started(folder(), `require("fs").writeFileSync("up","");setInterval(()=>{},1000)`, abort.signal);
+    const running = await started(tempDir(), `require("fs").writeFileSync("up","");setInterval(()=>{},1000)`, abort.signal);
     abort.abort();
     expect(await Effect.runPromise(Fiber.join(running))).toMatchObject({ exitCode: 143, timedOut: false });
   });
 
   // Interrupting answered at once, so a run's next attempt could start beside the program it replaced.
   it("ends an interruption only once the program has gone", async () => {
-    const dir = folder();
+    const dir = tempDir();
     const program = `const fs=require("fs");process.on("SIGTERM",()=>setTimeout(()=>{fs.writeFileSync("gone","");process.exit(0)},200));fs.writeFileSync("up","");setInterval(()=>{},1000)`;
     const running = await started(dir, program);
     await Effect.runPromise(Fiber.interrupt(running));
@@ -53,7 +48,7 @@ describe("runProcess", () => {
   // An abort is also an interruption. A second SIGTERM reached whatever the first one had made the program
   // start, so a script's own clean-up was killed half way.
   it("asks a program to stop once, however many ways it is told to", async () => {
-    const dir = folder();
+    const dir = tempDir();
     const program = `const fs=require("fs");let n=0;process.on("SIGTERM",()=>{n+=1;setTimeout(()=>{fs.writeFileSync("asked",String(n));process.exit(0)},200)});fs.writeFileSync("up","");setInterval(()=>{},1000)`;
     const abort = new AbortController();
     const running = await started(dir, program, abort.signal);
@@ -126,7 +121,7 @@ describe("quickCommand", () => {
 
   // A sign-in check that hung was left running for every worker that stopped during it.
   it("stops the program, and what it started, with whoever asked", async () => {
-    const dir = folder();
+    const dir = tempDir();
     const asking = Effect.runFork(quickCommand(process.execPath, ["-e", hanging(dir)], {}, 60_000));
     const pid = await started(dir);
     await Effect.runPromise(Fiber.interrupt(asking));
@@ -134,7 +129,7 @@ describe("quickCommand", () => {
   });
 
   it("answers 1 when the program takes too long, and leaves nothing running", async () => {
-    const dir = folder();
+    const dir = tempDir();
     const answer = await Effect.runPromise(quickCommand(process.execPath, ["-e", hanging(dir)], {}, 1_500));
     expect(answer.code).toBe(1);
     const pid = await started(dir);

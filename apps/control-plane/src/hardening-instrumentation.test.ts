@@ -2,11 +2,9 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeFactoryEventEnvelope } from "@factorify/application/control-plane/worker";
 import { must } from "@factorify/testing/testing";
-import { Claimed, Enqueued, postJson, readJson, testServers } from "./test-http";
+import { boot, Claimed, Enqueued, postJson, readJson } from "./testing";
 
 describe("Hardening and instrumentation", () => {
-  const { boot } = testServers();
-
   it("enforces lease fencing (409), approval double-resolve (409), runId allowlist (400), CSRF (401), bad cursor (400), and full immutable event telemetry", async () => {
     const { srv, base } = await boot({ workerBearerToken: "hard-tok" });
     const wAuth = { Authorization: "Bearer hard-tok" };

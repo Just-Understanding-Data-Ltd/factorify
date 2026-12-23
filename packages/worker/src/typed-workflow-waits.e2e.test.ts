@@ -3,9 +3,8 @@ import { join } from "node:path";
 import { command, humanReview, judge, runChild, sleep, step, waitForSignal, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { e2e, linesOf, node } from "./testing";
-
-const { tempDir, pluginOf, openLab } = e2e();
+import { tempDir } from "@factorify/testing/testing";
+import { linesOf, node, openLab, pluginOf } from "./testing";
 
 const Nothing = Schema.Struct({});
 const queues = { agent: 1 };

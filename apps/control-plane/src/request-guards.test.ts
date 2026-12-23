@@ -1,13 +1,12 @@
 import { Schema } from "effect";
 import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { Enqueued, postJson, readJson, testServers } from "./test-http";
+import { boot as bootPlane, Enqueued, postJson, readJson } from "./testing";
 
 const token = "r11-secret-token";
 
 describe("guards on event ingest, enrichments and run filters", () => {
-  const servers = testServers();
-  const boot = () => servers.boot({ workerBearerToken: token });
+  const boot = () => bootPlane({ workerBearerToken: token });
 
   it("blocks unauthenticated control-plane/cli/non-ui workbench spoofing on POST /v1/events/ingest", async () => {
     const { base } = await boot();

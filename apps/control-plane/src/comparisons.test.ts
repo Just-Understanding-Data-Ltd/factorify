@@ -4,13 +4,12 @@ import { must } from "@factorify/testing/testing";
 import { ComparisonSchema } from "@factorify/sdk/protocol";
 import { Effect, Schema } from "effect";
 import { expect, it } from "vitest";
-import { postJson, readJson, testServers } from "./test-http";
+import { boot, postJson, readJson } from "./testing";
 
-const servers = testServers();
 
 /** Two films of one title that wait for a person, put side by side. Each file holds the name of its run. */
 const compared = async () => {
-  const { srv, base, dir } = await servers.boot();
+  const { srv, base, dir } = await boot();
   const runs = ["run_old", "run_new"];
   await Effect.runPromise(
     srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: runs.map((runId) => ({ runId, title: "Tides", payloadJson: JSON.stringify({ made: runId }) })) }),

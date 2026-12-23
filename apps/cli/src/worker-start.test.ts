@@ -1,19 +1,17 @@
 /** `factorify worker start` against a control plane that only answers as each test says. */
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { e2e, WORKER_TOKEN } from "@factorify/worker/testing";
-import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
+import { openLab, WORKER_TOKEN } from "@factorify/worker/testing";
+import { fakeR2Config, openFakeR2, serve, tempDir } from "@factorify/testing/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "./factorify-cli";
 
-const { openLab } = e2e();
 /** A vertical whose one workflow makes a page. */
 const PAGES = fileURLToPath(new URL("./test-verticals", import.meta.url));
-const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) await cleanup();
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 /** A project folder with one workflow, an agent program on its PATH, and settings of its own. */
@@ -38,7 +36,7 @@ const project = () => {
 const controlPlane = async (token?: string) => {
   const registered: Array<{ readonly auth: string | undefined; readonly body: string }> = [];
   const paths: Array<string> = [];
-  const server = createServer((req, res) => {
+  const url = await serve((req, res) => {
     let body = "";
     req.on("data", (chunk: Buffer) => (body += chunk.toString()));
     req.on("end", () => {
@@ -50,16 +48,7 @@ const controlPlane = async (token?: string) => {
       res.end(JSON.stringify(refused ? { error: "Unauthorized", code: "unauthorized" } : { ok: true, job: null }));
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  cleanups.push(
-    () =>
-      new Promise((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      }),
-  );
-  const address = server.address();
-  return { url: `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`, registered, paths };
+  return { url, registered, paths };
 };
 
 /** Run the command; one that starts a worker is stopped as soon as the worker says it takes work. */
@@ -155,7 +144,6 @@ describe("factorify worker start", () => {
   it("sends finished files to its own R2, past the control plane", async () => {
     const r2 = await openFakeR2();
     vi.stubGlobal("fetch", r2.fetch);
-    cleanups.push(() => void vi.unstubAllGlobals());
     const { accountId, bucket, accessKeyId, secretAccessKey } = fakeR2Config;
     const uri = await carryPage(await openLab(PAGES), { R2_ACCOUNT_ID: accountId, R2_BUCKET: bucket, R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey });
     expect(uri).toMatch(/^r2:\/\/media\/runs\/run_page\/attempt-1\//);
@@ -165,7 +153,6 @@ describe("factorify worker start", () => {
   it("shares the control plane's folder in the home folder, as the control plane reads the same setting", async () => {
     const lab = await openLab(PAGES);
     vi.stubEnv("HOME", lab.dir);
-    cleanups.push(() => void vi.unstubAllEnvs());
     expect(await carryPage(lab, { FACTORIFY_ARTIFACTS_ROOT: "~/artifacts" })).toContain(join(lab.dir, "artifacts/run_page/attempt-1/"));
   }, 30_000);
 
@@ -252,7 +239,6 @@ describe("factorify worker start", () => {
     const { env } = project();
     vi.stubEnv("FACTORIFY_CONFIG_PATH", env.FACTORIFY_CONFIG_PATH);
     vi.stubEnv("FACTORIFY_VERTICALS_DIR", env.FACTORIFY_VERTICALS_DIR);
-    cleanups.push(() => void vi.unstubAllEnvs());
     expect((await runFactorifyCli(["worker", "start"], { baseUrl: "http://127.0.0.1:1" })).stderr).toContain("No control plane answers");
   });
 });

@@ -1,33 +1,13 @@
-import { createServer, type RequestListener } from "node:http";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Effect, Fiber } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { serve, tempDir } from "@factorify/testing/testing";
+import { describe, expect, it } from "vitest";
 import { makeMedia, type MediaSite } from "./node";
 import { type JobProgress, type MediaProvider, MediaProviderError } from "./provider";
 import type { MediaRequest, ReferenceFile } from "./request";
 import { type Behaviour, fakeMedia, fakeVideo, mediaProviderContract, memoryNotes, testSite, tinyFile } from "./testing";
-
-const cleanups: Array<() => void> = [];
-afterEach(() => {
-  for (const clean of cleanups.splice(0)) clean();
-});
-const tempDir = () => {
-  const folder = mkdtempSync(join(tmpdir(), "media-"));
-  cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
-  return folder;
-};
-
-/** Where a server that answers like this can be reached. */
-const serve = async (listener: RequestListener): Promise<string> => {
-  const server = createServer(listener);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  cleanups.push(() => server.close());
-  const address = server.address();
-  return `http://127.0.0.1:${typeof address === "object" ? address?.port : ""}`;
-};
 
 const clip: MediaRequest = { kind: "video", model: fakeVideo.name, prompt: "A tide pool", references: [], continueFrom: [], durationSec: 4 };
 const picture: MediaRequest = { kind: "image", model: "fake/image", prompt: "A crab", references: [], continueFrom: [] };

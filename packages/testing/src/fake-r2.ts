@@ -1,7 +1,6 @@
 /** Cloudflare R2 for tests, without an account. */
 import { createHash } from "node:crypto";
-import { createServer } from "node:http";
-import { onTestFinished } from "vitest";
+import { serve } from "./run";
 
 /** The settings that reach it. */
 export const fakeR2Config = { accountId: "acct", bucket: "media", accessKeyId: "id", secretAccessKey: "secret" };
@@ -24,7 +23,7 @@ export const openFakeR2 = async () => {
     /** Runs once an upload has been kept, before it is answered. */
     onStored?: ((key: string) => void) | undefined;
   } = {};
-  const server = createServer((req, res) => {
+  const base = await serve((req, res) => {
     const method = req.method ?? "";
     const key = decodeURIComponent(req.url ?? "").replace(`/${fakeR2Config.bucket}/`, "");
     const chunks: Array<Buffer> = [];
@@ -45,16 +44,6 @@ export const openFakeR2 = async () => {
       } else res.writeHead(refusal ?? 404).end();
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  const port = typeof address === "object" && address ? address.port : 0;
-  onTestFinished(
-    () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      }),
-  );
   const elsewhere = globalThis.fetch;
   return {
     objects,
@@ -66,7 +55,7 @@ export const openFakeR2 = async () => {
       if (url.hostname !== `${fakeR2Config.accountId}.r2.cloudflarestorage.com`) return elsewhere(input, init);
       const headers = new Headers(init?.headers);
       headers.delete("host");
-      return elsewhere(`http://127.0.0.1:${port}${url.pathname}`, { ...init, headers });
+      return elsewhere(`${base}${url.pathname}`, { ...init, headers });
     },
   };
 };

@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkerClientError } from "./client";
 import { createWorkerOAuthManager, probeLocalProviderOAuthStatuses } from "./oauth-driver";
-import { fakeProgram } from "./test-support";
+import { fakeProgram } from "./testing";
 
 afterEach(() => {
   vi.unstubAllEnvs();

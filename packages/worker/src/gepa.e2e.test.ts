@@ -3,9 +3,7 @@ import { readJson } from "@factorify/control-plane/testing";
 import { Agent, agent, judge, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { e2e, linesOf } from "./testing";
-
-const { pluginOf, openLab, fakeClaude } = e2e();
+import { fakeClaude, linesOf, openLab, pluginOf } from "./testing";
 
 const Bandits = Schema.Struct({
   arms: Schema.Array(Schema.Struct({ id: Schema.String, slug: Schema.String, status: Schema.String, parent_arm_id: Schema.NullOr(Schema.String), trials: Schema.Number })),

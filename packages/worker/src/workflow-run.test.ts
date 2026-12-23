@@ -6,10 +6,9 @@ import { describe, expect, it } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { makeQueueKeeper } from "./queue-keeper";
 import { makeOwedSpendStore } from "./owed-spend";
-import { claimedRun, type FakeAnswer, fakeControlPlanes, tea } from "./test-support";
+import { claimedRun, type FakeAnswer, fakeControlPlane, tea } from "./testing";
 import { runWorkflowAttempt } from "./workflow-run";
 
-const fake = fakeControlPlanes();
 
 const attempt = async (
   engine: typeof runWorkflow,
@@ -17,7 +16,7 @@ const attempt = async (
   signal = new AbortController().signal,
   queues = makeQueueKeeper([]),
 ) => {
-  const cp = await fake(answers);
+  const cp = await fakeControlPlane(answers);
   return Effect.runPromise(
     runWorkflowAttempt({
       run: claimedRun("run_a"),

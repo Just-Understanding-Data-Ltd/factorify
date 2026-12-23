@@ -2,9 +2,9 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { readJson, testServers } from "./test-http";
+import { tempDir } from "@factorify/testing/testing";
+import { boot, readJson } from "./testing";
 
-const { boot, tempDir } = testServers();
 
 const Config = Schema.Struct({
   config: Schema.Struct({ workers: Schema.Struct({ leaseReclaimTtlSec: Schema.Number }) }),

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { Claimed, postJson, readJson, testServers } from "./test-http";
+import { boot, Claimed, postJson, readJson } from "./testing";
 
 const PNG_1X1 = Buffer.from(
   "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000000020001e221bc330000000049454e44ae426082",
@@ -11,8 +11,6 @@ const PNG_1X1 = Buffer.from(
 const FAKE_MP4 = Buffer.from("000000186674797069736f6d0000020069736f6d69736f32", "hex");
 
 describe("Sub-Workflows, Multimodal Agent Resume & config.toml", () => {
-  const { boot } = testServers();
-
   it("bootstraps documented config.toml (spend caps OFF) and syncs newly created queues without spend cap", async () => {
     const { base, dir } = await boot();
     const cfgRes = await fetch(`${base}/v1/config`);

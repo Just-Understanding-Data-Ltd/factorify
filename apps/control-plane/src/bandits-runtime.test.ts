@@ -2,11 +2,9 @@ import { join } from "node:path";
 import { Schema } from "effect";
 import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { postJson, readJson, testServers } from "./test-http";
+import { boot, postJson, readJson } from "./testing";
 
 describe("Two-level bandit endpoints and runtime telemetry", () => {
-  const { boot } = testServers();
-
   it("supports /v1/bandits CI95 + Kill-and-Spawn, /v1/bandits/select, /v1/bandits/decay, /v1/bandits/:id/status, and /v1/metrics/runtime", async () => {
     const { base } = await boot({ verticalsDir: join(import.meta.dirname, "../../../verticals") });
 

@@ -1,7 +1,8 @@
 /** What a killed worker owed, from the files it left to the control plane. */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { tempDir } from "@factorify/testing/testing";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -51,7 +52,7 @@ describe("spend that is owed", () => {
 
   // The system empties its folder for temporary files, on a restart among others.
   it("is kept in the user's own folder for state, and still found where earlier workers left it", () => {
-    const state = mkdtempSync(join(tmpdir(), "state-"));
+    const state = tempDir();
     vi.stubEnv("XDG_STATE_HOME", state);
     const own = makeOwedSpendStore("http://cp.test", "w1");
     own.keep({ ...attempt, owed: [voice] });

@@ -8,7 +8,7 @@ import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type AgentTurnOutcome, runAgentTurn } from "./agent-bridge";
 import { makeControlPlaneClient } from "./client";
-import { claimedRun, fakeProgram } from "./test-support";
+import { claimedRun, fakeProgram } from "./testing";
 
 afterEach(() => {
   vi.unstubAllGlobals();

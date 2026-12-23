@@ -1,11 +1,9 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { signWebhookPayload } from "@domains/factories/testing";
-import { addFactories, postJson, readJson, testServers, WebhookCreated } from "./test-http";
+import { addFactories, boot, postJson, readJson, WebhookCreated } from "./testing";
 
 describe("webhook runs with arm=auto", () => {
-  const { boot } = testServers();
-
   // By raw reward totals the arm with the most trials would always win.
   it("arm=auto samples arms like schedules do instead of picking the largest reward total", async () => {
     const { srv, base } = await boot({ dbPath: ":memory:" });

@@ -3,8 +3,8 @@ import { once } from "node:events";
 import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { git, writeFiles } from "@factorify/testing/testing";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { git, tempDir, writeFiles } from "@factorify/testing/testing";
 import { reapBeforeTests } from "./before-tests.ts";
 import { findLeftovers, listServers, reapServers, stopServers } from "./servers.ts";
 import { commit, repository } from "./testing.ts";
@@ -23,7 +23,6 @@ let main = "";
 beforeEach(() => {
   main = repository({ [CONTROL_PLANE]: PROGRAM, [WORKER]: PROGRAM, [VITE]: PROGRAM, "apps/workbench/index.html": "" });
 });
-afterEach(() => rmSync(main, { recursive: true, force: true }));
 
 const start = async (cwd: string, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}): Promise<ChildProcess> => {
   const child = spawn(process.execPath, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "inherit"] });
@@ -43,7 +42,7 @@ const inTwoHours = () => Date.now() + 2 * 3_600_000;
 // Each test runs git many times, which takes seconds on a busy machine.
 describe("servers that are left over", { timeout: 30_000 }, () => {
   it("are those of a worktree that is gone, wherever it was", async () => {
-    const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "factorify-elsewhere-")));
+    const elsewhere = tempDir();
     git(main, "worktree", "add", "-q", "-b", "feat/elsewhere", elsewhere);
     const [gone, kept] = [addWorktree(main, "feat/gone", "HEAD"), addWorktree(main, "feat/kept", "HEAD")];
     const [first, others] = await Promise.all([
@@ -155,8 +154,7 @@ describe("before the tests", { timeout: 30_000 }, () => {
   });
 
   it("never fails them", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "factorify-no-repository-"));
-    onTestFinished(() => rmSync(folder, { recursive: true }));
+    const folder = tempDir();
     const said = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     onTestFinished(() => said.mockRestore());
     await reapBeforeTests(folder, {});

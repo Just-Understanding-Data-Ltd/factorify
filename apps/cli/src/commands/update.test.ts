@@ -10,13 +10,11 @@ import { MIGRATIONS } from "../machine/checkout";
 import type { Machine } from "../machine/machine";
 import { systemdFile } from "../machine/service-files";
 import { factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
-import { cliTests } from "./testing";
+import { open } from "./testing";
 import type { Vertical } from "./verticals";
 
 // Each test clones checkouts and starts services, which a busy machine takes a while over.
 vi.setConfig({ testTimeout: 30_000 });
-
-const { open } = cliTests();
 
 const [PLANE, WORKER] = ["factorify-control-plane.service", "factorify-worker.service"];
 

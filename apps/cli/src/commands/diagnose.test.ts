@@ -2,11 +2,9 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { parseJson } from "@factorify/testing/testing";
+import { parseJson, tempDir } from "@factorify/testing/testing";
 import { runFactorifyCli } from "../factorify-cli";
-import { cliTests, VERSION } from "./testing";
-
-const { open, tempDir } = cliTests();
+import { open, VERSION } from "./testing";
 
 /** A folder with a built page. */
 const page = (): string => {

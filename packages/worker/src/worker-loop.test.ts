@@ -5,16 +5,15 @@ import { workerQueue } from "@factorify/application/control-plane/worker";
 import { memoryNotes } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
 import { type runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
-import { tempDir } from "@factorify/testing/testing";
+import { isAlive, tempDir } from "@factorify/testing/testing";
 import { Effect, type Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
 import { makeOwedSpendStore } from "./owed-spend";
-import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram, isAlive, tea } from "./test-support";
+import { claimedRun, type FakeAnswer, fakeControlPlane, fakeProgram, tea } from "./testing";
 import { startWorker, type WorkerLoopOptions } from "./worker-loop";
 
-const fake = fakeControlPlanes();
 const stopping: Array<() => Promise<void>> = [];
 const strays: Array<number> = [];
 afterEach(async () => {
@@ -37,7 +36,7 @@ interface Shift {
 /** A worker given these jobs, one with each claim. An operator's message waits for the step "tea" of every run. */
 const shift = async ({ jobs, engine, answers, options }: Shift) => {
   const queue = [...jobs];
-  const cp = await fake((operation, body) => {
+  const cp = await fakeControlPlane((operation, body) => {
     const answer = answers?.(operation, body);
     if (answer) return answer;
     if (operation === "claim") return { body: { job: queue.shift() ?? null } };

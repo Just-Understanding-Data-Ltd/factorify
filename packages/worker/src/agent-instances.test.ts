@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeOffer } from "./agent-instances";
 import { type ProviderCredential, type ProviderInstance, WorkerClientError } from "./client";
-import { fakeProgram } from "./test-support";
+import { fakeProgram } from "./testing";
 
 const instance = (providerId: string, protocol: string, more: Partial<ProviderInstance> = {}): ProviderInstance => ({
   providerId,

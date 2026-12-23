@@ -3,10 +3,10 @@ import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync 
 import { get, type IncomingMessage } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
-import { fakeR2Config, must, openFakeR2 } from "@factorify/testing/testing";
+import { fakeR2Config, must, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readJson, Refused, testServers } from "./test-http";
+import { boot as bootPlane, readJson, Refused } from "./testing";
 
 const token = "worker-secret-token";
 const Stored = Schema.Struct({ uri: Schema.String, sha256: Schema.String, mimeType: Schema.String, bytes: Schema.Number });
@@ -15,14 +15,13 @@ const sha256 = (text: string): string => createHash("sha256").update(text).diges
 const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("files a worker sends for a run it holds", () => {
-  const servers = testServers();
   afterEach(() => vi.unstubAllGlobals());
 
   /** A control plane where worker w1 holds attempt 2 of run_a. */
-  const boot = async (options: Parameters<typeof servers.boot>[0] = {}) => {
-    const dir = servers.tempDir();
+  const boot = async (options: Parameters<typeof bootPlane>[0] = {}) => {
+    const dir = tempDir();
     writeFileSync(join(dir, "config.toml"), "[storage]\nworker_upload_max_mb = 1\n");
-    const cp = await servers.boot({ dir, workerBearerToken: token, ...options });
+    const cp = await bootPlane({ dir, workerBearerToken: token, ...options });
     const { raw } = cp.srv.db;
     await Effect.runPromise(
       cp.srv.queueAndon.pushBatch("default", {

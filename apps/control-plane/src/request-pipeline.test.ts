@@ -1,9 +1,8 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeFactoryEventEnvelope } from "@factorify/application/control-plane/worker";
-import { readJson, testServers } from "./test-http";
+import { boot, readJson } from "./testing";
 
-const { boot } = testServers();
 const start = (workerBearerToken?: string) =>
   boot({ dbPath: ":memory:", ...(workerBearerToken ? { workerBearerToken } : {}) });
 

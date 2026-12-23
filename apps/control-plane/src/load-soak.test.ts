@@ -1,11 +1,9 @@
 import { Schema } from "effect";
 import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { Claimed, Enqueued, postJson, readJson, testServers } from "./test-http";
+import { boot, Claimed, Enqueued, postJson, readJson } from "./testing";
 
 describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
-  const { boot } = testServers();
-
   it("handles overlapping concurrent pushes, 4 competing workers claiming with 0 duplicate leases, real multi-page keyset cursor traversal & deduplicated event ingests", async () => {
     const token = "soak-bearer-token";
     const { base } = await boot({ workerBearerToken: token });

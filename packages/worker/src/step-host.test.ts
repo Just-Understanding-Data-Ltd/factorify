@@ -7,10 +7,10 @@ import { memoryNotes, tinyFile } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
 import type { HostTools } from "@factorify/sdk";
 import type { OpenRun } from "@factorify/sdk/protocol";
-import { failureOf, fakeR2Config, must, openFakeR2, run } from "@factorify/testing/testing";
+import { failureOf, fakeR2Config, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readJson, testServers } from "@factorify/control-plane/testing";
+import { boot, readJson } from "@factorify/control-plane/testing";
 import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
 import { makeQueueKeeper } from "./queue-keeper";
@@ -19,11 +19,8 @@ import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
 import { askAgent as askAgentOf } from "./step-work";
-import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram } from "./test-support";
-import { node } from "./testing";
+import { claimedRun, type FakeAnswer, fakeControlPlane, fakeProgram, node } from "./testing";
 
-const { boot, tempDir } = testServers();
-const fake = fakeControlPlanes();
 const folders: Array<string> = [];
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -297,7 +294,7 @@ describe("asking an agent", { timeout: 30_000 }, () => {
   it("does not start an agent when it cannot read what the operator wrote", async () => {
     const calls = fakeClaude();
     const ask = async (answer: FakeAnswer) => {
-      const cp = await fake((operation, body) => (operation === "messages" && body === null ? answer : undefined));
+      const cp = await fakeControlPlane((operation, body) => (operation === "messages" && body === null ? answer : undefined));
       return run(
         askAgentOf(
           {
