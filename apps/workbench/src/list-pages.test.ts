@@ -207,7 +207,7 @@ describe("the logs", () => {
     id, actor: "operator", action: "queue.pause", resource_type: "queue", resource_id: "default", detail_json: "{}", created_at: "2026-12-21T07:00:00Z", ...over,
   });
   const more = { nextCursor: "c2", hasMore: true };
-  const events = { events: [event("e1", {}), event("e2", { event_type: "worker.online", actor: "studio", run_id: null })], ...more };
+  const events = { events: [event("e1", {}), event("e2", { event_type: "worker.online", actor: "studio", run_id: null })], ...more, countsByType: [] };
   const audits = { items: [audit("a1", {}), audit("a2", { action: "run.create", resource_type: "run", resource_id: "run_1" })], ...more };
   const at = { q: "RUN", cursor: "c1" };
 

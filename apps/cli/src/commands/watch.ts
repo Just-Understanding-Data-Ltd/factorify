@@ -1,7 +1,8 @@
 /** `factorify watch`: what happens to a run until it is over, or everything that happens. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { CLOSING_EVENTS, type RunDiagnosis, RunDiagnosisSchema } from "@factorify/application/control-plane/schemas";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option } from "effect";
+import { tooOld } from "../control-plane";
 import { type Command, type CommandContext, type CommandResult, printed } from "./command";
 import { describeFindings, headOf } from "./diagnose";
 import { makeEventFeed, type PlaneEvent } from "./event-feed";
@@ -74,7 +75,9 @@ const watchRun = Effect.fnUntraced(function* (typed: string, { plane, print }: C
 });
 
 const watchEverything = Effect.fnUntraced(function* ({ plane, print }: CommandContext, json: boolean) {
-  yield* plane.askAs(cp.admin.checkHealth, {}, Schema.Struct({ version: Schema.String }));
+  const { version } = (yield* plane.ask(cp.admin.checkHealth, {})).value;
+  // One that cannot say its version is too old to be followed.
+  if (version === undefined) return yield* tooOld(plane.baseUrl);
   const feed = makeEventFeed(plane, { types: ALL_EVENTS });
   yield* feed.passOver;
   if (!json) print(`Following everything at ${plane.baseUrl}. Ctrl-C ends that.`);

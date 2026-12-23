@@ -8,9 +8,8 @@ import { Data, Effect, Option, Schema } from "effect";
 import { countOf, decodeStrings, newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { workerHeartbeats, workers } from "./schema";
 import { type WorkerLoad, WorkerLoadSchema } from "./worker-load";
-import type { Worker } from "./worker-schema";
+import type { Worker, WorkerHeartbeat } from "./worker-schema";
 
-export type WorkerHeartbeat = typeof workerHeartbeats.$inferSelect;
 export type WorkerStatus = Worker["status"];
 
 export interface WorkerRegistration {

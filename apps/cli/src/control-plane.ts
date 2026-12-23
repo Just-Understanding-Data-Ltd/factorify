@@ -37,6 +37,8 @@ const decodeRefusal = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.op
 const silent = (baseUrl: string, why: string): CommandFailure =>
   refuse(`No control plane answers at ${baseUrl} (${why}). Start it, or say where it is with FACTORIFY_URL.`, "transport");
 
+export const tooOld = (baseUrl: string): CommandFailure => refuse(`The control plane at ${baseUrl} is older than this command. Update it: pnpm factorify update`);
+
 const inWords = (baseUrl: string, { reason, status, message, body }: ControlPlaneClientError): CommandFailure => {
   const notOurs = `What answers at ${baseUrl} is not a control plane of this version. Is the address right, and is it up to date?`;
   if (reason === "transport") return silent(baseUrl, message);
@@ -48,7 +50,7 @@ const inWords = (baseUrl: string, { reason, status, message, body }: ControlPlan
   // A proxy says so when the control plane behind it is away.
   if (status >= 500) return silent(baseUrl, `HTTP ${status}`);
   // It names the path that it does not know.
-  return refuse(status === 404 && path !== undefined ? `The control plane at ${baseUrl} is older than this command. Update it: pnpm factorify update` : notOurs);
+  return status === 404 && path !== undefined ? tooOld(baseUrl) : refuse(notOurs);
 };
 
 export const makeControlPlane = (options: {

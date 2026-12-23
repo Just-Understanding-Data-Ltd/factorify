@@ -143,20 +143,20 @@ export class DrainWorkerCommand extends Command.Service<DrainWorkerCommand>()("w
 }
 
 export class AckAlertCommand extends Command.Service<AckAlertCommand>()("workbench/AckAlert", {
-  args: { alertId: Schema.String },
-  success: ApiAckResponseSchema,
+  args: cp.studio.acknowledgeAlert.input.fields,
+  success: cp.studio.acknowledgeAlert.output,
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag],
 }) {
-  static readonly layer = this.toLayer(({ alertId }) => api.ackAlert(alertId));
+  static readonly layer = this.toLayer((alert) => api.ask(cp.studio.acknowledgeAlert, alert));
 }
 
 export class BackupDbCommand extends Command.Service<BackupDbCommand>()("workbench/BackupDb", {
-  success: ApiAckResponseSchema,
+  success: cp.admin.backupDatabase.output,
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag, AuditTag],
 }) {
-  static readonly layer = this.toLayer(api.backupDb);
+  static readonly layer = this.toLayer(() => api.ask(cp.admin.backupDatabase, {}));
 }
 
 export class SaveWorkflowViewCommand extends Command.Service<SaveWorkflowViewCommand>()(

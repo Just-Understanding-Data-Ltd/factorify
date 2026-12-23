@@ -2,9 +2,8 @@
 import { desc, sql } from "drizzle-orm";
 import type { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId } from "@factorify/runtime";
+import type { AuditLogRow } from "./api";
 import { auditLog } from "./schema";
-
-export type AuditLogRow = typeof auditLog.$inferSelect;
 
 export interface AuditEntry {
   readonly actor: string;

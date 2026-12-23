@@ -11,11 +11,9 @@ import { WorkbenchApiError } from "@wb/domain/errors";
 import { pinnedWorkflow } from "@wb/domain/run-entries";
 import { attachmentUploadRequest } from "@wb/domain/upload";
 import {
-  AlertRowSchema,
   ApiAckResponseSchema,
   ApprovalRowSchema,
   AttachmentRefSchema,
-  AuditPageSchema,
   BanditsPageDataSchema,
   BenchmarkCaseAddedSchema,
   BenchmarkPromoteResultSchema,
@@ -23,10 +21,7 @@ import {
   BenchmarkSuiteCreatedSchema,
   BenchmarkSuiteDetailViewSchema,
   BenchmarkSuiteSummarySchema,
-  ConfigResponseSchema,
   CreateBanditArmResponseSchema,
-  DashboardAnalyticsSchema,
-  EventsPageSchema,
   GepaAskedSchema,
   ProviderCredentialViewSchema,
   ProviderOAuthFlowResponseSchema,
@@ -34,7 +29,6 @@ import {
   ResumeRunResponseSchema,
   RunHierarchyResponseSchema,
   RunsPageDataSchema,
-  RuntimeMetricsSchema,
   SessionRowSchema,
   type AttachmentRef,
   type DashboardSnapshotData,
@@ -45,9 +39,6 @@ import {
 
 const ApprovalsResponse = Schema.Struct({ approvals: Schema.Array(ApprovalRowSchema) });
 const EntriesResponse = Schema.Struct({ entries: Schema.Array(RunEntrySchema) });
-const SpendResponse = Schema.Struct({ summary: Schema.Struct({ dailyUtcMillicents: Schema.Number }) });
-/** Without a version from a control plane that is older than this page. */
-const HealthResponse = Schema.Struct({ version: Schema.optionalKey(Schema.String) });
 
 /** `call` leaves out what is undefined, so an optional field may be given as undefined. */
 type UndefinedToo<T> = { readonly [K in keyof T]: Partial<Pick<T, K>> extends Pick<T, K> ? T[K] | undefined : T[K] };
@@ -159,14 +150,13 @@ export const loadDashboard = () =>
       queues: ask(cp.queues.listQueues, {}),
       workers: listWorkers(),
       factories: listFactories(),
-      alerts: call(Schema.Struct({ alerts: Schema.Array(AlertRowSchema) }), cp.studio.listAlerts, {}),
-      approvals: listApprovals(),
+      alerts: ask(cp.studio.listAlerts, {}),
       runs: call(RunsPageDataSchema, cp.runTelemetry.listRuns, { limit: "12" }),
-      analytics: call(DashboardAnalyticsSchema, cp.studio.getAnalytics, {}),
-      runtime: call(Schema.Struct({ runtime: Schema.NullOr(RuntimeMetricsSchema) }), cp.studio.getRuntimeMetrics, {}),
-      config: call(ConfigResponseSchema, cp.studio.getConfig, {}),
-      spend: call(SpendResponse, cp.studio.getSpend, {}),
-      health: call(HealthResponse, cp.admin.checkHealth, {}),
+      analytics: ask(cp.studio.getAnalytics, {}),
+      runtime: ask(cp.studio.getRuntimeMetrics, {}),
+      config: ask(cp.studio.getConfig, {}),
+      spend: ask(cp.studio.getSpend, {}),
+      health: ask(cp.admin.checkHealth, {}),
     },
     { concurrency: "unbounded" },
   ).pipe(
@@ -175,13 +165,11 @@ export const loadDashboard = () =>
       workers: r.workers,
       factories: r.factories,
       alerts: r.alerts.alerts,
-      approvals: r.approvals,
       recentRuns: r.runs.runs,
-      totalRuns: r.runs.totalCount,
       analytics: r.analytics,
       runtime: r.runtime.runtime,
       config: r.config.config,
-      configWarnings: r.config.warnings ?? [],
+      configWarnings: r.config.warnings,
       version: r.health.version ?? null,
       spendTodayMillicents: r.spend.summary.dailyUtcMillicents,
     })),
@@ -223,8 +211,6 @@ export const resumeRun = (p: Input<typeof cp.runs.resumeRun>) =>
   });
 export const sendWorkflowSignal = (p: Input<typeof cp.workflowSignals.sendRunSignal>) => call(ApiAckResponseSchema, cp.workflowSignals.sendRunSignal, p);
 
-export const ackAlert = (alertId: string) => call(ApiAckResponseSchema, cp.studio.acknowledgeAlert, { alertId });
-export const backupDb = () => call(ApiAckResponseSchema, cp.admin.backupDatabase, {});
 
 /** A verdict answers the review that waits. A note does not, and without a review either is a remark on the run. */
 export const submitReview = ({ runId, factoryId, approvalId, verdict, to, ...remarks }: ReviewAnswer) => {
@@ -240,10 +226,10 @@ export const submitReview = ({ runId, factoryId, approvalId, verdict, to, ...rem
 export const answerComparison = (answer: Omit<Input<typeof cp.comparisons.answerComparison>, "reviewer">) =>
   ask(cp.comparisons.answerComparison, { ...answer, reviewer: REVIEWER });
 
-export const listEvents = (filters: Omit<Input<typeof cp.events.eventLog>, "limit">) => call(EventsPageSchema, cp.events.eventLog, { ...filters, limit: "40" });
+export const listEvents = (filters: Omit<Input<typeof cp.events.eventLog>, "limit">) => ask(cp.events.eventLog, { ...filters, limit: "40" });
 export const listSessions = (runId?: string) =>
   call(Schema.Struct({ sessions: Schema.Array(SessionRowSchema) }), cp.sessions.listSessions, { runId }).pipe(Effect.map((r) => r.sessions));
-export const listAudit = (cursor?: string) => call(AuditPageSchema, cp.studio.listAudit, { cursor, limit: "30" });
+export const listAudit = (cursor?: string) => ask(cp.studio.listAudit, { cursor, limit: "30" });
 
 export const loadBandits = (factoryId?: string) => call(BanditsPageDataSchema, cp.bandits.listBandits, { factoryId });
 export const sampleBanditArm = (p: Input<typeof cp.bandits.selectBanditArm>) => call(ApiAckResponseSchema, cp.bandits.selectBanditArm, p);

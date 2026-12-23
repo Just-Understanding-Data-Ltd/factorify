@@ -1,5 +1,10 @@
-import { Schema } from "effect";
-import { contract, QueryCursor, QueryWholeNumber, WRITE_IDEMPOTENT } from "./contract";
+import { Schema, Struct } from "effect";
+import { AlertSchema, AuditLogRowSchema } from "@domains/audit/api";
+import { WorkerHeartbeatSchema } from "@domains/hosts/api";
+import { SpendSummarySchema } from "@domains/spend/api";
+import { ConfigWarningSchema, FactorifyConfigSchema } from "@factorify/config/schema";
+import { contract, PageEndFields, QueryCursor, QueryWholeNumber, WRITE_IDEMPOTENT } from "./contract";
+import { EventCountsSchema } from "./events";
 
 export const getConfig = contract({
   id: "config.get",
@@ -8,6 +13,10 @@ export const getConfig = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/config" },
   input: Schema.Struct({}),
+  output: Schema.Struct({
+    config: FactorifyConfigSchema.mapFields(Struct.omit(["controlPlane", "machines"])),
+    warnings: Schema.Array(ConfigWarningSchema),
+  }),
 });
 
 export const getRuntimeMetrics = contract({
@@ -16,6 +25,22 @@ export const getRuntimeMetrics = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/metrics/runtime" },
   input: Schema.Struct({}),
+  output: Schema.Struct({
+    runtime: Schema.Struct({
+      uptimeSec: Schema.Finite,
+      totalRequests: Schema.Finite,
+      error4xxCount: Schema.Finite,
+      error5xxCount: Schema.Finite,
+      p50LatencyMs: Schema.Finite,
+      p95LatencyMs: Schema.Finite,
+      p99LatencyMs: Schema.Finite,
+      rssMb: Schema.Finite,
+      heapUsedMb: Schema.Finite,
+      sqliteDbBytes: Schema.Finite,
+      sqliteWalBytes: Schema.Finite,
+      sseSubscribers: Schema.Finite,
+    }),
+  }),
 });
 
 export const getAnalytics = contract({
@@ -24,6 +49,17 @@ export const getAnalytics = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/analytics" },
   input: Schema.Struct({}),
+  output: Schema.Struct({
+    statusCounts: Schema.Array(Schema.Struct({ status: Schema.String, cnt: Schema.Finite })),
+    stageCounts: Schema.Array(Schema.Struct({ current_stage: Schema.String, cnt: Schema.Finite })),
+    /** By the names that the run list takes as `bucket`, and `all`. */
+    bucketCounts: Schema.Record(Schema.String, Schema.Finite),
+    scoreBuckets: Schema.Array(Schema.Struct({ bucket: Schema.String, cnt: Schema.Finite })),
+    /** The last 24 hours in which a run was created, the oldest first. */
+    hourlyThroughput: Schema.Array(Schema.Struct({ hour: Schema.String, passed: Schema.Finite, failed: Schema.Finite, total: Schema.Finite })),
+    workerHistory: Schema.Array(WorkerHeartbeatSchema),
+    eventCounts: EventCountsSchema,
+  }),
 });
 
 export const listAudit = contract({
@@ -32,6 +68,7 @@ export const listAudit = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/audit" },
   input: Schema.Struct({ cursor: QueryCursor, limit: QueryWholeNumber(30, "How many, up to 200.") }),
+  output: Schema.Struct({ items: Schema.Array(AuditLogRowSchema), ...PageEndFields }),
 });
 
 export const getSpend = contract({
@@ -40,6 +77,7 @@ export const getSpend = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/spend" },
   input: Schema.Struct({}),
+  output: Schema.Struct({ summary: SpendSummarySchema, caps: FactorifyConfigSchema.fields.spend }),
 });
 
 export const listAlerts = contract({
@@ -48,6 +86,7 @@ export const listAlerts = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/alerts" },
   input: Schema.Struct({}),
+  output: Schema.Struct({ alerts: Schema.Array(AlertSchema) }),
 });
 
 export const acknowledgeAlert = contract({
@@ -56,6 +95,7 @@ export const acknowledgeAlert = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/alerts/:alertId/ack" },
   input: Schema.Struct({ alertId: Schema.String }),
+  output: Schema.Struct({ ok: Schema.Literal(true), id: Schema.String }),
   effects: WRITE_IDEMPOTENT,
 });
 

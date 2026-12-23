@@ -46,4 +46,4 @@ export const makeFactoryEventEnvelope = (input: {
 };
 
 export const buildInstrumentationJsonSchema = () =>
-  Schema.toJsonSchemaDocument(FactoryEventEnvelopeSchema).schema;
+  Schema.decodeUnknownSync(Schema.JsonObject)(Schema.toJsonSchemaDocument(FactoryEventEnvelopeSchema).schema);

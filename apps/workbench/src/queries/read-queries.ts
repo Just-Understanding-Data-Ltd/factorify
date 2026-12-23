@@ -5,10 +5,8 @@ import { Query } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import {
   ApprovalRowSchema,
-  AuditPageSchema,
   BanditsPageDataSchema,
   DashboardSnapshotDataSchema,
-  EventsPageSchema,
   FactoryShapeSchema,
   RunsPageDataSchema,
   SessionRowSchema,
@@ -166,7 +164,7 @@ export class BanditsQuery extends Query.Service<BanditsQuery>()("workbench/Bandi
 
 export class EventsLogQuery extends Query.Service<EventsLogQuery>()("workbench/EventsLog", {
   args: { eventType: optStr, cursor: optStr },
-  success: EventsPageSchema,
+  success: cp.events.eventLog.output,
   error: WorkbenchApiError,
   staleTime: "10 seconds",
   tags: [EventsTag],
@@ -186,7 +184,7 @@ export class SessionsListQuery extends Query.Service<SessionsListQuery>()("workb
 
 export class AuditLogQuery extends Query.Service<AuditLogQuery>()("workbench/AuditLog", {
   args: { cursor: optStr },
-  success: AuditPageSchema,
+  success: cp.studio.listAudit.output,
   error: WorkbenchApiError,
   staleTime: "15 seconds",
   tags: [AuditTag],

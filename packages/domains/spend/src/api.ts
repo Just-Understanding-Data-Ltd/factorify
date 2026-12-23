@@ -11,3 +11,12 @@ export const ClaimSpendLimitsSchema = Schema.Struct({
   runSpentMillicents: Schema.Finite,
 });
 export type ClaimSpendLimits = typeof ClaimSpendLimitsSchema.Type;
+
+export const SpendSummarySchema = Schema.Struct({
+  /** What was billed since the UTC day began. */
+  dailyUtcMillicents: Schema.Finite,
+  /** What was billed in all. */
+  totalMillicents: Schema.Finite,
+  /** What each provider cost, the most first. Only what is `billed` was paid for: the rest a subscription covers. */
+  byProvider: Schema.Array(Schema.Struct({ provider_id: Schema.String, cost_kind: Schema.String, total_millicents: Schema.Finite })),
+});

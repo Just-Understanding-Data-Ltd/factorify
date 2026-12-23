@@ -59,13 +59,4 @@ export const BanditArmRow = Schema.Struct({
 });
 export type BanditArmRow = typeof BanditArmRow.Type;
 
-export const AuditLogRow = Schema.Struct({
-  id: Schema.String,
-  actor: Schema.String,
-  action: Schema.String,
-  resource_type: Schema.String,
-  resource_id: Schema.String,
-  detail_json: Schema.String,
-  created_at: Schema.String,
-});
-export type AuditLogRow = typeof AuditLogRow.Type;
+export { AuditLogRowSchema as AuditLogRow } from "@domains/audit/api";

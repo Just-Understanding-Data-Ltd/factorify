@@ -1,20 +1,5 @@
 import { existsSync, statSync } from "node:fs";
 
-interface RuntimeMetricsSnapshot {
-  readonly uptimeSec: number;
-  readonly totalRequests: number;
-  readonly error4xxCount: number;
-  readonly error5xxCount: number;
-  readonly p50LatencyMs: number;
-  readonly p95LatencyMs: number;
-  readonly p99LatencyMs: number;
-  readonly rssMb: number;
-  readonly heapUsedMb: number;
-  readonly sqliteDbBytes: number;
-  readonly sqliteWalBytes: number;
-  readonly sseSubscribers: number;
-}
-
 const safeFileSize = (path: string): number => {
   try {
     return existsSync(path) ? statSync(path).size : 0;
@@ -45,7 +30,7 @@ export const makeRuntimeMetricsTracker = (dbPath: string, getSseCount: () => num
       if (latencies.length > 500) latencies.shift();
     },
 
-    snapshot: (): RuntimeMetricsSnapshot => {
+    snapshot: () => {
       const sorted = [...latencies].sort((a, b) => a - b);
       const mem = process.memoryUsage();
       const dbBytes = dbPath !== ":memory:" ? safeFileSize(dbPath) : 0;

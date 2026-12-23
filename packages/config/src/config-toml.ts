@@ -2,11 +2,12 @@ import {
   defaultFactorifyConfig,
   mergeFactorifyConfig,
   type FactorifyConfig,
+  type ConfigWarning,
   type FactorifyMachine,
   type FactorifyQueueConfig,
 } from "./factorify-config.ts";
 import { GONE_SETTINGS } from "./gone-settings.ts";
-import { between, type ConfigWarning, makeTomlReader, wholeBetween } from "./toml-reader.ts";
+import { between, makeTomlReader, wholeBetween } from "./toml-reader.ts";
 import { scanToml, type TomlTable } from "./toml.ts";
 
 const quoteToml = (value: string): string =>

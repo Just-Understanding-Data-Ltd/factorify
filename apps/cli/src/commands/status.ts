@@ -6,9 +6,6 @@ import type { ControlPlane } from "../control-plane";
 import { type Command, printed } from "./command";
 import { table } from "./table";
 
-/** An older control plane says neither. */
-const Health = Schema.Struct({ version: Schema.optionalKey(Schema.String), pageBuilt: Schema.optionalKey(Schema.Boolean) });
-
 const decodeNames = Schema.decodeOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 const workerRow = (worker: AnswerOf<typeof cp.workers.listWorkers>["workers"][number], version: string | undefined, now: number): ReadonlyArray<string> => {
@@ -33,7 +30,7 @@ const queueRow = ({ id, status, running, queued, limit, max_concurrency }: Answe
 
 /** A control plane and its workers, each with its machine and its version, as lines. */
 export const describeFleet = Effect.fnUntraced(function* (plane: ControlPlane) {
-  const { version, pageBuilt } = (yield* plane.askAs(cp.admin.checkHealth, {}, Health)).value;
+  const { version, pageBuilt } = (yield* plane.ask(cp.admin.checkHealth, {})).value;
   const { workers } = (yield* plane.ask(cp.workers.listWorkers, {})).value;
   const now = yield* Clock.currentTimeMillis;
   const page = pageBuilt === undefined ? "" : pageBuilt ? " The workbench's page is built." : ` The workbench's page is not built: ${BUILD_PAGE}`;

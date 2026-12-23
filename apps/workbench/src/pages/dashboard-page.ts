@@ -59,7 +59,7 @@ const did = (message: string) => DashboardMsg.ActionSucceeded({ message });
 
 const renderHourlyBars = <Msg>(
   h: Html.H<Msg>,
-  series: ReadonlyArray<{ readonly hour: string; readonly total: number; readonly passed: number; readonly failed: number }>,
+  series: DashboardSnapshotData["analytics"]["hourlyThroughput"],
 ) => {
   const slice = series.slice(-16);
   const maxVal = Math.max(1, ...slice.map((s) => s.total));
@@ -138,11 +138,10 @@ const renderDashboardContent = (
   const { factory, status, step } = runColumns<typeof DashboardMsg.Type>(h);
   const activeAlerts = data.alerts.filter((a) => a.acknowledged === 0);
   const onlineWorkers = data.workers.filter((w) => w.status === "online").length;
-  const humanApprovalCount = data.analytics?.bucketCounts?.["human-approval"] ?? data.analytics?.bucketCounts?.humanApproval ?? data.approvals.length;
-  const totalRuns = data.analytics?.bucketCounts?.all ?? data.totalRuns;
-  const spendEnforced = data.config?.spend.enforced ?? false;
-  const scores = (data.analytics?.scoreBuckets ?? []).map(({ bucket, cnt, count }) => ({ bucket, runs: cnt ?? count ?? 0 }));
-  const mostRuns = Math.max(1, ...scores.map(({ runs }) => runs));
+  const { scoreBuckets, bucketCounts, hourlyThroughput } = data.analytics;
+  const { "human-approval": humanApprovalCount = 0, all: totalRuns = 0 } = bucketCounts;
+  const { enforced: spendEnforced, dailyUtcMaxMillicents } = data.config.spend;
+  const mostRuns = Math.max(1, ...scoreBuckets.map(({ cnt }) => cnt));
   const cornered = (title: string, corner: View.Content<typeof DashboardMsg.Type>) =>
     h.div.class("flex items-center justify-between text-xs text-muted-foreground").children(h.span.children(title), corner);
   const small = (text: string) => h.div.class("text-[11px] font-mono text-muted-foreground").children(text);
@@ -217,34 +216,34 @@ const renderDashboardContent = (
         h,
         h.div.class("text-xs text-muted-foreground").children("Online Workers"),
         `${onlineWorkers} / ${data.workers.length}`,
-        small(data.runtime ? `p95 ${data.runtime.p95LatencyMs.toFixed(1)}ms · ${data.runtime.error5xxCount} 5xx` : "Runtime healthy"),
+        small(`p95 ${data.runtime.p95LatencyMs.toFixed(1)}ms · ${data.runtime.error5xxCount} 5xx`),
         "text-emerald-400",
       ),
       figureCard(
         h,
         h.div.class("text-xs text-muted-foreground").children("Daily UTC Spend"),
         fmtUsd(data.spendTodayMillicents),
-        small(spendEnforced ? `Cap: ${fmtUsd(data.config?.spend.dailyUtcMaxMillicents)}` : "Uncapped (caps off by default)"),
+        small(spendEnforced ? `Cap: ${fmtUsd(dailyUtcMaxMillicents)}` : "Uncapped (caps off by default)"),
       ),
     ),
 
     h.div.class("grid grid-cols-1 lg:grid-cols-2 gap-4").children(
       Card(h, { size: "sm", class: "bg-zinc-950/90" }).children(
         CardHeader(h).children(CardTitle(h, { class: "text-sm" }).children("Hourly Run Throughput")),
-        CardContent(h).children(renderHourlyBars(h, data.analytics?.hourlyThroughput ?? [])),
+        CardContent(h).children(renderHourlyBars(h, hourlyThroughput)),
       ),
       Card(h, { size: "sm", class: "bg-zinc-950/90" }).children(
         CardHeader(h).children(CardTitle(h, { class: "text-sm" }).children("Rubric Score Distribution")),
         CardContent(h, { class: "space-y-2" }).children(
-          scores.length === 0
+          scoreBuckets.length === 0
             ? h.div.class("text-xs text-muted-foreground py-6 text-center").children("No scored runs yet")
-            : scores.map(({ bucket, runs }) =>
+            : scoreBuckets.map(({ bucket, cnt }) =>
                 h.div.key(bucket).class("grid grid-cols-[72px_1fr_36px] items-center gap-2 text-xs").children(
                   h.span.class("font-mono text-muted-foreground").children(bucket),
                   h.div.class("h-4 rounded bg-zinc-900 overflow-hidden").children(
-                    h.div.class("h-full bg-sky-500/80 rounded").style({ width: `${Math.max(6, Math.round((runs / mostRuns) * 100))}%` }),
+                    h.div.class("h-full bg-sky-500/80 rounded").style({ width: `${Math.max(6, Math.round((cnt / mostRuns) * 100))}%` }),
                   ),
-                  h.span.class("font-mono text-right").children(String(runs)),
+                  h.span.class("font-mono text-right").children(String(cnt)),
                 ),
               ),
         ),
@@ -294,7 +293,7 @@ const renderDashboardContent = (
             : null,
           h.div.class("space-y-2").children(
             data.queues.map((q) => {
-              const slowed = data.config ? slowedText(q, data.config.alerts.andonConsecutiveFailures) : null;
+              const slowed = slowedText(q, data.config.alerts.andonConsecutiveFailures);
               return h.div
                 .key(q.id)
                 .class(

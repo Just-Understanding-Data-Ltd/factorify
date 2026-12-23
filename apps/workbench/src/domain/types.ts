@@ -1,5 +1,5 @@
 import { type AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 import {
   AttachmentRefSchema,
   BenchmarkComparisonMatrix,
@@ -236,28 +236,6 @@ const FactoryEventRowSchema = Schema.Struct({
 });
 export type FactoryEventRow = typeof FactoryEventRowSchema.Type;
 
-export const AlertRowSchema = Schema.Struct({
-  id: Schema.String,
-  kind: Schema.String,
-  severity: Schema.String,
-  title: Schema.String,
-  detail: Schema.String,
-  from_address: Schema.String,
-  acknowledged: Schema.Number,
-  created_at: Schema.String,
-});
-
-const AuditRowSchema = Schema.Struct({
-  id: Schema.String,
-  actor: Schema.String,
-  action: Schema.String,
-  resource_type: Schema.String,
-  resource_id: Schema.String,
-  detail_json: Schema.String,
-  created_at: Schema.String,
-});
-export type AuditRow = typeof AuditRowSchema.Type;
-
 export const BanditArmRowSchema = Schema.Struct({
   id: Schema.String,
   factory_id: Schema.String,
@@ -288,69 +266,16 @@ export const CreateBanditArmResponseSchema = Schema.Struct({
   configHash: Schema.String,
 });
 
-export const DashboardAnalyticsSchema = Schema.Struct({
-  scoreBuckets: Schema.Array(
-    Schema.Struct({ bucket: Schema.String, count: Schema.optionalKey(Schema.Number), cnt: Schema.optionalKey(Schema.Number) }),
-  ),
-  hourlyThroughput: Schema.Array(
-    Schema.Struct({ hour: Schema.String, total: Schema.Number, passed: Schema.Number, failed: Schema.Number }),
-  ),
-  bucketCounts: Schema.optionalKey(
-    Schema.Struct({
-      all: Schema.Number,
-      "human-approval": Schema.optionalKey(Schema.Number),
-      humanApproval: Schema.optionalKey(Schema.Number),
-      "in-flight": Schema.optionalKey(Schema.Number),
-      inFlight: Schema.optionalKey(Schema.Number),
-      queued: Schema.Number,
-      paused: Schema.Number,
-      passed: Schema.Number,
-    }),
-  ),
-});
-
-export const RuntimeMetricsSchema = Schema.Struct({
-  uptimeSec: Schema.Number,
-  totalRequests: Schema.Number,
-  error5xxCount: Schema.Number,
-  p50LatencyMs: Schema.Number,
-  p95LatencyMs: Schema.Number,
-  p99LatencyMs: Schema.Number,
-  rssMb: Schema.Number,
-  sqliteWalBytes: Schema.Number,
-  sseSubscribers: Schema.Number,
-});
-
-const ControlPlaneConfigSnapshotSchema = Schema.Struct({
-  /** After how many identical failures in a row a queue is slowed to one run at a time. */
-  alerts: Schema.Struct({ andonConsecutiveFailures: Schema.Number }),
-  spend: Schema.Struct({
-    enforced: Schema.Boolean,
-    perRunMaxMillicents: NullableNumber,
-    dailyUtcMaxMillicents: NullableNumber,
-  }),
-});
-
-/** A setting in `config.toml` that does not count as it is written, and what does. */
-const ConfigWarningSchema = Schema.Struct({ line: Schema.Number, setting: Schema.String, message: Schema.String });
-export const ConfigResponseSchema = Schema.Struct({
-  config: ControlPlaneConfigSnapshotSchema,
-  // Absent from a control plane that is older than this page.
-  warnings: Schema.optionalKey(Schema.Array(ConfigWarningSchema)),
-});
-
 export const DashboardSnapshotDataSchema = Schema.Struct({
   queues: cp.queues.listQueues.output.fields.queues,
   workers: cp.workers.listWorkers.output.fields.workers,
   factories: cp.factories.listFactories.output.fields.factories,
-  alerts: Schema.Array(AlertRowSchema),
-  approvals: Schema.Array(ApprovalRowSchema),
+  alerts: cp.studio.listAlerts.output.fields.alerts,
   recentRuns: Schema.Array(RunRowSchema),
-  totalRuns: Schema.Number,
-  analytics: Schema.NullOr(DashboardAnalyticsSchema),
-  runtime: Schema.NullOr(RuntimeMetricsSchema),
-  config: Schema.NullOr(ControlPlaneConfigSnapshotSchema),
-  configWarnings: Schema.Array(ConfigWarningSchema),
+  analytics: cp.studio.getAnalytics.output.mapFields(Struct.pick(["bucketCounts", "scoreBuckets", "hourlyThroughput"])),
+  runtime: cp.studio.getRuntimeMetrics.output.fields.runtime,
+  config: cp.studio.getConfig.output.fields.config.mapFields(Struct.pick(["alerts", "spend"])),
+  configWarnings: cp.studio.getConfig.output.fields.warnings,
   /** The version of the control plane; null when it is too old to say. */
   version: NullableString,
   spendTodayMillicents: Schema.Number,
@@ -433,6 +358,8 @@ export const BanditsPageDataSchema = Schema.Struct({
 export type BanditsPageData = typeof BanditsPageDataSchema.Type;
 
 export const ApiAckResponseSchema = Schema.Struct({ ok: Schema.optionalKey(Schema.Boolean) });
+
+export type AuditRow = AnswerOf<typeof cp.studio.listAudit>["items"][number];
 
 export type WorkflowScheduleRow = AnswerOf<typeof cp.schedules.listSchedules>["schedules"][number];
 
@@ -528,20 +455,6 @@ export const BenchmarkSuiteDetailViewSchema = Schema.Struct({
     }),
   ),
 });
-export const EventsPageSchema = Schema.Struct({
-  events: Schema.Array(FactoryEventRowSchema),
-  nextCursor: NullableString,
-  hasMore: Schema.Boolean,
-});
-export type EventsPage = typeof EventsPageSchema.Type;
-
-export const AuditPageSchema = Schema.Struct({
-  items: Schema.Array(AuditRowSchema),
-  nextCursor: NullableString,
-  hasMore: Schema.Boolean,
-});
-export type AuditPage = typeof AuditPageSchema.Type;
-
 export const ProviderResponseSchema = Schema.Struct({ provider: ProviderCredentialViewSchema });
 export const ProviderOAuthFlowResponseSchema = Schema.Struct({ flow: ProviderOAuthFlowViewSchema });
 

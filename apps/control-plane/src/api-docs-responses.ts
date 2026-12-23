@@ -15,16 +15,6 @@ export const RESPONSE_EXAMPLES: Readonly<Record<string, string>> = {
   "transcripts.recordStreamItem": '{"ok":true,"item":{"id":"itm_123","item_type":"command_execution","status":"completed"}}',
   "signals.list": '{"runId":"run_123","signals":[{"id":"sig_1","signal_name":"human_approval:final","status":"waiting"}]}',
   "signals.send": '{"ok":true,"matchedWaiter":true,"resolvedApprovalId":"apr_1","nextRunStatus":"queued"}',
-  "config.get":
-    '{"config":{"spend":{"enforced":true,"perRunMaxMillicents":25000},"retry":{"maxAttempts":5}},"warnings":[{"line":7,"setting":"storage.r2_bucket","message":"storage.r2_bucket does nothing any more. Set R2_BUCKET in the environment instead."}]}',
-  "metrics.runtime": '{"runtime":{"uptimeSec":120,"p95LatencyMs":4.2,"rssMb":58.4,"sqliteWalBytes":32768}}',
-  "analytics.get":
-    '{"statusCounts":[],"stageCounts":[],"scoreBuckets":[],"hourlyThroughput":[],"workerHistory":[],"eventCounts":[],"bucketCounts":{"human-approval":2,"unjudged":4,"in-flight":1,"queued":1,"paused":0,"passed":6,"all":10}}',
-  "audit.list": '{"items":[],"hasMore":false,"nextCursor":null}',
-  "spend.get":
-    '{"summary":{"dailyUtcMillicents":1100,"totalMillicents":52300,"byProvider":[{"provider_id":"elevenlabs","cost_kind":"billed","total_millicents":52300}]},"caps":{"enforced":true,"perRunMaxMillicents":25000}}',
-  "alerts.list": '{"alerts":[]}',
-  "alerts.acknowledge": '{"ok":true,"id":"alrt_123"}',
   "factories.getWorkflowView":
     '{"factoryId":"example-editorial","config":{"defaultTab":"compact","visibleTabs":["compact","timeline","history","dag"]}}',
   "factories.saveWorkflowView": '{"ok":true,"factoryId":"example-editorial","config":{"defaultTab":"dag"}}',
@@ -45,12 +35,6 @@ export const RESPONSE_EXAMPLES: Readonly<Record<string, string>> = {
   "sessions.list": '{"sessions":[{"session_id":"sess_123","protocol":"claude-agent-rpc"}]}',
   "sessions.upsert": '{"ok":true,"sessionId":"sess_01"}',
   "sessions.get": '{"session":{"session_id":"sess_123","native_session_id":"uuid-123"}}',
-  "admin.health":
-    '{"ok":true,"service":"factorify-control-plane","version":"0.1.0+154221e","pageBuilt":true,"onlineWorkers":1,"queues":3,"sseSubscribers":1}',
-  "admin.backupDb": '{"ok":true,"integrityOk":true,"r2Key":"backups/sqlite/factorify.db","prunedCount":0}',
-  "events.schema": '{"schema":{"type":"object","properties":{"eventType":{}}}}',
-  "events.log": '{"events":[],"hasMore":false,"nextCursor":null,"countsByType":[]}',
-  "events.ingest": '{"ok":true,"eventId":"evt_01"}',
   "approvals.list": '{"approvals":[]}',
   "approvals.resolve": '{"ok":true,"approvalId":"apr_123","runId":"run_abc123","nextStatus":"passed"}',
 };

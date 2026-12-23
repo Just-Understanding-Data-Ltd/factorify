@@ -146,3 +146,11 @@ it("prints each event as a line of JSON for a script", async () => {
   expect(events).toMatchObject([{ eventType: "run_created", runId: "run_rivers", payload: { title: "Rivers of Europe" } }, { eventType: "run_claimed", workerId: "w1" }, { eventType: "run_passed" }]);
   expect(must(watch.lines[0], "a line")).not.toContain("\n");
 });
+
+it("does not follow a control plane that is too old to say its version", async () => {
+  const health = { ok: true, service: "factorify-control-plane", onlineWorkers: 0, queues: 1, sseSubscribers: 0, timestamp: "2026-12-21T07:00:00Z" };
+  const fetchFn = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json(health));
+  stops.push(() => fetchFn.mockRestore());
+  expect((await runFactorifyCli(["watch"], { baseUrl: "http://plane.example" })).stderr).toContain("The control plane at http://plane.example is older than this command.");
+  expect(fetchFn).toHaveBeenCalledOnce();
+});

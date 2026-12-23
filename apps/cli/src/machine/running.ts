@@ -3,7 +3,7 @@ import { controlPlaneContracts as cp } from "@factorify/application/control-plan
 import { counted, RunDiagnosisSchema } from "@factorify/application/control-plane/schemas";
 import { CONTROL_PLANE_DEFAULTS } from "@factorify/config";
 import { workerIdOf } from "@factorify/worker";
-import { Effect, Option, Schedule, Schema } from "effect";
+import { Effect, Option, Schedule } from "effect";
 import { type CommandContext, refuse } from "../commands/command";
 import { type ControlPlane, makeControlPlane, planeAddress } from "../control-plane";
 import { findToken } from "../worker-start";
@@ -61,8 +61,6 @@ export const runningOf = Effect.fnUntraced(function* (services: ReadonlyArray<Kn
   );
 });
 
-/** Older control planes leave out what is optional here. */
-const Health = Schema.Struct({ version: Schema.optionalKey(Schema.String) });
 
 const rowOf = ({ plane, workerId }: RunningWorker) =>
   Effect.map(plane.ask(cp.workers.listWorkers, {}), ({ value }) => value.workers.find(({ worker_id }) => worker_id === workerId));
@@ -79,7 +77,7 @@ export interface Sign {
 export const signOf = (running: Running) =>
   running.role === "worker"
     ? Effect.map(rowOf(running), (row): Sign | undefined => row && { version: row.version ?? undefined, status: row.status, at: row.last_heartbeat_at })
-    : Effect.map(running.plane.askAs(cp.admin.checkHealth, {}, Health), ({ value: { version } }): Sign | undefined => ({ version, status: "online", at: undefined }));
+    : Effect.map(running.plane.ask(cp.admin.checkHealth, {}), ({ value: { version } }): Sign | undefined => ({ version, status: "online", at: undefined }));
 
 /** Lets a worker finish what it holds, and take nothing new. */
 export const drain = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.ask(cp.workers.drainWorker, { workerId }));

@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { SystemDiagnosisSchema } from "../schemas-diagnosis";
 import { contract, WRITE } from "./contract";
 
 export const checkHealth = contract({
@@ -9,6 +10,17 @@ export const checkHealth = contract({
   alsoFor: "anyone",
   http: { method: "GET", path: "/health" },
   input: Schema.Struct({}),
+  output: Schema.Struct({
+    ok: Schema.Literal(true),
+    service: Schema.String,
+    /** An older control plane says neither this nor whether its page is built. */
+    version: Schema.optionalKey(Schema.String),
+    pageBuilt: Schema.optionalKey(Schema.Boolean),
+    onlineWorkers: Schema.Finite,
+    queues: Schema.Finite,
+    sseSubscribers: Schema.Finite,
+    timestamp: Schema.String,
+  }),
 });
 
 export const diagnoseSystem = contract({
@@ -18,6 +30,7 @@ export const diagnoseSystem = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/diagnosis" },
   input: Schema.Struct({}),
+  output: SystemDiagnosisSchema,
 });
 
 export const backupDatabase = contract({
@@ -31,6 +44,16 @@ export const backupDatabase = contract({
     otherStatuses: { 409: "A backup is under way already" },
   },
   input: Schema.Struct({}),
+  output: Schema.Struct({
+    ok: Schema.Literal(true),
+    integrityOk: Schema.Literal(true),
+    /** Where it is in R2; null without R2. */
+    r2Key: Schema.NullOr(Schema.String),
+    /** Where it is on this machine; null when it is in R2. */
+    localPath: Schema.NullOr(Schema.String),
+    /** How many older copies went for it. */
+    prunedCount: Schema.Finite,
+  }),
   effects: WRITE,
 });
 

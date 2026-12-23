@@ -1,7 +1,7 @@
 /** `factorify update` on this machine: the checkout and the services that run from it, brought to another version. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { counted, listed } from "@factorify/application/control-plane/schemas";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Result } from "effect";
 import type { CommandLine } from "../flags";
 import { buildPage, installPackages, moveTo, usePage } from "../machine/checkout";
 import { lastWords } from "../machine/machine";
@@ -30,10 +30,8 @@ const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: Comman
   }
 });
 
-const Copy = Schema.Struct({ localPath: Schema.optionalKey(Schema.NullOr(Schema.String)), r2Key: Schema.optionalKey(Schema.NullOr(Schema.String)) });
-
 const copyDatabase = ({ plane }: Running, print: CommandContext["print"]) =>
-  Effect.map(plane.askAs(cp.admin.backupDatabase, {}, Copy), ({ value: { localPath, r2Key } }) =>
+  Effect.map(plane.ask(cp.admin.backupDatabase, {}), ({ value: { localPath, r2Key } }) =>
     print(`Copied the database to ${localPath ?? r2Key ?? "the control plane's backups"}`),
   );
 

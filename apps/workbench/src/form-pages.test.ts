@@ -305,13 +305,16 @@ describe("the dashboard", () => {
     queues: [queue, { ...queue, id: "gpu", status: "paused" }],
     workers: [worker("studio-1"), worker("studio-2", { status: "draining" })],
     factories: [],
-    alerts: [{ id: "alert-1", kind: "budget", severity: "high", title: "Over budget", detail: "Stop", from_address: "", acknowledged: 0, created_at: at }],
-    approvals: [],
+    alerts: [{ id: "alert-1", dedupe_key: "budget", kind: "budget", severity: "high", title: "Over budget", detail: "Stop", from_address: "", acknowledged: 0, created_at: at }],
     recentRuns: [runRow({ title: "Tides" })],
-    totalRuns: 42,
-    analytics: { scoreBuckets: [{ bucket: "0-50", count: 1 }, { bucket: "50-100", cnt: 4 }], hourlyThroughput: [] },
-    runtime: null,
-    config: { alerts: { andonConsecutiveFailures: 3 }, spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000 } },
+    analytics: { bucketCounts: { all: 42, "human-approval": 7 }, scoreBuckets: [{ bucket: "<70", cnt: 1 }, { bucket: "70-79", cnt: 4 }], hourlyThroughput: [] },
+    runtime: {
+      uptimeSec: 60, totalRequests: 9, error4xxCount: 0, error5xxCount: 2, p50LatencyMs: 1, p95LatencyMs: 4.2, p99LatencyMs: 9, rssMb: 60, heapUsedMb: 30, sqliteDbBytes: 1, sqliteWalBytes: 1, sseSubscribers: 1,
+    },
+    config: {
+      alerts: { fromAddress: "", toAddress: "", dedupeCooldownMinutes: 30, andonConsecutiveFailures: 3 },
+      spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000, allowedBilledProviders: [] },
+    },
     configWarnings: [],
     version: "0.1.0+154221e",
     spendTodayMillicents: 100_000,
@@ -319,7 +322,7 @@ describe("the dashboard", () => {
   const open = () => HtmlScene.start(DashboardPage, {}).loaded("snapshot", snapshot);
 
   it("counts runs, workers and spend", () => {
-    for (const words of ["42", "1 / 2", "$1.0000", "Cap: $5.0000", "Spend Caps: ON"]) open().expect(text(words)).toExist();
+    for (const words of ["42", "7", "p95 4.2ms · 2 5xx", "1 / 2", "$1.0000", "Cap: $5.0000", "Spend Caps: ON"]) open().expect(text(words)).toExist();
   });
 
   it("lists the last runs, and opens the one that is clicked", () => {
@@ -452,7 +455,7 @@ describe("the dashboard", () => {
       .click(button("New Queue"))
       .type(id, "renders")
       .click(button("Acknowledge"))
-      .resolve(AckAlertCommand, { ok: true })
+      .resolve(AckAlertCommand, { ok: true, id: "alert-1" })
       .sent(ToastProvider, toast.success({ id: "dash-Alert acknowledged", title: "Alert acknowledged" }))
       .expect(id).toHaveValue("renders")
       .click(button("Create"))

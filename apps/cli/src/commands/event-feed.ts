@@ -1,5 +1,5 @@
 /** What happens on the control plane, each event once and in order: as it happens, and from the event log what nobody was there to hear. */
-import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
+import { type AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { Effect, Option, Schedule, Schema, Stream, Struct } from "effect";
 import { Sse } from "effect/encoding";
 import type { ControlPlane } from "../control-plane";
@@ -28,21 +28,20 @@ const PlaneEvent = Schema.Struct({
 });
 export type PlaneEvent = typeof PlaneEvent.Type;
 
-/** The same as the log's row holds it. */
-const LoggedEvent = Schema.Struct({ ...PlaneEvent.fields, payload: Schema.fromJsonString(Schema.JsonObject) }).pipe(
-  Schema.encodeKeys({
-    eventId: "event_id",
-    eventType: "event_type",
-    occurredAt: "occurred_at",
-    runId: "run_id",
-    factoryId: "factory_id",
-    queueId: "queue_id",
-    stageId: "stage_id",
-    workerId: "worker_id",
-    payload: "payload_json",
-  }),
-);
-const LogPage = Schema.Struct({ events: Schema.Array(LoggedEvent), nextCursor: Name });
+const decodePayload = Schema.decodeOption(Schema.fromJsonString(Schema.JsonObject));
+
+const fromLog = (row: AnswerOf<typeof cp.events.eventLog>["events"][number]): PlaneEvent => ({
+  eventId: row.event_id,
+  eventType: row.event_type,
+  occurredAt: row.occurred_at,
+  actor: row.actor,
+  runId: row.run_id,
+  factoryId: row.factory_id,
+  queueId: row.queue_id,
+  stageId: row.stage_id,
+  workerId: row.worker_id,
+  payload: Option.getOrElse(decodePayload(row.payload_json), () => ({})),
+});
 
 /** What the live events carry beside an event's own payload. */
 const Envelope = PlaneEvent.mapFields(Struct.omit(["eventType", "occurredAt", "payload"]));
@@ -68,12 +67,8 @@ export const makeEventFeed = (plane: ControlPlane, { types, runId }: { readonly 
   /** Newest first, as the log pages. */
   const page = (cursor?: string) =>
     plane
-      .askAs(
-        cp.events.eventLog,
-        { eventType: types.join(","), limit: "200", ...(runId === undefined ? {} : { runId }), ...(cursor === undefined ? {} : { cursor }) },
-        LogPage,
-      )
-      .pipe(Effect.map(({ value }) => ({ events: value.events, next: value.nextCursor ?? undefined })));
+      .ask(cp.events.eventLog, { eventType: types.join(","), limit: "200", ...(runId === undefined ? {} : { runId }), ...(cursor === undefined ? {} : { cursor }) })
+      .pipe(Effect.map(({ value }) => ({ events: value.events.map(fromLog), next: value.nextCursor ?? undefined })));
 
   /** These in the order they happened, given out from now on. */
   const give = (events: ReadonlyArray<PlaneEvent>): ReadonlyArray<PlaneEvent> => {

@@ -6,6 +6,8 @@ import { domainPackageNames, fileContext, importVisitors, workspacePackage } fro
 const PUBLIC_ENTRIES = new Set([
   "@factorify/runtime",
   "@factorify/config",
+  // The settings of config.toml as a schema. It runs in a browser, and the rest of the package needs Node.
+  "@factorify/config/schema",
   "@factorify/testing",
   // Writing typed workflows, and the engine that runs them.
   "@factorify/sdk",
