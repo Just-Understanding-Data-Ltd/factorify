@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { deleteR2Object, listR2Objects, selectExpiredSqliteBackups } from "@domains/factory-runs";
-import { type R2S3Config, uploadFileToR2S3 } from "./adapters";
+import { deleteR2Object, listR2Objects, putR2File, type R2S3Config, selectExpiredSqliteBackups, sha256OfFile } from "@domains/factory-runs";
 import type { EnterpriseRepo } from "./db/enterprise-repo";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
@@ -97,20 +96,19 @@ export const makeBackupRunner = (deps: {
           prunedCount = kept.pruned;
         }
         if (deps.r2Config) {
-          const up = yield* uploadFileToR2S3({
-            cfg: deps.r2Config,
-            localPath: tmpSnap,
-            key: `backups/sqlite/factorify-${stamp}.db`,
-            contentType: "application/vnd.sqlite3",
-          });
-          r2Key = up.key;
-          const listed = yield* listR2Objects({ cfg: deps.r2Config, prefix: "backups/sqlite/" }).pipe(
-            Effect.catch(() => Effect.succeed([])),
+          const cfg = deps.r2Config;
+          const failed = (message: string) => new ControlPlaneError({ code: "external_error", message });
+          const key = `backups/sqlite/factorify-${stamp}.db`;
+          const sha256 = yield* sha256OfFile(tmpSnap).pipe(Effect.mapError(failed));
+          const bytes = yield* Effect.try({ try: () => statSync(tmpSnap).size, catch: (err) => failed(String(err)) });
+          yield* putR2File({ cfg, key, path: tmpSnap, sha256, bytes, contentType: "application/vnd.sqlite3" }).pipe(
+            Effect.mapError(({ message }) => failed(message)),
           );
-          const expired = selectExpiredSqliteBackups(listed);
-          for (const key of expired) {
-            yield* deleteR2Object({ cfg: deps.r2Config, key }).pipe(Effect.ignore);
-            prunedCount += 1;
+          r2Key = key;
+          const listed = yield* listR2Objects({ cfg, prefix: "backups/sqlite/" }).pipe(Effect.catch(() => Effect.succeed([])));
+          for (const old of selectExpiredSqliteBackups(listed)) {
+            const deleted = yield* deleteR2Object({ cfg, key: old }).pipe(Effect.isSuccess);
+            if (deleted) prunedCount += 1;
           }
         }
         yield* deps.enterpriseRepo.recordAudit({

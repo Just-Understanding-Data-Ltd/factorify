@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { Effect, Option, Schema } from "effect";
 import {
   buildR2SignedRequest,
@@ -7,7 +6,7 @@ import {
   putR2File,
   type R2S3Config,
 } from "@domains/factory-runs";
-import { ControlPlaneError, type SseEvent } from "./schemas";
+import type { SseEvent } from "./schemas";
 
 /** Resend answers a sent email with its id; only that field is read. */
 const decodeResendResponse = Schema.decodeOption(Schema.fromJsonString(Schema.Struct({ id: Schema.optional(Schema.String) })));
@@ -93,31 +92,3 @@ export const makeResendNotifier = (apiKey?: string): AlertNotifier => ({
     }).pipe(Effect.catch(() => Effect.succeed({ delivered: false })));
   },
 });
-
-export const uploadFileToR2S3 = (params: {
-  readonly cfg: R2S3Config;
-  readonly localPath: string;
-  readonly key: string;
-  readonly contentType: string;
-}): Effect.Effect<
-  { readonly key: string; readonly uri: string; readonly sha256: string; readonly bytes: number },
-  ControlPlaneError
-> =>
-  Effect.gen(function* () {
-    const body = yield* Effect.try({
-      try: () => readFileSync(params.localPath),
-      catch: (err) =>
-        new ControlPlaneError({
-          code: "external_error",
-          message: `Read local file failed: ${err instanceof Error ? err.message : String(err)}`,
-        }),
-    });
-    return yield* putR2Buffer({
-      cfg: params.cfg,
-      key: params.key,
-      body,
-      contentType: params.contentType,
-    }).pipe(
-      Effect.mapError((err) => new ControlPlaneError({ code: "external_error", message: err.message })),
-    );
-  });
