@@ -1,15 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RUN_STATUSES } from "@factorify/application/control-plane/schemas";
-import { currentStep, floorCounts, spanStatus, statusWords, stepWords, workedMs } from "./run-status";
-
-// The Factory Floor counted runs in 'awaiting_approval' as waiting and the Workflows page
-// offered it as a filter, but a factory run waiting for a human is 'waiting-human-review', so
-// the waiting count was always 0 and the filter always empty.
-it("counts and filters runs by the statuses the control plane writes", () => {
-  expect(
-    floorCounts([{ status: "waiting-human-review" }, { status: "queued" }, { status: "passed" }]),
-  ).toEqual({ queued: 1, running: 0, waiting: 1, shipped: 1, failed: 0 });
-});
+import { currentStep, spanStatus, statusWords, stepWords, workedMs } from "./run-status";
 
 it("says in words how a run stands, and each status in other words", () => {
   expect(["waiting-human-review", "timed_out", "sent back", "passed"].map(statusWords)).toEqual(["waiting for review", "timed out", "sent back", "passed"]);

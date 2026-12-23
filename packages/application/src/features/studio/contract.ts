@@ -46,16 +46,13 @@ export const getRuntimeMetrics = contract({
 
 export const getAnalytics = contract({
   id: "analytics.get",
-  summary: "Count the runs for the dashboard: by bucket of the run list, by score and by hour.",
+  summary: "Count the runs in each bucket of the run list, and all of them.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/analytics" },
   input: Schema.Struct({}),
   output: Schema.Struct({
     /** By the names that the run list takes as `bucket`, and `all`. */
     bucketCounts: Schema.Record(Schema.String, Schema.Finite),
-    scoreBuckets: Schema.Array(Schema.Struct({ bucket: Schema.String, cnt: Schema.Finite })),
-    /** The last 24 hours in which a run was created, the oldest first. */
-    hourlyThroughput: Schema.Array(Schema.Struct({ hour: Schema.String, passed: Schema.Finite, failed: Schema.Finite, total: Schema.Finite })),
   }),
 });
 

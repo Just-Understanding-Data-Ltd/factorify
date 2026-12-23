@@ -42,7 +42,6 @@ const dayOf = (instant: Date): string => instant.toLocaleDateString([], { month:
 
 export const fmtShortTime = fmtInstant(timeOf);
 export const fmtDay = fmtInstant(dayOf);
-export const fmtHour = fmtInstant((instant) => String(instant.getHours()).padStart(2, "0"));
 export const fmtDateTime = fmtInstant((instant) => `${dayOf(instant)} ${timeOf(instant)}`);
 
 /** Their names by number, as a clock counts them: a week from Sunday, which is 0, and a year from January, which is the first. */

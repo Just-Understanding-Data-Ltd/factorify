@@ -39,7 +39,7 @@ export const WORKBENCH_NAV: ReadonlyArray<{ readonly label: string; readonly ite
   {
     label: "Observe",
     items: [
-      { label: "Dashboard", icon: LayoutGridIcon, route: WorkbenchRoute.Dashboard() },
+      { label: "Dashboard", icon: LayoutGridIcon, route: WorkbenchRoute.Dashboard({ search: {} }) },
       { label: "Workflows", icon: GitBranchIcon, route: WorkbenchRoute.Workflows({ search: {} }), pages: ["WorkflowDetail", "LegacyRunDetail"] },
       { label: "Schedules", icon: CalendarDaysIcon, route: WorkbenchRoute.Schedules() },
       { label: "Queue", icon: InboxIcon, route: WorkbenchRoute.Queue({ search: { bucket: "human-approval" } }) },

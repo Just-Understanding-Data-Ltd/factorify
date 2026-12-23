@@ -38,6 +38,7 @@ export const RouteContent = Html.component({
     const route = h.props.route;
     switch (route._tag) {
       case "Dashboard":
+        return DashboardPage(h, { props: filled(route.search) });
       case "NotFound":
         return DashboardPage(h, { props: {} });
       case "Workflows":

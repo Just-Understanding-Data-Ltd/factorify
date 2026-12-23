@@ -222,41 +222,8 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
       attempt("get", () => db.select({ at: factoryRuns.created_at }).from(factoryRuns).where(notAProposal).orderBy(asc(factoryRuns.created_at)).limit(1).get()?.at ?? null),
 
     /** How the runs of all factories do, by bucket, score and hour. */
-    analytics: () =>
-      attempt("all", () => {
-        const cnt = count();
-        const scoreBucket = sql`CASE
-          WHEN ${factoryRuns.rubric_score} >= 90 THEN '90-100'
-          WHEN ${factoryRuns.rubric_score} >= 80 THEN '80-89'
-          WHEN ${factoryRuns.rubric_score} >= 70 THEN '70-79'
-          ELSE '<70' END`.mapWith(String);
-        const hour = sql`substr(${factoryRuns.created_at}, 1, 13) || ':00'`.mapWith(String);
-        return {
-          bucketCounts: db.select({ ...Record.map(BUCKETS, countIf), all: cnt }).from(factoryRuns).where(notAProposal).get() ?? {},
-          scoreBuckets: db
-            .select({ bucket: scoreBucket, cnt })
-            .from(factoryRuns)
-            .where(and(isNotNull(factoryRuns.rubric_score), notAProposal))
-            .groupBy(scoreBucket)
-            .orderBy(desc(max(factoryRuns.rubric_score)))
-            .all(),
-          /** The last 24 hours in which a run was created, the oldest first. */
-          hourlyThroughput: db
-            .select({
-              hour,
-              passed: countIf(eq(factoryRuns.status, "passed")),
-              failed: countIf(inArray(factoryRuns.status, ["failed", "rejected"])),
-              total: cnt,
-            })
-            .from(factoryRuns)
-            .where(notAProposal)
-            .groupBy(hour)
-            .orderBy(desc(hour))
-            .limit(24)
-            .all()
-            .reverse(),
-        };
-      }),
+    /** How many runs there are in each bucket, and in all. */
+    analytics: () => attempt("all", () => ({ bucketCounts: db.select({ ...Record.map(BUCKETS, countIf), all: count() }).from(factoryRuns).where(notAProposal).get() ?? {} })),
   };
 };
 

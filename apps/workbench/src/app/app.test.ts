@@ -19,7 +19,7 @@ import { navigatePush, WorkbenchRoute, type WorkbenchRouteValue } from "../lib/r
 const shown = (route: WorkbenchRouteValue) => expect(HtmlScene.start(RouteContent, { route }).root);
 
 it("each address shows its page", () => {
-  shown(WorkbenchRoute.Dashboard()).toHaveProperty("component", DashboardPage);
+  shown(WorkbenchRoute.Dashboard({ search: {} })).toHaveProperty("component", DashboardPage);
   shown(WorkbenchRoute.NotFound({ params: { "*": "nowhere" } })).toHaveProperty("component", DashboardPage);
   shown(WorkbenchRoute.Workflows({ search: {} })).toHaveProperty("component", WorkflowsPage);
   shown(WorkbenchRoute.Schedules()).toHaveProperty("component", SchedulesPage);
@@ -38,6 +38,7 @@ it("each address shows its page", () => {
 
 it("a page is told all that its search says, and nothing for what is empty", () => {
   const table = { q: "ratio", sort: "status", dir: "asc", page: "2", pageSize: "10", cursor: "c1" };
+  shown(WorkbenchRoute.Dashboard({ search: { range: "last-7-days", from: "", compare: "year" } })).toHaveProperty("props", { range: "last-7-days", compare: "year" });
   shown(WorkbenchRoute.Workflows({ search: { ...table, factory: "", status: "passed", rootsOnly: "true" } })).toHaveProperty("props", { ...table, status: "passed", rootsOnly: "true" });
   shown(WorkbenchRoute.Queue({ search: { q: "", bucket: "queued", factory: "example", stage: "draft" } })).toHaveProperty("props", { bucket: "queued", factory: "example", stage: "draft" });
   shown(WorkbenchRoute.Annotate({ search: { factory: "example", queue: "unjudged" } })).toHaveProperty("props", { factory: "example", queue: "unjudged" });

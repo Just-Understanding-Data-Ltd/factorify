@@ -203,7 +203,16 @@ export const rangeInWords = (range: DateRange, today: string): { readonly title:
   return { title: monthInWords({ from, to: range.to }), days: null };
 };
 
-/** What the compared days are called after "than", or null when there are none. */
+/** A range after what is counted in it, as in "Runs in the last 7 days". */
+export const rangeInSentence = (range: DateRange): string => {
+  const { name, from, to } = range;
+  if (from === null) return "over all time";
+  if (name !== null) return TITLES[name].replace(/^Last \d/, (last) => `in the ${last}`).toLowerCase();
+  if (wholeMonths({ from, to }) === 1) return `in ${monthAndYear(from)}`;
+  return `${from === to ? "on" : "from"} ${daysInWords({ from, to })}`;
+};
+
+/** What the compared days are called, as in "+12 from yesterday", or null when there are none. */
 export const comparedInWords = ({ name, from, to, compare }: DateRange): string | null => {
   if (from === null || compare === "none") return null;
   if (compare === "year") return "a year ago";

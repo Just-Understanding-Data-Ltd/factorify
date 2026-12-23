@@ -4,7 +4,7 @@ import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/applicati
 import { defaultWorkflowDetailViewConfig, type Finding } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "../lib/errors";
-import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../lib/types";
+import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, OutcomesData, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../lib/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;
 const decodeEntry = Schema.decodeSync(RunEntrySchema);
@@ -259,4 +259,32 @@ export const runsPage = {
   nextCursor: "after-run_2",
   hasMore: true,
   totalCount: 40,
+};
+
+type Outcomes = Omit<OutcomesData["range"], "steps" | "end">;
+const NO_OUTCOMES: Outcomes = { passed: 0, failed: 0, scores: null, spentMillicents: 0 };
+export const scored = (average: number, lowest: number, highest: number, count: number) => ({ average, lowest, highest, count });
+
+/** What came of the runs in a day, from midnight in London in winter. Hours that are not named had none. */
+export const outcomesOfDay = (day: string, all: Partial<Outcomes>, hours: Readonly<Record<number, Partial<Outcomes>>> = {}): OutcomesData["range"] => {
+  const midnight = Date.parse(`${day}T00:00:00Z`);
+  const at = (hour: number) => new Date(midnight + hour * 3_600_000).toISOString();
+  return { ...NO_OUTCOMES, ...all, steps: Array.from({ length: 24 }, (_, hour) => ({ start: at(hour), ...NO_OUTCOMES, ...hours[hour] })), end: at(24) };
+};
+
+/** The outcomes of a Wednesday until twenty past three, beside those of the day before. */
+export const outcomes: OutcomesData = {
+  by: "hour",
+  until: "2026-12-23T03:20:00.000Z",
+  passMarks: [85],
+  range: outcomesOfDay(
+    "2026-12-23",
+    { passed: 9, failed: 3, scores: scored(86.44, 61, 97, 11), spentMillicents: 420_000 },
+    { 0: { passed: 5, failed: 3, scores: scored(84.2, 61, 97, 8) }, 1: { passed: 3, scores: scored(92, 92, 92, 1) }, 3: { passed: 1 } },
+  ),
+  compared: outcomesOfDay(
+    "2026-12-22",
+    { passed: 10, failed: 1, scores: scored(85.2, 70, 95, 9), spentMillicents: 390_000 },
+    { 0: { passed: 4 }, 20: { passed: 6, failed: 2, scores: scored(88, 80, 95, 7) } },
+  ),
 };

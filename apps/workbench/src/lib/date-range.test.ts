@@ -10,6 +10,7 @@ import {
   lastDayShown,
   rangeAfter,
   rangeBefore,
+  rangeInSentence,
   rangeInWords,
   readDateRange,
   USUAL_RANGES,
@@ -225,6 +226,16 @@ describe("the words", () => {
     expect(words(own("2026-10-01", "2026-10-31"))).toEqual({ title: "October 2026", days: null });
     expect(lastDayShown(usual("this-month"), WEDNESDAY)).toBe(WEDNESDAY);
     expect(lastDayShown(usual("last-month"), WEDNESDAY)).toBe("2026-11-30");
+  });
+
+  it("go on after the name of what is counted", () => {
+    const words = (range: DateRange) => rangeInSentence(range);
+    expect(["today", "yesterday", "this-week", "last-7-days", "last-week", "last-30-days", "this-month", "last-month", "all-time"].map((name) => words(usual(name)))).toEqual([
+      "today", "yesterday", "this week", "in the last 7 days", "last week", "in the last 30 days", "this month", "last month", "over all time",
+    ]);
+    expect(words(own("2026-12-16", "2026-12-16"))).toBe("on Wed 16 Dec 2026");
+    expect(words(own("2026-12-01", "2026-12-15"))).toBe("from 1 to 15 Dec 2026");
+    expect(words(own("2026-10-01", "2026-10-31"))).toBe("in October 2026");
   });
 
   it("say what a range is compared with", () => {

@@ -217,33 +217,10 @@ describe("the review queue's buckets", () => {
 });
 
 describe("the analytics", () => {
-  it("are empty lists and zeros without a run", async () => {
+  it("are zeros without a run", async () => {
     expect(await run(setup({ factory_id: PROPOSAL_FACTORY_ID }).list.analytics())).toEqual({
       bucketCounts: { "human-approval": 0, unjudged: 0, "in-flight": 0, queued: 0, paused: 0, passed: 0, all: 0 },
-      scoreBuckets: [],
-      hourlyThroughput: [],
     });
-  });
-
-  it("count by score and hour", async () => {
-    const hour = (n: number) => new Date(Date.UTC(2026, 0, 1, n, 30)).toISOString();
-    const { list } = setup(
-      ...Array.from({ length: 26 }, (_, n) => ({ status: "passed", created_at: hour(n) })),
-      { status: "rejected", rubric_score: 69.9, created_at: hour(25) },
-      { status: "queued", rubric_score: 90, created_at: hour(25) },
-      { status: "queued", rubric_score: 70, created_at: hour(25) },
-      { status: "queued", rubric_score: 100, created_at: hour(25) },
-    );
-    const analytics = await run(list.analytics());
-    expect(analytics.scoreBuckets).toEqual([
-      { bucket: "90-100", cnt: 2 },
-      { bucket: "70-79", cnt: 1 },
-      { bucket: "<70", cnt: 1 },
-    ]);
-    // The last 24 hours, the oldest first.
-    expect(analytics.hourlyThroughput).toHaveLength(24);
-    expect(analytics.hourlyThroughput[0]).toEqual({ hour: "2026-01-01T02:00", passed: 1, failed: 0, total: 1 });
-    expect(analytics.hourlyThroughput[23]).toEqual({ hour: "2026-01-02T01:00", passed: 1, failed: 1, total: 5 });
   });
 });
 

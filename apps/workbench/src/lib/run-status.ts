@@ -10,18 +10,6 @@ const CALLED: Readonly<Record<string, string>> = {
 /** A status in words. */
 export const statusWords = (status: string): string => CALLED[status] ?? status.replace(/[_-]/g, " ");
 
-/** The Factory Floor's headline counts for the runs on screen. */
-export const floorCounts = (runs: ReadonlyArray<{ readonly status: string }>) => {
-  const count = (status: string) => runs.filter((run) => run.status === status).length;
-  return {
-    queued: count("queued"),
-    running: count("running"),
-    waiting: count(RUN_WAITING_FOR_HUMAN),
-    shipped: count("passed"),
-    failed: count("failed"),
-  };
-};
-
 /**
  * The step a run is at, or null for one that has not started. Runs made before workflows were code
  * say "queued" there.

@@ -10,6 +10,23 @@ import { Icon } from "@wb/lib/icon";
 import { AlertCircleIcon, RefreshCcwIcon } from "@wb/lib/icons";
 import { whyNotLoaded } from "@wb/lib/results";
 
+/** Why something could not be loaded, and the way to try again. */
+export const LoadProblem = <Msg>(h: Html.H<Msg>, { onRetry, title, why }: { readonly title?: string | undefined; readonly why: string | null; readonly onRetry?: Msg | undefined }) =>
+  Alert(h, { variant: "destructive" }).children(
+    Icon(h, AlertCircleIcon),
+    AlertTitle(h).children(title ?? "Failed to load data"),
+    AlertDescription(h).children(
+      h.div.class("flex flex-wrap items-center justify-between gap-2").children(
+        h.span.children(why),
+        onRetry
+          ? Button(h, { variant: "outline", size: "xs" })
+              .on("click", () => onRetry)
+              .children(Icon(h, RefreshCcwIcon, { class: "size-3" }), "Retry")
+          : null,
+      ),
+    ),
+  );
+
 export function QueryView<A, Msg, R = never>(
   h: Html.H<Msg>,
   result: AsyncResult.AsyncResult<A, WorkbenchApiError>,
@@ -29,23 +46,7 @@ export function QueryView<A, Msg, R = never>(
       Skeleton(h, { class: "h-40 w-full rounded-xl" }),
     );
   }
-  if (AsyncResult.isFailure(result)) {
-    const { onRetry } = opts;
-    return Alert(h, { variant: "destructive" }).children(
-      Icon(h, AlertCircleIcon),
-      AlertTitle(h).children(opts.errorTitle ?? "Failed to load data"),
-      AlertDescription(h).children(
-        h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-          h.span.children(whyNotLoaded(result)),
-          onRetry
-            ? Button(h, { variant: "outline", size: "xs" })
-                .on("click", () => onRetry)
-                .children(Icon(h, RefreshCcwIcon, { class: "size-3" }), "Retry")
-            : null,
-        ),
-      ),
-    );
-  }
+  if (AsyncResult.isFailure(result)) return LoadProblem(h, { title: opts.errorTitle, why: whyNotLoaded(result), onRetry: opts.onRetry });
   if (opts.isEmpty?.(result.value)) {
     return Empty(h, { class: "border border-border/60 py-10" }).children(
       EmptyHeader(h).children(

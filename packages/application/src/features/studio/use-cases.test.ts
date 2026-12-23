@@ -14,8 +14,6 @@ it("says nothing and zeros on the dashboard before there is a run", () => Effect
   // All that it shows: an open dashboard asks up to once a second, and whatever is counted besides holds up everybody else.
   expect(output).toEqual({
     bucketCounts: { "human-approval": 0, unjudged: 0, "in-flight": 0, queued: 0, paused: 0, passed: 0, all: 0 },
-    scoreBuckets: [],
-    hourlyThroughput: [],
   });
 })));
 

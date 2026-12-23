@@ -100,7 +100,7 @@ export const WorkbenchShell = <Msg, R>(
           h.a
             .attr("href", "/")
             .class("flex items-center gap-2 font-semibold tracking-tight text-sm text-foreground")
-            .on("click", () => opts.onNavigate(WorkbenchRoute.Dashboard()), { preventDefault: true })
+            .on("click", () => opts.onNavigate(WorkbenchRoute.Dashboard({ search: {} })), { preventDefault: true })
             .children(
               h.span.class("size-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"),
               h.span.children("Factorify"),

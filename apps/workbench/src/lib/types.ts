@@ -33,6 +33,9 @@ export type GepaState = BanditsPageData["gepa"];
 /** Whether pacing is on, and what it does to the arms of each agent whose limits are known. */
 export type PacingState = AnswerOf<typeof cp.bandits.getPacing>;
 
+/** What came of the runs in a range of days, and in the days that it is compared with. */
+export type OutcomesData = AnswerOf<typeof cp.studio.getOutcomes>;
+
 export const DashboardSnapshotDataSchema = Schema.Struct({
   queues: cp.queues.listQueues.output.fields.queues,
   workers: cp.workers.listWorkers.output.fields.workers,
@@ -40,7 +43,6 @@ export const DashboardSnapshotDataSchema = Schema.Struct({
   alerts: cp.studio.listAlerts.output.fields.alerts,
   recentRuns: cp.runTelemetry.listRuns.output.fields.runs,
   analytics: cp.studio.getAnalytics.output,
-  runtime: cp.studio.getRuntimeMetrics.output.fields.runtime,
   config: cp.studio.getConfig.output.fields.config.mapFields(Struct.pick(["alerts", "spend"])),
   configWarnings: cp.studio.getConfig.output.fields.warnings,
   /** The version of the control plane; null when it is too old to say. */

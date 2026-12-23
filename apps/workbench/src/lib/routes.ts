@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { Command, Route, Router } from "effect/ui";
 import type { Html } from "effect/ui/html";
+import { RANGE_URL_SEARCH_FIELDS } from "@wb/lib/date-range";
 import { optStr } from "@wb/lib/field-schemas";
 import { filled, TABLE_URL_SEARCH_FIELDS, type TableChange } from "@wb/lib/table-url-state";
 
@@ -8,7 +9,7 @@ import { filled, TABLE_URL_SEARCH_FIELDS, type TableChange } from "@wb/lib/table
 const reviewSearch = { factory: optStr, queue: optStr };
 
 export const WorkbenchRoute = Route.union({
-  Dashboard: Route.make("/"),
+  Dashboard: Route.make("/", { search: RANGE_URL_SEARCH_FIELDS }),
   Workflows: Route.make("/workflows", {
     search: {
       ...TABLE_URL_SEARCH_FIELDS,

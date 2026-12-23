@@ -86,15 +86,13 @@ describe("Enterprise Backend: keyset cursor pagination, audit immutability, W3C 
     );
     expect(otlpRes.resourceSpans.length).toBe(1);
 
-    const analytics = await readJson(
-      fetch(`${base}/v1/analytics`),
-      Schema.Struct({
-        bucketCounts: Schema.Struct({ all: Schema.Number }),
-        scoreBuckets: Schema.Array(Schema.JsonObject),
-      }),
-    );
+    const analytics = await readJson(fetch(`${base}/v1/analytics`), Schema.Struct({ bucketCounts: Schema.Struct({ all: Schema.Number }) }));
     expect(analytics.bucketCounts.all).toBe(6);
-    expect(analytics.scoreBuckets.length).toBe(1);
+    const outcomes = await readJson(
+      fetch(`${base}/v1/analytics/outcomes?to=${new Date().toISOString().slice(0, 10)}&timeZone=UTC`),
+      Schema.Struct({ range: Schema.Struct({ passed: Schema.Number, failed: Schema.Number, scores: Schema.Struct({ count: Schema.Number, average: Schema.Number }) }) }),
+    );
+    expect(outcomes.range).toEqual({ passed: 1, failed: 0, scores: { count: 1, average: 93 } });
 
     // Immutable audit_log trigger blocks DELETE/UPDATE
     const auditPage = await readJson(

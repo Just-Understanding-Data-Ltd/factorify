@@ -1,17 +1,29 @@
 import { expect, it } from "vitest";
-import { queueRoomText, slowedText } from "./queue-room";
+import { queueText, slowedText, workerQueueText } from "./queue-room";
 
-const queue = { running: 1, limit: 4, max_concurrency: 4, adapting: false, last_signal: null };
+const queue = { running: 1, limit: 4, max_concurrency: 4, adapting: false, last_signal: null, spend_cap_millicents: null };
 
-it("counts what runs against the maximum while limits do not adapt, and leaves out what an old signal said", () => {
-  expect(queueRoomText(queue)).toBe("running 1/4");
-  expect(queueRoomText({ ...queue, last_signal: "rate_limit" })).toBe("running 1/4");
+it("says what a queue does now, and how much it takes on", () => {
+  expect(queueText(queue)).toBe("1 running. Up to 4 at once.");
+  expect(queueText({ ...queue, queued: 3 })).toBe("1 running, 3 queued. Up to 4 at once.");
+  expect(queueText({ ...queue, running: 0, queued: 3 })).toBe("3 queued. Up to 4 at once.");
+  expect(queueText({ ...queue, running: 0, queued: 0, limit: 1, max_concurrency: 1 })).toBe("Nothing running. One at a time.");
 });
 
-it("says that a limit adapts, how far, and what last lowered it", () => {
+it("says how far it may go back up while it takes on less, and what last lowered it", () => {
   const adapting = { ...queue, limit: 2, adapting: true };
-  expect(queueRoomText(adapting)).toBe("running 1/2 · limit adapts, up to 4");
-  expect(queueRoomText({ ...adapting, last_signal: "slow" })).toBe("running 1/2 · limit adapts, up to 4 · last lowered by steps slower than usual");
+  expect(queueText(adapting)).toBe("1 running. Up to 2 at once for now, and up to 4 when all goes well.");
+  expect(queueText({ ...adapting, last_signal: "slow" })).toBe("1 running. Up to 2 at once for now, and up to 4 when all goes well. Last lowered by steps slower than usual.");
+  expect(queueText({ ...queue, limit: 1 })).toBe("1 running. One at a time for now, and up to 4 when all goes well.");
+});
+
+it("leaves out what lowered it once, when that no longer counts", () => {
+  expect(queueText({ ...queue, last_signal: "rate_limit" })).toBe("1 running. Up to 4 at once.");
+  expect(queueText({ ...queue, adapting: true, last_signal: "rate_limit" })).toBe("1 running. Up to 4 at once.");
+});
+
+it("says what it may spend only where there is an end to that", () => {
+  expect(queueText({ ...queue, spend_cap_millicents: 500_000 })).toBe("1 running. Up to 4 at once. Spends up to $5.00 a day.");
 });
 
 it("says why a queue was slowed, once enough identical failures came in a row", () => {
@@ -25,4 +37,11 @@ it("says why a queue was slowed, once enough identical failures came in a row", 
   expect(slowedText({ ...failing, status: "paused" }, 3)).toBeNull();
   // It runs one at a time whether anything fails or not.
   expect(slowedText({ ...failing, max_concurrency: 1 }, 3)).toBeNull();
+});
+
+it("says of a worker's queue what its slots do, and why more can run than its limit", () => {
+  const light = (limit: number) => workerQueueText({ limit, slots: 3, running: 2, waiting: 5 });
+  expect(light(3)).toBe("2 running, 5 queued. Up to 3 at once.");
+  expect(light(2)).toBe("2 running, 5 queued. Up to 2 at once for now, and up to 3 when all goes well.");
+  expect(light(1)).toBe("2 running, 5 queued. One at a time for now, and up to 3 when all goes well. Over its limit until some finish.");
 });
