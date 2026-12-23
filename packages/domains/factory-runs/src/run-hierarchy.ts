@@ -157,7 +157,7 @@ const payloadOf = (payloadJson: string): Schema.Json =>
  * Create a queued child run under a parent run's stage and the parent's child_workflow activity
  * that waits on it, in the caller's transaction. The child is pinned to its factory's definition
  * and stores its parent-close policy (the configured default unless the spawn names one).
- * A finished parent spawns nothing (conflict); a spawn of a factory without a workflow, past
+ * A finished parent spawns nothing new (conflict); a spawn of a factory without a workflow, past
  * MAX_WORKFLOW_DEPTH or past the per-parent maximum is a bad_request. A repeat (the same child id and input, or no id and the same parent
  * stage and input) returns the child it made, whatever its status, and creates nothing; the same
  * id with another input is a conflict.
@@ -172,10 +172,6 @@ export const spawnChildRun = (
       FROM factory_runs WHERE id = ${spawn.parentRunId}`),
   );
   if (!parent) return { ok: false, code: "not_found", message: `Parent run "${spawn.parentRunId}" not found` };
-  if (isTerminalRunStatus(parent.status)) {
-    return { ok: false, code: "conflict", message: `Parent run "${parent.id}" is ${parent.status}: it can spawn no children` };
-  }
-
   const depth = parent.depth + 1;
   const rootRunId = parent.root_run_id ?? parent.id;
   const child = (created: boolean, childRunId: string, activityId: string, status: string): ChildRunSpawnResult => ({
@@ -200,6 +196,9 @@ export const spawnChildRun = (
   if (existing) return child(false, existing.id, existing.activity_id, existing.status);
   if (spawn.runId !== undefined && idsOf(db, sql`SELECT id FROM factory_runs WHERE id = ${spawn.runId}`).length > 0) {
     return { ok: false, code: "conflict", message: `Run "${spawn.runId}" already exists with another parent or input` };
+  }
+  if (isTerminalRunStatus(parent.status)) {
+    return { ok: false, code: "conflict", message: `Parent run "${parent.id}" is ${parent.status}: it can spawn no children` };
   }
 
   // Nothing would ever carry the child out, and its parent would wait for good.

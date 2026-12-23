@@ -63,7 +63,7 @@ describe("run cancellation", () => {
     }
   });
 
-  // @spec INV-DUR-007
+  // @spec INV-DUR-007, INV-DUR-008
   it("supersedes a review-held run's pending gate and times out its approval waiter in the cancel", async () => {
     const { raw, db } = openDurableWorkflowDb();
     seedRun(raw, { id: "r1", status: "running" });
@@ -103,7 +103,7 @@ describe("run cancellation", () => {
     expect(activityStatuses(raw, "r1")).toEqual({ a1: "running" });
   });
 
-  // @spec INV-DUR-007
+  // @spec INV-DUR-007, INV-DUR-008
   it("closes a cancel-requested run when its attempt completes: the request is consumed and its scope closed", async () => {
     const { raw, db } = openDurableWorkflowDb();
     seedRun(raw, { id: "r1", status: "running" });
@@ -161,7 +161,7 @@ describe("run cancellation", () => {
 });
 
 describe("cancellation propagation", () => {
-  // @spec INV-DUR-008
+  // @spec INV-DUR-008, INV-DUR-026
   it("cancels the run's open activities and every open run below it, in the cancel's transaction", async () => {
     const { raw, db } = openDurableWorkflowDb();
     seedRun(raw, { id: "root", status: "queued" });
@@ -208,7 +208,7 @@ describe("cancellation propagation", () => {
     ]);
   });
 
-  // @spec INV-DUR-008
+  // @spec INV-DUR-026
   it("stops at MAX_WORKFLOW_DEPTH levels and visits each run once when parent links loop", async () => {
     const { raw, db } = openDurableWorkflowDb();
     seedRun(raw, { id: "d0", status: "queued" });

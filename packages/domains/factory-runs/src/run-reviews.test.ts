@@ -7,6 +7,7 @@ import { makeDurableWorkflow } from "./durable-workflow";
 import { recordArtifact } from "./run-artifacts";
 import { findEntry, finishEntry, restartEntry, startEntry } from "./run-entries";
 import { makeRunReviews } from "./run-reviews";
+import { RUN_STATUSES } from "./run-status";
 import { runEnrichments } from "./schema";
 import { createRunEnrichmentsFactory, failureCode, holdAtReview, openDurableWorkflowDb, runState, seedRun } from "./testing";
 
@@ -229,6 +230,20 @@ describe("what is said about a run outside a review", () => {
     expect(refused.message).toContain(approvalId);
     expect(await list()).toEqual([]);
     expect(runState(raw, "r1")).toMatchObject({ status: "waiting-human-review", human_verdict: null });
+  });
+
+  // @spec INV-DUR-031
+  it("is a verdict in every status a run can end in, and only a remark in every other", async () => {
+    for (const status of RUN_STATUSES) {
+      const { raw, reviews, list } = setupSaid();
+      raw.prepare(`UPDATE factory_runs SET status = ? WHERE id = 'r1'`).run(status);
+      const ended = ["passed", "failed", "rejected", "cancelled", "terminated", "timed_out"].includes(status);
+      expect(await failureCode(reviews.annotate({ ...said, verdict: "good" })), status).toBe(ended ? "succeeded" : "conflict");
+      expect(runState(raw, "r1"), status).toMatchObject({ status, human_verdict: ended ? "good" : null });
+      await run(reviews.annotate({ ...said, verdict: "note", note: "Slow" }));
+      expect((await list()).map(({ verdict }) => verdict).sort(), status).toEqual(ended ? ["good", "note"] : ["note"]);
+      expect(runState(raw, "r1").status).toBe(status);
+    }
   });
 
   it("belongs to a run of the factory it names", async () => {

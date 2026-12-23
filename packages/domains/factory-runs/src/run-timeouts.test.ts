@@ -107,9 +107,16 @@ describe("run timeouts", () => {
          VALUES ('att', 'parent', 'render', 'attempt', 'attempt', 1, 'running', 0, ?, ?, ?)`,
       )
       .run(hoursAgo(2), hoursAgo(2), hoursAgo(2));
+    raw
+      .prepare(
+        `INSERT INTO approval_gates (id, run_id, factory_id, gate_id, mode, status, deferred_token, created_at)
+         VALUES ('apr', 'parent', 'f1', 'look', 'needs_human_approve', 'pending', 'deferred:apr', ?)`,
+      )
+      .run(hoursAgo(2));
 
     const out = await sweep(db);
 
+    expect(raw.prepare(`SELECT status FROM approval_gates WHERE id = 'apr'`).get()).toMatchObject({ status: "superseded" });
     // The attempt under way records that it was the timeout that ended it.
     expect(raw.prepare(`SELECT status, output_json FROM run_activities WHERE id = 'att'`).get()).toEqual({
       status: "timed_out",
@@ -118,6 +125,7 @@ describe("run timeouts", () => {
     expect(out.timedOutRunIds).toEqual(["parent"]);
     expect(raw.prepare(`SELECT status FROM run_activities WHERE id = 'a1'`).get()).toMatchObject({ status: "cancelled" });
     expect(runState(raw, "child").status).toBe("cancelled");
+    expect(eventsOf(raw, "child")).toMatchObject([{ type: "run_cancelled", reason: "parent_closed" }]);
     expect(runState(raw, "busy")).toMatchObject({ status: "running", leased_by_worker: "w1" });
     expect(raw.prepare(`SELECT signal_name, status FROM workflow_signals WHERE run_id = 'busy'`).all()).toEqual([
       { signal_name: "__cancel", status: "delivered" },

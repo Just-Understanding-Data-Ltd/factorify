@@ -56,6 +56,20 @@ describe("durable signal order", () => {
       [5, 4, 3, 2, 1].map(payloadOf),
     );
   });
+
+  // @spec INV-DUR-012
+  it("takes the signal that was stored first, also when the clock went back before the second", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { raw, db } = openDurableWorkflowDb();
+    seedRun(raw, { id: "r1" });
+    const workflow = makeDurableWorkflow(db);
+    for (const [n, at] of ["2026-12-21T09:00:01.000Z", "2026-12-21T09:00:00.000Z"].entries()) {
+      vi.setSystemTime(new Date(at));
+      await run(workflow.sendSignal({ runId: "r1", signalName: "step", payloadJson: payloadOf(n), limits: signalLimits }));
+    }
+    takeBufferedSignal(db, waitFor(db, "step"), AT);
+    expect(findEntry(db, "r1", "step")?.result_json).toBe(JSON.stringify({ ok: true, value: { n: 0 } }));
+  });
 });
 
 describe("durable signal request ids", () => {
@@ -155,6 +169,8 @@ describe("durable signal bounds", () => {
     // Other runs have their own allowance.
     expect(await failureCode(workflow.sendSignal({ runId: "r2", signalName: "note", limits }))).toBe("succeeded");
     expect(await run(workflow.listSignalsForRun("r1"))).toHaveLength(3);
+    // A person can always stop the run.
+    expect(await run(requestRunCancel(db, { runId: "r1", actor: "ann", at: AT }))).toMatchObject({ status: "cancel_requested", duplicate: false });
   });
 });
 

@@ -145,6 +145,22 @@ describe("idempotent child spawn", () => {
     expect(counts(raw)).toEqual(after);
   });
 
+  // @spec INV-DUR-024, INV-DUR-023
+  it("answers a repeated spawn after the parent has ended, and refuses a new child", () => {
+    const { raw, db } = openDb();
+    seedParent(raw, { id: "run_p" });
+    const named = childOf(spawn(db, spawnOf({ runId: "run_child" })));
+    const unnamed = childOf(spawn(db, spawnOf({ title: "Unnamed" })));
+    const before = counts(raw);
+    for (const status of TERMINAL_RUN_STATUSES) {
+      putIn(raw, "run_p", status);
+      expect(spawn(db, spawnOf({ runId: "run_child" })), status).toEqual({ ok: true, created: false, child: named });
+      expect(spawn(db, spawnOf({ title: "Unnamed" })), status).toEqual({ ok: true, created: false, child: unnamed });
+      expect(refusal(spawn(db, spawnOf({ runId: "run_other" }))), status).toBe("conflict");
+    }
+    expect(counts(raw)).toEqual(before);
+  });
+
   // @spec INV-DUR-024
   it("returns the existing child when a spawn without runId repeats the parent, parent stage and input", () => {
     const { raw, db } = openDb();

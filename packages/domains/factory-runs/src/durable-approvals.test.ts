@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeAnnotations } from "@domains/annotations";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
@@ -129,6 +129,54 @@ describe("what a reviewer says with a decision", () => {
     expect(annotations).toMatchObject([{ factoryId: "f1", verdict: "good", reviewer: "ann", note: "Good", review: "cut", judgePassed: true, ...said }]);
     const entry = findEntry(db, "r1", "cut");
     expect(entry && entryOutcome(entry)).toEqual({ ok: true, value: { by: "ann", note: "Good", ...said, automatic: false } });
+  });
+
+  /** The two ways a decision reaches the review "cut" of a run. */
+  const decideVia = (db: ControlPlaneSqlite, via: "route" | "signal", runId: string, approvalId: string) => {
+    const decision = { decision: "approved", reviewer: "ann", note: "Good", ...said } as const;
+    const workflow = makeDurableWorkflow(db);
+    return via === "route"
+      ? Effect.asVoid(workflow.resolveApprovalGate(approvalId, decision))
+      : Effect.asVoid(workflow.sendSignal({ runId, signalName: "human_approval:cut", payloadJson: JSON.stringify(decision), limits: signalLimits }));
+  };
+
+  // @spec INV-DUR-030
+  it("is the same whether it comes to the review or as a signal", async () => {
+    const { raw, db } = openDurableWorkflowDb();
+    const kept = async (via: "route" | "signal") => {
+      seedRun(raw, { id: via, score: 90 });
+      await run(decideVia(db, via, via, holdAtReview(db, { runId: via, gateId: "cut" })));
+      const { annotations } = await run(makeAnnotations(db).list({ runId: via }, { limit: 5 }));
+      const entry = findEntry(db, via, "cut");
+      return { said: annotations.map(({ id: _id, runId: _run, createdAt: _at, ...more }) => more), value: entry && entryOutcome(entry) };
+    };
+    const byRoute = await kept("route");
+    expect(byRoute.said).toMatchObject([{ note: "Good", ...said }]);
+    expect(await kept("signal")).toEqual(byRoute);
+  });
+
+  // @spec INV-DUR-030
+  it("is kept with the decision or not at all", async () => {
+    for (const via of ["route", "signal"] as const) {
+      const { raw, db } = openDurableWorkflowDb();
+      seedRun(raw, { id: "r1" });
+      const approvalId = holdAtReview(db, { runId: "r1", gateId: "cut" });
+      const state = () => ({
+        run: runState(raw, "r1"),
+        said: annotationCount(raw, "r1"),
+        gates: gatesOf(raw, "r1"),
+        signals: signalsOf(raw, "r1"),
+        finished: findEntry(db, "r1", "cut")?.finished_seq,
+        events: count(raw, `SELECT COUNT(*) AS n FROM factory_events`),
+      });
+      const before = state();
+      raw.exec(`CREATE TRIGGER refuse_run BEFORE UPDATE ON factory_runs BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+      expect(await failureCode(decideVia(db, via, "r1", approvalId)), via).toBe("db_error");
+      expect(state(), via).toEqual(before);
+      raw.exec("DROP TRIGGER refuse_run");
+      expect(await failureCode(decideVia(db, via, "r1", approvalId)), via).toBe("succeeded");
+      expect(state(), via).toMatchObject({ run: { status: "queued", human_verdict: "good" }, said: 1, gates: [{ status: "resolved" }] });
+    }
   });
 
   // @spec INV-DUR-030

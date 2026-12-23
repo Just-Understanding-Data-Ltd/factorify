@@ -273,6 +273,15 @@ describe("timers", () => {
 });
 
 describe("signals", () => {
+  // @spec INV-DUR-012
+  it("are taken in the order they were stored in, also when the clock goes back", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* t.send("r1", "answer", "first");
+    later(-1000);
+    yield* t.send("r1", "answer", "second");
+    expect(yield* run.ask(signal("answer"))).toEqual({ state: "ready", outcome: ok("first") });
+  })));
+
   // @spec INV-DUR-029
   it("may not have the name a reviewer's decision is sent under", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
@@ -469,6 +478,7 @@ describe("child runs", () => {
     expect(yield* t.journal("r1")).toEqual(["write:completed", "part:forgotten"]);
   })));
 
+  // @spec INV-DUR-024
   it("cancels a child nobody waits for any more when the run is sent back past it, and starts another", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(child("part"));

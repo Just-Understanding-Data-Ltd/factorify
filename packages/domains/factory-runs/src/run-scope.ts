@@ -72,7 +72,10 @@ export const supersedePendingApprovals = (db: ControlPlaneSqlite, runId: string,
 export const supersedeApprovalGate = (db: ControlPlaneSqlite, approvalId: string, at: string): void =>
   supersedeGates(db, eq(approvalGates.id, approvalId), at);
 
-/** The first signal sent to a run, of those whose name matches and that stand at `status`. */
+/**
+ * The first signal of a run, of those whose name matches and that stand at `status`. The order they were stored in
+ * counts, and not when they say they were sent: a clock can go back.
+ */
 export const oldestSignal = (
   db: ControlPlaneSqlite,
   runId: string,
@@ -83,7 +86,7 @@ export const oldestSignal = (
     .select()
     .from(workflowSignals)
     .where(and(eq(workflowSignals.run_id, runId), name, eq(workflowSignals.status, status)))
-    .orderBy(asc(workflowSignals.created_at), asc(sql`rowid`))
+    .orderBy(asc(sql`rowid`))
     .limit(1)
     .get();
 

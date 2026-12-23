@@ -44,7 +44,7 @@ architecture: |
     request on a running run is a workflow_signals row with the reserved name `__cancel`. User signals may not
     use the `__` prefix.
   - durable-workflow.ts (signals and clocks), approval-gates.ts (reviews), run-entries.ts (the journal) and
-    run-reset.ts (what going back forgets): INV-DUR-005 and INV-DUR-011 to 021.
+    run-reset.ts (what going back forgets): INV-DUR-005, 011 to 021, 052 and 053.
   - run-hierarchy.ts and run-scope.ts: child runs, activities, and what closes with a run (INV-DUR-022 to 026).
 
   In packages/application/src/control-plane:
@@ -100,7 +100,7 @@ invariants:
     subsystem: run-lifecycle
     test_ref: packages/application/src/control-plane/workflow-engine.test.ts
   - id: INV-DUR-006
-    rule: "When a run is created (queue push, schedule, webhook or child spawn), the control plane shall store the factory version and the name and version of the factory's workflow in its manifest_json, and claims, resumes and rewinds shall keep the run to that workflow even after the factory names another."
+    rule: "However a run is created (queue push, schedule, webhook, child spawn, topic proposal or benchmark replay), the control plane shall store the factory's version and the name and version of its workflow in the run's manifest_json, over anything the caller supplies, and claims, retries, resumes and rewinds shall keep the run to that workflow even after the factory names another."
     enforcement: integration_test
     subsystem: run-lifecycle
     test_ref: packages/domains/factory-runs/src/run-version-pin.test.ts
@@ -110,17 +110,17 @@ invariants:
     subsystem: cancellation
     test_ref: packages/domains/factory-runs/src/run-cancellation.test.ts
   - id: INV-DUR-008
-    rule: "When a run is cancelled or terminated, the control plane shall, in the same transaction, mark its scheduled and running run_activities cancelled and request cancellation of every open child run, recursively to MAX_WORKFLOW_DEPTH."
+    rule: "When a run is cancelled or terminated, the control plane shall, in the same transaction, mark its scheduled and running run_activities cancelled, supersede its pending gates, use up its cancel request, and apply INV-DUR-026 to its open children."
     enforcement: integration_test
     subsystem: cancellation
     test_ref: packages/domains/factory-runs/src/run-cancellation.test.ts
   - id: INV-DUR-009
-    rule: "When an operator terminates a run that is not terminal, the control plane shall transition it to terminated immediately, clear its lease, and record the reason and actor in the run event and the audit log; a later completion from the former holder shall be refused with conflict while its spend is still recorded once."
+    rule: "When an operator terminates a run that is not terminal, the control plane shall transition it to terminated immediately, clear its lease, and record the reason and actor in the run event in the same transaction; the audit log gets a copy afterwards, and where the two differ the event is what counts. A later completion from the former holder shall be refused with conflict while its spend is still recorded once."
     enforcement: integration_test
     subsystem: cancellation
     test_ref: packages/domains/factory-runs/src/run-cancellation.test.ts
   - id: INV-DUR-010
-    rule: "When the maintenance sweep runs, the control plane shall transition to timed_out, clear the lease of, and apply the cancellation propagation of INV-DUR-008 to every open run (queued, running, sleeping, paused or waiting-human-review) whose opt-in execution timeout (factory_runs.execution_timeout_sec, set by executionTimeoutSec on queue push or child spawn) has passed since its creation or latest reset, with reason execution_timeout. As with Temporal's WorkflowExecutionTimeout, a run without one is never timed out, however long it waits; a stuck attempt is caught instead when its lease expires and the reaper releases it."
+    rule: "When the maintenance sweep runs, the control plane shall transition to timed_out, with reason execution_timeout, and clear the lease of, the open runs (queued, running, sleeping, paused or waiting-human-review) whose opt-in execution timeout (factory_runs.execution_timeout_sec, set by executionTimeoutSec on queue push or child spawn) has passed since their creation or latest reset, earliest deadline first and at most 100 in one sweep, leaving the rest to the next. In the same transaction it shall record the attempt under way as timed_out, cancel the run's other open activities, supersede its gates and apply INV-DUR-026 to its open children. As with Temporal's WorkflowExecutionTimeout, a run without one is never timed out, however long it waits; a stuck attempt is caught instead when its lease expires and the reaper releases it."
     enforcement: integration_test
     subsystem: timeouts
     test_ref: packages/domains/factory-runs/src/run-timeouts.test.ts
@@ -130,7 +130,7 @@ invariants:
     subsystem: signals
     test_ref: packages/domains/factory-runs/src/durable-signals.test.ts
   - id: INV-DUR-012
-    rule: "When a run has several delivered, unconsumed signals of one name, its workflow's waits for that name shall take them in the order they were sent, ordered by created_at and then insertion order (rowid), including signals sent within the same millisecond."
+    rule: "When a run holds several delivered signals of one name that nobody has taken, they shall be taken in the order the control plane stored them (rowid), whatever its clock said."
     enforcement: integration_test
     subsystem: signals
     test_ref: packages/domains/factory-runs/src/durable-signals.test.ts
@@ -140,7 +140,7 @@ invariants:
     subsystem: signals
     test_ref: packages/domains/factory-runs/src/durable-signals.test.ts
   - id: INV-DUR-015
-    rule: "If a signal's payload exceeds the configured maximum size, or the run already holds the configured maximum of open (waiting or delivered) signals, then the control plane shall refuse the signal with payload_too_large and store nothing."
+    rule: "If a signal's payload exceeds the configured maximum size, or a signal sent to a run would add one to a run that already holds the configured maximum of open (waiting or delivered) signals, then the control plane shall refuse it with payload_too_large and store nothing. A signal that answers one the run waits for, and a request to cancel, shall be taken at the limit too."
     enforcement: integration_test
     subsystem: signals
     test_ref: packages/domains/factory-runs/src/durable-signals.test.ts
@@ -159,11 +159,6 @@ invariants:
     enforcement: integration_test
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/durable-approvals.test.ts
-  - id: INV-DUR-019
-    rule: "When a journal entry that has finished is finished again, the control plane shall keep the first result_json unchanged and answer with the stored one, so concurrent or repeated executions never overwrite a journalled result."
-    enforcement: integration_test
-    subsystem: journal
-    test_ref: packages/domains/factory-runs/src/durable-journal.test.ts
   - id: INV-DUR-020
     rule: "When entries are forgotten (resume or rewind), the control plane shall mark their journal rows invalidated and keep them, re-keyed so the original idempotency key is free, and a replay shall ignore invalidated rows; no code path other than retention shall DELETE from workflow_journal."
     enforcement: integration_test
@@ -180,12 +175,12 @@ invariants:
     subsystem: child-runs
     test_ref: packages/domains/factory-runs/src/child-runs.test.ts
   - id: INV-DUR-023
-    rule: "If a child is spawned under a parent run that is in a terminal status, then the control plane shall refuse it with conflict and create nothing."
+    rule: "If a child that does not exist yet is spawned under a parent run that is in a terminal status, then the control plane shall refuse it with conflict and create nothing."
     enforcement: integration_test
     subsystem: child-runs
     test_ref: packages/domains/factory-runs/src/child-runs.test.ts
   - id: INV-DUR-024
-    rule: "When a child spawn repeats an earlier spawn (the same child runId with the same input, or, without a runId, the same parent, parent step and input hash), the control plane shall return the existing child and its activity and create nothing; the same runId with different input shall be a conflict. Each start of a workflow's child entry names a runId of its own, so an entry started again after a rewind gets a new child."
+    rule: "When a child spawn repeats an earlier spawn (the same child runId with the same input, or, without a runId, the same parent, parent step and input hash), the control plane shall return the existing child and its activity and create nothing, also when the parent has ended since; the same runId with different input shall be a conflict. Each start of a workflow's child entry names a runId of its own, so an entry started again after a rewind gets a new child."
     enforcement: integration_test
     subsystem: child-runs
     test_ref: packages/domains/factory-runs/src/child-runs.test.ts
@@ -195,7 +190,7 @@ invariants:
     subsystem: child-runs
     test_ref: packages/domains/factory-runs/src/child-runs.test.ts
   - id: INV-DUR-026
-    rule: "When a parent run reaches a terminal status, the control plane shall apply each open child's parentClosePolicy in the same transaction: terminate ends it terminated, request_cancel applies INV-DUR-007, abandon leaves it running; a child spawned without a policy gets the configured default."
+    rule: "When a parent run reaches a terminal status, the control plane shall apply each open child's parentClosePolicy in the same transaction: terminate ends it terminated, request_cancel applies INV-DUR-007, abandon leaves it running; a child spawned without a policy gets the configured default. A child that ends, or is asked to cancel, shall have the policies of its own children applied in the same transaction, down to MAX_WORKFLOW_DEPTH levels below the run that ended and to each run once; an abandoned child and everything below it are left alone."
     enforcement: integration_test
     subsystem: child-runs
     test_ref: packages/domains/factory-runs/src/child-runs.test.ts
@@ -220,7 +215,7 @@ invariants:
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/run-comparisons.test.ts
   - id: INV-DUR-033
-    rule: "The answer to a comparison shall be kept once, in one transaction with an annotation of each of its two runs. A second answer shall be refused with conflict, and the same two runs shall not be offered for comparison again."
+    rule: "The answer to a comparison shall be kept once, in one transaction with an annotation of each of its two runs. A second answer shall be refused with conflict, and the same two runs shall not be suggested for comparison again; a person may still open them by hand."
     enforcement: integration_test
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/run-comparisons.test.ts
@@ -285,7 +280,7 @@ failure_modes:
   - "An operator puts an older version back after an update, and it writes to tables it does not know. Prevented by INV-DUR-035."
 
 edge_cases:
-  - "Two signals of one name sent in the same millisecond are consumed in send order (rowid tiebreak)."
+  - "Two signals of one name sent in the same millisecond, or after the clock went back, are taken in the order they were stored in."
   - "A cancel request arrives after the worker has already reported completion in the same second: the completion transaction wins if it commits first (run passed or failed, cancel refused as terminal); otherwise the run ends cancelled."
   - "Terminate on a run already terminal is a conflict, not a second event."
   - "Resume of a passed run with invalidateDownstream false forgets the named step alone and still records run_reset."

@@ -174,7 +174,7 @@ describe("a step that is under way", () => {
 });
 
 describe("a workflow that changes", () => {
-  // @spec INV-WF-023, INV-WF-024
+  // @spec INV-DUR-006, INV-WF-024
   it("carries runs under way to their end with the version they began with", async () => {
     const asked = fakeClaude(`return "Text";`);
     const noteV1 = workflow("note", { version: 1, input: Nothing }, () =>
