@@ -40,6 +40,8 @@ pnpm factorify cp queues.push --queueId default \
   --json '{"factoryId":"notes","items":[{"title":"Tides","payloadJson":"{\"topic\":\"tides\"}"}]}'
 ```
 
+Runs of one queue go in order of priority and then of age, whichever factory they are of. Give a large batch a queue of its own, or push it with low priority, so that it does not hold up other work.
+
 ## Steps
 
 ```ts

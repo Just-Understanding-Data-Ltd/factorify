@@ -306,13 +306,24 @@ invariants:
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
+  - id: INV-DISPATCH-057
+    rule: "When the control plane goes away for less than a minute and is back before the lease of a run under way has run out, the run shall go on without repeating a step or using a try. When the lease has run out by then, the run shall go on from its last finished step in another attempt."
+    enforcement: integration_test
+    subsystem: leases
+    test_ref: packages/worker/src/typed-workflow-failures.e2e.test.ts
   - id: INV-DISPATCH-058
     rule: "When a worker claims, the control plane shall look at the claimable runs of all active queues in order of priority (high, normal, low) and then of age, and shall lease the first that this worker and its queue can take."
     enforcement: integration_test
     subsystem: queues
     test_ref: packages/domains/queues/src/queued-runs.test.ts
+  - id: INV-DISPATCH-059
+    rule: "When the code of a run's workflow blocks its worker, so that it renews no lease, the control plane shall release every run of that worker once its lease has run out, and shall end the run that blocks as failed when it has no attempts left."
+    enforcement: integration_test
+    subsystem: leases
+    test_ref: apps/cli/src/worker-process.e2e.test.ts
 
 failure_modes:
+  - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."
   - "A run waits a week for a person, its workflow gets a new version meanwhile, and the old one is left out of previousWorkflows. After the approval the run stays queued for good, and nothing had said so. Made visible by INV-DISPATCH-052."
   - "The disk is full for a moment after a run is recorded as failed, and nobody is told that its queue keeps failing. Prevented by INV-DISPATCH-037."
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."

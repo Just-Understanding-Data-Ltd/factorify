@@ -121,12 +121,15 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-053 | When workers claim, the control plane shall lease a queued run to one of them only, and never to one that is offline or draining. (workers) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
 | INV-DISPATCH-055 | When a completion of an attempt that the run had is sent more than once, also after its lease was lost, the control plane shall record what it cost once. (spend) | integration_test | packages/application/src/control-plane/queues-andon.test.ts |
 | INV-DISPATCH-056 | While [spend] enforced is true and what was billed since UTC midnight has reached daily_utc_max_millicents, the control plane shall lease no run. (spend) | integration_test | packages/application/src/control-plane/db/execution-repo.test.ts |
+| INV-DISPATCH-057 | When the control plane goes away for less than a minute and is back before the lease of a run under way has run out, the run shall go on without repeating a step or using a try. When the lease has run out by then, the run shall go on from its last finished step in another attempt. (leases) | integration_test | packages/worker/src/typed-workflow-failures.e2e.test.ts |
 | INV-DISPATCH-058 | When a worker claims, the control plane shall look at the claimable runs of all active queues in order of priority (high, normal, low) and then of age, and shall lease the first that this worker and its queue can take. (queues) | integration_test | packages/domains/queues/src/queued-runs.test.ts |
+| INV-DISPATCH-059 | When the code of a run's workflow blocks its worker, so that it renews no lease, the control plane shall release every run of that worker once its lease has run out, and shall end the run that blocks as failed when it has no attempts left. (leases) | integration_test | apps/cli/src/worker-process.e2e.test.ts |
 
 ## Failure Modes
 
 | ID | Description | Mitigation |
 |-----|-------------|------------|
+| - | A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059). | - |
 | - | A run waits a week for a person, its workflow gets a new version meanwhile, and the old one is left out of previousWorkflows. After the approval the run stays queued for good, and nothing had said so. Made visible by INV-DISPATCH-052. | - |
 | - | The disk is full for a moment after a run is recorded as failed, and nobody is told that its queue keeps failing. Prevented by INV-DISPATCH-037. | - |
 | - | A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006. | - |

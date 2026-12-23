@@ -1,5 +1,7 @@
 /** What goes wrong with a run, end to end: steps that fail, stop, or lose their worker, and code that changes. */
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { agent, command, humanReview, step, StepContext, workflow } from "@factorify/sdk";
 import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
@@ -170,6 +172,48 @@ describe("a step that is under way", () => {
     ]);
     // The first worker's cost arrives when it notices.
     await vi.waitFor(async () => expect((await lab.view("run_film")).cost_millicents).toBe(9), { timeout: 20_000 });
+  }, 60_000);
+});
+
+describe("a control plane that goes away", () => {
+  /** A run whose second step is under way while the control plane stops, ends, and comes back at the same address. */
+  const away = async () => {
+    const did = join(tempDir(), "did");
+    const go = join(tempDir(), "go");
+    const noted = (name: string, until: string) =>
+      step(name, command(node(`fs.appendFileSync(process.argv[1],"${name}\\n");const t=setInterval(()=>{if(fs.existsSync(process.argv[2]))clearInterval(t)},20)`, did, until)));
+    const film = workflow("film", { version: 1, input: Nothing }, () => Effect.andThen(noted("plan", "/"), Effect.andThen(noted("shoot", go), noted("cut", "/"))));
+    const verticals = pluginOf({ id: "films", workflow: film });
+    const lab = await openLab(verticals);
+    await lab.push("films", "run_film");
+    await lab.work("one", { workflows: [film], queues });
+    await vi.waitFor(() => expect(linesOf(did)).toEqual(["plan", "shoot"]), { timeout: 20_000 });
+    await lab.close();
+    const back = () => openLab(verticals, { dir: lab.dir, port: Number(new URL(lab.base).port) });
+    return { did, letGo: () => writeFileSync(go, ""), back };
+  };
+
+  // @spec INV-DISPATCH-057
+  it("leaves the run under way alone when it is back before the lease has run out: nothing is repeated, and no try is used", async () => {
+    const { did, letGo, back } = await away();
+    letGo();
+    await sleep(1_500);
+    const lab = await back();
+    await lab.until("run_film", "passed");
+    expect(linesOf(did)).toEqual(["plan", "shoot", "cut"]);
+    expect(await lab.view("run_film")).toMatchObject({ attempts: 1 });
+  }, 60_000);
+
+  // @spec INV-DISPATCH-057
+  it("takes the run back when the lease has run out by then, and the run goes on from its last finished step", async () => {
+    const { did, letGo, back } = await away();
+    const lab = await back();
+    await lab.lapse("run_film");
+    await vi.waitFor(() => expect(linesOf(did)).toEqual(["plan", "shoot", "shoot"]), { timeout: 20_000 });
+    letGo();
+    await lab.until("run_film", "passed");
+    expect(linesOf(did)).toEqual(["plan", "shoot", "shoot", "cut"]);
+    expect((await lab.entries("run_film")).map(({ name, attempt }) => [name, attempt])).toEqual([["plan", 1], ["shoot", 2], ["cut", 2]]);
   }, 60_000);
 });
 
