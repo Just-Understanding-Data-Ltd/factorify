@@ -109,6 +109,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
   /**
    * Opened when the workflow's code is back where it was. Nothing new starts before that, or a step that
    * lost a race, or was stopped by a sibling's failure, would start again only to be stopped again.
+   * Closed again when something new is asked for before all that finished was: a step that a resumed run
+   * tries again can come before a race that is long decided.
    */
   const caughtUp = yield* Latch.make(unasked.size === 0);
   let replaying = unasked.size > 0;
@@ -201,7 +203,11 @@ export const makeAttempt = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const before = yield* recall(name);
       if (Option.isSome(before)) return before.value;
-      if (replaying) stirred.openUnsafe();
+      if (unasked.size > 0) {
+        replaying = true;
+        caughtUp.closeUnsafe();
+        stirred.openUnsafe();
+      }
       yield* Effect.interruptible(caughtUp.await);
       if (broken) return yield* stayBlocked({ reason: "broken", error: broken });
       const next = yield* during(Effect.catchTag(work, "JournalError", onJournalError));
