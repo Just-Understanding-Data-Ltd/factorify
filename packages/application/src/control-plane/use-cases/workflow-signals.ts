@@ -1,8 +1,7 @@
 /**
  * Workflow signals: named, durable messages to a running workflow. Anyone on the tailnet may send
- * one (a human approval is a signal too); awaiting consumes a buffered signal, so only the worker
- * holding the run's lease for the attempt it names may await. A retried send with the same request
- * id is answered with the first signal and records nothing.
+ * one (a human approval is a signal too). A retried send with the same request id is answered with
+ * the first signal and records nothing.
  */
 import { Effect } from "effect";
 import { useCase } from "../use-case";
@@ -69,35 +68,4 @@ export const sendRunSignal = useCase({
     }),
 });
 
-export const awaitRunSignal = useCase({
-  ...contract.awaitRunSignal,
-  deps: ["execRepo", "workflow", "instrumentation"],
-  precondition: runMustExist,
-  run: (deps, { runId, signalName, stageId, workerId, attempt }) =>
-    Effect.gen(function* () {
-      const run = yield* requireRun(deps.execRepo, runId);
-      // Only the worker holding the run's lease for the attempt it names may await (INV-DUR-014).
-      const out = yield* deps.workflow.awaitSignal({
-        runId,
-        signalName,
-        ...(stageId ? { stageId } : {}),
-        awaiter: { workerId, attempt },
-      });
-      yield* deps.instrumentation.emit({
-        eventType: out.status === "resolved" ? "workflow_signal_consumed" : "workflow_signal_waiting",
-        actor: "workflow",
-        runId,
-        factoryId: run.factory_id,
-        stageId: out.signal.stage_id ?? run.current_stage,
-        payload: {
-          signalId: out.signal.id,
-          signalName: out.signal.signal_name,
-          status: out.signal.status,
-          deferredToken: out.signal.deferred_token,
-        },
-      });
-      return { ok: true as const, ...out };
-    }),
-});
-
-export const workflowSignalUseCases = [listRunSignals, sendRunSignal, awaitRunSignal] as const;
+export const workflowSignalUseCases = [listRunSignals, sendRunSignal] as const;

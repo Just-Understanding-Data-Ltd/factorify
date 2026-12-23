@@ -1,7 +1,7 @@
 /**
- * Benchmark suites on the control-plane SQLite database: frozen past runs of one factory, compared
- * offline across bandit arms so a candidate can be judged and promoted without touching the live
- * bandit's trials. Runs and arms are read, and the promoted arm written, through their owning
+ * Benchmark suites on the control-plane SQLite database: frozen past runs of one factory, for which the
+ * score of each bandit arm is estimated from past results. No arm is run, and the live bandit's trials
+ * do not change. Runs and arms are read, and the promoted arm written, through their owning
  * domains inside the same BEGIN IMMEDIATE transaction.
  */
 import { and, asc, count, desc, eq } from "drizzle-orm";
@@ -10,7 +10,7 @@ import { findArmFactoryId, listFactoryArms, setArmStatus } from "@domains/bandit
 import { factoryPassMark, findRunForBenchmark } from "@domains/factory-runs";
 import { newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { BenchmarkComparisonMatrix } from "./benchmark-schema";
-import { computeBenchmarkComparison, estimateReplayCellFromLiveArmMean } from "./benchmark";
+import { computeBenchmarkComparison, estimateCell } from "./benchmark";
 import { benchmarkCases, benchmarkRuns, benchmarkSuites } from "./schema";
 
 export type BenchmarkSuite = typeof benchmarkSuites.$inferSelect;
@@ -49,7 +49,7 @@ export class BenchmarkError extends Data.TaggedError("BenchmarkError")<{
   readonly message: string;
 }> {}
 
-/** A replay compares at most this many arms when the caller names none. */
+/** A comparison takes at most this many arms when the caller names none. */
 const DEFAULT_REPLAY_ARMS = 4;
 const RECENT_REPLAYS = 15;
 
@@ -94,7 +94,7 @@ const resolveSuite = (
       id: newHexId("bench", 10),
       name: `${run.factory_id} Golden Benchmark`,
       factory_id: run.factory_id,
-      description: "Frozen production runs used for side-by-side offline arm comparison.",
+      description: "Past runs that arms are compared on.",
       baseline_arm_id: run.arm_id || null,
       created_at: at,
       updated_at: at,
@@ -191,7 +191,7 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
       }, IMMEDIATE),
     ),
 
-  /** Delete a suite with its cases and replays. Whether the suite existed. */
+  /** Delete a suite with its cases and comparisons. Whether the suite existed. */
   deleteSuite: (suiteId: string): Effect.Effect<boolean, BenchmarkError> =>
     attempt("tx", () =>
       db.transaction((tx) => {
@@ -274,9 +274,9 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
     ),
 
   /**
-   * Score every case of a suite for the given arms (default: the factory's first four arms) and
-   * record the comparison. The scores are estimates (estimateReplayCellFromLiveArmMean): no arm is
-   * run, and the live bandit's trials and rewards are never changed. Null when there is no suite.
+   * Estimate every case of a suite for the given arms (default: the factory's first four arms) and
+   * record the comparison. An arm without trials gets no score, and is listed as untried. The live
+   * bandit's trials and rewards are never changed. Null when there is no suite.
    */
   runSuiteReplay: (params: {
     readonly suiteId: string;
@@ -300,8 +300,10 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
             : factoryArms.slice(0, DEFAULT_REPLAY_ARMS);
 
         const passMark = factoryPassMark(tx, suite.factory_id);
-        const cells = cases.flatMap((c) => selectedArms.map((arm) => estimateReplayCellFromLiveArmMean(c, arm, passMark)));
-        const matrix = computeBenchmarkComparison(cells, suite.baseline_arm_id);
+        const tried = selectedArms.filter(({ trials }) => trials > 0);
+        const untried = selectedArms.filter(({ trials }) => trials === 0).map(({ slug }) => slug);
+        const cells = cases.flatMap((c) => tried.map((arm) => estimateCell(c, arm, passMark)));
+        const matrix = computeBenchmarkComparison(cells, suite.baseline_arm_id, untried);
         const now = new Date().toISOString();
         const runId = newHexId("brun", 10);
         tx.insert(benchmarkRuns)

@@ -103,5 +103,4 @@ max_attempts = 5
 id = "default"
 kind = "intake"
 max_concurrency = 3
-priority_policy = "priority"
 # spend_cap_millicents = 2500000  # no spend cap unless set: billed spend per UTC day ($25.00) after which its runs wait

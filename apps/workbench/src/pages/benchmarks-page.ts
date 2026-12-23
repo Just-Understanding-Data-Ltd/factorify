@@ -10,7 +10,6 @@ import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
-import { fmtDuration, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { BadgeCheckIcon, ArrowRightIcon, PlusIcon, SparklesIcon, Trash2Icon } from "@wb/lib/icons";
 import { cn, toggled } from "@wb/lib/utils";
@@ -53,7 +52,7 @@ const ends = answeredBy((error) => BenchMsg.Failed({ error }));
 const shownSuiteId = (picked: string, suites: ReadonlyArray<{ readonly id: string }>) => picked || suites[0]?.id;
 
 export const BenchmarksPage = Html.component({
-  name: "OfflineBenchmarksPage",
+  name: "BenchmarksPage",
   props: Schema.Struct({ suiteId: Schema.optional(Schema.String) }),
   model: Schema.Struct({
     selectedSuiteId: Schema.String,
@@ -99,11 +98,11 @@ export const BenchmarksPage = Html.component({
           RunBenchmarkSuiteCommand.make({
             suiteId,
             ...($.model.selectedArmIds.length > 0 ? { armIds: [...$.model.selectedArmIds] } : {}),
-          }).pipe(ends((r) => BenchMsg.Done({ message: `Offline replay completed (winner: ${r.matrix.winnerArmId ?? "n/a"})`, selectSuiteId: suiteId }))),
+          }).pipe(ends((r) => BenchMsg.Done({ message: r.matrix.winnerArmId ? "Scores estimated" : "No score: none of these arms has past results", selectSuiteId: suiteId }))),
         ),
       PromoteArm: ({ suiteId, armId }) =>
         $.evolve({ busy: true }).run(
-          PromoteBenchmarkArmCommand.make({ suiteId, armId }).pipe(ends(() => BenchMsg.Done({ message: `Promoted arm "${armId}" to live Bandit rotation` }))),
+          PromoteBenchmarkArmCommand.make({ suiteId, armId }).pipe(ends(() => BenchMsg.Done({ message: `Arm "${armId}" is active` }))),
         ),
       RemoveCase: ({ suiteId, caseId }) =>
         $.evolve({ busy: true }).run(
@@ -151,8 +150,8 @@ export const BenchmarksPage = Html.component({
         return h.div.class("space-y-5").children(
           h.div.class("flex flex-wrap items-center justify-between gap-3").children(
             PageTitle(h, {
-              title: "Offline Replay Benchmarks",
-              text: "Freeze historical production runs, replay arms side-by-side in isolation, and promote proven winners without polluting live bandits.",
+              title: "Benchmarks",
+              text: "Keep past runs as cases and compare arms on them. The scores are estimates from past results: no arm is run.",
               icon: SparklesIcon,
             }),
             h.div.class("flex items-center gap-2").children(
@@ -191,7 +190,7 @@ export const BenchmarksPage = Html.component({
                           h.div.class("min-w-0").children(
                             h.div.class("text-sm font-medium truncate").children(s.name),
                             h.div.class("text-[11px] font-mono text-muted-foreground truncate").children(
-                              `${s.factory_id} · ${s.caseCount} cases · ${s.runCount} replays`,
+                              `${s.factory_id} · ${s.caseCount} cases · ${s.runCount} comparisons`,
                             ),
                           ),
                           s.lastWinnerArmId
@@ -208,7 +207,7 @@ export const BenchmarksPage = Html.component({
               !activeSuiteId
                 ? Card(h, { size: "sm", class: "bg-zinc-950/80 border-border/70" }).children(
                     CardContent(h, { class: "py-10 text-center text-xs text-muted-foreground" }).children(
-                      "Select or create a benchmark suite to replay frozen runs across bandit arms.",
+                      "Select or create a benchmark suite to compare arms on past runs.",
                     ),
                   )
                 : QueryView(h, h.queries.detail, {
@@ -216,7 +215,8 @@ export const BenchmarksPage = Html.component({
                     onRetry: BenchMsg.Refresh(),
                     render: (detail) => {
                       const suiteArms = allArms.filter((a) => a.factory_id === detail.suite.factory_id);
-                      const latestRun = detail.runs[0];
+                      const latestRun = detail.runs.find(({ matrix }) => matrix.untriedArms !== undefined);
+                      const untried = latestRun?.matrix.untriedArms ?? [];
                       const winnerArmId = latestRun?.winnerArmId;
 
                       return h.div.class("space-y-4").children(
@@ -232,14 +232,14 @@ export const BenchmarksPage = Html.component({
                               Button(h, { size: "xs" })
                                 .prop("disabled", model.busy || detail.cases.length === 0)
                                 .on("click", () => BenchMsg.RunReplay({ suiteId: detail.suite.id }))
-                                .children(Icon(h, ArrowRightIcon, { class: "size-3.5" }), "Run Offline Replay"),
+                                .children(Icon(h, ArrowRightIcon, { class: "size-3.5" }), "Estimate Scores"),
                             ),
                           ),
                           CardContent(h, { class: "space-y-3" }).children(
                             suiteArms.length > 0
                               ? h.div.class("space-y-1.5").children(
                                   h.div.class("text-[11px] font-semibold uppercase tracking-wider text-muted-foreground").children(
-                                    "Arms to Compare (leave unchecked for top 4)",
+                                    "Arms to Compare (leave unchecked for the first 4)",
                                   ),
                                   h.div.class("flex flex-wrap gap-1.5").children(
                                     suiteArms.map((arm) => {
@@ -301,7 +301,7 @@ export const BenchmarksPage = Html.component({
                                   h.div.children(
                                     CardTitle(h, { class: "text-sm" }).children("Side-by-Side Arm Comparison"),
                                     CardDescription(h, { class: "text-[11px] font-mono" }).children(
-                                      `replay ${latestRun.id} · isolated offline scoring (live bandit stats untouched)`,
+                                      `${latestRun.id} · estimated from past results, no arm was run`,
                                     ),
                                   ),
                                   winnerArmId
@@ -315,7 +315,7 @@ export const BenchmarksPage = Html.component({
                                         )
                                         .children(
                                           Icon(h, BadgeCheckIcon, { class: "size-3.5" }),
-                                          "Promote Winner to Live Bandit",
+                                          "Make Best Arm Active",
                                         )
                                     : null,
                                 ),
@@ -326,11 +326,9 @@ export const BenchmarksPage = Html.component({
                                     h.thead.children(
                                       h.tr.class("border-b border-border/60 text-left text-[10px] uppercase tracking-wider text-muted-foreground").children(
                                         h.th.class("py-2 pr-3").children("Arm"),
-                                        h.th.class("py-2 px-2").children("Avg Score"),
+                                        h.th.class("py-2 px-2").children("Est. Score"),
                                         h.th.class("py-2 px-2").children("Delta vs Base"),
-                                        h.th.class("py-2 px-2").children("Pass Rate"),
-                                        h.th.class("py-2 px-2").children("Est. Cost"),
-                                        h.th.class("py-2 pl-2").children("Avg Latency"),
+                                        h.th.class("py-2 px-2").children("Est. Pass Rate"),
                                       ),
                                     ),
                                     h.tbody.class("divide-y divide-border/40 font-mono").children(
@@ -343,7 +341,7 @@ export const BenchmarksPage = Html.component({
                                                 ? Badge(h, {
                                                     variant: "outline",
                                                     class: "h-4 px-1 text-[9px] bg-emerald-500/15 text-emerald-300 border-emerald-500/40",
-                                                  }).children("Winner")
+                                                  }).children("Best")
                                                 : null,
                                               arm.isBaseline
                                                 ? Badge(h, { variant: "secondary", class: "h-4 px-1 text-[9px]" }).children(
@@ -366,16 +364,19 @@ export const BenchmarksPage = Html.component({
                                             )
                                             .children(`${arm.deltaVsBaseline >= 0 ? "+" : ""}${arm.deltaVsBaseline.toFixed(1)}`),
                                           h.td.class("py-2 px-2").children(`${Math.round(arm.passRate * 100)}%`),
-                                          h.td.class("py-2 px-2").children(fmtUsd(arm.totalCostMillicents)),
-                                          h.td.class("py-2 pl-2 text-muted-foreground").children(fmtDuration(arm.avgDurationMs)),
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
+                                untried.length > 0
+                                  ? h.p.class("text-xs text-muted-foreground").children(`Not tried yet, so no score: ${untried.join(", ")}`)
+                                  : null,
                               ),
                             )
-                          : null,
+                          : detail.runs.length > 0
+                            ? h.p.class("text-xs text-muted-foreground").children("Older comparisons held made-up numbers and are not shown. Estimate the scores again.")
+                            : null,
                       );
                     },
                   }),
@@ -385,7 +386,7 @@ export const BenchmarksPage = Html.component({
           FormModal(h, {
             open: model.createOpen,
             title: "Create Benchmark Suite",
-            subtitle: "Group frozen production runs to evaluate candidate arms offline.",
+            subtitle: "Group past runs to compare arms on.",
             icon: SparklesIcon,
             onClose: BenchMsg.CloseCreate(),
             body: h.div.class("space-y-3").children(

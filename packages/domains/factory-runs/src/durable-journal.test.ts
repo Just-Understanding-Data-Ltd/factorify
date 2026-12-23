@@ -5,9 +5,9 @@ import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
-import { entryOutcome, findEntry, finishEntry, forgetEntries, forgottenValue, liveEntries, startEntry } from "./run-entries";
-import { workflowJournal } from "./schema";
-import { createWorkflowJournalFactory, openDurableWorkflowDb, runState, seedRun } from "./testing";
+import { cancelRunInTransaction } from "./run-cancellation";
+import { entryOutcome, findEntry, finishEntry, forgetEntries, forgottenValue, liveEntries, markAwaited, startEntry } from "./run-entries";
+import { openDurableWorkflowDb, runState, seedRun } from "./testing";
 
 const AT = "2026-12-21T00:00:00.000Z";
 const LATER = "2026-12-21T01:00:00.000Z";
@@ -100,37 +100,31 @@ describe("durable clocks", () => {
   const now = "2000-01-02T00:00:00.000Z";
 
   // @spec INV-DUR-021
-  it("wakes only sleeping runs whose clock is due at the injected time, and retires due clocks of runs that moved on", async () => {
+  it("finishes the timers due at the injected time, and wakes only the runs put down for one", async () => {
     const { raw, db } = openDurableWorkflowDb();
     const workflow = makeDurableWorkflow(db);
-    const clock = (runId: string, wakeAt: string) =>
-      db.insert(workflowJournal).values(createWorkflowJournalFactory({ run_id: runId, status: "sleeping", wake_at: wakeAt })).run();
-    seedRun(raw, { id: "overdue", status: "sleeping" });
-    seedRun(raw, { id: "on-time", status: "sleeping" });
-    seedRun(raw, { id: "later", status: "sleeping" });
-    seedRun(raw, { id: "moved-on", status: "running" });
-    seedRun(raw, { id: "cancelled", status: "cancelled" });
-    clock("overdue", "2000-01-01T00:00:00.000Z");
-    clock("on-time", now);
+    const sleep = (runId: string, status: string, wakeAt: string) => {
+      seedRun(raw, { id: runId, status });
+      startEntry(db, { ...started, runId, name: "pause", kind: "timer", wait: { kind: "timer", name: "pause", durationMs: 1000 }, wakeAt });
+      if (status === "sleeping") markAwaited(db, runId, ["pause"]);
+    };
+    sleep("overdue", "sleeping", "2000-01-01T00:00:00.000Z");
+    sleep("on-time", "sleeping", now);
     // Due by the wall clock, but not at the injected time.
-    clock("later", "2000-01-03T00:00:00.000Z");
-    clock("moved-on", "2000-01-01T00:00:00.000Z");
-    clock("cancelled", "2000-01-01T00:00:00.000Z");
+    sleep("later", "sleeping", "2000-01-03T00:00:00.000Z");
+    sleep("busy", "running", "2000-01-01T00:00:00.000Z");
+    sleep("cancelled", "sleeping", "2000-01-01T00:00:00.000Z");
+    cancelRunInTransaction(db, { runId: "cancelled", actor: "operator", reason: "not needed", at: AT });
 
-    expect(await run(workflow.wakeDueClocks({ now }))).toMatchObject({ wokenCount: 2, retiredCount: 2, events: [{ eventType: "run_transitioned" }, { eventType: "run_transitioned" }] });
-    expect(runState(raw, "overdue")).toMatchObject({ status: "queued", leased_by_worker: null });
-    expect(runState(raw, "on-time").status).toBe("queued");
-    expect(runState(raw, "later").status).toBe("sleeping");
-    expect(runState(raw, "moved-on").status).toBe("running");
-    expect(runState(raw, "cancelled").status).toBe("cancelled");
+    expect(await run(workflow.wakeDueClocks({ now }))).toMatchObject({ wokenCount: 2, events: [{ eventType: "run_transitioned" }, { eventType: "run_transitioned" }] });
+    const runs = ["overdue", "on-time", "later", "busy", "cancelled"];
+    expect(runs.map((id) => runState(raw, id).status)).toEqual(["queued", "queued", "sleeping", "running", "cancelled"]);
+    expect(runState(raw, "overdue").leased_by_worker).toBeNull();
+    const timers = (await Promise.all(runs.map((id) => run(workflow.listJournalForRun(id))))).flat();
+    expect(timers.map((entry) => [entry.status, entry.finished_at])).toEqual([
+      ["completed", now], ["completed", now], ["sleeping", null], ["completed", now], ["invalidated", null],
+    ]);
 
-    const clockOf = async (runId: string) => (await run(workflow.listJournalForRun(runId)))[0];
-    expect(await clockOf("overdue")).toMatchObject({ status: "woken", updated_at: now });
-    expect(await clockOf("later")).toMatchObject({ status: "sleeping" });
-    expect(await clockOf("moved-on")).toMatchObject({ status: "retired", updated_at: now });
-    expect(await clockOf("cancelled")).toMatchObject({ status: "retired" });
-
-    // Retired clocks leave the due set, so the next sweep at the same time finds nothing to do.
-    expect(await run(workflow.wakeDueClocks({ now }))).toEqual({ wokenCount: 0, retiredCount: 0, events: [] });
+    expect(await run(workflow.wakeDueClocks({ now }))).toEqual({ wokenCount: 0, events: [] });
   });
 });

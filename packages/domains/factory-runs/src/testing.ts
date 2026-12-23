@@ -13,7 +13,6 @@ import { approvalGates, artifacts, factoryEvents, factoryRuns, runActivities, ru
 export const createFactoryRunsFactory = rowBuilder(factoryRuns);
 export const createFactoryEventsFactory = rowBuilder(factoryEvents);
 export const createRunEnrichmentsFactory = rowBuilder(runEnrichments);
-export const createWorkflowJournalFactory = rowBuilder(workflowJournal);
 export const createRunSpansFactory = rowBuilder(runSpans);
 
 /**
@@ -92,9 +91,6 @@ export const holdAtReview = (
   }
   return openReviewGate(db, { runId, factoryId, gateId, reason: "Gate requires explicit human approval", at }).approvalId;
 };
-
-/** The worker a running run from `seedRun` is leased to, and the attempt it holds. */
-export const seededHolder = { workerId: "w1", attempt: 0 } as const;
 
 export const runState = (raw: DatabaseSync, runId: string) =>
   Schema.decodeUnknownSync(RunState)(

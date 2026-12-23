@@ -27,7 +27,6 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
 
   return {
     listSignalsForRun: durable.listSignalsForRun,
-    awaitSignal: durable.awaitSignal,
     sendSignal: (params: Omit<SendSignalParams, "limits">) => durable.sendSignal({ ...params, limits: signalLimits() }),
     listPendingApprovals: durable.listPendingApprovals,
     resolveApprovalGate: durable.resolveApprovalGate,
@@ -36,7 +35,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
     /** What a typed workflow has done and waits for, forgotten entries included. */
     listEntriesForRun: durable.listEntriesForRun,
 
-    /** Re-queue sleeping runs whose durable clock is due at `now`, retiring due clocks of runs that moved on. */
+    /** Finish the timers that are due at `now` and re-queue the runs that sleep on them. */
     sweepDueDurableClocks: (now: string) => durable.wakeDueClocks({ now }),
 
     resumeRunFromStage: (params: {

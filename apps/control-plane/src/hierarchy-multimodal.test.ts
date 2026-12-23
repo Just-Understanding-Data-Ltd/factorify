@@ -10,7 +10,7 @@ const PNG_1X1 = Buffer.from(
 );
 const FAKE_MP4 = Buffer.from("000000186674797069736f6d0000020069736f6d69736f32", "hex");
 
-describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume & config.toml", () => {
+describe("Sub-Workflows, Multimodal Agent Resume & config.toml", () => {
   const { boot } = testServers();
 
   it("bootstraps documented config.toml (spend caps OFF) and syncs newly created queues without spend cap", async () => {
@@ -48,7 +48,7 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume & config.t
     expect(tomlText).toContain("no spend cap");
   });
 
-  it("supports nested sub-workflows, Temporal activities, multimodal uploads, security checks, and T3 resume vs fork", async () => {
+  it("supports nested sub-workflows, multimodal uploads, security checks, and T3 resume vs fork", async () => {
     const { base } = await boot({ workerBearerToken: "test-worker-secret" });
 
     // Push two root runs
@@ -61,7 +61,7 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume & config.t
     });
     expect(pushRes.status).toBe(200);
 
-    // worker-1 claims the root, so it holds the lease its activity writes name.
+    // worker-1 claims the root, so it can finish it below.
     const workerAuth = { Authorization: "Bearer test-worker-secret" };
     await postJson(`${base}/v1/workers/register`, { workerId: "worker-1", hostSlug: "studio", name: "Studio", capabilities: [], workflows: ["article@1"] }, workerAuth);
     const claimed = await readJson(postJson(`${base}/v1/workers/worker-1/claim`, {}, workerAuth), Claimed);
@@ -89,28 +89,6 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume & config.t
     });
     expect(grandRes.status).toBe(201);
 
-    // Record Temporal-style activities for the claimed attempt (one failed, then one completed)
-    const act1 = await postJson(`${base}/v1/runs/run_root_1/activities`, {
-      stageId: "generate",
-      activityName: "generate-script",
-      activityKind: "agent",
-      status: "failed",
-      workerId: "worker-1",
-      attempt: 1,
-      failureJson: '{"message":"timeout"}',
-    }, { Authorization: "Bearer test-worker-secret" });
-    expect(act1.status).toBe(200);
-    const act2 = await postJson(`${base}/v1/runs/run_root_1/activities`, {
-      stageId: "generate",
-      activityName: "generate-script",
-      activityKind: "agent",
-      status: "completed",
-      workerId: "worker-1",
-      attempt: 1,
-      durationMs: 1240,
-      outputJson: '{"ok":true}',
-    }, { Authorization: "Bearer test-worker-secret" });
-    expect(act2.status).toBe(200);
     // The attempt finishes, so the operator can resume the run below.
     const done = await postJson(`${base}/v1/workers/worker-1/complete`, { runId: "run_root_1", attempt: 1, stageId: "generate", ok: true, durationMs: 1300 }, workerAuth);
     expect(done.status).toBe(200);
@@ -231,7 +209,7 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume & config.t
     );
     expect(hrJson.childrenTree[0]?.id).toBe("run_child_1");
     expect(hrJson.childrenTree[0]?.children[0]?.id).toBe("run_grand_1");
-    expect(hrJson.activities.length).toBeGreaterThanOrEqual(4);
+    expect(hrJson.activities.length).toBeGreaterThanOrEqual(2);
 
     const hierGrand = await fetch(`${base}/v1/runs/run_grand_1/hierarchy`);
     expect(hierGrand.status).toBe(200);

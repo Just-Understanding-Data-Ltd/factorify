@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { makeAgentTranscripts } from "@domains/agents";
-import { makeRunHierarchy } from "@domains/factory-runs";
 import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { openTestDb } from "../use-cases/testing";
 import type { SqliteDb } from "./sqlite";
 
-// The run hierarchy and transcript services against the control plane's real DDL, including the
-// tables they read through interim SQL (artifacts, agent_sessions).
+// The transcript service against the control plane's real DDL, including the tables it reads
+// through interim SQL (artifacts, agent_sessions).
 
 const addArtifact = (db: SqliteDb, id: string, runId: string, mimeType: string): void => {
   db.raw
@@ -32,41 +31,6 @@ const addSession = (
     )
     .run(sessionId, runId, fork?.parent ?? null, fork?.turn ?? null, updatedAt, updatedAt);
 };
-
-/** A running run whose lease `workerId` holds for attempt `attempt`. */
-const leaseRun = (db: SqliteDb, runId: string, workerId: string, attempt: number): void => {
-  db.raw
-    .prepare(
-      `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, current_stage,
-         leased_by_worker, lease_expires_at, attempts, created_at, updated_at)
-       VALUES (?, 'f1', 'default', 'Run', 'sha', '{}', 'running', 'generate', ?, '2099-01-01T00:00:00.000Z', ?, 'then', 'then')`,
-    )
-    .run(runId, workerId, attempt);
-};
-
-describe("run hierarchy service", () => {
-  it("numbers a stage's attempts and keeps the stored fields an update leaves out", async () => {
-    const db = await run(openTestDb());
-    const hierarchy = makeRunHierarchy(db.orm);
-    const base = { stageId: "generate", activityName: "render" } as const;
-    leaseRun(db, "run_a", "w1", 1);
-    const holder = { workerId: "w1", attempt: 1 };
-
-    const first = await run(
-      hierarchy.upsertActivity("run_a", { ...base, status: "running", workerId: "w1", inputJson: '{"a":1}' }, holder),
-    );
-    const second = await run(hierarchy.upsertActivity("run_a", { ...base, status: "scheduled" }, holder));
-    expect([first.attempt, second.attempt]).toEqual([1, 2]);
-    expect(first.started_at).not.toBeNull();
-    expect(first.completed_at).toBeNull();
-
-    const done = await run(hierarchy.upsertActivity("run_a", { ...base, activityId: first.id, status: "completed" }, holder));
-    expect(done).toMatchObject({ id: first.id, attempt: 1, worker_id: "w1", input_json: '{"a":1}', started_at: first.started_at });
-    expect(done.completed_at).not.toBeNull();
-    expect((await run(hierarchy.listActivities("run_a", "generate"))).map((a) => a.id)).toEqual([first.id, second.id]);
-    db.raw.close();
-  });
-});
 
 describe("agent transcript service", () => {
   it("resolves a message's attachments and refuses unknown, foreign or unsupported ones", async () => {

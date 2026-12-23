@@ -4,7 +4,6 @@ import {
   holdRunForReview,
   settleRunVerdict,
   wakeHeldRun,
-  wakeSleepingRun,
 } from "./control-plane-runs";
 import { cancelRunInTransaction } from "./run-cancellation";
 import { isLegalRunTransition, transitionRun } from "./run-state-machine";
@@ -107,12 +106,10 @@ describe("run state machine", () => {
       const passed = transitionRun(db, { runId: "r", from: ["running"], to: "passed", kind: "complete", actor: "worker:w1", at: AT });
       const held = holdRunForReview(db, "r", "review", AT);
       const wokeHeld = wakeHeldRun(db, "r", AT);
-      const wokeSleeping = wakeSleepingRun(db, "r", AT);
       cancelRunInTransaction(db, { runId: "r", actor: "system:scheduler", reason: "schedule_overlap", at: AT });
       expect(runState(raw, "r"), terminal).toEqual(before);
       const conflict = { ok: false, currentStatus: terminal };
       expect([...verdicts, passed, held, wokeHeld], terminal).toEqual([conflict, conflict, conflict, conflict, conflict]);
-      expect(wokeSleeping).toEqual(conflict);
       expect(eventsOf(raw, "r")).toEqual([]);
       raw.close();
     }

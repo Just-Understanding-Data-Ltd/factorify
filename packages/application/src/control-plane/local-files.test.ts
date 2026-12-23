@@ -342,7 +342,7 @@ describe("moving finished files to R2", () => {
     t.addFile("old/attempt-1/post.md");
     t.addRun("asleep", "sleeping", daysAgo(1));
     t.db.raw
-      .prepare(`INSERT INTO workflow_journal (id, run_id, activity_name, idempotency_key, status, wake_at, created_at, updated_at) VALUES ('j', 'asleep', 'nap', 'k', 'sleeping', ?, ?, ?)`)
+      .prepare(`INSERT INTO workflow_journal (id, run_id, activity_name, idempotency_key, status, wake_at, kind, started_seq, awaited, created_at, updated_at) VALUES ('j', 'asleep', 'nap', 'k', 'sleeping', ?, 'timer', 1, 1, ?, ?)`)
       .run(daysAgo(1), daysAgo(1), daysAgo(1));
     t.r2.behaviour.hold = new Promise(() => undefined);
     await Effect.runPromise(

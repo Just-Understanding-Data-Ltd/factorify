@@ -33,7 +33,7 @@ const setup = async () => {
 };
 
 describe("benchmark use cases", () => {
-  it("freezes a run into its factory's suite, replays it offline and promotes the winner", async () => {
+  it("freezes a run into its factory's suite, estimates its arms' scores and promotes the winner", async () => {
     const { db, deps, events, auditFor } = await setup();
     const added = await Effect.runPromise(addBenchmarkCase.run(deps, { suiteId: "auto", runId: "run-1" }));
     expect(added.createdNew).toBe(true);
@@ -62,21 +62,16 @@ describe("benchmark use cases", () => {
     db.raw.close();
   });
 
-  it("a removal of something absent answers 404 with ok false, and a lookup answers not_found", async () => {
+  it("anything asked of a suite or case that is not there answers not_found", async () => {
     const { db, deps, auditFor } = await setup();
     const { suite } = await Effect.runPromise(createBenchmark.run(deps, { name: "Empty", factoryId: "demo-fac" }));
     expect(auditFor(suite.id)).toEqual(["benchmark.suite_created"]);
 
-    const noCase = await Effect.runPromise(removeBenchmarkCase.run(deps, { suiteId: suite.id, caseId: "missing" }));
-    expect(noCase).toEqual({ ok: false });
-    expect(removeBenchmarkCase.http.status?.(noCase)).toBe(404);
+    const noCase = removeBenchmarkCase.run(deps, { suiteId: suite.id, caseId: "missing" });
+    expect(await Effect.runPromise(failureCode(noCase))).toBe("not_found");
 
-    const deleted = await Effect.runPromise(deleteBenchmark.run(deps, { suiteId: suite.id }));
-    expect(deleteBenchmark.http.status?.(deleted)).toBe(200);
-    const deletedAgain = await Effect.runPromise(deleteBenchmark.run(deps, { suiteId: suite.id }));
-    expect(deletedAgain).toEqual({ ok: false });
-    expect(deleteBenchmark.http.status?.(deletedAgain)).toBe(404);
-
+    expect(await Effect.runPromise(deleteBenchmark.run(deps, { suiteId: suite.id }))).toEqual({ ok: true });
+    expect(await Effect.runPromise(failureCode(deleteBenchmark.run(deps, { suiteId: suite.id })))).toBe("not_found");
     expect(await Effect.runPromise(failureCode(getBenchmark.run(deps, { suiteId: suite.id })))).toBe("not_found");
     expect(await Effect.runPromise(failureCode(replayBenchmark.run(deps, { suiteId: suite.id })))).toBe("not_found");
     expect(

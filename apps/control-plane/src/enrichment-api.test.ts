@@ -4,18 +4,15 @@ import { postJson, readJson, testServers } from "./test-http";
 
 const EnrichmentUpserted = Schema.Struct({ ok: Schema.Boolean, cached: Schema.Boolean });
 
-describe("Enrichment & Multimodal Similarity API", () => {
+describe("Enrichment API", () => {
   const { boot } = testServers();
 
-  it("content-hash caches enrichments, emits run_enriched, and finds semantically similar outputs", async () => {
+  it("content-hash caches enrichments and emits run_enriched", async () => {
     const { base } = await boot();
 
     await postJson(`${base}/v1/queues/default/push`, {
       factoryId: "example-editorial",
-      items: [
-        { runId: "enr_r1", title: "Run 1", payloadJson: '{"n":1}' },
-        { runId: "enr_r2", title: "Run 2", payloadJson: '{"n":2}' },
-      ],
+      items: [{ runId: "enr_r1", title: "Run 1", payloadJson: '{"n":1}' }],
     });
 
     const first = await readJson(
@@ -25,8 +22,6 @@ describe("Enrichment & Multimodal Similarity API", () => {
         transcriptText: "Welcome to our quick walkthrough.",
         tags: ["clear-hook", "concise"],
         featuresJson: '{"speakingWpm":148,"sceneCuts":4}',
-        embeddingModel: "gemini-embedding-001",
-        embeddingVector: [0.95, 0.05, 0.0],
       }),
       EnrichmentUpserted,
     );
@@ -43,14 +38,6 @@ describe("Enrichment & Multimodal Similarity API", () => {
       EnrichmentUpserted,
     );
     expect(second.cached).toBe(true);
-
-    // A similarity lookup across the factory finds enr_r1
-    const sim = await readJson(
-      postJson(`${base}/v1/factories/example-editorial/similarity`, { embeddingVector: [0.94, 0.06, 0.0], threshold: 0.9, excludeRunId: "enr_r2" }),
-      Schema.Struct({ matches: Schema.Array(Schema.Struct({ runId: Schema.String })) }),
-    );
-    expect(sim.matches.length).toBe(1);
-    expect(sim.matches[0]?.runId).toBe("enr_r1");
 
     // The run_enriched instrumentation event is stored
     const evs = await readJson(

@@ -38,8 +38,6 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `GET /health` | operator | Whether the control plane is up, and how many workers are online |
 | `POST /v1/sessions` | worker | Record a conversation of an agent |
 | `POST /v1/bandits/gepa/trigger` | operator | Ask an agent for better instructions for one of a factory's agents (GEPA) |
-| `GET /v1/bandits/funnel-templates` | operator | List the example funnel templates |
-| `POST /v1/bandits/funnel` | operator | Find where a funnel of your metrics loses most |
 | `POST /v1/bandits/select` | operator | Pick the next arm (Thompson Sampling; each arm keeps at least 10%) |
 | `POST /v1/bandits/decay` | operator | Make old results of the active arms count less (by 0.95 unless told otherwise) |
 | `POST /v1/bandits/{armId}/status` | operator | Make a candidate arm active, or retire an arm |
@@ -112,8 +110,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/runs/{runId}/resume` | operator | Resume a run, or send it back to one of its steps |
 | `POST /v1/runs/{runId}/cancel` | operator | Cancel a run, at once or by a durable request its running attempt honours |
 | `POST /v1/runs/{runId}/terminate` | operator | Terminate an open run at once and take it off its worker |
-| `POST /v1/runs/{runId}/enrichments` | worker | Save what was found out about a run's files, such as tags, a transcript or embeddings |
-| `POST /v1/factories/{factoryId}/similarity` | operator | Find past runs like this one, by their embeddings |
+| `POST /v1/runs/{runId}/enrichments` | worker | Save what was found out about a run's files, such as tags or a transcript |
 | `POST /v1/runs/{runId}/metrics` | operator | Record a metric of a run |
 | `GET /v1/artifacts/{runId}/{filename}` | operator | Read a run's file, or part of it |
 | `GET /v1/factories` | operator | List the factories |
@@ -122,7 +119,6 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `GET /v1/runs/{runId}/hierarchy` | operator | Read a run with its parents, children, steps and conversations |
 | `POST /v1/runs/{parentRunId}/children` | operator | Start a child run |
 | `GET /v1/runs/{runId}/activities` | operator | List a run's steps and the attempts at each |
-| `POST /v1/runs/{runId}/activities` | worker | Record an attempt at a step |
 | `GET /v1/runs/{runId}/attachments` | operator | List the images and videos attached to a run |
 | `POST /v1/runs/{runId}/attachments` | operator | Attach an image or video to a run, for its agents to see |
 | `GET /v1/runs/{runId}/messages` | operator | List the messages of a run's conversations |
@@ -131,7 +127,6 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/runs/{runId}/stream-events` | worker | Record something an agent did as it works |
 | `GET /v1/runs/{runId}/signals` | operator | List the signals sent to a run |
 | `POST /v1/runs/{runId}/signals` | operator | Send a run a signal |
-| `POST /v1/runs/{runId}/signals/await` | worker | Take a signal, or wait for it |
 | `GET /v1/schedules` | operator | List the schedules |
 | `POST /v1/schedules` | operator | Create a schedule |
 | `PATCH /v1/schedules/{scheduleId}` | operator | Change, pause or resume a schedule |
@@ -205,9 +200,9 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | --- | --- | --- |
 | `GET /v1/benchmarks` | operator | List every benchmark suite with its case count, run count and last winning arm |
 | `POST /v1/benchmarks` | operator | Create an empty benchmark suite for a factory |
-| `DELETE /v1/benchmarks/{suiteId}/cases/{caseId}` | operator | Take one case out of a suite. Answers 404 with ok false when the suite has no such case |
+| `DELETE /v1/benchmarks/{suiteId}/cases/{caseId}` | operator | Take one case out of a suite |
 | `POST /v1/benchmarks/{suiteId}/cases` | operator | Freeze a run as a case of a suite. Suite id `auto` uses, or creates, the run's factory suite |
-| `POST /v1/benchmarks/{suiteId}/run` | operator | Replay every case of a suite offline against the given arms (default: up to four of the factory's arms) and rank them |
-| `POST /v1/benchmarks/{suiteId}/promote` | operator | Make an arm of the suite's factory active in the live rotation, after it won a replay |
-| `GET /v1/benchmarks/{suiteId}` | operator | Read a suite with its cases and every replay's comparison matrix |
-| `DELETE /v1/benchmarks/{suiteId}` | operator | Delete a suite with its cases and replays. Answers 404 with ok false when there is no such suite |
+| `POST /v1/benchmarks/{suiteId}/run` | operator | Rank the given arms (default: up to four of the factory's arms) on a suite by an estimate from past results. No arm is run, and an arm without results gets no score |
+| `POST /v1/benchmarks/{suiteId}/promote` | operator | Make an arm of the suite's factory active in the live rotation, after it came out best in an estimate |
+| `GET /v1/benchmarks/{suiteId}` | operator | Read a suite with its cases and its latest comparisons of arms, which are estimates from past results |
+| `DELETE /v1/benchmarks/{suiteId}` | operator | Delete a suite with its cases and comparisons |

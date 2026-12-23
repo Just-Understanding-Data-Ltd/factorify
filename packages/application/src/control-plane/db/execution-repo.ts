@@ -276,8 +276,8 @@ export const makeExecutionRepo = (db: SqliteDb) => {
     /** Create an intake queue, unless it already exists. */
     ensureQueue: (id: string, maxConcurrency: number) =>
       db.run(
-        `INSERT INTO queues (id, kind, status, priority_policy, min_concurrency, max_concurrency, cwnd, ssthresh, updated_at)
-         VALUES (?, 'intake', 'active', 'priority', 1, ?, 1, ?, ?)
+        `INSERT INTO queues (id, kind, status, min_concurrency, max_concurrency, cwnd, ssthresh, updated_at)
+         VALUES (?, 'intake', 'active', 1, ?, 1, ?, ?)
          ON CONFLICT(id) DO NOTHING`,
         [id, maxConcurrency, maxConcurrency, nowIso()],
       ),
@@ -286,22 +286,20 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       readonly id: string;
       readonly kind: "intake" | "resource";
       readonly maxConcurrency: number;
-      readonly priorityPolicy: "fifo" | "priority" | "deadline";
       readonly spendCapMillicents: number | null;
     }) =>
       db.withImmediateTx(() => {
         db.raw
           .prepare(
-            `INSERT INTO queues (id, kind, status, priority_policy, min_concurrency, max_concurrency, cwnd, ssthresh, spend_cap_millicents, updated_at)
-             VALUES (?, ?, 'active', ?, 1, ?, 1, ?, ?, ?)
+            `INSERT INTO queues (id, kind, status, min_concurrency, max_concurrency, cwnd, ssthresh, spend_cap_millicents, updated_at)
+             VALUES (?, ?, 'active', 1, ?, 1, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET
                kind = excluded.kind,
-               priority_policy = excluded.priority_policy,
                max_concurrency = excluded.max_concurrency,
                spend_cap_millicents = excluded.spend_cap_millicents,
                updated_at = excluded.updated_at`,
           )
-          .run(params.id, params.kind, params.priorityPolicy, params.maxConcurrency, params.maxConcurrency, params.spendCapMillicents, nowIso());
+          .run(params.id, params.kind, params.maxConcurrency, params.maxConcurrency, params.spendCapMillicents, nowIso());
         return Schema.decodeUnknownSync(QueueRow)(db.raw.prepare(`SELECT * FROM queues WHERE id = ?`).get(params.id));
       }),
 

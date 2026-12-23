@@ -19,8 +19,8 @@ const insertRun = (db: SqliteDb, id: string, status: string, updatedAt: string, 
 const insertJournal = (db: SqliteDb, runId: string, status: string, wakeAt: string | null = null) =>
   db.raw
     .prepare(
-      `INSERT INTO workflow_journal (id, run_id, activity_name, idempotency_key, status, wake_at, created_at, updated_at)
-       VALUES (?, ?, 'stage', ?, ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+      `INSERT INTO workflow_journal (id, run_id, activity_name, idempotency_key, status, wake_at, kind, started_seq, awaited, created_at, updated_at)
+       VALUES (?, ?, 'pause', ?, ?, ?, 'timer', 1, 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
     )
     .run(`j-${runId}`, runId, `key-${runId}`, status, wakeAt);
 
@@ -121,7 +121,7 @@ describe("control-plane maintenance", () => {
     expect(status("workers", "worker_id", "w-stale")).toBe("offline");
     expect(status("factory_runs", "id", "run-leased")).toBe("queued");
     expect(status("factory_runs", "id", "run-asleep")).toBe("queued");
-    expect(status("workflow_journal", "run_id", "run-asleep")).toBe("woken");
+    expect(status("workflow_journal", "run_id", "run-asleep")).toBe("completed");
     expect(status("provider_oauth_flows", "flow_id", flow.flowId)).toBe("failed");
     expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(["worker_reclaimed", "worker.reclaimed"]));
     expect(events.filter((e) => e.type === "run.status").map((e) => e.payload)).toContainEqual(

@@ -3,59 +3,37 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "@domains/factory-runs";
 import { failureOf, run, tempDir } from "@factorify/testing/testing";
-import { type ControlPlaneDeps, decodeUseCaseInput, positiveWholeNumber } from "../use-case";
+import { decodeUseCaseInput, positiveWholeNumber } from "../use-case";
 import { listRunMessages, listRunStreamItems, recordRunMessage, recordRunStreamItem } from "./run-transcripts";
 import {
   getRun,
   getRunHierarchy,
   listRunAttachments,
-  recordRunActivity,
   resumeRun,
   runMustExist,
   spawnChildRun,
   uploadRunAttachment,
 } from "./runs";
-import { awaitRunSignal, sendRunSignal } from "./workflow-signals";
-import { claimForW1, openQueuedRunTestDeps } from "../run-workflow/testing";
+import { sendRunSignal } from "./workflow-signals";
+import { openQueuedRunTestDeps } from "../run-workflow/testing";
 
 const setup = () => run(openQueuedRunTestDeps("run_root"));
 
-const activity = {
-  stageId: "generate",
-  activityName: "generate-script",
-  activityKind: "agent",
-  status: "completed",
-  workerId: "w1",
-  attempt: 1,
-} as const;
-
-/** Worker w1 claims run_root, so it holds the lease of attempt 1. */
-const claimRoot = async (deps: ControlPlaneDeps) => {
-  expect(await run(claimForW1(deps))).toMatchObject({ id: "run_root", attempts: 1 });
-};
-
 describe("run use cases", () => {
-  it("answers 404 for a missing run before it validates the body, as the activity route always has", async () => {
+  it("answers 404 for a missing run before it validates the body", async () => {
     const { db, deps } = await setup();
-    const invalidBody = { ...activity, activityKind: "api-media" };
-    expect(recordRunActivity.precondition).toBe(runMustExist);
+    const invalidBody = { signalName: 1 };
+    expect(sendRunSignal.precondition).toBe(runMustExist);
     const missing = await failureOf(runMustExist(deps, { runId: "run_missing", ...invalidBody }));
     expect(missing.code).toBe("not_found");
     await run(runMustExist(deps, { runId: "run_root", ...invalidBody }));
-    const invalid = await failureOf(decodeUseCaseInput(recordRunActivity.id, recordRunActivity.input, { runId: "run_root", ...invalidBody }));
+    const invalid = await failureOf(decodeUseCaseInput(sendRunSignal.id, sendRunSignal.input, { runId: "run_root", ...invalidBody }));
     expect(invalid.code).toBe("bad_request");
     db.raw.close();
   });
 
-  it("records an activity, announces it and shows it in the run's hierarchy grouped by stage", async () => {
-    const { db, deps, events } = await setup();
-    await claimRoot(deps);
-    const recorded = await run(recordRunActivity.run(deps, { runId: "run_root", ...activity }));
-    expect(recorded.activity.status).toBe("completed");
-    expect(events.filter((e) => e.type === "run.activity").map((e) => e.payload["activityId"])).toEqual([
-      recorded.activity.id,
-    ]);
-
+  it("shows a child run and its activity in the run's hierarchy, grouped by stage", async () => {
+    const { db, deps } = await setup();
     const child = await run(
       spawnChildRun.run(deps, {
         parentRunId: "run_root",
@@ -71,8 +49,7 @@ describe("run use cases", () => {
     const hierarchy = await run(getRunHierarchy.run(deps, { runId: "run_root", eventLimit: "abc" }));
     expect(hierarchy.childrenTree.map((node) => node.id)).toEqual(["run_child"]);
     // Spawning the child recorded a child_workflow activity on the same stage.
-    expect(hierarchy.activitiesByStage["generate"]?.map((a) => a.activity_kind).sort()).toEqual(["agent", "child_workflow"]);
-    expect(hierarchy.events.map((e) => e.event_type)).toContain("activity_completed");
+    expect(hierarchy.activitiesByStage["generate"]?.map((a) => a.activity_kind)).toEqual(["child_workflow"]);
 
     const detail = await run(getRun.run(deps, { runId: "run_child" }));
     expect(detail.run.id).toBe("run_child");
@@ -118,18 +95,13 @@ describe("run use cases", () => {
     db.raw.close();
   });
 
-  it("buffers a signal sent before anyone awaits it, then hands it to the awaiting worker", async () => {
+  it("keeps a signal sent before the workflow waits for it, and audits the send", async () => {
     const { db, deps } = await setup();
     const sent = await run(
       sendRunSignal.run(deps, { runId: "run_root", signalName: "override_params", payloadJson: "{}" }),
     );
     expect(sent.matchedWaiter).toBe(false);
-    // Only the worker holding the run may await it (INV-DUR-014).
-    await run(claimForW1(deps));
-    const awaited = await run(
-      awaitRunSignal.run(deps, { runId: "run_root", signalName: "override_params", workerId: "w1", attempt: 1 }),
-    );
-    expect(awaited.status).toBe("resolved");
+    expect(sent.signal.status).toBe("delivered");
     const audit = await run(deps.enterpriseRepo.listAuditKeyset({}));
     expect(audit.items.map((entry) => entry.action)).toContain("workflow.signal.sent");
     db.raw.close();

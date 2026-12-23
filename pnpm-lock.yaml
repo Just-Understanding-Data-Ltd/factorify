@@ -362,6 +362,9 @@ importers:
       '@domains/queues':
         specifier: workspace:*
         version: link:../queues
+      '@factorify/provider-core':
+        specifier: workspace:*
+        version: link:../../providers/core
       '@factorify/runtime':
         specifier: workspace:*
         version: link:../../runtime

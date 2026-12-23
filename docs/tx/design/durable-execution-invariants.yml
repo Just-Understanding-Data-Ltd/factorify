@@ -41,7 +41,7 @@ architecture: |
     use the `__` prefix.
   - durable-workflow.ts (signals and clocks), approval-gates.ts (reviews), run-entries.ts (the journal) and
     run-reset.ts (what going back forgets): INV-DUR-005 and INV-DUR-011 to 021.
-  - run-hierarchy.ts and run-scope.ts: child runs, activities, and what closes with a run (INV-DUR-022 to 028).
+  - run-hierarchy.ts and run-scope.ts: child runs, activities, and what closes with a run (INV-DUR-022 to 026).
 
   In packages/application/src/control-plane:
   - workflow-engine.ts resumes a run (INV-DUR-005).
@@ -59,7 +59,7 @@ data_model: |
   |--------------|--------|---------|
   | workflow_signals.request_id | the sender's own id, or NULL | Unique for each run, so a signal sent twice is kept once (INV-DUR-013) |
   | workflow_signals.signal_name | `__cancel` | A cancel request on a running run: delivered while it is open, consumed once the run is cancelled (INV-DUR-007) |
-  | workflow_journal.status | invalidated, retired | A forgotten result kept for history (INV-DUR-020); a clock whose run stopped sleeping (INV-DUR-021) |
+  | workflow_journal.status | invalidated | A forgotten result kept for history (INV-DUR-020) |
   | factory_runs.manifest_json | factoryVersion, workflow { name, version } | Written when the run is created (INV-DUR-006) |
   | factory_runs.parent_close_policy | terminate, request_cancel, abandon | What a child does when its parent ends (INV-DUR-026) |
 
@@ -73,7 +73,7 @@ invariants:
     subsystem: run-lifecycle
     test_ref: packages/domains/factory-runs/src/run-state-machine.test.ts
   - id: INV-DUR-002
-    rule: "While a run is in a terminal status (passed, failed, rejected, cancelled, terminated, timed_out), the control plane shall refuse every run-row write other than a reset: settleRunVerdict, holdRunForReview, wakeHeldRun and wakeSleepingRun change nothing and report a conflict."
+    rule: "While a run is in a terminal status (passed, failed, rejected, cancelled, terminated, timed_out), the control plane shall refuse every run-row write other than a reset: settleRunVerdict, holdRunForReview and wakeHeldRun change nothing and report a conflict."
     enforcement: integration_test
     subsystem: run-lifecycle
     test_ref: packages/domains/factory-runs/src/run-state-machine.test.ts
@@ -118,12 +118,12 @@ invariants:
     subsystem: timeouts
     test_ref: packages/domains/factory-runs/src/run-timeouts.test.ts
   - id: INV-DUR-011
-    rule: "If a signal is sent to, or awaited on, a run in a terminal status, then the control plane shall refuse it with conflict and write no workflow_signals row; when a run reaches a terminal status, its waiting signals shall be marked timed_out."
+    rule: "If a signal is sent to a run in a terminal status, then the control plane shall refuse it with conflict and write no workflow_signals row; when a run reaches a terminal status, its waiting signals shall be marked timed_out."
     enforcement: integration_test
     subsystem: signals
     test_ref: packages/domains/factory-runs/src/durable-signals.test.ts
   - id: INV-DUR-012
-    rule: "When a run has several delivered, unconsumed signals of one name, awaitSignal shall consume them in the order they were sent, ordered by created_at and then insertion order (rowid), including signals sent within the same millisecond."
+    rule: "When a run has several delivered, unconsumed signals of one name, its workflow's waits for that name shall take them in the order they were sent, ordered by created_at and then insertion order (rowid), including signals sent within the same millisecond."
     enforcement: integration_test
     subsystem: signals
     test_ref: packages/domains/factory-runs/src/durable-signals.test.ts
@@ -132,11 +132,6 @@ invariants:
     enforcement: integration_test
     subsystem: signals
     test_ref: packages/domains/factory-runs/src/durable-signals.test.ts
-  - id: INV-DUR-014
-    rule: "When a worker awaits a signal, the control plane shall accept it only from the worker that holds the run's unexpired lease and names the run's current attempt (a lease past lease_expires_at is not held, even before the reaper releases the run), and shall refuse any other caller with conflict without consuming a signal."
-    enforcement: integration_test
-    subsystem: signals
-    test_ref: packages/application/src/control-plane/use-cases/workflow-signals.test.ts
   - id: INV-DUR-015
     rule: "If a signal's payload exceeds the configured maximum size, or the run already holds the configured maximum of open (waiting or delivered) signals, then the control plane shall refuse the signal with payload_too_large and store nothing."
     enforcement: integration_test
@@ -168,7 +163,7 @@ invariants:
     subsystem: journal
     test_ref: packages/domains/factory-runs/src/durable-journal.test.ts
   - id: INV-DUR-021
-    rule: "When the clock sweep runs at an injected time now, it shall finish only the timers whose wake_at is at or before now, and shall wake a run only when it was put down for that timer; a due clock whose run no longer waits for it shall be marked so that it is not scanned again."
+    rule: "When the clock sweep runs at an injected time now, it shall finish only the timers whose wake_at is at or before now, and shall wake a run only when it was put down for that timer; a due timer whose run was not put down for it shall finish all the same, so that it is not scanned again."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/domains/factory-runs/src/durable-journal.test.ts
@@ -197,16 +192,6 @@ invariants:
     enforcement: integration_test
     subsystem: child-runs
     test_ref: packages/domains/factory-runs/src/child-runs.test.ts
-  - id: INV-DUR-027
-    rule: "If an activity write targets a run_activities row that is already completed, failed, cancelled or timed_out, then the control plane shall refuse it with conflict and leave the row unchanged."
-    enforcement: integration_test
-    subsystem: activities
-    test_ref: packages/domains/factory-runs/src/run-activities.test.ts
-  - id: INV-DUR-028
-    rule: "When a worker records an activity for a run, the control plane shall accept it only from the worker holding the run's unexpired lease for the named current attempt, and shall refuse any other worker, an expired lease or stale attempt with conflict."
-    enforcement: integration_test
-    subsystem: activities
-    test_ref: packages/application/src/control-plane/use-cases/run-activities.test.ts
   - id: INV-DUR-029
     rule: "When a reviewer's decision is sent as a signal and no review of the run waits for it, the control plane shall refuse it with conflict and store nothing, so that a decision is never kept for work the reviewer has not seen."
     enforcement: integration_test
@@ -253,7 +238,7 @@ edge_cases:
   - "A runs.cancel of a waiting-human-review run supersedes its pending gates and times out their waiters in the same transaction."
   - "Parent-close with request_cancel on a queued child cancels it at once; on a running child it records a cancel request."
   - "Recursive propagation stops at MAX_WORKFLOW_DEPTH and never loops on a corrupted parent link (visited set)."
-  - "A due clock whose run was cancelled is retired, so the sweep's due set shrinks to zero."
+  - "A timer whose run was cancelled is forgotten with the run's other unfinished entries, so the sweep never finds it."
   - "A spawn retried without runId after the first child finished returns the finished child, not a new one."
 
 retention: |
@@ -269,4 +254,3 @@ testing_strategy: |
   definitions, in packages/domains/factory-runs/src/testing.ts, which
   packages/application/src/control-plane/db/drizzle-parity.test.ts holds equal to the migrated database.
   Application tests run the real migrations. Time is passed in, never read from the clock.
-

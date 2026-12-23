@@ -54,6 +54,7 @@ export const runEnrichments = sqliteTable(
     tags_json: text("tags_json").notNull().default("[]"),
     items_json: text("items_json").notNull().default("[]"),
     features_json: text("features_json").notNull().default("{}"),
+    /** Old rows may hold an embedding. Nothing reads or writes it. */
     embedding_model: text("embedding_model"),
     embedding_json: text("embedding_json"),
     created_at: text("created_at").notNull(),

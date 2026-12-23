@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   computeBetaCredibleInterval95,
-  computeFunnelAttribution,
-  formatStageAttributionForGepa,
-  FUNNEL_TEMPLATES,
   evaluateKillAndSpawn,
   selectOuterLoopArm,
   type TwoLevelArmState,
@@ -33,39 +30,7 @@ describe("Two-Level Evaluation Design (Outer Thompson + 10% Floor + Kill-and-Spa
     expect(evalRes.retireArmIds).toEqual(["loser"]);
     expect(computeBetaCredibleInterval95(35, 5).ciLow).toBeGreaterThan(computeBetaCredibleInterval95(4, 36).ciHigh);
   });
-  it("computes user-defined conditional funnel attribution from custom metrics + shipped templates", () => {
-    // 1. Using shipped short-form video template
-    const vid = computeFunnelAttribution(FUNNEL_TEMPLATES.shortFormVideo, {
-      impressions: 1000,
-      held_3s: 200,
-      watched_full: 150,
-      profile_clicks: 60,
-    });
-    expect(vid.steps[0]?.conditionalRate).toBe(0.2);
-    expect(vid.steps[1]?.conditionalRate).toBe(0.75);
-    expect(vid.steps[2]?.conditionalRate).toBe(0.4);
-    expect(vid.bottleneckStageId).toBe("hook");
-    expect(formatStageAttributionForGepa(vid)).toContain("Bottleneck stage: hook");
-
-    // 2. Using a completely custom user-defined funnel from arbitrary custom metrics
-    const custom = computeFunnelAttribution(
-      {
-        id: "custom-quiz-funnel",
-        name: "Custom Quiz Funnel",
-        entryMetricKey: "quiz_started",
-        steps: [
-          { stageId: "q1_prompt", metricKey: "answered_q1", label: "Q1 Completion" },
-          { stageId: "hint_engine", metricKey: "completed_all", label: "Full Finish | Q1" },
-        ],
-      },
-      { quiz_started: 500, answered_q1: 450, completed_all: 180 },
-    );
-    expect(custom.steps[0]?.conditionalRate).toBe(0.9);
-    expect(custom.steps[1]?.conditionalRate).toBe(0.4);
-    expect(custom.bottleneckStageId).toBe("hint_engine");
-  });
-
-  it("caps minShareFloor in selectOuterLoopArm for >10 arms and returns null bottleneck on zero funnel traffic", () => {
+  it("caps minShareFloor in selectOuterLoopArm for >10 arms", () => {
     const twelveArms: ReadonlyArray<TwoLevelArmState> = Array.from({ length: 12 }, (_, i) => ({
       id: `arm_${i}`,
       slug: `path-${i}`,
@@ -78,19 +43,5 @@ describe("Two-Level Evaluation Design (Outer Thompson + 10% Floor + Kill-and-Spa
     }));
     const pick = selectOuterLoopArm({ arms: twelveArms, minShareFloor: 0.1, seed: 42 });
     expect(pick?.reason).toBe("thompson");
-
-    const zeroFunnel = computeFunnelAttribution(
-      {
-        id: "f1",
-        name: "Empty",
-        entryMetricKey: "impressions",
-        steps: [
-          { stageId: "hook", metricKey: "views", label: "Hold" },
-          { stageId: "cta", metricKey: "clicks", label: "Click" },
-        ],
-      },
-      { impressions: 0, views: 0, clicks: 0 },
-    );
-    expect(zeroFunnel.bottleneckStageId).toBeNull();
   });
 });

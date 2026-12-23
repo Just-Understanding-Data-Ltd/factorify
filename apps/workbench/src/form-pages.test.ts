@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Command, Head } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
+import type { BenchmarkComparisonMatrix } from "@factorify/application/control-plane/schemas";
 import { toast, ToastProvider } from "./components/ui/sonner";
 import { WorkbenchApiError } from "./domain/errors";
 import type { WorkerLoad } from "./domain/rows";
@@ -42,7 +43,7 @@ const at = "2026-12-21T07:00:00Z";
 const busy = new WorkbenchApiError({ status: 500, message: "Busy", path: "/" });
 
 const factories = [
-  factoryRow("articles", { name: "Articles", payloadFields: [{ key: "topic", label: "Topic", type: "string" }, { key: "count", label: "Count", type: "number", defaultValue: 3 }] }),
+  factoryRow("articles", { name: "Articles", payloadFields: [{ key: "topic", label: "Topic", type: "string" }, { key: "count", label: "Count", type: "number", defaultValue: 3 }, { key: "effort", label: "Effort", type: "enum", options: ["low", "high"] }] }),
   factoryRow("clips", { name: "Clips" }),
 ];
 const bandits: BanditsPageData = {
@@ -104,6 +105,15 @@ describe("the schedules", () => {
       .click(button("Create Arm & Select"))
       .expectHas(CreateBanditArmCommand.make({ factoryId: "articles", slug: "sea", role: "mipro", status: "active", configJson: '{"topic":"Tides","count":3}' }).pipe(anyAnswer));
   });
+
+  it("show a choice that nobody made as not set, and send the first option once it is picked", () => {
+    const form = () => open().click(button("New Schedule")).click(button("New Arm from Typed Payload")).type(placeholder("e.g. claude-bold-v2"), "sea");
+    form().expect(choice("low")).toHaveValue("").expect(text("not set")).toExist();
+    form()
+      .change(choice("low"), "low")
+      .click(button("Create Arm & Select"))
+      .expectHas(CreateBanditArmCommand.make({ factoryId: "articles", slug: "sea", role: "explore", status: "active", configJson: '{"count":3,"effort":"low"}' }).pipe(anyAnswer));
+  });
 });
 
 describe("the signed webhooks", () => {
@@ -138,28 +148,37 @@ describe("the signed webhooks", () => {
   });
 });
 
-describe("the offline benchmarks", () => {
+describe("the benchmarks", () => {
   const suite = { id: "suite-1", name: "Golden", factory_id: "articles", description: "", baseline_arm_id: "arm-1", created_at: at, updated_at: at };
-  const summary = { armId: "arm-1", armSlug: "dry", caseCount: 1, avgScore: 70, deltaVsBaseline: 0, passRate: 0.5, totalCostMillicents: 300, avgDurationMs: 4000, isBaseline: true, isWinner: false };
-  const matrix = { baselineArmId: "arm-1", winnerArmId: "arm-2", cells: [], armSummaries: [summary, { ...summary, armId: "arm-2", armSlug: "warm", avgScore: 75, deltaVsBaseline: 5, isBaseline: false, isWinner: true }] };
+  const summary = { armId: "arm-1", armSlug: "dry", caseCount: 1, avgScore: 70, deltaVsBaseline: 0, passRate: 0.5, isBaseline: true, isWinner: false };
+  const matrix = { baselineArmId: "arm-1", winnerArmId: "arm-2", untriedArms: ["fresh"], cells: [], armSummaries: [summary, { ...summary, armId: "arm-2", armSlug: "warm", avgScore: 75, deltaVsBaseline: 5, isBaseline: false, isWinner: true }] };
   const frozen = { id: "case-1", suite_id: "suite-1", source_run_id: "run_1", title: "Tides", input_payload_json: "{}", input_sha256: "0123456789abcdef", expected_verdict: null, baseline_score: 71, created_at: at };
   const summaries = ["suite-1", "suite-2"].map((id) => ({ ...suite, id, name: id, caseCount: 1, runCount: 1, lastWinnerArmId: null }));
   const listed = () => HtmlScene.start(BenchmarksPage, {}).loaded("suites", summaries).loaded("bandits", bandits).loaded("factories", factories);
-  const open = () =>
+  const open = (shown: BenchmarkComparisonMatrix = matrix) =>
     listed()
-      .loaded("detail", { suite, cases: [frozen], runs: [{ id: "replay-1", status: "done", armIds: ["arm-1", "arm-2"], winnerArmId: "arm-2", startedAt: at, completedAt: at, matrix }] });
+      .loaded("detail", { suite, cases: [frozen], runs: [{ id: "replay-1", status: "done", armIds: ["arm-1", "arm-2"], winnerArmId: "arm-2", startedAt: at, completedAt: at, matrix: shown }] });
 
-  it("replay the arms that are picked, and promote the one that won", () => {
-    open().click(button("Run Offline Replay")).expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-1" }).pipe(anyAnswer));
-    open().click(button("warm (active)")).click(button("Run Offline Replay")).expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-1", armIds: ["arm-2"] }).pipe(anyAnswer));
-    open().expect(text("+5.0")).toExist().click(button("Promote Winner to Live Bandit")).expectHas(PromoteBenchmarkArmCommand.make({ suiteId: "suite-1", armId: "arm-2" }).pipe(anyAnswer));
+  it("estimate the arms that are picked, and offer the best one", () => {
+    open().click(button("Estimate Scores")).expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-1" }).pipe(anyAnswer));
+    open().click(button("warm (active)")).click(button("Estimate Scores")).expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-1", armIds: ["arm-2"] }).pipe(anyAnswer));
+    open().expect(text("+5.0")).toExist().click(button("Make Best Arm Active")).expectHas(PromoteBenchmarkArmCommand.make({ suiteId: "suite-1", armId: "arm-2" }).pipe(anyAnswer));
     open().click(button("Remove case")).expectHas(RemoveBenchmarkCaseCommand.make({ suiteId: "suite-1", caseId: "case-1" }).pipe(anyAnswer));
+  });
+
+  it("say that a score is an estimate, which arms have none, and nothing from comparisons with made-up numbers", () => {
+    open().expect(text("replay-1 · estimated from past results, no arm was run")).toExist().expect(text("Not tried yet, so no score: fresh")).toExist();
+    const { untriedArms: _, ...old } = matrix;
+    open(old)
+      .expect(text("Older comparisons held made-up numbers and are not shown. Estimate the scores again.")).toExist()
+      .expect(text("+5.0")).toBeAbsent()
+      .expect(button("Make Best Arm Active")).toBeAbsent();
   });
 
   it("open on the first suite, and show no other suite's cases while the next one loads", () => {
     expect(Story.head(listed().current)).toEqual([Head.title("Benchmarks | Factorify")]);
     // Picking the suite that is shown already asks for nothing new.
-    open().click(button(/^suite-1/)).click(button("Run Offline Replay")).expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-1" }).pipe(anyAnswer));
+    open().click(button(/^suite-1/)).click(button("Estimate Scores")).expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-1" }).pipe(anyAnswer));
     open().expect(text("Tides")).toExist().click(button(/^suite-2/)).expect(text("Tides")).toBeAbsent();
   });
 
@@ -184,7 +203,7 @@ describe("the offline benchmarks", () => {
 
 describe("the dashboard", () => {
   const queue = {
-    id: "default", kind: "intake", status: "active", priority_policy: "priority", min_concurrency: 1, max_concurrency: 4, cwnd: 2, ssthresh: 3,
+    id: "default", kind: "intake", status: "active", min_concurrency: 1, max_concurrency: 4, cwnd: 2, ssthresh: 3,
     consecutive_failures: 0, last_failure_sig: null, spend_cap_millicents: null, updated_at: at, running: 1, limit: 4, adapting: false, last_signal: null,
   };
   const snapshot: DashboardSnapshotData = {
@@ -322,6 +341,6 @@ describe("the dashboard", () => {
       .type(placeholder("queue-id (e.g. gpu-render)"), "renders")
       .change(choice("resource"), "resource")
       .click(button("Create"))
-      .expectHas(CreateQueueCommand.make({ id: "renders", kind: "resource", maxConcurrency: 3, priorityPolicy: "priority" }).pipe(anyAnswer));
+      .expectHas(CreateQueueCommand.make({ id: "renders", kind: "resource", maxConcurrency: 3 }).pipe(anyAnswer));
   });
 });

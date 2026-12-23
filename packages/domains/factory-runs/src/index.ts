@@ -4,7 +4,6 @@ export * from "./local-files";
 export * from "./r2-s3";
 export * from "./r2-retention";
 export * from "./instrumentation";
-export * from "./enrichment";
 export * from "./media-probe";
 export * from "./run-id";
 export * from "./control-plane-runs";

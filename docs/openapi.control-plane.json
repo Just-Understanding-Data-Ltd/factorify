@@ -695,21 +695,6 @@
               }
             ]
           },
-          "priorityPolicy": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "fifo",
-                  "priority",
-                  "deadline"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "spendCapMillicents": {
             "anyOf": [
               {
@@ -876,16 +861,6 @@
           "payloadJson": {
             "type": "string"
           },
-          "allowDuplicate": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "parentClosePolicy": {
             "anyOf": [
               {
@@ -919,207 +894,6 @@
           "factoryId",
           "title",
           "payloadJson"
-        ],
-        "additionalProperties": true
-      },
-      "RunActivityUpsertInput": {
-        "type": "object",
-        "properties": {
-          "activityId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "stageId": {
-            "type": "string"
-          },
-          "activityName": {
-            "type": "string"
-          },
-          "activityKind": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "activity",
-                  "agent",
-                  "child_workflow",
-                  "approval",
-                  "timer"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "attempt": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "scheduled",
-              "running",
-              "completed",
-              "failed",
-              "cancelled",
-              "timed_out"
-            ]
-          },
-          "workerId": {
-            "type": "string"
-          },
-          "sessionId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "childRunId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "idempotencyKey": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "scheduledAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "startedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "completedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "durationMs": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "inputJson": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "outputJson": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "failureJson": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "costMillicents": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "stageId",
-          "activityName",
-          "attempt",
-          "status",
-          "workerId"
         ],
         "additionalProperties": true
       },
@@ -2084,200 +1858,10 @@
                 "type": "null"
               }
             ]
-          },
-          "embeddingModel": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "embeddingVector": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "Infinity",
-                        "-Infinity",
-                        "NaN"
-                      ]
-                    }
-                  ]
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "required": [
           "enricherId"
-        ],
-        "additionalProperties": true
-      },
-      "FunnelEvalInput": {
-        "type": "object",
-        "properties": {
-          "funnel": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "entryMetricKey": {
-                "type": "string"
-              },
-              "steps": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "stageId": {
-                      "type": "string"
-                    },
-                    "metricKey": {
-                      "type": "string"
-                    },
-                    "label": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "stageId",
-                    "metricKey",
-                    "label"
-                  ],
-                  "additionalProperties": true
-                }
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "entryMetricKey",
-              "steps"
-            ],
-            "additionalProperties": true
-          },
-          "metrics": {
-            "type": "object",
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "Infinity",
-                    "-Infinity",
-                    "NaN"
-                  ]
-                }
-              ]
-            }
-          }
-        },
-        "required": [
-          "funnel",
-          "metrics"
-        ],
-        "additionalProperties": true
-      },
-      "SimilarityQueryInput": {
-        "type": "object",
-        "properties": {
-          "embeddingVector": {
-            "type": "array",
-            "items": {
-              "anyOf": [
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "Infinity",
-                    "-Infinity",
-                    "NaN"
-                  ]
-                }
-              ]
-            }
-          },
-          "embeddingModel": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "threshold": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "limit": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "excludeRunId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "embeddingVector"
         ],
         "additionalProperties": true
       },
@@ -2572,47 +2156,6 @@
         },
         "required": [
           "signalName"
-        ]
-      },
-      "AwaitWorkflowSignalInput": {
-        "type": "object",
-        "properties": {
-          "signalName": {
-            "type": "string"
-          },
-          "workerId": {
-            "type": "string"
-          },
-          "attempt": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
-          },
-          "stageId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "signalName",
-          "workerId",
-          "attempt"
         ]
       },
       "ScheduleCreateInput": {
@@ -5824,7 +5367,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Save what was found out about a run's files, such as tags, a transcript or embeddings",
+        "summary": "Save what was found out about a run's files, such as tags or a transcript",
         "description": "Core generic enrichment envelope keyed by (runId, enricherId, artifactSha256, schemaVersion). Partial updates preserve omitted fields. Requires worker Bearer token.",
         "security": [
           {
@@ -5891,55 +5434,6 @@
             }
           }
         ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      }
-    },
-    "/v1/factories/{factoryId}/similarity": {
-      "post": {
-        "tags": [
-          "Runs & DAG"
-        ],
-        "summary": "Find past runs like this one, by their embeddings",
-        "description": "Used by topic generators and explore arms to prevent repetitive near-duplicate outputs.",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "parameters": [
-          {
-            "name": "factoryId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SimilarityQueryInput"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Success"
@@ -6519,74 +6013,6 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      }
-    },
-    "/v1/bandits/funnel-templates": {
-      "get": {
-        "tags": [
-          "Sessions, Bandits & Admin"
-        ],
-        "summary": "List the example funnel templates",
-        "description": "Starting templates users can customize with their own custom metric keys.",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      }
-    },
-    "/v1/bandits/funnel": {
-      "post": {
-        "tags": [
-          "Sessions, Bandits & Admin"
-        ],
-        "summary": "Find where a funnel of your metrics loses most",
-        "description": "Computes P(step[i] | step[i-1]) from arbitrary user-defined custom metrics and identifies the bottleneck stage.",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FunnelEvalInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
             "description": "Success"
           },
           "400": {
@@ -7444,52 +6870,6 @@
             "description": "Resource not found"
           }
         }
-      },
-      "post": {
-        "tags": [
-          "Runs & DAG"
-        ],
-        "summary": "Record an attempt at a step",
-        "description": "Called by workers to track attempt count, worker ID, session ID, timing, input/output JSON, and failure details.",
-        "security": [
-          {
-            "workerBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "runId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RunActivityUpsertInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "401": {
-            "description": "Missing or invalid worker Bearer token"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
       }
     },
     "/v1/runs/{runId}/attachments": {
@@ -7944,7 +7324,7 @@
           "Runs & DAG"
         ],
         "summary": "Send a run a signal",
-        "description": "Delivers a named JSON signal payload to a running or suspended workflow. Fulfills matching waiting DurableDeferred tokens (or buffers for later await), and resolves linked human_approval gates when signalName is human_approval or human_approval:<gateId> (409 when no review waits for that decision).",
+        "description": "Delivers a named JSON signal payload to a running or suspended workflow. Fulfills matching waiting DurableDeferred tokens (or keeps it until the workflow waits for it), and resolves linked human_approval gates when signalName is human_approval or human_approval:<gateId> (409 when no review waits for that decision).",
         "security": [
           {
             "operatorBearer": []
@@ -7980,54 +7360,6 @@
           },
           "400": {
             "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      }
-    },
-    "/v1/runs/{runId}/signals/await": {
-      "post": {
-        "tags": [
-          "Runs & DAG"
-        ],
-        "summary": "Take a signal, or wait for it",
-        "description": "Worker/workflow endpoint to await a named DurableDeferred signal. Immediately consumes buffered delivered signals or registers a zero-cost waiting token.",
-        "security": [
-          {
-            "workerBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "runId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AwaitWorkflowSignalInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "401": {
-            "description": "Missing or invalid worker Bearer token"
           },
           "404": {
             "description": "Resource not found"
@@ -10388,7 +9720,7 @@
         "tags": [
           "Benchmarks"
         ],
-        "summary": "Take one case out of a suite. Answers 404 with ok false when the suite has no such case.",
+        "summary": "Take one case out of a suite.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
@@ -10484,7 +9816,7 @@
         "tags": [
           "Benchmarks"
         ],
-        "summary": "Replay every case of a suite offline against the given arms (default: up to four of the factory's arms) and rank them.",
+        "summary": "Rank the given arms (default: up to four of the factory's arms) on a suite by an estimate from past results. No arm is run, and an arm without results gets no score.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
@@ -10533,7 +9865,7 @@
         "tags": [
           "Benchmarks"
         ],
-        "summary": "Make an arm of the suite's factory active in the live rotation, after it won a replay.",
+        "summary": "Make an arm of the suite's factory active in the live rotation, after it came out best in an estimate.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
@@ -10582,7 +9914,7 @@
         "tags": [
           "Benchmarks"
         ],
-        "summary": "Read a suite with its cases and every replay's comparison matrix.",
+        "summary": "Read a suite with its cases and its latest comparisons of arms, which are estimates from past results.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
@@ -10619,7 +9951,7 @@
         "tags": [
           "Benchmarks"
         ],
-        "summary": "Delete a suite with its cases and replays. Answers 404 with ok false when there is no such suite.",
+        "summary": "Delete a suite with its cases and comparisons.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {

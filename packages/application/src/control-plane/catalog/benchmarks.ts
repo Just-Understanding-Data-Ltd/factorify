@@ -3,9 +3,6 @@ import { contract } from "./contract";
 
 const SuiteIdInput = Schema.Struct({ suiteId: Schema.String });
 
-/** A removal answers 404, still with `{ ok: false }`, when there was nothing to remove. */
-const removedStatus = ({ ok }: { readonly ok: boolean }): number => (ok ? 200 : 404);
-
 export const listBenchmarks = contract({
   id: "benchmarks.list",
   summary: "List every benchmark suite with its case count, run count and last winning arm.",
@@ -29,13 +26,9 @@ export const createBenchmark = contract({
 
 export const removeBenchmarkCase = contract({
   id: "benchmarks.removeCase",
-  summary: "Take one case out of a suite. Answers 404 with ok false when the suite has no such case.",
+  summary: "Take one case out of a suite.",
   auth: "tailscale-operator",
-  http: {
-    method: "DELETE",
-    path: "/v1/benchmarks/:suiteId/cases/:caseId",
-    status: removedStatus,
-  },
+  http: { method: "DELETE", path: "/v1/benchmarks/:suiteId/cases/:caseId" },
   input: Schema.Struct({ ...SuiteIdInput.fields, caseId: Schema.String }),
 });
 
@@ -54,7 +47,7 @@ export const addBenchmarkCase = contract({
 export const replayBenchmark = contract({
   id: "benchmarks.replay",
   summary:
-    "Replay every case of a suite offline against the given arms (default: up to four of the factory's arms) and rank them.",
+    "Rank the given arms (default: up to four of the factory's arms) on a suite by an estimate from past results. No arm is run, and an arm without results gets no score.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/benchmarks/:suiteId/run" },
   input: Schema.Struct({ ...SuiteIdInput.fields, armIds: Schema.optionalKey(Schema.Array(Schema.String)) }),
@@ -62,7 +55,7 @@ export const replayBenchmark = contract({
 
 export const promoteBenchmarkArm = contract({
   id: "benchmarks.promote",
-  summary: "Make an arm of the suite's factory active in the live rotation, after it won a replay.",
+  summary: "Make an arm of the suite's factory active in the live rotation, after it came out best in an estimate.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/benchmarks/:suiteId/promote" },
   input: Schema.Struct({ ...SuiteIdInput.fields, armId: Schema.String }),
@@ -70,7 +63,7 @@ export const promoteBenchmarkArm = contract({
 
 export const getBenchmark = contract({
   id: "benchmarks.get",
-  summary: "Read a suite with its cases and every replay's comparison matrix.",
+  summary: "Read a suite with its cases and its latest comparisons of arms, which are estimates from past results.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/benchmarks/:suiteId" },
   input: SuiteIdInput,
@@ -78,9 +71,9 @@ export const getBenchmark = contract({
 
 export const deleteBenchmark = contract({
   id: "benchmarks.delete",
-  summary: "Delete a suite with its cases and replays. Answers 404 with ok false when there is no such suite.",
+  summary: "Delete a suite with its cases and comparisons.",
   auth: "tailscale-operator",
-  http: { method: "DELETE", path: "/v1/benchmarks/:suiteId", status: removedStatus },
+  http: { method: "DELETE", path: "/v1/benchmarks/:suiteId" },
   input: SuiteIdInput,
 });
 

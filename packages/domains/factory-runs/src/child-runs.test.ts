@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { settleRunVerdict } from "./control-plane-runs";
 import { requestRunCancel, terminateRun } from "./run-cancellation";
-import { spawnChildRun, type ChildRunSpawn, type ChildRunSpawnResult } from "./run-hierarchy";
+import { makeRunHierarchy, spawnChildRun, type ChildRunSpawn, type ChildRunSpawnResult } from "./run-hierarchy";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
 import { transitionRun, type RunTransitionResult } from "./run-state-machine";
 import { OPEN_RUN_STATUSES, TERMINAL_RUN_STATUSES, type ParentClosePolicy } from "./run-status";
@@ -179,6 +179,29 @@ describe("idempotent child spawn", () => {
     // A root run's id is not a child of this parent either.
     expect(refusal(spawn(db, spawnOf({ runId: "run_q" })))).toBe("conflict");
     expect(counts(raw)).toEqual(after);
+  });
+});
+
+describe("the activities of child runs", () => {
+  it("are numbered within the parent's step, whatever attempts at the run itself were recorded, and read by step", async () => {
+    const { raw, db } = openDb();
+    seedParent(raw, { id: "run_p" });
+    raw
+      .prepare(
+        `INSERT INTO run_activities (id, run_id, stage_id, activity_name, activity_kind, attempt, status, scheduled_at, created_at, updated_at)
+         VALUES ('act_claim', 'run_p', 'draft', 'attempt', 'attempt', 7, 'running', ?, ?, ?)`,
+      )
+      .run(AT, AT, AT);
+    const one = childOf(spawn(db, spawnOf()));
+    const two = childOf(spawn(db, spawnOf({ payloadJson: '{"scene":2}' })));
+    const other = childOf(spawn(db, spawnOf({ parentStageId: "render" })));
+
+    const activitiesOf = async (stageId: string) =>
+      (await Effect.runPromise(makeRunHierarchy(db).listActivities("run_p", stageId)))
+        .filter(({ activity_kind }) => activity_kind === "child_workflow")
+        .map(({ id, attempt }) => [id, attempt]);
+    expect(await activitiesOf("draft")).toEqual([[one.activityId, 1], [two.activityId, 2]]);
+    expect(await activitiesOf("render")).toEqual([[other.activityId, 1]]);
   });
 });
 

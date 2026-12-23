@@ -1,6 +1,6 @@
 /**
  * The rows of the tables these repositories read whole. SQLite checks no types when it answers, so a row
- * is decoded with its schema; rows.test.ts holds each one to the table's columns, because decoding
+ * is decoded with its schema; rows.test.ts holds each one to the columns that are read, because decoding
  * drops a column the schema does not name.
  */
 import { Schema } from "effect";
@@ -49,7 +49,6 @@ export const QueueRow = Schema.Struct({
   id: Schema.String,
   kind: Schema.String,
   status: Schema.String,
-  priority_policy: Schema.String,
   min_concurrency: Schema.Number,
   max_concurrency: Schema.Number,
   cwnd: Schema.Number,
@@ -75,7 +74,6 @@ export const FactoryRow = Schema.Struct({
   auto_approve_min_score: Schema.NullOr(Schema.Number),
   plugin_id: Schema.String,
   updated_at: Schema.String,
-  payload_schema_json: Schema.String,
   /** The typed workflow its runs carry out; both null for a factory whose vertical has yet to be loaded with one. */
   workflow_name: Schema.NullOr(Schema.String),
   workflow_version: Schema.NullOr(Schema.Number),

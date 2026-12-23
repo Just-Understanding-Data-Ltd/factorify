@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { computeBenchmarkComparison } from "./benchmark";
 import type { Schema } from "effect";
 import { readJsonPath } from "./json-path";
 import {
@@ -9,7 +8,7 @@ import {
   verifyWebhookHmacSha256,
 } from "./webhook-trigger";
 
-describe("Signed Webhook Triggers & Offline Benchmark Comparison", () => {
+describe("Signed Webhook Triggers", () => {
   it("verifies HMAC-SHA256 webhook signatures, evaluates filters, and maps typed payloads", () => {
     const parsed: Record<string, Schema.Json> = {
       event: "issue.created",
@@ -53,21 +52,5 @@ describe("Signed Webhook Triggers & Offline Benchmark Comparison", () => {
         { targetField: "proto", sourcePath: "__proto__", fallback: "none" },
       ]),
     ).toEqual({ proto: "none" });
-  });
-
-  it("computes side-by-side benchmark matrix with baseline delta and cost-aware winner", () => {
-    const matrix = computeBenchmarkComparison(
-      [
-        { caseId: "c1", caseTitle: "Case 1", armId: "arm-base", armSlug: "baseline", rubricScore: 80, passed: true, costMillicents: 5000, durationMs: 3000 },
-        { caseId: "c2", caseTitle: "Case 2", armId: "arm-base", armSlug: "baseline", rubricScore: 84, passed: true, costMillicents: 5000, durationMs: 3200 },
-        { caseId: "c1", caseTitle: "Case 1", armId: "arm-gepa", armSlug: "gepa-v2", rubricScore: 90, passed: true, costMillicents: 4200, durationMs: 2800 },
-        { caseId: "c2", caseTitle: "Case 2", armId: "arm-gepa", armSlug: "gepa-v2", rubricScore: 92, passed: true, costMillicents: 4200, durationMs: 2900 },
-      ],
-      "arm-base",
-    );
-    expect(matrix.winnerArmId).toBe("arm-gepa");
-    expect(matrix.armSummaries[0]?.avgScore).toBe(91);
-    expect(matrix.armSummaries[0]?.deltaVsBaseline).toBe(9);
-    expect(matrix.armSummaries[1]?.isBaseline).toBe(true);
   });
 });

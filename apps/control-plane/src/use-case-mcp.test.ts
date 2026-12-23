@@ -98,8 +98,7 @@ describe("control-plane MCP endpoint", () => {
     const { base } = await boot();
     for (const [tool, path] of [
       ["signals_send", "signals"],
-      ["signals_await", "signals/await"],
-      ["runs_recordActivity", "activities"],
+      ["transcripts_recordMessage", "messages"],
     ] as const) {
       const http = await httpAnswer(fetch(`${base}/v1/runs/missing/${path}`, { method: "POST", body: "{}" }));
       expect(http.status, tool).toBe(404);

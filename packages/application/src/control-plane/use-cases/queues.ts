@@ -33,17 +33,14 @@ export const createQueue = useCase({
       // null still clears the cap), so re-posting an id cannot silently drop its spend cap.
       const existing = yield* deps.execRepo.getQueue(queueId);
       const storedKind = existing?.kind === "resource" ? "resource" : "intake";
-      const storedPolicy =
-        existing?.priority_policy === "fifo" || existing?.priority_policy === "deadline" ? existing.priority_policy : "priority";
       const config = {
         id: queueId,
         kind: body.kind ?? storedKind,
         maxConcurrency: Math.max(1, Math.min(64, Math.floor(body.maxConcurrency ?? existing?.max_concurrency ?? 3))),
-        priorityPolicy: body.priorityPolicy ?? storedPolicy,
         spendCapMillicents:
           body.spendCapMillicents !== undefined ? body.spendCapMillicents : (existing?.spend_cap_millicents ?? null),
       };
-      const { kind, maxConcurrency, priorityPolicy, spendCapMillicents } = config;
+      const { kind, maxConcurrency, spendCapMillicents } = config;
       const queue = yield* deps.execRepo.createOrUpdateQueue(config);
       yield* deps.configStore.syncQueueToToml(config);
       yield* deps.enterpriseRepo.recordAudit({
@@ -51,13 +48,13 @@ export const createQueue = useCase({
         action: "queue.created",
         resourceType: "queue",
         resourceId: queueId,
-        detail: { kind, maxConcurrency, priorityPolicy, spendCapMillicents },
+        detail: { kind, maxConcurrency, spendCapMillicents },
       });
       yield* deps.instrumentation.emit({
         eventType: "queue_created",
         actor: "operator",
         queueId,
-        payload: { kind, maxConcurrency, priorityPolicy, spendCapMillicents },
+        payload: { kind, maxConcurrency, spendCapMillicents },
       });
       deps.bus.emit("queue.created", { queueId, kind, maxConcurrency, spendCapMillicents });
       return { ok: true as const, queue, configSynced: true as const, configPath: deps.configStore.configPath };

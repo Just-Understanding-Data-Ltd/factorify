@@ -16,7 +16,7 @@ import {
   type DescendantRun,
   type RunBreadcrumbNode,
 } from "./control-plane-runs";
-import { ATTEMPT_ACTIVITY_KIND, holdsRunLease } from "./run-attempts";
+import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
 import { isTerminalRunStatus, type ParentClosePolicy, type RunPriority } from "./run-status";
 import { factoryRefusal, pinRunManifest } from "./run-version-pin";
@@ -28,45 +28,10 @@ export interface ChildWorkflowNode extends DescendantRun {
   readonly children: ReadonlyArray<ChildWorkflowNode>;
 }
 
-export type RunActivityStatus = "scheduled" | "running" | "completed" | "failed" | "cancelled" | "timed_out";
-
-/** One attempt of an activity a worker reports. A field left out keeps its stored value. */
-export interface RunActivityInput {
-  readonly activityId?: string | undefined;
-  readonly stageId: string;
-  readonly activityName: string;
-  readonly activityKind?: string | undefined;
-  readonly attempt?: number | undefined;
-  readonly status: RunActivityStatus;
-  readonly workerId?: string | undefined;
-  readonly sessionId?: string | undefined;
-  readonly childRunId?: string | undefined;
-  readonly idempotencyKey?: string | undefined;
-  readonly scheduledAt?: string | undefined;
-  readonly startedAt?: string | undefined;
-  readonly completedAt?: string | undefined;
-  readonly durationMs?: number | undefined;
-  readonly inputJson?: string | undefined;
-  readonly outputJson?: string | undefined;
-  readonly failureJson?: string | undefined;
-  readonly costMillicents?: number | undefined;
-}
-
-/** The worker that claims to hold a run's lease, and the attempt it names. */
-export interface RunLeaseHolder {
-  readonly workerId: string;
-  readonly attempt: number;
-}
-
 export class RunHierarchyError extends Data.TaggedError("RunHierarchyError")<{
   readonly code: "conflict" | "db_error";
   readonly message: string;
 }> {}
-
-const FINISHED_ACTIVITY_STATUSES: ReadonlyArray<RunActivityStatus> = ["completed", "failed", "cancelled", "timed_out"];
-
-/** A finished activity is final: no write changes it again. */
-const isFinishedActivity = (status: string): boolean => FINISHED_ACTIVITY_STATUSES.some((finished) => finished === status);
 
 /**
  * The attempt number a new activity of a run's stage takes: one past the highest recorded. The
@@ -348,98 +313,6 @@ export const makeRunHierarchy = (db: ControlPlaneSqlite) => ({
             : [asc(runActivities.scheduled_at), asc(runActivities.attempt)]),
         )
         .all(),
-    ),
-
-  /**
-   * Record an attempt of an activity, or update the run's activity with that id. Entering
-   * `running` stamps the start time and a finished status the completion time, unless given.
-   * Only the worker holding the run's lease for its current attempt may write (INV-DUR-028), and a
-   * finished activity (completed, failed, cancelled, timed_out) refuses every write (INV-DUR-027):
-   * either refusal is a conflict and writes nothing.
-   */
-  upsertActivity: (
-    runId: string,
-    input: RunActivityInput,
-    holder: RunLeaseHolder,
-  ): Effect.Effect<RunActivity, RunHierarchyError> =>
-    attempt("tx", () =>
-      db.transaction(
-        (tx): RunActivity | { readonly refused: string } => {
-          const ts = new Date().toISOString();
-          if (!holdsRunLease(tx, { runId, ...holder, at: ts })) {
-            return {
-              refused: `Worker "${holder.workerId}" does not hold the lease of run "${runId}" for attempt ${holder.attempt}`,
-            };
-          }
-          const id = input.activityId ?? newHexId("act");
-          const startedAt = input.startedAt ?? (input.status === "running" ? ts : undefined);
-          const completedAt = input.completedAt ?? (isFinishedActivity(input.status) ? ts : undefined);
-          const existing = tx
-            .select({ id: runActivities.id, status: runActivities.status })
-            .from(runActivities)
-            .where(and(eq(runActivities.id, id), eq(runActivities.run_id, runId)))
-            .get();
-
-          if (existing && isFinishedActivity(existing.status)) {
-            return { refused: `Activity "${id}" is already ${existing.status}: a finished activity cannot change` };
-          }
-          if (!existing) {
-            return tx
-              .insert(runActivities)
-              .values({
-                id,
-                run_id: runId,
-                stage_id: input.stageId,
-                activity_name: input.activityName,
-                activity_kind: input.activityKind ?? "activity",
-                attempt: input.attempt ?? nextAttempt(tx, runId, input.stageId),
-                status: input.status,
-                worker_id: input.workerId ?? null,
-                session_id: input.sessionId ?? null,
-                child_run_id: input.childRunId ?? null,
-                idempotency_key: input.idempotencyKey ?? null,
-                scheduled_at: input.scheduledAt ?? ts,
-                started_at: startedAt ?? null,
-                completed_at: completedAt ?? null,
-                duration_ms: input.durationMs ?? null,
-                input_json: input.inputJson ?? "{}",
-                output_json: input.outputJson ?? null,
-                failure_json: input.failureJson ?? null,
-                cost_millicents: input.costMillicents ?? 0,
-                created_at: ts,
-                updated_at: ts,
-              })
-              .returning()
-              .get();
-          }
-          return tx
-            .update(runActivities)
-            .set({
-              status: input.status,
-              ...(input.workerId !== undefined ? { worker_id: input.workerId } : {}),
-              ...(input.sessionId !== undefined ? { session_id: input.sessionId } : {}),
-              ...(input.childRunId !== undefined ? { child_run_id: input.childRunId } : {}),
-              ...(startedAt !== undefined ? { started_at: startedAt } : {}),
-              ...(completedAt !== undefined ? { completed_at: completedAt } : {}),
-              ...(input.durationMs !== undefined ? { duration_ms: input.durationMs } : {}),
-              ...(input.inputJson !== undefined ? { input_json: input.inputJson } : {}),
-              ...(input.outputJson !== undefined ? { output_json: input.outputJson } : {}),
-              ...(input.failureJson !== undefined ? { failure_json: input.failureJson } : {}),
-              ...(input.costMillicents !== undefined ? { cost_millicents: input.costMillicents } : {}),
-              updated_at: ts,
-            })
-            .where(and(eq(runActivities.id, id), eq(runActivities.run_id, runId)))
-            .returning()
-            .get();
-        },
-        { behavior: "immediate" },
-      ),
-    ).pipe(
-      Effect.flatMap((written) =>
-        "refused" in written
-          ? Effect.fail(new RunHierarchyError({ code: "conflict", message: written.refused }))
-          : Effect.succeed(written),
-      ),
     ),
 
   /** The images and clips uploaded to a run, oldest first. */

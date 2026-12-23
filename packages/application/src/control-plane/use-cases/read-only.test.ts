@@ -105,14 +105,6 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
     providerId: "claude",
     nativeSessionId: "native-1",
   });
-  await seed(deps, "runs.recordActivity", {
-    runId: IDS.runId,
-    stageId: "script",
-    activityName: "write",
-    status: "running",
-    workerId: "w-read",
-    attempt: 1,
-  });
   await seed(deps, "runs.recordMetric", { runId: IDS.runId, metricKey: "views", value: 3, unit: "count", source: "manual" });
   await seed(deps, "transcripts.recordMessage", {
     runId: IDS.runId,
@@ -128,7 +120,7 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
     itemType: "reasoning",
     detailText: "Thinking",
   });
-  await seed(deps, "signals.await", { runId: IDS.runId, signalName: "go", stageId: "script", workerId: "w-read", attempt: 1 });
+  await seed(deps, "signals.send", { runId: IDS.runId, signalName: "go", stageId: "script" });
   await seed(deps, "enrichments.upsert", { runId: IDS.runId, enricherId: "probe", tags: ["a"] });
   await seed(deps, "annotations.create", { runId: IDS.runId, factoryId: IDS.factoryId, verdict: "note", reviewer: "operator", data: { likeness: 7 } });
   await seed(deps, "bandits.createArm", { factoryId: IDS.factoryId, slug: "arm-b", configJson: "{}" });

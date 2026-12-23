@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { EnrichmentUpsertInputSchema, SimilarityQueryInputSchema } from "../schemas";
+import { EnrichmentUpsertInputSchema } from "../schemas";
 import { contract } from "./contract";
 import { RunIdInput } from "./runs";
 
@@ -20,13 +20,4 @@ export const upsertRunEnrichment = contract({
   effects: { idempotent: true },
 });
 
-export const findSimilarRuns = contract({
-  id: "enrichments.findSimilar",
-  summary: "Find a factory's runs whose enrichment embedding is close to a query vector.",
-  auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/factories/:factoryId/similarity" },
-  input: Schema.Struct({ ...SimilarityQueryInputSchema.fields, factoryId: Schema.String }),
-  effects: { readOnly: true, idempotent: true },
-});
-
-export const enrichmentContracts = [listRunEnrichments, upsertRunEnrichment, findSimilarRuns] as const;
+export const enrichmentContracts = [listRunEnrichments, upsertRunEnrichment] as const;

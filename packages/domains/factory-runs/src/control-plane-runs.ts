@@ -264,15 +264,3 @@ export const wakeHeldRun = (db: ControlPlaneSqlite, runId: string, at: string): 
     set: CLEAR_RUN_LEASE,
     at,
   });
-
-/** Re-queue a sleeping run whose durable clock is due. Refused (ok false) when the run is not sleeping. */
-export const wakeSleepingRun = (db: ControlPlaneSqlite, runId: string, at: string): RunTransitionResult =>
-  transitionRun(db, {
-    runId,
-    from: ["sleeping"],
-    to: "queued",
-    kind: "wake",
-    actor: "clock",
-    set: CLEAR_RUN_LEASE,
-    at,
-  });

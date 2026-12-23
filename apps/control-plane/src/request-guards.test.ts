@@ -25,6 +25,12 @@ describe("guards on event ingest, enrichments and run filters", () => {
     const r1 = await postJson(`${base}/v1/events/ingest`, mkEvt("control-plane", "run_passed"), { Authorization: `Bearer ${token}` });
     expect(r1.status).toBe(401);
 
+    // What the control plane reads back to decide on proposals is its own to say, whoever holds the token.
+    for (const eventType of ["gepa_candidate_created", "gepa_candidate_refused", "gepa_proposal_skipped"]) {
+      const own = await postJson(`${base}/v1/events/ingest`, mkEvt("studio-worker", eventType), { Authorization: `Bearer ${token}` });
+      expect(own.status, eventType).toBe(401);
+    }
+
     // cli source rejected without bearer token, also from a caller that says in the body it is a worker
     for (const claimed of [{}, { caller: "worker" }]) {
       const r2 = await postJson(`${base}/v1/events/ingest`, { ...mkEvt("cli", "run_created"), ...claimed });
@@ -45,7 +51,7 @@ describe("guards on event ingest, enrichments and run filters", () => {
     expect(log.events[0]?.occurred_at.startsWith("2099")).toBe(false);
   });
 
-  it("enforces Bearer auth, JSON validation, non-destructive partial upserts & model-scoped similarity on enrichments", async () => {
+  it("enforces Bearer auth, JSON validation and non-destructive partial upserts on enrichments", async () => {
     const { base } = await boot();
     const pushRes = await readJson(
       postJson(`${base}/v1/queues/default/push`, {
@@ -74,12 +80,11 @@ describe("guards on event ingest, enrichments and run filters", () => {
     }, { Authorization: `Bearer ${token}` });
     expect(ok1.status).toBe(201);
 
-    // Partial upsert attaching ONLY embedding preserves tags, itemsJson, and featuresJson!
+    // An upsert of only a transcript keeps the tags, itemsJson and featuresJson.
     const ok2 = await postJson(`${base}/v1/runs/${runId}/enrichments`, {
       enricherId: "core-media-probe",
       artifactSha256: "abc123",
-      embeddingModel: "clip-v1",
-      embeddingVector: [0.6, 0.8],
+      transcriptText: "Hello",
     }, { Authorization: `Bearer ${token}` });
     expect(ok2.status).toBe(201);
 
@@ -87,17 +92,13 @@ describe("guards on event ingest, enrichments and run filters", () => {
       fetch(`${base}/v1/runs/${runId}/enrichments`),
       Schema.Struct({
         enrichments: Schema.Array(
-          Schema.Struct({ tags_json: Schema.String, features_json: Schema.String, embedding_model: Schema.String }),
+          Schema.Struct({ tags_json: Schema.String, features_json: Schema.String, transcript_text: Schema.String }),
         ),
       }),
     );
     expect(list.enrichments[0]?.tags_json).toBe('["video","9:16"]');
     expect(list.enrichments[0]?.features_json).toBe('{"itemCount":1}');
-    expect(list.enrichments[0]?.embedding_model).toBe("clip-v1");
-
-    // Empty vector or threshold <= 0 rejected on /similarity
-    const badSim = await postJson(`${base}/v1/factories/example-editorial/similarity`, { embeddingVector: [], threshold: 0 });
-    expect(badSim.status).toBe(400);
+    expect(list.enrichments[0]?.transcript_text).toBe("Hello");
   });
 
   it("rejects an unknown ?bucket= with 400", async () => {

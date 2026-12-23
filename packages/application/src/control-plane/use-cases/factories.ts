@@ -1,9 +1,9 @@
 /**
- * Factories as the workbench shows them: each with the payload fields its runs take, the layout of its
+ * Factories as the workbench shows them: each with the settings a new arm can have, the layout of its
  * workflow detail page and the settings of its review page. An operator can change or reset both.
  */
 import { Effect } from "effect";
-import { inferPayloadFieldsForFactory } from "@domains/factories";
+import { inferPayloadFields } from "@domains/factories";
 import { optimizerPlugin } from "@factorify/optimizer";
 import { declaredAgents } from "../arm-agents";
 import type { ReviewSettings } from "@factorify/sdk/protocol";
@@ -21,11 +21,7 @@ export const listFactories = useCase({
         factories: factories.map(({ agents_json, ...factory }) => ({
           ...factory,
           agents: declaredAgents(agents_json),
-          payloadFields: inferPayloadFieldsForFactory({
-            outputType: factory.output_type,
-            declaredSchemaJson: factory.payload_schema_json ?? null,
-            existingArmConfigsJson: arms.filter((arm) => arm.factory_id === factory.id).map((arm) => arm.config_json),
-          }),
+          payloadFields: inferPayloadFields(arms.filter((arm) => arm.factory_id === factory.id).map((arm) => arm.config_json)),
         })),
         rubrics: (yield* deps.telRepo.listRubrics()).filter(({ id }) => !optimizerPlugin.rubrics.some((rubric) => rubric.id === id)),
       };

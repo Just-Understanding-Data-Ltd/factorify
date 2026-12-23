@@ -1,3 +1,4 @@
+import { ARM_MARK_KEYS } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -6,16 +7,15 @@ import { Button } from "@wb/components/ui/button";
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ARM_ROLES, armBelief } from "@wb/domain/arm-agents";
+import { initialDraftValue } from "@wb/domain/typed-draft";
 import type { BanditArmRow, FactoryPayloadField } from "@wb/domain/types";
 import { parseJsonSafe } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { PlusIcon, SparklesIcon, XIcon } from "@wb/lib/icons";
 
-const META_KEYS = new Set(["role", "version", "configHash", "windowSize", "minShareFloor", "createdBy"]);
-
 const parseArmConfigEntries = (configJson: string): ReadonlyArray<readonly [string, string]> =>
   Object.entries(parseJsonSafe(Schema.JsonObject, configJson, {})).flatMap(([k, v]) =>
-    META_KEYS.has(k) || v === null || v === "" || v === "default" ? [] : [[k, typeof v === "object" ? JSON.stringify(v) : String(v)] as const],
+    ARM_MARK_KEYS.has(k) || v === null || v === "" || v === "default" ? [] : [[k, typeof v === "object" ? JSON.stringify(v) : String(v)] as const],
   );
 
 const formatArmOptionLabel = (arm: BanditArmRow): string => {
@@ -23,16 +23,6 @@ const formatArmOptionLabel = (arm: BanditArmRow): string => {
   const cfgSummary = entries.map(([k, v]) => `${k}=${v}`).join(", ");
   const hitRate = (arm.trials ?? 0) > 0 ? `${Math.round(armBelief(arm).mean * 100)}% hit (${arm.trials})` : "new";
   return cfgSummary ? `${arm.slug} · ${cfgSummary} [${hitRate}]` : `${arm.slug} [${hitRate}]`;
-};
-
-const buildInitialDraftValues = (
-  fields: ReadonlyArray<FactoryPayloadField>,
-): Record<string, string> => {
-  const out: Record<string, string> = {};
-  for (const f of fields) {
-    out[f.key] = f.defaultValue !== undefined ? String(f.defaultValue) : f.type === "boolean" ? "false" : "";
-  }
-  return out;
 };
 
 const ARM_STATUSES = ["active", "candidate"] as const;
@@ -72,7 +62,7 @@ export const ArmPayloadSelector = <Msg>(
   const { builder, payloadFields } = opts;
   const change = (part: Partial<ArmBuilderState>) => opts.onBuilderChange({ ...builder, ...part });
   /** Opening it starts from the factory's own values. */
-  const toggle = change({ open: !builder.open, ...(builder.open ? {} : { values: buildInitialDraftValues(payloadFields) }) });
+  const toggle = change({ open: !builder.open, ...(builder.open ? {} : { values: Object.fromEntries(payloadFields.map((field) => [field.key, initialDraftValue(field)])) }) });
   const setField = (key: string, value: string) => change({ values: { ...builder.values, [key]: value } });
   const about = (label: string, control: View.Content<Msg>) =>
     h.div.class("space-y-1").children(h.label.class("text-[10px] uppercase tracking-wider text-muted-foreground").children(label), control);
@@ -172,21 +162,17 @@ export const ArmPayloadSelector = <Msg>(
 
           h.div.class("grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1 border-t border-border/50").children(
             payloadFields.map((field) => {
-              const currentVal =
-                builder.values[field.key] ??
-                (field.defaultValue !== undefined ? String(field.defaultValue) : "");
-
-              const [firstOption] = field.options ?? [];
-              if (field.type === "enum" && field.options && firstOption !== undefined) {
+              const currentVal = builder.values[field.key] ?? initialDraftValue(field);
+              if (field.type === "enum" && field.options) {
                 return h.div.key(field.key).class("space-y-1").children(
                   h.label.class("text-[11px] text-muted-foreground font-medium").children(field.label),
                   NativeSelect(h, {
                     size: "sm",
                     class: "h-7 w-full text-xs font-mono bg-zinc-950",
-                    value: currentVal || firstOption,
+                    value: currentVal,
                     onChange: ({ value }) => setField(field.key, value),
                   }).children(
-                    nativeSelectOptions(h, field.options),
+                    nativeSelectOptions(h, [{ value: "", label: "not set" }, ...field.options]),
                   ),
                 );
               }
