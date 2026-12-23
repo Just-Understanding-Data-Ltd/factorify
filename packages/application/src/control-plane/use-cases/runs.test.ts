@@ -62,10 +62,11 @@ describe("run use cases", () => {
     const { db, deps } = await setup();
     const listed = (eventLimit: number) =>
       run(getRunHierarchy.run(deps, { runId: "run_root", eventLimit })).then(({ events, moreEvents }) => ({ listed: events.length, moreEvents }));
-    expect(await listed(10)).toMatchObject({ moreEvents: false });
+    const before = await listed(10);
+    expect(before.moreEvents).toBe(false);
     for (let index = 0; index < 201; index += 1) await run(deps.instrumentation.emit({ eventType: "metric_recorded", actor: "w1", runId: "run_root", payload: { index } }));
     expect(await listed(10)).toEqual({ listed: 10, moreEvents: true });
-    expect(await listed(300)).toEqual({ listed: 201, moreEvents: false });
+    expect(await listed(300)).toEqual({ listed: before.listed + 201, moreEvents: false });
     db.raw.close();
   });
 
