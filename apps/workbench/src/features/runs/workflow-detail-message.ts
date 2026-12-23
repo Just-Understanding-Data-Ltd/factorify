@@ -20,7 +20,7 @@ export const DetailMsg = UiSchema.TaggedEnum({
   GoWorkflow: { runId: Schema.String },
   SetTab: { tab: WorkflowViewTabIdSchema },
   ToggleInputResults: {},
-  ToggleRelationships: {},
+  ToggleChildRuns: {},
   SetCategory: { category: Schema.String },
   ToggleFailedOnly: {},
   ToggleCompactSort: {},

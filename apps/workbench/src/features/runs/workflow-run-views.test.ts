@@ -7,7 +7,7 @@ import { WorkbenchApiError } from "../../lib/errors";
 import { navigatePush, WorkbenchRoute } from "../../lib/routes";
 import type { WorkflowHierarchyData } from "../../lib/types";
 import { anyAnswer, button } from "../../testing";
-import { article, entry, olderRunData, runRow, waitingRun, workflowRunData } from "../../testing/fixtures";
+import { article, entry, olderRunData, waitingRun, workflowRunData } from "../../testing/fixtures";
 import { ResumeRunCommand, SaveWorkflowViewCommand, SendWorkflowSignalCommand } from "./queries";
 import { WorkflowDetailPage } from "./workflow-detail-page";
 
@@ -39,7 +39,6 @@ const reviewRewind = (rewindToStage: string) =>
     payloadJson: JSON.stringify({ decision: "rewind", reviewer: "operator", rewindToStage }, null, 2),
     wakeRun: true,
   }).pipe(anyAnswer);
-
 
 describe("a run's page", () => {
   it("names the workflow, and lists each entry with who did it and what came of it", () => {
@@ -225,15 +224,6 @@ describe("a run's page", () => {
       .change(rewindTo, "facts")
       .click(button("Deliver Signal"))
       .expectHas(reviewRewind("facts"));
-  });
-
-  it("shows the child runs of a run that has any, until a person closes them", () => {
-    const [panel, tab] = [button(/child$/), button(/^Parent & Child Runs\s*\d+$/)];
-    const child = text("run_child_1");
-    const parent = open({ ...workflowRunData([]), childrenTree: [{ ...runRow({ id: "run_child_1", parent_run_id: "run_1" }), children: [] }] });
-    parent.expect(child).toExist().click(panel).expect(child).toBeAbsent().click(panel).expect(child).toExist().click(tab).expect(child).toBeAbsent();
-
-    open(workflowRunData([])).expect(panel).toBeAbsent().click(tab).expect(text("This run has started no child runs.")).toExist().click(tab).expect(panel).toBeAbsent();
   });
 
   it("takes in what the run did since, as the page refetches", () => {

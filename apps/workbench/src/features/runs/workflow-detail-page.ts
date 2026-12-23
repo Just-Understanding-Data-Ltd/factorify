@@ -10,6 +10,7 @@ import {
 } from "@wb/features/runs/components/agent-session-drawer";
 import { QueryView } from "@wb/components/shared/query-view";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
+import { ChildRuns } from "@wb/features/runs/components/child-runs";
 import { CompactHistoryTable } from "@wb/features/runs/components/compact-history-table";
 import {
   type CustomizeViewModalState,
@@ -36,12 +37,10 @@ import {
 import { TimelineWaterfall } from "@wb/features/runs/components/timeline-waterfall";
 import { WorkflowDetailTabBar } from "@wb/features/runs/components/workflow-detail-tabs";
 import { WorkflowInputResultsPanel } from "@wb/features/runs/components/workflow-input-results";
-import { WorkflowRelationshipsPanel } from "@wb/features/runs/components/workflow-relationships";
 import { WorkflowSummaryHeader } from "@wb/features/runs/components/workflow-summary-header";
 import { showRow } from "@wb/features/runs/components/history-table";
 import { currentEntries, entryKey, entrySignals, isUnfinished } from "@wb/lib/run-entries";
 import { describeWaits } from "@wb/features/runs/run-waiting";
-import type { WorkflowHierarchyData } from "@wb/lib/types";
 import { turnProtocolField } from "@wb/features/runs/agent-turn";
 import { buildCompactGroups, entryTimelineItems } from "@wb/features/runs/workflow-history";
 import { toggled } from "@wb/lib/utils";
@@ -64,13 +63,11 @@ const failed = (action: DetailAction) => (message: string) => DetailMsg.ActionFa
 /** How the page hears that an action ended, and what it says once that went well. */
 const ends = (action: DetailAction, message: string) => answeredBy(failed(action))(() => DetailMsg.ActionSucceeded({ action, message }));
 
-const hasChildRuns = (data: WorkflowHierarchyData | null) => data !== null && data.childrenTree.length > 0;
 
 const DetailModel = Schema.Struct({
   activeTab: WorkflowViewTabIdSchema,
   inputResultsExpanded: Schema.Boolean,
-  /** Null until a person opens or closes them: they show while the run has child runs. */
-  relationshipsExpanded: Schema.NullOr(Schema.Boolean),
+  childRunsOpen: Schema.Boolean,
   categoryFilter: Schema.String,
   failedOnly: Schema.Boolean,
   compactSortDesc: Schema.Boolean,
@@ -140,7 +137,7 @@ export const WorkflowDetailPage = Html.component({
       // Any other name is one of an older version, such as that of the graph, which stands above the entries now.
       activeTab: tab === "timeline" || tab === "history" ? tab : "compact",
       inputResultsExpanded: false,
-      relationshipsExpanded: null,
+      childRunsOpen: true,
       categoryFilter: "all",
       failedOnly: false,
       compactSortDesc: false,
@@ -206,7 +203,7 @@ export const WorkflowDetailPage = Html.component({
       GoWorkflow: ({ runId }) => $.run(openRun(runId)),
       SetTab: ({ tab }) => $.evolve({ activeTab: tab, userPickedTab: true }),
       ToggleInputResults: () => $.evolve({ inputResultsExpanded: !$.model.inputResultsExpanded }),
-      ToggleRelationships: () => $.evolve({ relationshipsExpanded: !($.model.relationshipsExpanded ?? hasChildRuns(hierarchy)) }),
+      ToggleChildRuns: () => $.evolve({ childRunsOpen: !$.model.childRunsOpen }),
       SetCategory: ({ category }) => $.evolve({ categoryFilter: category }),
       ToggleFailedOnly: () => $.evolve({ failedOnly: !$.model.failedOnly }),
       ToggleCompactSort: () => $.evolve({ compactSortDesc: !$.model.compactSortDesc }),
@@ -397,8 +394,6 @@ export const WorkflowDetailPage = Html.component({
         const wantedTab = model.userPickedTab ? model.activeTab : viewCfg.defaultTab;
         const effectiveTab: WorkflowViewTabId = tabs.some((tab) => tab.id === wantedTab) ? wantedTab : (tabs[0]?.id ?? "compact");
 
-        const relationshipsExpanded = model.relationshipsExpanded ?? hasChildRuns(data);
-
         return h.div.class("space-y-3").children(
           WorkflowSummaryHeader(h, {
             data,
@@ -421,16 +416,6 @@ export const WorkflowDetailPage = Html.component({
 
           RunDivergedNotice(h, data.diverged),
 
-          WorkflowDetailTabBar(h, {
-            tabs,
-            activeTab: effectiveTab,
-            showRelationshipsToggle: isSectionShown(viewCfg, "relationships"),
-            relationshipsExpanded,
-            childCount: data.childrenTree.length,
-            onSelectTab: (tab) => DetailMsg.SetTab({ tab }),
-            onToggleRelationships: DetailMsg.ToggleRelationships(),
-          }),
-
           isSectionShown(viewCfg, "input_results")
             ? WorkflowInputResultsPanel(h, {
                 data,
@@ -439,14 +424,20 @@ export const WorkflowDetailPage = Html.component({
               })
             : null,
 
-          isSectionShown(viewCfg, "relationships") && (relationshipsExpanded || hasChildRuns(data))
-            ? WorkflowRelationshipsPanel(h, {
-                data,
-                expanded: relationshipsExpanded,
-                onToggleExpand: DetailMsg.ToggleRelationships(),
-                onOpenWorkflow: (runId) => DetailMsg.GoWorkflow({ runId }),
+          isSectionShown(viewCfg, "relationships")
+            ? ChildRuns(h, {
+                tree: data.childrenTree,
+                open: model.childRunsOpen,
+                onToggle: DetailMsg.ToggleChildRuns(),
+                onOpenRun: (runId) => DetailMsg.GoWorkflow({ runId }),
               })
             : null,
+
+          WorkflowDetailTabBar(h, {
+            tabs,
+            activeTab: effectiveTab,
+            onSelectTab: (tab) => DetailMsg.SetTab({ tab }),
+          }),
 
           effectiveTab === "compact"
             ? entries

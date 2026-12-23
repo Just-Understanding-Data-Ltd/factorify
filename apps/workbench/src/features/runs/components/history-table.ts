@@ -1,9 +1,10 @@
-/** What the lists of a run's page share: their buttons, and a table whose rows open. */
+/** What the lists of a run's page share: their buttons, and a table whose rows can open. */
 import { Effect, Option, Schema } from "effect";
 import { Command, Renderer, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
+import { cn } from "@wb/lib/utils";
 
 /** Marks a row that `showRow` is to find, with `.at` its id. */
 export const HistoryRow = Html.ref("HistoryTable.row", "tr");
@@ -40,14 +41,15 @@ export const HistoryTable = <Row, Msg>(
     readonly columns: ReadonlyArray<Column>;
     readonly rows: ReadonlyArray<Row>;
     readonly idOf: (row: Row) => string;
-    readonly openIds: ReadonlyArray<string>;
+    /** The rows that are open, and what one shows below itself. */
+    readonly openIds?: ReadonlyArray<string>;
+    readonly detail?: (row: Row) => View.Content<Msg>;
+    readonly class?: string;
     /** The cells of a row under `columns`, in a row of their own. */
     readonly row: (row: Row, at: { readonly id: string; readonly open: boolean; readonly index: number }) => View.Content<Msg>;
-    /** What an open row shows below itself. */
-    readonly detail: (row: Row) => View.Content<Msg>;
   },
 ) =>
-  Table(h, { containerClass: "@container" }).children(
+  Table(h, { containerClass: cn("@container", opts.class) }).children(
     TableHeader(h).children(
       TableRow(h).children(
         opts.columns
@@ -58,9 +60,9 @@ export const HistoryTable = <Row, Msg>(
     TableBody(h).children(
       opts.rows.flatMap((row, index) => {
         const id = opts.idOf(row);
-        const open = opts.openIds.includes(id);
+        const open = opts.openIds?.includes(id) ?? false;
         const shown = opts.row(row, { id, open, index });
-        if (!open) return [shown];
+        if (!open || opts.detail === undefined) return [shown];
         // As wide as the frame and not as the table, so that it is read without scrolling sideways.
         const detail = h.div.class("sticky left-0 w-[100cqw] px-3 py-3 sm:px-4").children(opts.detail(row));
         const below = TableCell(h, { class: "p-0 whitespace-normal" }).attr("colspan", String(opts.columns.length)).children(detail);

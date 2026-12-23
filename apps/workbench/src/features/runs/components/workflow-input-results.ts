@@ -1,5 +1,5 @@
 import type { Html } from "effect/ui/html";
-import { Chevron } from "@wb/features/runs/components/chevron";
+import { FoldingPanel } from "@wb/features/runs/components/folding-panel";
 import { JsonViewer } from "@wb/features/runs/components/json-viewer";
 import type { WorkflowHierarchyData } from "@wb/lib/types";
 
@@ -27,28 +27,14 @@ export const WorkflowInputResultsPanel = <Msg>(
     2,
   );
 
-  return h.div.class("rounded-lg border border-border/60 bg-zinc-950/70").children(
-    h.button
-      .attr("type", "button")
-      .class("w-full h-9 px-3 flex items-center justify-between gap-2 text-left hover:bg-muted/30 transition-colors rounded-lg")
-      .on("click", () => opts.onToggle)
-      .children(
-        h.span.class("inline-flex items-center gap-2 text-xs font-medium text-foreground").children(
-          Chevron(h, opts.expanded),
-          "Input and Results",
-        ),
-        h.span.class("text-[11px] font-mono text-muted-foreground").children(
-          opts.expanded ? "Hide JSON" : "Show Input & Final Result",
-        ),
-      ),
-
-    opts.expanded
-      ? h.div.class("grid grid-cols-1 lg:grid-cols-2 gap-3 p-3 border-t border-border/50").children(
-          JsonViewer(h, "Input", run.manifest_json || "{}"),
-          JsonViewer(h, run.status === "failed" ? "Failure" : "Result", resultPayload, {
-            tone: run.status === "failed" ? "error" : "success",
-          }),
-        )
-      : null,
+  return FoldingPanel(
+    h,
+    { name: "Input and result", open: opts.expanded, onToggle: opts.onToggle },
+    h.div.class("grid grid-cols-1 gap-3 border-t border-border/60 p-3 lg:grid-cols-2").children(
+      JsonViewer(h, "Input", run.manifest_json || "{}"),
+      JsonViewer(h, run.status === "failed" ? "Failure" : "Result", resultPayload, {
+        tone: run.status === "failed" ? "error" : "success",
+      }),
+    ),
   );
 };

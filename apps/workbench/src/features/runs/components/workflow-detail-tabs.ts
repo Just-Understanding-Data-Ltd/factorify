@@ -1,6 +1,6 @@
 import type { WorkflowViewTabId } from "@factorify/application/control-plane/schemas";
 import type { Html } from "effect/ui/html";
-import { Badge } from "@wb/components/ui/badge";
+import { cn } from "@wb/lib/utils";
 
 interface WorkflowTabItem {
   readonly id: WorkflowViewTabId;
@@ -8,59 +8,28 @@ interface WorkflowTabItem {
   readonly count?: number;
 }
 
-/** The tabs of a run's page, and the switch that shows its parent and child runs. */
+/** The tabs of a run's page. */
 export const WorkflowDetailTabBar = <Msg>(
   h: Html.H<Msg>,
   opts: {
     readonly tabs: ReadonlyArray<WorkflowTabItem>;
     readonly activeTab: WorkflowViewTabId;
-    readonly showRelationshipsToggle: boolean;
-    readonly relationshipsExpanded: boolean;
-    readonly childCount: number;
     readonly onSelectTab: (tab: WorkflowViewTabId) => Msg;
-    readonly onToggleRelationships: Msg;
   },
 ) =>
-  h.div.class("flex flex-wrap items-center justify-between gap-2 border-b border-border/60").children(
-    h.div.class("flex items-center gap-1 -mb-px overflow-x-auto").children(
-      opts.tabs.map((t) => {
-        const active = opts.activeTab === t.id;
-        return h.button
-          .key(t.id)
-          .attrs({ type: "button", "data-workflow-tab": t.id, ...(active ? { "aria-current": "true" } : {}) })
-          .class(
-            active
-              ? "inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-foreground border-b-2 border-sky-400 transition-colors whitespace-nowrap"
-              : "inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground border-b-2 border-transparent transition-colors whitespace-nowrap",
-          )
-          .on("click", () => opts.onSelectTab(t.id))
-          .children(
-            t.label,
-            t.count !== undefined
-              ? Badge(h, {
-                  variant: "secondary",
-                  class: "h-4 px-1.5 font-mono text-[10px] bg-zinc-800/90 text-zinc-300",
-                }).children(String(t.count))
-              : null,
-          );
-      }),
-    ),
-    h.div.class("flex items-center gap-1.5 pb-1.5").children(
-      opts.showRelationshipsToggle
-        ? h.button
-            .attr("type", "button")
-            .class(
-              opts.relationshipsExpanded
-                ? "inline-flex items-center gap-1.5 rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-1 text-[11px] font-medium text-sky-300"
-                : "inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-zinc-950/60 hover:bg-muted/40 px-2 py-1 text-[11px] text-muted-foreground",
-            )
-            .on("click", () => opts.onToggleRelationships)
-            .children(
-              "Parent & Child Runs",
-              Badge(h, { variant: "secondary", class: "h-4 px-1 font-mono text-[10px]" }).children(
-                String(opts.childCount),
-              ),
-            )
-        : null,
-    ),
+  h.div.class("flex items-center gap-1 overflow-x-auto border-b border-border/60").children(
+    opts.tabs.map((t) => {
+      const active = opts.activeTab === t.id;
+      return h.button
+        .key(t.id)
+        .attrs({ type: "button", "data-workflow-tab": t.id, ...(active ? { "aria-current": "true" } : {}) })
+        .class(
+          cn(
+            "inline-flex items-center gap-1.5 rounded-t-md border-b-2 px-3 py-2 text-xs font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            active ? "border-sky-400 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+          ),
+        )
+        .on("click", () => opts.onSelectTab(t.id))
+        .children(t.label, t.count === undefined ? null : h.span.class("tabular-nums text-muted-foreground").children(` ${t.count}`));
+    }),
   );

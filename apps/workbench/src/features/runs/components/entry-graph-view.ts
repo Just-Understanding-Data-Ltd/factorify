@@ -4,8 +4,7 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { entryDrawing } from "@wb/components/shared/entry-drawing";
 import { GraphCanvas, GraphZoom, ShowNode } from "@wb/components/shared/graph-canvas";
-import { Button } from "@wb/components/ui/button";
-import { Chevron } from "@wb/features/runs/components/chevron";
+import { FoldingPanel } from "@wb/features/runs/components/folding-panel";
 import { FoldGraphCommand, GraphFoldedQuery } from "@wb/features/runs/queries";
 import { NullableString } from "@wb/lib/field-schemas";
 import { loadedOr } from "@wb/lib/results";
@@ -51,28 +50,24 @@ export const EntryGraph = Html.component({
   },
   view: (h, { zoomPct }) => {
     const folded = loadedOr(h.queries.folded, false);
-    return h.section.attr("aria-label", "Graph of the run").class("overflow-hidden rounded-xl border border-border/60").children(
-      h.div.class("flex min-h-9 items-center gap-3 px-1.5").children(
-        Button(h, { variant: "ghost", size: "xs", class: "aria-expanded:bg-transparent" })
-          .attr("aria-expanded", `${!folded}`)
-          .on("click", Message.ToggledFold())
-          .children(Chevron(h, !folded), "Graph"),
-        folded
-          ? null
-          : [
-              h.span.class("hidden text-xs text-muted-foreground sm:inline").children("Pick a step to open it in the list below."),
-              h.div.class("ml-auto").children(GraphZoom(h, { zoomPct, onZoomChange: (pct) => Message.Zoomed({ pct }) })),
-            ],
-      ),
-      folded
-        ? null
-        : GraphCanvas(h, {
-            class: "max-h-[30vh] overflow-y-auto rounded-none border-x-0 border-b-0",
-            drawing: entryDrawing(currentEntries(h.props.entries)),
-            zoomPct,
-            selectedId: markedStep(h.props) ?? null,
-            onSelect: (name) => Message.Picked({ name }),
-          }),
+    return FoldingPanel(
+      h,
+      {
+        name: "Graph",
+        open: !folded,
+        onToggle: Message.ToggledFold(),
+        beside: [
+          h.span.class("hidden text-xs text-muted-foreground sm:inline").children("Pick a step to open it in the list below."),
+          h.div.class("ml-auto").children(GraphZoom(h, { zoomPct, onZoomChange: (pct) => Message.Zoomed({ pct }) })),
+        ],
+      },
+      GraphCanvas(h, {
+        class: "max-h-[30vh] overflow-y-auto rounded-none border-x-0 border-b-0",
+        drawing: entryDrawing(currentEntries(h.props.entries)),
+        zoomPct,
+        selectedId: markedStep(h.props) ?? null,
+        onSelect: (name) => Message.Picked({ name }),
+      }),
     );
   },
 });
