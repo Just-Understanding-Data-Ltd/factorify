@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { constants } from "node:os";
 import { Effect } from "effect";
 import type { AgentProcess } from "./contract";
+import { startGuard } from "./guard";
 import { AGENT_KILL_GRACE_MS } from "./stop";
 
 const MAX_STDERR_CHARS = 4000;
@@ -27,6 +28,7 @@ export interface ProcessInput {
  * Run a program to its end in its own process group, handing on each piece of its output. A timeout
  * or an abort stops the whole group: SIGTERM first, then SIGKILL if anything still holds on, so a
  * program that ignores SIGTERM (or a child keeping stdout open) cannot keep its job, lease and slot.
+ * A guard beside the program does the same when this process is gone, however it ended.
  * Null when the attempt was aborted before the program could start.
  */
 export const runProcess = (run: {
@@ -52,7 +54,12 @@ export const runProcess = (run: {
     const stopChild = (child: ChildProcess) => {
       if (killTimer !== undefined) return;
       signalGroup(child, "SIGTERM");
-      killTimer = setTimeout(() => signalGroup(child, "SIGKILL"), AGENT_KILL_GRACE_MS);
+      killTimer = setTimeout(() => killGroup(child), AGENT_KILL_GRACE_MS);
+    };
+    const killGroup = (child: ChildProcess) => {
+      signalGroup(child, "SIGKILL");
+      // The group's number may be another program's soon, which the guard must not end.
+      guard.kill("SIGKILL");
     };
 
     const start = () => {
@@ -74,6 +81,9 @@ export const runProcess = (run: {
       resume(Effect.succeed({ exitCode: null, timedOut: false, stderr: child }));
       return;
     }
+    const guard = startGuard(child, AGENT_KILL_GRACE_MS);
+    // Without its guard the program works as well.
+    guard.on("error", () => undefined);
     const onAbort = () => stopChild(child);
     run.signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -118,7 +128,7 @@ export const runProcess = (run: {
       clearTimeout(leftBehind);
       clearTimeout(leaving);
       // Something it started may have outlived it, by ignoring SIGTERM or because the program just left it there.
-      signalGroup(child, "SIGKILL");
+      killGroup(child);
       clearTimeout(killTimer);
       run.signal?.removeEventListener("abort", onAbort);
       resume(Effect.succeed({ exitCode, timedOut, stderr: message }));

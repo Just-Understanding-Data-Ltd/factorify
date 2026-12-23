@@ -140,6 +140,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-067 | When the control plane goes away for less than a minute and is back before the lease of a run under way has run out, the run shall go on without repeating a step or using a try. When the lease has run out by then, the run shall go on from its last finished step in another attempt. (leases) | integration_test | packages/worker/src/typed-workflow-failures.e2e.test.ts |
 | INV-DISPATCH-068 | When a worker claims, the control plane shall look at the claimable runs of all active queues in order of priority (high, normal, low) and then of age, and shall lease the first that this worker and its queue can take. (queues) | integration_test | packages/domains/queues/src/queued-runs.test.ts |
 | INV-DISPATCH-083 | When systemd stops a service that Factorify installed, only the service's own process shall be told to end, and what it leaves behind shall be ended after it. When factorify update restarts a service whose unit is as an older version wrote it, without this, it shall renew the unit first. It shall leave a unit that a person changed as it is. (worker-runtime) | integration_test | apps/cli/src/machine/services.test.ts |
+| INV-DISPATCH-084 | When a worker is gone, however it ended, every agent and command that it had running shall be ended with what it started: asked first, and with force after five seconds. What guards a program for this shall end with it, so that it never ends another program that got the same number. (worker-runtime) | integration_test | apps/cli/src/worker-process.e2e.test.ts |
 
 ## Failure Modes
 
@@ -160,6 +161,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | Renewal runs every 30 seconds against a 15 second TTL and the lease lapses during a step. Prevented by INV-DISPATCH-013. | - |
 | - | launchd kills the worker before it deregisters, so its runs wait for the reaper TTL. Prevented by INV-DISPATCH-014. | - |
 | - | systemd stops the agents and commands of a worker together with it, so their steps fail for good before the worker can hand back its runs. Prevented by INV-DISPATCH-083. | - |
+| - | A worker is killed, and its agents go on working and spending beside those of the next attempt, in the same folder. Prevented by INV-DISPATCH-084. | - |
 | - | An update fails half way and leaves workers that take no work, or a checkout that is neither the old version nor the new one. Prevented by INV-DISPATCH-058. | - |
 | - | A paused schedule fires once more because the ticker read it before the pause. Prevented by INV-DISPATCH-019. | - |
 | - | After a weekend outage a schedule fires a stale Friday slot on Monday, or leaves out Monday's because Friday's was too old. Prevented by INV-DISPATCH-020. | - |

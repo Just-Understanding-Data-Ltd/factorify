@@ -769,6 +769,9 @@ importers:
 
   packages/tooling/worktree:
     devDependencies:
+      '@factorify/provider-core':
+        specifier: workspace:*
+        version: link:../../providers/core
       '@factorify/testing':
         specifier: workspace:*
         version: link:../../testing

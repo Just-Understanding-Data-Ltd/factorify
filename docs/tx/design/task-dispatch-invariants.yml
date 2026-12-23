@@ -377,6 +377,11 @@ invariants:
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: apps/cli/src/machine/services.test.ts
+  - id: INV-DISPATCH-084
+    rule: "When a worker is gone, however it ended, every agent and command that it had running shall be ended with what it started: asked first, and with force after five seconds. What guards a program for this shall end with it, so that it never ends another program that got the same number."
+    enforcement: integration_test
+    subsystem: worker-runtime
+    test_ref: apps/cli/src/worker-process.e2e.test.ts
 
 failure_modes:
   - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."
@@ -394,6 +399,7 @@ failure_modes:
   - "Renewal runs every 30 seconds against a 15 second TTL and the lease lapses during a step. Prevented by INV-DISPATCH-013."
   - "launchd kills the worker before it deregisters, so its runs wait for the reaper TTL. Prevented by INV-DISPATCH-014."
   - "systemd stops the agents and commands of a worker together with it, so their steps fail for good before the worker can hand back its runs. Prevented by INV-DISPATCH-083."
+  - "A worker is killed, and its agents go on working and spending beside those of the next attempt, in the same folder. Prevented by INV-DISPATCH-084."
   - "An update fails half way and leaves workers that take no work, or a checkout that is neither the old version nor the new one. Prevented by INV-DISPATCH-058."
   - "A paused schedule fires once more because the ticker read it before the pause. Prevented by INV-DISPATCH-019."
   - "After a weekend outage a schedule fires a stale Friday slot on Monday, or leaves out Monday's because Friday's was too old. Prevented by INV-DISPATCH-020."

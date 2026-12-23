@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "devDependencies": {
+    "@factorify/provider-core": "workspace:*",
     "@factorify/testing": "workspace:*"
   }
 }
