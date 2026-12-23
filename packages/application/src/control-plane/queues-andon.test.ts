@@ -601,6 +601,20 @@ describe("pushing an input that has already run", () => {
   });
 
   // @spec INV-DISPATCH-022
+  // @spec INV-DISPATCH-026
+  it("skips it under a new runId as well, and names the run that has it", async () => {
+    const { pushRivers, row, runCount } = await withTwoArms();
+    await run(pushRivers("bold", "r1"));
+    expect(await run(pushRivers(undefined, "r2"))).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: ["r1"] });
+    expect(row("r2")).toBeUndefined();
+
+    // Both arms have it: the push that names one of the two is told of that one.
+    await run(pushRivers("calm", "r3"));
+    expect(await run(pushRivers(undefined, "r3"))).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: ["r3"] });
+    expect(runCount()).toBe(2);
+  });
+
+  // @spec INV-DISPATCH-022
   it("still answers a named run that failed as a duplicate, since its id is taken", async () => {
     const { db, push, runCount } = await setup();
     await push("r1");

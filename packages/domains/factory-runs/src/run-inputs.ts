@@ -18,7 +18,7 @@ export const findRunInput = (db: ControlPlaneSqlite, runId: string) =>
 /**
  * Finds the first run of a factory that holds an input, of any arm when `armId` is null. A run that a topic proposal
  * created is keyed by its topic hash, which ignores case and spacing. A run that ended without a result does not hold
- * its input, but it does hold its id.
+ * its input.
  */
 export const inputFinder = (db: ControlPlaneSqlite, { factoryId, armId }: { readonly factoryId: string; readonly armId: string | null }) => {
   const inputSha256 = sql.placeholder("inputSha256");
@@ -32,14 +32,13 @@ export const inputFinder = (db: ControlPlaneSqlite, { factoryId, armId }: { read
         inArray(factoryRuns.input_sha256, [inputSha256, sql.placeholder("topicHash")]),
         or(eq(factoryRuns.input_sha256, inputSha256), sql`json_extract(${factoryRuns.manifest_json}, '$.topicHash') = ${factoryRuns.input_sha256}`),
         armId === null ? undefined : eq(factoryRuns.arm_id, armId),
-        or(eq(factoryRuns.id, sql.placeholder("runId")), notInArray(factoryRuns.status, [...UNSUCCESSFUL_RUN_STATUSES])),
+        notInArray(factoryRuns.status, [...UNSUCCESSFUL_RUN_STATUSES]),
       ),
     )
     .orderBy(asc(sql`rowid`))
     .limit(1)
     .prepare();
-  return (input: { readonly inputSha256: string; readonly topicHash: string; readonly runId: string | undefined }): string | undefined =>
-    found.get({ ...input, runId: input.runId ?? null })?.id;
+  return (input: { readonly inputSha256: string; readonly topicHash: string }): string | undefined => found.get(input)?.id;
 };
 
 /** A topic's title as titles are compared: case and the space around it say nothing. */

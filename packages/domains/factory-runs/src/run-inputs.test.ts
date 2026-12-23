@@ -30,7 +30,7 @@ const topicRun = (title: string, payload: string, row: Row = {}): Row => {
 };
 
 describe("the run that holds an input", () => {
-  const input = { inputSha256: "h1", topicHash: "t1", runId: undefined };
+  const input = { inputSha256: "h1", topicHash: "t1" };
 
   // @spec INV-DISPATCH-022
   it("says what a run id stands for", () => {
@@ -55,13 +55,11 @@ describe("the run that holds an input", () => {
   });
 
   // @spec INV-DISPATCH-026
-  it("is none that ended without a result, unless it has the id that is asked for", () => {
+  it("is none that ended without a result", () => {
     for (const status of RUN_STATUSES) {
       const { db } = setup({ id: "r1", input_sha256: "h1", status });
-      const find = inputFinder(db, { factoryId: "f1", armId: null });
-      expect(find(input), status).toBe(UNSUCCESSFUL_RUN_STATUSES.some((ended) => ended === status) ? undefined : "r1");
-      expect(find({ ...input, runId: "r1" }), status).toBe("r1");
-      expect(find({ ...input, inputSha256: "h2", runId: "r1" }), status).toBeUndefined();
+      const holds = !UNSUCCESSFUL_RUN_STATUSES.some((ended) => ended === status);
+      expect(inputFinder(db, { factoryId: "f1", armId: null })(input), status).toBe(holds ? "r1" : undefined);
     }
   });
 
@@ -69,7 +67,7 @@ describe("the run that holds an input", () => {
     const { db, plansOf } = setup();
     const plans = plansOf(() => {
       const find = inputFinder(db, { factoryId: "f1", armId: null });
-      for (const runId of ["r1", "r2", undefined]) find({ ...input, runId });
+      for (const inputSha256 of ["h1", "h2", "h3"]) find({ ...input, inputSha256 });
     });
     expect(plans).toEqual(["SEARCH factory_runs USING INDEX idx_runs_input_sha (factory_id=? AND input_sha256=?)"]);
   });

@@ -154,6 +154,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           // A named runId is idempotent: the same factory, input and arm again is a duplicate, while any
           // other use of the id refuses the whole batch before anything is written.
           const namedInputs = new Map<string, string>();
+          const takenIds = new Set<string>();
           for (const item of items) {
             if (item.runId === undefined) continue;
             const named = namedInputs.get(item.runId);
@@ -164,6 +165,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
                 (existing.factory_id !== body.factoryId || existing.input_sha256 !== item.hash || (namedArm !== null && existing.arm_id !== namedArm)));
             if (clashes) return { kind: "conflict" as const, runId: item.runId };
             namedInputs.set(item.runId, item.hash);
+            if (existing !== undefined) takenIds.add(item.runId);
           }
 
           // Only here, because a refusal that is returned keeps what was written before it.
@@ -174,9 +176,12 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
           for (const item of items) {
             const { hash } = item;
-            const existing = findInput({ inputSha256: hash, topicHash: computeTopicHash(body.factoryId, item.title, item.payloadJson), runId: item.runId });
-            if (existing !== undefined) {
-              duplicateRunIds.push(existing);
+            const duplicateOf =
+              item.runId !== undefined && takenIds.has(item.runId)
+                ? item.runId
+                : findInput({ inputSha256: hash, topicHash: computeTopicHash(body.factoryId, item.title, item.payloadJson) });
+            if (duplicateOf !== undefined) {
+              duplicateRunIds.push(duplicateOf);
               continue;
             }
             const runId = item.runId ?? newId("run");
