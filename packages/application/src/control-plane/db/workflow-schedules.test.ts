@@ -580,6 +580,52 @@ describe("workflow schedules on the control-plane database", () => {
     await Effect.runPromise(db.close());
   });
 
+  // @spec INV-DISPATCH-057
+  it("goes on with the next slot when the clock was years ahead and is put right", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    for (const id of ["sch_open", "sch_paused"]) {
+      await Effect.runPromise(repo.createSchedule({ id, name: id, factoryId: "example-editorial", cronExpr: "0 * * * *", overlapPolicy: "allow" }));
+      makeDue(db, id, "2026-12-21T09:00:00.000Z");
+    }
+    const tick = async (at: string) =>
+      (await Effect.runPromise(repo.tickDueSchedules(new Date(at), CATCH_UP_WINDOW_SEC))).map((o) => [o.scheduleId, o.outcome]);
+    const next = (id: string) => scheduleRow(db, id)?.["next_run_at"];
+    expect(await tick("2026-12-21T09:00:01.000Z")).toHaveLength(2);
+    expect(await tick("2036-01-01T00:30:00.000Z")).toHaveLength(2);
+    expect(next("sch_open")).toBe("2036-01-01T01:00:00.000Z");
+    db.raw.exec(`UPDATE workflow_schedules SET status = 'paused' WHERE id = 'sch_paused'`);
+    const runs = runCount(db, "sch_open");
+
+    // The slot of nine o'clock was fired before, so the first one is that of ten.
+    expect(await tick("2026-12-21T09:00:10.000Z")).toEqual([]);
+    expect([next("sch_open"), next("sch_paused")]).toEqual(["2026-12-21T10:00:00.000Z", "2036-01-01T01:00:00.000Z"]);
+    expect(await tick("2026-12-21T10:00:01.000Z")).toEqual([["sch_open", "triggered"]]);
+    expect(runCount(db, "sch_open")).toBe(runs + 1);
+    await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DISPATCH-057
+  it.each(["allow", "skip", "buffer_one", "cancel_other"] as const)("does not decide again on a slot that it fired while the clock was ahead, under %s", async (overlapPolicy) => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    await Effect.runPromise(repo.createSchedule({ id: "sch", name: "Hourly", factoryId: "example-editorial", cronExpr: "0 * * * *", overlapPolicy }));
+    makeDue(db, "sch", "2026-12-21T10:00:00.000Z");
+    const tick = async (at: string) => (await Effect.runPromise(repo.tickDueSchedules(new Date(at), CATCH_UP_WINDOW_SEC))).map((o) => o.outcome);
+    const next = () => scheduleRow(db, "sch")?.["next_run_at"];
+    // More than an hour ahead, for as long as it takes to fire one slot.
+    expect(await tick("2026-12-21T10:00:01.000Z")).toEqual(["triggered"]);
+    expect(await tick("2026-12-21T08:30:00.000Z")).toEqual([]);
+    expect(next()).toBe("2026-12-21T09:00:00.000Z");
+    expect(await tick("2026-12-21T09:00:01.000Z")).toHaveLength(1);
+    expect(next()).toBe("2026-12-21T11:00:00.000Z");
+    const before = runCount(db, "sch");
+    expect(await tick("2026-12-21T10:00:01.000Z")).toEqual([]);
+    expect(runCount(db, "sch")).toBe(before);
+    expect(await tick("2026-12-21T11:00:01.000Z")).toHaveLength(1);
+    await Effect.runPromise(db.close());
+  });
+
   // @spec INV-DISPATCH-028
   it("fires the other due schedules when one of them cannot be fired", async () => {
     const db = await openDb();

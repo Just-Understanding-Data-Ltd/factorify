@@ -102,17 +102,29 @@ const expireStaleOAuthFlows: MaintenanceSweep = (deps) =>
 
 const RETENTION_EVERY_MS = 86_400_000;
 const RETENTION_BATCH_SIZE = 200;
+/** After a jump ahead of at least this much the clock is believed once it has stayed there for so long. */
+const CLOCK_SETTLED_MS = 3_600_000;
+const CLOCK_JUMP_MS = 2 * RETENTION_EVERY_MS;
 
 /**
  * Once a day, prune the history of runs closed longer than the configured period
  * (INV-DISPATCH-024). Each pass is recorded as a `run_history_pruned` event, and the last one
  * decides when the next is due, so a restart does not prune again.
+ *
+ * A machine may start with its clock years ahead, and then everything looks old enough. So an event has
+ * to be there from the last two days, but from more than an hour ago (INV-DISPATCH-057). The daily pass is
+ * one itself. After two days in which nothing was recorded, pruning waits for an hour from the first event.
  */
 const pruneClosedRunHistoryDaily: MaintenanceSweep = (deps, now) =>
   Effect.gen(function* () {
-    const { events } = yield* deps.instrumentation.listEventsKeyset({ eventTypes: ["run_history_pruned"], limit: 1 });
-    const lastPass = events[0];
-    if (lastPass && Date.parse(lastPass.occurred_at) > now.getTime() - RETENTION_EVERY_MS) return;
+    /** When the last event was recorded, of those that are at least `ago` old. One dated later than now is from a clock that was ahead. */
+    const lastEvent = (ago: number, eventTypes?: ReadonlyArray<string>) =>
+      Effect.map(
+        deps.instrumentation.listEventsKeyset({ upTo: new Date(now.getTime() - ago).toISOString(), limit: 1, ...(eventTypes ? { eventTypes } : {}) }),
+        ({ events: [event] }) => (event === undefined ? 0 : Date.parse(event.occurred_at)),
+      );
+    if ((yield* lastEvent(0, ["run_history_pruned"])) > now.getTime() - RETENTION_EVERY_MS) return;
+    if ((yield* lastEvent(CLOCK_SETTLED_MS)) <= now.getTime() - CLOCK_JUMP_MS) return;
     const retainDays = deps.configStore.getConfig().retention.closedRunHistoryDays;
     const { prunedRuns, deleted } = yield* pruneClosedRunHistory(deps.db.orm, {
       now,

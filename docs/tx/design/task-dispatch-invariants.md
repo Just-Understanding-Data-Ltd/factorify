@@ -46,7 +46,7 @@ In packages/domains:
 - hosts/src/worker-registry.ts: what a worker registered and how many runs it holds (INV-DISPATCH-006, 007).
 - factory-runs/src: run-attempts.ts (one record for each attempt), retry-policy.ts (the backoff) and
   run-retention.ts (INV-DISPATCH-003, 009, 010, 024, 025).
-- factories/src/workflow-schedules.ts and schedule.ts (INV-DISPATCH-019 to 021, 028, 038 to 041).
+- factories/src/workflow-schedules.ts and schedule.ts (INV-DISPATCH-019 to 021, 028, 038 to 041, 057).
 
 The settings are in the [retry], [schedules] and [retention] sections of config.toml.
 
@@ -91,7 +91,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-017 | When the worker prepares the folder a run's steps work in, the runtime policy shall key it by run id alone, so a later step or attempt finds the files an earlier one left and no two runs share a folder, and shall refuse an unsafe run id. (worker-runtime) | integration_test | packages/application/src/control-plane/worker-runtime.test.ts |
 | INV-DISPATCH-018 | When the latest message of a run is an operator's with attachments and no text, the worker runtime shall treat it as a turn that waits for an answer, and shall not finish the step that asks the agent without giving it one. (worker-runtime) | integration_test | packages/application/src/control-plane/worker-runtime.test.ts |
 | INV-DISPATCH-019 | When the scheduler fires a schedule automatically, the control plane shall recheck inside the firing transaction that the schedule still exists, is active and is due (next_run_at at or before now, or a buffered fire with no active runs), and shall create no runs otherwise. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
-| INV-DISPATCH-020 | When slots of an active schedule are due, the control plane shall take the latest and skip it only if that slot itself is older than the catch-up window, and shall count every earlier one in skipped_runs (at most 1,000 at a time). It shall record what it did (as schedule_missed when the latest was too old) in the transaction that sets next_run_at to the first slot after now. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
+| INV-DISPATCH-020 | When slots of an active schedule are due, the control plane shall take the latest and skip it only if that slot itself is older than the catch-up window, and shall count every earlier one in skipped_runs (at most 1,000 at a time). It shall record what it did (as schedule_missed when the latest was too old) in the transaction that sets next_run_at to the first slot after now that it has not fired yet. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
 | INV-DISPATCH-021 | When a cancel_other schedule fires while earlier runs are open, the control plane shall cancel them through the run cancellation of durable-execution-invariants (queued runs cancelled, running runs given a cancel request), with reason schedule_overlap and actor system:scheduler, in the firing transaction, and shall create the new runs only once none of the earlier ones is open. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
 | INV-DISPATCH-022 | When a queue push names a runId that already exists, the control plane shall report it as a duplicate and create nothing if the existing run has the same factory, input hash and, when the push names an arm, that arm, and shall refuse the whole batch with conflict naming the id otherwise, never failing with a server error. (api-idempotency) | integration_test | packages/application/src/control-plane/queues-andon.test.ts |
 | INV-DISPATCH-023 | When any registered use case whose HTTP method is GET runs against a seeded control-plane database, the control plane shall leave every table's rows unchanged and shall answer it while another connection holds the database's write lock. (api-idempotency) | integration_test | packages/application/src/control-plane/use-cases/read-only.test.ts |
@@ -114,6 +114,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-040 | When a schedule is due while a run it started is open, one that sleeps or waits for a person included, the control plane shall count the slot as skipped under skip, keep it waiting under buffer_one until no run of the schedule is open, and start its runs at once under allow. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
 | INV-DISPATCH-041 | While a schedule is paused the control plane shall fire none of its slots. When it is resumed, the next to fire shall be the first slot after that moment; those in between, and one that was waiting when it was paused, shall be neither fired nor counted. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
 | INV-DISPATCH-042 | When two control planes have one database open, each slot of a schedule shall be fired once and each run leased to one worker at a time. (schedules) | integration_test | packages/application/src/control-plane/maintenance.test.ts |
+| INV-DISPATCH-057 | When the next slot of an active schedule lies later than its first slot after now, as after a clock that was ahead was put right, the control plane shall put it back to that slot, or to the first one after it that it has not fired yet. When the clock has jumped ahead by two days or more, retention shall delete nothing for an hour, and a retention pass dated later than now shall not hold up the next. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
 
 ## Failure Modes
 
@@ -130,6 +131,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | A paused schedule fires once more because the ticker read it before the pause. Prevented by INV-DISPATCH-019. | - |
 | - | After a weekend outage a schedule fires a stale Friday slot on Monday, or leaves out Monday's because Friday's was too old. Prevented by INV-DISPATCH-020. | - |
 | - | A cancel_other schedule starts its new run while the cancelled one is still publishing, and both write to one place. Prevented by INV-DISPATCH-021. | - |
+| - | A machine starts with its clock years ahead: every schedule waits for a slot in that year, also when the clock was put right, and all closed history is deleted as too old. Prevented by INV-DISPATCH-057. | - |
 | - | Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024. | - |
 
 ## Edge Cases
@@ -147,6 +149,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | A schedule resumed from pause after the catch-up window starts from the next slot after now. |
 | - | Manual schedule triggers keep bypassing the overlap policy and the catch-up window. |
 | - | A pushed runId equal to an existing run of another factory is a conflict, not a duplicate. |
+| - | Two days in which nothing was recorded, as when the machine was off, look like a jump of the clock: retention waits for an hour from the first event. |
 | - | Retention runs in bounded batches so one sweep never holds the write lock for long. |
 
 ## Retention

@@ -43,7 +43,7 @@ architecture: |
   - hosts/src/worker-registry.ts: what a worker registered and how many runs it holds (INV-DISPATCH-006, 007).
   - factory-runs/src: run-attempts.ts (one record for each attempt), retry-policy.ts (the backoff) and
     run-retention.ts (INV-DISPATCH-003, 009, 010, 024, 025).
-  - factories/src/workflow-schedules.ts and schedule.ts (INV-DISPATCH-019 to 021, 028, 038 to 041).
+  - factories/src/workflow-schedules.ts and schedule.ts (INV-DISPATCH-019 to 021, 028, 038 to 041, 057).
 
   The settings are in the [retry], [schedules] and [retention] sections of config.toml.
 
@@ -161,7 +161,7 @@ invariants:
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
   - id: INV-DISPATCH-020
-    rule: "When slots of an active schedule are due, the control plane shall take the latest and skip it only if that slot itself is older than the catch-up window, and shall count every earlier one in skipped_runs (at most 1,000 at a time). It shall record what it did (as schedule_missed when the latest was too old) in the transaction that sets next_run_at to the first slot after now."
+    rule: "When slots of an active schedule are due, the control plane shall take the latest and skip it only if that slot itself is older than the catch-up window, and shall count every earlier one in skipped_runs (at most 1,000 at a time). It shall record what it did (as schedule_missed when the latest was too old) in the transaction that sets next_run_at to the first slot after now that it has not fired yet."
     enforcement: integration_test
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
@@ -275,6 +275,11 @@ invariants:
     enforcement: integration_test
     subsystem: schedules
     test_ref: packages/application/src/control-plane/maintenance.test.ts
+  - id: INV-DISPATCH-057
+    rule: "When the next slot of an active schedule lies later than its first slot after now, as after a clock that was ahead was put right, the control plane shall put it back to that slot, or to the first one after it that it has not fired yet. When the clock has jumped ahead by two days or more, retention shall delete nothing for an hour, and a retention pass dated later than now shall not hold up the next."
+    enforcement: integration_test
+    subsystem: schedules
+    test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
 
 failure_modes:
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."
@@ -288,6 +293,7 @@ failure_modes:
   - "A paused schedule fires once more because the ticker read it before the pause. Prevented by INV-DISPATCH-019."
   - "After a weekend outage a schedule fires a stale Friday slot on Monday, or leaves out Monday's because Friday's was too old. Prevented by INV-DISPATCH-020."
   - "A cancel_other schedule starts its new run while the cancelled one is still publishing, and both write to one place. Prevented by INV-DISPATCH-021."
+  - "A machine starts with its clock years ahead: every schedule waits for a slot in that year, also when the clock was put right, and all closed history is deleted as too old. Prevented by INV-DISPATCH-057."
   - "Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024."
 
 edge_cases:
@@ -302,6 +308,7 @@ edge_cases:
   - "A schedule resumed from pause after the catch-up window starts from the next slot after now."
   - "Manual schedule triggers keep bypassing the overlap policy and the catch-up window."
   - "A pushed runId equal to an existing run of another factory is a conflict, not a duplicate."
+  - "Two days in which nothing was recorded, as when the machine was off, look like a jump of the clock: retention waits for an hour from the first event."
   - "Retention runs in bounded batches so one sweep never holds the write lock for long."
 
 retention: |

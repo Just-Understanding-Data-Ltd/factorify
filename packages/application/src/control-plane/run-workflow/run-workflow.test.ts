@@ -499,6 +499,9 @@ describe("control of a run", () => {
     yield* run.step("write");
     yield* run.finish();
     later((defaultFactorifyConfig.retention.closedRunHistoryDays + 1) * 86_400_000);
+    // Nothing was recorded for so long, so the clock is believed an hour after something was (INV-DISPATCH-057).
+    yield* t.push("r2");
+    later(3_600_000);
     yield* sweepControlPlane(t.deps, new Date());
     expect(yield* t.entries("r1")).toEqual([]);
     expect(t.runRow("r1").status).toBe("passed");

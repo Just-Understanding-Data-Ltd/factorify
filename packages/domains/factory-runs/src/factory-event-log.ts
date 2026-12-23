@@ -3,7 +3,7 @@
  * DDL reject UPDATE and DELETE), one row per event id, read back newest first by keyset paging.
  * Announcing a recorded event is the caller's job; `record` says whether the event was new.
  */
-import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
@@ -23,6 +23,8 @@ export interface FactoryEventFilter {
   readonly runId?: string | undefined;
   readonly factoryId?: string | undefined;
   readonly workerId?: string | undefined;
+  /** Only events that occurred at this time or earlier. */
+  readonly upTo?: string | undefined;
   /** Only events strictly older than this position. */
   readonly before?: FactoryEventPosition | undefined;
   /** Page size, clamped to 1..200; 50 when absent. */
@@ -105,6 +107,7 @@ export const makeFactoryEventLog = (db: ControlPlaneSqlite) => ({
             filter.runId ? eq(factoryEvents.run_id, filter.runId) : undefined,
             filter.factoryId ? eq(factoryEvents.factory_id, filter.factoryId) : undefined,
             filter.workerId ? eq(factoryEvents.worker_id, filter.workerId) : undefined,
+            filter.upTo ? lte(factoryEvents.occurred_at, filter.upTo) : undefined,
             before
               ? sql`(${factoryEvents.occurred_at}, ${factoryEvents.event_id}) < (${before.occurredAt}, ${before.eventId})`
               : undefined,
