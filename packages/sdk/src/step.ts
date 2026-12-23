@@ -7,7 +7,7 @@ import { type CommandRun, StepError } from "./journal";
 import { type Artifact, CriterionResultSchema, passes } from "./protocol";
 import { criteriaPrompt, GivenCriteria, misfitOf, readCriteria, verdictOf } from "./rubric";
 import { type RunInfo, StepContext, WorkflowRun } from "./runtime";
-import { type SavedAs, savedText, savedWith } from "./values";
+import { jsonIn, type SavedAs, savedText, savedWith } from "./values";
 
 /** What does a step's work. It may use `StepContext`, and resources that are released when the step ends. */
 export type StepHandler<A, E> = Effect.Effect<A, E, StepContext | Scope.Scope>;
@@ -92,8 +92,7 @@ const readAs = <A, I>(schema: Schema.Codec<A, I>, wanted: string) => {
   return (name: string, answer: string | A): Effect.Effect<A, StepError> =>
     Option.match(
       typeof answer === "string"
-        ? // A model often wraps the JSON in a sentence or a code fence.
-          decode(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1))
+        ? Option.firstSomeOf(jsonIn(answer).map((json) => decode(json)))
         : Option.liftPredicate(answer, fits),
       { onNone: () => noVerdict(`"${name}" must answer with JSON holding ${wanted}`), onSome: Effect.succeed },
     );

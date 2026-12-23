@@ -63,6 +63,26 @@ describe("agent", () => {
       }),
     ));
 
+  it("is not misled by a bracket before or after the data, and takes no part of an answer for the whole", () =>
+    run(
+      Effect.gen(function* () {
+        const asked = (text: string) =>
+          testWorkflow(workflow("w", options, () => Effect.map(research("rivers"), ({ value }) => value)), { input: null, maxAttempts: 1, agent: () => text });
+        for (const text of ['See [1]: {"facts":["long"],"sources":1}', '{"facts":["long"],"sources":1}\n\nFrom [a page](http://x).']) {
+          expect((yield* asked(text)).state(), text).toEqual({ status: "finished", value: { facts: ["long"], sources: 1 } });
+        }
+        const refused = yield* asked('{"facts":"long","sources":1} [1]');
+        expect(refused.state()).toMatchObject({ status: "failed", error: { signature: "answer_does_not_fit", message: expect.stringContaining("facts") } });
+        const names = agent("names", { prompt: "Names?", returns: Schema.Array(Schema.String) });
+        const part = yield* testWorkflow(workflow("w", options, () => Effect.map(names, ({ value }) => value)), {
+          input: null,
+          maxAttempts: 1,
+          agent: () => '{"error":"no","partial":["a"]}',
+        });
+        expect(part.state()).toMatchObject({ status: "failed", error: { signature: "answer_does_not_fit" } });
+      }),
+    ));
+
   it("answers with what the schema makes of the JSON, also when it is replayed", () =>
     run(
       Effect.gen(function* () {

@@ -1,5 +1,5 @@
 /** Values as the journal keeps them: JSON, of a limited size. */
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { StepFailed } from "./failure";
 import { StepError } from "./journal";
 import { type EntryError, type EntryOutcome, MAX_ENTRY_VALUE_CHARS } from "./protocol";
@@ -36,6 +36,20 @@ export const savedText = savedWith(Schema.String);
 export const savedJson: SavedAs<Schema.Json> = {
   encode: (value) => (isJson(value) ? Effect.succeed(value) : notJson("The value is not JSON. Give the workflow an `output` schema, or return plain data")),
   decode: (saved) => Effect.succeed(saved),
+};
+
+const wholeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
+/**
+ * The places in an answer that may hold its JSON, in their order. A model often wraps it in a sentence or a code
+ * fence, where a footnote or a link has brackets too.
+ */
+export const jsonIn = (answer: string): readonly [string, ...ReadonlyArray<string>] => {
+  const place = (open: string, close: string) => ({ start: answer.indexOf(open), end: answer.lastIndexOf(close) + 1 });
+  const [first, second] = [place("{", "}"), place("[", "]")].filter(({ start, end }) => start >= 0 && end > start).sort((a, b) => a.start - b.start);
+  if (!first) return [answer.replaceAll(/^\s*```\w*|```\s*$/g, "")];
+  const text = answer.slice(first.start, first.end);
+  // What is inside JSON that is whole is a part of the answer, and not the answer.
+  return second && (second.end > first.end || Option.isNone(wholeJson(text))) ? [text, answer.slice(second.start, second.end)] : [text];
 };
 
 /** Why a value cannot be kept, if it cannot. */
