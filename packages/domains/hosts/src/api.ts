@@ -2,3 +2,4 @@
 export * from "./worker-queues";
 export * from "./resource-plan";
 export * from "./worker-load";
+export * from "./worker-schema";

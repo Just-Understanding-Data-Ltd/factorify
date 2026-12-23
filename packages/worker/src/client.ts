@@ -3,22 +3,16 @@ import {
   type Artifact,
   ArtifactSchema,
   type AskWaitInput,
-  AskWaitReplySchema,
   type FinishRunInput,
-  FinishRunReplySchema,
   type FinishStepInput,
-  FinishStepReplySchema,
   type StopStepInput,
-  StopStepReplySchema,
   type LeaveRunInput,
-  LeaveRunReplySchema,
   type OpenRunInput,
-  OpenRunSchema,
   type StartStepInput,
-  StartStepReplySchema,
 } from "@factorify/sdk/protocol";
 import { Data, Effect, Option, Schedule, Schema } from "effect";
 import {
+  type AnswerOf,
   type ControlPlaneClientError,
   controlPlaneContracts,
   makeControlPlaneClient as makeCatalogClient,
@@ -28,7 +22,6 @@ import {
 import {
   type AgentMessageCreateInput,
   type AgentStreamItemUpsertInput,
-  ClaimSpendLimitsSchema,
   makeFactoryEventEnvelope,
   type FactoryEventPayloadValue,
   type FactoryEventType,
@@ -58,36 +51,8 @@ export const patiently = <A>(
   { baseMs = 500, times = 4 }: { readonly baseMs?: number; readonly times?: number } = {},
 ): Effect.Effect<A, WorkerClientError> => Effect.retry(call, { schedule: Schedule.exponential(baseMs), times, while: isTransient });
 
-const ClaimedRunSchema = Schema.Struct({
-  id: Schema.String,
-  factory_id: Schema.String,
-  queue_id: Schema.String,
-  arm_id: Schema.String,
-  title: Schema.String,
-  current_stage: Schema.String,
-  manifest_json: Schema.String,
-  /** Attempt number from claim; renew and complete send it back so a stale attempt is refused. */
-  attempts: Schema.Number,
-});
-export type ClaimedRun = typeof ClaimedRunSchema.Type;
-
-/** spendLimits is present only while the control plane enforces spend (absent from older servers). */
-const ClaimResponseSchema = Schema.Struct({
-  job: Schema.NullOr(ClaimedRunSchema),
-  /** What the first run in line needs, when this worker has it but no room for it now (absent from older servers). */
-  passedOver: Schema.optionalKey(Schema.Array(Schema.String)),
-  spendLimits: Schema.optionalKey(ClaimSpendLimitsSchema),
-});
-/**
- * leaseTtlSec is the TTL the control plane granted; the worker renews within a third of it.
- * cancelRequested is true while the run holds a pending cancel request (absent from older servers).
- * The answer's leaseExpiresAt is not read: the worker times renewals from the TTL.
- */
-const RenewLeaseResponseSchema = Schema.Struct({
-  renewed: Schema.Boolean,
-  leaseTtlSec: Schema.optionalKey(Schema.Number),
-  cancelRequested: Schema.optionalKey(Schema.Boolean),
-});
+/** `attempts` numbers this attempt: renew and complete send it back, so a stale attempt is refused. */
+export type ClaimedRun = NonNullable<AnswerOf<typeof workers.claimRun>["job"]>;
 
 /** Finishing a run also publishes its result, which can upload text. */
 const JOURNAL_TIMEOUT_MS = 60_000;
@@ -207,9 +172,16 @@ export const makeControlPlaneClient = (cfg: {
   // Looked up at each call: tests replace the global fetch.
   const catalog = makeCatalogClient({ baseUrl: cfg.baseUrl, headers, fetch: (url, init) => fetch(url, init) });
 
-  const call = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], timeoutMs = 15_000) =>
-    // The clock of the timeout starts anew when the call is tried again.
-    Effect.suspend(() => catalog.call(entry, input, { signal: AbortSignal.timeout(timeoutMs) })).pipe(Effect.mapError(asWorkerError));
+  /** The clock of the timeout starts anew when the call is tried again. */
+  const within = <A>(timeoutMs = 15_000, attempt: (options: { readonly signal: AbortSignal }) => Effect.Effect<A, ControlPlaneClientError>) =>
+    Effect.suspend(() => attempt({ signal: AbortSignal.timeout(timeoutMs) })).pipe(Effect.mapError(asWorkerError));
+
+  const call = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], timeoutMs?: number) =>
+    within(timeoutMs, (options) => catalog.call(entry, input, options));
+
+  /** The answer, as its contract declares it. */
+  const ask = <C extends UseCaseContract, A extends object>(entry: C & { readonly output: Schema.Codec<A, object> }, input: C["input"]["Encoded"], timeoutMs?: number) =>
+    Effect.map(within(timeoutMs, (options) => catalog.ask<C, A>(entry, input, options)), ({ value }) => value);
 
   /** For an answer that the worker does not read. */
   const send = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], timeoutMs?: number): Effect.Effect<void, WorkerClientError> =>
@@ -245,18 +217,18 @@ export const makeControlPlaneClient = (cfg: {
 
     heartbeat: (beat: InputOf<typeof workers.heartbeatWorker>) => send(workers.heartbeatWorker, { workerId, ...beat }),
 
-    renewLease: (runId: string, attempt: number) => read(RenewLeaseResponseSchema, workers.renewWorkerLease, { workerId, runId, attempt }),
+    renewLease: (runId: string, attempt: number) => ask(workers.renewWorkerLease, { workerId, runId, attempt }),
 
     /** The control plane leases by the capabilities this worker registered; `available` narrows them to those with room. */
-    claim: ({ available }: { readonly available: ReadonlyArray<string> }) => read(ClaimResponseSchema, workers.claimRun, { workerId, available }),
+    claim: ({ available }: { readonly available: ReadonlyArray<string> }) => ask(workers.claimRun, { workerId, available }),
 
-    openRun: (run: OpenRunInput) => read(OpenRunSchema, workers.openRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
-    startStep: (step: StartStepInput) => read(StartStepReplySchema, workers.startStep, { workerId, ...step }, JOURNAL_TIMEOUT_MS),
-    finishStep: (step: FinishStepInput) => read(FinishStepReplySchema, workers.finishStep, { workerId, ...step }, JOURNAL_TIMEOUT_MS),
-    stopStep: (step: StopStepInput) => read(StopStepReplySchema, workers.stopStep, { workerId, ...step }, JOURNAL_TIMEOUT_MS),
-    askWait: (wait: AskWaitInput) => read(AskWaitReplySchema, workers.askWait, { workerId, ...wait }, JOURNAL_TIMEOUT_MS),
-    leaveRun: (run: LeaveRunInput) => read(LeaveRunReplySchema, workers.leaveRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
-    finishRun: (run: FinishRunInput) => read(FinishRunReplySchema, workers.finishRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
+    openRun: (run: OpenRunInput) => ask(workers.openRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
+    startStep: (step: StartStepInput) => ask(workers.startStep, { workerId, ...step }, JOURNAL_TIMEOUT_MS),
+    finishStep: (step: FinishStepInput) => ask(workers.finishStep, { workerId, ...step }, JOURNAL_TIMEOUT_MS),
+    stopStep: (step: StopStepInput) => ask(workers.stopStep, { workerId, ...step }, JOURNAL_TIMEOUT_MS),
+    askWait: (wait: AskWaitInput) => ask(workers.askWait, { workerId, ...wait }, JOURNAL_TIMEOUT_MS),
+    leaveRun: (run: LeaveRunInput) => ask(workers.leaveRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
+    finishRun: (run: FinishRunInput) => ask(workers.finishRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
 
     /** Send a finished file through the control plane, for a worker with nowhere of its own to publish it. */
     uploadFile: (file: {

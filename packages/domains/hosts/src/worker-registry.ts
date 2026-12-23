@@ -8,12 +8,10 @@ import { Data, Effect, Option, Schema } from "effect";
 import { countOf, decodeStrings, newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { workerHeartbeats, workers } from "./schema";
 import { type WorkerLoad, WorkerLoadSchema } from "./worker-load";
+import type { Worker } from "./worker-schema";
 
-type WorkerRow = typeof workers.$inferSelect;
-/** A worker as it is listed: its row, with its load read. */
-export type Worker = Omit<WorkerRow, "load_json"> & { readonly load: WorkerLoad | null };
 export type WorkerHeartbeat = typeof workerHeartbeats.$inferSelect;
-export type WorkerStatus = WorkerRow["status"];
+export type WorkerStatus = Worker["status"];
 
 export interface WorkerRegistration {
   readonly workerId: string;

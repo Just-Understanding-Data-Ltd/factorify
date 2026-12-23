@@ -9,20 +9,9 @@ import { table } from "./table";
 /** An older control plane says neither. */
 const Health = Schema.Struct({ version: Schema.optionalKey(Schema.String), pageBuilt: Schema.optionalKey(Schema.Boolean) });
 
-const Worker = Schema.Struct({
-  worker_id: Schema.String,
-  host_slug: Schema.String,
-  status: Schema.String,
-  version: Schema.NullOr(Schema.String),
-  in_flight: Schema.Number,
-  max_concurrency: Schema.Number,
-  workflows_json: Schema.String,
-  last_heartbeat_at: Schema.String,
-});
-
 const decodeNames = Schema.decodeOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
-const workerRow = (worker: typeof Worker.Type, version: string | undefined, now: number): ReadonlyArray<string> => {
+const workerRow = (worker: AnswerOf<typeof cp.workers.listWorkers>["workers"][number], version: string | undefined, now: number): ReadonlyArray<string> => {
   const theirs = worker.version ?? "unknown version";
   const differs = version !== undefined && worker.version !== version;
   const workflows = Option.getOrElse(decodeNames(worker.workflows_json), () => []);
@@ -45,7 +34,7 @@ const queueRow = ({ id, status, running, queued, limit, max_concurrency }: Answe
 /** A control plane and its workers, each with its machine and its version, as lines. */
 export const describeFleet = Effect.fnUntraced(function* (plane: ControlPlane) {
   const { version, pageBuilt } = (yield* plane.askAs(cp.admin.checkHealth, {}, Health)).value;
-  const { workers } = (yield* plane.askAs(cp.workers.listWorkers, {}, Schema.Struct({ workers: Schema.Array(Worker) }))).value;
+  const { workers } = (yield* plane.ask(cp.workers.listWorkers, {})).value;
   const now = yield* Clock.currentTimeMillis;
   const page = pageBuilt === undefined ? "" : pageBuilt ? " The workbench's page is built." : ` The workbench's page is not built: ${BUILD_PAGE}`;
   return [

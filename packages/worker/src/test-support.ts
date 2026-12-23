@@ -7,6 +7,7 @@ import { workflow } from "@factorify/sdk";
 import type { WorkflowRef } from "@factorify/sdk/protocol";
 import { Effect, Schema } from "effect";
 import { afterEach } from "vitest";
+import type { ClaimedRun } from "./client";
 
 const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 const RUNS_THE_SCRIPT_BESIDE_IT = fileURLToPath(new URL("./fake-program.sh", import.meta.url));
@@ -28,7 +29,7 @@ export const fakeProgram = (folder: string, name: string, lines: ReadonlyArray<s
 export const tea = workflow("tea", { version: 1, input: Schema.Struct({}) }, () => Effect.succeed("done"));
 
 /** A claimed run of a workflow, as the control plane hands it over. */
-export const claimedRun = (id: string, workflow: WorkflowRef = tea) => ({
+export const claimedRun = (id: string, workflow: WorkflowRef = tea): ClaimedRun => ({
   id,
   factory_id: "lab",
   queue_id: "default",
@@ -37,11 +38,34 @@ export const claimedRun = (id: string, workflow: WorkflowRef = tea) => ({
   current_stage: "tea",
   manifest_json: JSON.stringify({ workflow }),
   attempts: 2,
+  status: "running",
+  priority: "normal",
+  input_sha256: "",
+  timeline_ast_json: null,
+  leased_by_worker: "w1",
+  lease_expires_at: null,
+  rubric_score: null,
+  blocker_count: null,
+  human_verdict: null,
+  final_artifact_uri: null,
+  final_artifact_sha256: null,
+  cost_millicents: 0,
+  last_error: null,
+  created_at: "2026-12-21T07:00:00Z",
+  updated_at: "2026-12-21T07:00:00Z",
+  published_at: null,
+  parent_run_id: null,
+  parent_stage_id: null,
+  root_run_id: id,
+  depth: 0,
+  not_before: null,
+  parent_close_policy: null,
+  execution_timeout_sec: null,
 });
 
 export interface FakeAnswer {
   readonly status?: number;
-  readonly body?: Schema.Json;
+  readonly body?: Schema.JsonObject;
 }
 
 export interface FakeCall {
@@ -56,10 +80,14 @@ export const fakeControlPlanes = () => {
   afterEach(async () => {
     for (const close of closing.splice(0)) await close();
   });
-  /** `answers` is asked first, by the last part of the path; what it leaves out gets a plain yes. An answer may take its time, or never come. */
+  /** `answers` is asked first, by the last part of the path; what it leaves out gets a plain yes, and an answer may leave out what is as usual. An answer may take its time, or never come. */
   return async (answers: (operation: string, body: Schema.Json) => FakeAnswer | undefined | Promise<FakeAnswer> = () => undefined) => {
     const calls: Array<FakeCall> = [];
-    const usual: Readonly<Record<string, Schema.Json>> = { claim: { job: null }, "renew-lease": { renewed: true, leaseTtlSec: 60 }, resolve: { providerId: "claude", authMode: "oauth" } };
+    const usual: Readonly<Record<string, Schema.JsonObject>> = {
+      claim: { job: null },
+      "renew-lease": { renewed: true, leaseTtlSec: 60, leaseExpiresAt: null, cancelRequested: false },
+      resolve: { providerId: "claude", authMode: "oauth" },
+    };
     const server = createServer((req, res) => {
       const chunks: Array<Buffer> = [];
       req.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -71,7 +99,7 @@ export const fakeControlPlanes = () => {
         const operation = path.split("/").at(-1) ?? "";
         void Promise.resolve(answers(operation, body)).then((answer = {}) => {
           res.writeHead(answer.status ?? 200, { "content-type": "application/json" });
-          res.end(JSON.stringify(answer.body ?? usual[operation] ?? { ok: true }));
+          res.end(JSON.stringify({ ok: true, ...usual[operation], ...answer.body }));
         });
       });
     });

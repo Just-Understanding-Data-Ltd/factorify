@@ -1,8 +1,8 @@
 /** How busy a worker's machine is, and what runs and waits on each of its queues. */
 import type { Html } from "effect/ui/html";
-import type { WorkerLoad, WorkerRow } from "@wb/domain/rows";
+import type { WorkerRow } from "@wb/domain/rows";
 
-type WorkerQueueLoad = WorkerLoad["queues"][number];
+type WorkerQueueLoad = NonNullable<WorkerRow["load"]>["queues"][number];
 
 const RESOURCES: ReadonlyArray<{ readonly id: WorkerQueueLoad["resource"]; readonly name: string; readonly title: string }> = [
   { id: "gpu", name: "GPU", title: "GPU" },
@@ -37,7 +37,7 @@ const loadMeter = <Msg>(h: Html.H<Msg>, name: string, share: number | undefined,
 
 export const WorkerLoadView = <Msg>(h: Html.H<Msg>, { load, status }: Pick<WorkerRow, "load" | "status">) => {
   const said = (words: string) => h.div.class("text-[11px] text-muted-foreground").children(words);
-  if (load === null) {
+  if (!load) {
     return h.div.class("basis-full").children(said("Its queues, processor and GPU are not known: it has just started, or is an older version."));
   }
   return h.div.class("basis-full space-y-2").children(

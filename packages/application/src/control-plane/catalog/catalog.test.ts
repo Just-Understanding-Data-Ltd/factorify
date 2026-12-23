@@ -101,7 +101,6 @@ describe("control-plane catalog", () => {
       sessions: 3,
       admin: 3,
       events: 3,
-      workers: 16,
       approvals: 2,
       providers: 12,
       benchmarks: 8,

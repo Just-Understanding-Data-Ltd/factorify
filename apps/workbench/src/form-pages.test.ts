@@ -6,7 +6,6 @@ import { Locator, Story } from "effect/ui/testing";
 import type { BenchmarkComparisonMatrix } from "@factorify/application/control-plane/schemas";
 import { toast, ToastProvider } from "./components/ui/sonner";
 import { WorkbenchApiError } from "./domain/errors";
-import type { WorkerLoad } from "./domain/rows";
 import type { BanditsPageData, DashboardSnapshotData, WebhookTriggerView, WorkerRow, WorkflowScheduleRow } from "./domain/types";
 import { BenchmarksPage } from "./pages/benchmarks-page";
 import { DashboardPage } from "./pages/dashboard-page";
@@ -365,7 +364,7 @@ describe("the dashboard", () => {
   });
 
   describe("on a worker", () => {
-    const load: WorkerLoad = {
+    const load: WorkerRow["load"] = {
       queues: [
         { name: "agent", resource: "provider", limit: 4, slots: 4, running: 1, waiting: 0 },
         { name: "gpu:light", resource: "gpu", limit: 2, slots: 3, running: 2, waiting: 5 },

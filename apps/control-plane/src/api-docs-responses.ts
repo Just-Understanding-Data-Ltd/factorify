@@ -51,15 +51,6 @@ export const RESPONSE_EXAMPLES: Readonly<Record<string, string>> = {
   "events.schema": '{"schema":{"type":"object","properties":{"eventType":{}}}}',
   "events.log": '{"events":[],"hasMore":false,"nextCursor":null,"countsByType":[]}',
   "events.ingest": '{"ok":true,"eventId":"evt_01"}',
-  "workers.list":
-    '{"workers":[{"worker_id":"worker-01","status":"online","cwnd":3,"load":{"queues":[{"name":"film","resource":"gpu","limit":1,"slots":2,"running":1,"waiting":2}],"cpuBusy":0.31,"gpuBusy":0.84,"gpuMemoryFull":0.62,"gpuMemoryTotalGb":24}}]}',
-  "workers.register": '{"ok":true,"workerId":"worker-01"}',
-  "workers.heartbeat": '{"ok":true}',
-  "workers.renewLease": '{"ok":true,"renewed":true,"leaseTtlSec":120,"leaseExpiresAt":"2026-12-21T10:02:00.000Z","cancelRequested":false}',
-  "workers.drain": '{"ok":true,"status":"draining"}',
-  "workers.deregister": '{"ok":true,"deregistered":"worker-01","releasedRuns":0,"deadLetteredRuns":0,"cancelledRuns":0}',
-  "workers.claim": '{"job":{"id":"run_abc123","factory_id":"example-editorial","current_stage":"draft"}}',
-  "workers.complete": '{"ok":true,"status":"passed","andonTriggered":false}',
   "approvals.list": '{"approvals":[]}',
   "approvals.resolve": '{"ok":true,"approvalId":"apr_123","runId":"run_abc123","nextStatus":"passed"}',
 };

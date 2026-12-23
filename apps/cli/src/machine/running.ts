@@ -63,17 +63,9 @@ export const runningOf = Effect.fnUntraced(function* (services: ReadonlyArray<Kn
 
 /** Older control planes leave out what is optional here. */
 const Health = Schema.Struct({ version: Schema.optionalKey(Schema.String) });
-const Row = Schema.Struct({
-  worker_id: Schema.String,
-  status: Schema.String,
-  version: Schema.NullOr(Schema.String),
-  in_flight: Schema.Number,
-  last_heartbeat_at: Schema.String,
-  holds: Schema.optionalKey(Schema.Array(Schema.Struct({ runId: Schema.String, title: Schema.String, step: Schema.String }))),
-});
 
 const rowOf = ({ plane, workerId }: RunningWorker) =>
-  Effect.map(plane.askAs(cp.workers.listWorkers, {}, Schema.Struct({ workers: Schema.Array(Row) })), ({ value }) => value.workers.find(({ worker_id }) => worker_id === workerId));
+  Effect.map(plane.ask(cp.workers.listWorkers, {}), ({ value }) => value.workers.find(({ worker_id }) => worker_id === workerId));
 
 export interface Sign {
   /** Undefined when it does not say, as older ones do not. */
@@ -89,12 +81,10 @@ export const signOf = (running: Running) =>
     ? Effect.map(rowOf(running), (row): Sign | undefined => row && { version: row.version ?? undefined, status: row.status, at: row.last_heartbeat_at })
     : Effect.map(running.plane.askAs(cp.admin.checkHealth, {}, Health), ({ value: { version } }): Sign | undefined => ({ version, status: "online", at: undefined }));
 
-const Done = Schema.Struct({ ok: Schema.Literal(true) });
-
 /** Lets a worker finish what it holds, and take nothing new. */
-export const drain = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.askAs(cp.workers.drainWorker, { workerId }, Done));
+export const drain = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.ask(cp.workers.drainWorker, { workerId }));
 /** Lets a worker that was drained take runs again. */
-export const resume = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.askAs(cp.workers.resumeWorker, { workerId }, Done));
+export const resume = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.ask(cp.workers.resumeWorker, { workerId }));
 
 /** Takes a drain back, and says so when that does not work. A worker that its control plane does not have takes nothing anyway. */
 export const giveBack = (worker: RunningWorker, print: CommandContext["print"]) =>

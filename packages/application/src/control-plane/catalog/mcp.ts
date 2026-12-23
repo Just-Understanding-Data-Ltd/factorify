@@ -34,11 +34,12 @@ const decodeJsonObject = Schema.decodeUnknownOption(Schema.JsonObject);
 
 /**
  * An input's or answer's JSON Schema, with its definitions under `$defs`. An input with no fields accepts
- * any object, which Effect writes as "not null"; MCP needs an object schema, so that becomes one.
+ * any object, which Effect writes as "not null"; MCP needs an object schema, so that becomes one. So does an
+ * answer that is one of several objects.
  */
 const objectJsonSchema = (declared: Schema.Top): ObjectJsonSchema => {
   const document = Schema.toJsonSchemaDocument(declared);
-  const schema = Option.filter(decodeJsonObject(document.schema), (candidate) => candidate.type === "object");
+  const schema = Option.filter(decodeJsonObject(document.schema), (candidate) => candidate.type === "object" || candidate.anyOf !== undefined);
   const definitions = Option.filter(decodeJsonObject(document.definitions), (defs) => Object.keys(defs).length > 0);
   return {
     ...Option.getOrElse(schema, () => ({})),

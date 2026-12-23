@@ -19,7 +19,7 @@ import { makeQueueKeeper } from "./queue-keeper";
 import { mediaCapabilities, mediaFromEnv } from "./media";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
-import { fakeControlPlanes } from "./test-support";
+import { claimedRun, fakeControlPlanes } from "./test-support";
 
 const fake = fakeControlPlanes();
 const dirs: Array<string> = [];
@@ -36,7 +36,7 @@ const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readon
   const ledger = makeSpendLedger();
   const { media } = options;
   const host = makeStepHost({
-    run: { id: runId, factory_id: "f", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 1 },
+    run: { ...claimedRun(runId), attempts: 1 },
     // Without a control plane a file has no labels, and nothing else is missing.
     client: makeControlPlaneClient({ baseUrl: options.url ?? "http://127.0.0.1:1", bearerToken: "", workerId: "w1" }),
     runtime: { artifactsRoot: join(dir, "artifacts"), media, ...options.runtime },

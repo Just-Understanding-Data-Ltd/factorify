@@ -30,6 +30,327 @@
       }
     },
     "schemas": {
+      "WorkersListOutput": {
+        "type": "object",
+        "properties": {
+          "workers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "worker_id": {
+                  "type": "string"
+                },
+                "host_slug": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "online",
+                    "draining",
+                    "offline"
+                  ]
+                },
+                "capabilities_json": {
+                  "type": "string"
+                },
+                "max_concurrency": {
+                  "type": "number"
+                },
+                "in_flight": {
+                  "type": "number"
+                },
+                "cwnd": {
+                  "type": "number"
+                },
+                "rtt_ewma_ms": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "ram_free_gb": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "swap_used_mb": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "disk_free_gb": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "version": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "registered_at": {
+                  "type": "string"
+                },
+                "last_heartbeat_at": {
+                  "type": "string"
+                },
+                "workflows_json": {
+                  "type": "string"
+                },
+                "load": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "queues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "resource": {
+                                "type": "string",
+                                "enum": [
+                                  "gpu",
+                                  "general",
+                                  "provider"
+                                ]
+                              },
+                              "limit": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "Infinity",
+                                      "-Infinity",
+                                      "NaN"
+                                    ]
+                                  }
+                                ]
+                              },
+                              "slots": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "Infinity",
+                                      "-Infinity",
+                                      "NaN"
+                                    ]
+                                  }
+                                ]
+                              },
+                              "running": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "Infinity",
+                                      "-Infinity",
+                                      "NaN"
+                                    ]
+                                  }
+                                ]
+                              },
+                              "waiting": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "Infinity",
+                                      "-Infinity",
+                                      "NaN"
+                                    ]
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "resource",
+                              "limit",
+                              "slots",
+                              "running",
+                              "waiting"
+                            ],
+                            "additionalProperties": true
+                          }
+                        },
+                        "cpuBusy": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "Infinity",
+                                "-Infinity",
+                                "NaN"
+                              ]
+                            }
+                          ]
+                        },
+                        "gpuBusy": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "Infinity",
+                                "-Infinity",
+                                "NaN"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "gpuMemoryFull": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "Infinity",
+                                "-Infinity",
+                                "NaN"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "gpuMemoryTotalGb": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "Infinity",
+                                "-Infinity",
+                                "NaN"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "queues",
+                        "cpuBusy"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "holds": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "runId": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "step": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "runId",
+                      "title",
+                      "step"
+                    ],
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "required": [
+                "worker_id",
+                "host_slug",
+                "name",
+                "status",
+                "capabilities_json",
+                "max_concurrency",
+                "in_flight",
+                "cwnd",
+                "rtt_ewma_ms",
+                "ram_free_gb",
+                "swap_used_mb",
+                "disk_free_gb",
+                "version",
+                "registered_at",
+                "last_heartbeat_at",
+                "workflows_json"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "workers"
+        ],
+        "additionalProperties": true
+      },
       "WorkersRegisterInput": {
         "type": "object",
         "properties": {
@@ -106,6 +427,25 @@
           "name",
           "capabilities"
         ]
+      },
+      "WorkersRegisterOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "workerId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "workerId"
+        ],
+        "additionalProperties": true
       },
       "WorkersHeartbeatInput": {
         "type": "object",
@@ -376,6 +716,21 @@
           "inFlight"
         ]
       },
+      "WorkersHeartbeatOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
       "WorkersRenewLeaseInput": {
         "type": "object",
         "properties": {
@@ -421,6 +776,121 @@
           "attempt"
         ]
       },
+      "WorkersRenewLeaseOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "renewed": {
+            "type": "boolean"
+          },
+          "leaseTtlSec": {
+            "type": "number"
+          },
+          "leaseExpiresAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancelRequested": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "renewed",
+          "leaseTtlSec",
+          "leaseExpiresAt",
+          "cancelRequested"
+        ],
+        "additionalProperties": true
+      },
+      "WorkersDrainOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draining"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "status"
+        ],
+        "additionalProperties": true
+      },
+      "WorkersResumeOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "online",
+              "draining",
+              "offline"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "status"
+        ],
+        "additionalProperties": true
+      },
+      "WorkersDeregisterOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "deregistered": {
+            "type": "string"
+          },
+          "releasedRuns": {
+            "type": "number"
+          },
+          "deadLetteredRuns": {
+            "type": "number"
+          },
+          "cancelledRuns": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "deregistered",
+          "releasedRuns",
+          "deadLetteredRuns",
+          "cancelledRuns"
+        ],
+        "additionalProperties": true
+      },
       "WorkersClaimInput": {
         "type": "object",
         "properties": {
@@ -439,6 +909,322 @@
           }
         },
         "required": []
+      },
+      "WorkersClaimOutput": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "factory_id": {
+                    "type": "string"
+                  },
+                  "queue_id": {
+                    "type": "string"
+                  },
+                  "arm_id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "current_stage": {
+                    "type": "string"
+                  },
+                  "priority": {
+                    "type": "string"
+                  },
+                  "input_sha256": {
+                    "type": "string"
+                  },
+                  "manifest_json": {
+                    "type": "string"
+                  },
+                  "timeline_ast_json": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "leased_by_worker": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "lease_expires_at": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rubric_score": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "blocker_count": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "human_verdict": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "final_artifact_uri": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "final_artifact_sha256": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "cost_millicents": {
+                    "type": "number"
+                  },
+                  "attempts": {
+                    "type": "number"
+                  },
+                  "last_error": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "created_at": {
+                    "type": "string"
+                  },
+                  "updated_at": {
+                    "type": "string"
+                  },
+                  "published_at": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "parent_run_id": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "parent_stage_id": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "root_run_id": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "depth": {
+                    "type": "number"
+                  },
+                  "not_before": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "parent_close_policy": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "execution_timeout_sec": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "required_capabilities": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "arm_reward": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "factory_id",
+                  "queue_id",
+                  "arm_id",
+                  "title",
+                  "status",
+                  "current_stage",
+                  "priority",
+                  "input_sha256",
+                  "manifest_json",
+                  "timeline_ast_json",
+                  "leased_by_worker",
+                  "lease_expires_at",
+                  "rubric_score",
+                  "blocker_count",
+                  "human_verdict",
+                  "final_artifact_uri",
+                  "final_artifact_sha256",
+                  "cost_millicents",
+                  "attempts",
+                  "last_error",
+                  "created_at",
+                  "updated_at",
+                  "published_at",
+                  "parent_run_id",
+                  "parent_stage_id",
+                  "root_run_id",
+                  "depth",
+                  "not_before",
+                  "parent_close_policy",
+                  "execution_timeout_sec"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passedOver": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "spendLimits": {
+            "type": "object",
+            "properties": {
+              "perRunMaxMillicents": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "allowedBilledProviders": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runSpentMillicents": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "perRunMaxMillicents",
+              "allowedBilledProviders",
+              "runSpentMillicents"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "additionalProperties": true
       },
       "WorkersCompleteInput": {
         "type": "object",
@@ -653,6 +1439,29 @@
           "durationMs"
         ]
       },
+      "WorkersCompleteOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "andonTriggered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "status",
+          "andonTriggered"
+        ],
+        "additionalProperties": true
+      },
       "WorkersOpenRunInput": {
         "type": "object",
         "properties": {
@@ -669,6 +1478,205 @@
           "runId",
           "attempt"
         ]
+      },
+      "WorkersOpenRunOutput": {
+        "type": "object",
+        "properties": {
+          "workflow": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "name",
+              "version"
+            ],
+            "additionalProperties": true
+          },
+          "title": {
+            "type": "string"
+          },
+          "input": {},
+          "arm": {
+            "type": "object"
+          },
+          "rubric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passMark": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              }
+            ]
+          },
+          "finished": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "step",
+                    "eval",
+                    "review",
+                    "timer",
+                    "signal",
+                    "child"
+                  ]
+                },
+                "outcome": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "ok": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "value": {}
+                      },
+                      "required": [
+                        "ok",
+                        "value"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "ok": {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ]
+                        },
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "signature": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "signature",
+                            "message"
+                          ],
+                          "additionalProperties": true
+                        }
+                      },
+                      "required": [
+                        "ok",
+                        "error"
+                      ],
+                      "additionalProperties": true
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "kind",
+                "outcome"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "step": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "tags": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "data": {
+                    "anyOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "previous": {
+                    "anyOf": [
+                      {},
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "step",
+                  "note"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "workflow",
+          "title",
+          "input",
+          "arm",
+          "passMark",
+          "finished"
+        ],
+        "additionalProperties": true
       },
       "WorkersStartStepInput": {
         "type": "object",
@@ -697,6 +1705,125 @@
           "attempt",
           "name",
           "kind"
+        ]
+      },
+      "WorkersStartStepOutput": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": "string",
+                "enum": [
+                  "run"
+                ]
+              },
+              "runSpentMillicents": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "Infinity",
+                      "-Infinity",
+                      "NaN"
+                    ]
+                  }
+                ]
+              }
+            },
+            "required": [
+              "next",
+              "runSpentMillicents"
+            ],
+            "additionalProperties": true
+          },
+          {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": "string",
+                "enum": [
+                  "finished"
+                ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ok": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
+                      "value": {}
+                    },
+                    "required": [
+                      "ok",
+                      "value"
+                    ],
+                    "additionalProperties": true
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ok": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "error": {
+                        "type": "object",
+                        "properties": {
+                          "signature": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "signature",
+                          "message"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "required": [
+                      "ok",
+                      "error"
+                    ],
+                    "additionalProperties": true
+                  }
+                ]
+              }
+            },
+            "required": [
+              "next",
+              "outcome"
+            ],
+            "additionalProperties": true
+          },
+          {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": "string",
+                "enum": [
+                  "cancel"
+                ]
+              }
+            },
+            "required": [
+              "next"
+            ],
+            "additionalProperties": true
+          }
         ]
       },
       "WorkersFinishStepInput": {
@@ -984,6 +2111,94 @@
           "durationMs"
         ]
       },
+      "WorkersFinishStepOutput": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": "string",
+                "enum": [
+                  "continue"
+                ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ok": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
+                      "value": {}
+                    },
+                    "required": [
+                      "ok",
+                      "value"
+                    ],
+                    "additionalProperties": true
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ok": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "error": {
+                        "type": "object",
+                        "properties": {
+                          "signature": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "signature",
+                          "message"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "required": [
+                      "ok",
+                      "error"
+                    ],
+                    "additionalProperties": true
+                  }
+                ]
+              }
+            },
+            "required": [
+              "next",
+              "outcome"
+            ],
+            "additionalProperties": true
+          },
+          {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": "string",
+                "enum": [
+                  "retry"
+                ]
+              }
+            },
+            "required": [
+              "next"
+            ],
+            "additionalProperties": true
+          }
+        ]
+      },
       "WorkersStopStepInput": {
         "type": "object",
         "properties": {
@@ -1030,6 +2245,18 @@
           "name",
           "costMillicents"
         ]
+      },
+      "WorkersStopStepOutput": {
+        "type": "object",
+        "properties": {
+          "recorded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recorded"
+        ],
+        "additionalProperties": true
       },
       "WorkersAskWaitInput": {
         "type": "object",
@@ -1193,6 +2420,94 @@
           "wait"
         ]
       },
+      "WorkersAskWaitOutput": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "ready"
+                ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ok": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
+                      "value": {}
+                    },
+                    "required": [
+                      "ok",
+                      "value"
+                    ],
+                    "additionalProperties": true
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ok": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "error": {
+                        "type": "object",
+                        "properties": {
+                          "signature": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "signature",
+                          "message"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "required": [
+                      "ok",
+                      "error"
+                    ],
+                    "additionalProperties": true
+                  }
+                ]
+              }
+            },
+            "required": [
+              "state",
+              "outcome"
+            ],
+            "additionalProperties": true
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "waiting"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "additionalProperties": true
+          }
+        ]
+      },
       "WorkersLeaveRunInput": {
         "type": "object",
         "properties": {
@@ -1298,6 +2613,18 @@
           "attempt",
           "because"
         ]
+      },
+      "WorkersLeaveRunOutput": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": true
       },
       "WorkersFinishRunInput": {
         "type": "object",
@@ -1412,6 +2739,18 @@
           "attempt",
           "outcome"
         ]
+      },
+      "WorkersFinishRunOutput": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": true
       },
       "QueuesListOutput": {
         "type": "object",
@@ -8510,7 +9849,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersListOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8548,7 +9894,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersRegisterOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8596,7 +9949,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersHeartbeatOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8644,7 +10004,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersRenewLeaseOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8689,7 +10056,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersDrainOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8734,7 +10108,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersResumeOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8772,7 +10153,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersDeregisterOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8820,7 +10208,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersClaimOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8868,7 +10263,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersCompleteOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8919,7 +10321,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersOpenRunOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8970,7 +10379,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersStartStepOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -9021,7 +10437,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersFinishStepOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -9075,7 +10498,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersStopStepOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -9126,7 +10556,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersAskWaitOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -9177,7 +10614,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersLeaveRunOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -9228,7 +10672,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersFinishRunOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"

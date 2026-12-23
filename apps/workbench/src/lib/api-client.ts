@@ -36,7 +36,6 @@ import {
   RunsPageDataSchema,
   RuntimeMetricsSchema,
   SessionRowSchema,
-  WorkerRowSchema,
   type AttachmentRef,
   type DashboardSnapshotData,
   type LatestWorkflowRun,
@@ -45,7 +44,6 @@ import {
 } from "@wb/domain/types";
 
 const ApprovalsResponse = Schema.Struct({ approvals: Schema.Array(ApprovalRowSchema) });
-const WorkersResponse = Schema.Struct({ workers: Schema.Array(WorkerRowSchema) });
 const EntriesResponse = Schema.Struct({ entries: Schema.Array(RunEntrySchema) });
 const SpendResponse = Schema.Struct({ summary: Schema.Struct({ dailyUtcMillicents: Schema.Number }) });
 /** Without a version from a control plane that is older than this page. */
@@ -152,7 +150,7 @@ const DECISIONS = { good: "approved", bad: "rejected", rewind: "rewind" } as con
 export const listFactories = () => ask(cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
 export const listApprovals = () => call(ApprovalsResponse, cp.approvals.listApprovals, {}).pipe(Effect.map((r) => r.approvals));
 
-const listWorkers = () => call(WorkersResponse, cp.workers.listWorkers, {}).pipe(Effect.map((r) => r.workers));
+const listWorkers = () => ask(cp.workers.listWorkers, {}).pipe(Effect.map((r) => r.workers));
 const listRunEntries = (runId: string) => call(EntriesResponse, cp.runs.listRunEntries, { runId }).pipe(Effect.map((r) => r.entries));
 
 export const loadDashboard = () =>
@@ -225,7 +223,6 @@ export const resumeRun = (p: Input<typeof cp.runs.resumeRun>) =>
   });
 export const sendWorkflowSignal = (p: Input<typeof cp.workflowSignals.sendRunSignal>) => call(ApiAckResponseSchema, cp.workflowSignals.sendRunSignal, p);
 
-export const drainWorker = (workerId: string) => call(ApiAckResponseSchema, cp.workers.drainWorker, { workerId });
 export const ackAlert = (alertId: string) => call(ApiAckResponseSchema, cp.studio.acknowledgeAlert, { alertId });
 export const backupDb = () => call(ApiAckResponseSchema, cp.admin.backupDatabase, {});
 

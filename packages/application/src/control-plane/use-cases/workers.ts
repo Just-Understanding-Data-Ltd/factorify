@@ -7,7 +7,6 @@ import { clampLeaseTtlSec, ControlPlaneError } from "../schemas";
 import { CallerSchema, fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/workers";
 import { claimLimits } from "../claim-rules";
-import type { ClaimSpendLimits } from "../worker-runtime";
 
 export const listWorkers = useCase({
   ...contract.listWorkers,
@@ -182,7 +181,7 @@ export const claimRun = useCase({
       deps.instrumentation.announce(claimed.event);
       if (!spend.enforced) return { job: claimed.job, ...waits };
       // The worker checks these before each paid call; only it knows what a call will cost.
-      const spendLimits: ClaimSpendLimits = {
+      const spendLimits = {
         perRunMaxMillicents: spend.perRunMaxMillicents,
         allowedBilledProviders: spend.allowedBilledProviders,
         runSpentMillicents: claimed.job.cost_millicents,

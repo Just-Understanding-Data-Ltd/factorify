@@ -1,3 +1,5 @@
+import type { ClaimSpendLimits } from "./api";
+
 export interface PaidCallRefusal {
   readonly trippedCap: "provider-blocked" | "per-run";
   readonly reason: string;
@@ -5,13 +7,7 @@ export interface PaidCallRefusal {
 
 /** What stops a run from making a paid call, or undefined when nothing does. The claim holds the caps of a queue and of a day. */
 export const checkPaidCall = (
-  limits: {
-    /** Null for no cap. */
-    readonly perRunMaxMillicents: number | null;
-    /** Empty allows every provider. */
-    readonly allowedBilledProviders: ReadonlyArray<string>;
-    readonly runSpentMillicents: number;
-  },
+  limits: ClaimSpendLimits,
   call: { readonly providerId: string; readonly estimatedMillicents: number },
 ): PaidCallRefusal | undefined => {
   if (call.estimatedMillicents <= 0) return undefined;

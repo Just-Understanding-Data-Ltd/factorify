@@ -134,12 +134,12 @@ export class PushCsvCommand extends Command.Service<PushCsvCommand>()("workbench
 }
 
 export class DrainWorkerCommand extends Command.Service<DrainWorkerCommand>()("workbench/DrainWorker", {
-  args: { workerId: Schema.String },
-  success: ApiAckResponseSchema,
+  args: cp.workers.drainWorker.input.fields,
+  success: cp.workers.drainWorker.output,
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag],
 }) {
-  static readonly layer = this.toLayer(({ workerId }) => api.drainWorker(workerId));
+  static readonly layer = this.toLayer((worker) => api.ask(cp.workers.drainWorker, worker));
 }
 
 export class AckAlertCommand extends Command.Service<AckAlertCommand>()("workbench/AckAlert", {

@@ -1,6 +1,6 @@
 /** The rows of a run, a factory, a queue and a worker, as the control plane's lists answer them. */
 import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { type FactoryPayloadField, WorkerHeartbeatInputSchema } from "@factorify/application/control-plane/schemas";
+import type { FactoryPayloadField } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import { NullableNumber, NullableString } from "./field-schemas";
 
@@ -8,31 +8,7 @@ export type { FactoryPayloadField };
 
 export type QueueRow = AnswerOf<typeof cp.queues.listQueues>["queues"][number];
 
-/** A worker is listed with the load of its last heartbeat, as it sent it. */
-const WorkerLoadSchema = WorkerHeartbeatInputSchema.fields.load.schema.members[0];
-export type WorkerLoad = typeof WorkerLoadSchema.Type;
-
-export const WorkerRowSchema = Schema.Struct({
-  worker_id: Schema.String,
-  host_slug: Schema.String,
-  name: Schema.String,
-  status: Schema.String,
-  capabilities_json: Schema.String,
-  max_concurrency: Schema.Number,
-  in_flight: Schema.Number,
-  cwnd: Schema.Number,
-  ram_free_gb: NullableNumber,
-  swap_used_mb: NullableNumber,
-  disk_free_gb: NullableNumber,
-  version: NullableString,
-  registered_at: Schema.String,
-  last_heartbeat_at: Schema.String,
-  /** The typed workflows it runs, as `name@version`, in a JSON list. */
-  workflows_json: Schema.String,
-  /** Null for an older worker, and for one that has just started. */
-  load: Schema.NullOr(WorkerLoadSchema),
-});
-export type WorkerRow = typeof WorkerRowSchema.Type;
+export type WorkerRow = AnswerOf<typeof cp.workers.listWorkers>["workers"][number];
 
 export type FactoryRow = AnswerOf<typeof cp.factories.listFactories>["factories"][number];
 

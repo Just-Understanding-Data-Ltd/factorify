@@ -13,7 +13,7 @@ import {
 } from "@factorify/application/control-plane/schemas";
 import { OptionDescriptorSchema, ProviderModelSchema } from "@factorify/provider-core/model";
 import { RunEntrySchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
-import { RunRowSchema, WorkerRowSchema } from "./rows";
+import { RunRowSchema } from "./rows";
 import { NullableNumber, NullableString } from "./field-schemas";
 
 /**
@@ -341,7 +341,7 @@ export const ConfigResponseSchema = Schema.Struct({
 
 export const DashboardSnapshotDataSchema = Schema.Struct({
   queues: cp.queues.listQueues.output.fields.queues,
-  workers: Schema.Array(WorkerRowSchema),
+  workers: cp.workers.listWorkers.output.fields.workers,
   factories: cp.factories.listFactories.output.fields.factories,
   alerts: Schema.Array(AlertRowSchema),
   approvals: Schema.Array(ApprovalRowSchema),
@@ -375,7 +375,7 @@ export const ResumeRunResponseSchema = Schema.Struct({
 const WorkflowRunSchema = Schema.Struct({
   workflow: WorkflowRefSchema,
   entries: Schema.Array(RunEntrySchema),
-  workers: Schema.Array(WorkerRowSchema),
+  workers: cp.workers.listWorkers.output.fields.workers,
 });
 export type WorkflowRun = typeof WorkflowRunSchema.Type;
 
