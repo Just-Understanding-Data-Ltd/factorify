@@ -41,7 +41,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
     /** What a typed workflow has done and waits for, forgotten entries included. */
     listEntriesForRun: (runId: string) => durable.listEntriesForRun(runId).pipe(Effect.mapError(fromDomainError)),
 
-    /** Re-queue sleeping runs whose durable clock is due at `now`, retiring due clocks of runs that moved on. */
+    /** Finish the timers that are due at `now` and re-queue the runs that sleep on them. */
     sweepDueDurableClocks: (now: string) => durable.wakeDueClocks({ now }).pipe(Effect.mapError(fromDomainError)),
 
     resumeRunFromStage: (params: {

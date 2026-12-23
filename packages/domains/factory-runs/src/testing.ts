@@ -12,7 +12,6 @@ import { approvalGates, artifacts, factoryEvents, runActivities, runComparisons,
 
 export const createFactoryEventsFactory = rowBuilder(factoryEvents);
 export const createRunEnrichmentsFactory = rowBuilder(runEnrichments);
-export const createWorkflowJournalFactory = rowBuilder(workflowJournal);
 export const createRunSpansFactory = rowBuilder(runSpans);
 
 /**

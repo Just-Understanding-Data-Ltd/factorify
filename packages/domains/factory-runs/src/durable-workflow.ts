@@ -15,17 +15,17 @@
  * - A finished run takes no more signals: a send to a run in a terminal status is a conflict, and the
  *   run's waiting signals timed out when it finished (`transitionRun`).
  * - The clock sweep finishes the timers of typed workflows that are due and wakes the runs that sleep on
- *   them. Forgotten entries and retired clocks stay in the journal; only retention deletes rows.
+ *   them. Forgotten entries stay in the journal; only retention deletes rows.
  *
  * Writes to factory_runs and annotations go through their domains' interim functions, inside the
  * same BEGIN IMMEDIATE transaction.
  */
-import { and, asc, count, desc, eq, inArray, isNotNull, like, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { decodeJson, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import type { RunEntry } from "@factorify/sdk/protocol";
 import { applyApprovalDecision, type ApprovalGate, checkDecision, withRewindTarget } from "./approval-gates";
-import { runStatus, wakeHeldRun, wakeSleepingRun } from "./control-plane-runs";
+import { runStatus, wakeHeldRun } from "./control-plane-runs";
 import { DurableWorkflowError } from "./durable-workflow-error";
 import { type ApprovalDecision, HUMAN_APPROVAL_SIGNAL, isHumanApprovalSignal, parseHumanApprovalSignalPayload } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
@@ -392,9 +392,8 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
     attempt("all", () => listRunEntries(db, runId)),
 
   /**
-   * Re-queue every sleeping run whose durable clock is due at `now`, marking each clock woken. A due
-   * clock whose run is no longer sleeping is marked retired, so later sweeps do not scan it again.
-   * A typed workflow's timer finishes instead, whatever its run is doing, and wakes a run put down for it.
+   * Finish every timer that is due at `now`, whatever its run is doing, and re-queue the runs that were
+   * put down for one.
    */
   wakeDueClocks: ({
     now,
@@ -403,7 +402,6 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
   }): Effect.Effect<
     {
       readonly wokenCount: number;
-      readonly retiredCount: number;
       /** The wake of each run, to announce after commit. */
       readonly events: ReadonlyArray<FactoryEventEnvelope>;
     },
@@ -418,29 +416,7 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
           if (woke.length > 0) wokenCount += 1;
           events.push(...woke);
         }
-        const due = tx
-          .select({ id: workflowJournal.id, run_id: workflowJournal.run_id })
-          .from(workflowJournal)
-          .where(
-            and(
-              eq(workflowJournal.status, "sleeping"),
-              isNotNull(workflowJournal.wake_at),
-              lte(workflowJournal.wake_at, now),
-            ),
-          )
-          .all();
-        let retiredCount = 0;
-        for (const clock of due) {
-          const woke = wakeSleepingRun(tx, clock.run_id, now);
-          tx.update(workflowJournal)
-            .set({ status: woke.ok ? "woken" : "retired", updated_at: now })
-            .where(eq(workflowJournal.id, clock.id))
-            .run();
-          if (woke.ok) wokenCount += 1;
-          else retiredCount += 1;
-          events.push(...transitionEvents(woke));
-        }
-        return { wokenCount, retiredCount, events };
+        return { wokenCount, events };
       }, IMMEDIATE),
     ),
 });
