@@ -15,6 +15,17 @@ export class SchedulesQuery extends Query.Service<SchedulesQuery>()("workbench/S
   static readonly layer = this.toLayer(() => api.ask(cp.schedules.listSchedules, {}));
 }
 
+/** The queues that take new runs in, by their ids. */
+export class IntakeQueuesQuery extends Query.Service<IntakeQueuesQuery>()("workbench/IntakeQueues", {
+  success: Schema.Array(Schema.String),
+  error: WorkbenchApiError,
+  staleTime: "1 minute",
+  tags: [QueueTag],
+}) {
+  static readonly layer = this.toLayer(() =>
+    Effect.map(api.ask(cp.queues.listQueues, {}), ({ queues }) => queues.filter(({ kind }) => kind === "intake").map(({ id }) => id)));
+}
+
 export class CreateScheduleCommand extends Command.Service<CreateScheduleCommand>()(
   "workbench/CreateSchedule",
   {
@@ -122,6 +133,7 @@ export class TestWebhookCommand extends Command.Service<TestWebhookCommand>()("w
 
 export const SchedulesQueriesLayer = Layer.mergeAll(
   SchedulesQuery.layer,
+  IntakeQueuesQuery.layer,
   CreateScheduleCommand.layer,
   UpdateScheduleCommand.layer,
   TriggerScheduleCommand.layer,
