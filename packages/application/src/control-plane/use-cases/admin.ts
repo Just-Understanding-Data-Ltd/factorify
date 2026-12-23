@@ -1,7 +1,7 @@
 /** Control-plane administration: the health probe, whether everything is set up, and on-demand database backups. */
 import { Effect } from "effect";
 import { diagnoseSystem as diagnose } from "../diagnosis/system-diagnosis";
-import { fromDomainError, useCase } from "../use-case";
+import { useCase } from "../use-case";
 import { queueRules } from "../queue-limit";
 import * as contract from "../catalog/admin";
 
@@ -10,7 +10,7 @@ export const checkHealth = useCase({
   deps: ["execRepo", "configStore", "workerRegistry", "bus", "build"],
   run: (deps) =>
     Effect.gen(function* () {
-      const workers = yield* deps.workerRegistry.list().pipe(Effect.mapError(fromDomainError));
+      const workers = yield* deps.workerRegistry.list();
       const queues = yield* deps.execRepo.listQueues(queueRules(deps.configStore.getConfig()));
       return {
         ok: true as const,

@@ -10,7 +10,7 @@ import type { backupDatabase } from "./catalog/admin";
 import type { AnswerOf } from "./catalog/contract";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
-import { ControlPlaneError } from "./schemas";
+import { type ControlPlaneError, refuse } from "@factorify/runtime";
 
 /** Local snapshots kept when R2 is not configured. */
 const LOCAL_BACKUPS_KEPT = 24;
@@ -29,7 +29,7 @@ const keepLocalSnapshot = (snapshot: string, backupsDir: string, name: string): 
       for (const f of old) rmSync(join(backupsDir, f), { force: true });
       return { path: target, pruned: old.length };
     },
-    catch: (err) => new ControlPlaneError({ code: "external_error", message: `Local backup failed: ${String(err)}` }),
+    catch: (err) => refuse("external_error", `Local backup failed: ${String(err)}`),
   });
 
 /** Snapshot the SQLite database (one at a time), keep it in R2 or locally, prune old copies, and audit it. */
@@ -48,16 +48,10 @@ export const makeBackupRunner = (deps: {
   return (actor) =>
     Effect.gen(function* () {
       if (inFlight) {
-        return yield* new ControlPlaneError({
-          code: "conflict",
-          message: "SQLite backup already in progress",
-        });
+        return yield* refuse("conflict", "SQLite backup already in progress");
       }
       if (!deps.r2Config && !deps.localBackupsDir) {
-        return yield* new ControlPlaneError({
-          code: "bad_request",
-          message: "No backup target: configure R2 or run with a file database",
-        });
+        return yield* refuse("bad_request", "No backup target: configure R2 or run with a file database");
       }
       // A throw here (tmp disk full, EACCES) must be a typed failure, not a defect that
       // escapes the hourly timer, and must not leave inFlight set.
@@ -68,7 +62,7 @@ export const makeBackupRunner = (deps: {
           return dir;
         },
         catch: (err) =>
-          new ControlPlaneError({ code: "external_error", message: `Cannot create a backup temp folder: ${String(err)}` }),
+          refuse("external_error", `Cannot create a backup temp folder: ${String(err)}`),
       });
       inFlight = true;
       const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -77,10 +71,7 @@ export const makeBackupRunner = (deps: {
       return yield* Effect.gen(function* () {
         const backup = yield* deps.db.vacuumBackup(tmpSnap);
         if (!backup.integrityOk) {
-          return yield* new ControlPlaneError({
-            code: "db_error",
-            message: "SQLite PRAGMA integrity_check failed on snapshot",
-          });
+          return yield* refuse("db_error", "SQLite PRAGMA integrity_check failed on snapshot");
         }
         let r2Key: string | null = null;
         let localPath: string | null = null;
@@ -92,7 +83,7 @@ export const makeBackupRunner = (deps: {
         }
         if (deps.r2Config) {
           const cfg = deps.r2Config;
-          const failed = (message: string) => new ControlPlaneError({ code: "external_error", message });
+          const failed = (message: string) => refuse("external_error", message);
           const key = `backups/sqlite/factorify-${stamp}.db`;
           const sha256 = yield* sha256OfFile(tmpSnap).pipe(Effect.mapError(failed));
           const bytes = yield* Effect.try({ try: () => statSync(tmpSnap).size, catch: (err) => failed(String(err)) });

@@ -10,7 +10,7 @@ import {
   type FactorifyQueueConfig,
   type ReadConfig,
 } from "@factorify/config";
-import { ControlPlaneError } from "./schemas";
+import { type ControlPlaneError, refuse } from "@factorify/runtime";
 
 export interface ConfigStore {
   readonly configPath: string;
@@ -51,16 +51,10 @@ export const createConfigStore = (configPath: string): Effect.Effect<ConfigStore
               reading = updated;
             },
             catch: (err) =>
-              new ControlPlaneError({
-                code: "external_error",
-                message: `Failed to sync queue "${queue.id}" to config.toml: ${String(err)}`,
-              }),
+              refuse("external_error", `Failed to sync queue "${queue.id}" to config.toml: ${String(err)}`),
           }),
       };
     },
     catch: (err) =>
-      new ControlPlaneError({
-        code: "external_error",
-        message: `Failed to initialize config.toml at "${configPath}": ${String(err)}`,
-      }),
+      refuse("external_error", `Failed to initialize config.toml at "${configPath}": ${String(err)}`),
   });

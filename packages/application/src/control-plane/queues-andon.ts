@@ -36,14 +36,14 @@ import {
   type SpawnedChildRun,
   transitionRun,
 } from "@domains/factory-runs";
-import { newId, parseJsonObject } from "@factorify/runtime";
+import { type ControlPlaneError, newId, parseJsonObject, refuse } from "@factorify/runtime";
 import type { AlertNotifier, EventBus } from "./adapters";
 import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
 import { adaptQueueLimit, overloadSignal } from "./queue-limit";
 import { completionFailureKind, SHUTDOWN_SIGNATURE } from "./worker-runtime";
-import { ControlPlaneError, type ChildWorkflowSpawnInput, type QueuePushBody, type WorkerCompleteInput } from "./schemas";
+import type { ChildWorkflowSpawnInput, QueuePushBody, WorkerCompleteInput } from "./schemas";
 
 const MAX_BATCH_ITEMS = 500;
 
@@ -154,17 +154,11 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
     > =>
       Effect.gen(function* () {
         if (body.items.length > MAX_BATCH_ITEMS) {
-          return yield* new ControlPlaneError({
-            code: "bad_request",
-            message: `Batch exceeds maximum of ${MAX_BATCH_ITEMS} items`,
-          });
+          return yield* refuse("bad_request", `Batch exceeds maximum of ${MAX_BATCH_ITEMS} items`);
         }
         for (const item of body.items) {
           if (item.runId && !isSafeRunId(item.runId)) {
-            return yield* new ControlPlaneError({
-              code: "bad_request",
-              message: `Invalid runId format: "${item.runId}" (use ${SAFE_RUN_ID_RULE})`,
-            });
+            return yield* refuse("bad_request", `Invalid runId format: "${item.runId}" (use ${SAFE_RUN_ID_RULE})`);
           }
         }
 
@@ -257,8 +251,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           }
           return { kind: "ok" as const, enqueued, duplicateRunIds };
         });
-        if (result.kind === "refused") return yield* new ControlPlaneError({ code: "bad_request", message: result.message });
-        if (result.kind === "conflict") return yield* new ControlPlaneError({ code: "conflict", message: result.message });
+        if (result.kind === "refused") return yield* refuse("bad_request", result.message);
+        if (result.kind === "conflict") return yield* refuse("conflict", result.message);
         const skippedDuplicates = result.duplicateRunIds.length;
 
         for (const item of result.enqueued) {
@@ -288,16 +282,13 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
     ): Effect.Effect<SpawnedChildRun, ControlPlaneError> =>
       Effect.gen(function* () {
         if (input.runId !== undefined && !isSafeRunId(input.runId)) {
-          return yield* new ControlPlaneError({
-            code: "bad_request",
-            message: `Invalid child runId "${input.runId}": use ${SAFE_RUN_ID_RULE}`,
-          });
+          return yield* refuse("bad_request", `Invalid child runId "${input.runId}": use ${SAFE_RUN_ID_RULE}`);
         }
         const at = new Date().toISOString();
         const res = yield* deps.db.withImmediateTx(() =>
           spawnChildRun(deps.db.orm, { ...input, parentRunId, at }, childSpawnContext(deps.db.orm, config().runs, at)),
         );
-        if (!res.ok) return yield* new ControlPlaneError({ code: res.code, message: res.message });
+        if (!res.ok) return yield* refuse(res.code, res.message);
 
         // A repeated spawn created nothing, so there is nothing to announce.
         if (res.created) yield* announceChildSpawn(deps, res.child, input.factoryId);
@@ -504,13 +495,10 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
         });
 
         if (outcome.kind === "not_found") {
-          return yield* new ControlPlaneError({ code: "not_found", message: `Run "${input.runId}" not found` });
+          return yield* refuse("not_found", `Run "${input.runId}" not found`);
         }
         if (outcome.kind === "conflict") {
-          return yield* new ControlPlaneError({
-            code: "conflict",
-            message: `Worker "${workerId}" does not hold an active lease on run "${input.runId}"`,
-          });
+          return yield* refuse("conflict", `Worker "${workerId}" does not hold an active lease on run "${input.runId}"`);
         }
 
         const { status, event, relatedEvents, attemptClosed, andon } = outcome;

@@ -4,12 +4,11 @@
  * except to a worker holding the bearer token. Every change is audited and announced on the bus.
  */
 import { Effect } from "effect";
-import { ControlPlaneError } from "../schemas";
-import { useCase } from "../use-case";
+import { refuse, useCase } from "../use-case";
 import * as contract from "../catalog/providers";
 
-const providerNotFound = () => new ControlPlaneError({ code: "not_found", message: "Provider not found" });
-const flowNotFound = () => new ControlPlaneError({ code: "not_found", message: "OAuth flow not found" });
+const providerNotFound = () => refuse("not_found", "Provider not found");
+const flowNotFound = () => refuse("not_found", "OAuth flow not found");
 
 /** A provider id is a lower-case slug: anything else becomes a hyphen, trimmed from the ends. */
 const slugProviderId = (raw: string): string =>
@@ -56,10 +55,7 @@ export const createProvider = useCase({
     Effect.gen(function* () {
       const providerId = slugProviderId(input.providerId);
       if (!providerId) {
-        return yield* new ControlPlaneError({
-          code: "bad_request",
-          message: "providerId must contain alphanumeric characters",
-        });
+        return yield* refuse("bad_request", "providerId must contain alphanumeric characters");
       }
       const provider = yield* deps.providerCredentials.createProvider({
         providerId,
@@ -183,10 +179,7 @@ export const deleteProvider = useCase({
     Effect.gen(function* () {
       const deleted = yield* deps.providerCredentials.deleteCustomProvider(providerId);
       if (!deleted) {
-        return yield* new ControlPlaneError({
-          code: "not_found",
-          message: "Custom provider not found (built-in providers cannot be deleted)",
-        });
+        return yield* refuse("not_found", "Custom provider not found (built-in providers cannot be deleted)");
       }
       yield* deps.auditLog.record({
         actor: "operator",

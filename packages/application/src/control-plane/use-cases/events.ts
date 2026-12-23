@@ -4,8 +4,7 @@
  */
 import { Effect, Schema } from "effect";
 import { buildInstrumentationJsonSchema, type FactoryEventType } from "@domains/factory-runs";
-import { ControlPlaneError } from "../schemas";
-import { CallerSchema, mayActAsWorker, useCase } from "../use-case";
+import { CallerSchema, mayActAsWorker, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/events";
 
 /** The workbench may only report its own UI interactions. */
@@ -73,19 +72,13 @@ export const ingestEvent = useCase({
   run: (deps, { caller, ...evt }) =>
     Effect.gen(function* () {
       if (evt.source === "control-plane" || CONTROL_PLANE_EVENTS.has(evt.eventType)) {
-        return yield* new ControlPlaneError({
-          code: "unauthorized",
-          message: "External callers cannot ingest control-plane events",
-        });
+        return yield* refuse("unauthorized", "External callers cannot ingest control-plane events");
       }
       if ((evt.source === "studio-worker" || evt.source === "cli") && !mayActAsWorker(caller)) {
-        return yield* new ControlPlaneError({ code: "unauthorized", message: "Missing or invalid worker Bearer token" });
+        return yield* refuse("unauthorized", "Missing or invalid worker Bearer token");
       }
       if (evt.source === "workbench" && !WORKBENCH_ALLOWED_EVENTS.has(evt.eventType)) {
-        return yield* new ControlPlaneError({
-          code: "unauthorized",
-          message: `Workbench event source may only emit ui_* events (got "${evt.eventType}")`,
-        });
+        return yield* refuse("unauthorized", `Workbench event source may only emit ui_* events (got "${evt.eventType}")`);
       }
       const saved = yield* deps.instrumentation.ingest(evt);
       return { ok: true as const, eventId: saved.eventId };

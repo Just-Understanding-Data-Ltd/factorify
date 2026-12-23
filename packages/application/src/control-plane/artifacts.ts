@@ -7,7 +7,7 @@ import { join, resolve, sep } from "node:path";
 import { Effect, Option, Schema } from "effect";
 import { ATTEMPT_ACTIVITY_KIND, isSafeRunId, MEDIA_PROBE_ENRICHER, type PublishedFile, publishedFileAt, publishedPath, publishedR2Key, putR2Buffer, type R2S3Config, type RunArtifact, sha256Hex } from "@domains/factory-runs";
 import { type Artifact, mimeTypeOf, type Side, textFileOf } from "@factorify/sdk/protocol";
-import { ControlPlaneError } from "./schemas";
+import type { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, refuse } from "./use-case";
 
 /** Where an artifact's bytes live. A `record` has no servable bytes, so its row is returned as JSON. */
@@ -60,12 +60,12 @@ const containedLocalFile = (
 ): Effect.Effect<Extract<ArtifactSource, { readonly kind: "local" }>, ControlPlaneError> =>
   Effect.gen(function* () {
     if (!existsSync(localPath)) {
-      return yield* new ControlPlaneError({ code: "not_found", message: "Local artifact file missing" });
+      return yield* refuse("not_found", "Local artifact file missing");
     }
     const realTarget = realpathSync(localPath);
     const allowedRoot = existsSync(artifactsRoot) ? realpathSync(artifactsRoot) : null;
     if (allowedRoot === null || (realTarget !== allowedRoot && !realTarget.startsWith(`${allowedRoot}${sep}`))) {
-      return yield* new ControlPlaneError({ code: "unauthorized", message: "Artifact path escapes allowed artifacts root" });
+      return yield* refuse("unauthorized", "Artifact path escapes allowed artifacts root");
     }
     return { kind: "local", path: realTarget, size: statSync(realTarget).size };
   });
@@ -78,7 +78,7 @@ const recordedInR2 = (
   r2Config: R2S3Config | undefined,
   { uri, storage_key }: Pick<RunArtifact, "uri" | "storage_key">,
 ): Effect.Effect<Extract<ArtifactSource, { readonly kind: "r2" }>, ControlPlaneError> => {
-  const unreachable = (why: string) => Effect.fail(new ControlPlaneError({ code: "external_error", message: `The file is in R2 at ${uri}, and this control plane ${why}` }));
+  const unreachable = (why: string) => Effect.fail(refuse("external_error", `The file is in R2 at ${uri}, and this control plane ${why}`));
   if (!r2Config) return unreachable("has no R2 settings");
   if (uri.startsWith("r2://") && !uri.startsWith(`r2://${r2Config.bucket}/`)) return unreachable(`uses another bucket, ${r2Config.bucket}`);
   return Effect.succeed({ kind: "r2", cfg: r2Config, key: storage_key });
@@ -104,10 +104,7 @@ export const locatePublishedPath = (
       if (moved) return yield* recordedInR2(r2Config, moved);
       if (!existsSync(localPath)) {
         if (r2Config) return { kind: "r2", cfg: r2Config, key: publishedR2Key(published) } as const;
-        return yield* new ControlPlaneError({
-          code: "not_found",
-          message: `${publishedPath(published)} is not in the artifacts folder, and this control plane has no R2 settings to look for it there`,
-        });
+        return yield* refuse("not_found", `${publishedPath(published)} is not in the artifacts folder, and this control plane has no R2 settings to look for it there`);
       }
     }
     return yield* containedLocalFile(artifactsRoot, localPath);
@@ -121,13 +118,13 @@ export const locateRunArtifact = (
 ): Effect.Effect<LocatedArtifact, ControlPlaneError> =>
   Effect.gen(function* () {
     if (runId.includes("..") || runId.includes("/") || filename.includes("..") || filename.includes("/") || filename.includes("\\")) {
-      return yield* new ControlPlaneError({ code: "bad_request", message: "Invalid artifact path segment" });
+      return yield* refuse("bad_request", "Invalid artifact path segment");
     }
     const artifact = yield* deps.runArtifacts.latestByFilename(runId, filename);
     if (!artifact) {
       const sibling = yield* findSibling(deps, runId, filename);
       if (sibling) return sibling;
-      return yield* new ControlPlaneError({ code: "not_found", message: `Artifact ${runId}/${filename} not found` });
+      return yield* refuse("not_found", `Artifact ${runId}/${filename} not found`);
     }
     const mimeType = artifact.mime_type;
     if (artifact.uri.startsWith("file://")) {

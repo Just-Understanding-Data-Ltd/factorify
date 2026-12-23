@@ -1,7 +1,6 @@
 import { Effect, Schema } from "effect";
 import { PLACE_SQL, retireStageRuns, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
-import { attempt } from "@factorify/runtime";
-import type { ControlPlaneError } from "../schemas";
+import { attempt, type ControlPlaneError } from "@factorify/runtime";
 import type { SqliteDb } from "./sqlite";
 
 const DDL = `
@@ -862,5 +861,5 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* ensureColumns(db, "provider_credentials", PROVIDER_CREDENTIALS_EXTRA_COLUMNS);
     yield* db.withImmediateTx(() => db.raw.exec(POST_MIGRATION_INDEXES + DATA_REPAIRS + SPEND_GUARDS));
     yield* removeStages(db);
-    yield* db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+    yield* attempt("exec", () => db.raw.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`));
   });

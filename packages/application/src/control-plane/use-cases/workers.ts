@@ -4,8 +4,8 @@
  */
 import { Effect, Schema } from "effect";
 import { heldRuns } from "@domains/factory-runs";
-import { clampLeaseTtlSec, ControlPlaneError } from "../schemas";
-import { CallerSchema, fromDomainError, useCase } from "../use-case";
+import { clampLeaseTtlSec } from "../schemas";
+import { CallerSchema, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/workers";
 import { claimLimits } from "../claim-rules";
 import { recordRunFile } from "../run-files";
@@ -15,17 +15,14 @@ export const listWorkers = useCase({
   deps: ["db", "workerRegistry"],
   run: (deps) =>
     Effect.gen(function* () {
-      const workers = yield* deps.workerRegistry.list().pipe(Effect.mapError(fromDomainError));
+      const workers = yield* deps.workerRegistry.list();
       const held = yield* heldRuns(deps.db.orm);
       return { workers: workers.map((worker) => ({ ...worker, holds: held.get(worker.worker_id) ?? [] })) };
     }),
 });
 
 const nameTaken = (workerId: string) =>
-  new ControlPlaneError({
-    code: "conflict",
-    message: `Another process is running as the worker "${workerId}". Stop that one, or give this one a name of its own with --name or FACTORIFY_WORKER_NAME`,
-  });
+  refuse("conflict", `Another process is running as the worker "${workerId}". Stop that one, or give this one a name of its own with --name or FACTORIFY_WORKER_NAME`);
 
 export const registerWorker = useCase({
   ...contract.registerWorker,
@@ -33,9 +30,7 @@ export const registerWorker = useCase({
   run: (deps, { instanceId, ...input }) =>
     Effect.gen(function* () {
       const heardSince = new Date(Date.now() - deps.configStore.getConfig().workers.leaseReclaimTtlSec * 1000).toISOString();
-      const registered = yield* deps.workerRegistry
-        .register({ ...input, instance: instanceId === undefined ? undefined : { id: instanceId, heardSince } })
-        .pipe(Effect.mapError(fromDomainError));
+      const registered = yield* deps.workerRegistry.register({ ...input, instance: instanceId === undefined ? undefined : { id: instanceId, heardSince } });
       if (!registered) return yield* nameTaken(input.workerId);
       yield* deps.auditLog.record({
         actor: `worker:${input.workerId}`,
@@ -60,12 +55,9 @@ export const heartbeatWorker = useCase({
   deps: ["workerRegistry", "bus"],
   run: (deps, { workerId, instanceId, ...input }) =>
     Effect.gen(function* () {
-      const registered = yield* deps.workerRegistry.heartbeat(workerId, input, instanceId).pipe(Effect.mapError(fromDomainError));
+      const registered = yield* deps.workerRegistry.heartbeat(workerId, input, instanceId);
       if (!registered) {
-        return yield* new ControlPlaneError({
-          code: "not_found",
-          message: `Worker "${workerId}" not registered; please re-register`,
-        });
+        return yield* refuse("not_found", `Worker "${workerId}" not registered; please re-register`);
       }
       const cwnd = input.cwnd ?? 1;
       deps.bus.emit("worker.heartbeat", { workerId, inFlight: input.inFlight, cwnd, ramFreeGb: input.ramFreeGb ?? null });
@@ -109,9 +101,9 @@ export const drainWorker = useCase({
   deps: ["workerRegistry", "auditLog", "instrumentation", "bus"],
   run: (deps, { workerId, instanceId, caller }) =>
     Effect.gen(function* () {
-      const drained = yield* deps.workerRegistry.drain(workerId, instanceId).pipe(Effect.mapError(fromDomainError));
+      const drained = yield* deps.workerRegistry.drain(workerId, instanceId);
       if (!drained) {
-        return yield* new ControlPlaneError({ code: "not_found", message: `Worker "${workerId}" not found` });
+        return yield* refuse("not_found", `Worker "${workerId}" not found`);
       }
       const actor = actorOf(caller);
       yield* deps.auditLog.record({ actor, action: "worker.drained", resourceType: "worker", resourceId: workerId });
@@ -127,9 +119,9 @@ export const resumeWorker = useCase({
   deps: ["workerRegistry", "auditLog", "instrumentation", "bus"],
   run: (deps, { workerId, caller }) =>
     Effect.gen(function* () {
-      const status = yield* deps.workerRegistry.resume(workerId).pipe(Effect.mapError(fromDomainError));
+      const status = yield* deps.workerRegistry.resume(workerId);
       if (status === undefined) {
-        return yield* new ControlPlaneError({ code: "not_found", message: `Worker "${workerId}" not found` });
+        return yield* refuse("not_found", `Worker "${workerId}" not found`);
       }
       const actor = actorOf(caller);
       yield* deps.auditLog.record({ actor, action: "worker.resumed", resourceType: "worker", resourceId: workerId });

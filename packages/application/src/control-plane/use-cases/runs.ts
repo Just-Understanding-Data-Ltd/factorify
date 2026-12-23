@@ -12,7 +12,7 @@ import type { ExecutionRepo } from "../db/execution-repo";
 import { diagnoseRun as diagnose } from "../diagnosis/run-diagnosis";
 import { waitingReviews } from "../diagnosis/waiting-reviews";
 import type { ControlPlaneError } from "../schemas";
-import { type ControlPlaneDeps, decodeUseCaseInput, fromDomainError, refuse, useCase } from "../use-case";
+import { type ControlPlaneDeps, decodeUseCaseInput, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/runs";
 import { RunIdInput } from "../catalog/runs";
 
@@ -66,12 +66,12 @@ export const getRun = useCase({
       const run = yield* requireRun(deps.execRepo, runId);
       const artifacts = yield* deps.runArtifacts.listForRun(runId);
       const metrics = yield* deps.runMetrics.listForRun(runId);
-      const sessions = yield* deps.agentSessions.list(runId).pipe(Effect.mapError(fromDomainError));
+      const sessions = yield* deps.agentSessions.list(runId);
       const spans = yield* deps.runSpans.listForRun(runId);
       const { events } = yield* deps.instrumentation.listEventsKeyset({ runId, limit: 200 });
       const childCount = yield* deps.runHierarchy.countDirectChildren(runId);
       const activities = yield* deps.runHierarchy.listActivities(runId);
-      const messages = yield* deps.agentTranscripts.listMessages(runId).pipe(Effect.mapError(fromDomainError));
+      const messages = yield* deps.agentTranscripts.listMessages(runId);
       return { run, childCount, artifacts, metrics, sessions, spans, events, activities, messages };
     }),
 });
@@ -99,11 +99,11 @@ export const getRunHierarchy = useCase({
       const journal = yield* deps.workflow.listJournalForRun(runId);
       const spans = yield* deps.runSpans.listForRun(runId);
       const { events } = yield* deps.instrumentation.listEventsKeyset({ runId, limit });
-      const sessions = yield* deps.agentSessions.list(runId).pipe(Effect.mapError(fromDomainError));
-      const agentThread = yield* deps.agentTranscripts.listMessages(runId, filter).pipe(Effect.mapError(fromDomainError));
-      const streamItems = yield* deps.agentTranscripts.listStreamItems(runId, filter).pipe(Effect.mapError(fromDomainError));
+      const sessions = yield* deps.agentSessions.list(runId);
+      const agentThread = yield* deps.agentTranscripts.listMessages(runId, filter);
+      const streamItems = yield* deps.agentTranscripts.listStreamItems(runId, filter);
       const signals = yield* deps.workflow.listSignalsForRun(runId);
-      const workflowViewConfig = yield* deps.workflowViews.get(run.factory_id).pipe(Effect.mapError(fromDomainError));
+      const workflowViewConfig = yield* deps.workflowViews.get(run.factory_id);
       const attachments = yield* deps.runHierarchy.listAttachments(runId);
       const pendingApprovals = yield* deps.workflow.listPendingApprovals(runId);
       return {

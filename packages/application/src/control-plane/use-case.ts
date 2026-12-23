@@ -180,7 +180,3 @@ export const useCase = <K extends keyof ControlPlaneDeps, I, E, O extends S & A,
 };
 
 export { refuse };
-
-/** A domain service's failure as the control plane's error, keeping its code. */
-export const fromDomainError = ({ code, message }: Pick<ControlPlaneError, "code" | "message">): ControlPlaneError =>
-  refuse(code, message);

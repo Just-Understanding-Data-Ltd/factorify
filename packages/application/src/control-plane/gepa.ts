@@ -36,7 +36,7 @@ import type { triggerGepa } from "./catalog/bandits";
 import type { AnswerOf } from "./catalog/contract";
 import { writeVerticalPlugin } from "./plugins";
 import { ControlPlaneError } from "./schemas";
-import { type ControlPlaneDeps, fromDomainError } from "./use-case";
+import { type ControlPlaneDeps, refuse } from "./use-case";
 
 export const PROPOSAL_DEPS = ["db", "configStore", "factoryDefinitions", "rubrics", "arms", "auditLog", "instrumentation", "providerCredentials", "bus"] as const;
 type ProposalDeps = Pick<ControlPlaneDeps, (typeof PROPOSAL_DEPS)[number]>;
@@ -52,14 +52,8 @@ const decodeCriteria = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(Schema.Union([Schema.String, Schema.Struct({ id: Schema.String, label: Schema.String })]))),
 );
 
-/** Why no proposal was made. `later`: asking again may work without anything having been learnt or changed. */
-interface Refusal {
-  readonly code: "bad_request" | "not_found" | "conflict";
-  readonly message: string;
-  readonly later?: true;
-}
-const refuse = (code: Refusal["code"], message: string): Refusal => ({ code, message });
-const notYet = (message: string): Refusal => ({ code: "conflict", message, later: true });
+/** Why no proposal was made, when asking again may work without anything having been learnt or changed. */
+const notYet = (message: string): ControlPlaneError => refuse("conflict", message);
 
 interface ProposalRequest {
   readonly factoryId: string;
@@ -113,7 +107,7 @@ const planProposal = (
   criteriaJson: string | undefined,
   proposer: ProposalInput["proposer"],
   { parentArmId, agent: wanted, now, automatic = false }: ProposalRequest,
-): Refusal | ProposalInput => {
+): ControlPlaneError | ProposalInput => {
   const { orm } = db;
   const { everyRuns, maxPerDay, maxOpenCandidates, maxTraces } = configStore.getConfig().gepa;
   const improve = Option.getOrUndefined(decodeImprove(factory.improve_json));
@@ -197,14 +191,14 @@ const insertProposalRun = ({ db }: ProposalDeps, input: ProposalInput, now: Date
 };
 
 /** Make a proposal, or say why there is none. The limits are checked in the transaction that creates the run. */
-const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<Refusal | AskedProposal, ControlPlaneError> =>
+const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<ControlPlaneError | AskedProposal, ControlPlaneError> =>
   Effect.gen(function* () {
     const { enabled, provider, model, reasoning } = deps.configStore.getConfig().gepa;
     if (!enabled) return refuse("bad_request", HOW_TO_ENABLE_GEPA);
     const factory = yield* deps.factoryDefinitions.find(request.factoryId);
     if (!factory) return refuse("not_found", `There is no factory "${request.factoryId}"`);
 
-    const providers = yield* deps.providerCredentials.listProviders().pipe(Effect.mapError(fromDomainError));
+    const providers = yield* deps.providerCredentials.listProviders();
     const proposer = providers.find(({ providerId }) => providerId === provider);
     if (!proposer) return refuse("bad_request", `[gepa] provider = "${provider}" is not one of the providers that are set up`);
     if (!proposer.enabled) return refuse("bad_request", `[gepa] provider = "${provider}" is turned off. Turn it on under Providers, or name another`);
@@ -218,9 +212,9 @@ const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<Re
     const criteriaJson = (yield* deps.rubrics.list()).find(({ id }) => id === factory.default_rubric_id)?.criteria_json;
     const made = yield* deps.db.withImmediateTx(() => {
       const input = planProposal(deps, factory, criteriaJson, chosen.success.choice, request);
-      return "code" in input ? input : { input, ...insertProposalRun(deps, input, request.now) };
+      return input instanceof ControlPlaneError ? input : { input, ...insertProposalRun(deps, input, request.now) };
     });
-    if ("code" in made) return made;
+    if (made instanceof ControlPlaneError) return made;
 
     const { runId, runConfigSha256, input } = made;
     const asked = { factoryId: factory.id, parentArmId: input.parentArmId, agent: input.agent, learntFromRuns: input.traces.length };
@@ -239,9 +233,7 @@ const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<Re
 
 /** Ask for a proposal now. Fails with what to switch on, or with why there can be none at the moment. */
 export const requestProposal = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<AskedProposal, ControlPlaneError> =>
-  Effect.flatMap(propose(deps, request), (made) =>
-    "code" in made ? Effect.fail(new ControlPlaneError({ code: made.code, message: made.message })) : Effect.succeed(made),
-  );
+  Effect.flatMap(propose(deps, request), (made) => (made instanceof ControlPlaneError ? Effect.fail(made) : Effect.succeed(made)));
 
 /** The arm that a proposal run asks for, or why it gets none. */
 const armOfProposal = (deps: ProposalDeps, { runId, payloadJson }: { readonly runId: string; readonly payloadJson: string }) =>
@@ -260,7 +252,7 @@ const armOfProposal = (deps: ProposalDeps, { runId, payloadJson }: { readonly ru
     if (!parent) return yield* Effect.fail(`The parent arm "${parentArmId}" is gone`);
 
     const config = withInstructions(parseJsonObject(parent.config_json), agent, answer.instructions);
-    const providers = yield* deps.providerCredentials.listProviders().pipe(Effect.mapError(fromDomainError));
+    const providers = yield* deps.providerCredentials.listProviders();
     yield* checkArmAgents(declaredAgents(factory.agents_json), config, providers);
     return { factoryId, parent, config, proposal: { runId, agent, diagnosis: answer.diagnosis, before } };
   });
@@ -298,7 +290,7 @@ const proposeByItself = (deps: ProposalDeps, now: Date): Effect.Effect<void, Con
     for (const { id, improve_json } of yield* deps.factoryDefinitions.list(PROPOSAL_FACTORY_ID)) {
       if (improve_json === null || countRunsSinceProposal(deps.db.orm, PROPOSAL_FACTORY_ID, id) < everyRuns) continue;
       const made = yield* propose(deps, { factoryId: id, actor: "system:gepa", now, automatic: true });
-      if ("code" in made && made.later !== true) {
+      if (made instanceof ControlPlaneError && made.code !== "conflict") {
         yield* deps.instrumentation.emit({ eventType: "gepa_proposal_skipped", actor: "system:gepa", factoryId: id, occurredAt: now.toISOString(), payload: { reason: made.message } });
       }
     }

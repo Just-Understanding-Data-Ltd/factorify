@@ -8,8 +8,7 @@ import type { ConfigStore } from "../config-store";
 import type { SqliteDb } from "../db/sqlite";
 import { registerVerticalPlugin } from "../plugins";
 import type { VerticalFactorySpec } from "@factorify/sdk/factory-settings";
-import { ControlPlaneError } from "../schemas";
-import type { ControlPlaneDeps } from "../use-case";
+import { type ControlPlaneDeps, refuse } from "../use-case";
 import { resolveApproval } from "../use-cases/approvals";
 import { resumeRun } from "../use-cases/runs";
 import { addQueue, failureCode, fixedConfigStore, openUseCaseTestDeps } from "../use-cases/testing";
@@ -78,7 +77,7 @@ const RunState = Schema.Struct({
 export const ok = (value: Schema.Json = null): EntryOutcome => ({ ok: true, value });
 export const failed = (signature: string, message = signature): EntryOutcome => ({ ok: false, error: { signature, message } });
 
-const missing = (message: string) => new ControlPlaneError({ code: "not_found", message });
+const missing = (message: string) => refuse("not_found", message);
 
 export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyConfig = defaultFactorifyConfig, dbPath?: string) {
   const artifactsRoot = tempDir();

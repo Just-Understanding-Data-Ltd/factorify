@@ -4,7 +4,7 @@
  * and runs each call through the same path as the HTTP route.
  */
 import { Effect, Option, Schema } from "effect";
-import { ControlPlaneError } from "../schemas";
+import { type ControlPlaneError, refuse } from "@factorify/runtime";
 import { type ControlPlaneCatalogEntry, controlPlaneCatalog, useCaseNotes } from "./catalog";
 
 type ObjectJsonSchema = Schema.JsonObject & { readonly type: "object" };
@@ -89,10 +89,10 @@ export const decodeMcpArguments = (
   args: Schema.JsonObject,
 ): Effect.Effect<object, ControlPlaneError> =>
   Schema.decodeUnknownEffect(Schema.toCodecJson(Schema.toEncoded(entry.input)))(args).pipe(
-    Effect.mapError((error) => new ControlPlaneError({ code: "bad_request", message: `${entry.id}: ${error.message}` })),
+    Effect.mapError((error) => refuse("bad_request", `${entry.id}: ${error.message}`)),
     Effect.filterOrFail(
       (encoded) => !holdsNonFiniteNumber(encoded),
-      () => new ControlPlaneError({ code: "bad_request", message: `${entry.id}: numbers must be finite` }),
+      () => refuse("bad_request", `${entry.id}: numbers must be finite`),
     ),
     Effect.map((encoded) => (typeof encoded === "object" && encoded !== null ? encoded : args)),
   );
