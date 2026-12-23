@@ -54,15 +54,17 @@ Most use cases call one or two domains and are written in one place, in `use-cas
 | `queues-andon.ts`, `propose-topics.ts`, `child-spawn.ts` | Queueing runs, and ending an attempt |
 | `db/execution-repo.ts`, `claim-rules.ts`, `queue-limit.ts` | Giving runs to workers |
 | `run-workflow/` | What a worker reports about a run that it holds |
+| `workflow-engine.ts` | Signals and reviews, and sending a run back to a step |
 | `plugins.ts`, `plugin-files.ts`, `arm-agents.ts` | Loading verticals, and checking what they declare |
 | `gepa.ts` | Proposals for better instructions |
 | `diagnosis/` | Why a run or the whole system does not go on |
 | `maintenance.ts`, `local-files.ts`, `backup.ts` | What the control plane does by itself |
 | `artifacts.ts`, `run-files.ts` | Files of runs |
 | `config-store.ts`, `configured-queues.ts` | The settings file |
+| `instrumentation.ts`, `adapters.ts` | Recording events, telling open pages about them, and sending alerts by e-mail |
 | `import/` | Taking in another control plane |
 | `worker.ts`, `worker-runtime.ts` | All that the worker may use of this layer |
-| `db/` | Opening the database, its migrations, and the cursors of its pages |
+| `db/` | Opening the database, its migrations, the cursors of its pages, and the cipher of saved keys |
 
 A use case names the services it needs with `Pick<ControlPlaneDeps, ...>`, so a test calls its `run` with real services on an in-memory database and no server.
 
