@@ -93,6 +93,8 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
   const isNew = target.commit !== target.from;
   const restarts = line.values.has("services") || fresh.length > 0 ? parts : parts.filter((part) => !isCurrent(part));
   if (!isNew && pageBuilt && restarts.length === 0) {
+    // The code is what it was, so whatever else does not load did not load before either.
+    if (fresh.length > 0) yield* compareVerticals(context, readVerticals((yield* askVerticals(machine)).stdout), fresh);
     yield* forgetVerticals(machine);
     return printed([`Nothing is new: this is ${version}.`, ...(yield* describeFleets(parts))].join("\n"));
   }

@@ -253,6 +253,21 @@ describe("factorify update", () => {
     expect((await update("--check")).exitCode).toBe(0);
   }, 20_000);
 
+  it("checks verticals that were changed also where there is no service to restart", async () => {
+    const problem = { name: "news", holds: ["rubric rb"], problems: ["verticals/news: factory films was skipped"] };
+    let news: Vertical = problem;
+    const { folder, update, happened, pids } = await setup({ verticals: () => [news, { name: "old", holds: [], problems: ["verticals/old: it does not load"] }] });
+    for (const id of [PLANE, WORKER]) pids[id] = 0;
+    writeFiles(folder, { "verticals/news/index.mjs": "", "verticals/old/index.mjs": "" });
+    expect(await update("--verticals", "news")).toMatchObject({ exitCode: 1, stderr: "verticals/news has a problem:\n  verticals/news: factory films was skipped\n" });
+    expect((await update("--check")).stdout).toContain("verticals/news was changed, and the services were not restarted since.\n");
+
+    news = { ...problem, problems: [] };
+    const checked = await update("--verticals", "news");
+    expect([checked.exitCode, checked.stdout.split(":")[0]]).toEqual([0, "Nothing is new"]);
+    expect([(await update("--check")).exitCode, happened]).toEqual([0, []]);
+  });
+
   it("changes nothing that somebody changed, and restarts nothing that it cannot ask", async () => {
     const { folder, publish, head, first, update, happened, plane } = await setup();
     publish("second", { "a.ts": "2" });
