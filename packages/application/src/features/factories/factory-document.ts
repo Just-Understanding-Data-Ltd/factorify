@@ -1,7 +1,7 @@
 /** One factory as one typed document, made of what its vertical said when it was loaded and of what people changed since. */
 import { Array as Arr, Result, Struct } from "effect";
 import { armMisfit, type BanditArmRow, declaredAgents, toBanditState } from "@domains/bandit-arms";
-import { approvalOf, type FactoryRow, improveOf, rewardOf } from "@domains/factories";
+import { approvalOf, type FactoryRow, type FactoryStop, improveOf, rewardOf, supervisorOf } from "@domains/factories";
 import { declaredSchemas } from "@domains/factory-runs";
 import { criteriaOf, type RubricRow } from "@domains/rubrics";
 import { parseJsonObject } from "@factorify/runtime";
@@ -38,7 +38,12 @@ const outputOf = ({ output }: WorkflowSchemas, textType: string): FactoryDocumen
 /** What its code does not say is null, never a guess (INV-WF-129). */
 export const factoryDocument = (
   factory: FactoryRow,
-  { rubric, arms, review }: { readonly rubric: RubricRow | undefined; readonly arms: ReadonlyArray<BanditArmRow>; readonly review: ReviewSettings },
+  { rubric, arms, review, stopped }: {
+    readonly rubric: RubricRow | undefined;
+    readonly arms: ReadonlyArray<BanditArmRow>;
+    readonly review: ReviewSettings;
+    readonly stopped: FactoryStop | null;
+  },
 ): FactoryDocument => {
   const schemas = declaredSchemas(factory.payload_schema_json);
   const { workflow_name: name, workflow_version: version } = factory;
@@ -56,8 +61,10 @@ export const factoryDocument = (
     rubric: rubric ? { id: rubric.id, name: rubric.name, version: rubric.version, passMark: rubric.pass_threshold, criteria: criteriaOf(rubric.criteria_json) } : null,
     arms: arms.map((arm) => armOf(arm, schemas)),
     approval: approvalOf(factory),
+    stopped,
     reward: rewardOf(factory) ?? null,
     improve: improveOf(factory) ?? null,
+    supervisor: supervisorOf(factory) ?? null,
     review,
   };
 };

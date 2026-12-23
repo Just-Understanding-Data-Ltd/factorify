@@ -1,14 +1,15 @@
 /**
  * Factories as the workbench shows them, each with the settings a new arm can have, and one as a document for whoever
  * works with it. An operator can change or reset the layout of its workflow detail page, the settings of its review
- * page and who approves its work.
+ * page and who approves its work, and stop it or start it again.
  */
 import { Effect, Struct } from "effect";
 import { declaredAgents } from "@domains/bandit-arms";
-import { approvalOf, type ApprovalRule, chooseApproval, FactorySchema, inputFieldsOf, payloadFieldsOf } from "@domains/factories";
+import { approvalOf, type ApprovalRule, chooseApproval, FactorySchema, inputFieldsOf, openStop, payloadFieldsOf, stopOf, stoppedFactories } from "@domains/factories";
 import { declaredSchemas } from "@domains/factory-runs";
 import { optimizerPlugin, PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { attempt } from "@factorify/runtime";
+import { startFactoryFor, stopFactoryFor } from "../../workflows/factory-stops";
 import { countWaiting, letWaitingRunsGo } from "../../workflows/review-rule";
 import type { ReviewSettings } from "@factorify/sdk/protocol";
 import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";
@@ -17,17 +18,20 @@ import { factoryDocument } from "./factory-document";
 
 export const listFactories = useCase({
   ...contract.listFactories,
-  deps: ["factoryDefinitions", "arms", "rubrics"],
+  deps: ["db", "factoryDefinitions", "arms", "rubrics"],
   run: (deps) =>
     Effect.gen(function* () {
       const factories = yield* deps.factoryDefinitions.list();
       const arms = yield* deps.arms.list();
+      const stops = yield* attempt("all", () => stoppedFactories(deps.db.orm));
       return {
         factories: factories.map((factory) => {
           const schemas = declaredSchemas(factory.payload_schema_json);
+          const stop = stops.get(factory.id);
           return {
             ...Struct.pick(factory, Struct.keys(FactorySchema.fields)),
             approval: approvalOf(factory),
+            stopped: stop ? stopOf(stop) : null,
             agents: declaredAgents(factory.agents_json),
             payloadFields: payloadFieldsOf(schemas, arms.filter((arm) => arm.factory_id === factory.id).map((arm) => arm.config_json)),
             inputFields: inputFieldsOf(schemas),
@@ -46,14 +50,16 @@ const findFactory = (deps: Pick<ControlPlaneDeps, "factoryDefinitions">, factory
 
 export const getFactory = useCase({
   ...contract.getFactory,
-  deps: ["factoryDefinitions", "rubrics", "arms", "reviewSettings"],
+  deps: ["db", "factoryDefinitions", "rubrics", "arms", "reviewSettings"],
   run: (deps, { factoryId }) =>
     Effect.gen(function* () {
       const factory = yield* findFactory(deps, factoryId);
+      const stop = yield* attempt("get", () => openStop(deps.db.orm, factoryId));
       return factoryDocument(factory, {
         rubric: (yield* deps.rubrics.list()).find(({ id }) => id === factory.default_rubric_id),
         arms: yield* deps.arms.list(factoryId),
         review: yield* deps.reviewSettings.get(factoryId),
+        stopped: stop ? stopOf(stop) : null,
       });
     }),
 });
@@ -182,6 +188,27 @@ export const applyApproval = useCase({
     }),
 });
 
+export const stopFactory = useCase({
+  ...contract.stopFactory,
+  deps: ["db", "factoryDefinitions", "auditLog", "instrumentation", "bus"],
+  run: (deps, { factoryId, reason = "" }) =>
+    Effect.gen(function* () {
+      yield* findFactory(deps, factoryId);
+      return { ok: true as const, factoryId, stopped: yield* stopFactoryFor(deps, { factoryId, reason: reason.trim(), by: "operator" }) };
+    }),
+});
+
+export const startFactory = useCase({
+  ...contract.startFactory,
+  deps: ["db", "factoryDefinitions", "auditLog", "instrumentation", "bus"],
+  run: (deps, { factoryId }) =>
+    Effect.gen(function* () {
+      yield* findFactory(deps, factoryId);
+      yield* startFactoryFor(deps, { factoryId, by: "operator" });
+      return { ok: true as const, factoryId };
+    }),
+});
+
 export const factoryUseCases = [
   listFactories,
   getFactory,
@@ -194,5 +221,7 @@ export const factoryUseCases = [
   setApproval,
   resetApproval,
   applyApproval,
+  stopFactory,
+  startFactory,
 ] as const;
 

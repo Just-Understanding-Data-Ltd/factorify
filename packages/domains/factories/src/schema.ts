@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /**
@@ -153,6 +154,47 @@ export const factories = sqliteTable("factories", {
   improve_json: text("improve_json"),
   /** What one good run makes, as its vertical calls it; null while it does not say. */
   unit_name: text("unit_name"),
+  /** The agent that watches it, as SupervisorSettings JSON; null for a factory that nobody watches. */
+  supervisor_json: text("supervisor_json"),
+});
+
+/** Each time that a factory was stopped: none of its queued runs starts from then until it is started again. */
+export const factoryStops = sqliteTable(
+  "factory_stops",
+  {
+    id: text("id").primaryKey(),
+    factory_id: text("factory_id").notNull(),
+    /** Why, in words for a person. */
+    reason: text("reason").notNull(),
+    stopped_by: text("stopped_by", { enum: ["operator", "supervisor"] }).notNull(),
+    /** The supervisor's run that stopped it last; null for a person's. */
+    stopped_by_run: text("stopped_by_run"),
+    stopped_at: text("stopped_at").notNull(),
+    started_by: text("started_by", { enum: ["operator", "supervisor"] }),
+    started_at: text("started_at"),
+    /** What was changed while it was stopped, in words for a person. */
+    changed: text("changed"),
+  },
+  (t) => [
+    uniqueIndex("idx_factory_stops_open").on(t.factory_id).where(sql`started_at IS NULL`),
+    index("idx_factory_stops_factory").on(t.factory_id, t.stopped_at),
+  ],
+);
+
+/** How the supervisor of a factory stands. What it is told to look for is in `factories.supervisor_json`. */
+export const supervisors = sqliteTable("supervisors", {
+  factory_id: text("factory_id").primaryKey(),
+  /** False while a person keeps it away. */
+  is_on: integer("is_on", { mode: "boolean" }).notNull().default(true),
+  /** When it is started next, unless it is at work then. */
+  next_look_at: text("next_look_at").notNull(),
+  /** Up to when it was told what happened; null before its first run. */
+  told_until: text("told_until"),
+  /** Its last run, whose conversation the next one carries on. */
+  last_run_id: text("last_run_id"),
+  /** Why it was not started when it was last due; null when it was. */
+  not_started: text("not_started"),
+  updated_at: text("updated_at").notNull(),
 });
 
 export const controlPlaneTables = {
@@ -164,4 +206,6 @@ export const controlPlaneTables = {
   benchmarkCases,
   benchmarkRuns,
   workflowViews,
+  factoryStops,
+  supervisors,
 };

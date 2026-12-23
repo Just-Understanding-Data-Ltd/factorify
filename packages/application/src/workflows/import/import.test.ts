@@ -496,6 +496,17 @@ describe("what has a name", () => {
     expect(rows(input.dbPath, "webhook_triggers")).toMatchObject([{ name: "Shop", enabled: 0 }]);
   });
 
+  it("stays stopped when it was stopped there, and keeps our stop when it is stopped here too", async () => {
+    const { input, bring } = await twoControlPlanes(more);
+    const stop = (path: string, factoryId: string, reason: string) =>
+      change(path, `INSERT INTO factory_stops (id, factory_id, reason, stopped_by, stopped_at) VALUES ('${reason}', '${factoryId}', '${reason}', 'operator', 'then')`);
+    stop(input.from, "films", "no captions");
+    stop(input.from, "fac", "their reason");
+    stop(input.dbPath, "fac", "our reason");
+    await run(bring());
+    expect(rows(input.dbPath, "factory_stops").map(({ factory_id, reason }) => [factory_id, reason])).toEqual([["fac", "our reason"], ["films", "no captions"]]);
+  });
+
   it("names a factory's review settings only when somebody changed them there", async () => {
     const { input, look } = await twoControlPlanes();
     const differAfter = async (sql: string) => {

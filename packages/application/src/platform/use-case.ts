@@ -10,7 +10,7 @@ import type { Arms } from "@domains/bandit-arms";
 import type { Rubrics } from "@domains/rubrics";
 import type { SpendLedger } from "@domains/spend";
 import { type ControlPlaneError, refuse } from "@factorify/runtime";
-import type { EventBus } from "./adapters";
+import type { AlertNotifier, EventBus } from "./adapters";
 import type { BackupRunner } from "../workflows/backup";
 import type { ConfigStore } from "./config-store";
 import type { Dispatch } from "../workflows/dispatch";
@@ -77,6 +77,7 @@ export interface ControlPlaneDeps {
   readonly workflowViews: WorkflowViews;
   readonly workerRegistry: WorkerRegistry;
   readonly alerts: Alerts;
+  readonly notifier: AlertNotifier;
   readonly runArtifacts: RunArtifacts;
   readonly runSpans: RunSpans;
   readonly build: ControlPlaneBuild;

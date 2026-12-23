@@ -12,7 +12,15 @@ export const AlertSchema = Schema.Struct({
   /** 1 once an operator has seen it, and 0 before. */
   acknowledged: Schema.Finite,
   created_at: Schema.String,
+  /** The factory and the run that it is about, where it is about one. */
+  factory_id: Schema.NullOr(Schema.String),
+  run_id: Schema.NullOr(Schema.String),
+  /** 1 when it waits for a person to do something, and 0 when they are only told. */
+  needs_you: Schema.Finite,
 });
+/** Whether an alert still waits for a person to do something. */
+export const waitsForYou = ({ acknowledged, needs_you }: { readonly acknowledged: number; readonly needs_you: number }): boolean => acknowledged === 0 && needs_you === 1;
+
 export type Alert = typeof AlertSchema.Type;
 
 /** What somebody did, or a worker or the control plane by itself. */

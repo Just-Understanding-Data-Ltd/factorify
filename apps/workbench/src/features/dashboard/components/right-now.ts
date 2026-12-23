@@ -1,4 +1,5 @@
 /** What is true at this moment, whatever days the page shows: what runs and waits, and what needs a person. */
+import { waitsForYou } from "@factorify/application/control-plane/schemas";
 import type { Html } from "effect/ui/html";
 import { SettingsRow } from "@wb/components/shared/settings-section";
 import { FromNow } from "@wb/components/shared/when";
@@ -44,7 +45,7 @@ export const Attention = <Msg>(
   h: Html.H<Msg>,
   { alerts, busy, now, onDismiss }: Pick<DashboardSnapshotData, "alerts"> & { readonly busy: boolean; readonly now: number | null; readonly onDismiss: (alertId: string) => Msg },
 ) => {
-  const open = alerts.filter(({ acknowledged }) => acknowledged === 0);
+  const open = alerts.filter(waitsForYou);
   if (open.length === 0) return null;
   const rows = open.map(({ created_at: since, detail, id, severity, title }) =>
     SettingsRow(h, {

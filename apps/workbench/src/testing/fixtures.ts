@@ -110,6 +110,7 @@ export const factoryRow = (id: string, over: Partial<FactoryRow> = {}): FactoryR
   workflow_version: null,
   reward_json: null,
   improve_json: null,
+  supervisor_json: null,
   agents: [],
   payloadFields: [],
   ...over,

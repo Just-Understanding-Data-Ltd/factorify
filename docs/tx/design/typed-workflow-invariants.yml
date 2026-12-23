@@ -526,6 +526,11 @@ invariants:
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/application/src/features/factories/approval.test.ts
+  - id: INV-WF-116
+    rule: "There shall be one list of notifications. Those that wait for a person to do something and that nobody has seen come first in it, and only they shall ring in the workbench and be emailed; the others are only listed. One that is told once in a while shall not be told again before that while is over."
+    enforcement: integration_test
+    subsystem: notifications
+    test_ref: packages/application/src/workflows/notify.test.ts
   - id: INV-WF-120
     rule: "A run shall read its arm's settings by the schemas of the workflow version it was created with, from what the arm was set to at that time, and with the default of each setting that the arm leaves out and that has one. When they do not fit, the run shall fail before it does or asks for anything, and name the arm, each setting that does not fit and what that one allows."
     enforcement: integration_test

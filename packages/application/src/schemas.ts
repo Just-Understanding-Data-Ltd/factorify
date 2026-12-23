@@ -6,3 +6,4 @@ export * from "./platform/words";
 export * from "./platform/calendar";
 export * from "./platform/live-event-names";
 export { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
+export { waitsForYou } from "@domains/audit/api";

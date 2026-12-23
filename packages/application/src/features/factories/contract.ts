@@ -1,8 +1,8 @@
 import { Schema } from "effect";
-import { FactoryApprovalSchema, FactoryInputFieldSchema, FactoryPayloadFieldSchema, FactorySchema, WorkflowDetailViewConfigSchema } from "@domains/factories/api";
+import { FactoryApprovalSchema, FactoryInputFieldSchema, FactoryPayloadFieldSchema, FactorySchema, FactoryStopSchema, WorkflowDetailViewConfigSchema } from "@domains/factories/api";
 import { CriterionSchema, RubricSchema } from "@domains/rubrics/api";
 import { ReasoningLevelSchema } from "@factorify/provider-core/model";
-import { ApprovalModeSchema, ArmStatusSchema, ImproveSchema, RewardFormulaSchema, UnitSchema } from "@factorify/sdk/factory-settings";
+import { ApprovalModeSchema, ArmStatusSchema, ImproveSchema, RewardFormulaSchema, SupervisorSchema, UnitSchema } from "@factorify/sdk/factory-settings";
 import { ReviewSettingsSchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { AgentSchema, AgentSettings } from "@factorify/sdk/settings";
 import { contract, DELETE, WRITE_IDEMPOTENT } from "../../platform/contract";
@@ -29,6 +29,8 @@ export const listFactories = contract({
         ...FactorySchema.fields,
         /** Who approves its work. */
         approval: FactoryApprovalSchema,
+        /** The stop that it is in; null while its runs start. Absent from an older control plane. */
+        stopped: Schema.optionalKey(Schema.NullOr(FactoryStopSchema)),
         /** The agents that its workflow names. */
         agents: Schema.Array(AgentSchema),
         /** What a new arm can set. */
@@ -98,6 +100,9 @@ export const getFactory = contract({
     approval: FactoryApprovalSchema.annotate({
       description: "Who approves its work, in the words of factories.setApproval, whether a person chose that (`isChosen`) and what its code says (`byCode`).",
     }),
+    stopped: Schema.NullOr(FactoryStopSchema).annotate({
+      description: "Why none of its queued runs starts, since when, and whether a person stopped it or its supervisor. Null while they start.",
+    }),
     reward: Schema.NullOr(RewardFormulaSchema).annotate({
       description:
         "What a run that passed earns its arm, from 0 to 1: the mean, by weight, of its score and of these metrics. A metric earns a part of `fullMarkAt`, or all of it from `hitAt` on, and counts as it was measured `afterHours` after the run. Null when the score alone counts.",
@@ -105,6 +110,10 @@ export const getFactory = contract({
     improve: Schema.NullOr(ImproveSchema).annotate({
       description:
         "The agents whose instructions proposals.create may improve, and what must stay as it is (`keep`). A proposal learns from what judges and people said, or with `learnFrom` from the runs that earned least and most, a `worst` and a `best` part of `minRuns` or more. Null when there are none.",
+    }),
+    supervisor: Schema.NullOr(SupervisorSchema).annotate({
+      description:
+        "The agent that looks after it: how often it is started (`every`), what it looks at (`prompt`), how far it may go (`may`, \"fix\" when absent), the command that must succeed before changed code is used (`test`), and how many fixes it may try before it asks for you (`tries`, 3 when absent). Null when nobody does.",
     }),
     review: Schema.toType(ReviewSettingsSchema).annotate({
       description:
@@ -209,6 +218,27 @@ export const applyApproval = contract({
   effects: WRITE_IDEMPOTENT,
 });
 
+export const stopFactory = contract({
+  id: "factories.stop",
+  summary: "Stop a factory: none of its queued runs starts until it is started again.",
+  details: "Runs under way go on, and more can be queued. No queue is stopped for it, so other factories go on as before. Once a person has stopped a factory, its supervisor cannot start it.",
+  auth: "tailscale-operator",
+  http: { method: "POST", path: "/v1/factories/:factoryId/stop" },
+  input: Schema.Struct({ ...FactoryIdInput.fields, reason: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(2000)))) }),
+  output: Schema.Struct({ ok: Schema.Literal(true), factoryId: Schema.String, stopped: FactoryStopSchema }),
+  effects: WRITE_IDEMPOTENT,
+});
+
+export const startFactory = contract({
+  id: "factories.start",
+  summary: "Start a factory that was stopped, whoever stopped it.",
+  auth: "tailscale-operator",
+  http: { method: "POST", path: "/v1/factories/:factoryId/start" },
+  input: FactoryIdInput,
+  output: Schema.Struct({ ok: Schema.Literal(true), factoryId: Schema.String }),
+  effects: WRITE_IDEMPOTENT,
+});
+
 export const contracts = [
   listFactories,
   getFactory,
@@ -221,4 +251,6 @@ export const contracts = [
   setApproval,
   resetApproval,
   applyApproval,
+  stopFactory,
+  startFactory,
 ] as const;

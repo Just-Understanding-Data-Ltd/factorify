@@ -18,6 +18,16 @@ export const FactoryApprovalSchema = Schema.Struct({
 });
 export type FactoryApproval = typeof FactoryApprovalSchema.Type;
 
+/** The stop that a factory is in: none of its queued runs starts until it is started again. */
+export const FactoryStopSchema = Schema.Struct({
+  /** Whether a person stopped it, and then only a person starts it again, or its supervisor. */
+  by: Schema.Literals(["operator", "supervisor"]),
+  /** Why, in words for a person; empty when a person gave none. */
+  reason: Schema.String,
+  at: Schema.String,
+});
+export type FactoryStop = typeof FactoryStopSchema.Type;
+
 /** What a factory is, as its vertical declares it, but for its agents, which are kept as JSON, and for who approves its work. */
 export const FactorySchema = Schema.Struct({
   id: Schema.String,
@@ -32,4 +42,5 @@ export const FactorySchema = Schema.Struct({
   workflow_version: Schema.NullOr(Schema.Finite),
   reward_json: Schema.NullOr(Schema.String),
   improve_json: Schema.NullOr(Schema.String),
+  supervisor_json: Schema.NullOr(Schema.String),
 });

@@ -66,6 +66,33 @@ describe("alerts", () => {
     expect(listed.slice(0, 2).map(({ id }) => id)).toEqual(["alt_open", "alt_99"]);
   });
 
+  // @spec INV-WF-116
+  it("puts what waits for a person before what they are only told, and keeps what each is about", async () => {
+    const { db, service } = setup();
+    const { id: waits } = await run(service.raiseDeduped({ ...andon, factoryId: "films", runId: "look-1" }));
+    db.update(alerts).set({ created_at: minutesAgo(60) }).run();
+    const { id: told } = await run(service.raiseDeduped({ ...andon, dedupeKey: "fixed", title: "Fixed and started again", factoryId: "films", needsYou: false }));
+    await run(service.raiseDeduped({ ...andon, dedupeKey: "elsewhere", factoryId: "other", needsYou: false }));
+    expect((await run(service.list({ factoryId: "films" }))).map(({ id, factory_id, run_id, needs_you }) => [id, factory_id, run_id, needs_you])).toEqual([
+      [waits, "films", "look-1", 1],
+      [told, "films", null, 0],
+    ]);
+    expect((await run(service.list())).map(({ id }) => id)[0]).toBe(waits);
+    // Once they have seen it, it is one of many, by when it came.
+    await run(service.acknowledge(waits ?? ""));
+    expect((await run(service.list({ factoryId: "films" }))).map(({ id }) => id)).toEqual([told, waits]);
+  });
+
+  it("acknowledges all that are open at once, and says how many", async () => {
+    const { service } = setup();
+    for (const dedupeKey of ["one", "two", "three"]) await run(service.raiseDeduped({ ...andon, dedupeKey }));
+    const [first] = await run(service.list());
+    await run(service.acknowledge(first?.id ?? ""));
+    expect(await run(service.acknowledgeAll())).toBe(2);
+    expect((await run(service.list())).every(({ acknowledged }) => acknowledged === 1)).toBe(true);
+    expect(await run(service.acknowledgeAll())).toBe(0);
+  });
+
   it("acknowledges an alert, and reports an unknown id", async () => {
     const { db, service } = setup();
     db.insert(alerts).values(createAlertsFactory({ id: "alt_a", acknowledged: 0 })).run();

@@ -28,7 +28,7 @@ const queue = {
   id: "default", kind: "intake", status: "active", min_concurrency: 1, max_concurrency: 4, cwnd: 2, ssthresh: 3,
   rtt_ewma_ms: null, consecutive_failures: 0, last_failure_sig: null, spend_cap_millicents: null, healthy_streak: 0, shrunk_at: null, updated_at: "2026-12-23T03:00:00Z", running: 1, limit: 4, adapting: false, last_signal: null,
 };
-const alert = { id: "alert-1", dedupe_key: "budget", kind: "budget", severity: "high", title: "Over budget", detail: "Nothing more is started today.", from_address: "", acknowledged: 0, created_at: "2026-12-23T01:20:00Z" };
+const alert = { id: "alert-1", dedupe_key: "budget", kind: "budget", severity: "high", title: "Over budget", detail: "Nothing more is started today.", from_address: "", acknowledged: 0, factory_id: null, run_id: null, needs_you: 1, created_at: "2026-12-23T01:20:00Z" };
 const snapshot: DashboardSnapshotData = {
   queues: [queue, { ...queue, id: "gpu", status: "paused" }],
   workers: [worker("studio-1"), worker("studio-2", { status: "draining" })],

@@ -59,15 +59,17 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
   const auditLog = makeAuditLog(db.orm);
   const instrumentation = makeInstrumentation(db, bus);
   const pacingSettings = () => configStore.getConfig().providerPacing;
+  const notifier = makeResendNotifier(resources.resendApiKey);
   const queueAndon = makeQueueAndonService({
     db,
     instrumentation,
     bus,
-    notifier: makeResendNotifier(resources.resendApiKey),
+    notifier,
     getConfig: configStore.getConfig,
   });
   const runSpans = makeRunSpans(db.orm);
   return {
+    notifier,
     db,
     configStore,
     dispatch,

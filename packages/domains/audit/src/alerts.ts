@@ -1,9 +1,9 @@
 /**
- * Operator alerts on the control-plane SQLite database: raised with a dedupe key so a repeating
- * condition (the same andon signature on a queue) raises one alert per cooldown, listed for the
- * workbench and acknowledged by an operator.
+ * What people are told of, in one list: raised with a dedupe key so a repeating condition (the same andon signature on
+ * a queue) raises one alert per cooldown, listed for the workbench and acknowledged by an operator. Some wait for a
+ * person to do something, and the others only tell them.
  */
-import { and, asc, desc, eq, gt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import type { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId } from "@factorify/runtime";
 import type { Alert } from "./api";
@@ -18,6 +18,10 @@ export interface AlertRaise {
   readonly fromAddress: string;
   /** An alert with the same key raised within this many minutes suppresses this one. */
   readonly cooldownMinutes: number;
+  readonly factoryId?: string | undefined;
+  readonly runId?: string | undefined;
+  /** False for one that asks nothing of a person. */
+  readonly needsYou?: boolean;
 }
 
 const MOST_ALERTS = 100;
@@ -50,6 +54,9 @@ export const raiseAlert = (db: ControlPlaneSqlite, params: AlertRaise): RaisedAl
       from_address: params.fromAddress,
       acknowledged: 0,
       created_at: new Date().toISOString(),
+      factory_id: params.factoryId ?? null,
+      run_id: params.runId ?? null,
+      needs_you: params.needsYou === false ? 0 : 1,
     })
     .run();
   return { inserted: true, id };
@@ -57,13 +64,25 @@ export const raiseAlert = (db: ControlPlaneSqlite, params: AlertRaise): RaisedAl
 
 /** The alerts service on the control-plane database. */
 export const makeAlerts = (db: ControlPlaneSqlite) => ({
-  /** 100 alerts: the open ones first, and the newest of each kind first. */
-  list: (): Effect.Effect<ReadonlyArray<Alert>, ControlPlaneError> =>
-    attempt("all", () => db.select().from(alerts).orderBy(asc(alerts.acknowledged), desc(alerts.created_at)).limit(MOST_ALERTS).all()),
+  /** 100 alerts, of one factory if it is named: those that still wait for a person first, and otherwise the newest first. */
+  list: ({ factoryId }: { readonly factoryId?: string | undefined } = {}): Effect.Effect<ReadonlyArray<Alert>, ControlPlaneError> =>
+    attempt("all", () =>
+      db
+        .select()
+        .from(alerts)
+        .where(factoryId === undefined ? undefined : eq(alerts.factory_id, factoryId))
+        .orderBy(asc(sql`${alerts.acknowledged} = 1 OR ${alerts.needs_you} = 0`), desc(alerts.created_at))
+        .limit(MOST_ALERTS)
+        .all(),
+    ),
 
   /** Mark an alert acknowledged. False when no alert has the id. */
   acknowledge: (id: string): Effect.Effect<boolean, ControlPlaneError> =>
     attempt("run", () => Number(db.update(alerts).set({ acknowledged: 1 }).where(eq(alerts.id, id)).run().changes) > 0),
+
+  /** Mark every open alert acknowledged, and answer how many there were. */
+  acknowledgeAll: (): Effect.Effect<number, ControlPlaneError> =>
+    attempt("run", () => Number(db.update(alerts).set({ acknowledged: 1 }).where(eq(alerts.acknowledged, 0)).run().changes)),
 
   /** `raiseAlert` in a transaction of its own. */
   raiseDeduped: (params: AlertRaise): Effect.Effect<RaisedAlert, ControlPlaneError> =>

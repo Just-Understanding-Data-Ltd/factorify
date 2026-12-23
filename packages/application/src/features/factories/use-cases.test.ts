@@ -53,6 +53,7 @@ describe("one factory as one document", () => {
     arms: { direct: { settings: { tone: "direct" } }, dry: { settings: { tone: "dry" }, model: "opus", agents: { writer: { reasoning: "high" } }, status: "candidate" } },
     reward: { scoreWeight: 1, metrics: [{ metric: "views", weight: 2, fullMarkAt: 1000 }] },
     improve: { agents: ["writer"], keep: ["Name every place"] },
+    supervisor: { agent: Agent("supervisor", { reasoning: "high" }), every: "1 day", prompt: "Look at the new guides." },
     review: { quickTags: ["Too long"] },
     unit: { name: "guide" },
   });
@@ -99,8 +100,10 @@ describe("one factory as one document", () => {
         { id: "town-guide-dry", name: "dry", status: "candidate", model: "opus", agents: { writer: { reasoning: "high" } }, settings: { tone: "dry" } },
       ],
       approval: { mode: "auto_approve", minScore: 90, isChosen: false, byCode: { mode: "auto_approve", minScore: 90 } },
+      stopped: null,
       reward: { scoreWeight: 1, metrics: [{ metric: "views", weight: 2, fullMarkAt: 1000 }] },
       improve: { agents: ["writer"], keep: ["Name every place"] },
+      supervisor: { agent: { name: "supervisor", reasoning: "high" }, every: "1 day", prompt: "Look at the new guides." },
       review: { ...DEFAULT_REVIEW_SETTINGS, quickTags: ["Too long"] },
     });
   })));
@@ -122,8 +125,10 @@ describe("one factory as one document", () => {
       rubric: { id: "rb", name: "Rubric", version: "1", passMark: 80, criteria: [{ label: "clear" }] },
       arms: [{ id: "arm-1", name: "one", status: "active", settings: { tone: "dry" } }],
       approval: { mode: "needs_human_approve", minScore: null, isChosen: false, byCode: { mode: "needs_human_approve", minScore: null } },
+      stopped: null,
       reward: null,
       improve: null,
+      supervisor: null,
       review: DEFAULT_REVIEW_SETTINGS,
     });
   })));

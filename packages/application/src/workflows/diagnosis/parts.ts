@@ -1,11 +1,12 @@
 /** What a run's diagnosis and the system's say alike. */
 import { Option } from "effect";
+import type { FactoryStopRow } from "@domains/factories";
 import type { Worker } from "@domains/hosts";
 import type { QueueRefusal } from "@domains/queues";
 import { decodeStrings } from "@factorify/runtime";
 import type { ClaimExplanation } from "../dispatch";
 import type { Finding } from "../../platform/schemas-diagnosis";
-import { ago, dollars, duration, START_WORKER, workerName } from "../../platform/words";
+import { ago, dollars, duration, oneLine, sentence, START_WORKER, workerName } from "../../platform/words";
 
 /** How many workers or runs a sentence names before it only counts the rest. */
 export const NAMED = 5;
@@ -23,6 +24,17 @@ export const isDraining = (worker: Worker): Pick<Finding, "text" | "todo"> => ({
   text: `${nameOf(worker)} is draining: it takes nothing new until it is started again.`,
   todo: `Start it again on its machine: ${START_WORKER}`,
 });
+
+/** `factory` is how the sentence calls it, such as `Its factory`. */
+export const factoryStopped = (factory: string, { factory_id, stopped_by, stopped_at, reason }: FactoryStopRow, now: number): Finding => {
+  const who = stopped_by === "operator" ? "a person" : "its supervisor";
+  const why = reason === "" ? "" : `: ${oneLine(reason)}`;
+  return {
+    code: "factory_stopped",
+    text: sentence(`${factory} was stopped by ${who} ${ago(stopped_at, now)}${why}`),
+    todo: `Start it again: pnpm factorify cp factories.start --factoryId ${factory_id}`,
+  };
+};
 
 export const resumeQueue = (queueId: string): string => `Resume it: pnpm factorify cp queues.resume --queueId ${queueId}`;
 
