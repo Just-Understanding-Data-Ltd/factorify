@@ -145,7 +145,6 @@ export const SchedulesPage = Html.component({
         PageHeader(h, {
           title: "Schedules",
           text: "Runs that start by themselves: at the times you choose, or when another app calls.",
-          icon: CalendarDaysIcon,
           onRefresh: Message.Refreshed(),
           actions: [
             Button(h, { size: "xs" })

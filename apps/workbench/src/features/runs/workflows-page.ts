@@ -18,7 +18,7 @@ import { RowLink, workflowColumns } from "@wb/features/runs/run-rows";
 import { StartRun, startable } from "@wb/features/runs/start-run";
 import { fmtFromNow } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
-import { GitBranchIcon, PlusIcon } from "@wb/lib/icons";
+import { PlusIcon } from "@wb/lib/icons";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
 import { lastLoaded, loadedOr } from "@wb/lib/results";
 import { navigatePush, navigateReplace, navigateTable, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
@@ -274,7 +274,7 @@ export const WorkflowsPage = Html.component({
 
     return h.div.class("space-y-4").children(
       h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-        PageTitle(h, { title: "Workflows", text: "Every run of every factory, the newest first. Open one to see its steps and what its agents said.", icon: GitBranchIcon }),
+        PageTitle(h, { title: "Workflows", text: "Every run of every factory, the newest first. Open one to see its steps and what its agents said." }),
         h.div.class("flex flex-wrap items-center justify-between gap-3 max-sm:w-full").children(liveness(), canStart && startButton()),
       ),
       filters,

@@ -155,7 +155,6 @@ export const BenchmarksPage = Html.component({
           PageHeader(h, {
             title: "Benchmarks",
             text: "Keep past runs as cases and compare arms on them. The scores are estimates from past results: no arm is run.",
-            icon: SparklesIcon,
             onRefresh: BenchMsg.Refresh(),
             actions: [
               Button(h, { size: "xs" })

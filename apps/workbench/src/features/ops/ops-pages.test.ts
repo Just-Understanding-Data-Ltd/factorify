@@ -59,7 +59,7 @@ describe("the pages that list what happened", () => {
   it("say what they are, and can be read again, also after that has failed", () => {
     HtmlScene.start(EventsPage, {}).loadFailed("page", busy).expect(title("Events")).toExist().click(button("Refresh")).expectHas(refresh("events"));
     HtmlScene.start(EventsPage, {}).loadFailed("page", busy).click(button("Retry")).expectHas(refresh("events"));
-    HtmlScene.start(AuditPage, {}).loadFailed("page", busy).expect(title("Audit Log")).toExist().click(button("Refresh")).expectHas(refresh("audit"));
+    HtmlScene.start(AuditPage, {}).loadFailed("page", busy).expect(title("Audit log")).toExist().click(button("Refresh")).expectHas(refresh("audit"));
     HtmlScene.start(AuditPage, {}).loadFailed("page", busy).click(button("Retry")).expectHas(refresh("audit"));
     HtmlScene.start(SessionsPage, {}).loadFailed("sessions", busy).expect(title("Agent sessions")).toExist().click(button("Refresh")).expectHas(refresh("sessions"));
     HtmlScene.start(SessionsPage, {}).loadFailed("sessions", busy).click(button("Retry")).expectHas(refresh("sessions"));

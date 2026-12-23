@@ -35,7 +35,7 @@ export const EventsPage = Html.component({
   },
 }).make({
   init: () => ({ history: [] }),
-  head: () => [Head.title("Events Stream · Factorify")],
+  head: () => [Head.title("Events · Factorify")],
   update: ($, msg) =>
     EventsMsg.match(msg, {
       Refresh: () => $.run(refresh("events")),
@@ -175,7 +175,7 @@ export const AuditPage = Html.component({
   },
 }).make({
   init: () => ({ history: [] }),
-  head: () => [Head.title("Audit Log · Factorify")],
+  head: () => [Head.title("Audit log · Factorify")],
   update: ($, msg) =>
     AuditMsg.match(msg, {
       Refresh: () => $.run(refresh("audit")),
@@ -187,7 +187,7 @@ export const AuditPage = Html.component({
     }),
   view: (h, model) => {
     return h.div.class("space-y-4").children(
-      PageHeader(h, { title: "Audit Log", text: "What was changed and by whom, the newest first. Nothing in it can be changed.", onRefresh: AuditMsg.Refresh() }),
+      PageHeader(h, { title: "Audit log", text: "What was changed and by whom, the newest first. Nothing in it can be changed.", onRefresh: AuditMsg.Refresh() }),
       QueryView(h, h.queries.page, {
         onRetry: AuditMsg.Refresh(),
         emptyTitle: "No audit records yet",
