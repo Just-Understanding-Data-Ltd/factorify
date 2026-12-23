@@ -81,6 +81,8 @@ const FailureSchema = Schema.Struct({
   errorMessage: Schema.optional(Schema.String),
   /** What failed the workflow, by its name. */
   errorStep: Schema.optional(Schema.String),
+  /** The step that failed had a cost by then. */
+  paid: Schema.optional(Schema.Boolean),
 });
 type AttemptFailure = typeof FailureSchema.Type;
 

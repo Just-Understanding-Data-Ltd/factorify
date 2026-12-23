@@ -19,6 +19,7 @@ import {
   findCompletingRun,
   findRunInput,
   findTwin,
+  hadCost,
   twinRefusal,
   inputFinder,
   isSafeRunId,
@@ -322,7 +323,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           // A worker that was stopped, and could not deregister, hands the run back like one that did.
           const mayRetry = cancelRequest === undefined && !input.ok && input.retryable === true;
           const isReleased = mayRetry && input.errorSignature === SHUTDOWN_SIGNATURE;
-          const { used, made } = attemptsUsed(deps.db.orm, input.runId, { at: ts, signature: input.errorSignature });
+          const paid = !input.ok && hadCost(deps.db.orm, input);
+          const { used, made } = attemptsUsed(deps.db.orm, input.runId, { at: ts, signature: input.errorSignature, paid });
           const retryAt = mayRetry && !isReleased && used < retry.maxAttempts ? nextNotBefore(made, retry, new Date(ts)) : null;
           const nextStatus =
             cancelRequest !== undefined ? "cancelled" : input.ok ? "passed" : isReleased || retryAt !== null ? "queued" : "failed";
@@ -430,7 +432,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             outcome: isReleased ? "released" : nextStatus === "queued" ? "retried" : nextStatus,
             failure:
               retryAt !== null || nextStatus === "failed"
-                ? { errorSignature: input.errorSignature, errorMessage: input.errorMessage, errorStep: options?.errorStep }
+                ? { errorSignature: input.errorSignature, errorMessage: input.errorMessage, errorStep: options?.errorStep, ...(paid ? { paid } : {}) }
                 : undefined,
             actor: `worker:${workerId}`,
             at: ts,

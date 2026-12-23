@@ -22,9 +22,9 @@ const queueFor = (load: WorkerLoad | null, need: string) =>
 const retry = (deps: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow, retryAt: string, config: FactorifyConfig, now: number) =>
   attempt("read the attempts of a run", (): Finding => {
     const last = endedAttempts(deps.db.orm, run.id).at(-1);
+    const { errorSignature: signature, paid = false } = last?.failure ?? {};
     const { used, noRoomSince } = attemptsUsed(deps.db.orm, run.id, { at: new Date(now).toISOString() });
-    const signature = last?.failure?.errorSignature;
-    if (noRoomSince !== undefined && signature?.startsWith(NO_ROOM)) {
+    if (noRoomSince !== undefined && signature?.startsWith(NO_ROOM) && !paid) {
       const since = new Date(noRoomSince).toISOString();
       const said = errorText(last?.failure?.errorMessage, signature);
       const text = `It waits for ${signature.slice(NO_ROOM.length)} to have room again. It has had none for ${duration(now - noRoomSince)}. The run asks again in ${duration(Date.parse(retryAt) - now)}. For a day, that uses up none of its tries. The last answer: ${sentence(said)}`;

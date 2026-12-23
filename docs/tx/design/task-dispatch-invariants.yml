@@ -373,7 +373,7 @@ invariants:
     subsystem: queues
     test_ref: packages/domains/queues/src/queued-runs.test.ts
   - id: INV-DISPATCH-086
-    rule: "When an attempt fails because a provider has no room, with a signature that starts with provider_rate_limit_, it shall not count against the retry limit while less than 24 hours have passed since the first such failure after the run last finished a step or an eval, or was last resumed by an operator. The control plane shall queue the run again after the retry backoff, which grows with every such attempt up to max_interval, and the run's diagnosis shall name the provider and say since when it has had no room and when it is asked again. After the 24 hours all of those attempts shall count."
+    rule: "When an attempt fails because a provider has no room, with a signature that starts with provider_rate_limit_, and the step that failed had no cost of its own in that attempt, it shall not count against the retry limit while less than 24 hours have passed since the first such failure after the run last finished a step or an eval, or was last resumed by an operator. The control plane shall queue the run again after the retry backoff, which grows with every such attempt up to max_interval, and the run's diagnosis shall name the provider and say since when it has had no room and when it is asked again. After the 24 hours all of those attempts shall count. An attempt whose step had a cost shall count at once, so that a key does not pay for the start of the same answer all day."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts

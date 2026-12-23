@@ -4,8 +4,10 @@ import type { ApprovalMode } from "./factory-settings";
 import { JournalError, type RunJournal } from "./journal";
 import {
   type AskedAgent,
+  type EntryError,
   type EntryKind,
   type EntryOutcome,
+  type FailedTry,
   type Feedback,
   HUMAN_APPROVAL_SIGNAL,
   isNote,
@@ -129,7 +131,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   let cancelling = false;
   let attempt = 0;
   /** The attempts that failed since the last step or verdict finished. */
-  let failures: ReadonlyArray<{ readonly at: number; readonly signature?: string }> = [];
+  let failures: ReadonlyArray<FailedTry> = [];
   const hasTriesLeft = (failed = failures): boolean => triesUsed(failed, now).used < maxAttempts;
   let spent = 0;
   let seq = 0;
@@ -221,6 +223,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
         const reply = answer();
         return isRefusal(reply) ? reply : Effect.succeed(copy(reply));
       });
+    const failure = (step: string, { signature }: EntryError): FailedTry => ({ at: now, signature, paid: paid.has(`${mine} ${step}`) });
     /** An attempt's step costs something once, however often and in whichever way that is reported. Also after the lease was lost. */
     const pay = (name: string, millicents = 0): boolean => {
       const key = `${mine} ${name}`;
@@ -283,7 +286,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
             if (counts) entry.costMillicents += costMillicents;
             if (entry.outcome) return { next: "continue", outcome: entry.outcome };
             if (isTooLarge(outcome)) return refuse(`The value of step "${name}" is too large`);
-            if (!outcome.ok && retryable && hasTriesLeft([...failures, { at: now, signature: outcome.error.signature }])) return { next: "retry" };
+            if (!outcome.ok && retryable && hasTriesLeft([...failures, failure(name, outcome.error)])) return { next: "retry" };
             finish(entry, outcome);
             entry.attempt = mine;
             entry.score = score;
@@ -328,7 +331,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
         }),
       leave: (because) =>
         leased(() => {
-          if (because.reason === "retry") failures = [...failures, { at: now, signature: because.error.signature }];
+          if (because.reason === "retry") failures = [...failures, failure(because.step, because.error)];
           if (cancelling) {
             status = "cancelled";
           } else if (because.reason === "retry") {

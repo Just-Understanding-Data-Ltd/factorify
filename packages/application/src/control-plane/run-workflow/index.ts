@@ -23,6 +23,7 @@ import {
   finishedEntries,
   finishEntry,
   forgottenValue,
+  hadCost,
   holdRunForReview,
   holdsRunLease,
   lastSentBack,
@@ -251,7 +252,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           const oversize = tooLarge(outcome, `step "${name}"`);
           if (oversize) return oversize;
           if (!outcome.ok && input.retryable === true) {
-            const { used } = attemptsUsed(orm, runId, { at, signature: outcome.error.signature });
+            const { used } = attemptsUsed(orm, runId, { at, signature: outcome.error.signature, paid: hadCost(orm, { runId, attempt, stageId: name }) });
             if (used < deps.getConfig().retry.maxAttempts) return { reply: { next: "retry" }, ...(noteRetry(orm, row, at) ? { reported: run } : {}) };
           }
           finishEntry(orm, row, { outcome, at, attempt, workerId, durationMs: input.durationMs, score, blockers, artifact, agents });

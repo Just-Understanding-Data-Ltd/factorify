@@ -114,6 +114,19 @@ describe("a queued run", () => {
     ]);
   }));
 
+  // @spec INV-DISPATCH-086
+  test("has used up a try when what found no room had cost something", () => Effect.gen(function* () {
+    yield* t.push("r1");
+    const error = { signature: "provider_rate_limit_claude", message: "The usage limit is reached" };
+    const attempt = yield* t.take("r1");
+    yield* attempt.startStep("draw");
+    yield* attempt.finishStep("draw", { ok: false, error }, { retryable: true, costMillicents: 40 });
+    yield* attempt.retry("draw", error);
+    expect((yield* findings("r1")).map(({ code, text }) => [code, text])).toEqual([
+      ["retry_waits", 'It tries again in 30 seconds: attempt 2 of 3 at "draw". The last one failed: The usage limit is reached (provider_rate_limit_claude).'],
+    ]);
+  }));
+
   test("waits to try again after its worker went away", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* (yield* t.take("r1")).startStep("write");

@@ -40,12 +40,18 @@ export const WORKER_LOST = "worker_lost";
 export const NO_ROOM = "provider_rate_limit_";
 /** Room can take hours to come back, and a run that waits for it has done nothing wrong. A day later its tries count after all. */
 const NO_ROOM_LIMIT_MS = 86_400_000;
-/** How many of a step's failed tries count against the limit, and since when it waits for room, while it does. */
-export const triesUsed = (
-  failed: ReadonlyArray<{ readonly at: number; readonly signature?: string | undefined }>,
-  now: number,
-): { readonly used: number; readonly noRoomSince?: number } => {
-  const others = failed.filter(({ signature = "" }) => !signature.startsWith(NO_ROOM));
+/** An attempt that failed for now, and whether its step had a cost by then. */
+export interface FailedTry {
+  readonly at: number;
+  readonly signature?: string | undefined;
+  readonly paid?: boolean | undefined;
+}
+/**
+ * How many of a step's failed tries count against the limit, and since when it waits for room, while it does.
+ * One that was paid for always counts, or a key could pay for the start of the same answer all day.
+ */
+export const triesUsed = (failed: ReadonlyArray<FailedTry>, now: number): { readonly used: number; readonly noRoomSince?: number } => {
+  const others = failed.filter(({ signature = "", paid = false }) => paid || !signature.startsWith(NO_ROOM));
   const noRoomSince = failed.find((each) => !others.includes(each))?.at;
   return noRoomSince === undefined || now - noRoomSince >= NO_ROOM_LIMIT_MS ? { used: failed.length } : { used: others.length, noRoomSince };
 };
