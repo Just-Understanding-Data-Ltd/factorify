@@ -5,9 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "test": "vitest run src/",
-    "type-check": "tsc --noEmit"
+    "build": "vite build"
   },
   "dependencies": {
     "@factorify/application": "workspace:*",

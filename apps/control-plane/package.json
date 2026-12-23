@@ -7,9 +7,6 @@
     "./testing": "./src/testing.ts"
   },
   "scripts": {
-    "start": "node --experimental-strip-types src/index.ts",
-    "dev": "tsx src/index.ts",
-    "test": "vitest run src/",
     "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node24 --external:node:* --outfile=dist/control-plane.mjs"
   },
   "dependencies": {

@@ -348,7 +348,6 @@ if (isMain) {
   const port = Number(process.env.FACTORIFY_PORT ?? CONTROL_PLANE_DEFAULTS.port);
   const dbPath = process.env.FACTORIFY_SQLITE_PATH ?? CONTROL_PLANE_DEFAULTS.sqlitePath;
   const verticalsDir = process.env.FACTORIFY_VERTICALS_DIR ?? resolve(process.cwd(), "verticals");
-  const webDistDir = process.env.FACTORIFY_WEB_DIST_DIR ?? resolve(process.cwd(), "apps/workbench/dist");
   const r2Config = r2FromEnv(process.env);
   const missing = missingR2Settings(process.env);
   if (missing.length > 0) {
@@ -362,7 +361,7 @@ if (isMain) {
       dbPath,
       configPath: process.env.FACTORIFY_CONFIG_PATH ?? CONTROL_PLANE_DEFAULTS.configPath,
       verticalsDir,
-      webDistDir,
+      webDistDir: resolve(process.cwd(), "apps/workbench/dist"),
       version: codeVersion(),
       ...(process.env.FACTORIFY_ARTIFACTS_ROOT ? { allowedArtifactsRoot: process.env.FACTORIFY_ARTIFACTS_ROOT } : {}),
       ...(process.env.FACTORIFY_WORKER_TOKEN ? { workerBearerToken: process.env.FACTORIFY_WORKER_TOKEN } : {}),
