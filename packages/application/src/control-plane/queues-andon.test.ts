@@ -511,7 +511,7 @@ describe("the queue of a push or a topic proposal", () => {
 });
 
 describe("completeWorkerRun lease expiry", () => {
-  // @spec INV-DISPATCH-011
+  // @spec INV-DISPATCH-011, INV-DISPATCH-055
   it("refuses a completion at lease_expires_at with conflict, leaves the run running and records its spend once", async () => {
     const { push, claim, complete, row, spendOf } = await setup();
     await push("r1");

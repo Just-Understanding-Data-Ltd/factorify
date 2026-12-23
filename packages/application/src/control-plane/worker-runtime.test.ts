@@ -120,7 +120,7 @@ describe("abortedAttemptReport", () => {
     });
   });
 
-  // @spec INV-DISPATCH-016
+  // @spec INV-DISPATCH-015, INV-DISPATCH-016
   it("reports nothing for an aborted attempt with no spend", () => {
     expect(abortedAttemptReport({ runId: "run_1", attempt: 2 }, { ...outcome, costMillicents: 0 }, "lease_lost")).toBeUndefined();
     expect(abortedAttemptReport({ runId: "run_1", attempt: 2 }, { stageId: "render", durationMs: 5 }, "shutdown")).toBeUndefined();

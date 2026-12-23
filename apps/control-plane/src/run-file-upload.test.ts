@@ -91,6 +91,7 @@ describe("files a worker sends for a run it holds", () => {
     expect(await (await fetch(`${base}/v1/artifacts/run_a/clip.mp4`)).text()).toBe("first");
   });
 
+  // @spec INV-DISPATCH-001
   it.each([
     ["a name that climbs", { name: "..%2F..%2Fescape.txt" }, 400],
     ["a name with a backslash", { name: "a%5Cb.txt" }, 400],
@@ -101,6 +102,7 @@ describe("files a worker sends for a run it holds", () => {
     ["no hash", { sha: "" }, 400],
     ["an attempt that is no number", { attempt: "two" }, 400],
     ["another worker", { worker: "w2" }, 409],
+    ["no attempt", { attempt: "" }, 400],
     ["an earlier attempt", { attempt: "1" }, 409],
     ["a run that does not exist", { run: "run_b" }, 409],
     ["a wrong token", { auth: "Bearer guess" }, 401],

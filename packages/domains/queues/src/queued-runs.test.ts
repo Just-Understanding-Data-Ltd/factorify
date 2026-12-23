@@ -21,6 +21,7 @@ const setup = () => {
 };
 
 describe("the runs in line", () => {
+  // @spec INV-DISPATCH-058
   it("go by priority over all active queues, then by age, and those of one moment in the order they came", () => {
     const { add, ids } = setup();
     expect(ids()).toEqual([]);

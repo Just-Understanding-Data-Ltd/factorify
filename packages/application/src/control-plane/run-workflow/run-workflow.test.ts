@@ -355,6 +355,25 @@ describe("retries", () => {
     yield* run.startStep("write");
     expect(yield* run.finishStep("write", failed("http_503"), { retryable: true })).toEqual({ next: "retry" });
   })));
+
+  // @spec INV-DISPATCH-009, INV-WF-010
+  it("waits as after a first loss again, once a step was finished since the last one", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const loseIt = Effect.gen(function* () {
+      yield* t.take("r1");
+      t.db.raw.prepare(`UPDATE factory_runs SET lease_expires_at = ? WHERE id = 'r1'`).run(new Date().toISOString());
+      yield* sweepControlPlane(t.deps, new Date());
+      const waitMs = Date.parse(t.runRow("r1").not_before ?? "") - Date.now();
+      later(waitMs);
+      yield* t.register("w1");
+      return waitMs / 1000;
+    });
+    expect([yield* loseIt, yield* loseIt]).toEqual([30, 60]);
+    const run = yield* t.take("r1");
+    yield* run.step("write");
+    yield* run.elsewhere("next", []);
+    expect(yield* loseIt).toBe(30);
+  })));
 });
 
 describe("claiming", () => {
@@ -400,7 +419,7 @@ describe("claiming", () => {
     expect(t.runRow("r1").required_capabilities).toBeNull();
   })));
 
-  // @spec INV-WF-026
+  // @spec INV-DISPATCH-006, INV-WF-026
   it("gives a run that needs two capabilities only to a worker that has both, with room in each", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.register("gpu", { capabilities: ["gpu"] });
     yield* t.register("both", { capabilities: ["gpu", "render"] });
@@ -411,7 +430,7 @@ describe("claiming", () => {
     expect((yield* t.claim("both", ["gpu", "render"]))?.id).toBe("r1");
   })));
 
-  // @spec INV-WF-062
+  // @spec INV-DISPATCH-006, INV-DISPATCH-058, INV-WF-062
   it("tells a worker what the first run in line needs that it had no room for, and gives it the next one", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.register("gpu", { capabilities: ["film", "thumb"] });
     const ask = (workerId: string, available: ReadonlyArray<string>) => claimRun.run(t.deps, { workerId, available });
@@ -428,6 +447,7 @@ describe("claiming", () => {
     expect(yield* ask("gpu", ["film", "thumb"])).toEqual({ job: null });
   })));
 
+  // @spec INV-DISPATCH-053
   it("gives one run to one of two workers that ask at once", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.register("w2");
     yield* t.push("r1");

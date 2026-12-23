@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { run } from "@factorify/testing/testing";
+import { controlPlaneCatalog } from "../catalog";
 import type { SqliteDb } from "../db/sqlite";
 import { abortedAttemptReport, leaseRenewalAbort } from "../worker-runtime";
 import { claimForW1, openFactoryTestDeps, openQueuedRunTestDeps, pushRun, registerArticleWorker } from "../run-workflow/testing";
@@ -12,14 +13,15 @@ import { registerWorker, renewWorkerLease } from "./workers";
 // Worker calls on a claimed run, run through each use case's full pipeline (precondition, input
 // decoding, handler) as every adapter runs them, against the exact production DDL.
 
-/** A hash of every table's rows, so "changed nothing" covers the whole database. */
-const databaseHash = (db: SqliteDb): string =>
+/** A hash of the rows of every table, or of every one but `except`, so "changed nothing" covers the whole database. */
+const databaseHash = (db: SqliteDb, except = ""): string =>
   createHash("sha256")
     .update(
       JSON.stringify(
         db.raw
           .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
           .all()
+          .filter(({ name }) => name !== except)
           .map((row) => db.raw.prepare(`SELECT * FROM "${String(row.name)}" ORDER BY rowid`).all()),
       ),
     )
@@ -32,31 +34,55 @@ const setup = async () => {
   return testDeps;
 };
 
-/** Every worker call on a run, completion last since it ends the attempt. */
-const WITHOUT_ATTEMPT: ReadonlyArray<readonly [string, object]> = [
-  ["workers.renewLease", { workerId: "w1", runId: "run_a", leaseTtlSec: 120 }],
-  ["workers.complete", { workerId: "w1", runId: "run_a", stageId: "script", ok: true, durationMs: 5, costMillicents: 300 }],
+/** Every call of a worker on a run it holds, in an order in which all succeed: the last one ends the attempt. */
+const ON_A_CLAIMED_RUN: ReadonlyArray<readonly [string, object]> = [
+  ["workers.renewLease", { leaseTtlSec: 120 }],
+  ["workers.openRun", {}],
+  ["workers.startStep", { name: "script", kind: "step" }],
+  ["workers.stopStep", { name: "script", costMillicents: 5 }],
+  ["workers.finishStep", { name: "script", kind: "step", outcome: { ok: true, value: "text" }, durationMs: 5, costMillicents: 300 }],
+  ["workers.askWait", { wait: { kind: "signal", name: "reply" } }],
 ];
+/** The calls that give the run up. */
+const GIVING_IT_UP: typeof ON_A_CLAIMED_RUN = [
+  ["workers.leaveRun", { because: { reason: "elsewhere", step: "draw", needs: ["gpu"] } }],
+  ["workers.finishRun", { outcome: { ok: true, value: "text" } }],
+  ["workers.complete", { stageId: "script", ok: false, durationMs: 5, costMillicents: 300 }],
+];
+/** What a worker writes about a run's conversations and files, which is kept whichever attempt it came from. */
+const NAMES_NO_ATTEMPT = ["enrichments.upsert", "sessions.upsert", "transcripts.recordMessage", "transcripts.recordStreamItem"];
 
 describe("worker calls name their attempt", () => {
   // @spec INV-DISPATCH-001
-  it("refuses a renewal or completion without an attempt with bad_request, changing nothing", async () => {
+  it("refuses every call on a claimed run without the attempt, or with another one, changing nothing", async () => {
+    const calls = [...ON_A_CLAIMED_RUN, ...GIVING_IT_UP];
+    const aboutARun = controlPlaneCatalog.filter(({ auth, input }) => auth === "worker-bearer" && JSON.stringify(Schema.toJsonSchemaDocument(input)).includes('"runId":'));
+    expect(aboutARun.map(({ id }) => id).sort()).toEqual([...calls.map(([id]) => id), ...NAMES_NO_ATTEMPT].sort());
+
     const { db, deps } = await setup();
-    for (const [id, raw] of WITHOUT_ATTEMPT) {
-      const before = databaseHash(db);
-      expect(await run(failureCode(execute(deps, id, raw))), id).toBe("bad_request");
-      expect(databaseHash(db), id).toBe(before);
+    // A renewal that is refused is an event, and nothing else.
+    const state = () => databaseHash(db, "factory_events");
+    const before = state();
+    for (const [id, raw] of calls) {
+      const call = { ...raw, workerId: "w1", runId: "run_a" };
+      expect(await run(failureCode(execute(deps, id, call))), id).toBe("bad_request");
+      const other = execute(deps, id, { ...call, attempt: 2 });
+      if (id === "workers.renewLease") expect((await run(other)).output).toMatchObject({ renewed: false });
+      else expect(await run(failureCode(other)), id).toBe("conflict");
+      expect(state(), id).toBe(before);
     }
     db.raw.close();
   });
 
   // @spec INV-DISPATCH-001
   it("accepts the same calls once they name the claimed attempt", async () => {
-    const { db, deps } = await setup();
-    for (const [id, raw] of WITHOUT_ATTEMPT) {
-      expect(await run(failureCode(execute(deps, id, { ...raw, attempt: 1 }))), id).toBe("succeeded");
+    for (const last of GIVING_IT_UP) {
+      const { db, deps } = await setup();
+      for (const [id, raw] of [...ON_A_CLAIMED_RUN, last]) {
+        expect(await run(failureCode(execute(deps, id, { ...raw, workerId: "w1", runId: "run_a", attempt: 1 }))), id).toBe("succeeded");
+      }
+      db.raw.close();
     }
-    db.raw.close();
   });
 });
 

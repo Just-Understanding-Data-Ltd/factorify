@@ -52,9 +52,6 @@ architecture: |
   The settings are in the [retry], [schedules] and [retention] sections of config.toml.
 
   ## Also held, without an id
-  - A queued run is claimed by one worker only, and never by one that is offline or draining.
-  - What a completion cost is recorded once, however often it is sent, and also when its lease was lost.
-  - The enforced global daily spend cap stops new claims.
   - A lease's length is kept within bounds, whatever the worker asks for.
   - A push takes at most 500 items.
 
@@ -70,7 +67,7 @@ data_model: |
 
 invariants:
   - id: INV-DISPATCH-001
-    rule: "When a worker renews a lease or completes an attempt, the control plane shall require the attempt number from its claim and shall refuse a request without one with bad_request, changing nothing."
+    rule: "Every call by which a worker renews, opens, carries out, leaves or ends a run it claimed, or sends a file for it, shall carry the attempt number from its claim, and the control plane shall refuse one without it with bad_request, changing nothing. With another attempt's number a renewal shall be answered renewed false and any other call shall be refused with conflict, changing nothing of the run but the spend it reports (INV-DISPATCH-011). What a worker writes to a run's conversations and enrichments names no attempt."
     enforcement: integration_test
     subsystem: leases
     test_ref: packages/application/src/control-plane/use-cases/workers.test.ts
@@ -140,7 +137,7 @@ invariants:
     subsystem: worker-runtime
     test_ref: packages/application/src/control-plane/worker-runtime.test.ts
   - id: INV-DISPATCH-015
-    rule: "If an attempt's abort signal fires before its agent process is spawned, then the worker runtime shall never spawn it and shall report the attempt as lease lost."
+    rule: "If an attempt's abort signal fires before its agent process is spawned, then the worker runtime shall never spawn it. It shall report a cancelled attempt always, and one that lost its lease or was stopped with its worker only when it still owes spend (INV-DISPATCH-016)."
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/providers/core/src/process.test.ts
@@ -225,12 +222,12 @@ invariants:
     subsystem: workers
     test_ref: packages/application/src/control-plane/run-workflow/spend-caps.test.ts
   - id: INV-DISPATCH-032
-    rule: "While queues are adaptive, the control plane shall keep each queue's limit between its min_concurrency (at least 1) and its max_concurrency, whatever runs report and however the bounds change, and shall lease a run only while fewer of the queue's runs than that limit are running."
+    rule: "While queues are adaptive, the control plane shall keep each queue's limit between its min_concurrency (at least 1) and its max_concurrency, whatever runs report and however the bounds change, and shall lease a run only while fewer of the queue's runs than that limit are running. A queue that keeps failing the same way runs one at a time all the same (INV-DISPATCH-037), which leaves its limit alone."
     enforcement: integration_test
     subsystem: queues
     test_ref: packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts
   - id: INV-DISPATCH-033
-    rule: "While adaptive queues are switched off, the control plane shall admit runs up to max_concurrency and shall leave every queue's limit, streak, cooldown and last signal as they are."
+    rule: "While adaptive queues are switched off, the control plane shall admit runs up to max_concurrency, or one at a time as INV-DISPATCH-037 says, and shall leave every queue's limit, streak, cooldown and last signal as they are."
     enforcement: integration_test
     subsystem: queues
     test_ref: packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts
@@ -294,6 +291,26 @@ invariants:
     enforcement: integration_test
     subsystem: diagnosis
     test_ref: packages/application/src/control-plane/diagnosis/system-diagnosis.test.ts
+  - id: INV-DISPATCH-053
+    rule: "When workers claim, the control plane shall lease a queued run to one of them only, and never to one that is offline or draining."
+    enforcement: integration_test
+    subsystem: workers
+    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+  - id: INV-DISPATCH-055
+    rule: "When a completion of an attempt that the run had is sent more than once, also after its lease was lost, the control plane shall record what it cost once."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/application/src/control-plane/queues-andon.test.ts
+  - id: INV-DISPATCH-056
+    rule: "While [spend] enforced is true and what was billed since UTC midnight has reached daily_utc_max_millicents, the control plane shall lease no run."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
+  - id: INV-DISPATCH-058
+    rule: "When a worker claims, the control plane shall look at the claimable runs of all active queues in order of priority (high, normal, low) and then of age, and shall lease the first that this worker and its queue can take."
+    enforcement: integration_test
+    subsystem: queues
+    test_ref: packages/domains/queues/src/queued-runs.test.ts
 
 failure_modes:
   - "A run waits a week for a person, its workflow gets a new version meanwhile, and the old one is left out of previousWorkflows. After the approval the run stays queued for good, and nothing had said so. Made visible by INV-DISPATCH-052."

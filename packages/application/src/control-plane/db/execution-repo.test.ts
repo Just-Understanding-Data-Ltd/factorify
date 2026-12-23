@@ -209,7 +209,7 @@ describe("claim filters", () => {
     t.db.raw.close();
   });
 
-  // @spec INV-DISPATCH-007
+  // @spec INV-DISPATCH-053
   it("leases nothing to a worker that is draining or offline, or was never registered", async () => {
     const t = await setup();
     await register(t, "w1");
@@ -337,6 +337,7 @@ describe("why a queued run is not claimed", () => {
   // @spec INV-DISPATCH-006
   // @spec INV-DISPATCH-007
   // @spec INV-DISPATCH-008
+  // @spec INV-DISPATCH-056
   it.each([
     ["nothing", () => {}, {}, true],
     ["its retry is not due", (t) => set(t, `UPDATE factory_runs SET not_before = '${at(30).toISOString()}'`), { retryAt: at(30).toISOString() }, false],

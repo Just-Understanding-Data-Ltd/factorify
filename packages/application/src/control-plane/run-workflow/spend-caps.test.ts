@@ -7,7 +7,7 @@ import { ok, openWorkflowTest } from "./testing";
 const spend = (over: Partial<typeof defaultFactorifyConfig.spend>) =>
   mergeFactorifyConfig({ spend: { ...defaultFactorifyConfig.spend, enforced: true, perRunMaxMillicents: 100, ...over } });
 
-// @spec INV-DISPATCH-031
+// @spec INV-DISPATCH-031, INV-DISPATCH-056
 it("counts what the runs under way may still spend against the daily cap, so runs claimed together cannot pass it together", () => Effect.runPromise(Effect.gen(function* () {
   const t = yield* openWorkflowTest(spend({ dailyUtcMaxMillicents: 200 }));
   for (const id of ["r1", "r2", "r3"]) yield* t.push(id);
@@ -69,7 +69,7 @@ it("does not let a run that spent too much, another queue or another day make ro
   t.close();
 })));
 
-// @spec INV-DISPATCH-031
+// @spec INV-DISPATCH-031, INV-DISPATCH-056
 it("claims as before when nothing limits what a run may spend", () => Effect.runPromise(Effect.gen(function* () {
   for (const config of [spend({ perRunMaxMillicents: null, dailyUtcMaxMillicents: 50 }), spend({ enforced: false, dailyUtcMaxMillicents: 50 })]) {
     const t = yield* openWorkflowTest(config);
