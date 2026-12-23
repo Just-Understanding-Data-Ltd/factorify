@@ -4,10 +4,12 @@ import type { ClaimSpendLimits } from "./api";
 export interface PaidCallLimits extends ClaimSpendLimits {
   /** The cap that left the run the least when it last started a step, and what the run may have cost in all to stay within it. */
   readonly spendLimit?: { readonly cap: "per-run" | "daily" | "queue"; readonly millicents: number } | undefined;
+  /** The providers that were paid in this attempt and named no price. */
+  readonly unpriced?: ReadonlySet<string> | undefined;
 }
 
 export interface PaidCallRefusal {
-  readonly trippedCap: "provider-blocked" | "per-run" | "daily" | "queue";
+  readonly trippedCap: "provider-blocked" | "unpriced" | "per-run" | "daily" | "queue";
   readonly reason: string;
 }
 
@@ -17,11 +19,17 @@ export const checkPaidCall = (
   call: { readonly providerId: string; readonly estimatedMillicents: number },
 ): PaidCallRefusal | undefined => {
   if (call.estimatedMillicents <= 0) return undefined;
-  const { perRunMaxMillicents, allowedBilledProviders, spendLimit } = limits;
+  const { perRunMaxMillicents, allowedBilledProviders, spendLimit, unpriced } = limits;
   if (allowedBilledProviders.length > 0 && !allowedBilledProviders.includes(call.providerId)) {
     return {
       trippedCap: "provider-blocked",
       reason: `Paid provider "${call.providerId}" is not in allowedBilledProviders [${allowedBilledProviders.join(", ")}]`,
+    };
+  }
+  if (unpriced?.has(call.providerId) && (perRunMaxMillicents !== null || spendLimit !== undefined)) {
+    return {
+      trippedCap: "unpriced",
+      reason: `The provider "${call.providerId}" does not say what its work costs, so the spend limit cannot be kept. Take the limit off, or use a provider that names a price`,
     };
   }
   const total = limits.runSpentMillicents + call.estimatedMillicents;

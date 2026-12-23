@@ -68,6 +68,8 @@ export interface AgentQuestion extends WantedSettings {
   readonly answering: Set<string>;
   /** Told what the question has cost so far, each time its agent names a price. */
   readonly onSpend?: ((spend: Spend) => void) | undefined;
+  /** Told the provider when its key paid for an answer that came without a price. */
+  readonly onNoPrice?: ((providerId: string) => void) | undefined;
 }
 
 export interface AgentAnswer {
@@ -184,6 +186,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         retryBaseMs: site.retryBaseMs,
         spendLimits: question.spendLimits,
         onSpend: question.onSpend,
+        onNoPrice: question.onNoPrice,
         stage: {
           holdsGpu: site.holdsGpu,
           timeoutMs: (question.timeoutSec ?? AGENT_TIMEOUT_SEC) * 1000,

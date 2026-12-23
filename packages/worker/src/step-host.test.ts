@@ -415,6 +415,42 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect(await ask("five")).toMatchObject({ signature: "agent_not_configured" });
   });
 
+  // @spec INV-DISPATCH-073
+  it.each([
+    ["its key pays and a cap is on", { apiKey: "k" }, "daily", 1, "spend_refused:unpriced"],
+    // Nothing is to be kept, or nobody is billed for a service that needs no key.
+    ["no cap is on", { apiKey: "k" }, undefined, 3, undefined],
+    ["it has no key", {}, "daily", 3, undefined],
+  ] as const)("asks a provider that names no price again or not: %s", async (_, key, cap, asked, refusal) => {
+    const elsewhere = globalThis.fetch;
+    let bought = 0;
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input);
+      if (pathname.endsWith("/chat/completions")) {
+        bought += 1;
+        // As OpenAI and most services that speak its protocol answer: tokens, and no price.
+        return Promise.resolve(new Response('data: {"choices":[{"delta":{"content":"Done"},"finish_reason":"stop"}],"usage":{"total_tokens":900000}}\n\ndata: [DONE]\n\n'));
+      }
+      return pathname.endsWith("/credentials/resolve")
+        ? Promise.resolve(Response.json({ providerId: "openai-compat", authMode: "api_key", baseUrl: "http://gateway.test/v1", ...key }))
+        : elsewhere(input, init);
+    });
+    const { step } = await claimed({ spendLimits: { perRunMaxMillicents: null, allowedBilledProviders: ["openai-compat"], runSpentMillicents: 0 } });
+    const limit = cap && { cap, millicents: 100 };
+    const ends = [];
+    // Also when another step asks.
+    for (const name of ["one", "two", "three"]) {
+      const { askAgent } = await step(name, 0, [], limit);
+      ends.push(await Effect.runPromise(Effect.result(askAgent({ instanceId: "openai-compat", prompt: name, model: "m" }))));
+    }
+    expect(bought).toBe(asked);
+    const last = ends.at(-1);
+    expect(last?._tag === "Failure" ? last.failure.signature : undefined).toBe(refusal);
+    if (last?._tag !== "Failure") return;
+    expect(last.failure.message).toContain("openai-compat");
+    expect(last.failure.retryable).toBeUndefined();
+  });
+
   it("owes less once a step corrects an estimate it had noted", async () => {
     const { step, ledger, costs } = await claimed();
     const { addCost } = await step("voice");

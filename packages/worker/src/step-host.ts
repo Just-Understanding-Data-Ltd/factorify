@@ -93,6 +93,7 @@ export const makeStepHost = (job: {
             sessionId,
             spendLimits: ledger.limits(spendLimits),
             onSpend: bill.keep,
+            onNoPrice: ledger.namedNoPrice,
             answering,
           }).pipe(
             Effect.onInterrupt(() => bill.cutShort),

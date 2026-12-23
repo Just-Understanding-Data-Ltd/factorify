@@ -13,6 +13,7 @@ export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void
   let atStart: number | undefined;
   let settled = 0;
   let spendLimit: PaidCallLimits["spendLimit"];
+  const unpriced = new Set<string>();
   const owed = new Map<string, { readonly costMillicents: number; readonly providerId?: string | undefined }>();
   const stillOwed = (): ReadonlyArray<OwedSpend> => [...owed].flatMap(([step, spend]) => (spend.costMillicents !== 0 ? [{ step, ...spend }] : []));
   const total = (): number => [...owed.values()].reduce((sum, { costMillicents }) => sum + costMillicents, Math.max(told, (atStart ?? 0) + settled));
@@ -23,6 +24,8 @@ export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void
       atStart ??= runSpentMillicents;
       told = Math.max(told, runSpentMillicents);
     },
+    /** This provider was paid for something, and did not say how much. */
+    namedNoPrice: (providerId: string): void => void unpriced.add(providerId),
     add: (step: string, { costMillicents = 0, providerId }: Spend): void => {
       const before = owed.get(step);
       owed.set(step, { costMillicents: (before?.costMillicents ?? 0) + costMillicents, providerId: providerId ?? before?.providerId });
@@ -44,7 +47,7 @@ export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void
     limits: (claimed: ClaimSpendLimits | undefined): PaidCallLimits | undefined =>
       claimed === undefined && spendLimit === undefined
         ? undefined
-        : { perRunMaxMillicents: null, allowedBilledProviders: [], ...claimed, runSpentMillicents: total(), spendLimit },
+        : { perRunMaxMillicents: null, allowedBilledProviders: [], ...claimed, runSpentMillicents: total(), spendLimit, unpriced },
     owed: stillOwed,
   };
 };

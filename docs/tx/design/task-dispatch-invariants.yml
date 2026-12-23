@@ -387,6 +387,11 @@ invariants:
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/config/src/config-warnings.test.ts
+  - id: INV-DISPATCH-073
+    rule: "While a cap on spend is on, when an agent's key has paid for an answer that came without a price, the worker shall refuse the attempt's next paid call to that provider for good, and say that the cap cannot be kept with a provider that names no price. A turn that the agent's own sign-in covers shall never be refused."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/worker/src/step-host.test.ts
 
 failure_modes:
   - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."
