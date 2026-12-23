@@ -115,9 +115,10 @@ describe("closed-run history retention", () => {
   });
 
   // @spec INV-DISPATCH-025
-  it("never prunes factory_events or audit_log, and their triggers refuse every UPDATE and DELETE", async () => {
+  it("never prunes factory_events, audit_log or spend_entries, and their triggers refuse every UPDATE and DELETE", async () => {
     const db = await Effect.runPromise(openTestDb());
     for (const status of closedStatuses) seedRun(db, `old-${status}`, status, OLD);
+    db.raw.exec(`INSERT INTO spend_entries (id, provider_id, cost_kind, millicents, created_at) VALUES ('spd', 'p', 'billed', 7, '${OLD}')`);
 
     await Effect.runPromise(pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 1, batchSize: 100 }));
 
@@ -130,6 +131,9 @@ describe("closed-run history retention", () => {
     expect(() => db.raw.exec(`DELETE FROM audit_log`)).toThrow(/audit_log is immutable/);
     expect(count(db, "factory_events")).toBe(closedStatuses.length);
     expect(count(db, "audit_log")).toBe(closedStatuses.length);
+    expect(() => db.raw.exec(`UPDATE spend_entries SET millicents = 0`)).toThrow(/spend_entries is immutable/);
+    expect(() => db.raw.exec(`DELETE FROM spend_entries`)).toThrow(/spend_entries is immutable/);
+    expect(db.raw.prepare(`SELECT millicents FROM spend_entries`).all()).toEqual([{ millicents: 7 }]);
     await Effect.runPromise(db.close());
   });
 });

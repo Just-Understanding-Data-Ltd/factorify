@@ -186,7 +186,7 @@ invariants:
     subsystem: retention
     test_ref: packages/application/src/control-plane/db/run-retention.test.ts
   - id: INV-DISPATCH-025
-    rule: "The control plane shall keep factory_events and audit_log immutable: their triggers reject every UPDATE and DELETE, and retention never targets them."
+    rule: "The control plane shall keep factory_events, audit_log and spend_entries immutable: their triggers reject every UPDATE and DELETE, and retention never targets them. A correction of what was spent shall be a new row."
     enforcement: integration_test
     subsystem: retention
     test_ref: packages/application/src/control-plane/db/run-retention.test.ts
@@ -301,7 +301,7 @@ edge_cases:
 
 retention: |
   - docs: All versions retained
-  - Closed-run history (workflow_journal, workflow_signals, run_activities, run_spans) is kept for [retention] closed_run_history_days (90 by default) after the run reaches a terminal status, then pruned by INV-DISPATCH-024. factory_events and audit_log are kept indefinitely (INV-DISPATCH-025).
+  - Closed-run history (workflow_journal, workflow_signals, run_activities, run_spans) is kept for [retention] closed_run_history_days (90 by default) after the run reaches a terminal status, then pruned by INV-DISPATCH-024. factory_events, audit_log and spend_entries are kept indefinitely (INV-DISPATCH-025).
 
 testing_strategy: |
   ## Traceability

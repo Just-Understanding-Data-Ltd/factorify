@@ -402,6 +402,8 @@ describe("control plane security regressions", () => {
   it("repairs spend rows already recorded as 'cash' so they count as billed", async () => {
     const db = await Effect.runPromise(openSqliteDb(":memory:"));
     await Effect.runPromise(runMigrations(db));
+    // As such a database was: nothing guarded its spend rows yet.
+    db.raw.exec(`DROP TRIGGER trg_spend_no_update`);
     db.raw
       .prepare(
         `INSERT INTO spend_entries (id, run_id, queue_id, factory_id, provider_id, cost_kind, millicents, units_json, created_at)
