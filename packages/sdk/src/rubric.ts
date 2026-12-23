@@ -12,8 +12,17 @@ export interface Criterion {
   /** Failing it fails the work, whatever the score. False by default. */
   readonly blocker?: boolean;
 }
-/** Criteria by their ids. */
+/** Criteria by their ids, for a factory's rubric and for a judge that checks them in code. */
 export type Criteria = { readonly [id: string]: Criterion };
+
+/** What code found of one criterion. */
+export interface Checked {
+  readonly passed: boolean;
+  /** 0 to 100. Everything when it passed and nothing when it did not, by default. */
+  readonly score?: number;
+  /** What in the work decided it and, if it failed, what to change. */
+  readonly evidence?: string;
+}
 
 const RubricCriterionSchema = Schema.Struct({
   id: Schema.NonEmptyString,
@@ -65,6 +74,11 @@ export const GivenCriteria = Schema.Struct({
   ),
 });
 export type GivenCriteria = typeof GivenCriteria.Type;
+
+/** Results by the ids of their criteria, as a list. */
+export const listed = (results: { readonly [id: string]: Checked }): GivenCriteria => ({
+  criteria: Object.entries(results).map(([id, { passed, score = passed ? 100 : 0, evidence = "" }]) => ({ id, score, passed, evidence })),
+});
 
 /** What to ask an agent for, after what the workflow wants judged. */
 export const criteriaPrompt = (criteria: ReadonlyArray<RubricCriterion>): string =>

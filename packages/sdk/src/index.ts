@@ -21,7 +21,7 @@ export {
   type ReviewValue,
   type WorkflowRef,
 } from "./protocol";
-export type { Criteria, Criterion, GivenCriteria, RubricCriterion } from "./rubric";
+export type { Checked, Criteria, Criterion, GivenCriteria, RubricCriterion } from "./rubric";
 export { type Run, type RunInfo, StepContext, type WorkflowRun } from "./runtime";
 export { AgentSettings, type WrittenSettings } from "./settings";
 export {

@@ -8,7 +8,7 @@ const root = join(import.meta.dirname, "../../..");
 const tsc = join(dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin/tsc");
 
 const SETUP = `import { Effect, Schema } from "effect";
-import { Agent, type Criteria, defineFactory, runChild, workflow } from "../../src/index";
+import { Agent, type Criteria, defineFactory, judge, runChild, workflow } from "../../src/index";
 const [Writer, Critic] = [Agent("writer"), Agent("critic")];
 const settings = { tone: Schema.Literals(["direct", "dry"]), words: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(300))) };
 const input = Schema.Struct({ audience: Schema.optionalKey(Schema.String) });
@@ -40,6 +40,11 @@ const SLIPS = {
   "a child's workflow without its factory": ['export const c = runChild("c", article, { title, input: {} });', "Property 'factoryId' is missing in type"],
   "somebody who does not approve": ['defineFactory({ ...workflow_, arms: { dry: { settings: { tone: "dry" } } }, approval: "never" });', `Type '"never"' is not assignable to type '"afterwards" | "auto" | "person" | { readonly from: number; }'`],
   "what a criterion does not say": ['defineFactory({ ...workflow_, arms: { dry: { settings: { tone: "dry" } } }, rubric: { passMark: 85, criteria: { facts: { label: "True", hardBlocker: true } } } });', "'hardBlocker' does not exist in type 'Criterion'"],
+  "a criterion that a judge in code leaves out": ['export const d = judge("d", { by: criteria, handler: Effect.succeed({ length: { passed: true } }) });', "Property 'links' is missing in type '{ length: { passed: boolean; }; }' but required in type '{ readonly length: Checked; readonly links: Checked; }'"],
+  "a criterion that a judge in code makes up": [
+    'export const e = judge("e", { by: criteria, handler: Effect.succeed({ length: { passed: true }, links: { passed: true }, tone: { passed: true } }) });',
+    "Property 'tone' is missing in type '{ length: { label: string; blocker: true; }; links: { label: string; }; }' but required in type",
+  ],
 } as const;
 
 let folder: string;

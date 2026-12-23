@@ -5,7 +5,7 @@ import { type Agent, type AgentQuestion, askAgent, capabilitiesFor } from "./age
 import { describeFailure, type StepFailed } from "./failure";
 import { type CommandRun, StepError } from "./journal";
 import { type Artifact, CriterionResultSchema, passes, type PublishedRef } from "./protocol";
-import { criteriaPrompt, GivenCriteria, misfitOf, readCriteria, verdictOf } from "./rubric";
+import { type Checked, type Criterion, criteriaPrompt, GivenCriteria, listed, misfitOf, readCriteria, verdictOf } from "./rubric";
 import { type RunInfo, StepContext, WorkflowRun } from "./runtime";
 import { jsonIn, type SavedAs, savedText, savedWith } from "./values";
 
@@ -115,8 +115,16 @@ const verdicts = savedWith(VerdictSchema);
 /** An agent, or a handler that answers with `Given`, or with text holding it as JSON. */
 type JudgedBy<Given, E> = (AgentQuestion & { readonly handler?: undefined }) | { readonly handler: StepHandler<string | Given, E>; readonly prompt?: undefined };
 
-/** Who judges, and how: with one score for the whole work, or `by: "criterion"` with a result for each criterion of the rubric. */
-export type JudgeOptions<E> = StepOptions & ((JudgedBy<GivenVerdict, E> & { readonly by?: undefined }) | (JudgedBy<GivenCriteria, E> & { readonly by: "criterion" }));
+/** Code that is held to the criteria by type: it says of each, under its id, whether the work passes. */
+interface JudgedInCode<Id extends string, E> {
+  /** The `criteria` that the factory's rubric is given too. Their weights and blockers count as the run's rubric has them. */
+  readonly by: object & { readonly [Each in Id]: Criterion };
+  readonly handler: StepHandler<{ readonly [Each in Id]: Checked }, E>;
+}
+
+/** Who judges, and how: with one score for the whole work, or `by: "criterion"` with a result for each criterion of the rubric. Code can go `by` the criteria themselves. */
+export type JudgeOptions<E, Id extends string = never> = StepOptions &
+  ((JudgedBy<GivenVerdict, E> & { readonly by?: undefined }) | (JudgedBy<GivenCriteria, E> & { readonly by: "criterion" }) | JudgedInCode<Id, E>);
 
 /** The work as a whole, by the score the judge gives it. */
 const overall = <E>(name: string, options: JudgedBy<GivenVerdict, E>, { passMark }: RunInfo) => {
@@ -141,25 +149,30 @@ const byCriterion = <E>(name: string, options: JudgedBy<GivenCriteria, E>, { rub
     return misfit === undefined ? verdictOf(criteria, results, passMark) : yield* noVerdict(`"${name}" must judge each criterion of the rubric once, but ${misfit}`);
   });
 
+const judging = <E>(name: string, options: JudgeOptions<E, string>, info: RunInfo) => {
+  if (options.by === undefined) return overall(name, options, info);
+  return byCriterion(name, options.by === "criterion" ? options : { handler: Effect.map(options.handler, listed) }, info);
+};
+
 /**
  * A step that judges the work so far. An agent is told how to give its verdict, so the prompt only says
  * what to look at. The score and the blockers are recorded on the run. An answer without a verdict is
  * tried again.
  *
  * With `by: "criterion"` the judge gives a result for each criterion of the factory's rubric, and the
- * score and the blockers are calculated from those, with the criteria's weights.
+ * score and the blockers are calculated from those, with the criteria's weights. Code that checks them is
+ * given the criteria themselves, so that leaving one out is an error:
+ *
+ *     yield* judge("checks", { by: criteria, handler: Effect.succeed({ length: { passed: words <= 300 }, links: { passed: true } }) });
  */
-export const judge = <E = never>(name: string, options: JudgeOptions<E>): StepAnswer<Verdict> =>
+export const judge = <E = never, const Id extends string = never>(name: string, options: JudgeOptions<E, Id>): StepAnswer<Verdict> =>
   WorkflowRun.use((run) =>
     run.step({
       name,
       kind: "eval",
       needs: capabilitiesFor(run.info.arm, options.needs ?? [], options.handler ? undefined : options),
       timeout: options.timeout,
-      perform: Effect.map(
-        options.by === "criterion" ? byCriterion(name, options, run.info) : overall(name, options, run.info),
-        (value) => ({ value, score: value.score, blockers: value.blockers }),
-      ),
+      perform: Effect.map(judging(name, options, run.info), (value) => ({ value, score: value.score, blockers: value.blockers })),
     }),
   ).pipe(Effect.flatMap((value) => verdicts.decode(value, name)));
 
