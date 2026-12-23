@@ -2,7 +2,7 @@
 import type { ReasoningLevel } from "@factorify/provider-core/model";
 import { Effect, Schema } from "effect";
 import type { Agent } from "./agent";
-import { type ApprovalMode, type ArmStatus, type Improve, inWords, type RewardFormula, type Unit } from "./factory-settings";
+import { type ApprovalMode, type ArmStatus, type Improve, inWords, type RewardFormula, type SupervisorSettings, type Unit } from "./factory-settings";
 import type { CommonFileType } from "./file-types";
 import { typeNamedBy } from "./output";
 import type { ReviewSettings } from "./protocol";
@@ -85,6 +85,11 @@ interface Rubric {
   readonly criteria?: Criteria | ListOf<RubricCriterion>;
 }
 
+/** The agent that looks after a factory, with tools of its own when it has any. */
+export interface FactorySupervisor extends Omit<SupervisorSettings, "agent"> {
+  readonly agent: Agent;
+}
+
 /** What the old form said here, and the workflow or another field says now. It still counts where it is given. */
 interface OldFields<AgentName extends string> {
   /** @deprecated The workflow says it, in its own `output`: `TextOf("text/csv")`. */
@@ -124,6 +129,11 @@ interface FactoryItself<I, O, S extends object, AgentName extends string> extend
   readonly reward?: RewardFormula;
   /** Lets Factorify propose better instructions for these agents, as arms that wait for a person to make them active. Nothing is proposed without it. */
   readonly improve?: Omit<Improve, "agents"> & { readonly agents: ReadonlyArray<NoInfer<AgentName>> };
+  /**
+   * An agent that looks after the factory, in one conversation that goes on. As often as `every` says it looks at what is
+   * new. When something is wrong it stops the factory, mends the code and starts it again, and you are told. Nobody looks without it.
+   */
+  readonly supervisor?: FactorySupervisor;
   /** Settings of its review page, which people can change in the workbench. The page itself, when it has one of its own, is `review/<id>.ts`. */
   readonly review?: Partial<ReviewSettings>;
   /** What one good run makes, such as `{ name: "article" }`. The costs of the work are told for each. Without it they are only told in all. */
@@ -158,6 +168,7 @@ export interface AnyFactory {
   readonly autoApproveMinScore?: number;
   readonly reward?: RewardFormula;
   readonly improve?: Improve;
+  readonly supervisor?: FactorySupervisor;
   readonly review?: Partial<ReviewSettings>;
   readonly unit?: Unit;
 }
@@ -190,7 +201,7 @@ interface GivenArm extends ArmItself {
 }
 type GivenArms = { readonly [name: string]: GivenArm } | ListOf<AnyFactory["arms"][number]>;
 /** Either form, once its types have been checked. */
-interface Given extends OldFields<string>, Pick<FactoryItself<never, never, never, string>, "id" | "name" | "version" | "approval" | "rubric" | "previousWorkflows" | "reward" | "review" | "unit"> {
+interface Given extends OldFields<string>, Pick<FactoryItself<never, never, never, string>, "id" | "name" | "version" | "approval" | "rubric" | "previousWorkflows" | "reward" | "supervisor" | "review" | "unit"> {
   readonly improve?: Improve;
   readonly arms?: GivenArms;
 }
@@ -248,6 +259,7 @@ export const complete = <W extends AnyWorkflow>({ workflow, ...given }: Given & 
     ...approvalOf(given),
     ...(given.reward ? { reward: given.reward } : {}),
     ...(given.improve ? { improve: given.improve } : {}),
+    ...(given.supervisor ? { supervisor: given.supervisor } : {}),
     ...(given.review ? { review: given.review } : {}),
     ...(given.unit ? { unit: given.unit } : {}),
   };

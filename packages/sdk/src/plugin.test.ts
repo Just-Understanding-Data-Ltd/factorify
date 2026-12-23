@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { Agent, type ArmConfig, defineFactory, definePlugin, type OutputType, workflow } from "./index";
+import { Agent, type ArmConfig, defineFactory, definePlugin, type OutputType, Tool, workflow } from "./index";
 
 const article = workflow("article", { version: 1, input: Schema.Null }, () => Effect.succeed("done"));
 const Writer = Agent("writer", { instanceId: "codex-main" });
@@ -51,6 +51,18 @@ describe("definePlugin", () => {
     const unit = { name: "article" };
     const factory = defineFactory({ id: "a", name: "A", outputType: "text/markdown", workflow: article, agents: [Writer], rubric, reward, improve, review, unit, arms: [] });
     expect(definePlugin({ id: "example", name: "Example", factories: [factory] }).factories[0]).toMatchObject({ reward, improve, review, unit });
+  });
+
+  it("says who supervises a factory, with the names of the agent's own tools, and keeps the tools for workers", () => {
+    const Labels = Tool("labels", { description: "What people said of a run", input: Schema.Struct({ run: Schema.String }), run: () => Effect.succeed("good") });
+    const agent = Agent("supervisor", { model: "large", tools: [Labels] });
+    const supervised = { workflow: article, supervisor: { agent, every: "30 minutes", prompt: "Look at the new articles.", test: "pnpm test" } } as const;
+    const [factory] = definePlugin({ id: "example", factories: [defineFactory(supervised)] }).factories;
+    expect(factory?.supervisor).toEqual({ agent: { name: "supervisor", model: "large", tools: ["labels"] }, every: "30 minutes", prompt: "Look at the new articles.", test: "pnpm test" });
+    expect(factory?.supervisorTools).toEqual([Labels]);
+
+    const plain = defineFactory({ workflow: article, supervisor: { agent: Writer, every: "1 hour", prompt: "Look." } });
+    expect(definePlugin({ id: "example", factories: [plain] }).factories[0]).not.toHaveProperty("supervisorTools");
   });
 
   it("keeps the workflows that earlier runs were made with", () => {

@@ -45,6 +45,10 @@ const SLIPS = {
     'defineFactory({ ...workflow_, arms: { dry: { settings: { tone: "dry" } } }, improve: { agents: [^"editor"] } });',
     `Type '"editor"' is not assignable to type '"critic" | "writer"'`,
   ],
+  "a supervisor that does not say 5 of what": [
+    'defineFactory({ ...usual, supervisor: { agent: Critic, ^every: 5, prompt: "Look." } });',
+    "Type 'number' is not assignable to type '`${number} day` | `${number} days` | `${number} hour`",
+  ],
   "a setting that is called what an arm calls something else": ['workflow("a", { version: 1, input, settings: { ^model: Schema.String } }, () => Effect.void);', `"model means something else in an arm: give this setting another name"`],
   "a setting that the code reads and nobody declared": ['workflow("a", { version: 1, input, settings }, (_, run) => Effect.succeed(run.settings.^tonne));', `Property 'tonne' does not exist on type '{ readonly tone: "direct" | "dry"; readonly words: number; }'. Did you mean 'tone'?`],
   "an arm of a child run that its factory does not have": ['export const a = runChild("a", editorial, { title, input: {}, ^arm: "drry" });', `Type '"drry"' is not assignable to type '"direct" | "dry" | undefined'. Did you mean '"dry"'?`],

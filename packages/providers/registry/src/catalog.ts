@@ -47,28 +47,30 @@ const builtInFor = (protocol: string): BuiltInProviderInfo | undefined => PROVID
 /** What is known of the provider that speaks a protocol, under its present or its older name. */
 export const infoForProtocol = (protocol: string): ProviderInfo | undefined => builtInFor(protocol);
 
-/** What a person can set for an agent. The provider decides that, so index.test.ts checks these against it. */
+/** What a person can set for an agent, and use it for. The provider decides that, so index.test.ts checks these against it. */
 export interface ProviderSettings {
   /** False for one that only uses the accounts it is signed in to itself. */
   readonly takesApiKey: boolean;
   /** False for a service that has no accounts to sign in to, only keys. */
   readonly takesSignIn: boolean;
+  /** Whether its agents can use the tools that a workflow lends them. */
+  readonly takesTools: boolean;
   /** Where it keeps its account and settings, unless it is told of another folder. Absent when it takes no other. */
   readonly settingsFolder?: string;
 }
 
-const EITHER: ProviderSettings = { takesApiKey: true, takesSignIn: true };
+const EITHER: ProviderSettings = { takesApiKey: true, takesSignIn: true, takesTools: true };
 
 const SETTINGS: Readonly<Record<ProviderId, ProviderSettings>> = {
   claude: { ...EITHER, settingsFolder: "~/.claude" },
   codex: { ...EITHER, settingsFolder: "~/.codex" },
-  agy: EITHER,
+  agy: { ...EITHER, takesTools: false },
   pi: { ...EITHER, settingsFolder: "~/.pi/agent" },
-  cursor: { ...EITHER, settingsFolder: "~/.cursor" },
-  kiro: { ...EITHER, settingsFolder: "~/.kiro" },
-  opencode: { takesApiKey: false, takesSignIn: true },
-  t3: { takesApiKey: false, takesSignIn: true, settingsFolder: "~/.t3" },
-  "openai-compat": { takesApiKey: true, takesSignIn: false },
+  cursor: { ...EITHER, takesTools: false, settingsFolder: "~/.cursor" },
+  kiro: { ...EITHER, takesTools: false, settingsFolder: "~/.kiro" },
+  opencode: { ...EITHER, takesApiKey: false },
+  t3: { takesApiKey: false, takesSignIn: true, takesTools: false, settingsFolder: "~/.t3" },
+  "openai-compat": { ...EITHER, takesSignIn: false },
 };
 
 export const settingsForProtocol = (protocol: string): ProviderSettings => {

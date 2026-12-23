@@ -1,7 +1,9 @@
 /** A vertical: the factories a deployment adds, each with its workflow, rubric and arms in one place. */
-import { type AnyFactory, complete, type OutputType } from "./factory";
+import type { Agent } from "./agent";
+import { type AnyFactory, complete, type FactorySupervisor, type OutputType } from "./factory";
 import { type FactorifyVerticalPlugin, inWords, sharedId, type VerticalFactorySpec } from "./factory-settings";
 import type { AgentSchema } from "./settings";
+import type { Tool } from "./tool";
 import type { AnyWorkflow } from "./workflow";
 
 export interface PluginDefinition {
@@ -23,6 +25,8 @@ export interface VerticalPlugin extends Omit<FactorifyVerticalPlugin, "factories
       readonly agents: ReadonlyArray<typeof AgentSchema.Type>;
       /** For workers only: the control plane knows a run's version from the run. */
       readonly previousWorkflows?: ReadonlyArray<AnyWorkflow>;
+      /** For workers only: the tools of the supervisor's own agent. */
+      readonly supervisorTools?: ReadonlyArray<Tool>;
     }
   >;
 }
@@ -33,6 +37,14 @@ export const whatItShares = (factory: AnyFactory): string | undefined => sharing
 
 /** By its arms too: without a name of its own it is called what the other one is. */
 const called = ({ name, arms }: AnyFactory): string => `"${name}" (arms: ${arms.map(({ slug }) => slug).join(", ") || "none"})`;
+
+/** An agent as data: its tools are code, so only their names. */
+const listedAgent = ({ tools, ...agent }: Agent) => ({ ...agent, ...(tools ? { tools: tools.map(({ name }) => name) } : {}) });
+
+const supervised = ({ agent, ...settings }: FactorySupervisor) => ({
+  supervisor: { ...settings, agent: listedAgent(agent) },
+  ...(agent.tools && agent.tools.length > 0 ? { supervisorTools: agent.tools } : {}),
+});
 
 /** The vertical's default export. */
 export const definePlugin = ({ id, name = inWords(id), version = "1.0.0", factories }: PluginDefinition): VerticalPlugin => {
@@ -46,11 +58,12 @@ export const definePlugin = ({ id, name = inWords(id), version = "1.0.0", factor
     id,
     name,
     version,
-    factories: whole.map(({ rubric, arms: _arms, agents, previousWorkflows, ...factory }) => ({
+    factories: whole.map(({ rubric, arms: _arms, agents, previousWorkflows, supervisor, ...factory }) => ({
       ...factory,
       ...schemasOf(factory.workflow),
       defaultRubricId: rubric.id,
-      agents: agents.map(({ tools, ...agent }) => ({ ...agent, ...(tools ? { tools: tools.map((tool) => tool.name) } : {}) })),
+      agents: agents.map(listedAgent),
+      ...(supervisor ? supervised(supervisor) : {}),
       ...(previousWorkflows.length > 0 ? { previousWorkflows } : {}),
     })),
     // A rubric that several factories share is listed once.
