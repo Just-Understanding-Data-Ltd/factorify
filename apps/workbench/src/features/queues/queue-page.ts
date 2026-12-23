@@ -171,7 +171,7 @@ export const QueuePage = Html.component({
       ),
 
       h.div.class("flex flex-wrap items-center gap-2").children(
-        SearchFilter(h, "Filter by Run ID, title, or step...", h.props.q, ({ value }) => QueueMsg.SearchChanged({ value })),
+        SearchFilter(h, "Search by title, step or id", h.props.q, ({ value }) => QueueMsg.SearchChanged({ value })),
         FactoryFilter(h, factories, h.props.factory, ({ value }) => QueueMsg.SetFactory({ factory: value })),
       ),
 

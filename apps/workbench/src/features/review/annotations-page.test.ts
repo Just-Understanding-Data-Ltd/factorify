@@ -56,7 +56,7 @@ describe("what people said about runs", () => {
     open(later).change(choice("rewind"), "rewind").expectHas(navigatePush(Annotations({ search: { ...ordered, verdict: "rewind" } })));
     open(later).click(button("Show only Moons")).expectHas(navigatePush(Annotations({ search: { ...ordered, run: "run_2" } })));
     open(later).click(button("great")).expectHas(navigatePush(Annotations({ search: { ...ordered, tag: "great" } })));
-    open(later).type(HtmlLocator.label("Search notes, tags, fields and runs..."), " moon ").expectHas(navigateReplace(Annotations({ search: { ...ordered, q: " moon " } })));
+    open(later).type(HtmlLocator.label("Search notes, tags, fields and runs"), " moon ").expectHas(navigateReplace(Annotations({ search: { ...ordered, q: " moon " } })));
   });
 
   it("leads back to the comparison that something was said in", () => {

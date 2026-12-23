@@ -169,7 +169,7 @@ export const AnnotationsPage = Html.component({
     return h.div.class("space-y-4").children(
       PageHeader(h, { title: "Annotations", text: "What people said about runs, of every factory. Each review page adds fields of its own.", onRefresh: Message.Refreshed() }),
       h.div.class("flex flex-wrap items-center gap-2").children(
-        SearchFilter(h, "Search notes, tags, fields and runs...", q, ({ value }) => Message.SearchChanged({ value })),
+        SearchFilter(h, "Search notes, tags, fields and runs", q, ({ value }) => Message.SearchChanged({ value })),
         FactoryFilter(h, factories, factory, ({ value }) => Message.Filtered({ by: "factory", value })),
         ChoiceFilter(h, {
           label: "Verdict",

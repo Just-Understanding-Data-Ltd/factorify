@@ -29,7 +29,7 @@ describe("the logs", () => {
   it("filter by any word of a row, whatever its case, and page by cursor with the search kept", () => {
     const eventsPage = () => HtmlScene.start(EventsPage, at).loaded("page", events);
     eventsPage().expect(text("1 event on this page, and there are more pages")).toExist().expect(row("studio")).toBeAbsent().expect(link("run_1")).toHaveAttribute("href", "/workflows/run_1");
-    eventsPage().type(placeholder("Filter by event type, actor, run..."), "x").expectHas(navigateReplace(Events({ search: { ...at, q: "x" } })));
+    eventsPage().type(placeholder("Search by event, run or who did it"), "x").expectHas(navigateReplace(Events({ search: { ...at, q: "x" } })));
     eventsPage().click(button("By")).expectHas(navigateReplace(Events({ search: { ...at, sort: "actor", dir: "asc" } })));
     eventsPage()
       .click(button("Next")).keepPending(navigatePush(Events({ search: next }))).props(next).loaded("page", events)
@@ -37,7 +37,7 @@ describe("the logs", () => {
 
     const auditPage = () => HtmlScene.start(AuditPage, at).loaded("page", audits);
     auditPage().expect(row("run.create")).toHaveText(/operator.*run:run_1.*Dec 21/).expect(row("queue.pause")).toBeAbsent();
-    auditPage().type(placeholder("Filter audit records by action, actor, resource..."), "").expectHas(navigateReplace(Audit({ search: { cursor: "c1" } })));
+    auditPage().type(placeholder("Search by action, id or who did it"), "").expectHas(navigateReplace(Audit({ search: { cursor: "c1" } })));
     auditPage().click(button("Of what")).expectHas(navigateReplace(Audit({ search: { ...at, sort: "resource", dir: "asc" } })));
     auditPage()
       .click(button("Next")).keepPending(navigatePush(Audit({ search: next }))).props(next).loaded("page", audits)
@@ -84,7 +84,7 @@ describe("the agent sessions", () => {
     open().expect(row("ses-0")).toHaveText(/claude.*acp.*active.*run_1.*draft-1/).expect(text("1-10 of 12")).toExist().click(button("Next")).expectHas(navigatePush(Sessions({ search: { pageSize: "10", page: "2" } })));
     open({ page: "2" }).expect(text("11-12 of 12")).toExist().expect(text("Page 2 of 2")).toExist().click(button("Previous")).expectHas(navigatePush(Sessions({ search: { pageSize: "10", page: "1" } })));
     open({ page: "2" }).change(choice("50"), "50").expectHas(navigateReplace(Sessions({ search: { pageSize: "50" } })));
-    open({ page: "2" }).type(placeholder("Filter sessions by ID, protocol, provider, run..."), "pi").expectHas(navigateReplace(Sessions({ search: { pageSize: "10", q: "pi" } })));
+    open({ page: "2" }).type(placeholder("Search by session, agent or run"), "pi").expectHas(navigateReplace(Sessions({ search: { pageSize: "10", q: "pi" } })));
   });
 
   // An old link, or a list that got shorter, once said "81-12 of 12" and "Page 9 of 2".

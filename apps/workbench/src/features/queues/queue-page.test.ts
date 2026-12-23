@@ -30,7 +30,7 @@ describe("the queue", () => {
     const { factory: _, ...anyFactory } = ordered;
     open(later).change(choice("clips"), "").expectHas(navigatePush(Queue({ search: anyFactory })));
     open().change(choice("clips"), "clips").expectHas(navigatePush(Queue({ search: { bucket: "human-approval", factory: "clips" } })));
-    open(later).type(placeholder("Filter by Run ID, title, or step..."), " moon ").expectHas(navigateReplace(Queue({ search: { ...ordered, q: " moon " } })));
+    open(later).type(placeholder("Search by title, step or id"), " moon ").expectHas(navigateReplace(Queue({ search: { ...ordered, q: " moon " } })));
   });
 
   it("goes on by cursor and back the way it came, and orders by a column", () => {
