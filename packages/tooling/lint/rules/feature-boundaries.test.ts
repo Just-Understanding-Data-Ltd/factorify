@@ -20,6 +20,9 @@ new RuleTester({ cwd: root }).run("feature-boundaries", rule, {
     { filename: application("features/runs/use-cases.ts"), code: "import { getRun } from '@domains/factory-runs';" },
     { filename: application("features/runs/use-cases.test.ts"), code: "import { pushRuns } from '../queues/use-cases';" },
     { filename: application("use-cases.ts"), code: "import * as runs from './features/runs/use-cases';" },
+    { filename: application("platform/use-case.ts"), code: "import type { Dispatch } from '../workflows/dispatch';" },
+    { filename: application("platform/config-store.ts"), code: "import { words } from './words'; import { inTransaction } from '@factorify/runtime';" },
+    { filename: application("platform/testing.ts"), code: "import { makeDispatch } from '../workflows/dispatch';" },
     { filename: web("features/runs/run-page.ts"), code: "import { workersQuery } from '@wb/features/ops/queries'; import { Button } from '@wb/components/ui/button';" },
     { filename: web("features/runs/run-page.ts"), code: "import { RunTimeline } from './components/run-timeline';" },
     { filename: web("features/runs/run-page.play.test.ts"), code: "import { openApp } from '@wb/app/app';" },
@@ -35,6 +38,10 @@ new RuleTester({ cwd: root }).run("feature-boundaries", rule, {
     ...errors("applicationShared", [
       { filename: application("platform/use-case.ts"), code: "import type { Run } from '../features/runs/contract';" },
       { filename: application("workflows/dispatch.ts"), code: "import { getRun } from '../features/runs/use-cases';" },
+    ]),
+    ...errors("platform", [
+      { filename: application("platform/words.ts"), code: "import { makeDispatch } from '../workflows/dispatch';" },
+      { filename: application("platform/db/sqlite.ts"), code: "import { controlPlaneUseCases } from '../../use-cases';" },
     ]),
     ...errors("web", [
       { filename: web("features/dashboard/factories-card.ts"), code: "import { entryDrawing } from '@wb/features/runs/entry-graph';" },
