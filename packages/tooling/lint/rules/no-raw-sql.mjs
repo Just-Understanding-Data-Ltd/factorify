@@ -1,11 +1,19 @@
 // @ts-check
-import { exceptions, fileContext, importVisitors, isTestFile } from "../context.mjs";
+import { exceptions, fileContext, importVisitors, isTestFile, memberName } from "../context.mjs";
 
 const SQLITE_DRIVERS = new Set(["node:sqlite", "better-sqlite3", "bun:sqlite"]);
 
+/** How a statement about a table begins. A `?` stands for what a template fills in. */
+const ABOUT_TABLES =
+  /SELECT\b[\s\S]*\bFROM\b|INSERT\s+(?:OR\s+\w+\s+)?INTO\b|REPLACE\s+INTO\b|UPDATE\s+[\w?]+\s+SET\b|DELETE\s+FROM\b|WITH\s+(?:RECURSIVE\s+)?\w+\s+AS\s*\(|CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX|TRIGGER|VIEW)\b|ALTER\s+TABLE\b|DROP\s+(?:TABLE|INDEX|TRIGGER|VIEW)\b/
+    .source;
+
 /** An SQL statement, written the way this codebase writes them (upper-case keywords). */
-export const SQL_STATEMENT =
-  /^\s*(?:SELECT\b[\s\S]*\bFROM\b|INSERT\s+(?:OR\s+\w+\s+)?INTO\b|REPLACE\s+INTO\b|UPDATE\s+\w+\s+SET\b|DELETE\s+FROM\b|WITH\s+(?:RECURSIVE\s+)?\w+\s+AS\s*\(|CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX|TRIGGER|VIEW)\b|ALTER\s+TABLE\b|DROP\s+(?:TABLE|INDEX|TRIGGER|VIEW)\b|PRAGMA\s|BEGIN(?:\s+IMMEDIATE)?\s*;?\s*$|COMMIT\s*;?\s*$|ROLLBACK\s*;?\s*$|VACUUM\b)/;
+export const SQL_STATEMENT = new RegExp(`^\\s*(?:${ABOUT_TABLES}|PRAGMA\\s|(?:BEGIN(?:\\s+IMMEDIATE)?|COMMIT|ROLLBACK)\\s*;?\\s*$|VACUUM\\b)`);
+
+/** One in any case, for text that is certainly SQL: elsewhere "select a run from the list" is a sentence. */
+const GIVEN_STATEMENT = new RegExp(`^\\s*(?:${ABOUT_TABLES})`, "i");
+const TAKES_SQL = new Set(["run", "all", "get", "values", "exec", "prepare", "raw"]);
 
 /**
  * Database access goes through Drizzle tables and services owned by a domain. Outside
@@ -43,9 +51,14 @@ const rule = {
     )
       return {};
 
+    /** @param {import('../types.ts').AstNode} node */
+    const isGiven = ({ parent }) =>
+      (parent?.type === "TaggedTemplateExpression" && parent.tag.type === "Identifier" && parent.tag.name === "sql") ||
+      (parent?.type === "CallExpression" && TAKES_SQL.has(memberName(parent.callee) ?? ""));
+
     /** @param {import('../types.ts').AstNode} node @param {string} text */
     const checkText = (node, text) => {
-      if (SQL_STATEMENT.test(text)) context.report({ node, messageId: "sql" });
+      if (SQL_STATEMENT.test(text) || (GIVEN_STATEMENT.test(text) && isGiven(node))) context.report({ node, messageId: "sql" });
     };
 
     return {

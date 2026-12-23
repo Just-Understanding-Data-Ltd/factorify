@@ -201,7 +201,7 @@ it("adds the workflow columns to a database from before them", () => Effect.runP
   for (const [table, columns] of Object.entries(NEW_COLUMNS)) for (const column of columns) db.raw.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
   yield* runMigrations(db);
   for (const [table, columns] of Object.entries(NEW_COLUMNS)) {
-    const now = Schema.decodeUnknownSync(Columns)(db.raw.prepare(`SELECT name FROM pragma_table_info('${table}')`).all()).map((c) => c.name);
+    const now = (yield* Schema.decodeUnknownEffect(Columns)(db.raw.prepare(`SELECT name FROM pragma_table_info('${table}')`).all())).map((c) => c.name);
     expect(now, table).toEqual(expect.arrayContaining([...columns]));
   }
 })));

@@ -29,7 +29,6 @@ const rule = {
     )
       return {};
     const effectNames = new Set(["Effect"]);
-    const runners = new Set();
     // Collect aliases before visiting calls, regardless of where imports appear.
     for (const node of context.sourceCode.ast.body) {
       if (node.type !== "ImportDeclaration") continue;
@@ -38,11 +37,8 @@ const rule = {
         const name = importedName(binding);
         if (source === "effect" && name === "Effect")
           effectNames.add(binding.local.name);
-        if (source === "effect/Effect") {
-          if (binding.type === "ImportNamespaceSpecifier")
-            effectNames.add(binding.local.name);
-          if (name?.startsWith("run")) runners.add(binding.local.name);
-        }
+        if (source === "effect/Effect" && binding.type === "ImportNamespaceSpecifier")
+          effectNames.add(binding.local.name);
       }
     }
     /** @param {import('../types.ts').AstNode} node */
@@ -67,16 +63,15 @@ const rule = {
           context.report({ node, messageId: "promise" });
         }
       },
-      CallExpression(node) {
-        const callee = node.callee;
-        const isRun =
-          (callee.type === "Identifier" && runners.has(callee.name)) ||
-          (callee.type === "MemberExpression" &&
-            callee.object.type === "Identifier" &&
-            effectNames.has(callee.object.name) &&
-            memberName(callee)?.startsWith("run"));
-        if (!isRun) return;
-        context.report({ node, messageId: "run" });
+      // Not only its call: `program.pipe(Effect.runPromise)` runs an Effect as well.
+      MemberExpression(node) {
+        if (node.object.type === "Identifier" && effectNames.has(node.object.name) && memberName(node)?.startsWith("run"))
+          context.report({ node, messageId: "run" });
+      },
+      ImportDeclaration(node) {
+        if (staticString(node.source) !== "effect/Effect") return;
+        for (const binding of node.specifiers)
+          if (importedName(binding)?.startsWith("run")) context.report({ node: binding, messageId: "run" });
       },
     };
   },

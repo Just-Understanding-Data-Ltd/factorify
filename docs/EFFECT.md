@@ -10,7 +10,7 @@ Effects run in apps, at the edge of the process: an HTTP handler, a CLI command,
 
 ## Services
 
-A domain service is a function that takes what it needs and returns its methods, for example `makeQueueAndonService(...)`. The control plane builds them all once, in `deps.ts`. Rules that only calculate stay ordinary functions.
+A domain service is a function that takes what it needs and returns its methods, for example `makeArms(db)`. The control plane builds them all once, in `packages/application/src/deps.ts`. Rules that only calculate stay ordinary functions.
 
 Use a `Context.Service` where code deep inside needs something only its caller can know, as a workflow's steps need the run under way (`packages/sdk/src/runtime.ts`). Where there are several real implementations, pass them in as values of one interface, like the media providers (`packages/media/core/src/provider.ts`).
 
@@ -57,9 +57,9 @@ Use a real SQLite database, in memory or in a temporary folder, and the real ser
 | `pnpm type-check` | `tsc --noEmit`, with `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess` and `verbatimModuleSyntax`. This is TypeScript 7, the compiler written in Go, with Effect's diagnostics built in |
 | `pnpm lint:oxlint` | Oxlint with its type-aware rules and ours. A warning fails it |
 | `pnpm lint:project` | Rules about the repository as a whole, such as package cycles, who owns a table, and whether every table has a row builder |
-| `pnpm lint:effect` | Effect's diagnostics alone. A warning fails it |
+| `pnpm lint:effect` | Effect's diagnostics alone. The type check has them too, unless `tsc` is not the one that `pnpm install` puts there |
 
-`pnpm lint` runs the last three. The root `tsconfig.json` lists the Effect diagnostics; the few that are off are for Effect 3. `packages/tooling/lint/effect-diagnostics.test.ts` checks that the installed package knows each of them for Effect 4, and that an editor shows what the command does.
+`pnpm lint` runs the last three. The root `tsconfig.json` lists the Effect diagnostics, each an error. `packages/tooling/lint/effect-diagnostics.test.ts` checks that the installed package knows each of them for Effect 4, and that an editor shows what the command does.
 
 `pnpm install` replaces the workspace's `tsc` with the build from `@effect/tsgo` that adds these diagnostics (the `prepare` script). Each release of `@effect/tsgo` knows certain versions of TypeScript, so raise the two together. A script that reads TypeScript code uses `typescript/sync` and `typescript/ast`: `import ts from "typescript"` only holds the version number now.
 

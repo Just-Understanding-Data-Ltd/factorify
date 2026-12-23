@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { Schema } from "effect";
 import { expect, it } from "vitest";
 import { exceptionsOf } from "./loopholes";
-import { ALLOWED_EFFECT_APIS, EXCEPTIONS, OFF_EFFECT_DIAGNOSTICS, OFF_LINT_RULES } from "./pinned";
+import { ALLOWED_EFFECT_APIS, EXCEPTIONS, OFF_LINT_RULES } from "./pinned";
 import { SQL_STATEMENT } from "./rules/no-raw-sql.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -44,7 +44,6 @@ it("allows no more exceptions than were reviewed", () => {
     ["factorify/no-type-predicate", 2],
   ]);
   expect(OFF_LINT_RULES).toHaveLength(4);
-  expect(OFF_EFFECT_DIAGNOSTICS).toHaveLength(5);
   expect(ALLOWED_EFFECT_APIS.allowedExperimentalApis).toHaveLength(4);
   expect(ALLOWED_EFFECT_APIS.allowedUnstableApis).toHaveLength(8);
   for (const [rule, most] of EXCEPTIONS) {

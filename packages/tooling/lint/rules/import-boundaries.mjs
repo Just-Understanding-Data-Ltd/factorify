@@ -75,7 +75,7 @@ const PLACED_ELSEWHERE = /^packages\/(?:application|domains|providers|tooling|wo
 /** A package of this workspace, and the entry of it that is imported. */
 const OURS = /^(@(?:factorify|domains)\/[^/]+)(?:\/(.*))?$/;
 const TEST_FILE = /\.test\.[cm]?tsx?$|\/testing\.ts$/;
-const TEST_HELPER = /^@factorify\/provider-testing$|(?:^|\/)testing(?:\.ts)?$/;
+const TEST_HELPER = /^@factorify\/provider-testing$|(?:^|\/)testing(?:\.[cm]?[jt]s)?$/;
 
 /**
  * What a package under packages/providers may import of the rest of the workspace.

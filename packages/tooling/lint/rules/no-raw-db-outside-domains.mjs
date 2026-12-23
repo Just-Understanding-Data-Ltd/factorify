@@ -1,7 +1,7 @@
 // @ts-check
 import { fileContext, importedName, isTestFile, memberName, staticString } from "../context.mjs";
 
-const DB_METHODS = new Set(["select", "insert", "update", "delete"]);
+const DB_METHODS = new Set(["select", "selectDistinct", "$count", "insert", "update", "delete"]);
 const DB_HANDLE_NAME = /^(?:db|tx|database)$/i;
 
 /** @type {import('../types.ts').Rule} */
@@ -100,7 +100,8 @@ const rule = {
         const receiverIsDb = isDbReceiver(node.callee.object);
 
         const isDrizzleQuery =
-          (method === "select" && (nextMethod === "from" || receiverIsDb)) ||
+          ((method === "select" || method === "selectDistinct") && (nextMethod === "from" || receiverIsDb)) ||
+          (method === "$count" && (hasDrizzleContext || receiverIsDb)) ||
           (method === "insert" && (nextMethod === "values" || receiverIsDb)) ||
           (method === "update" &&
             (nextMethod === "set" ||
@@ -108,6 +109,7 @@ const rule = {
           (method === "delete" &&
             (nextMethod === "where" ||
               nextMethod === "returning" ||
+              nextMethod === "run" ||
               (receiverIsDb && node.arguments.length === 1)));
 
         if (isDrizzleQuery) {

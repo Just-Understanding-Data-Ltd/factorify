@@ -118,6 +118,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     ...reported("testing", media, ["import { fakeMedia } from '@factorify/media-core/testing';"]),
     ...reported("testing", domain, [
       "import { seed } from './testing';",
+      "import { seed } from './testing.js';",
       "import { rowBuilder } from '@factorify/testing';",
       "import { createWorkersFactory } from '@domains/hosts/testing';",
     ]),

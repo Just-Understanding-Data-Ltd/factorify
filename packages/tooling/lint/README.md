@@ -28,7 +28,7 @@ pnpm exec vitest run --project lint
 | `factorify/effect-ui` | The workbench has no React, calls the API through its one client, and disables a `Button` through its `props` |
 | `factorify/datatable-url-state` | Table sorting, filters and pages live in the URL |
 | `factorify/no-hidden-any` | No library call that answers `any` or believes a type argument: `JSON.parse`, `.json()`, `Reflect.*`, `Object.assign`, `new Proxy`, `sql<T>`, bare `vi.fn()` |
-| `factorify/no-generic-services` | No type parameters on a service: Effect finds it by its key alone |
+| `factorify/no-generic-services` | No service whose type depends on a type parameter: Effect finds it by its key alone |
 | `factorify/no-type-predicate` | No written `x is T` or `asserts`, which TypeScript believes whatever the body does |
 | `factorify/no-overloads` | No overloads, which TypeScript compares only loosely with the body |
 | `factorify/no-invented-types` | No `declare`, namespaces, `!` after a name, or type parameter that only the answer mentions |
@@ -46,4 +46,4 @@ Each rule has a test beside it, and `plugin.test.ts` runs the real Oxlint with t
 
 `check-project.ts` checks that each table is declared once and has a row builder for tests, that packages don't depend on each other in a circle, and that no account ids or live secrets are written in the source. Every rule in `docs/tx/design/*.yml` names a test, which names the rule with `// @spec INV-...`. No such comment may name a rule that does not exist.
 
-It also checks what Oxlint can't check about itself (`loopholes.ts`). Oxlint obeys a disable comment even in a file where a rule forbids it, so comments that hide an error are looked for in the raw text of every file git knows. There are no `.d.ts` files, no second lint or TypeScript configuration, and no code that either checker skips. `.oxlintrc.json`, `tsconfig.json` and the scripts that run the checks are at least as strict as `pinned.ts` says. Test fixtures that need such a comment join it from parts.
+It also checks what Oxlint can't check about itself (`loopholes.ts`). Oxlint obeys a disable comment even in a file where a rule forbids it, so comments that hide an error are looked for in the raw text of every file git knows. There are no `.d.ts` files, no lint or TypeScript configuration beside the root's and the workbench's, and no code that either checker passes over: Oxlint is asked which files it reads. `.oxlintrc.json`, `tsconfig.json` and the scripts that run the checks are at least as strict as `pinned.ts` says, and CI runs each part of `pnpm check`. Test fixtures that need such a comment join it from parts.

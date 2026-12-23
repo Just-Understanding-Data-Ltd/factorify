@@ -37,7 +37,7 @@ it("puts two results of a title side by side, and keeps the answer in the list o
   expect(shown).toMatchObject({ factoryId: "fac", title: "Rivers", input: { topic: "rivers" }, a: { show: { text: "Rivers run" } }, b: { show: { text: "Rivers run" } }, settings: { quickTags: ["dull"] }, outcome: null });
 
   const { output } = yield* answer(comparisonId, { better: "a", a: { note: "Better opening", data: { likeness: 8 } }, b: { tags: ["dull"] } });
-  const { comparison: { outcome } } = Schema.decodeUnknownSync(Schema.Struct({ comparison: ComparisonSchema }))(output);
+  const { comparison: { outcome } } = yield* Schema.decodeUnknownEffect(Schema.Struct({ comparison: ComparisonSchema }))(output);
   expect(outcome).toMatchObject({ better: "a", reviewer: "ann", toJudge: 0, differences: [{ name: "settings.tone" }] });
   expect((yield* read(comparisonId)).outcome).toEqual(outcome);
   const [a = "", b = ""] = [outcome?.a.id, outcome?.b.id];

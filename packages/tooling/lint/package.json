@@ -3,9 +3,6 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "check:project": "tsx check-project.ts"
-  },
   "dependencies": {
     "effect": "catalog:"
   },

@@ -5,7 +5,8 @@ import { join, relative, sep } from "node:path";
 import { Schema } from "effect";
 import { API, flattenDiagnosticMessage } from "typescript/sync";
 import { repositoryRoot } from "./context.mjs";
-import { checkCovered, checkFileNames, checkOxlintConfig, checkScripts, checkSuppressions, checkTsconfig, isCode } from "./loopholes";
+import { checkCi, checkCovered, checkFileNames, checkOxlintConfig, checkScripts, checkSuppressions, checkTsconfig, isCode } from "./loopholes";
+import { SCRIPTS } from "./pinned";
 import plugin from "./plugin.mjs";
 import { checkDependencyCycles, checkDomainNames, checkInvariants, checkOwnership, checkRowBuilders, schemaTables } from "./project";
 import { checkFileForHardcodedSecrets, isScanned } from "./secrets";
@@ -42,6 +43,7 @@ const manifests = await Promise.all(
 );
 
 const read = (path: string) => readFile(join(root, path), "utf8");
+const CI = ".github/workflows/quality.yml";
 
 /** What is committed, and what would be: git leaves out private verticals and build output. */
 const files = spawnSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 })
@@ -49,6 +51,10 @@ const files = spawnSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd:
   .filter((path) => path !== "" && existsSync(join(root, path)));
 const program = typescript.parseConfigFile(join(root, "tsconfig.json"));
 const typeChecked = new Set(program.fileNames.map((file) => relative(root, file).split(sep).join("/")));
+/** What Oxlint itself says that it reads. */
+const linted = new Set(
+  spawnSync(join(root, "node_modules/.bin/oxlint"), [...SCRIPTS["lint:oxlint"].split(" ").slice(1), "--debug=files"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 }).stdout.split("\n"),
+);
 const readAll = (paths: ReadonlyArray<string>) => Promise.all(paths.map(async (path) => ({ path, text: await read(path) })));
 const code = await readAll(files.filter(isCode));
 const secrets = await Promise.all(files.filter(isScanned).map(async (path) => checkFileForHardcodedSecrets(path, await read(path))));
@@ -58,11 +64,12 @@ const failures = [
   ...program.errors.map((error) => `tsconfig.json: ${flattenDiagnosticMessage(error, "\n")}`),
   ...code.flatMap(({ path, text }) => checkSuppressions(path, text)),
   ...checkFileNames(files),
-  ...checkCovered(files, typeChecked),
+  ...checkCovered(files, typeChecked, linted),
   ...checkOxlintConfig(await read(".oxlintrc.json"), Object.keys(plugin.rules)),
   ...checkTsconfig("tsconfig.json", await read("tsconfig.json")),
   ...checkTsconfig("apps/workbench/tsconfig.json", await read("apps/workbench/tsconfig.json")),
   ...checkScripts(await read("package.json")),
+  ...checkCi(CI, await read(CI)),
   ...checkOwnership(tables),
   ...checkRowBuilders(tables, code),
   ...checkDomainNames(manifests.filter(({ directory }) => domains.includes(directory))),

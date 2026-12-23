@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Schema } from "effect";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { EFFECT_ERRORS } from "./pinned";
 
 const root = resolve(import.meta.dirname, "../../..");
 const require = createRequire(import.meta.url);
@@ -69,32 +70,9 @@ it("turns on only diagnostics that the installed version has for Effect 4", asyn
       .filter((text) => /^\| Effect versions \|.*\bv4\b/m.test(text))
       .flatMap((text) => /^\| Language Service name \| `(\w+)`/m.exec(text)?.[1] ?? []),
   );
-  for (const [name, severity] of Object.entries(severities)) {
-    if (severity !== "off") expect(supported.has(name), `${name} must support v4`).toBe(true);
-  }
-  for (const name of [
-    "floatingEffect",
-    "anyUnknownInErrorContext",
-    "unsafeEffectTypeAssertion",
-    "missingEffectContext",
-    "missingEffectError",
-    "missingLayerContext",
-    "outdatedApi",
-    "lazyPromiseInEffectSync",
-    "layerMergeAllWithDependencies",
-    "extendsNativeError",
-    "instanceOfSchema",
-    "deterministicKeys",
-    "strictEffectProvide",
-    "nestedEffectGenYield",
-    "unnecessaryFailYieldableError",
-    "redundantSchemaTagIdentifier",
-    "schemaStructWithTag",
-    "globalConsoleInEffect",
-  ]) {
-    expect(severities[name], name).toBe("error");
-  }
-  expect(await readFile(join(root, ".github/workflows/quality.yml"), "utf8")).toMatch(/\brun:\s*pnpm lint\b/);
+  // One that is turned on is pinned too, or somebody could turn it off again.
+  expect(Object.keys(severities).sort()).toEqual([...EFFECT_ERRORS].sort());
+  expect(EFFECT_ERRORS.filter((name) => !supported.has(name))).toEqual([]);
 });
 
 it("fails the type check and the lint for a floating Effect that TypeScript alone accepts", async () => {

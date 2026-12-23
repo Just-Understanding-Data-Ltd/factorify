@@ -124,7 +124,7 @@ SQLite through `drizzle-orm/node-sqlite`, in WAL mode, written by the control pl
 
 Only the domains hold queries. One that reads a table of another domain imports its definition from `/schema`, or writes the statement as Drizzle's `sql` text where the two would then depend on each other. Outside the domains `factorify/no-raw-sql` allows SQL in the files that `.oxlintrc.json` lists, and that list may only shrink: `migrations.ts`, and `sqlite.ts`, which opens the database and copies it for a backup.
 
-A function that has to be part of a larger change takes the caller's handle and opens no transaction: SQLite allows one at a time. The application layer opens it, with `inTransaction`.
+A function that has to be part of a larger change takes the caller's handle and opens no transaction: SQLite allows one at a time. The application layer opens it, with `inTransaction` from `packages/runtime`, which holds nothing of SQL but `begin`, `commit` and `rollback`.
 
 ## Workflows
 

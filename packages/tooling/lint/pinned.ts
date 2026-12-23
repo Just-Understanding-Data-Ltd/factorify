@@ -47,17 +47,57 @@ export const EXCEPTIONS: ReadonlyMap<string, number> = new Map([
   ["factorify/no-type-predicate", 2],
 ]);
 
-/** Effect's diagnostics that are about version 3, or about style. */
-export const OFF_EFFECT_DIAGNOSTICS = [
-  "nonObjectEffectServiceType",
+/** Effect's diagnostics, each an error. effect-diagnostics.test.ts checks that tsconfig.json has the same ones. */
+export const EFFECT_ERRORS = [
+  "anyUnknownInErrorContext",
+  "classSelfMismatch",
+  "deterministicKeys",
+  "duplicatePackage",
+  "effectFnImplicitAny",
+  "extendsNativeError",
+  "floatingEffect",
+  "globalConsoleInEffect",
+  "instanceOfSchema",
+  "missingEffectContext",
+  "missingEffectError",
+  "missingLayerContext",
+  "missingReturnYieldStar",
+  "missingStarInYieldEffectGen",
+  "nestedEffectGenYield",
+  "outdatedApi",
+  "overriddenSchemaConstructor",
+  "redundantSchemaTagIdentifier",
+  "schemaStructWithTag",
   "schemaSyncInEffect",
-  "scopeInLayerEffect",
-  "missingEffectServiceDependency",
-  "schemaUnionOfLiterals",
+  "strictEffectProvide",
+  "unnecessaryFailYieldableError",
+  "catchUnfailableEffect",
+  "effectFnIife",
+  "effectGenUsesAdapter",
+  "effectInFailure",
+  "effectInVoidSuccess",
+  "globalErrorInEffectCatch",
+  "globalErrorInEffectFailure",
+  "layerMergeAllWithDependencies",
+  "lazyPromiseInEffectSync",
+  "leakingRequirements",
+  "multipleEffectProvide",
+  "returnEffectInGen",
+  "runEffectInsideEffect",
+  "tryCatchInEffectGen",
+  "unknownInEffectCatch",
+  "unsafeEffectTypeAssertion",
+  "serviceNotAsClass",
+  "experimentalApiUsage",
+  "floatingEffectInVitest",
+  "obsoleteMatchImport",
+  "obsoleteSchemaImport",
+  "promiseInEffectSuccess",
+  "schemaClassObjectLiteral",
+  "schemaLiteralNonFinite",
+  "schemaOpaqueInstanceMember",
+  "unstableApiUsage",
 ] as const;
-
-/** How many of Effect's diagnostics are errors. */
-export const EFFECT_ERRORS = 47;
 
 /**
  * The parts of Effect we use although their own authors say they may still change. An upgrade of Effect

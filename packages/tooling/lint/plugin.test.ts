@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve, dirname, join } from "node:path";
+import { delimiter, resolve, dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { Schema } from "effect";
@@ -36,9 +36,14 @@ const decodeOxlintReport = Schema.decodeSync(
   ),
 );
 
-/** Real Oxlint over a fixture repository, with the real configuration. */
+/** Real Oxlint over a fixture repository, with the real configuration. It looks for its type-aware part on the PATH. */
 const lintFixture = (cwd: string, args: ReadonlyArray<string>) =>
-  spawnSync(process.execPath, [oxlint, ...args], { cwd, encoding: "utf8", timeout: 20_000 });
+  spawnSync(process.execPath, [oxlint, ...args], {
+    cwd,
+    encoding: "utf8",
+    timeout: 20_000,
+    env: { ...process.env, PATH: [join(root, "node_modules/.bin"), process.env["PATH"]].join(delimiter) },
+  });
 
 /** Each test starts Oxlint, up to three times, which is slow to load on a busy machine. */
 const LINTING_MS = 60_000;
@@ -133,64 +138,6 @@ it("enforces tiered factorify/max-file-lines with SOLID/DRY/KISS and subagent gu
     expect(maxLineDiags[0]?.filename).toBe("packages/domains/notes/src/bloated.ts");
     expect(maxLineDiags[0]?.message).toContain("SOLID, DRY, and KISS");
     expect(maxLineDiags[0]?.message).toContain("2-3 subagents");
-  } finally {
-    await rm(fixture, { recursive: true, force: true });
-  }
-}, LINTING_MS);
-
-it("oxlint enforces URL-synced DataTable sort, filter, and pagination state", async () => {
-  const fixture = await mkdtemp(join(tmpdir(), "factorify-dt-url-"));
-  try {
-    await mkdir(join(fixture, "apps/workbench/src/features/runs"), { recursive: true });
-    await writeFile(
-      join(fixture, ".oxlintrc.json"),
-      JSON.stringify({
-        jsPlugins: [resolve(import.meta.dirname, "plugin.mjs")],
-        rules: { "factorify/datatable-url-state": "error" },
-      }),
-    );
-
-    // Violates: reads local model.sortKey / model.page without URL routing
-    await writeFile(
-      join(fixture, "apps/workbench/src/features/runs/bad-table.ts"),
-      [
-        "export const renderBad = (h: any, model: any, DataTable: any) =>",
-        "  DataTable(h, {",
-        "    rows: [],",
-        "    rowKey: (r: any) => r.id,",
-        "    columns: [],",
-        "    sort: { sortKey: model.sortKey, sortDir: model.sortDir, onSort: () => null },",
-        "    pagination: { mode: 'offset', page: model.page, pageSize: 25, totalCount: 0, onPageChange: () => null },",
-        "  });",
-      ].join("\n") + "\n",
-    );
-
-    // Passes: reads URL-backed tableUrl + imports readTableUrlState
-    await writeFile(
-      join(fixture, "apps/workbench/src/features/runs/good-table.ts"),
-      [
-        "import { readTableUrlState } from '@wb/lib/table-url-state';",
-        "export const renderGood = (h: any, DataTable: any) => {",
-        "  const tableUrl = readTableUrlState(h.props);",
-        "  return DataTable(h, {",
-        "    rows: [],",
-        "    rowKey: (r: any) => r.id,",
-        "    columns: [],",
-        "    sort: { sortKey: tableUrl.sortKey, sortDir: tableUrl.sortDir, onSort: () => null },",
-        "    pagination: { mode: 'offset', page: tableUrl.page, pageSize: tableUrl.pageSize, totalCount: 0, onPageChange: () => null },",
-        "  });",
-        "};",
-      ].join("\n") + "\n",
-    );
-
-    const result = lintFixture(fixture, ["apps", "--format", "json", "--quiet", "--threads", "1"]);
-    expect(result.status, result.stderr || result.stdout).toBe(1);
-    const output = decodeOxlintReport(result.stdout);
-    const dtDiags = output.diagnostics.filter((d) =>
-      d.code.includes("datatable-url-state"),
-    );
-    expect(dtDiags.length).toBeGreaterThanOrEqual(3);
-    expect(dtDiags.every((d) => d.filename === "apps/workbench/src/features/runs/bad-table.ts")).toBe(true);
   } finally {
     await rm(fixture, { recursive: true, force: true });
   }

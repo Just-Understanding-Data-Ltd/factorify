@@ -29,6 +29,8 @@ interface Article {
   readonly factoryId?: string;
 }
 
+const decodeInput = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ payload: ProposalInput, runConfigSha256: Schema.String })));
+
 /** The factory `news`, whose writer may be improved, with one active arm. */
 const openNews = (gepa: Partial<FactorifyConfig["gepa"]>, over: Partial<VerticalFactorySpec>, dbPath?: string) =>
   Effect.gen(function* () {
@@ -120,7 +122,6 @@ const openNews = (gepa: Partial<FactorifyConfig["gepa"]>, over: Partial<Vertical
     /** Cancel it, earlier than all that follows. */
     const cancelLast = () => run(cancelRun.run(test.deps, { runId: lastProposal() }).pipe(Effect.andThen(pause)));
 
-    const decodeInput = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ payload: ProposalInput, runConfigSha256: Schema.String })));
     const inputOf = (runId: string) => decodeInput(test.runRow(runId).manifest_json);
     /** One more arm, whose settings are empty. */
     const addArm = (id: string, status = "active") =>
