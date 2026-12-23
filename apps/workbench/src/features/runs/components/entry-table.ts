@@ -105,7 +105,7 @@ export const EntryTable = <Msg>(
             ),
             cell("max-w-[44cqw] truncate font-mono font-medium @2xl:max-w-[260px]").attr("title", entry.name).children(entry.name),
             cell(cn(ROOMY, "text-muted-foreground")).children(entryKindLabel(entry.kind)),
-            cell().children(StatusBadge(h, entry.status, "font-sans")),
+            cell().children(StatusBadge(h, entry.status)),
             cell(cn(WIDE, entry.attempt > 1 ? "text-amber-300" : "text-muted-foreground")).children(String(entry.attempt)),
             cell(cn(ROOMY, "max-w-[260px]")).children(AgentsAsked(h, entry)),
             cell(cn(WIDE, "font-mono text-muted-foreground")).children(entry.workerId ?? "-"),

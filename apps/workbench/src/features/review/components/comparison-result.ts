@@ -11,6 +11,7 @@ import { fmtDateTime, fmtUsd } from "@wb/lib/format";
 import { DecideComparedCommand } from "@wb/features/review/queries";
 import { answeredBy } from "@wb/lib/results";
 import { openRun } from "@wb/lib/routes";
+import { sentence } from "@wb/lib/utils";
 
 const FateSchema = Schema.Literals(["good", "bad", "later"]);
 type Fate = typeof FateSchema.Type;
@@ -24,7 +25,6 @@ const Message = UiSchema.TaggedEnum({
   NotDecided: { why: Schema.String },
 });
 const ends = answeredBy((why) => Message.NotDecided({ why }));
-const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 const FATES: Readonly<Record<Fate, string>> = { good: "Approve", bad: "Reject", later: "Later" };
 
 export const ComparisonResultEvents = UiSchema.TaggedEnum({ Done: {} });

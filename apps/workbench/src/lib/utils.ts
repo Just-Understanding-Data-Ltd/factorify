@@ -14,6 +14,9 @@ export function cn(...inputs: ReadonlyArray<ClassValue>) {
 export const toggled = (list: ReadonlyArray<string>, item: string): ReadonlyArray<string> =>
   list.includes(item) ? list.filter((other) => other !== item) : [...list, item]
 
+/** Words as a sentence begins with them. */
+export const sentence = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1)
+
 /** Does nothing on a page opened over plain http, where the browser offers no clipboard. */
 export const copyText = (text: string): undefined => {
   if (navigator.clipboard) void navigator.clipboard.writeText(text)

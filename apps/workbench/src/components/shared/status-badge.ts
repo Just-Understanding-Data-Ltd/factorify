@@ -1,5 +1,6 @@
 import type { Html } from "effect/ui/html";
 import { Badge } from "@wb/components/ui/badge";
+import { statusWords } from "@wb/lib/run-status";
 import { cn } from "@wb/lib/utils";
 
 const GOOD = "bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
@@ -21,6 +22,7 @@ const STATUS_STYLE: Readonly<Record<string, string>> = {
   scheduled: BUSY,
   delivered: BUSY,
   queued: IDLE,
+  sleeping: IDLE,
   awaiting_approval: WAITS,
   "waiting-human-review": WAITS,
   waiting: WAITS,
@@ -34,6 +36,7 @@ const STATUS_STYLE: Readonly<Record<string, string>> = {
   refused: BAD,
 };
 
+/** How something stands, in words and a colour. */
 export const StatusBadge = <Msg>(
   h: Html.H<Msg>,
   status: string,
@@ -42,17 +45,17 @@ export const StatusBadge = <Msg>(
   Badge(h, {
     variant: "outline",
     class: cn(
-      "font-mono text-[11px] capitalize",
+      "text-[11px]",
       STATUS_STYLE[status.toLowerCase()] ?? "bg-zinc-800 text-zinc-300 border-zinc-700",
       extraClass,
     ),
-  }).children(status.replace(/_/g, " "));
+  }).children(h.span.class("block first-letter:uppercase").children(statusWords(status)));
 
 export const AttemptBadge = <Msg>(h: Html.H<Msg>, attempt: number, total?: number) =>
   Badge(h, {
     variant: "outline",
     class: cn(
-      "font-mono text-[10px]",
+      "text-[11px]",
       attempt > 1
         ? WAITS
         : "bg-zinc-800/80 text-zinc-300 border-zinc-700",
