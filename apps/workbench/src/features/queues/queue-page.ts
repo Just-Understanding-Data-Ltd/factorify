@@ -1,35 +1,43 @@
 import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { counted, isTerminalRunStatus } from "@factorify/application/control-plane/schemas";
 import { chosenFactory } from "@wb/lib/factory-choice";
 import { QueryView } from "@wb/components/shared/query-view";
 import { FactoryFilter, factoryOptions, SearchFilter } from "@wb/components/shared/factory-filter";
 import { PageHeader } from "@wb/components/shared/page-title";
 import { runColumns } from "@wb/components/shared/run-columns";
 import { Button, ButtonLink } from "@wb/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
-import { NativeSelect } from "@wb/components/ui/native-select";
 import { DataTable } from "@wb/components/ui/data-table";
+import { Dialog } from "@wb/components/ui/dialog";
+import { LabelledField } from "@wb/components/ui/labelled-field";
+import { NativeSelect } from "@wb/components/ui/native-select";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/lib/table-url-state";
 import { Textarea } from "@wb/components/ui/textarea";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { Icon } from "@wb/lib/icon";
 import { BadgeCheckIcon, UploadIcon } from "@wb/lib/icons";
+import { cn } from "@wb/lib/utils";
 import { PushCsvCommand } from "@wb/features/queues/queries";
 import { RunsListQuery } from "@wb/features/runs/queries";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
 import { navigatePush, navigateReplace, navigateTable, reviewHref, WorkbenchRoute } from "@wb/lib/routes";
+import { RUN_WAITING_FOR_HUMAN } from "@wb/lib/run-status";
 
 const WAITING_FOR_A_PERSON = "human-approval";
+/** The tabs, and what each says when no run is in it. */
 const BUCKETS = [
-  { id: WAITING_FOR_A_PERSON, label: "Human Approval" },
-  { id: "in-flight", label: "In Flight" },
-  { id: "queued", label: "Queued" },
-  { id: "paused", label: "Paused / Failed" },
-  { id: "passed", label: "Passed" },
-  { id: "all", label: "All Runs" },
+  { id: WAITING_FOR_A_PERSON, label: "Waiting for you", empty: "Nothing waits for you" },
+  { id: "in-flight", label: "Running", empty: "No run is running" },
+  { id: "queued", label: "Queued", empty: "No run is queued" },
+  { id: "paused", label: "Paused or failed", empty: "No run is paused or failed" },
+  { id: "passed", label: "Passed", empty: "No run has passed yet" },
+  { id: "all", label: "All", empty: "No runs yet" },
 ];
+
+/** Whether a CSV has a line under the names of its columns. */
+const hasLines = (csv: string): boolean => csv.split(/\r?\n/).filter((line) => line.trim() !== "").length > 1;
 
 const QueueMsg = UiSchema.TaggedEnum({
   Refresh: {},
@@ -38,14 +46,15 @@ const QueueMsg = UiSchema.TaggedEnum({
   SearchChanged: { value: Schema.String },
   PageTurned: { next: Schema.NullOr(Schema.String) },
   TableChanged: { change: TableChange },
-  ToggleCsvPush: {},
+  OpenedCsv: {},
+  ClosedCsv: {},
   CsvDraftChanged: { value: Schema.String },
   CsvFactoryChanged: { value: Schema.String },
   SubmitCsv: {},
-  ActionSucceeded: { message: Schema.String },
-  ActionFailed: { message: Schema.String },
+  Pushed: { started: Schema.Number, leftOut: Schema.Number },
+  NotPushed: { why: Schema.String },
 });
-const ends = answeredBy((message) => QueueMsg.ActionFailed({ message }));
+const ends = answeredBy((why) => QueueMsg.NotPushed({ why }));
 
 export const QueuePage = Html.component({
   name: "QueuePage",
@@ -57,6 +66,8 @@ export const QueuePage = Html.component({
     /** Empty until one is picked: the batch is for the factory that the list is filtered to. */
     csvFactoryId: Schema.String,
     pushing: Schema.Boolean,
+    /** Why the last try started no run. */
+    refusal: Schema.NullOr(Schema.String),
   }),
   message: QueueMsg,
   queries: {
@@ -78,9 +89,10 @@ export const QueuePage = Html.component({
   init: () => ({
     cursorHistory: [],
     showCsv: false,
-    csvDraft: 'title,payload\nSample Run 1,{"topic":"intro"}',
+    csvDraft: "",
     csvFactoryId: "",
     pushing: false,
+    refusal: null,
   }),
   head: () => [Head.title("Queue · Factorify")],
   update: ($, message) => {
@@ -99,33 +111,67 @@ export const QueuePage = Html.component({
         return $.evolve({ cursorHistory: history }).run(navigatePush(filtered({ cursor })));
       },
       TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Queue({ search: mergeUrlSearch($.props, change.search) }))),
-      ToggleCsvPush: () => $.evolve({ showCsv: !$.model.showCsv }),
-      CsvDraftChanged: ({ value }) => $.evolve({ csvDraft: value }),
-      CsvFactoryChanged: ({ value }) => $.evolve({ csvFactoryId: value }),
+      OpenedCsv: () => $.evolve({ showCsv: true, refusal: null }),
+      ClosedCsv: () => $.evolve({ showCsv: false }),
+      CsvDraftChanged: ({ value }) => $.evolve({ csvDraft: value, refusal: null }),
+      CsvFactoryChanged: ({ value }) => $.evolve({ csvFactoryId: value, refusal: null }),
       SubmitCsv: () => {
-        const factory = chosenFactory($.model.csvFactoryId || $.props.factory, lastLoaded($.queries.factories) ?? []);
-        if (!factory) return $;
-        return $.evolve({ pushing: true }).run(
-          PushCsvCommand.make({ queueId: "default", factoryId: factory.id, csv: $.model.csvDraft }).pipe(
-            ends(() => QueueMsg.ActionSucceeded({ message: "CSV batch pushed to default queue" })),
+        const { csvDraft, csvFactoryId, pushing } = $.model;
+        const factory = chosenFactory(csvFactoryId || $.props.factory, lastLoaded($.queries.factories) ?? []);
+        if (!factory || pushing || !hasLines(csvDraft)) return $;
+        return $.evolve({ pushing: true, refusal: null }).run(
+          PushCsvCommand.make({ queueId: "default", factoryId: factory.id, csv: csvDraft }).pipe(
+            ends(({ enqueued, skippedDuplicates }) => QueueMsg.Pushed({ started: enqueued.length, leftOut: skippedDuplicates })),
           ),
         );
       },
-      ActionSucceeded: ({ message: text }) =>
-        $.send(ToastProvider, toast.success({ id: `q-${text}`, title: text })).evolve({
-          pushing: false,
-          showCsv: false,
-        }),
-      ActionFailed: ({ message: text }) =>
-        $.send(ToastProvider, toast.error({ id: "q-err", title: "Queue action failed", description: text })).evolve({
-          pushing: false,
-        }),
+      Pushed: ({ leftOut, started }) => {
+        if (started === 0) return $.evolve({ pushing: false, refusal: "A run with the title and input of each line is there already." });
+        const description = leftOut === 0 ? {} : { description: `${counted(leftOut, "line")} ${leftOut === 1 ? "was" : "were"} left out: a run with its title and input is there already.` };
+        return $.send(ToastProvider, toast.success({ id: "queue-csv", title: `${counted(started, "run")} queued`, ...description })).evolve({ pushing: false, showCsv: false, csvDraft: "" });
+      },
+      NotPushed: ({ why }) => $.evolve({ pushing: false, refusal: why }),
     });
   },
   view: (h, model) => {
     const activeBucket = h.props.bucket ?? WAITING_FOR_A_PERSON;
     const factories = lastLoaded(h.queries.factories) ?? [];
-    const csvFactory = chosenFactory(model.csvFactoryId || h.props.factory, factories);
+    const bucket = BUCKETS.find(({ id }) => id === activeBucket);
+    const isFiltered = Boolean(h.props.q?.trim() || h.props.factory || h.props.stage);
+
+    const csvForm = () => {
+      const { csvDraft, csvFactoryId, pushing, refusal } = model;
+      const factory = chosenFactory(csvFactoryId || h.props.factory, factories);
+      return Dialog(
+        h,
+        {
+          title: "Start runs from a CSV",
+          text: "One run for each line. They start as soon as a worker is free.",
+          onClose: QueueMsg.ClosedCsv(),
+          onSubmit: QueueMsg.SubmitCsv(),
+          footer: [
+            Button(h, { variant: "outline", class: "max-sm:h-9" }).on("click", () => QueueMsg.ClosedCsv()).children("Cancel"),
+            Button(h, { class: "max-sm:h-9", props: { disabled: pushing || !factory || !hasLines(csvDraft), type: "submit" } }).children("Start the runs"),
+          ],
+        },
+        h.div.class("space-y-5").children(
+          LabelledField(
+            h,
+            { label: "Factory" },
+            NativeSelect(h, { class: "w-full", value: factory?.id ?? "", onChange: ({ value }) => QueueMsg.CsvFactoryChanged({ value }) }).children(factoryOptions(h, factories)),
+          ),
+          LabelledField(
+            h,
+            {
+              label: "Lines",
+              hint: "The first line names the columns, which are what each run is given. The column title, topic or name is also what the run is called.",
+            },
+            Textarea(h, { class: "min-h-36 font-mono", props: { value: csvDraft }, onUpdate: ({ value }) => QueueMsg.CsvDraftChanged({ value }) }).attr("placeholder", "title,audience\nHow tides work,children\nWhy the sea is salty,adults"),
+          ),
+          refusal && h.p.attr("role", "alert").class("rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs leading-relaxed text-rose-200 wrap-anywhere").children(refusal),
+        ),
+      );
+    };
 
     return h.div.class("space-y-4").children(
       PageHeader(h, {
@@ -134,39 +180,18 @@ export const QueuePage = Html.component({
         onRefresh: QueueMsg.Refresh(),
         actions: [
           Button(h, { variant: "outline", size: "xs" })
-            .on("click", () => QueueMsg.ToggleCsvPush())
-            .children(Icon(h, UploadIcon, { class: "size-3.5" }), "Bulk CSV Push"),
+            .on("click", () => QueueMsg.OpenedCsv())
+            .children(Icon(h, UploadIcon, { class: "size-3.5" }), "Start runs from a CSV"),
         ],
       }),
 
-      model.showCsv
-        ? Card(h, { size: "sm", class: "bg-zinc-950/90 border-sky-500/30" }).children(
-            CardHeader(h).children(CardTitle(h, { class: "text-sm" }).children("Push CSV Batch to Default Queue")),
-            CardContent(h, { class: "space-y-2.5" }).children(
-              NativeSelect(h, {
-                size: "sm",
-                class: "w-56 text-xs",
-                value: csvFactory?.id ?? "",
-                onChange: ({ value }) => QueueMsg.CsvFactoryChanged({ value }),
-              }).children(factoryOptions(h, factories)),
-              Textarea(h, {
-                class: "min-h-[96px] font-mono text-xs",
-                props: { value: model.csvDraft },
-                onUpdate: ({ value }) => QueueMsg.CsvDraftChanged({ value }),
-              }),
-              Button(h, { size: "sm", props: { disabled: model.pushing || !csvFactory } })
-                .on("click", () => QueueMsg.SubmitCsv())
-                .children(model.pushing ? "Pushing..." : "Push Batch"),
-            ),
-          )
-        : null,
-
-      h.div.class("flex flex-wrap items-center gap-1.5").children(
-        BUCKETS.map((b) =>
-          Button(h, { variant: activeBucket === b.id ? "default" : "outline", size: "xs" })
-            .key(b.id)
-            .on("click", () => QueueMsg.SetBucket({ bucket: b.id }))
-            .children(b.label),
+      h.div.attrs({ role: "group", "aria-label": "Where they stand" }).class("flex flex-wrap items-center gap-1").children(
+        BUCKETS.map(({ id, label }) =>
+          Button(h, { variant: activeBucket === id ? "secondary" : "ghost", class: cn("px-2 text-xs sm:px-2.5", activeBucket !== id && "text-muted-foreground") })
+            .key(id)
+            .attr("aria-pressed", `${activeBucket === id}`)
+            .on("click", () => QueueMsg.SetBucket({ bucket: id }))
+            .children(label),
         ),
       ),
 
@@ -177,8 +202,7 @@ export const QueuePage = Html.component({
 
       QueryView(h, h.queries.runs, {
         onRetry: QueueMsg.Refresh(),
-        emptyTitle: "Queue bucket is empty",
-        emptyDescription: "Switch buckets or push new runs into the factory.",
+        emptyTitle: isFiltered ? "No run matches these filters" : (bucket?.empty ?? "No runs here"),
         isEmpty: (p) => p.runs.length === 0,
         render: (page) => {
           const { title, standing, rubric, updated } = runColumns<typeof QueueMsg.Type>(h, factories);
@@ -196,8 +220,11 @@ export const QueuePage = Html.component({
                 header: "What to do",
                 headerHidden: true,
                 align: "right",
+                // One that is still being made has nothing to review.
                 render: (r) =>
-                  ButtonLink(h, { href: reviewHref(r.id), variant: "outline", size: "xs" }).children(Icon(h, BadgeCheckIcon), "Review it"),
+                  r.status === RUN_WAITING_FOR_HUMAN || isTerminalRunStatus(r.status)
+                    ? ButtonLink(h, { href: reviewHref(r.id), variant: "outline", size: "xs" }).children(Icon(h, BadgeCheckIcon), "Review it")
+                    : null,
               },
             ],
             url: readTableUrlState(h.props, "updated"),
@@ -206,6 +233,7 @@ export const QueuePage = Html.component({
           });
         },
       }),
+      model.showCsv && csvForm(),
     );
   },
 });
