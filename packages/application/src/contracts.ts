@@ -77,7 +77,7 @@ export const useCaseNotes = ({ details, effects, auth, alsoFor }: Pick<ControlPl
   [
     ...(details === undefined ? [] : [details]),
     ...(effects.spends ? ["Can start work that costs money."] : []),
-    alsoFor === "anyone" ? "Anyone may call it, without a token." : ACCESS[auth],
+    alsoFor === "anyone" ? "Over HTTP anyone may call it, without a token." : ACCESS[auth],
     ...(alsoFor === "workers" ? ["Workers may call it too, with their own token."] : []),
   ].join(" ");
 

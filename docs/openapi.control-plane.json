@@ -18063,7 +18063,7 @@
           "Runs & DAG"
         ],
         "summary": "Read a run's sub-workflow tree, breadcrumb, journal, activities, events, transcript, signals and pending approvals.",
-        "description": "For operators: needs the operator token when the control plane has one. Workers may call it too, with their own token.",
+        "description": "`childrenTree` holds at most 200 runs, the nearest and oldest first, and `signals` the newest 200. For operators: needs the operator token when the control plane has one. Workers may call it too, with their own token.",
         "security": [
           {
             "operatorBearer": []
@@ -19009,7 +19009,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "List the workflow signals sent to or awaited by a run, newest first.",
+        "summary": "List the workflow signals sent to or awaited by a run, the newest 200 first.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
@@ -22331,8 +22331,8 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "List the alerts raised by queues, runs and spend caps.",
-        "description": "For operators: needs the operator token when the control plane has one.",
+        "summary": "List the alerts raised by queues, runs and spend caps, the open ones first.",
+        "description": "At most 100, the newest first among the open ones and among the acknowledged ones. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -23011,7 +23011,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Report liveness with the version, whether the workbench is built, online workers, queue count and live event subscribers.",
-        "description": "`version` is the code that is running: the package's version and the git commit, with .changed after it when tracked files were changed. `pageBuilt` says whether the workbench's page is there to serve. Anyone may call it, without a token.",
+        "description": "`version` is the code that is running: the package's version and the git commit, with .changed after it when tracked files were changed. `pageBuilt` says whether the workbench's page is there to serve. Over HTTP anyone may call it, without a token.",
         "responses": {
           "200": {
             "description": "Success",

@@ -3,7 +3,7 @@
  * condition (the same andon signature on a queue) raises one alert per cooldown, listed for the
  * workbench and acknowledged by an operator.
  */
-import { and, desc, eq, gt } from "drizzle-orm";
+import { and, asc, desc, eq, gt } from "drizzle-orm";
 import type { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId } from "@factorify/runtime";
 import type { Alert } from "./api";
@@ -20,8 +20,7 @@ export interface AlertRaise {
   readonly cooldownMinutes: number;
 }
 
-/** The most recent alerts listed. */
-const RECENT_ALERT_LIMIT = 100;
+const MOST_ALERTS = 100;
 
 /** Whether an alert was raised, and its id: null when one with the same dedupe key held it back. */
 export interface RaisedAlert {
@@ -58,9 +57,9 @@ export const raiseAlert = (db: ControlPlaneSqlite, params: AlertRaise): RaisedAl
 
 /** The alerts service on the control-plane database. */
 export const makeAlerts = (db: ControlPlaneSqlite) => ({
-  /** The 100 most recent alerts, newest first. */
+  /** 100 alerts: the open ones first, and the newest of each kind first. */
   list: (): Effect.Effect<ReadonlyArray<Alert>, ControlPlaneError> =>
-    attempt("all", () => db.select().from(alerts).orderBy(desc(alerts.created_at)).limit(RECENT_ALERT_LIMIT).all()),
+    attempt("all", () => db.select().from(alerts).orderBy(asc(alerts.acknowledged), desc(alerts.created_at)).limit(MOST_ALERTS).all()),
 
   /** Mark an alert acknowledged. False when no alert has the id. */
   acknowledge: (id: string): Effect.Effect<boolean, ControlPlaneError> =>

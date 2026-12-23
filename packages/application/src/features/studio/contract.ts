@@ -82,7 +82,8 @@ export const getSpend = contract({
 
 export const listAlerts = contract({
   id: "alerts.list",
-  summary: "List the alerts raised by queues, runs and spend caps.",
+  summary: "List the alerts raised by queues, runs and spend caps, the open ones first.",
+  details: "At most 100, the newest first among the open ones and among the acknowledged ones.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/alerts" },
   input: Schema.Struct({}),

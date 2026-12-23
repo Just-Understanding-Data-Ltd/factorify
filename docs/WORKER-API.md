@@ -94,7 +94,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/runs/{runId}/messages` | worker | Record one agent message in a run's session transcript |
 | `GET /v1/runs/{runId}/stream-events` | operator | List a run's live agent stream items (reasoning, tool calls, deltas), optionally for one session or step |
 | `POST /v1/runs/{runId}/stream-events` | worker | Create or update a live agent stream item, appending a text delta when asked |
-| `GET /v1/runs/{runId}/signals` | operator | List the workflow signals sent to or awaited by a run, newest first |
+| `GET /v1/runs/{runId}/signals` | operator | List the workflow signals sent to or awaited by a run, the newest 200 first |
 | `POST /v1/runs/{runId}/signals` | operator | Send a named signal to a run, waking a run that waits for it, or kept until its workflow does |
 | `GET /v1/factories` | operator | List every factory with the payload fields its runs take, and every rubric |
 | `GET /v1/factories/{factoryId}/workflow-view` | operator | Read the layout of a factory's workflow detail page |
@@ -186,7 +186,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `GET /v1/analytics` | operator | Read the dashboard analytics with a count of every instrumentation event type |
 | `GET /v1/audit` | operator | Page through the audit log, newest first, by keyset cursor |
 | `GET /v1/spend` | operator | Read what was billed today (UTC) and in all, the total of each provider, and the configured spend caps |
-| `GET /v1/alerts` | operator | List the alerts raised by queues, runs and spend caps |
+| `GET /v1/alerts` | operator | List the alerts raised by queues, runs and spend caps, the open ones first |
 | `POST /v1/alerts/{alertId}/ack` | operator | Acknowledge an alert so it stops showing as open |
 | `GET /v1/bandits` | operator | List the arms with how well each does, how sure that is, and which to retire, factory by factory |
 | `POST /v1/bandits/arms` | operator | Create a bandit arm from an operator-typed config, stamped with its role and config hash |

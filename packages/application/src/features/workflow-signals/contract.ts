@@ -4,7 +4,7 @@ import { contract, RunIdInput, SPENDS } from "../../platform/contract";
 
 export const listRunSignals = contract({
   id: "signals.list",
-  summary: "List the workflow signals sent to or awaited by a run, newest first.",
+  summary: "List the workflow signals sent to or awaited by a run, the newest 200 first.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/signals" },
   input: RunIdInput,
