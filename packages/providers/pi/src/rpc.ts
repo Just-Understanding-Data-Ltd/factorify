@@ -3,7 +3,7 @@
  * which only the types are used: the program is the one that the user installed.
  */
 import type { JsonAgentSessionEvent, RpcCommand, RpcExtensionUIRequest, RpcExtensionUIResponse, RpcResponse } from "@earendil-works/pi-coding-agent";
-import { failureLine, lenient, type LineEvents, messageEvent, millicentsOf, type NormalizedStreamEvent, thoughtEvent, usageEvents } from "@factorify/provider-core";
+import { type AgentCall, callEvent, failureLine, lenient, type LineEvents, messageEvent, millicentsOf, thoughtEvent, toldText, usageEvents } from "@factorify/provider-core";
 import type { Heard } from "@factorify/provider-core/node";
 import { Option, Schema } from "effect";
 
@@ -71,6 +71,7 @@ const Record = Schema.Union([
     type: Schema.Literal("tool_execution_end"),
     toolCallId: Schema.String,
     toolName: Schema.String,
+    result: lenient(Schema.Struct({ content: lenient(Schema.Json) })),
     isError: lenient(Schema.Boolean),
   }),
   partOf<RpcExtensionUIRequest>()({ type: Schema.Literal("extension_ui_request"), id: Schema.String }),
@@ -132,8 +133,10 @@ const readEnd = ({ content = [], usage, stopReason = "stop", errorMessage }: typ
 };
 
 /** Every tool a turn has is one that it was lent. */
-const toolEvent = (turnId: string, toolCallId: string, more: Pick<NormalizedStreamEvent, "status" | "title" | "detailText">): Heard => ({
-  events: [{ itemId: `${turnId}_tool_${toolCallId}`, itemType: "mcp_tool_call", ...more }],
+const callOf = (turnId: string, { toolCallId, toolName }: { readonly toolCallId: string; readonly toolName: string }): AgentCall => ({
+  itemId: `${turnId}_tool_${toolCallId}`,
+  itemType: "mcp_tool_call",
+  title: toolName,
 });
 
 const NOTHING: Heard = { events: [] };
@@ -164,9 +167,9 @@ export const hear = (line: string, turnId: string, seq: number): Heard => {
     case "compaction_end":
       return { ...NOTHING, ...costOf(record.result?.usage) };
     case "tool_execution_start":
-      return toolEvent(turnId, record.toolCallId, { status: "inProgress", title: record.toolName, detailText: JSON.stringify(record.args ?? {}, null, 2) });
+      return { events: [callEvent({ ...callOf(turnId, record), tool: record.toolName, input: record.args }, "inProgress")] };
     case "tool_execution_end":
-      return toolEvent(turnId, record.toolCallId, { status: record.isError ? "failed" : "completed", title: record.toolName, detailText: "" });
+      return { events: [callEvent(callOf(turnId, record), record.isError ? "failed" : "completed", toldText(record.result?.content))] };
     // Not "agent_end": pi may still try again, or make its conversation shorter and go on.
     case "agent_settled":
       return { ...NOTHING, isOver: true };

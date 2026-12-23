@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 import type * as acp from "@agentclientprotocol/sdk";
 import type { Json } from "effect/Schema";
 import { decodeMessage, decodePlan, type Setting } from "./acp-plan.ts";
-import { answerOfTool } from "./fake-tools.ts";
+import { answerOfTool, wantedTool } from "./fake-tools.ts";
 import { note, noteStart, startStubbornHelper, written } from "./fake-record.ts";
 
 type Id = string | number;
@@ -57,9 +57,9 @@ const finish = () => {
 
 const useTool = async () => {
   const call = { toolCallId: "t1", title: "factorify_look_up_price" };
-  update({ sessionUpdate: "tool_call", ...call, kind: "other", status: "pending" } satisfies acp.SessionUpdate);
+  update({ sessionUpdate: "tool_call", ...call, kind: "other", status: "pending", rawInput: wantedTool()?.input } satisfies acp.SessionUpdate);
   const text = (await answerOfTool()) ?? "";
-  update({ sessionUpdate: "tool_call_update", ...call, status: "completed" } satisfies acp.SessionUpdate);
+  update({ sessionUpdate: "tool_call_update", ...call, status: "completed", content: [{ type: "content", content: { type: "text", text } }] } satisfies acp.SessionUpdate);
   update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text } } satisfies acp.SessionUpdate);
   answer(promptId, { stopReason: "end_turn" });
 };
@@ -86,7 +86,7 @@ const change = (id: Id, { configId, value }: Params) => {
 
 const prompt = (id: Id) => {
   promptId = id;
-  if (written("tool") !== undefined) return void useTool();
+  if (wantedTool() !== undefined) return void useTool();
   if (plan.ends === "never" || plan.ends === "when cancelled") startStubbornHelper();
   for (const body of plan.firstUpdates) update(body);
   if (plan.asks.length === 0) return finish();

@@ -1,5 +1,5 @@
 import type { ToolCallStatus, ToolKind } from "@agentclientprotocol/sdk";
-import { type LineEvents, messageEvent, millicentsOf, type NormalizedStreamEvent, thoughtEvent, usageEvents } from "@factorify/provider-core";
+import { callEvent, type LineEvents, messageEvent, millicentsOf, type NormalizedStreamEvent, thoughtEvent, usageEvents } from "@factorify/provider-core";
 import { Option, type Schema } from "effect";
 import { type Chunk, decodeUpdate, type ToolCall, type Usage } from "./wire";
 
@@ -17,9 +17,11 @@ const STATUSES: Readonly<Record<string, NormalizedStreamEvent["status"]>> = {
   failed: "failed",
 } satisfies { readonly [S in ToolCallStatus]?: NormalizedStreamEvent["status"] };
 
-const detailOf = ({ content, rawInput }: ToolCall): string => {
-  const said = (content ?? []).flatMap((part) => (part.content?.text ? [part.content.text] : part.path ? [part.path] : []));
-  return said.length > 0 ? said.join("\n") : rawInput === undefined ? "" : JSON.stringify(rawInput, null, 2);
+/** What has come of a call. Some agents only give it as their own data. */
+const outputOf = ({ content = [], rawOutput }: ToolCall): string => {
+  const said = content.flatMap((part) => (part.content?.text ? [part.content.text] : part.path ? [part.path] : []));
+  if (said.length > 0) return said.join("\n");
+  return typeof rawOutput === "string" ? rawOutput : rawOutput === undefined ? "" : JSON.stringify(rawOutput);
 };
 
 export interface UpdateReader {
@@ -38,36 +40,47 @@ export const makeUpdateReader = (turnId: string): UpdateReader => {
   let messageId: string | undefined;
   // The protocol says what the whole conversation has cost, so a turn's cost is what it added.
   let costBefore: number | undefined;
+  let thoughts = 0;
+  let isThinking = false;
+
+  const thought = (text: string, done = false) => thoughtEvent(`${turnId}_think_${thoughts}`, text, { append: true, done });
+  /** The protocol never says that a thought is over: it is when something else begins. */
+  const endThought = (): ReadonlyArray<NormalizedStreamEvent> => {
+    if (!isThinking) return [];
+    isThinking = false;
+    return [thought("", true)];
+  };
+
+  const readThought = ({ content: { text } }: Chunk): LineEvents | undefined => {
+    if (!text) return undefined;
+    if (!isThinking) thoughts += 1;
+    isThinking = true;
+    return { events: [thought(text)] };
+  };
 
   const readMessage = ({ content: { text }, messageId: of }: Chunk): LineEvents | undefined => {
     if (!text) return undefined;
     if (of !== messageId) answer = "";
     messageId = of;
     answer += text;
-    return { assistantDelta: text, finalAssistantText: answer, events: [messageEvent(turnId, text, { append: true })] };
-  };
-
-  const readThought = ({ content: { text } }: Chunk): LineEvents | undefined => {
-    return text ? { events: [thoughtEvent(`${turnId}_think`, text, { append: true })] } : undefined;
+    return { assistantDelta: text, finalAssistantText: answer, events: [...endThought(), messageEvent(turnId, text, { append: true })] };
   };
 
   const readTool = (changed: ToolCall): LineEvents | undefined => {
     if (changed.toolCallId === undefined) return undefined;
+    const isNew = !tools.has(changed.toolCallId);
     // The agent's last message is its answer, and text after a new tool call starts another one.
-    if (!tools.has(changed.toolCallId)) answer = "";
+    if (isNew) answer = "";
     const tool = { ...tools.get(changed.toolCallId), ...changed };
     tools.set(changed.toolCallId, tool);
-    return {
-      events: [
-        {
-          itemId: `${turnId}_tool_${changed.toolCallId}`,
-          itemType: ITEM_TYPES[tool.kind ?? ""] ?? "mcp_tool_call",
-          status: STATUSES[tool.status ?? ""] ?? "inProgress",
-          title: tool.title ?? tool.kind ?? "Tool",
-          detailText: detailOf(tool),
-        },
-      ],
+    const call = {
+      itemId: `${turnId}_tool_${changed.toolCallId}`,
+      itemType: ITEM_TYPES[tool.kind ?? ""] ?? "mcp_tool_call",
+      title: tool.title ?? tool.kind ?? "Tool",
+      input: tool.rawInput,
+      filePath: tool.locations?.[0]?.path,
     };
+    return { events: [...(isNew ? endThought() : []), callEvent(call, STATUSES[tool.status ?? ""] ?? "inProgress", outputOf(tool))] };
   };
 
   const readUsage = (usage: Usage): LineEvents | undefined => {

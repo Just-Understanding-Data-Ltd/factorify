@@ -173,7 +173,14 @@ describe("an OpenAI-compatible service", () => {
         ["c4", "Error: No such page"],
       ]);
       const ends = trial.outputs.flatMap(({ events }) => events).filter(({ itemType, status }) => itemType === "mcp_tool_call" && status !== "inProgress");
-      expect(ends.map(({ title, status }) => [title, status])).toEqual([["one", "completed"], ["two", "failed"], ["three", "failed"], ["fails", "failed"]]);
+      expect(ends.map(({ title, status, detailText }) => [title, status, detailText])).toEqual([
+        ["one", "completed", 'one {"a":1}'],
+        ["two", "failed", "The arguments are not a JSON object"],
+        ["three", "failed", 'There is no tool "three"'],
+        ["fails", "failed", "No such page"],
+      ]);
+      // What was asked stays, also when the model did not write it well.
+      expect(ends.slice(0, 2).map(({ payloadJson }) => payloadJson)).toEqual(['{"tool":"one","input":{"a":1}}', '{"tool":"two","input":"{\\"b\\":"}']);
     });
 
     it("tells apart calls that a service gives one number, or none", async () => {

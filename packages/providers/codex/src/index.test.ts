@@ -7,7 +7,7 @@ import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";
 import { modelSettings } from "./home";
 import { codexProvider } from "./index";
 import type { CodexPlan } from "./fake-app-server/plan";
-import { ANSWERING, codexStandIn, command, completed, errorOf, limitsAnswer, message, started, tokens, usedOf } from "./testing";
+import { ANSWERING, calling, codexStandIn, command, completed, errorOf, limitsAnswer, message, resultOf, started, tokens, usedOf } from "./testing";
 
 describeProvider(codexProvider, codexStandIn(), (id, value) => `"${id === "reasoning_effort" ? "effort" : "serviceTier"}":"${String(value)}"`);
 
@@ -294,8 +294,19 @@ describe("Codex's output", { timeout: 30_000 }, () => {
   it("shows a command with what it printed and how it ended", async () => {
     const events = await eventsOf([started(command(null, null)), completed(command(2, "no such file")), completed(message(ANSWER))]);
     expect(events.filter(({ itemType }) => itemType === "command_execution")).toEqual([
-      { itemId: "turn_1_call_1", itemType: "command_execution", status: "inProgress", title: "ls", detailText: "", payloadJson: '{"command":"ls","exitCode":0}' },
-      { itemId: "turn_1_call_1", itemType: "command_execution", status: "completed", title: "ls", detailText: "no such file", payloadJson: '{"command":"ls","exitCode":2}' },
+      { itemId: "turn_1_call_1", itemType: "command_execution", status: "inProgress", title: "ls", detailText: "", payloadJson: '{"command":"ls"}' },
+      { itemId: "turn_1_call_1", itemType: "command_execution", status: "failed", title: "ls", detailText: "no such file", payloadJson: '{"command":"ls","exitCode":2}' },
+    ]);
+  });
+
+  it("shows a call of a tool with what it was given and what came of it", async () => {
+    const ends = [calling("completed", { result: resultOf("It costs 12 euros") }), calling("failed", { error: { message: "No such product" } })];
+    const events = await eventsOf([started(calling("inProgress")), ...ends.map(completed), completed(message(ANSWER))]);
+    const asked = JSON.stringify({ tool: GIVEN_TOOL.name, input: GIVEN_TOOL.input });
+    expect(events.filter(({ itemType }) => itemType === "mcp_tool_call")).toMatchObject([
+      { status: "inProgress", title: GIVEN_TOOL.name, detailText: "", payloadJson: asked },
+      { status: "completed", title: GIVEN_TOOL.name, detailText: "It costs 12 euros", payloadJson: asked },
+      { status: "failed", title: GIVEN_TOOL.name, detailText: "No such product", payloadJson: asked },
     ]);
   });
 

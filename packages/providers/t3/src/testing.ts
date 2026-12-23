@@ -17,6 +17,9 @@ export interface FakeItem {
   readonly status?: string;
   readonly text?: string;
   readonly title?: string;
+  /** The two parts of a command's text. Versions before 0.1.18 leave them out. */
+  readonly commandInput?: string;
+  readonly commandOutput?: string;
 }
 /** What a thread shows at each look at it. The last one stays. */
 export interface FakeLook {
@@ -208,6 +211,8 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks = LOOKS[scene], 
             status: item.status ?? "completed",
             title: item.title ?? null,
             text: all?.slice(start, end) ?? null,
+            ...(item.commandInput === undefined ? {} : { commandInput: item.commandInput }),
+            ...(item.commandOutput === undefined ? {} : { commandOutput: item.commandOutput }),
             textTruncated: all !== null && all.length > end,
             ...(all !== null && all.length > end ? { nextTextOffset: end } : {}),
           };

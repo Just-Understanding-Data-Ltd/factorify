@@ -1,5 +1,6 @@
 /** What the lines that agy prints say about a turn. */
 import {
+  callEvent,
   classifyToolType,
   failureLine,
   lenient,
@@ -67,17 +68,9 @@ const readStep = (step: typeof Step.Type, turnId: string, seq: number): LineEven
   }
   if (step.thought_delta) return { events: [thoughtEvent(`${turnId}_think`, step.thought_delta, { append: true, done })] };
   if (!step.tool_name) return { events: [] };
-  return {
-    events: [
-      {
-        itemId: `${turnId}_tool_${step.step_index ?? seq}`,
-        itemType: classifyToolType(step.tool_name),
-        status: done ? "completed" : "inProgress",
-        title: step.tool_name,
-        detailText: step.text_delta ?? "",
-      },
-    ],
-  };
+  const { tool_name: tool } = step;
+  const call = { itemId: `${turnId}_tool_${step.step_index ?? seq}`, itemType: classifyToolType(tool), title: tool, tool };
+  return { events: [callEvent(call, done ? "completed" : "inProgress", step.text_delta)] };
 };
 
 const readResult = ({ response, usage: used, status, error }: typeof Result.Type, turnId: string): LineEvents => {

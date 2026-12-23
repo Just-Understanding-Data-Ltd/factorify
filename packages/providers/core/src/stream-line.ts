@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, flow, Option, Schema } from "effect";
 import type { TokenUsage } from "./contract";
 import { isRateLimitMsg } from "./failure";
 
@@ -66,6 +66,48 @@ export const classifyToolType = (toolName: string): NormalizedStreamEvent["itemT
   }
   return "mcp_tool_call";
 };
+
+/** The most that is kept of what came out of one call. */
+const MAX_OUTPUT_CHARS = 20_000;
+
+/** Without its middle when it is very long: how it began and how it ended say most. */
+const shortened = (output: string): string => {
+  const over = output.length - MAX_OUTPUT_CHARS;
+  if (over <= 0) return output;
+  return `${output.slice(0, MAX_OUTPUT_CHARS / 2)}\n\n(${over} characters left out)\n\n${output.slice(-MAX_OUTPUT_CHARS / 2)}`;
+};
+
+/** A tool that an agent calls, or a command that it runs. */
+export interface AgentCall extends Pick<NormalizedStreamEvent, "itemId" | "itemType" | "title"> {
+  /** The tool, as the agent calls it. */
+  readonly tool?: string | undefined;
+  readonly input?: Schema.Json | undefined;
+  readonly command?: string | undefined;
+  readonly filePath?: string | undefined;
+  readonly exitCode?: number | undefined;
+}
+
+/**
+ * A call as it stands: `payloadJson` says what was asked, and `detailText` what has come of it. An end
+ * that does not say again what was asked leaves that as it was.
+ */
+export const callEvent = ({ itemId, itemType, title, ...asked }: AgentCall, status: NormalizedStreamEvent["status"], output = ""): NormalizedStreamEvent => {
+  const payloadJson = JSON.stringify(asked);
+  return { itemId, itemType, status, title, detailText: shortened(output), ...(payloadJson === "{}" ? {} : { payloadJson }) };
+};
+
+const decodeTold = Schema.decodeUnknownOption(
+  Schema.Union([Schema.String, Schema.Array(Schema.Struct({ type: lenient(Schema.String), text: lenient(Schema.String) }))]),
+);
+
+/** What a tool told its agent, as text. A picture is only named: nobody reads its bytes. */
+export const toldText = flow(
+  decodeTold,
+  Option.match({
+    onNone: () => "",
+    onSome: (told) => (typeof told === "string" ? told : told.map(({ type = "", text = `[${type}]` }) => text).join("\n")),
+  }),
+);
 
 const MILLICENTS_PER_USD = 100_000;
 

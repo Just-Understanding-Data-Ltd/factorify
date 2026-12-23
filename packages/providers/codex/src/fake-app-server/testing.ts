@@ -12,10 +12,11 @@ noteStart();
 const plan = decodePlan(written("plan") ?? "");
 const GARBAGE = ["", "INFO codex starting", '{"method":', "null", "[1,2]", '{"method":"item/completed","params":{"item":7}}', '{"id":999,"result":{}}', '{"method":"of/tomorrow","params":{}}'];
 
-const write = (message: object) => {
+const print = (text: string) => {
   if (plan.garbled) process.stdout.write(GARBAGE.map((line) => `${line}\n`).join(""));
-  process.stdout.write(`${JSON.stringify(message)}\n`);
+  process.stdout.write(`${text}\n`);
 };
+const write = (message: object) => print(JSON.stringify(message));
 const tell = (notice: ServerNotification) => write(notice);
 const refuse = (id: RequestId, message: string) => write({ id, error: { code: -32600, message } });
 
@@ -37,12 +38,10 @@ const turnThat = (id: string, status: Turn["status"]): Turn => ({
   durationMs: null,
 });
 
-const finish = (told?: string) => {
+const finish = (told = "Hello there") => {
   for (const { method, params } of plan.notices) {
-    const { item } = params;
-    // It says what the tool told it, when it has called one.
-    const said = told !== undefined && typeof item === "object" && item !== null && "text" in item ? { item: { ...item, text: told } } : {};
-    write({ method, params: { ...params, ...said, threadId, turnId: TURN } });
+    // What a tool told it takes the place of the answer.
+    print(JSON.stringify({ method, params: { ...params, threadId, turnId: TURN } }).replaceAll("Hello there", told));
   }
   const { ends } = plan;
   if (ends === "with nonsense") write({ method: "turn/completed", params: { turn: 7 } });

@@ -89,7 +89,7 @@ export const command = (exitCode: number | null, aggregatedOutput: string | null
   cwd: "/",
   processId: null,
   source: "agent",
-  status: exitCode === null ? "inProgress" : "completed",
+  status: exitCode === null ? "inProgress" : exitCode === 0 ? "completed" : "failed",
   commandActions: [],
   aggregatedOutput,
   exitCode,
@@ -116,7 +116,7 @@ export const ANSWERING: CodexPlan["notices"] = [
   tokens(24_763, 24_448, 122),
 ];
 
-const calling = (status: "inProgress" | "completed" | "failed"): ThreadItem => ({
+export const calling = (status: "inProgress" | "completed" | "failed", told: Partial<Pick<Extract<ThreadItem, { type: "mcpToolCall" }>, "result" | "error">> = {}): ThreadItem => ({
   type: "mcpToolCall",
   id: "call_2",
   server: "factorify",
@@ -131,13 +131,15 @@ const calling = (status: "inProgress" | "completed" | "failed"): ThreadItem => (
   result: null,
   error: null,
   durationMs: null,
+  ...told,
 });
+export const resultOf = (text: string) => ({ content: [{ type: "text", text }], structuredContent: null, _meta: null });
 
 const SCENES: Readonly<Record<Scene, Partial<CodexPlan>>> = {
   answers: {},
   "answers among garbage": { garbled: true },
   // The fake calls the tool, and puts what it is told in the place of ANSWER.
-  "uses a tool": { notices: [started(calling("inProgress")), completed(calling("completed")), completed(message(ANSWER)), tokens(10, 0, 2)] },
+  "uses a tool": { notices: [started(calling("inProgress")), completed(calling("completed", { result: resultOf(ANSWER) })), completed(message(ANSWER)), tokens(10, 0, 2)] },
   fails: failsWith(errorOf(SOMETHING_BROKE)),
   "is rate limited": failsWith(errorOf("You have reached the end of your plan.", "usageLimitExceeded")),
   "is signed out": failsWith(errorOf("Your session has ended.", "unauthorized")),

@@ -1,6 +1,8 @@
 /** What Claude Code's messages say about a turn. */
-import type { SDKAssistantMessage, SDKMessage, SDKPartialAssistantMessage, SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKAssistantMessage, SDKMessage, SDKPartialAssistantMessage, SDKResultMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
+  type AgentCall,
+  callEvent,
   classifyToolType,
   failureLine,
   type LineEvents,
@@ -8,6 +10,7 @@ import {
   millicentsOf,
   type NormalizedStreamEvent,
   thoughtEvent,
+  toldText,
   type TurnOutput,
   usageEvents,
 } from "@factorify/provider-core";
@@ -19,19 +22,12 @@ const decodeInput = Schema.decodeUnknownOption(Schema.JsonObject);
 
 type ToolUse = Extract<SDKAssistantMessage["message"]["content"][number], { type: "tool_use" }>;
 
-const toolEvent = ({ id, name, input: raw }: ToolUse): NormalizedStreamEvent => {
+const callOf = ({ id, name, input: raw }: ToolUse): AgentCall => {
   const input = Option.getOrElse(decodeInput(raw), (): Schema.JsonObject => ({}));
-  const textOf = (field: string) => (typeof input[field] === "string" ? input[field] : "");
+  const textOf = (field: string) => (typeof input[field] === "string" && input[field] !== "" ? input[field] : undefined);
   const command = textOf("command");
-  const filePath = textOf("file_path") || textOf("path");
-  return {
-    itemId: id,
-    itemType: classifyToolType(name),
-    status: "inProgress",
-    title: command || filePath || name,
-    detailText: JSON.stringify(input, null, 2),
-    payloadJson: JSON.stringify({ tool: name, command: command || undefined, filePath: filePath || undefined }),
-  };
+  const filePath = textOf("file_path") ?? textOf("path");
+  return { itemId: id, itemType: classifyToolType(name), title: command ?? filePath ?? name, tool: name, input, command, filePath };
 };
 
 const usedBy = (turnId: string, usage: SDKAssistantMessage["message"]["usage"] | SDKResultMessage["usage"] | undefined) => {
@@ -62,6 +58,23 @@ const readResult = (message: SDKResultMessage, turnId: string): LineEvents => {
 export const messageReader = (turnId: string): ((message: SDKMessage) => TurnOutput) => {
   let isWriting = false;
   let thoughts = 1;
+  const calls = new Map<string, AgentCall>();
+
+  const startCall = (block: ToolUse): NormalizedStreamEvent => {
+    const call = callOf(block);
+    calls.set(block.id, call);
+    return callEvent(call, "inProgress");
+  };
+
+  /** What came of the calls. The program says it in the place of the user, as it tells the model. */
+  const endCalls = ({ message: { content } }: SDKUserMessage): LineEvents => {
+    if (!Array.isArray(content)) return NOTHING;
+    const events = content.flatMap((block) => {
+      const call = block.type === "tool_result" ? calls.get(block.tool_use_id) : undefined;
+      return block.type === "tool_result" && call ? [callEvent(call, block.is_error ? "failed" : "completed", toldText(block.content))] : [];
+    });
+    return { events };
+  };
 
   const readPiece = ({ event }: SDKPartialAssistantMessage): LineEvents => {
     // An answer that broke off may be started again.
@@ -86,7 +99,7 @@ export const messageReader = (turnId: string): ((message: SDKMessage) => TurnOut
         events.push(thoughtEvent(`${turnId}_think_${thoughts}`, block.thinking, { done: true }));
         thoughts += 1;
       } else if (block.type === "tool_use") {
-        events.push(toolEvent(block));
+        events.push(startCall(block));
       } else if (block.type === "text" && block.text) {
         isWriting = false;
         finalAssistantText = block.text;
@@ -98,10 +111,11 @@ export const messageReader = (turnId: string): ((message: SDKMessage) => TurnOut
 
   const read = (message: SDKMessage): LineEvents => {
     if (message.type === "result") return readResult(message, turnId);
+    if (message.type === "user") return endCalls(message);
     if (message.type !== "assistant" && message.type !== "stream_event") return NOTHING;
     if (message.parent_tool_use_id) {
       // From an agent that this one started. What it does is shown, what it says is not the answer.
-      return message.type === "assistant" ? { events: message.message.content.flatMap((block) => (block.type === "tool_use" ? [toolEvent(block)] : [])) } : NOTHING;
+      return message.type === "assistant" ? { events: message.message.content.flatMap((block) => (block.type === "tool_use" ? [startCall(block)] : [])) } : NOTHING;
     }
     return message.type === "assistant" ? readWhole(message) : readPiece(message);
   };

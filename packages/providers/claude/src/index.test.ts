@@ -9,6 +9,7 @@ import type {
   SDKResultError,
   SDKResultSuccess,
   SDKSystemMessage,
+  SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { ReasoningLevel, TurnOutput } from "@factorify/provider-core";
 import {
@@ -91,6 +92,15 @@ const ls: Block = { type: "tool_use", id: "tool_1", name: "Bash", input: { comma
 
 const lookUp: Block = { type: "tool_use", id: "tool_2", name: "mcp__factorify__look_up_price", input: { sku: "A1" } };
 
+type ToolResult = Extract<Exclude<SDKUserMessage["message"]["content"], string>[number], { type: "tool_result" }>;
+/** What came of a call. The program says it in the place of the user, as the model is told it. */
+const told = (tool_use_id: string, content: ToolResult["content"], more: Pick<ToolResult, "is_error"> = {}, parent: string | null = null): SDKUserMessage => ({
+  ...place,
+  type: "user",
+  parent_tool_use_id: parent,
+  message: { role: "user", content: [{ type: "tool_result", tool_use_id, ...(content === undefined ? {} : { content }), ...more }] },
+});
+
 const spent = { duration_ms: 1, duration_api_ms: 1, num_turns: 1, stop_reason: null, total_cost_usd: 0, usage, modelUsage: {}, permission_denials: [] };
 const result = (fields: Partial<SDKResultSuccess>): SDKResultSuccess => ({ ...place, ...spent, type: "result", subtype: "success", is_error: false, result: "", ...fields });
 const brokeOff = (errors: ReadonlyArray<string>): SDKResultError => ({ ...place, ...spent, type: "result", subtype: "error_max_turns", is_error: true, errors: [...errors] });
@@ -107,7 +117,7 @@ const MODELS: ReadonlyArray<ModelInfo> = [
 ];
 const RECORDINGS: Parameters<typeof claudeStandIn>[0] = {
   answers: { lines: [init, writes("Hello "), writes("there"), assistant([text(ANSWER)]), result({ result: ANSWER, total_cost_usd: 0.0123 })] },
-  "uses a tool": { lines: [init, assistant([lookUp]), assistant([text(ANSWER)]), result({ result: ANSWER })] },
+  "uses a tool": { lines: [init, assistant([lookUp]), told("tool_2", [{ type: "text", text: ANSWER }]), assistant([text(ANSWER)]), result({ result: ANSWER })] },
   fails: { lines: [init, brokeOff([SOMETHING_BROKE])], exitCode: 1 },
   "is rate limited": { lines: [init, result({ is_error: true, result: "Claude AI usage limit reached|1766300000" })] },
   "is signed out": { lines: [init, result({ is_error: true, result: "Not logged in \u00b7 Please run /login" })], exitCode: 1 },
@@ -347,11 +357,33 @@ describe("Claude Code's messages", () => {
     expect(outputs.flatMap(({ events }) => events.map(({ itemId }) => itemId))).toEqual(["tool_1"]);
   });
 
+  // Only the start of a call was read, so every command of a turn that was long over was shown as still running.
+  it("say how each call ended and what came of it, also in an agent that this one started", () => {
+    const below: Block = { type: "tool_use", id: "tool_3", name: "Read", input: { file_path: "/work/notes.md" } };
+    const picture = { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } } as const;
+    const outputs = readAll(
+      assistant([ls, lookUp]),
+      assistant([below], {}, "tool_0"),
+      told("tool_2", "No such product", { is_error: true }),
+      told("tool_1", [{ type: "text", text: "notes.md" }, picture]),
+      told("tool_3", undefined, {}, "tool_0"),
+      told("tool_of_another_turn", "Late"),
+      { ...told("tool_1", ""), message: { role: "user", content: "Not about a call" } },
+    );
+    const ended = outputs.slice(2).flatMap(({ events }) => events);
+    expect(ended).toMatchObject([
+      { itemId: "tool_2", status: "failed", title: "mcp__factorify__look_up_price", detailText: "No such product" },
+      { itemId: "tool_1", itemType: "command_execution", status: "completed", title: "ls -la", detailText: "notes.md\n[image]" },
+      { itemId: "tool_3", status: "completed", title: "/work/notes.md", detailText: "" },
+    ]);
+  });
+
   it("tell thinking, tool calls, text and cached usage", () => {
     const out = readOne(assistant([thinking("Inspecting stage output first."), ls, text("Stage looks healthy.")], { cache_creation_input_tokens: 500, cache_read_input_tokens: 400 }));
     expect(out).toMatchObject({ nativeSessionId: "claude-uuid-1", finalAssistantText: "Stage looks healthy." });
     expect(out.events.map((e) => e.itemType)).toEqual(["reasoning", "command_execution", "message_delta", "token_usage"]);
-    expect(out.events[1]).toMatchObject({ title: "ls -la", detailText: JSON.stringify({ command: "ls -la", opts: { all: [true] } }, null, 2) });
+    const input = { command: "ls -la", opts: { all: [true] } };
+    expect(out.events[1]).toMatchObject({ title: "ls -la", detailText: "", payloadJson: JSON.stringify({ tool: "Bash", input, command: "ls -la" }) });
     expect(out.events[3]).toMatchObject({ usedTokens: 1020, cachedTokens: 400 });
   });
 

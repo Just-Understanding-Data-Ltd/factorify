@@ -290,8 +290,12 @@ export const describeProvider = (
       const trial = await attempt("uses a tool", { tools: [tool] });
       expect(await trial.run()).toMatchObject({ _tag: "Success", success: { text: "It costs 12 euros" } });
       expect(given).toEqual([JSON.stringify(GIVEN_TOOL.input)]);
-      const events = trial.outputs.flatMap((output) => output.events);
-      expect(events.some(({ itemType, title, status }) => itemType === "mcp_tool_call" && title?.includes(tool.name) && status !== "failed")).toBe(true);
+      const shown = trial.outputs.flatMap((output) => output.events).filter(({ itemType, title }) => itemType === "mcp_tool_call" && title.includes(tool.name));
+      expect(shown[0]?.status).toBe("inProgress");
+      // What the transcript has of it in the end: what was asked, what came of it, and that it is over.
+      const kept = shown.reduce((before, event) => ({ ...before, ...event }));
+      expect(kept).toMatchObject({ status: "completed", detailText: "It costs 12 euros" });
+      expect(kept.payloadJson).toContain(`"input":${JSON.stringify(GIVEN_TOOL.input)}`);
       // Others on the machine can read a program's arguments, but not its environment.
       const token = serverOf(trial)?.token;
       if (token !== undefined) expect(trial.seen().split(token)).toHaveLength(2);

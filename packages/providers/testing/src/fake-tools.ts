@@ -94,11 +94,17 @@ export const withToolAnswer = async (lines: string): Promise<string> => {
   return told === undefined ? lines : lines.replaceAll("Hello there", told);
 };
 
-/** What the tool in the file `tool` told the agent, or why it could not be called. Undefined when there is no such file. */
-export const answerOfTool = async (): Promise<string | undefined> => {
+/** The tool that the file `tool` names, and its input. Undefined when there is no such file. */
+export const wantedTool = () => {
   const wanted = written("tool");
+  return wanted === undefined ? undefined : decode(Schema.Struct({ name: Schema.String, input: Schema.JsonObject }))(wanted);
+};
+
+/** What the wanted tool told the agent, or why it could not be called. Undefined when none is wanted. */
+export const answerOfTool = async (): Promise<string | undefined> => {
+  const wanted = wantedTool();
   if (wanted === undefined) return undefined;
-  const { name, input } = decode(Schema.Struct({ name: Schema.String, input: Schema.JsonObject }))(wanted);
+  const { name, input } = wanted;
   const server = given();
   if (server === undefined) return "It was given no tools";
   if (!server.allows(name)) return `It may not call ${name}`;

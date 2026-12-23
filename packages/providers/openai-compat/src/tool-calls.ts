@@ -1,5 +1,5 @@
 /** Tools as a chat completions service has them: offered by schema, asked for in pieces of a stream, answered by a message. */
-import { lenient, type TurnLog, type TurnRequest, type TurnTool } from "@factorify/provider-core";
+import { type AgentCall, callEvent, lenient, type TurnLog, type TurnRequest, type TurnTool } from "@factorify/provider-core";
 import { Effect, Option, Schema } from "effect";
 
 const CallPiece = Schema.Struct({
@@ -54,17 +54,18 @@ export const answerCalls = (
       calls,
       ({ id, name, input }, place) =>
         Effect.gen(function* () {
-          const event = { itemId: `${turnId}_tool_${round}_${place + 1}`, itemType: "mcp_tool_call" as const, title: name || "Tool" };
-          log.add({ events: [{ ...event, status: "inProgress", detailText: input }] });
-          const tool = tools.find((each) => each.name === name);
           const given = decodeInput(input.trim() || "{}");
+          const title = name || "Tool";
+          const call: AgentCall = { itemId: `${turnId}_tool_${round}_${place + 1}`, itemType: "mcp_tool_call", title, tool: title, input: Option.getOrElse(given, () => input) };
+          log.add({ events: [callEvent(call, "inProgress")] });
+          const tool = tools.find((each) => each.name === name);
           const { text, isError } =
             tool === undefined
               ? { text: `There is no tool "${name}"`, isError: true }
               : Option.isNone(given)
                 ? { text: "The arguments are not a JSON object", isError: true }
                 : yield* tool.call(given.value);
-          log.add({ events: [{ ...event, status: isError ? "failed" : "completed", detailText: text }] });
+          log.add({ events: [callEvent(call, isError ? "failed" : "completed", text)] });
           return { role: "tool", tool_call_id: id, content: isError ? `Error: ${text}` : text };
         }),
       { concurrency: "unbounded" },

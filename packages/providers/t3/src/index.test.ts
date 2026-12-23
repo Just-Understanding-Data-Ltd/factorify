@@ -113,6 +113,26 @@ describe("T3 Code", { timeout: 30_000 }, () => {
     ]);
   });
 
+  it("shows a command with what it printed, and ends a thought that T3 ends without a word more", async () => {
+    const command = { type: "command_execution", title: "Command", text: "$ ls\nnotes.md", commandInput: "ls" };
+    const thought = { type: "reasoning", text: "Hm" };
+    const { run, outputs } = await attempt({
+      looks: [
+        running({ ...command, status: "running" }, { ...thought, status: "running" }),
+        completed({ ...command, status: "failed", commandOutput: "notes.md" }, thought, said("One file.")),
+      ],
+    });
+    expect(await run()).toMatchObject({ success: { text: "One file." } });
+    const events = outputs.flatMap(({ events }) => events).filter(({ itemType }) => itemType !== "message_delta");
+    expect(events.map(({ title, status, detailText }) => [title, status, detailText])).toEqual([
+      ["ls", "inProgress", ""],
+      ["Thinking", "inProgress", "Hm"],
+      ["ls", "failed", "notes.md"],
+      ["Thinking", "completed", ""],
+    ]);
+    expect(events[2]?.payloadJson).toBe('{"command":"ls"}');
+  });
+
   it("reads a long answer to its end", async () => {
     const long = "0123456789".repeat(4_500);
     const { run } = await attempt({ looks: [completed(said(long))] });

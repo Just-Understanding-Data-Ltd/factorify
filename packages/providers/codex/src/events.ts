@@ -1,5 +1,17 @@
 /** What Codex tells of a turn while it runs, as the output every provider hands on. */
-import { type LineEvents, failureLine, messageEvent, reasonOf, thoughtEvent, type TurnFailure, turnFailure, type TurnFailureReason, usageEvents } from "@factorify/provider-core";
+import {
+  callEvent,
+  failureLine,
+  type LineEvents,
+  messageEvent,
+  reasonOf,
+  thoughtEvent,
+  toldText,
+  type TurnFailure,
+  turnFailure,
+  type TurnFailureReason,
+  usageEvents,
+} from "@factorify/provider-core";
 import { Option, Schema } from "effect";
 import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";
 import { decodeNotice, type Item, type Notice, type TokenCounts, type TurnErrorRead } from "./protocol";
@@ -52,31 +64,15 @@ const readItem = (item: Item, itemId: (id: string) => string, turnId: string, st
     const thought = item.summary.join("\n");
     return thought === "" ? undefined : { events: [thoughtEvent(itemId(item.id), thought, { done: status === "completed" })] };
   }
+  const ended = item.status === "failed" || item.status === "declined" ? "failed" : status;
   if (item.type === "mcpToolCall") {
-    return {
-      events: [
-        {
-          itemId: itemId(item.id),
-          itemType: "mcp_tool_call",
-          status: item.status === "failed" ? "failed" : status,
-          title: item.tool || "Tool",
-          detailText: JSON.stringify(item.arguments ?? {}, null, 2),
-        },
-      ],
-    };
+    const { tool = "Tool", arguments: input } = item;
+    const call = { itemId: itemId(item.id), itemType: "mcp_tool_call" as const, title: tool, tool, input };
+    return { events: [callEvent(call, ended, item.error?.message ?? toldText(item.result?.content))] };
   }
-  return {
-    events: [
-      {
-        itemId: itemId(item.id),
-        itemType: "command_execution",
-        status,
-        title: item.command || "command",
-        detailText: item.aggregatedOutput ?? "",
-        payloadJson: JSON.stringify({ command: item.command ?? "", exitCode: item.exitCode ?? 0 }),
-      },
-    ],
-  };
+  const { command = "command", exitCode, aggregatedOutput } = item;
+  const call = { itemId: itemId(item.id), itemType: "command_execution" as const, title: command, command, exitCode: exitCode ?? undefined };
+  return { events: [callEvent(call, ended, aggregatedOutput ?? "")] };
 };
 
 /** How a turn ended: `completed`, or another of Codex's words for it, with the error if there was one. */

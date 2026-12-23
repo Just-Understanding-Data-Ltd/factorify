@@ -7,6 +7,8 @@ import { lenient } from "@factorify/provider-core";
 import { Option, Schema } from "effect";
 import type { ServerNotification } from "./generated/ServerNotification";
 import type { GetAccountRateLimitsResponse } from "./generated/v2/GetAccountRateLimitsResponse";
+import type { McpToolCallError } from "./generated/v2/McpToolCallError";
+import type { McpToolCallResult } from "./generated/v2/McpToolCallResult";
 import type { Model } from "./generated/v2/Model";
 import type { ModelListResponse } from "./generated/v2/ModelListResponse";
 import type { ModelServiceTier } from "./generated/v2/ModelServiceTier";
@@ -90,10 +92,19 @@ const Item = Schema.Union([
     type: Schema.Literal("commandExecution"),
     id: Schema.String,
     command: text,
+    status: text,
     aggregatedOutput: orNull(Schema.String),
     exitCode: orNull(Schema.Number),
   }),
-  reading<ItemOf<"mcpToolCall">>()({ type: Schema.Literal("mcpToolCall"), id: Schema.String, tool: text, status: text, arguments: lenient(Schema.Json) }),
+  reading<ItemOf<"mcpToolCall">>()({
+    type: Schema.Literal("mcpToolCall"),
+    id: Schema.String,
+    tool: text,
+    status: text,
+    arguments: lenient(Schema.Json),
+    result: orNull(reading<McpToolCallResult>()({ content: lenient(Schema.Array(Schema.Json)) })),
+    error: orNull(reading<McpToolCallError>()({ message: text })),
+  }),
   // Any other kind, which is not shown.
   reading<ThreadItem>()({}),
 ]);

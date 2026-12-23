@@ -100,7 +100,7 @@ const talks = {
   answers: talk(...streamed, ...answer, settled),
   "uses a tool": talk(
     { type: "tool_execution_start", ...lookUp, args: { sku: "A1" } },
-    { type: "tool_execution_end", ...lookUp, result: {}, isError: false },
+    { type: "tool_execution_end", ...lookUp, result: { content: [{ type: "text", text: ANSWER }], details: {} }, isError: false },
     ...said(ANSWER),
     settled,
   ),

@@ -2,11 +2,13 @@
 import { randomUUID } from "node:crypto";
 import {
   AGENT_KILL_GRACE_MS,
+  callEvent,
   classifyToolType,
   makeTurnLog,
   messageEvent,
   type NormalizedStreamEvent,
   reasonOf,
+  thoughtEvent,
   type TurnFailure,
   turnFailure,
   type TurnLog,
@@ -41,6 +43,9 @@ const Item = Schema.Struct({
   status: Schema.String,
   title: Schema.NullOr(Schema.String),
   text: Schema.NullOr(Schema.String),
+  /** A command's text once more, in its two parts. Older versions of T3 leave them out. */
+  commandInput: Schema.optional(Schema.String),
+  commandOutput: Schema.optional(Schema.String),
   nextTextOffset: Schema.optional(Schema.NullOr(Schema.Int)),
 });
 type Item = typeof Item.Type;
@@ -90,11 +95,16 @@ const makeReader = (mcp: Mcp, threadId: string, turnId: string, log: TurnLog, st
       return;
     }
     if (NOT_THE_AGENT.has(type)) return;
-    const event = { itemId: `${turnId}_${itemId}`, status: STATUSES[status] ?? "inProgress", title: item.title ?? type.replaceAll("_", " ") };
+    const isChanged = before?.status !== status;
+    const standing = STATUSES[status] ?? "inProgress";
+    const id = `${turnId}_${itemId}`;
     if (type === "reasoning") {
-      if (added) log.add({ events: [{ ...event, itemType: "reasoning", title: "Thinking", detailText: added, appendDelta: true }] });
-    } else if (before?.status !== status) {
-      log.add({ events: [{ ...event, itemType: ITEM_TYPES[type] ?? classifyToolType(event.title), detailText: text }] });
+      if (added || (isChanged && before)) log.add({ events: [thoughtEvent(id, added, { append: true, done: standing !== "inProgress" })] });
+    } else if (isChanged) {
+      const { commandInput: command, commandOutput = "" } = item;
+      const title = command ?? item.title ?? type.replaceAll("_", " ");
+      const call = { itemId: id, itemType: ITEM_TYPES[type] ?? classifyToolType(title), title, command };
+      log.add({ events: [callEvent(call, standing, command === undefined ? text : commandOutput)] });
     }
   };
 

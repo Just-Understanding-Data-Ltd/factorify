@@ -120,6 +120,34 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
     }
   });
 
+  it("shows a call with what it was given and what came of it, and ends each thought when something else begins", async () => {
+    const thinks = (text: string): SessionUpdate => ({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text } });
+    const trial = await turn({
+      updates: [
+        thinks("Look "),
+        thinks("first."),
+        { sessionUpdate: "tool_call", toolCallId: "t1", title: "pnpm test", kind: "execute", rawInput: { command: "pnpm test" }, locations: [{ path: "/work/notes.md" }] },
+        { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "failed", rawOutput: { exit: 1 } },
+        thinks("Oh."),
+        say(ANSWER),
+      ],
+    });
+    await trial.run();
+    const events = trial.outputs.flatMap(({ events }) => events).filter(({ itemType }) => itemType !== "message_delta");
+    expect(events.map(({ itemId, status, detailText }) => [itemId, status, detailText])).toEqual([
+      ["turn_1_think_1", "inProgress", "Look "],
+      ["turn_1_think_1", "inProgress", "first."],
+      ["turn_1_think_1", "completed", ""],
+      ["turn_1_tool_t1", "inProgress", ""],
+      ["turn_1_tool_t1", "failed", '{"exit":1}'],
+      ["turn_1_think_2", "inProgress", "Oh."],
+      ["turn_1_think_2", "completed", ""],
+    ]);
+    expect(events.at(-3)?.payloadJson).toBe(JSON.stringify({ input: { command: "pnpm test" }, filePath: "/work/notes.md" }));
+    // It ends the thought without a word more, instead of taking the place of what was thought.
+    expect(events.at(-1)?.appendDelta).toBe(true);
+  });
+
   // Agents add fields and kinds of their own, and leave out some they must send.
   it("hears an agent that does not quite keep to the protocol", async () => {
     const trial = await turn({}, undefined, {
