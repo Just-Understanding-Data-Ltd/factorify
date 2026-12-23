@@ -1,6 +1,7 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
+import { EmptyNote } from "@wb/components/ui/empty";
 import { Icon, type IconData } from "@wb/lib/icon";
 import { cn } from "@wb/lib/utils";
 
@@ -30,7 +31,7 @@ export const ChoiceCard = <Msg>(
     ),
     CardContent(h, { class: "p-2 space-y-1" }).children(
       opts.choices.length === 0
-        ? h.div.class("px-3 py-6 text-center text-xs text-muted-foreground").children(opts.empty)
+        ? EmptyNote(h, opts.empty)
         : opts.choices.map(({ id, name, about, badge }) =>
             h.button
               .key(id)

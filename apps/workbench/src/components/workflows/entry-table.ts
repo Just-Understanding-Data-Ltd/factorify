@@ -1,3 +1,4 @@
+import { counted } from "@factorify/application/control-plane/schemas";
 import type { RunEntry } from "@factorify/sdk/protocol";
 import type { Html } from "effect/ui/html";
 import { Chevron } from "@wb/components/shared/chevron";
@@ -13,7 +14,7 @@ import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
 import { cn } from "@wb/lib/utils";
 
 const verdict = ({ score, blockers }: RunEntry): string =>
-  score === null ? "-" : blockers === null || blockers === 0 ? String(score) : `${score} · ${blockers} blocker${blockers === 1 ? "" : "s"}`;
+  score === null ? "-" : blockers === null || blockers === 0 ? String(score) : `${score} · ${counted(blockers, "blocker")}`;
 
 /** Each agent it asked once, by name, or by instance when it has none, with the model. */
 const agentsLine = ({ agents = [] }: RunEntry): string =>

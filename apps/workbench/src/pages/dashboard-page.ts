@@ -237,7 +237,7 @@ const renderDashboardContent = (
         CardHeader(h).children(CardTitle(h, { class: "text-sm" }).children("Rubric Score Distribution")),
         CardContent(h, { class: "space-y-2" }).children(
           scoreBuckets.length === 0
-            ? h.div.class("text-xs text-muted-foreground py-6 text-center").children("No scored runs yet")
+            ? EmptyNote(h, "No scored runs yet")
             : scoreBuckets.map(({ bucket, cnt }) =>
                 h.div.key(bucket).class("grid grid-cols-[72px_1fr_36px] items-center gap-2 text-xs").children(
                   h.span.class("font-mono text-muted-foreground").children(bucket),
@@ -328,7 +328,7 @@ const renderDashboardContent = (
         CardHeader(h).children(CardTitle(h, { class: "text-sm" }).children(`Registered Workers (${data.workers.length})`)),
         CardContent(h, { class: "space-y-2" }).children(
           data.workers.length === 0
-            ? h.div.class("text-xs text-muted-foreground py-4 text-center").children("No workers registered yet")
+            ? EmptyNote(h, "No workers registered yet")
             : data.workers.map((w) =>
                 h.div
                   .key(w.worker_id)

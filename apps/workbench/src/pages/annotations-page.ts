@@ -1,4 +1,5 @@
 import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
+import { counted } from "@factorify/application/control-plane/schemas";
 import { type Annotation, AnnotationVerdictSchema } from "@factorify/sdk/protocol";
 import { Value } from "@factorify/sdk/review";
 import { Schema } from "effect";
@@ -44,7 +45,7 @@ type Message = typeof Message.Type;
 /** How many there are, and how often the judge says what people say. */
 const summaryOf = ({ alignment, total }: AnswerOf<typeof cp.annotations.listAnnotations>): string => {
   const { agreementRate, totalPairs } = alignment;
-  return `${total} ${total === 1 ? "annotation" : "annotations"}${totalPairs > 0 ? `. The judge agrees with ${Math.round(agreementRate * 100)}% of ${totalPairs} verdicts` : ""}.`;
+  return `${counted(total, "annotation")}${totalPairs > 0 ? `. The judge agrees with ${Math.round(agreementRate * 100)}% of ${totalPairs} verdicts` : ""}.`;
 };
 
 export const AnnotationsPage = Html.component({

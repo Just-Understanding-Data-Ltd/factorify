@@ -1,4 +1,4 @@
-import { ARM_MARK_KEYS, type FactoryPayloadField, NewArmRoleSchema, NewArmStatusSchema } from "@factorify/application/control-plane/schemas";
+import { ARM_MARK_KEYS, counted, type FactoryPayloadField, NewArmRoleSchema, NewArmStatusSchema } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { Badge } from "@wb/components/ui/badge";
@@ -87,7 +87,7 @@ export const ArmPayloadSelector = <Msg>(
         onChange: ({ value }) => opts.onSelectArm(value),
       }).attr("aria-label", "Bandit Arm Selection").children(
         nativeSelectOptions(h, [
-          { value: "auto", label: `auto · Thompson Sampling Bandit (${activeCount} active arm${activeCount === 1 ? "" : "s"})` },
+          { value: "auto", label: `auto · Thompson Sampling Bandit (${counted(activeCount, "active arm")})` },
           ...factoryArms.map((arm) => ({ value: arm.id, label: formatArmOptionLabel(arm) })),
         ]),
       ),
@@ -98,7 +98,7 @@ export const ArmPayloadSelector = <Msg>(
           Icon(h, SparklesIcon, { class: "size-3.5 shrink-0" }),
           h.span.children(
             activeCount > 0
-              ? `Each run draws an active arm via Thompson Sampling across ${activeCount} competing workflow arm${activeCount === 1 ? "" : "s"}.`
+              ? `Each run draws an active arm via Thompson Sampling across ${counted(activeCount, "competing workflow arm")}.`
               : "No active arms yet for this factory. Create a typed payload arm below or runs will fall back to default.",
           ),
         )
