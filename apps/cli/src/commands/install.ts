@@ -9,10 +9,10 @@ import { buildPage, usePage } from "../machine/checkout";
 import { envFileOf, SETTINGS, writeEnvFile } from "../machine/env-file";
 import { type Machine, mustRun } from "../machine/machine";
 import { readSettings, type Role, type Settings } from "../machine/processes";
-import { bringUp, drain, resume, type Running, type RunningWorker, runningOf, signOf, untilIdle } from "../machine/running";
+import { bringUp, drain, giveBack, resume, type Running, type RunningWorker, runningOf, signOf, untilIdle } from "../machine/running";
 import { readServiceFile } from "../machine/service-files";
 import { findServices, serviceManager } from "../machine/services";
-import { type Command, type CommandContext, misuse, printed, refuse } from "./command";
+import { type Command, type CommandContext, type CommandFailure, misuse, printed, refuse } from "./command";
 import { describeFleet } from "./status";
 import { table } from "./table";
 
@@ -210,14 +210,15 @@ export const install: Command = {
 
 /** Lets a worker finish what it holds. When that is given up, or `then` does not work, it takes runs again. */
 const afterItsWork = <E, R>(id: string, worker: RunningWorker, context: CommandContext, then: Effect.Effect<void, E, R>) =>
-  Effect.gen(function* () {
+  Effect.uninterruptibleMask((restore) => {
     context.print(`Letting ${worker.workerId} finish what it holds. --now would not wait.`);
-    yield* drain(worker).pipe(
-      Effect.andThen(untilIdle([worker], context)),
-      Effect.mapError(({ message }) => refuse(`${id} cannot be asked what it holds: ${message} To remove it all the same: --now`)),
+    const asked = Effect.mapError(({ message }: CommandFailure) => refuse(`${id} cannot be asked what it holds: ${message} To remove it all the same: --now`));
+    return restore(asked(drain(worker))).pipe(
+      // It may have been heard, and only its answer lost.
+      Effect.onError(() => Effect.ignore(resume(worker))),
+      Effect.andThen(restore(Effect.andThen(asked(untilIdle([worker], context)), then)).pipe(Effect.onError(() => giveBack(worker, context.print)))),
     );
-    yield* then;
-  }).pipe(Effect.onError(() => Effect.ignore(resume(worker))));
+  });
 
 export const uninstall: Command = {
   usage: [

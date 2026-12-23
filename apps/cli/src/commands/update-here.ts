@@ -5,7 +5,7 @@ import { Effect, Result, Schema } from "effect";
 import type { CommandLine } from "../flags";
 import { buildPage, installPackages, moveTo, usePage } from "../machine/checkout";
 import { lastWords } from "../machine/machine";
-import { bringUp, drain, resume, type Running, type RunningWorker, untilIdle } from "../machine/running";
+import { bringUp, drain, giveBack, type Running, type RunningWorker, untilIdle } from "../machine/running";
 import { serviceManager } from "../machine/services";
 import { type CommandContext, printed, refuse } from "./command";
 import { describeFleet } from "./status";
@@ -63,13 +63,7 @@ const makeDrain = (print: CommandContext["print"]) => {
       return drain(worker);
     },
     wasRestarted: (worker: RunningWorker): void => void drained.delete(worker),
-    undo: Effect.suspend(() =>
-      Effect.forEach(
-        drained,
-        (worker) => resume(worker).pipe(Effect.catch(({ code, message }) => Effect.sync(() => (code === "not_found" ? undefined : print(`${worker.workerId} still takes no runs: ${message}`))))),
-        { discard: true },
-      ),
-    ),
+    undo: Effect.suspend(() => Effect.forEach(drained, (worker) => giveBack(worker, print), { discard: true })),
   };
 };
 

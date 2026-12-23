@@ -315,11 +315,24 @@ describe("factorify uninstall", () => {
     expect((await cli("uninstall", "control-plane")).stderr).toBe(`There is no ${PLANE} here.\n`);
   }, 20_000);
 
+  it("says that the worker still takes no runs when it is stopped, and the control plane is away meanwhile", async () => {
+    const { running, cli, push, worker, base } = await installed();
+    await push("run_rivers");
+    await worker("claim", {});
+    const stopped = running("uninstall", "worker");
+    await vi.waitFor(() => expect(stopped.lines).toHaveLength(2), 10_000);
+    await cli("uninstall", "control-plane");
+    stopped.stop();
+    expect((await stopped.done).exitCode).toBe(130);
+    expect(stopped.lines.at(-1)).toMatch(new RegExp(`^worker-studio still takes no runs: No control plane answers at ${base} `));
+  }, 20_000);
+
   it("does not wait for a worker that cannot be asked, unless it is told to go on", async () => {
     const { cli, base, files } = await installed();
     await cli("uninstall", "control-plane");
     const refused = await cli("uninstall", "worker");
     expect(refused.exitCode).toBe(1);
+    expect(refused.lines).toEqual(["Letting worker-studio finish what it holds. --now would not wait."]);
     expect(refused.stderr).toMatch(new RegExp(`^factorify-worker\\.service cannot be asked what it holds: No control plane answers at ${base} \\(.+\\)\\. .+ To remove it all the same: --now\\n$`));
     expect(files()).toContain("factorify-worker.service");
     expect((await cli("uninstall", "worker", "--now")).exitCode).toBe(0);
