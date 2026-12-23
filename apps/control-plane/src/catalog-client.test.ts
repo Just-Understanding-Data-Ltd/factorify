@@ -109,6 +109,14 @@ describe("control-plane client against the HTTP adapter", () => {
     expect(sent).toEqual([]);
   });
 
+  it("leaves out a field without a value, also inside another, as JSON does", async () => {
+    const { base } = await boot();
+    const client = makeControlPlaneClient({ baseUrl: base });
+    await Effect.runPromise(client.call(cp.workers.registerWorker, { workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: [], version: undefined }));
+    const beat = await Effect.runPromise(client.call(cp.workers.heartbeatWorker, { workerId: "w1", inFlight: 0, load: { queues: [], cpuBusy: 0.5, gpuBusy: undefined } }));
+    expect(beat.status).toBe(200);
+  });
+
   // A URL leaves out "." and "..", so `DELETE /v1/providers/./key` would delete a provider called "key".
   it.each(["", ".", ".."])("refuses the path value %j, which would lead to another operation", async (value) => {
     const { sent, fetchImpl } = recordingFetch();

@@ -137,7 +137,7 @@ export const createWorkerOAuthManager = (
 
   const pollAndDrive = (): Effect.Effect<void> =>
     Effect.gen(function* () {
-      const poll = yield* client.pollOAuthFlows(workerId).pipe(Effect.orElseSucceed(() => null));
+      const poll = yield* client.pollOAuthFlows().pipe(Effect.orElseSucceed(() => null));
       if (!poll) return;
       // Programs take seconds to answer, and a sign-in must not wait for them.
       runBg(reportModels(poll.instances ?? []));

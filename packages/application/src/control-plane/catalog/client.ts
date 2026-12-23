@@ -56,6 +56,7 @@ interface PreparedRequest {
   readonly body: string | undefined;
 }
 
+const decodeJsonObject = Schema.decodeEffect(Schema.fromJsonString(Schema.JsonObject));
 const decodeJsonText = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
 const decodeErrorMessage = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.String }));
 
@@ -176,7 +177,8 @@ export const makeControlPlaneClient = (options: ControlPlaneClientOptions) => {
           body: Option.getOrUndefined(decodeJsonText(text)),
           message,
         });
-      const fields = yield* Schema.decodeUnknownEffect(Schema.JsonObject)(input).pipe(
+      // As text first: JSON leaves out a field without a value, wherever it is.
+      const fields = yield* decodeJsonObject(JSON.stringify(input)).pipe(
         Effect.mapError(() => fail("input", 0, "", `${entry.id}: input must be a JSON object`)),
       );
       const request = yield* prepare(baseUrl, entry, fields, options.headers ?? {});
