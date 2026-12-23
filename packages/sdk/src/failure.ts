@@ -15,7 +15,8 @@ export class WorkflowMistake extends Schema.TaggedError<WorkflowMistake>()("Work
   message: Schema.String,
 }) {}
 
-const MAX_MESSAGE_CHARS = 10_000;
+/** The most characters of a failure that are kept. */
+export const MAX_MESSAGE_CHARS = 10_000;
 const isSigned = Schema.is(Schema.Struct({ signature: Schema.String, message: Schema.String }));
 
 export const describeFailure = <E>(cause: Cause.Cause<E>): EntryError => {

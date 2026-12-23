@@ -3,6 +3,7 @@ import { Activity, DurableClock, DurableDeferred, Workflow } from "effect/workfl
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
 import { type AnyWorkflow, humanReview, step, StepError, workflow } from "./index";
+import { MAX_ENTRY_VALUE_CHARS } from "./protocol";
 import { memoryRun, testHost } from "./testing";
 
 const run = Effect.runPromise;
@@ -129,6 +130,26 @@ describe("effect/workflow inside a workflow", () => {
         memory.answer("approve", approved);
         yield* again;
         expect(memory.outcome()).toEqual({ ok: true, value: 7 });
+      }),
+    ));
+
+  it("keeps no result of a deferred that is too large, and says so", () =>
+    run(
+      Effect.gen(function* () {
+        const Ready = DurableDeferred.make("ready", { success: Schema.String });
+        const { memory, go } = makeDriver(workflow("w", options, () => DurableDeferred.into(Effect.succeed("x".repeat(MAX_ENTRY_VALUE_CHARS)), Ready)));
+        yield* go;
+        expect(memory.entries()).toMatchObject([{ name: "ready/result", outcome: { ok: false, error: { signature: "value_too_large" } } }]);
+      }),
+    ));
+
+  it("ends the run with the reason when an Activity's typed failure is too large to keep", () =>
+    run(
+      Effect.gen(function* () {
+        const large = Activity.make({ name: "large", error: Schema.String, execute: Effect.fail("x".repeat(20_000)) });
+        const { memory, go } = makeDriver(workflow("w", options, () => Effect.asVoid(large).pipe(Effect.as("done"), Effect.catch(() => Effect.succeed("caught")))));
+        yield* go;
+        expect(memory.outcome()).toMatchObject({ ok: false, error: { signature: "value_too_large" } });
       }),
     ));
 
