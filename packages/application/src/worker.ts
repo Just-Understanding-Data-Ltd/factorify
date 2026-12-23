@@ -33,7 +33,7 @@ export {
   buildR2SignedRequest,
   type FactoryEventPayloadValue,
   type FactoryEventType,
-  giveName,
+  keepFile,
   pinnedWorkflow,
   makeFactoryEventEnvelope,
   MEDIA_PROBE_ENRICHER,
@@ -41,7 +41,6 @@ export {
   putR2File,
   type R2S3Config,
   sha256OfFile,
-  writeThrough,
 } from "@domains/factory-runs";
 export {
   abortedAttemptReport,

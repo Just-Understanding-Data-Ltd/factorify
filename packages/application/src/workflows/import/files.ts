@@ -1,9 +1,8 @@
 /** The finished files of the runs that are taken: which there are, and their way into the artifacts folder of this control plane. */
-import { randomUUID } from "node:crypto";
 import { constants, type Dirent, existsSync, lstatSync, readdirSync, statfsSync } from "node:fs";
-import { copyFile, mkdir, rename, rm, stat, utimes } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { isPublishedFolder, publishedFileAt, publishedPath, readStoredRows, recordsOfPublished, sha256OfFile } from "@domains/factory-runs";
+import { copyFile, stat, utimes } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { isPublishedFolder, keepFile, publishedFileAt, publishedPath, readStoredRows, recordsOfPublished, sha256OfFile } from "@domains/factory-runs";
 import { attempt, type ControlPlaneError, refuse } from "@factorify/runtime";
 import { Effect } from "effect";
 import { controlPlaneSchema } from "../../platform/db/schema";
@@ -115,17 +114,17 @@ export const copyFiles = (folder: string, artifactsRoot: string, { copy, here }:
   });
   const copyOne = Effect.fnUntraced(function* (file: FileToCopy) {
     const { source, target, failed, work, isRight } = about(file);
-    // A name that nothing reads, until all of it is there.
-    const partial = join(dirname(target), `.${randomUUID()}.part`);
-    yield* work(() => mkdir(dirname(target), { recursive: true }));
-    yield* Effect.gen(function* () {
-      yield* work(() => copyFile(source, partial, constants.COPYFILE_FICLONE));
-      if (!(yield* isRight(partial))) return yield* failed("it does not hold what was recorded of it when it was made. Copy the folder again, or take the file out of it to go on without it.");
-      // Its age says when it may move to R2.
-      const { atime, mtime } = yield* work(() => stat(source));
-      yield* work(() => utimes(partial, atime, mtime));
-      yield* work(() => rename(partial, target));
-    }).pipe(Effect.ensuring(Effect.promise(() => rm(partial, { force: true })).pipe(Effect.ignoreCause)));
+    yield* keepFile(
+      dirname(target),
+      Effect.fnUntraced(function* (partial) {
+        yield* work(() => copyFile(source, partial, constants.COPYFILE_FICLONE));
+        if (!(yield* isRight(partial))) return yield* failed("it does not hold what was recorded of it when it was made. Copy the folder again, or take the file out of it to go on without it.");
+        // Its age says when it may move to R2.
+        const { atime, mtime } = yield* work(() => stat(source));
+        yield* work(() => utimes(partial, atime, mtime));
+        return { name: basename(target) };
+      }),
+    ).pipe(Effect.mapError((error) => (typeof error === "string" ? failed(error) : error)));
   });
   const atOnce = { concurrency: COPIES_AT_ONCE, discard: true };
   return Effect.forEach(here, check, atOnce).pipe(Effect.andThen(Effect.forEach(copy, copyOne, atOnce)));

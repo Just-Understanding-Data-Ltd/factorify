@@ -232,7 +232,7 @@ invariants:
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/run-comparisons.test.ts
   - id: INV-DUR-034
-    rule: "What the control plane has answered as stored (a step, a review, a signal, a push) shall survive a power cut: each commit shall be written through to the disk before the answer. So shall each file on a disk that the journal names, whole and under its name, before the journal names it: what a step publishes, what a workflow returns, and what a provider was paid to make."
+    rule: "What the control plane has answered as stored (a step, a review, a signal, a push) shall survive a power cut: each commit shall be written through to the disk before the answer. So shall each file on a disk that the journal names, whole and under its name, before the journal names it: what a step publishes, what a workflow returns, what a provider was paid to make, and what an import brings."
     enforcement: integration_test
     subsystem: storage
     test_ref: packages/application/src/platform/db/sqlite.test.ts

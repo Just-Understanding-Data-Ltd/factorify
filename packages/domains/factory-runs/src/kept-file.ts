@@ -1,7 +1,8 @@
 /** Finished files on the disk. The journal names them, so a power cut must leave them as whole as the journal (INV-DUR-034). */
-import { closeSync, fsyncSync, openSync, renameSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync } from "node:fs";
 import { open } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { Effect } from "effect";
 
 /** Write what a file holds through to the disk. Fails with what went wrong. */
@@ -21,4 +22,25 @@ export const giveName = (partial: string, target: string): void => {
   } catch {
     // Some folders, such as those shared over a network, cannot do this. The file is in its place all the same.
   }
+};
+
+const onDisk = <A>(work: () => A): Effect.Effect<A, string> => Effect.try({ try: work, catch: String });
+
+/**
+ * Put a finished file into a folder. `write` fills it under a name that nothing reads and answers with its own `name`,
+ * which it gets once it is written through. Of one that fails nothing stays.
+ */
+export const keepFile = <A extends { readonly name: string }, E>(
+  folder: string,
+  write: (partial: string) => Effect.Effect<A, E>,
+): Effect.Effect<A & { readonly path: string }, E | string> => {
+  const partial = join(folder, `.${randomUUID()}.part`);
+  return Effect.gen(function* () {
+    yield* onDisk(() => mkdirSync(folder, { recursive: true }));
+    const file = yield* write(partial);
+    const path = join(folder, file.name);
+    yield* writeThrough(partial);
+    yield* onDisk(() => giveName(partial, path));
+    return { ...file, path };
+  }).pipe(Effect.ensuring(Effect.ignore(onDisk(() => rmSync(partial, { force: true })))));
 };

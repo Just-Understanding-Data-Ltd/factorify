@@ -2,11 +2,10 @@
  * Run artifacts: find the stored file behind `/v1/artifacts/:runId/:filename` and decide where it may
  * be served from. The HTTP surface only streams the bytes (with Range) from the place chosen here.
  */
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { Effect, Option, Schema } from "effect";
-import { ATTEMPT_ACTIVITY_KIND, attemptFolder, giveName, isSafeRunId, MEDIA_PROBE_ENRICHER, type PublishedFile, publishedFileAt, publishedPath, publishedR2Key, putR2Buffer, type R2S3Config, type RunArtifact, sha256Hex, writeThrough } from "@domains/factory-runs";
+import { ATTEMPT_ACTIVITY_KIND, attemptFolder, isSafeRunId, keepFile, MEDIA_PROBE_ENRICHER, type PublishedFile, publishedFileAt, publishedPath, publishedR2Key, putR2Buffer, type R2S3Config, type RunArtifact, sha256Hex } from "@domains/factory-runs";
 import { type Artifact, mimeTypeOf, type Side, textFileOf } from "@factorify/sdk/protocol";
 import type { ControlPlaneError } from "../platform/schemas";
 import { type ControlPlaneDeps, refuse } from "../platform/use-case";
@@ -178,12 +177,7 @@ export const storeRunBytes = (
       return { ...stored, backend: "cloudflare-r2", storageKey: key, uri };
     }
     const folder = yield* runFolder(artifactsRoot, file.runId, file.folder);
-    const [partial, path] = [join(folder, `.${randomUUID()}.part`), join(folder, file.name)];
-    const onDisk = (work: () => void) => Effect.try({ try: work, catch: String });
-    yield* onDisk(() => writeFileSync(partial, body)).pipe(
-      Effect.andThen(writeThrough(partial)),
-      Effect.andThen(onDisk(() => giveName(partial, path))),
-      Effect.ensuring(Effect.ignore(onDisk(() => rmSync(partial, { force: true })))),
+    const { path } = yield* keepFile(folder, (partial) => Effect.as(Effect.try({ try: () => writeFileSync(partial, body), catch: String }), file)).pipe(
       Effect.mapError((why) => refuse("external_error", `Could not keep the run's file: ${why}`)),
     );
     return { ...stored, backend: "local-fs", storageKey: publishedPath(file), uri: `file://${path}` };

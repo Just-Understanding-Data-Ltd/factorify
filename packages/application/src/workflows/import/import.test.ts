@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { getTableColumns, getTableName, is } from "drizzle-orm";
 import { SQLiteTable } from "drizzle-orm/sqlite-core";
@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { storedRowWriter } from "@domains/factory-runs";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { type DiskWork, keptIn } from "@factorify/testing/disk/testing";
 import { closeWithTest, failureOf, fakeR2Config, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
 import { locateRunArtifact } from "../artifacts";
 import { SCHEMA_VERSION } from "../../platform/db/migrations";
@@ -20,6 +21,10 @@ import { factory, later, ok, openWorkflowTest, T0, type WorkflowTest } from "../
 import { addQueue, fixedConfigStore, openTestDb } from "../../platform/testing";
 import { importControlPlane, type ImportInput } from "./index";
 import { TABLES } from "./tables";
+
+const did = vi.hoisted((): DiskWork => []);
+vi.mock("node:fs/promises", async (original) => (await import("@factorify/testing/disk/testing")).notedFsPromises(await original(), did));
+vi.mock("node:fs", async (original) => (await import("@factorify/testing/disk/testing")).notedFs(await original(), did));
 
 const HOUR = 3_600_000;
 /** What `fill` leaves in the folder of the other: the control plane keeps the text of a run that passed itself. */
@@ -258,6 +263,16 @@ describe("bringing the work of another control plane into this one", () => {
   });
 
   // @spec INV-DUR-044
+  // The database names them as soon as the import is done, and the other's copies may be deleted then.
+  // @spec INV-DUR-034
+  it("writes its files through to the disk before it gives them their names", async () => {
+    const { bring, input } = await twoControlPlanes();
+    did.length = 0;
+    await run(bring());
+    const kept = new Map(keptIn(did, input.artifactsRoot).map(({ name, isSafe }) => [name, isSafe]));
+    expect(kept).toEqual(new Map(THEIR_FILES.map((path) => [basename(path), true])));
+  });
+
   it("lets its files move on to R2 when this control plane keeps them there", async () => {
     const { input, bring, start } = await twoControlPlanes();
     await run(bring({ r2Bucket: fakeR2Config.bucket }));

@@ -1,16 +1,14 @@
 /** The work a worker can do for a step of a run. Failures are values, which step-host.ts reports. */
-import { randomUUID } from "node:crypto";
-import { accessSync, constants, copyFileSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { accessSync, constants, copyFileSync, realpathSync, statSync } from "node:fs";
 import { basename, extname, join, resolve, sep } from "node:path";
 import {
   attemptFolder,
-  giveName,
+  keepFile,
   type PaidCallLimits,
   pendingOperatorTurn,
   publishedR2Key,
   putR2File,
   sha256OfFile,
-  writeThrough,
 } from "@factorify/application/control-plane/worker";
 import { buildSanitizedOAuthEnv, runProcess } from "@factorify/provider-core/node";
 import { providerById, providerForProtocol } from "@factorify/provider-registry";
@@ -294,24 +292,21 @@ const publishedName = (stageId: string, file: string, mark: string): string => {
 };
 
 /** Copy a file into a folder under the name its content gives it. The hash and size are the copy's, as the file itself may still change. */
-const keepCopy = (file: string, folder: string, nameOf: (sha256: string) => string): Effect.Effect<Omit<Artifact, "mimeType">, string> => {
-  const partial = join(folder, `.${randomUUID()}.part`);
-  const attempt = <A>(work: () => A) => Effect.try({ try: work, catch: String });
-  return Effect.gen(function* () {
-    yield* attempt(() => {
-      mkdirSync(folder, { recursive: true });
-      copyFileSync(file, partial);
-    });
-    const sha256 = yield* sha256OfFile(partial);
-    yield* writeThrough(partial);
-    const target = join(folder, nameOf(sha256));
-    return yield* attempt(() => {
-      const { size: bytes } = statSync(partial);
-      giveName(partial, target);
-      return { uri: `file://${target}`, sha256, bytes };
-    });
-  }).pipe(Effect.ensuring(Effect.ignore(attempt(() => rmSync(partial, { force: true })))));
-};
+const keepCopy = (file: string, folder: string, nameOf: (sha256: string) => string): Effect.Effect<Omit<Artifact, "mimeType">, string> =>
+  keepFile(
+    folder,
+    Effect.fnUntraced(function* (partial) {
+      const { size: bytes } = yield* Effect.try({
+        try: () => {
+          copyFileSync(file, partial);
+          return statSync(partial);
+        },
+        catch: String,
+      });
+      const sha256 = yield* sha256OfFile(partial);
+      return { name: nameOf(sha256), sha256, bytes };
+    }),
+  ).pipe(Effect.map(({ path, sha256, bytes }) => ({ uri: `file://${path}`, sha256, bytes })));
 
 /**
  * Publish a file from the run's folder: to R2, into the artifacts folder this worker shares with the
