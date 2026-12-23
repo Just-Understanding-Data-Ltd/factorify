@@ -84,7 +84,7 @@ const readResult = ({ response, usage: used, status, error }: typeof Result.Type
   const text = response?.trim();
   const usage = usedIn(turnId, used);
   // Older versions exit 0 after an error, with what had been said as the response.
-  const failed = status === "ERROR" ? { turnFailed: true, errorMessage: error ?? "The agent ended with an error" } : {};
+  const failed = status === "ERROR" ? { turnFailed: true, errorMessage: error || "The agent ended with an error" } : {};
   return text ? { ...failed, finalAssistantText: text, events: [messageEvent(turnId, text, { done: true }), ...usage] } : { ...failed, events: usage };
 };
 

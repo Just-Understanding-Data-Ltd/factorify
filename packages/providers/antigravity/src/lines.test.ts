@@ -11,4 +11,10 @@ describe("readLine", () => {
   it("reads text that is not JSON as part of the answer", () => {
     expect(readLine("plain words", "turn", 1)).toMatchObject({ assistantDelta: "plain words\n" });
   });
+
+  it("always says why a turn failed", () => {
+    for (const error of ["", undefined]) {
+      expect(readLine(JSON.stringify({ event: "result", result: { status: "ERROR", error } }), "turn", 1)).toMatchObject({ turnFailed: true, errorMessage: "The agent ended with an error" });
+    }
+  });
 });
