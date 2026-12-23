@@ -197,23 +197,21 @@ export const completeStage = useCase({
   run: (deps, { workerId, ...input }) =>
     Effect.gen(function* () {
       const out = yield* deps.queueAndon.completeWorkerRun(workerId, input);
-      yield* deps.runSpans
-        .record({
-          runId: input.runId,
-          stageId: input.stageId,
-          stageKind: "attempt",
-          status: input.ok ? "ok" : "error",
-          workerId,
-          ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-          durationMs: input.durationMs,
-          ...(input.costMillicents !== undefined ? { costMillicents: input.costMillicents } : {}),
-          metadata: {
-            ...(input.providerId ? { providerId: input.providerId } : {}),
-            ...(input.rubricScore0to100 !== undefined ? { rubricScore0to100: input.rubricScore0to100 } : {}),
-            ...(input.errorSignature ? { errorSignature: input.errorSignature } : {}),
-          },
-        })
-        .pipe(Effect.mapError(fromDomainError));
+      yield* deps.runSpans.record({
+        runId: input.runId,
+        stageId: input.stageId,
+        stageKind: "attempt",
+        status: input.ok ? "ok" : "error",
+        workerId,
+        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+        durationMs: input.durationMs,
+        ...(input.costMillicents !== undefined ? { costMillicents: input.costMillicents } : {}),
+        metadata: {
+          ...(input.providerId ? { providerId: input.providerId } : {}),
+          ...(input.rubricScore0to100 !== undefined ? { rubricScore0to100: input.rubricScore0to100 } : {}),
+          ...(input.errorSignature ? { errorSignature: input.errorSignature } : {}),
+        },
+      });
       return { ok: true as const, ...out };
     }),
 });

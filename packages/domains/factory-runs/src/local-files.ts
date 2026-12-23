@@ -6,21 +6,14 @@
 import { lstatSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { inArray, sql } from "drizzle-orm";
-import { Data, Effect, Schema } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import { Effect, Schema } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { mimeTypeOf } from "@factorify/sdk/protocol";
 import { isPublishedFolder, publishedPath, publishedR2Key, type PublishedFile } from "./published-file";
 import { putR2File, type R2S3Config, sha256OfFile, sha256OfR2Object } from "./r2-s3";
 import { recordArtifact, recordsOfPublished } from "./run-artifacts";
 import { TERMINAL_RUN_STATUSES } from "./run-status";
 import { artifacts } from "./schema";
-
-export class LocalFilesError extends Data.TaggedError("LocalFilesError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
-
-const attempt = sqliteAttempt((failure) => new LocalFilesError(failure));
 
 /** R2 takes no more than this in one upload. */
 const MAX_UPLOAD_BYTES = 5 * 1024 ** 3;
@@ -55,7 +48,7 @@ const RUNS_PER_QUERY = 1000;
 export const listSettledRuns = (
   db: ControlPlaneSqlite,
   runIds: ReadonlyArray<string>,
-): Effect.Effect<ReadonlyArray<SettledRun>, LocalFilesError> =>
+): Effect.Effect<ReadonlyArray<SettledRun>, ControlPlaneError> =>
   Effect.gen(function* () {
     const found: Array<SettledRun> = [];
     for (let from = 0; from < runIds.length; from += RUNS_PER_QUERY) {
@@ -173,7 +166,7 @@ const finishMove = (
 export const moveLocalFile = (
   db: ControlPlaneSqlite,
   { root, file, r2, quietSince }: MoveLocalFileInput,
-): Effect.Effect<MoveOutcome, LocalFilesError> =>
+): Effect.Effect<MoveOutcome, ControlPlaneError> =>
   Effect.gen(function* () {
     const path = join(root, publishedPath(file));
     const found = markOf(path);
@@ -217,7 +210,7 @@ const removeIfEmpty = (folder: string): void => {
 export const removeEmptiedFolders = (
   db: ControlPlaneSqlite,
   run: { readonly root: string; readonly runId: string; readonly folders: ReadonlyArray<string> },
-): Effect.Effect<void, LocalFilesError> =>
+): Effect.Effect<void, ControlPlaneError> =>
   attempt("all", () => {
     const [settled] = settledRuns(db, [run.runId]);
     if (settled?.twin !== null) return;

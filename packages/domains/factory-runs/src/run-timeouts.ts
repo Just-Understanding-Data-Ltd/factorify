@@ -8,17 +8,12 @@
  * The maintenance sweep calls it.
  */
 import { sql } from "drizzle-orm";
-import { Data, Effect, Schema } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import { Effect, Schema } from "effect";
+import { type ControlPlaneError, type ControlPlaneSqlite, inTransaction } from "@factorify/runtime";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { closeRunScope } from "./run-scope";
 import { CLEAR_RUN_LEASE, transitionRun } from "./run-state-machine";
 import { OPEN_RUN_STATUSES, RUN_STATUSES } from "./run-status";
-
-export class RunTimeoutError extends Data.TaggedError("RunTimeoutError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
 
 export interface RunTimeoutOptions {
   readonly now: Date;
@@ -38,8 +33,6 @@ const RUN_TIMEOUT_REASON = "execution_timeout";
 
 const ExpiredRows = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.Literals(RUN_STATUSES) }));
 
-const attempt = sqliteAttempt((failure) => new RunTimeoutError(failure));
-
 /**
  * Time out every open run whose execution timeout has passed at `now`: oldest deadline first, at
  * most `batchSize`, in one BEGIN IMMEDIATE transaction.
@@ -47,44 +40,39 @@ const attempt = sqliteAttempt((failure) => new RunTimeoutError(failure));
 export const timeOutExpiredRuns = (
   db: ControlPlaneSqlite,
   { now, batchSize }: RunTimeoutOptions,
-): Effect.Effect<RunTimeoutResult, RunTimeoutError> =>
-  attempt("tx", () =>
-    db.transaction(
-      (tx): RunTimeoutResult => {
-        const at = now.toISOString();
-        const expired = Schema.decodeUnknownSync(ExpiredRows)(
-          tx.all(sql`SELECT id, status FROM (
-              SELECT r.id, r.status, strftime('%Y-%m-%dT%H:%M:%fZ', MAX(r.created_at, COALESCE((SELECT MAX(e.occurred_at)
-                FROM factory_events e WHERE e.run_id = r.id AND e.event_type = 'run_reset'), r.created_at)),
-                '+' || r.execution_timeout_sec || ' seconds') AS deadline
-              FROM factory_runs r
-              WHERE r.execution_timeout_sec IS NOT NULL AND r.status IN ${OPEN_RUN_STATUSES}
-            )
-            WHERE deadline <= ${at}
-            ORDER BY deadline ASC, id ASC
-            LIMIT ${Math.max(1, Math.floor(batchSize))}`),
-        );
-        const events: Array<FactoryEventEnvelope> = [];
-        const timedOutRunIds: Array<string> = [];
-        for (const { id, status } of expired) {
-          const result = transitionRun(tx, {
-            runId: id,
-            from: [status],
-            to: "timed_out",
-            kind: "timeout",
-            actor: RUN_TIMEOUT_ACTOR,
-            reason: RUN_TIMEOUT_REASON,
-            set: CLEAR_RUN_LEASE,
-            at,
-            sideWrites: () => closeRunScope(tx, id, at, "timed_out"),
-          });
-          // A run an earlier timeout in this batch already closed (as a descendant) is skipped.
-          if (!result.ok) continue;
-          timedOutRunIds.push(id);
-          events.push(...result.relatedEvents, result.event);
-        }
-        return { timedOutRunIds, events };
-      },
-      { behavior: "immediate" },
-    ),
-  );
+): Effect.Effect<RunTimeoutResult, ControlPlaneError> =>
+  inTransaction(db, (tx) => {
+    const at = now.toISOString();
+    const expired = Schema.decodeUnknownSync(ExpiredRows)(
+      tx.all(sql`SELECT id, status FROM (
+          SELECT r.id, r.status, strftime('%Y-%m-%dT%H:%M:%fZ', MAX(r.created_at, COALESCE((SELECT MAX(e.occurred_at)
+            FROM factory_events e WHERE e.run_id = r.id AND e.event_type = 'run_reset'), r.created_at)),
+            '+' || r.execution_timeout_sec || ' seconds') AS deadline
+          FROM factory_runs r
+          WHERE r.execution_timeout_sec IS NOT NULL AND r.status IN ${OPEN_RUN_STATUSES}
+        )
+        WHERE deadline <= ${at}
+        ORDER BY deadline ASC, id ASC
+        LIMIT ${Math.max(1, Math.floor(batchSize))}`),
+    );
+    const events: Array<FactoryEventEnvelope> = [];
+    const timedOutRunIds: Array<string> = [];
+    for (const { id, status } of expired) {
+      const result = transitionRun(tx, {
+        runId: id,
+        from: [status],
+        to: "timed_out",
+        kind: "timeout",
+        actor: RUN_TIMEOUT_ACTOR,
+        reason: RUN_TIMEOUT_REASON,
+        set: CLEAR_RUN_LEASE,
+        at,
+        sideWrites: () => closeRunScope(tx, id, at, "timed_out"),
+      });
+      // A run an earlier timeout in this batch already closed (as a descendant) is skipped.
+      if (!result.ok) continue;
+      timedOutRunIds.push(id);
+      events.push(...result.relatedEvents, result.event);
+    }
+    return { timedOutRunIds, events };
+  });

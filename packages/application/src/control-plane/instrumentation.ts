@@ -13,7 +13,6 @@ import type { EventBus } from "./adapters";
 import { encodeKeysetCursor, readKeysetCursor } from "./db/keyset";
 import type { SqliteDb } from "./db/sqlite";
 import type { ControlPlaneError } from "./schemas";
-import { fromDomainError } from "./use-case";
 
 // The event contract, for adapters that publish it (the OpenAPI spec and the docs pages).
 export {
@@ -57,7 +56,6 @@ export const makeInstrumentation = (db: SqliteDb, bus: EventBus) => {
 
   const record = (evt: FactoryEventEnvelope): Effect.Effect<FactoryEventEnvelope, ControlPlaneError> =>
     eventLog.record(evt).pipe(
-      Effect.mapError(fromDomainError),
       Effect.map(({ event, inserted }) => {
         if (inserted) announce(event);
         return event;
@@ -89,9 +87,7 @@ export const makeInstrumentation = (db: SqliteDb, bus: EventBus) => {
       Effect.gen(function* () {
         const { cursor, ...filter } = params;
         const after = yield* readKeysetCursor(cursor, "Invalid keyset pagination cursor");
-        const { events, hasMore } = yield* eventLog
-          .list({ ...filter, ...(after ? { before: { occurredAt: after.createdAt, eventId: after.id } } : {}) })
-          .pipe(Effect.mapError(fromDomainError));
+        const { events, hasMore } = yield* eventLog.list({ ...filter, ...(after ? { before: { occurredAt: after.createdAt, eventId: after.id } } : {}) });
         const last = events.at(-1);
         return {
           events,
@@ -100,7 +96,7 @@ export const makeInstrumentation = (db: SqliteDb, bus: EventBus) => {
         };
       }),
 
-    countsByType: () => eventLog.countsByType().pipe(Effect.mapError(fromDomainError)),
+    countsByType: eventLog.countsByType,
   };
 };
 

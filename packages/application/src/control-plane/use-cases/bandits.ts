@@ -66,9 +66,7 @@ export const listBandits = useCase({
       const killAndSpawn = factoryId
         ? (verdicts.get(factoryId) ?? evaluateKillAndSpawn({ arms: [], freezeWindowPosts: FREEZE_WINDOW_POSTS }))
         : Object.fromEntries(verdicts);
-      const metrics = factoryId
-        ? yield* deps.runMetrics.listForFactory(factoryId).pipe(Effect.mapError(fromDomainError))
-        : [];
+      const metrics = factoryId ? yield* deps.runMetrics.listForFactory(factoryId) : [];
       const { enabled } = deps.configStore.getConfig().gepa;
       const factories = (yield* deps.telRepo.listFactories())
         .filter(({ id }) => factoryId === undefined || id === factoryId)

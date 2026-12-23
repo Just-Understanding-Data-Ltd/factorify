@@ -79,7 +79,7 @@ import { newHexId } from "@factorify/runtime";
 import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../schemas";
 import { adaptQueueLimit } from "../queue-limit";
-import { fromDomainError, refuse } from "../use-case";
+import { refuse } from "../use-case";
 
 /** A timer past this is a mistake, and its wake time would no longer compare as text. */
 const MAX_TIMER_MS = 10 * 365 * 86_400_000;
@@ -277,23 +277,21 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           ...(outcome.ok ? {} : { errorSignature: outcome.error.signature }),
         },
       });
-      yield* deps.runSpans
-        .record({
-          runId,
-          stageId: name,
-          stageKind: kind,
-          status: outcome.ok ? "ok" : "error",
-          workerId,
-          sessionId,
-          durationMs,
-          costMillicents,
-          metadata: {
-            ...(providerId ? { providerId } : {}),
-            ...(score === undefined ? {} : { rubricScore0to100: score }),
-            ...(outcome.ok ? {} : { errorSignature: outcome.error.signature }),
-          },
-        })
-        .pipe(Effect.mapError(fromDomainError));
+      yield* deps.runSpans.record({
+        runId,
+        stageId: name,
+        stageKind: kind,
+        status: outcome.ok ? "ok" : "error",
+        workerId,
+        sessionId,
+        durationMs,
+        costMillicents,
+        metadata: {
+          ...(providerId ? { providerId } : {}),
+          ...(score === undefined ? {} : { rubricScore0to100: score }),
+          ...(outcome.ok ? {} : { errorSignature: outcome.error.signature }),
+        },
+      });
     });
 
   /** Let the factory's rule judge a review. The reason it gives is what a reviewer reads when it does not pass. */

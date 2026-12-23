@@ -98,7 +98,7 @@ export const locatePublishedPath = (
   Effect.gen(function* () {
     const published = existsSync(localPath) ? undefined : publishedFileAt(localPath);
     if (published) {
-      const moved = yield* runArtifacts.inR2(published).pipe(Effect.mapError(fromDomainError));
+      const moved = yield* runArtifacts.inR2(published);
       if (moved) return yield* recordedInR2(r2Config, moved);
       if (r2Config) return { kind: "r2", cfg: r2Config, key: publishedR2Key(published) } as const;
       return yield* new ControlPlaneError({
@@ -119,7 +119,7 @@ export const locateRunArtifact = (
     if (runId.includes("..") || runId.includes("/") || filename.includes("..") || filename.includes("/") || filename.includes("\\")) {
       return yield* new ControlPlaneError({ code: "bad_request", message: "Invalid artifact path segment" });
     }
-    const artifact = yield* deps.runArtifacts.latestByFilename(runId, filename).pipe(Effect.mapError(fromDomainError));
+    const artifact = yield* deps.runArtifacts.latestByFilename(runId, filename);
     if (!artifact) {
       const sibling = yield* findSibling(deps, runId, filename);
       if (sibling) return sibling;

@@ -72,10 +72,10 @@ export const getRun = useCase({
   run: (deps, { runId }) =>
     Effect.gen(function* () {
       const run = yield* requireRun(deps.execRepo, runId);
-      const artifacts = yield* deps.runArtifacts.listForRun(runId).pipe(Effect.mapError(fromDomainError));
-      const metrics = yield* deps.runMetrics.listForRun(runId).pipe(Effect.mapError(fromDomainError));
+      const artifacts = yield* deps.runArtifacts.listForRun(runId);
+      const metrics = yield* deps.runMetrics.listForRun(runId);
       const sessions = yield* deps.agentSessions.list(runId).pipe(Effect.mapError(fromDomainError));
-      const spans = yield* deps.runSpans.listForRun(runId).pipe(Effect.mapError(fromDomainError));
+      const spans = yield* deps.runSpans.listForRun(runId);
       const { events } = yield* deps.instrumentation.listEventsKeyset({ runId, limit: 200 });
       const childCount = yield* deps.runHierarchy.countDirectChildren(runId).pipe(Effect.mapError(fromDomainError));
       const activities = yield* deps.runHierarchy.listActivities(runId).pipe(Effect.mapError(fromDomainError));
@@ -105,7 +105,7 @@ export const getRunHierarchy = useCase({
       const childrenTree = yield* deps.runHierarchy.childrenTree(runId).pipe(Effect.mapError(fromDomainError));
       const activities = yield* deps.runHierarchy.listActivities(runId).pipe(Effect.mapError(fromDomainError));
       const journal = yield* deps.workflow.listJournalForRun(runId);
-      const spans = yield* deps.runSpans.listForRun(runId).pipe(Effect.mapError(fromDomainError));
+      const spans = yield* deps.runSpans.listForRun(runId);
       const { events } = yield* deps.instrumentation.listEventsKeyset({ runId, limit });
       const sessions = yield* deps.agentSessions.list(runId).pipe(Effect.mapError(fromDomainError));
       const agentThread = yield* deps.agentTranscripts.listMessages(runId, filter).pipe(Effect.mapError(fromDomainError));
@@ -268,20 +268,18 @@ export const uploadRunAttachment = <A extends RunAttachmentUpload>(
   Effect.gen(function* () {
     const run = yield* requireRun(deps.execRepo, runId);
     const uploaded = yield* store;
-    yield* deps.runArtifacts
-      .record({
-        id: uploaded.artifactId,
-        runId,
-        filename: uploaded.filename,
-        mimeType: uploaded.mimeType,
-        backend: uploaded.backend,
-        storageKey: uploaded.storageKey,
-        uri: uploaded.uri,
-        sha256: uploaded.sha256,
-        bytes: uploaded.bytes,
-        retentionClass: "attachment",
-      })
-      .pipe(Effect.mapError(fromDomainError));
+    yield* deps.runArtifacts.record({
+      id: uploaded.artifactId,
+      runId,
+      filename: uploaded.filename,
+      mimeType: uploaded.mimeType,
+      backend: uploaded.backend,
+      storageKey: uploaded.storageKey,
+      uri: uploaded.uri,
+      sha256: uploaded.sha256,
+      bytes: uploaded.bytes,
+      retentionClass: "attachment",
+    });
     yield* deps.instrumentation.emit({
       eventType: "attachment_uploaded",
       actor: "operator",

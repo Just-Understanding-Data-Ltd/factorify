@@ -117,7 +117,7 @@ export const makeLocalFileMover = (deps: MoverDeps): ((now: Date) => Effect.Effe
               ),
             );
 
-      const runs = yield* listSettledRuns(deps.db.orm, folderNames(yield* entriesOf(root))).pipe(Effect.mapError(fromDomainError));
+      const runs = yield* listSettledRuns(deps.db.orm, folderNames(yield* entriesOf(root)));
       for (const { id: runId, closedAt } of runs) {
         const folders = folderNames(yield* contents(runId)).filter(isPublishedFolder);
         for (const folder of folders) {
@@ -129,7 +129,7 @@ export const makeLocalFileMover = (deps: MoverDeps): ((now: Date) => Effect.Effe
             if (tally.movedFiles + tally.refusedFiles >= FILES_PER_PASS || tally.movedBytes >= BYTES_PER_PASS) return;
             // The runs after this one closed later still.
             if (!(yield* mayMove(closedAt))) return;
-            const outcome = yield* moveLocalFile(deps.db.orm, { root, file, r2, quietSince }).pipe(Effect.mapError(fromDomainError));
+            const outcome = yield* moveLocalFile(deps.db.orm, { root, file, r2, quietSince });
             if (outcome.kind === "skipped") continue;
             if (outcome.kind === "moved") {
               tally.movedFiles += 1;
@@ -146,7 +146,7 @@ export const makeLocalFileMover = (deps: MoverDeps): ((now: Date) => Effect.Effe
           }
         }
         if (yield* mayMove(closedAt)) {
-          yield* removeEmptiedFolders(deps.db.orm, { root, runId, folders }).pipe(Effect.mapError(fromDomainError));
+          yield* removeEmptiedFolders(deps.db.orm, { root, runId, folders });
         }
       }
     });

@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { correctArmReward } from "@domains/bandit-arms";
 import { insertRunMetric, rescoreRun, settleRunReward, toOtlpExport } from "@domains/factory-runs";
 import { SCORE_METRIC } from "@factorify/sdk/factory-settings";
-import { fromDomainError, refuse, useCase } from "../use-case";
+import { refuse, useCase } from "../use-case";
 import * as contract from "../catalog/run-telemetry";
 import { requireRun } from "./runs";
 
@@ -33,20 +33,13 @@ export const listRunSpans = useCase({
   ...contract.listRunSpans,
   deps: ["runSpans"],
   run: (deps, { runId, format }) =>
-    deps.runSpans.listForRun(runId).pipe(
-      Effect.mapError(fromDomainError),
-      Effect.map((spans) => (format === "otlp" ? toOtlpExport(runId, spans) : { runId, spans })),
-    ),
+    deps.runSpans.listForRun(runId).pipe(Effect.map((spans) => (format === "otlp" ? toOtlpExport(runId, spans) : { runId, spans }))),
 });
 
 export const listRunMetrics = useCase({
   ...contract.listRunMetrics,
   deps: ["runMetrics"],
-  run: (deps, { runId }) =>
-    deps.runMetrics.listForRun(runId).pipe(
-      Effect.mapError(fromDomainError),
-      Effect.map((metrics) => ({ metrics })),
-    ),
+  run: (deps, { runId }) => deps.runMetrics.listForRun(runId).pipe(Effect.map((metrics) => ({ metrics }))),
 });
 
 export const recordRunMetric = useCase({

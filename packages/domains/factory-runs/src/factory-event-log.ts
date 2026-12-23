@@ -4,17 +4,12 @@
  * Announcing a recorded event is the caller's job; `record` says whether the event was new.
  */
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
-import { Data, Effect } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import { Effect } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { factoryEvents } from "./schema";
 
 export type FactoryEvent = typeof factoryEvents.$inferSelect;
-
-export class FactoryEventLogError extends Data.TaggedError("FactoryEventLogError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
 
 /** Where a page of events ends: the last event's occurred_at and event_id. */
 export interface FactoryEventPosition {
@@ -48,8 +43,6 @@ const sanitizeOccurredAt = (raw: string, now: number): string => {
     ? new Date(now).toISOString()
     : new Date(parsed).toISOString();
 };
-
-const attempt = sqliteAttempt((failure) => new FactoryEventLogError(failure));
 
 /**
  * Append an event inside the caller's transaction, with its occurred_at sanitised. An event id
@@ -93,13 +86,13 @@ export const makeFactoryEventLog = (db: ControlPlaneSqlite) => ({
    */
   record: (
     evt: FactoryEventEnvelope,
-  ): Effect.Effect<{ readonly event: FactoryEventEnvelope; readonly inserted: boolean }, FactoryEventLogError> =>
+  ): Effect.Effect<{ readonly event: FactoryEventEnvelope; readonly inserted: boolean }, ControlPlaneError> =>
     attempt("tx", () => appendFactoryEvent(db, evt)),
 
   /** One page of matching events, newest first, and whether older ones remain. */
   list: (
     filter: FactoryEventFilter,
-  ): Effect.Effect<{ readonly events: ReadonlyArray<FactoryEvent>; readonly hasMore: boolean }, FactoryEventLogError> => {
+  ): Effect.Effect<{ readonly events: ReadonlyArray<FactoryEvent>; readonly hasMore: boolean }, ControlPlaneError> => {
     const limit = Math.max(1, Math.min(200, filter.limit ?? 50));
     const { before } = filter;
     return attempt("all", () =>
@@ -124,7 +117,7 @@ export const makeFactoryEventLog = (db: ControlPlaneSqlite) => ({
   },
 
   /** The 20 most frequent event types with their counts, most frequent first. */
-  countsByType: (): Effect.Effect<ReadonlyArray<{ readonly event_type: string; readonly cnt: number }>, FactoryEventLogError> =>
+  countsByType: (): Effect.Effect<ReadonlyArray<{ readonly event_type: string; readonly cnt: number }>, ControlPlaneError> =>
     attempt("all", () =>
       db
         .select({ event_type: factoryEvents.event_type, cnt: count() })
