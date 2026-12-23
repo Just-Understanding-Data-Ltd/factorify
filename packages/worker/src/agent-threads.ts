@@ -1,10 +1,10 @@
 /** Conversations that a run carries on: what was said in them, and whether the agent itself still has them. */
 import { statSync } from "node:fs";
 import { hostname } from "node:os";
-import type { ChatMessage } from "@factorify/provider-core";
+import { type ChatMessage, type ConversationTotal, ConversationTotalSchema } from "@factorify/provider-core";
 import type { AgentThread } from "@factorify/sdk/protocol";
 import { pendingOperatorTurn } from "@factorify/application/control-plane/worker";
-import { Option, Schema } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
 import type { AgentMessage, Conversations } from "./client";
 
 /** A folder on this machine. One removed and made again at the same path is another place. */
@@ -77,6 +77,17 @@ export const isAtHand = ({ messages }: Conversations, answer: AgentMessage, fold
   const place = Option.getOrUndefined(decodeAnswerPlace(answer.metadata_json))?.place;
   return place === placeOf(folder) && !messages.some(({ session_id, turn_index }) => session_id === answer.session_id && turn_index > answer.turn_index);
 };
+
+const decodeCount = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ nativeSessionId: Schema.String, conversationTotal: ConversationTotalSchema })),
+);
+
+/** What an agent's own conversation had come to by its last answer that says so. A turn that failed for now counts as well. */
+export const conversationTotalOf = ({ messages }: Conversations, nativeSessionId: string): ConversationTotal | undefined =>
+  Arr.findLast(messages, ({ metadata_json }) => Option.filter(decodeCount(metadata_json), (counted) => counted.nativeSessionId === nativeSessionId)).pipe(
+    Option.map(({ conversationTotal }) => conversationTotal),
+    Option.getOrUndefined,
+  );
 
 /** A question with the conversation before it, for an agent that no longer has it, or never did. */
 export const withConversation = (said: ReadonlyArray<ChatMessage>, question: string): string =>

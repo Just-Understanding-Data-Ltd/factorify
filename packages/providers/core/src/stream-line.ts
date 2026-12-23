@@ -1,6 +1,7 @@
 import { Effect, flow, Option, Schema } from "effect";
 import type { TokenUsage } from "./contract";
 import { isRateLimitMsg } from "./failure";
+import type { ConversationTotal, TokensByKind } from "./usage";
 
 export interface NormalizedStreamEvent {
   readonly itemId: string;
@@ -37,6 +38,11 @@ export interface LineEvents {
   /** What this step cost by itself, from an agent that keeps no total. */
   readonly addedCostMillicents?: number;
   readonly events: ReadonlyArray<NormalizedStreamEvent>;
+  /** What the turn has used so far. */
+  readonly tokens?: TokensByKind;
+  /** The model that answers, by its full name. */
+  readonly model?: string;
+  readonly conversationTotal?: ConversationTotal;
 }
 
 /** What a turn said in one step, with the agent's id for the conversation once it is known. */

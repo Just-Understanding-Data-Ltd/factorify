@@ -5,6 +5,7 @@
 import { Data, type Effect, type Schema } from "effect";
 import type { OptionDescriptor, ProviderLimit, ProviderModel, WantedSettings } from "./model";
 import type { TurnOutput } from "./stream-line";
+import type { ConversationTotal, TokensByKind } from "./usage";
 
 /** What a provider is called. Plain data: the control plane and a browser may load it. */
 export interface ProviderInfo {
@@ -83,8 +84,8 @@ export interface TurnRequest extends ProviderInstance, WantedSettings {
   readonly turnId: string;
   readonly model: string;
   readonly prompt: string;
-  /** The conversation to carry on; absent to start one. */
-  readonly conversation?: { readonly nativeSessionId: string; readonly fork?: boolean | undefined } | undefined;
+  /** The conversation to carry on; absent to start one. `total` is what its last answer said it had come to, if it did. */
+  readonly conversation?: { readonly nativeSessionId: string; readonly fork?: boolean | undefined; readonly total?: ConversationTotal | undefined } | undefined;
   /** What was said before, oldest first, for a provider that keeps no conversation itself. */
   readonly history?: ReadonlyArray<ChatMessage> | undefined;
   readonly tools?: ReadonlyArray<TurnTool> | undefined;
@@ -109,6 +110,12 @@ export interface TurnResult {
   readonly usage?: TokenUsage | undefined;
   /** What the agent says the turn cost at list price. Owed only when a key paid for it. */
   readonly costMillicents?: number | undefined;
+  /** What the turn used, from an agent that tells the kinds apart. */
+  readonly tokens?: TokensByKind | undefined;
+  /** The model that answered, by its full name, when the agent says it. */
+  readonly model?: string | undefined;
+  /** From an agent that counts the conversation and not the turn. It has to be given back when the conversation is carried on. */
+  readonly conversationTotal?: ConversationTotal | undefined;
 }
 
 export type TurnFailureReason =

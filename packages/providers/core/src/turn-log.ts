@@ -1,5 +1,6 @@
 import type { TokenUsage, TurnResult } from "./contract";
 import type { NormalizedStreamEvent, TurnOutput } from "./stream-line";
+import type { ConversationTotal, TokensByKind } from "./usage";
 
 /** What a turn has said so far. Every provider hands its output through one of these. */
 export interface TurnLog {
@@ -22,6 +23,9 @@ export const makeTurnLog = (onOutput: (output: TurnOutput) => void): TurnLog => 
   let nativeSessionId: string | undefined;
   let costMillicents: number | undefined;
   let usage: TokenUsage | undefined;
+  let tokens: TokensByKind | undefined;
+  let model: string | undefined;
+  let conversationTotal: ConversationTotal | undefined;
   const open = new Map<string, NormalizedStreamEvent>();
   return {
     add: (output) => {
@@ -39,6 +43,9 @@ export const makeTurnLog = (onOutput: (output: TurnOutput) => void): TurnLog => 
       if (output.turnFailed) turnFailed = true;
       costMillicents = output.costMillicents ?? costMillicents;
       if (output.addedCostMillicents !== undefined) costMillicents = (costMillicents ?? 0) + output.addedCostMillicents;
+      tokens = output.tokens ?? tokens;
+      model = output.model ?? model;
+      conversationTotal = output.conversationTotal ?? conversationTotal;
       for (const event of output.events) {
         const { usedTokens, maxTokens, cachedTokens, reasoningTokens } = event;
         if (usedTokens !== undefined) usage = { usedTokens, maxTokens, cachedTokens, reasoningTokens };
@@ -49,7 +56,7 @@ export const makeTurnLog = (onOutput: (output: TurnOutput) => void): TurnLog => 
     },
     answer: () => (final || streamed).trim(),
     error: () => ({ message, rateLimited, turnFailed }),
-    facts: () => ({ nativeSessionId, costMillicents, usage }),
+    facts: () => ({ nativeSessionId, costMillicents, usage, tokens, model, conversationTotal }),
     unfinished: () => [...open.values()],
   };
 };

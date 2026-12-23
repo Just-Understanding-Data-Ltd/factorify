@@ -4,6 +4,7 @@ import {
   type AgentCall,
   callEvent,
   classifyToolType,
+  type ConversationTotal,
   failureLine,
   type LineEvents,
   messageEvent,
@@ -11,10 +12,13 @@ import {
   type NormalizedStreamEvent,
   thoughtEvent,
   toldText,
+  type TokensByKind,
+  tokensInAll,
   type TurnOutput,
+  type TurnRequest,
   usageEvents,
 } from "@factorify/provider-core";
-import { Option, Schema } from "effect";
+import { Number, Option, Schema } from "effect";
 
 const NOTHING: LineEvents = { events: [] };
 
@@ -30,32 +34,67 @@ const callOf = ({ id, name, input: raw }: ToolUse): AgentCall => {
   return { itemId: id, itemType: classifyToolType(name), title: command ?? filePath ?? name, tool: name, input, command, filePath };
 };
 
-const usedBy = (turnId: string, usage: SDKAssistantMessage["message"]["usage"] | SDKResultMessage["usage"] | undefined) => {
-  if (!usage) return [];
-  const { input_tokens: input, output_tokens: output, cache_creation_input_tokens: written, cache_read_input_tokens: read } = usage;
-  const cachedTokens = read ?? 0;
-  // The program may leave any of them out, whatever the SDK's types say.
-  return usageEvents(turnId, { usedTokens: (input ?? 0) + (output ?? 0) + (written ?? 0) + cachedTokens, cachedTokens });
-};
+/** The program may leave any of them out, whatever the SDK's types say. */
+const tokensOf = (usage: SDKAssistantMessage["message"]["usage"] | SDKResultMessage["usage"] | undefined): TokensByKind => ({
+  input: usage?.input_tokens ?? 0,
+  cacheRead: usage?.cache_read_input_tokens ?? 0,
+  cacheWrite: usage?.cache_creation_input_tokens ?? 0,
+  output: usage?.output_tokens ?? 0,
+});
 
-/** The end of a turn. One marked is_error has failed: its text is never the answer, whatever the program's exit code. */
-const readResult = (message: SDKResultMessage, turnId: string): LineEvents => {
-  // Older versions of the program send no list of errors.
-  const text = ("result" in message ? message.result : (message.errors ?? []).join("\n")).trim();
-  const usage = usedBy(turnId, message.usage);
-  const cost = typeof message.total_cost_usd === "number" ? { costMillicents: millicentsOf(message.total_cost_usd) } : {};
-  if (message.is_error) {
-    const failure = failureLine(turnId, 0, text || `Agent turn failed (${message.subtype})`);
-    return { ...failure, ...cost, turnFailed: true, events: [...failure.events, ...usage] };
-  }
-  return text ? { ...cost, finalAssistantText: text, events: [messageEvent(turnId, text, { done: true }), ...usage] } : { ...cost, events: usage };
+const usedBy = (turnId: string, usage: TokensByKind) => usageEvents(turnId, { usedTokens: tokensInAll(usage), cachedTokens: usage.cacheRead });
+
+/** What the program counts, over every model and every agent that it started. */
+const totalOf = ({ total_cost_usd: costUsd, modelUsage }: SDKResultMessage): ConversationTotal | undefined => {
+  if (typeof costUsd !== "number") return undefined;
+  const models = Object.values(modelUsage ?? {});
+  const sum = (kind: "inputTokens" | "cacheReadInputTokens" | "cacheCreationInputTokens" | "outputTokens") => Number.sumAll(models.map((model) => model[kind] ?? 0));
+  return { costUsd, tokens: { input: sum("inputTokens"), cacheRead: sum("cacheReadInputTokens"), cacheWrite: sum("cacheCreationInputTokens"), output: sum("outputTokens") } };
 };
 
 /**
- * Reads the messages of one turn. The program sends each piece of a text or thought as it is
- * written, and then the whole of it, which takes the place of the pieces.
+ * What a turn added to what the program counts. That is of the whole conversation: one that is carried on, or copied,
+ * goes on from the count it had come to. The program starts from nothing when it kept no count, which was so before
+ * version 2.1.277 and is so after a turn that was killed. Only then are there no more tokens than the turn's own.
+ * When neither fits, nobody can say what the turn cost.
  */
-export const messageReader = (turnId: string): ((message: SDKMessage) => TurnOutput) => {
+const addedBy = (own: TokensByKind, now: ConversationTotal, conversation: TurnRequest["conversation"]): ConversationTotal | undefined => {
+  if (conversation === undefined || tokensInAll(now.tokens) <= tokensInAll(own)) return now;
+  const { total } = conversation;
+  if (total === undefined) return undefined;
+  const since = (kind: keyof TokensByKind) => now.tokens[kind] - total.tokens[kind];
+  const tokens = { input: since("input"), cacheRead: since("cacheRead"), cacheWrite: since("cacheWrite"), output: since("output") };
+  const costUsd = now.costUsd - total.costUsd;
+  return tokensInAll(tokens) >= tokensInAll(own) && costUsd >= 0 ? { costUsd, tokens } : undefined;
+};
+
+/** The end of a turn. One marked is_error has failed: its text is never the answer, whatever the program's exit code. */
+const readResult = (message: SDKResultMessage, turnId: string, conversation: TurnRequest["conversation"]): LineEvents => {
+  // Older versions of the program send no list of errors.
+  const text = ("result" in message ? message.result : (message.errors ?? []).join("\n")).trim();
+  const own = tokensOf(message.usage);
+  const usage = usedBy(turnId, own);
+  const conversationTotal = totalOf(message);
+  const added = conversationTotal && addedBy(own, conversationTotal, conversation);
+  // Its own tokens leave out those of the agents that it started.
+  const tokens = added && tokensInAll(added.tokens) > 0 ? added.tokens : message.usage && own;
+  const spent = {
+    ...(added ? { costMillicents: millicentsOf(added.costUsd) } : {}),
+    ...(tokens ? { tokens } : {}),
+    ...(conversationTotal ? { conversationTotal } : {}),
+  };
+  if (message.is_error) {
+    const failure = failureLine(turnId, 0, text || `Agent turn failed (${message.subtype})`);
+    return { ...failure, ...spent, turnFailed: true, events: [...failure.events, ...usage] };
+  }
+  return text ? { ...spent, finalAssistantText: text, events: [messageEvent(turnId, text, { done: true }), ...usage] } : { ...spent, events: usage };
+};
+
+/**
+ * Reads the messages of one turn, which may carry a conversation on. The program sends each piece of a text or thought
+ * as it is written, and then the whole of it, which takes the place of the pieces.
+ */
+export const messageReader = (turnId: string, conversation?: TurnRequest["conversation"]): ((message: SDKMessage) => TurnOutput) => {
   let isWriting = false;
   let thoughts = 1;
   const calls = new Map<string, AgentCall>();
@@ -106,11 +145,12 @@ export const messageReader = (turnId: string): ((message: SDKMessage) => TurnOut
         events.push(messageEvent(turnId, block.text));
       }
     }
-    return { ...(finalAssistantText === undefined ? {} : { finalAssistantText }), events: [...events, ...usedBy(turnId, message.usage)] };
+    return { ...(finalAssistantText === undefined ? {} : { finalAssistantText }), events: [...events, ...usedBy(turnId, tokensOf(message.usage))] };
   };
 
   const read = (message: SDKMessage): LineEvents => {
-    if (message.type === "result") return readResult(message, turnId);
+    if (message.type === "result") return readResult(message, turnId, conversation);
+    if (message.type === "system" && message.subtype === "init") return { model: message.model, events: [] };
     if (message.type === "user") return endCalls(message);
     if (message.type !== "assistant" && message.type !== "stream_event") return NOTHING;
     if (message.parent_tool_use_id) {

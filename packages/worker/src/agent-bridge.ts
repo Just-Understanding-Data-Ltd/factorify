@@ -7,7 +7,7 @@ import { rateLimitSignature } from "@factorify/media-core";
 import { boundedTurn, makeTurnLog, type NormalizedStreamEvent, type TurnFailure, type TurnOutput, type TurnTool, untilAborted, type WantedSettings } from "@factorify/provider-core";
 import { providerForProtocol } from "@factorify/provider-registry";
 import { Duration, Effect } from "effect";
-import { placeOf, saidUpTo, withConversation } from "./agent-threads";
+import { conversationTotalOf, placeOf, saidUpTo, withConversation, withoutFailedTurns } from "./agent-threads";
 import { type AgentMessage, type AgentSession, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently } from "./client";
 import type { ExecutionOutcome, Spend } from "./runtime-config";
 import { setupOf } from "./instance-models";
@@ -46,6 +46,7 @@ const endOf = ({ itemId, itemType, detailText }: NormalizedStreamEvent, turnEnde
 interface AgentTurn {
   readonly run: ClaimedRun;
   readonly client: ControlPlaneClient;
+  /** All of the run's, also the turns that failed for now. */
   readonly conversations: Conversations;
   readonly message: AgentMessage;
   /** What the operator wrote before it in the same conversation and has no answer to, oldest first. */
@@ -81,7 +82,8 @@ interface AgentTurn {
  */
 export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =>
   Effect.gen(function* () {
-    const { run, client, conversations, message: latestMsg, session, workspacePath, signal, stage } = turn;
+    const { run, client, message: latestMsg, session, workspacePath, signal, stage } = turn;
+    const conversations = withoutFailedTurns(turn.conversations);
     const t0 = Date.now();
     const sessionId = latestMsg.session_id;
     const stageId = latestMsg.stage_id || run.current_stage || "build";
@@ -237,7 +239,10 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     const costSoFar = () => (isPaid ? (log.facts().costMillicents ?? 0) : 0);
     const said = saidUpTo(conversations, sessionId, (asked[0] ?? latestMsg).turn_index - 1);
     const ask = (nativeId: string | undefined) => {
-      const conversation = nativeId !== undefined && provider.capabilities.resume ? { nativeSessionId: nativeId, fork: ownNativeId === undefined } : undefined;
+      const conversation =
+        nativeId !== undefined && provider.capabilities.resume
+          ? { nativeSessionId: nativeId, fork: ownNativeId === undefined, total: conversationTotalOf(turn.conversations, nativeId) }
+          : undefined;
       return provider.runTurn({
         turnId,
         model: modelToUse,
@@ -321,6 +326,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
         failedForNow: retryable,
         durationMs,
         place: placeOf(workspacePath),
+        conversationTotal: facts.conversationTotal,
       }),
     });
     // A later step may carry on from this answer, so it is tried for as long as the step's outcome is.

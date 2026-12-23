@@ -712,6 +712,40 @@ describe("carrying on a conversation", { timeout: 30_000 }, () => {
   };
   const priced = 'console.log(JSON.stringify({type:"result",session_id:"native-"+n,result:"Answer "+n,total_cost_usd:0.02}));process.exit(0);';
 
+  /** Counts as Claude Code does: a conversation that is carried on, or copied, goes on from what it had come to. */
+  const counting = `const kept=(id)=>require("node:path").join(__dirname,"count-"+id),from=/--resume=(\\S+)/.exec(args)?.[1];
+    const turns=1+(from?Number(fs.readFileSync(kept(from),"utf8")):0);
+    fs.writeFileSync(kept("native-"+n),String(turns));
+    const modelUsage={"claude-sonnet-9":{inputTokens:100*turns,outputTokens:20*turns}};
+    console.log(JSON.stringify({type:"result",session_id:"native-"+n,result:"Answer "+n,total_cost_usd:0.02*turns,usage:{input_tokens:100,output_tokens:20},modelUsage}));
+    process.exit(0);`;
+
+  // Each step that carried a conversation on was billed for all the steps before it as well.
+  // @spec INV-DUR-070
+  it("bills a step for what it added to the conversation it carries on, and not for what came before", async () => {
+    const said = talking(counting);
+    const { step, costs } = await claimed();
+    answersRefused([]);
+    const { thread } = await run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    const shorter = await run((await step("shorten")).askAgent({ ...ask, prompt: "Shorten it", thread }));
+    await run((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread: shorter.thread }));
+    expect(said().map(({ args }) => /--resume=(\S+)/.exec(args)?.[1])).toEqual([undefined, "native-1", "native-2"]);
+    expect(costs).toEqual([["draft", 2_000, "claude"], ["shorten", 2_000, "claude"], ["fix", 2_000, "claude"]]);
+  });
+
+  // An older worker did not keep the count with its answer.
+  // @spec INV-DUR-070
+  it("books no cost that it cannot tell from that of the steps before, and buys nothing more under a cap", async () => {
+    talking(counting);
+    const { step, costs, srv } = await claimed({ spendLimits: { perRunMaxMillicents: 100_000, allowedBilledProviders: ["claude"], runSpentMillicents: 0 } });
+    answersRefused([]);
+    const { thread } = await run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    srv.db.raw.exec("UPDATE agent_messages SET metadata_json = json_remove(metadata_json, '$.conversationTotal')");
+    await run((await step("shorten")).askAgent({ ...ask, prompt: "Shorten it", thread }));
+    expect(costs).toEqual([["draft", 2_000, "claude"], ["shorten", 0, "claude"]]);
+    expect(await failureOf((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }))).toMatchObject({ signature: "spend_refused:unpriced" });
+  });
+
   // The step was saved as finished, with a conversation that no later step could find.
   // @spec INV-DISPATCH-061
   it("keeps trying to store an answer for as long as the step's outcome is tried", async () => {

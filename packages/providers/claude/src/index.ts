@@ -148,7 +148,7 @@ const limits = (instance: ProviderInstance): Effect.Effect<ReadonlyArray<Provide
 const readTurn = ({ query, hasEnded, end }: Session, request: TurnRequest, bin: string): Effect.Effect<TurnResult, TurnFailure> =>
   Effect.gen(function* () {
     const log = makeTurnLog(request.onOutput);
-    const read = messageReader(request.turnId);
+    const read = messageReader(request.turnId, request.conversation);
     // Not as a stream: that would end by waiting for a message which a stopped program never sends.
     const next = Effect.tryPromise({ try: () => query.next(), catch: sdkFailure });
     let isOver = false;

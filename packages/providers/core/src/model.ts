@@ -8,6 +8,8 @@ import { Effect, Schema } from "effect";
 import { chosenModel, type TurnFailure } from "./contract";
 import { turnFailure } from "./failure";
 
+export * from "./usage";
+
 export const REASONING_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export const ReasoningLevelSchema = Schema.Literals(REASONING_LEVELS);
 export type ReasoningLevel = typeof ReasoningLevelSchema.Type;

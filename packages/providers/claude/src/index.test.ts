@@ -2,6 +2,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type {
   ModelInfo,
+  ModelUsage,
   SDKAssistantMessage,
   SDKControlGetUsageResponse,
   SDKMessage,
@@ -11,7 +12,7 @@ import type {
   SDKSystemMessage,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { ReasoningLevel, TurnOutput } from "@factorify/provider-core";
+import type { ReasoningLevel, TokensByKind, TurnOutput, TurnRequest } from "@factorify/provider-core";
 import {
   ANSWER,
   claudeStandIn,
@@ -314,7 +315,7 @@ describe("Claude Code's limits", { timeout: 30_000 }, () => {
 
 /** What a turn's messages come to, one output each. */
 const readAll = (...messages: ReadonlyArray<SDKMessage>): ReadonlyArray<TurnOutput> => messages.map(messageReader("turn_1"));
-const readOne = (message: SDKMessage): TurnOutput => messageReader("turn_1")(message);
+const readOne = (message: SDKMessage, conversation?: TurnRequest["conversation"]): TurnOutput => messageReader("turn_1", conversation)(message);
 /** The thoughts and text a turn's events leave, as the transcript puts them together. */
 const shown = (outputs: ReadonlyArray<TurnOutput>) => {
   const items = new Map<string, string>();
@@ -421,5 +422,71 @@ describe("Claude Code's messages", () => {
     const trial = await tryTurn(claudeProvider, standIn, "answers");
     expect(await trial.run()).toMatchObject({ success: { costMillicents: 1230, nativeSessionId: "claude-uuid-1" } });
     expect(readOne(result({ is_error: true, result: "x", total_cost_usd: 0.000001 })).costMillicents).toBe(1);
+  });
+
+  const tokens = (input: number, cacheRead: number, cacheWrite: number, output: number): TokensByKind => ({ input, cacheRead, cacheWrite, output });
+  const modelUsage = ({ input, cacheRead, cacheWrite, output }: TokensByKind, costUSD: number): ModelUsage => ({
+    inputTokens: input,
+    cacheReadInputTokens: cacheRead,
+    cacheCreationInputTokens: cacheWrite,
+    outputTokens: output,
+    costUSD,
+    webSearchRequests: 0,
+    contextWindow: 1_000_000,
+    maxOutputTokens: 128_000,
+  });
+  /** The end of a turn that used `own` itself, from a program whose count of the conversation stands at `total`. */
+  const ending = (own: TokensByKind, total: TokensByKind, usd: number, more: Partial<SDKResultSuccess> = {}): SDKResultSuccess =>
+    result({
+      result: ANSWER,
+      usage: { ...usage, input_tokens: own.input, cache_read_input_tokens: own.cacheRead, cache_creation_input_tokens: own.cacheWrite, output_tokens: own.output },
+      total_cost_usd: usd,
+      modelUsage: { "claude-sonnet-9": modelUsage(total, usd) },
+      ...more,
+    });
+  const before = { costUsd: 0.02, tokens: tokens(2, 649, 3794, 4) };
+  const own = tokens(3, 4442, 43, 5);
+  const both = tokens(5, 5091, 3837, 9);
+
+  // The program goes on counting from what a conversation had come to, so each turn that carried one on
+  // was billed for all the turns before it as well.
+  // @spec INV-DUR-070
+  it.each([
+    ["one that starts a conversation", ending(own, own, 0.05), undefined, { costMillicents: 5_000, tokens: own }],
+    ["one that carries a conversation on", ending(own, both, 0.05), { nativeSessionId: "n-1", total: before }, { costMillicents: 3_000, tokens: own }],
+    ["one that carries on a copy", ending(own, both, 0.05), { nativeSessionId: "n-1", fork: true, total: before }, { costMillicents: 3_000, tokens: own }],
+    ["one whose program started agents of its own", ending(own, tokens(105, 5091, 3837, 109), 0.09), { nativeSessionId: "n-1", total: before }, { costMillicents: 7_000, tokens: tokens(103, 4442, 43, 105) }],
+    ["one that was refused before it used anything", ending(tokens(0, 0, 0, 0), before.tokens, 0.02, { is_error: true }), { nativeSessionId: "n-1", total: before }, { costMillicents: 0 }],
+    // Versions before 2.1.277, and any after a turn that was killed before it saved its count.
+    ["one whose program counts from nothing each time", ending(own, own, 0.03), { nativeSessionId: "n-1", total: before }, { costMillicents: 3_000, tokens: own }],
+    ["one whose program does not say what it counts", result({ result: ANSWER, total_cost_usd: 0.03 }), { nativeSessionId: "n-1" }, { costMillicents: 3_000 }],
+  ])("cost only what they added to it: %s", (_, message, conversation, expected) => {
+    expect(readOne(message, conversation)).toMatchObject(expected);
+  });
+
+  // @spec INV-DUR-070
+  it.each([
+    ["nobody kept what it had come to", ending(own, both, 0.05), { nativeSessionId: "n-1" }],
+    ["the program went on from another count than the one that was kept", ending(own, tokens(5, 5091, 100, 9), 0.05), { nativeSessionId: "n-1", total: before }],
+    ["its count is lower than the one that was kept", ending(own, both, 0.01), { nativeSessionId: "n-1", total: before }],
+  ])("have no known cost, rather than that of the turns before them, when %s", (_, message, conversation) => {
+    const { costMillicents, tokens: used, conversationTotal } = readOne(message, conversation);
+    expect(costMillicents).toBeUndefined();
+    // What the program counts for the turn itself is known all the same, and the next turn has a count to go by.
+    expect(used).toEqual(own);
+    expect(conversationTotal?.costUsd).toBe(message.total_cost_usd);
+  });
+
+  it("say what a conversation has come to over every model, and which model answers", () => {
+    const small = modelUsage(tokens(1, 1, 1, 1), 0.01);
+    const out = readOne(ending(own, both, 0.05, { total_cost_usd: 0.06, modelUsage: { "claude-sonnet-9": modelUsage(both, 0.05), "claude-haiku-9": small } }));
+    expect(out).toMatchObject({ costMillicents: 6_000, conversationTotal: { costUsd: 0.06, tokens: tokens(6, 5092, 3838, 10) } });
+    expect(readOne(init).model).toBe("claude-sonnet-9");
+  });
+
+  it("have no tokens when the program tells of none, rather than having used nothing", async () => {
+    const line = JSON.stringify({ type: "result", result: ANSWER, total_cost_usd: 0.03 });
+    const trial = await tryTurn(claudeProvider, (_scene, dir) => fakeClaude(dir, ["cat > /dev/null", `echo '${line}'`]), "answers");
+    expect(await trial.run()).toMatchObject({ success: { costMillicents: 3_000, tokens: undefined } });
   });
 });

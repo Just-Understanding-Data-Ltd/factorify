@@ -129,6 +129,27 @@ describe("an agent's turn", () => {
     expect(await answer()).toMatchObject({ ok: true, costMillicents: 2_000 });
   });
 
+  // @spec INV-DUR-070
+  it("goes by the last count of the conversation it goes on with, also when that turn failed for now", async () => {
+    const counted = (costUsd: number, input: number, more: object = {}) => ({
+      metadata_json: JSON.stringify({ nativeSessionId: "native-1", conversationTotal: { costUsd, tokens: { input, cacheRead: 0, cacheWrite: 0, output: 0 } }, ...more }),
+    });
+    const said = { type: "result", result: "Done", total_cost_usd: 0.09, usage: { input_tokens: 100 }, modelUsage: { "claude-sonnet-9": { inputTokens: 400 } } };
+    const { answer, posted } = fakeClaudeTurn(["cat > /dev/null", `echo '${JSON.stringify(said)}'`], {
+      sessions: [session("s1", "claude-agent-rpc", { native_session_id: "native-1" })],
+      messages: [
+        message("s1", 1, "user", "Go"),
+        message("s1", 2, "assistant", "Ok", counted(0.02, 100)),
+        message("s1", 3, "user", "And then?"),
+        message("s1", 4, "assistant", "No room now", counted(0.05, 300, { failedForNow: true })),
+        message("s1", 5, "user", "Again"),
+      ],
+    });
+    fakeCredential(() => ON_A_KEY);
+    expect(await answer()).toMatchObject({ ok: true, costMillicents: 4_000 });
+    expect(posted.find(({ path }) => path.endsWith("/messages"))?.body).toContain('\\"conversationTotal\\":{\\"costUsd\\":0.09');
+  });
+
   // @spec INV-WF-090
   it("says what it had cost when the lease was lost while it ran", async () => {
     const mark = join(tempDir(), "priced");

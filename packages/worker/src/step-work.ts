@@ -112,7 +112,8 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
 
       const before = yield* patiently(client.getConversations(run.id)).pipe(Effect.result);
       if (before._tag === "Failure") return unavailable("read the run's conversation")(before.failure);
-      let conversations = withoutFailedTurns(before.success);
+      let everything = before.success;
+      let conversations = withoutFailedTurns(everything);
       const keyOf = ({ session_id, turn_index }: AgentMessage) => `${session_id}#${turn_index}`;
       const take = (message: AgentMessage): boolean => {
         const isFree = !question.answering.has(keyOf(message));
@@ -165,7 +166,8 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
           Effect.result,
         );
         if (asked._tag === "Failure") return unavailable("start the agent's conversation")(asked.failure);
-        conversations = withoutFailedTurns(asked.success);
+        everything = asked.success;
+        conversations = withoutFailedTurns(everything);
       }
       // Looked up by conversation: other steps of the run may be asking their own questions now.
       const message = operators ?? pendingOperatorTurn(conversations.messages.filter(({ session_id }) => session_id === sessionId));
@@ -183,7 +185,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       const turn = yield* runAgentTurn({
         run,
         client,
-        conversations,
+        conversations: everything,
         message,
         earlier,
         cutOff: operators && question.cutOff,

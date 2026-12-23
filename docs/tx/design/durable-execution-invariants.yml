@@ -301,8 +301,14 @@ invariants:
     enforcement: integration_test
     subsystem: storage
     test_ref: packages/application/src/workflows/backup.test.ts
+  - id: INV-DUR-070
+    rule: "When an agent counts what its whole conversation has cost, the worker shall bill a turn that carries one on, or a copy of one, only for what it added to the count that the conversation's last answer left. When that count is not known, or the two do not fit together, the turn's cost shall be unknown, and never that of the turns before it."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/worker/src/step-host.test.ts
 
 failure_modes:
+  - "Each step of a run carries the same conversation on, and its key is billed in the books for all the steps before it as well: ten equal steps come to 55 times the price of one, and the run stops at a cap it never reached. Prevented by INV-DUR-070."
   - "A run that failed at its last step is resumed months later, when its history is gone, and pays for every step again. Prevented by INV-DUR-050."
   - "A push has a stray comma in its input, and the run does paid work on an empty one. Prevented by INV-DUR-056."
   - "A late reviewer decision revives a cancelled or timed-out run. Prevented by INV-DUR-002 and INV-DUR-017."
