@@ -141,17 +141,17 @@ describe("run timeouts", () => {
   it("times out at most a batch per call, earliest deadline first", async () => {
     const { raw, db } = openDurableWorkflowDb();
     for (const [id, hours] of [
-      ["c", 80],
-      ["a", 100],
+      ["a", 80],
+      ["c", 100],
       ["b", 90],
     ] as const) {
       seed(raw, { id, status: "queued", createdAt: hoursAgo(hours) });
     }
     const first = await sweep(db, 2);
-    expect(first.timedOutRunIds).toEqual(["a", "b"]);
-    expect(runState(raw, "c").status).toBe("queued");
+    expect(first.timedOutRunIds).toEqual(["c", "b"]);
+    expect(runState(raw, "a").status).toBe("queued");
     // A run cancelled meanwhile is never timed out afterwards.
-    await run(requestRunCancel(db, { runId: "c", actor: "alice", at: NOW.toISOString() }));
+    await run(requestRunCancel(db, { runId: "a", actor: "alice", at: NOW.toISOString() }));
     expect((await sweep(db)).timedOutRunIds).toEqual([]);
   });
 });

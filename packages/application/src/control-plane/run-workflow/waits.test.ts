@@ -346,7 +346,10 @@ describe("the value of a signal", () => {
     const run = yield* t.begin("r1");
     yield* send("42");
     yield* send('"yes"');
+    const announced: Array<string> = [];
+    t.deps.bus.subscribe(({ type }) => announced.push(type));
     expect(yield* run.ask(text)).toEqual({ state: "ready", outcome: ok("yes") });
+    expect(announced).toEqual(["workflow_signal_refused"]);
     expect(t.eventsOf("r1", "workflow_signal_refused")).toMatchObject([{ stageId: "reply", signalName: "reply", reason: "Expected string" }]);
     const signals = yield* t.deps.workflow.listSignalsForRun("r1");
     expect(signals.map(({ payload_json, status }) => [payload_json, status])).toEqual([['"yes"', "consumed"], ["42", "refused"]]);
