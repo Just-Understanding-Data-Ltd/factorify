@@ -15,8 +15,6 @@ export const entryKey = (entry: RunEntry): string => `${entry.name}@${entry.star
 const inStartOrder = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<RunEntry> =>
   [...entries].sort((a, b) => a.startedSeq - b.startedSeq);
 
-export const entryKindLabel = (kind: RunEntry["kind"]): string => (kind === "child" ? "child run" : kind);
-
 /** The entries that still count, without those a rewind or a rerun sent back. */
 export const currentEntries = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<RunEntry> =>
   inStartOrder(entries.filter((entry) => entry.status !== "forgotten"));
@@ -46,6 +44,8 @@ export const entryInFocus = (entries: ReadonlyArray<RunEntry>): RunEntry | null 
 
 export const entryDurationMs = ({ durationMs, startedAt, finishedAt }: RunEntry): number | null =>
   durationMs ?? (finishedAt === null ? null : Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)));
+
+export const entryKindLabel = (kind: RunEntry["kind"]): string => (kind === "child" ? "child run" : kind);
 
 /** A value as a person reads it: text stays text, anything else is JSON. */
 export const valueText = (value: Schema.Json): string => (typeof value === "string" && value !== "" ? value : JSON.stringify(value));

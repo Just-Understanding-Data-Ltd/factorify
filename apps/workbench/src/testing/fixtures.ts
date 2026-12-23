@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { defaultWorkflowDetailViewConfig, type Finding } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
+import { WorkbenchApiError } from "../lib/errors";
 import type { BanditArmRow, BanditsPageData, FactoryRow, GepaState, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../lib/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;
@@ -213,3 +214,41 @@ export const olderRunData = (over: Partial<WorkflowHierarchyData["run"]> = {}, d
   pendingApprovals: [],
   ...did,
 });
+
+/** The entries of a run that has done one of them again, and waits for a child run and for a review. */
+export const article: ReadonlyArray<RunEntry> = [
+  entry("facts", 1, 2, { costMillicents: 12_000 }),
+  entry("draft-1", 3, 4, { status: "forgotten", outcome: { ok: true, value: "The first draft" } }),
+  entry("draft-1", 5, 6, {
+    attempt: 2,
+    workerId: "studio-2",
+    outcome: { ok: true, value: "The second draft" },
+    artifact: { uri: "file:///data/runs/run_1/draft.md", sha256: "ab", bytes: 2048, mimeType: "text/markdown" },
+  }),
+  entry("judge-1", 7, 8, { score: 62, blockers: 2 }),
+  entry("clip", 9, null, { kind: "child", status: "waiting", childRunId: "run_2" }),
+  entry("approve", 10, null, { kind: "review", status: "waiting" }),
+];
+export const waitingRun = workflowRunData(article, { run: { status: "sleeping" } });
+
+/** What a diagnosis says of a run whose queue is paused. */
+export const paused = { code: "queue_paused", text: 'Its queue "default" is paused.', todo: "Resume it: pnpm factorify cp queues.resume --queueId default" };
+
+export const busy = new WorkbenchApiError({ status: 500, message: "Busy", path: "/" });
+
+/** Two factories. The first has fields of its own to fill in. */
+export const factories = [
+  factoryRow("articles", { name: "Articles", payloadFields: [{ key: "topic", label: "Topic", type: "string" }, { key: "count", label: "Count", type: "number", defaultValue: 3 }, { key: "effort", label: "Effort", type: "enum", options: ["low", "high"] }] }),
+  factoryRow("clips", { name: "Clips" }),
+];
+
+/** A page of runs, with more after it. */
+export const runsPage = {
+  runs: [
+    runRow({ id: "run_1", title: "Tides", current_stage: "draft-1", rubric_score: 81, human_verdict: "good" }),
+    runRow({ id: "run_2", title: "Moons", factory_id: "clips", status: "failed" }),
+  ],
+  nextCursor: "after-run_2",
+  hasMore: true,
+  totalCount: 40,
+};
