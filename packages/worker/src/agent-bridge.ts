@@ -199,8 +199,8 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     /** The agent no longer had the conversation, so it was told of it in a new one. */
     let startedAnew = false;
     const onOutput = (output: TurnOutput) => {
-      const names = output.costMillicents !== undefined || output.addedCostMillicents !== undefined;
-      if (names) turn.onSpend?.({ costMillicents: costSoFar(), providerId });
+      const isPriced = output.costMillicents !== undefined || output.addedCostMillicents !== undefined;
+      if (isPriced) turn.onSpend?.({ costMillicents: costSoFar(), providerId });
       didSomething ||= output.events.some(({ itemType, status }) => itemType !== "token_usage" && status !== "failed");
       if (output.nativeSessionId && (ownNativeId === undefined || startedAnew) && !reportedNativeId) {
         reportedNativeId = true;
