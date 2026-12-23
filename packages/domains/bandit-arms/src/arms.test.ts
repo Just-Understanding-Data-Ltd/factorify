@@ -108,10 +108,10 @@ describe("decay", () => {
     expect(arm("c")).toMatchObject(ten);
   });
 
-  it("keeps the factor between 0.5 and 1, and takes 0.95 for one that is no number", async () => {
+  it("keeps the factor between 0.5 and 1, and takes 0.95 when none is given", async () => {
     const { arms } = setup();
-    const used = async (decayFactor: number) => (await run(arms.decay({ decayFactor }))).decayFactor;
-    expect([await used(0), await used(7), await used(Number.NaN), await used(Number.POSITIVE_INFINITY)]).toEqual([0.5, 1, 0.95, 0.95]);
+    const used = async (decayFactor?: number) => (await run(arms.decay({ decayFactor }))).decayFactor;
+    expect([await used(0), await used(7), await used()]).toEqual([0.5, 1, 0.95]);
   });
 
   it("changes every arm or none", async () => {

@@ -118,6 +118,9 @@ describe("pnpm factorify", () => {
       expect(res.exitCode).toBe(2);
     }
     expect(r.sent).toHaveLength(1);
+    // How much is then up to the control plane.
+    await runFactorifyCli(["bandits", "decay"], r);
+    expect(parseJson(r.sent[1]?.body ?? "")).toEqual({});
   });
 
   it("queues push sends the --factory flag even when the JSON file names another factory", async () => {

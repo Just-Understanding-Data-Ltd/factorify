@@ -154,7 +154,7 @@ export const decayBandits = useCase({
   run: (deps, { factoryId, decayFactor }) =>
     Effect.gen(function* () {
       const scope = factoryId ? { factoryId } : {};
-      const out = yield* deps.arms.decay({ ...scope, decayFactor: decayFactor ?? 0.95 });
+      const out = yield* deps.arms.decay({ ...scope, decayFactor });
       yield* deps.auditLog.record({
         actor: "operator",
         action: "bandit.drift_decayed",

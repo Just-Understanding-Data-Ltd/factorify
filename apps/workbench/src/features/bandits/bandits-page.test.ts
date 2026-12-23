@@ -1,12 +1,13 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
+import { toast, ToastProvider } from "../../components/ui/sonner";
 import { refresh } from "../../lib/queries";
 import { navigateReplace, WorkbenchRoute } from "../../lib/routes";
 import { anyAnswer, button, row } from "../../testing";
 import { armRow, banditsData, busy, factories, nobodySaidAnything } from "../../testing/fixtures";
 import { BanditsPage } from "./bandits-page";
-import { SampleBanditCommand } from "./queries";
+import { DecayBanditsCommand, SampleBanditCommand } from "./queries";
 
 const { text } = Locator;
 const { placeholder } = HtmlLocator;
@@ -31,6 +32,15 @@ describe("the arms", () => {
     open({ factory: "clips" }).click(button("Sample Thompson")).expectHas(sampled("clips"));
     open({ factory: undefined }).click(button("Sample Thompson")).expectHas(sampled("articles"));
     open({ factory: undefined }).loaded("factories", []).expect(button("Sample Thompson")).toBeDisabled();
+  });
+
+  // The page said that a weekly decay had been applied, though it happens only when somebody asks for it, and each time.
+  it("lose part of their old evidence when a person asks for it, those of every factory when none is chosen", () => {
+    const said = "Decayed the evidence of 2 arms to 95%";
+    open().click(button("Decay old evidence")).expectHas(DecayBanditsCommand.make({ factoryId: "articles" }).pipe(anyAnswer))
+      .resolve(DecayBanditsCommand, { ok: true, updatedArms: 2, decayFactor: 0.95 })
+      .sent(ToastProvider, toast.success({ id: `ban-${said}`, title: said }));
+    open({ factory: undefined }).click(button("Decay old evidence of every factory")).expectHas(DecayBanditsCommand.make({}).pipe(anyAnswer));
   });
 
   it("are shown also when the annotations could not be read, without how often the judge agrees with people", () => {

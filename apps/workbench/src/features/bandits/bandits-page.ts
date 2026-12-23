@@ -1,3 +1,4 @@
+import { counted } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -82,7 +83,9 @@ export const BanditsPage = Html.component({
         ),
       ApplyDecay: () =>
         $.evolve({ busy: true }).run(
-          DecayBanditsCommand.make($.props.factory ? { factoryId: $.props.factory } : {}).pipe(ends(() => did("Applied 0.95x weekly drift decay"))),
+          DecayBanditsCommand.make($.props.factory ? { factoryId: $.props.factory } : {}).pipe(
+            ends(({ updatedArms, decayFactor }) => did(`Decayed the evidence of ${counted(updatedArms, "arm")} to ${Math.round(decayFactor * 100)}%`)),
+          ),
         ),
       ProposeInstructions: ({ factoryId }) =>
         $.evolve({ busy: true }).run(
@@ -242,7 +245,7 @@ export const BanditsPage = Html.component({
                 .children("Sample Thompson"),
               Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy } })
                 .on("click", () => BanditsMsg.ApplyDecay())
-                .children("Apply 0.95x Decay"),
+                .children(h.props.factory ? "Decay old evidence" : "Decay old evidence of every factory"),
             ],
           }),
 

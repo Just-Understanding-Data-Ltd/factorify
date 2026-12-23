@@ -63,10 +63,11 @@ export const makeArms = (db: ControlPlaneSqlite) => ({
   /** Shrink the trials of active arms, so that what happened lately counts for more. The factor is kept between 0.5 and 1. */
   decay: (params: {
     readonly factoryId?: string;
-    readonly decayFactor: number;
+    /** 0.95 unless told otherwise. */
+    readonly decayFactor?: number | undefined;
   }): Effect.Effect<{ readonly updatedArms: number; readonly decayFactor: number }, ControlPlaneError> =>
     inTransaction(db, (tx) => {
-      const factor = Number.isFinite(params.decayFactor) ? Math.max(0.5, Math.min(1, params.decayFactor)) : 0.95;
+      const factor = Math.max(0.5, Math.min(1, params.decayFactor ?? 0.95));
       const active = eq(banditArms.status, "active");
       const arms = tx
         .select()

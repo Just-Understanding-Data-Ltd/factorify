@@ -32,7 +32,7 @@ export const TwoLevelArmStateSchema = Schema.Struct({
   role: ArmRoleSchema,
   version: Schema.Finite,
   status: ArmStatusSchema,
-  /** Effective Beta parameters: alpha = 1 + hits, beta = 1 + misses (subject to weekly 0.95 decay). */
+  /** Effective Beta parameters: alpha = 1 + hits, beta = 1 + misses (less what `bandits.decay` took away). */
   alpha: Schema.Finite,
   beta: Schema.Finite,
   windowPosts: Schema.Finite,

@@ -69,11 +69,11 @@ const decay: Command = {
   usage: ["Usage: factorify bandits decay [--factory <id>] [--factor 0.95]"],
   takes: { words: [0, 0], values: ["factory", "factor"], switches: [] },
   run: ({ values }, { plane }) => {
-    const [factoryId, factor = "0.95"] = [values.get("factory"), values.get("factor")];
-    const decayFactor = /^\d*\.?\d+$/.test(factor) ? Number(factor) : 0;
+    const [factoryId, factor] = [values.get("factory"), values.get("factor")];
+    const decayFactor = factor === undefined ? undefined : /^\d*\.?\d+$/.test(factor) ? Number(factor) : 0;
     // The control plane would make the nearest of these of any other number.
-    if (decayFactor < 0.5 || decayFactor > 1) return Effect.fail(misuse(`--factor must be a number from 0.5 to 1, got '${factor}'`));
-    return relay(plane.call(cp.bandits.decayBandits, { ...(factoryId === undefined ? {} : { factoryId }), decayFactor }));
+    if (decayFactor !== undefined && (decayFactor < 0.5 || decayFactor > 1)) return Effect.fail(misuse(`--factor must be a number from 0.5 to 1, got '${factor}'`));
+    return relay(plane.call(cp.bandits.decayBandits, { ...(factoryId === undefined ? {} : { factoryId }), ...(decayFactor === undefined ? {} : { decayFactor }) }));
   },
 };
 
