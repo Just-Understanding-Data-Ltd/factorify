@@ -1,9 +1,8 @@
 /**
- * The worker's runtime policy (INV-DISPATCH-012 to 018), as pure functions the worker in
- * packages/worker calls. The worker keeps no policy of its own: which control-plane failures it
- * retries, when it renews a lease, how long it may take to stop, what it
+ * The worker's runtime policy (INV-DISPATCH-013 to 018), as pure functions the worker in
+ * packages/worker calls: when it renews a lease, how long it may take to stop, what it
  * reports for an aborted attempt, which folder a run's steps work in and which operator turn
- * is pending are all decided here.
+ * is pending.
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -29,13 +28,6 @@ export const pendingOperatorTurn = <M extends { readonly role: string; readonly 
   if (latest === undefined || latest.role !== "user") return undefined;
   return latest.content_text.trim().length > 0 || hasAttachments(latest.attachments_json) ? latest : undefined;
 };
-
-/**
- * Whether a failed control-plane call is worth repeating: a network error (no status), 408, 425,
- * 429 or any 5xx. Every other 4xx is the control plane's final answer and stops the worker at once.
- */
-export const isRetryableStatus = (status: number | undefined): boolean =>
-  status === undefined || status === 408 || status === 425 || status === 429 || status >= 500;
 
 /**
  * Delay before the next lease renewal: the configured interval, but never more than a third of

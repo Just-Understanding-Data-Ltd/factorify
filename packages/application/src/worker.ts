@@ -45,7 +45,6 @@ export {
 export {
   abortedAttemptReport,
   type AttemptAbortReason,
-  isRetryableStatus,
   leaseRenewalAbort,
   nextRenewDelayMs,
   paidCallRefusal,

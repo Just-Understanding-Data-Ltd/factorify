@@ -9,6 +9,10 @@ export const BASE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Referrer-Policy": "no-referrer",
 };
 
+/** Text as it may stand in a page, also within an attribute. */
+export const escapeHtml = (text: string): string =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+
 /** What a browser may show. A drawing could hold a script, and none runs under the policy it is served with. */
 const INLINE_MIME_ALLOWLIST = new Set([
   "video/mp4",

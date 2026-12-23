@@ -31,7 +31,7 @@ it("counts, lists, and says money and long text shortly", () => {
   expect(listed(["a", "b", "c", "d", "e"], 3)).toBe("a, b, c and 2 more");
   expect([dollars(0), dollars(2_500_000), dollars(1_234)]).toEqual(["$0.00", "$25.00", "$0.01"]);
   expect(oneLine("  first\n\tsecond  line ")).toBe("first second line");
-  expect(oneLine("x".repeat(30), 10)).toBe(`${"x".repeat(9)}…`);
+  expect(oneLine("x".repeat(301))).toBe(`${"x".repeat(299)}…`);
 });
 
 it("says what went wrong once, and ends a sentence once", () => {

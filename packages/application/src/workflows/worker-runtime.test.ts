@@ -3,7 +3,6 @@ import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
 import { describe, expect, it } from "vitest";
 import {
   abortedAttemptReport,
-  isRetryableStatus,
   leaseRenewalAbort,
   nextRenewDelayMs,
   paidCallRefusal,
@@ -32,18 +31,6 @@ describe("pendingOperatorTurn", () => {
     expect(pendingOperatorTurn([message("user", "Do it"), message("assistant", "Done")])).toBeUndefined();
     expect(pendingOperatorTurn([message("user", " ", "[]")])).toBeUndefined();
     expect(pendingOperatorTurn([message("user", "", "")])).toBeUndefined();
-  });
-});
-
-describe("isRetryableStatus", () => {
-  // @spec INV-DISPATCH-012
-  it("retries network errors, 408, 425, 429 and 5xx, and no other 4xx", () => {
-    expect(isRetryableStatus(undefined)).toBe(true);
-    for (const status of [408, 425, 429, 500, 502, 503, 504, 599]) expect(isRetryableStatus(status), String(status)).toBe(true);
-    for (let status = 400; status < 500; status += 1) {
-      if (status === 408 || status === 425 || status === 429) continue;
-      expect(isRetryableStatus(status), String(status)).toBe(false);
-    }
   });
 });
 

@@ -1,4 +1,4 @@
-import { ARM_MARK_KEYS, counted, type FactoryPayloadField, NewArmRoleSchema, NewArmStatusSchema } from "@factorify/application/control-plane/schemas";
+import { ARM_MARKS, counted, type FactoryPayloadField, NewArmRoleSchema, NewArmStatusSchema } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { Badge } from "@wb/components/ui/badge";
@@ -15,7 +15,7 @@ import { PlusIcon, SparklesIcon, XIcon } from "@wb/lib/icons";
 
 const parseArmConfigEntries = (configJson: string): ReadonlyArray<readonly [string, string]> =>
   Object.entries(parseJsonSafe(Schema.JsonObject, configJson, {})).flatMap(([k, v]) =>
-    ARM_MARK_KEYS.has(k) || v === null || v === "" || v === "default" ? [] : [[k, typeof v === "object" ? JSON.stringify(v) : String(v)] as const],
+    ARM_MARKS.has(k) || v === null || v === "" || v === "default" ? [] : [[k, typeof v === "object" ? JSON.stringify(v) : String(v)] as const],
   );
 
 const formatArmOptionLabel = (arm: BanditArmRow): string => {

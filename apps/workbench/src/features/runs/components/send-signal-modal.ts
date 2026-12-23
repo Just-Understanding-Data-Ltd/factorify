@@ -1,3 +1,5 @@
+import { isHumanApprovalSignal } from "@factorify/application/control-plane/schemas";
+import { HUMAN_APPROVAL_SIGNAL } from "@factorify/sdk/protocol";
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { StatusBadge } from "@wb/components/shared/status-badge";
@@ -37,7 +39,7 @@ const reviewPayload = (answer: { readonly decision: string; readonly reviewer: s
 const APPROVE: SignalPreset = {
   id: "approve",
   label: "human_approval (approve)",
-  signalName: "human_approval",
+  signalName: HUMAN_APPROVAL_SIGNAL,
   payloadJson: reviewPayload({ decision: "approved", reviewer: "operator" }),
   wakeRun: true,
 };
@@ -217,7 +219,7 @@ export const SendSignalModal = <Msg>(
                                   .on("click", () =>
                                     redraft({
                                       signalName: sig.signal_name,
-                                      payloadJson: sig.signal_name.startsWith("human_approval") ? APPROVE.payloadJson : "{}",
+                                      payloadJson: isHumanApprovalSignal(sig.signal_name) ? APPROVE.payloadJson : "{}",
                                       wakeRun: true,
                                     }),
                                   )

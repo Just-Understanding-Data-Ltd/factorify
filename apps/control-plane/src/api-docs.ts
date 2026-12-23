@@ -4,6 +4,7 @@ import {
 } from "@factorify/application/control-plane";
 import { CONTROL_PLANE_ENDPOINTS } from "./api-docs-derived";
 import type { EndpointSpec } from "./api-docs-transport";
+import { escapeHtml } from "./http-security";
 
 export { CONTROL_PLANE_ENDPOINTS };
 
@@ -187,43 +188,35 @@ export const renderWorkerApiMarkdown = (): string => {
   return [WORKER_API_INTRO, ...tables].join("\n");
 };
 
-const escHtml = (s: string): string =>
-  s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-
 export const renderInteractiveDocsHtml = (): string => {
   const cards = CONTROL_PLANE_ENDPOINTS.map((ep) => {
     const schemaDetails = (kind: string, { schemaName, schema }: { readonly schemaName?: string; readonly schema?: object } = {}) =>
-      schemaName ? `<details><summary>${kind} Schema: ${escHtml(schemaName)}</summary><pre class="code">${escHtml(JSON.stringify(schema, null, 2))}</pre></details>` : "";
+      schemaName ? `<details><summary>${kind} Schema: ${escapeHtml(schemaName)}</summary><pre class="code">${escapeHtml(JSON.stringify(schema, null, 2))}</pre></details>` : "";
     const badgeColor =
       ep.method === "GET"
         ? "color:#34d399;border-color:#065f46"
         : ep.method === "PUT"
           ? "color:#fbbf24;border-color:#78350f"
           : "color:#e4e4e7;border-color:#3f3f46";
-    return `<section id="${escHtml(`${ep.method}-${ep.path}`)}" class="card">
+    return `<section id="${escapeHtml(`${ep.method}-${ep.path}`)}" class="card">
       <div class="row">
         <span class="method" style="${badgeColor}">${ep.method}</span>
-        <code class="path">${escHtml(ep.path)}</code>
-        <span class="tag">${escHtml(ep.tag)}</span>
-        <span class="auth">${escHtml(authLabel(ep))}</span>
+        <code class="path">${escapeHtml(ep.path)}</code>
+        <span class="tag">${escapeHtml(ep.tag)}</span>
+        <span class="auth">${escapeHtml(authLabel(ep))}</span>
       </div>
-      <h3>${escHtml(ep.summary)}</h3>
-      <p>${escHtml(ep.description)}</p>
-      <div class="code-wrap"><button type="button" class="copy-curl" data-copy-curl="1">Copy</button><pre class="code">${escHtml(ep.curlExample)}</pre></div>
+      <h3>${escapeHtml(ep.summary)}</h3>
+      <p>${escapeHtml(ep.description)}</p>
+      <div class="code-wrap"><button type="button" class="copy-curl" data-copy-curl="1">Copy</button><pre class="code">${escapeHtml(ep.curlExample)}</pre></div>
       ${schemaDetails("Request", ep.requestBody)}
-      <div class="resp">Response (${ep.successStatus ?? 200})${ep.responseExample ? `: <code>${escHtml(ep.responseExample)}</code>` : ""}</div>
+      <div class="resp">Response (${ep.successStatus ?? 200})${ep.responseExample ? `: <code>${escapeHtml(ep.responseExample)}</code>` : ""}</div>
       ${schemaDetails("Response", ep.response)}
     </section>`;
   }).join("\n");
 
   const navLinks = CONTROL_PLANE_ENDPOINTS.map(
     (ep) =>
-      `<a href="#${escHtml(`${ep.method}-${ep.path}`)}"><span class="m">${ep.method}</span> ${escHtml(ep.path)}</a>`,
+      `<a href="#${escapeHtml(`${ep.method}-${ep.path}`)}"><span class="m">${ep.method}</span> ${escapeHtml(ep.path)}</a>`,
   ).join("");
 
   return `<!doctype html>

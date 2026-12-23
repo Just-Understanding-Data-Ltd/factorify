@@ -1,4 +1,5 @@
 /** A run and its journal kept in memory, by the same rules as the control plane's. For tests. */
+import { isRateLimitSignature } from "@factorify/media-core";
 import { Duration, Effect, Schema } from "effect";
 import type { ApprovalMode } from "./factory-settings";
 import { JournalError, type RunJournal } from "./journal";
@@ -14,7 +15,6 @@ import {
   MAX_ENTRY_VALUE_CHARS,
   MAX_LIVE_ENTRIES,
   MAX_TIMER_MS,
-  NO_ROOM,
   type OpenRun,
   passes,
   type Remarks,
@@ -340,7 +340,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
             status = hasTriesLeft() ? "queued" : "failed";
             if (status === "failed") ended = { ok: false, error: copy(because.error) };
             // Nothing else lets the time pass here, and a run may not wait for room without end.
-            else if (because.error.signature.startsWith(NO_ROOM)) passTime(NO_ROOM_PAUSE_MS);
+            else if (isRateLimitSignature(because.error.signature)) passTime(NO_ROOM_PAUSE_MS);
           } else if (because.reason === "waiting") {
             const { names } = because;
             const unknown = names.find((name) => entries.get(name)?.wait === undefined);

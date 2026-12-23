@@ -3,10 +3,10 @@ import { type Effect, Schema } from "effect";
 import type { AnyMediaModel } from "./model";
 import type { MediaRequest, ReferenceFile } from "./request";
 
-const RATE_LIMIT = "provider_rate_limit_";
-/** The signature of a failure at a provider, of media or of agents, that has no room now. */
-export const rateLimitSignature = (providerId: string): string => `${RATE_LIMIT}${providerId}`;
-export const isRateLimitSignature = (signature: string): boolean => signature.startsWith(RATE_LIMIT);
+/** How the failure is called of an agent or a media provider that has no room now, as when a usage limit is reached. Its id follows. */
+export const NO_ROOM = "provider_rate_limit_";
+export const rateLimitSignature = (providerId: string): string => `${NO_ROOM}${providerId}`;
+export const isRateLimitSignature = (signature: string): boolean => signature.startsWith(NO_ROOM);
 
 /** A provider did not do what it was asked. The message never holds the key. */
 export class MediaProviderError extends Schema.TaggedError<MediaProviderError>()("MediaProviderError", {

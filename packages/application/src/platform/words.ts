@@ -33,10 +33,11 @@ export const listed = (items: ReadonlyArray<string>, most = Number.POSITIVE_INFI
 
 export const dollars = (millicents: number): string => `$${(millicents / 100_000).toFixed(2)}`;
 
+const MAX_LINE_CHARS = 300;
 /** Text that may be long, such as an error, on one line. */
-export const oneLine = (text: string, most = 300): string => {
+export const oneLine = (text: string): string => {
   const line = text.replace(/\s+/g, " ").trim();
-  return line.length > most ? `${line.slice(0, most - 1)}…` : line;
+  return line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS - 1)}…` : line;
 };
 
 /** With a full stop, unless something ends it already. */

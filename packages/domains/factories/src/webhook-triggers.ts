@@ -51,8 +51,6 @@ export interface IngestDeliveryInput {
   readonly testKey?: string;
 }
 
-const DELIVERY_LIST_MAX = 100;
-
 const decodeFilterRules = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(WebhookFilterRuleSchema)));
 const decodePayloadMap = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(WebhookPayloadMapEntrySchema)));
 
@@ -280,15 +278,15 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
       return Number(tx.delete(webhookTriggers).where(eq(webhookTriggers.id, id)).run().changes) > 0;
     }),
 
-  /** A trigger's most recent deliveries, newest first (1 to 100, 25 by default). */
-  listDeliveries: (triggerId: string, limit = 25): Effect.Effect<ReadonlyArray<WebhookDelivery>, ControlPlaneError> =>
+  /** A trigger's 25 most recent deliveries, newest first. */
+  listDeliveries: (triggerId: string): Effect.Effect<ReadonlyArray<WebhookDelivery>, ControlPlaneError> =>
     attempt("all", () =>
       db
         .select()
         .from(webhookDeliveries)
         .where(eq(webhookDeliveries.trigger_id, triggerId))
         .orderBy(desc(webhookDeliveries.created_at))
-        .limit(Math.max(1, Math.min(DELIVERY_LIST_MAX, limit)))
+        .limit(25)
         .all(),
     ),
 

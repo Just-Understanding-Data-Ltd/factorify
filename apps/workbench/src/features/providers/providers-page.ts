@@ -83,11 +83,10 @@ const ProvidersMsg = UiSchema.TaggedEnum({
 const ends = answeredBy((error) => ProvidersMsg.Failed({ error }));
 const did = (message: string) => ProvidersMsg.Done({ message });
 
-const SIGNING_IN: ReadonlySet<string> = new Set(["pending", "awaiting_url", "awaiting_code"]);
 const pill = (tone: string, text: string) => ({ class: cn("h-5 text-[10px]", tone), text });
 const statusOf = ({ authMode, hasApiKey, activeOAuthFlow, oauthStatus }: ProviderCredentialView) => {
   if (authMode === "api_key" && hasApiKey) return pill("bg-violet-500/15 text-violet-300 border-violet-500/35", "BYOK Key");
-  if (activeOAuthFlow && SIGNING_IN.has(activeOAuthFlow.status)) return pill("bg-amber-500/15 text-amber-300 border-amber-500/35", "Signing In...");
+  if (activeOAuthFlow) return pill("bg-amber-500/15 text-amber-300 border-amber-500/35", "Signing In...");
   if (oauthStatus === "authenticated") return pill("bg-emerald-500/15 text-emerald-300 border-emerald-500/35", "OAuth Ready");
   if (oauthStatus === "unauthenticated") return pill("bg-zinc-800 text-zinc-400 border-zinc-700", "Not Signed In");
   return null;

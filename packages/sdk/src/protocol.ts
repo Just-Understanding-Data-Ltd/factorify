@@ -9,10 +9,13 @@
  * Every call names the worker, the run and the attempt it claimed. The control plane refuses a call
  * whose lease has moved on with a conflict, and the worker then drops the attempt.
  */
+import { isRateLimitSignature } from "@factorify/media-core";
 import { ReasoningLevelSchema, TurnSettingsSchema } from "@factorify/provider-core/model";
 import { Effect, Option, Schema } from "effect";
 import { AcceptedValueSchema } from "./accepted-value";
 
+/** How the failure is called of an agent or a media provider that has no room now. Its id follows. */
+export { NO_ROOM } from "@factorify/media-core";
 export { acceptedBy, whyItDoesNotFit } from "./accepted-value";
 export { MEDIA_TYPE, mimeTypeOf, textFileOf } from "./file-types";
 
@@ -36,8 +39,6 @@ export const EntryNameSchema = Schema.String.pipe(
 /** What a step failed with whose last attempt was lost with its worker. */
 export const WORKER_LOST = "worker_lost";
 
-/** How the failure is called of an agent or a media provider that has no room now, as when a usage limit is reached. Its id follows. */
-export const NO_ROOM = "provider_rate_limit_";
 /** Room can take hours to come back, and a run that waits for it has done nothing wrong. A day later its tries count after all. */
 const NO_ROOM_LIMIT_MS = 86_400_000;
 /** An attempt that failed for now, and whether its step had a cost by then. */
@@ -51,7 +52,7 @@ export interface FailedTry {
  * One that was paid for always counts, or a key could pay for the start of the same answer all day.
  */
 export const triesUsed = (failed: ReadonlyArray<FailedTry>, now: number): { readonly used: number; readonly noRoomSince?: number } => {
-  const others = failed.filter(({ signature = "", paid = false }) => paid || !signature.startsWith(NO_ROOM));
+  const others = failed.filter(({ signature = "", paid = false }) => paid || !isRateLimitSignature(signature));
   const noRoomSince = failed.find((each) => !others.includes(each))?.at;
   return noRoomSince === undefined || now - noRoomSince >= NO_ROOM_LIMIT_MS ? { used: failed.length } : { used: others.length, noRoomSince };
 };

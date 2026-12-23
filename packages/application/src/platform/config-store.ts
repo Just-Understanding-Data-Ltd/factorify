@@ -34,7 +34,7 @@ export const createConfigStore = (configPath: string): Effect.Effect<ConfigStore
         currentToml = renderDocumentedConfigToml(defaultFactorifyConfig);
         writeFileSync(configPath, currentToml, { encoding: "utf8", mode: 0o600 });
       }
-      let reading = readFactorifyConfigToml(currentToml, defaultFactorifyConfig);
+      let reading = readFactorifyConfigToml(currentToml);
 
       return {
         configPath,

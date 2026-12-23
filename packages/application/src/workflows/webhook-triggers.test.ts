@@ -86,7 +86,7 @@ describe("webhook triggers service", () => {
     const { db, webhooks, trigger, deliver } = await setup();
     const outcome = await deliver({ event: "post.draft" }, { "x-delivery-id": "d-draft" });
     expect(outcome).toEqual({ status: "filtered", detail: "Filtered out (failed rule: event == post.published)" });
-    const deliveries = await Effect.runPromise(webhooks.listDeliveries(trigger.id, 0));
+    const deliveries = await Effect.runPromise(webhooks.listDeliveries(trigger.id));
     expect(deliveries.map((d) => [d.delivery_key, d.status, d.enqueued_run_id])).toEqual([["d-draft", "filtered", null]]);
     const [view] = await Effect.runPromise(webhooks.listTriggers());
     expect(view).toMatchObject({ totalDeliveries: 1, matchedDeliveries: 0 });
@@ -97,7 +97,7 @@ describe("webhook triggers service", () => {
     const { db, webhooks, trigger, deliver } = await setup();
     db.raw.prepare("UPDATE factories SET id = 'moved' WHERE id = 'hook-fac'").run();
     await expect(deliver(published)).rejects.toMatchObject({ code: "bad_request", message: 'There is no factory "hook-fac"' });
-    expect(await Effect.runPromise(webhooks.listDeliveries(trigger.id, 0))).toEqual([]);
+    expect(await Effect.runPromise(webhooks.listDeliveries(trigger.id))).toEqual([]);
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM factory_runs").get()).toEqual({ n: 0 });
 
     const orphan = await failureOf(webhooks.createTrigger({ name: "Orphan", factoryId: "hook-fac" }));

@@ -61,15 +61,15 @@ const decodeFfprobeJson = Schema.decodeOption(Schema.fromJsonString(RawFfprobeJs
 const isDocument = (mimeType: string): boolean =>
   mimeType.startsWith("text/") || (mimeType.startsWith("application/") && mimeType !== "application/octet-stream");
 
-const withinTol = (val: number, target: number, tol = 0.04): boolean => Math.abs(val - target) <= tol;
+const isNear = (ratio: number, target: number): boolean => Math.abs(ratio - target) <= 0.04;
 
 export const classifyAspectRatio = (width?: number, height?: number): AspectRatioCategory => {
   if (!width || !height || width <= 0 || height <= 0) return "other";
   const ratio = width / height;
-  if (withinTol(ratio, 9 / 16)) return "9:16";
-  if (withinTol(ratio, 16 / 9)) return "16:9";
-  if (withinTol(ratio, 1)) return "1:1";
-  if (withinTol(ratio, 4 / 5)) return "4:5";
+  if (isNear(ratio, 9 / 16)) return "9:16";
+  if (isNear(ratio, 16 / 9)) return "16:9";
+  if (isNear(ratio, 1)) return "1:1";
+  if (isNear(ratio, 4 / 5)) return "4:5";
   return "other";
 };
 

@@ -5,5 +5,5 @@ export * from "./schedule-schema";
 export * from "./trigger-inputs";
 export * from "./benchmark-schema";
 export * from "./factory-schema";
-export { ARM_MARK_KEYS, FactoryPayloadFieldSchema, type FactoryPayloadField } from "./payload-schema";
+export { FactoryPayloadFieldSchema, type FactoryPayloadField } from "./payload-schema";
 export { readJsonPath } from "./json-path";

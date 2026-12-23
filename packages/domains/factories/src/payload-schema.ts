@@ -1,3 +1,4 @@
+import { ARM_MARKS } from "@domains/bandit-arms/api";
 import { REASONING_LEVELS } from "@factorify/provider-core/model";
 import { Option, Schema } from "effect";
 
@@ -20,9 +21,6 @@ const AGENT_FIELDS: ReadonlyArray<FactoryPayloadField> = [
   { key: "reasoning", label: "Reasoning Effort", type: "enum", options: REASONING_LEVELS },
 ];
 
-/** What an arm's config says about the arm itself rather than about how its runs are done. */
-export const ARM_MARK_KEYS: ReadonlySet<string> = new Set(["role", "version", "configHash", "windowSize", "minShareFloor", "createdBy"]);
-
 const humanizeKey = (key: string): string =>
   key
     .replace(/([A-Z])/g, " $1")
@@ -36,7 +34,7 @@ export const inferPayloadFields = (armConfigsJson: ReadonlyArray<string>): Reado
   for (const configJson of armConfigsJson) {
     // A config that is not an object sets nothing.
     for (const [key, value] of Object.entries(Option.getOrElse(decodeArmConfig(configJson), () => ({})))) {
-      if (ARM_MARK_KEYS.has(key) || byKey.has(key) || typeof value === "object") continue;
+      if (ARM_MARKS.has(key) || byKey.has(key) || typeof value === "object") continue;
       const type = typeof value === "string" ? "string" : typeof value === "number" ? "number" : "boolean";
       byKey.set(key, { key, label: humanizeKey(key), type, defaultValue: value });
     }

@@ -199,7 +199,7 @@ describe("run telemetry use cases", () => {
     const { deps, runId } = await setup();
     const plain = await run(listRunSpans.run(deps, { runId }));
     expect(plain).toEqual({ runId, spans: [] });
-    await run(deps.runSpans.record({ runId, stageId: "write", stageKind: "step", status: "ok", parentSpanId: "0a1b2c3d4e5f6071", workerId: "w1", durationMs: 5 }));
+    await run(deps.runSpans.record({ runId, stageId: "write", stageKind: "step", status: "ok", workerId: "w1", durationMs: 5 }));
     const { output } = await run(execute(deps, "runs.listSpans", { runId, format: "otlp" }));
     expect(output).toEqual(toOtlpExport(runId, await run(deps.runSpans.listForRun(runId))));
   });

@@ -1,3 +1,4 @@
+import { artifactUrl } from "@factorify/application/control-plane/schemas";
 import type { RunEntry } from "@factorify/sdk/protocol";
 import type { Html } from "effect/ui/html";
 import { JsonViewer } from "@wb/features/runs/components/json-viewer";
@@ -5,11 +6,13 @@ import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Textarea } from "@wb/components/ui/textarea";
 import { choiceDetails } from "@wb/lib/arm-agents";
-import { artifactUrl, storedFilename } from "@wb/features/runs/media";
 import { canRewindTo, criteriaOf, doneAgainWith, entryDurationMs, outcomeText, valueText } from "@wb/lib/run-entries";
 import { fmtBytes, fmtDateTime, fmtDuration, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { BotIcon, CheckIcon, FileIcon, GitBranchIcon, RotateCcwIcon, XIcon } from "@wb/lib/icons";
+
+/** The name a file was stored under: the end of its storage URI. */
+const storedFilename = (uri: string): string => uri.slice(uri.lastIndexOf("/") + 1);
 
 /** What an entry's page offers to do, shared by the entry list and the graph. */
 export interface EntryActions<Msg> {

@@ -2,6 +2,9 @@
 import { Schema } from "effect";
 import { ArmStatusSchema } from "@factorify/sdk/factory-settings";
 
+/** What an arm's config says about the arm itself rather than about how its runs are done. */
+export const ARM_MARKS: ReadonlySet<string> = new Set(["role", "configHash", "createdBy"]);
+
 export const BanditArmSchema = Schema.Struct({
   id: Schema.String,
   factory_id: Schema.String,

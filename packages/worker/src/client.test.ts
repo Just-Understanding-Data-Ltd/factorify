@@ -3,7 +3,7 @@ import { boot } from "@factorify/control-plane/testing";
 import { failureOf, must, run } from "@factorify/testing/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { type ControlPlaneClient, isTransient, makeControlPlaneClient, patiently, type WorkerClientError } from "./client";
+import { type ControlPlaneClient, isTransient, makeControlPlaneClient, patiently, WorkerClientError } from "./client";
 import { fakeControlPlane } from "./testing";
 
 const clientOf = (baseUrl: string, workerId = "w1") => makeControlPlaneClient({ baseUrl, bearerToken: "t", workerId });
@@ -28,6 +28,15 @@ describe("a worker's calls to its control plane", () => {
     const refused = await failureOf(clientOf(cp.url).complete({ runId: "run_a", attempt: 1, stageId: "tea", ok: false, durationMs: 1 }));
     expect(refused).toMatchObject({ status: 400, message: "HTTP 400" });
     expect(isTransient(refused)).toBe(false);
+  });
+
+  // @spec INV-DISPATCH-012
+  it("may be made again when no answer came, or one of 408, 425, 429 and from 500, and after no other", () => {
+    const failed = (status?: number) => new WorkerClientError({ endpoint: "workers.claimRun", message: "It failed", ...(status === undefined ? {} : { status }) });
+    const passing = [408, 425, 429, 500, 502, 503, 504, 599];
+    expect(isTransient(failed())).toBe(true);
+    expect(passing.filter((status) => !isTransient(failed(status)))).toEqual([]);
+    expect(Array.from({ length: 100 }, (_, n) => 400 + n).filter((status) => isTransient(failed(status)))).toEqual([408, 425, 429]);
   });
 
   // @spec INV-DISPATCH-076

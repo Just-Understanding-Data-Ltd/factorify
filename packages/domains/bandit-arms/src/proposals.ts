@@ -9,7 +9,7 @@ import { Schema } from "effect";
 import { OPEN_RUN_STATUSES } from "@domains/factory-runs";
 import { factoryRuns } from "@domains/factory-runs/schema";
 import { type ControlPlaneSqlite, countOf, isJsonObject } from "@factorify/runtime";
-import type { ArmProposal, ProposalRun } from "./arm-schema";
+import { ARM_MARKS, type ArmProposal, type ProposalRun } from "./arm-schema";
 import { banditArms } from "./schema";
 
 const target = sql`json_extract(r.manifest_json, '$.payload.targetFactoryId')`;
@@ -93,9 +93,6 @@ export const unsettledProposals = (db: ControlPlaneSqlite, proposalFactoryId: st
       WHERE r.factory_id = ${proposalFactoryId} AND r.status = 'passed' AND NOT ${settled} ORDER BY r.created_at, r.id`),
   ).map(({ id, payload }) => ({ runId: id, payloadJson: payload }));
 
-/** What an arm's config says about itself rather than about how its runs are done. */
-const ARM_MARKS: ReadonlyArray<string> = ["role", "configHash", "createdBy"];
-
 /** An arm's settings with its role, who made it, and a hash of the settings that ignores the order of keys. */
 export const stampArmConfig = (
   config: Schema.JsonObject,
@@ -108,7 +105,7 @@ export const stampArmConfig = (
 
 /** The parent's settings with other instructions for one agent, and nothing else changed. */
 export const withInstructions = (parent: Schema.JsonObject, agent: string, instructions: string): Schema.JsonObject => {
-  const settings = Object.fromEntries(Object.entries(parent).filter(([key]) => !ARM_MARKS.includes(key)));
+  const settings = Object.fromEntries(Object.entries(parent).filter(([key]) => !ARM_MARKS.has(key)));
   const agents = isJsonObject(settings["agents"]) ? settings["agents"] : {};
   const before = isJsonObject(agents[agent]) ? agents[agent] : {};
   return { ...settings, agents: { ...agents, [agent]: { ...before, instructions } } };

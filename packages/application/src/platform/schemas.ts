@@ -4,11 +4,11 @@ import { WorkerInstanceId } from "@domains/hosts/api";
 import { LEASE_TTL_MAX_SEC } from "@factorify/config/schema";
 import { ArmStatusSchema } from "@factorify/sdk/factory-settings";
 
-export { CLOSING_EVENTS, isTerminalRunStatus, RUN_STATUSES } from "@domains/factory-runs/api";
+export { ARM_MARKS } from "@domains/bandit-arms/api";
+export { artifactUrl, CLOSING_EVENTS, isHumanApprovalSignal, isTerminalRunStatus, RUN_STATUSES } from "@domains/factory-runs/api";
 export { ControlPlaneError } from "@factorify/runtime";
 
 export {
-  ARM_MARK_KEYS,
   BenchmarkComparisonMatrix,
   defaultWorkflowDetailViewConfig,
   readJsonPath,

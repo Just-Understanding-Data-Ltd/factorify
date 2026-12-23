@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { openAsBlob } from "node:fs";
+import { isPassingStatus } from "@factorify/media-core";
 import {
   type Artifact,
   ArtifactSchema,
@@ -26,7 +27,6 @@ import {
   makeFactoryEventEnvelope,
   type FactoryEventPayloadValue,
   type FactoryEventType,
-  isRetryableStatus,
   type SessionUpsertInput,
   type WorkerOAuthReport,
 } from "@factorify/application/control-plane/worker";
@@ -47,7 +47,7 @@ export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
 
 /** Whether the same call may succeed later: a newer worker may be able to read the answer that this one cannot. */
 export const isTransient = ({ status, undecodable }: WorkerClientError): boolean =>
-  undecodable === undefined ? isRetryableStatus(status) : undecodable === "answer";
+  undecodable === undefined ? status === undefined || isPassingStatus(status) : undecodable === "answer";
 
 /** Repeat a call that is safe to repeat through a short outage of the control plane. The first wait is `baseMs`, and each one after it is twice as long. */
 export const patiently = <A>(

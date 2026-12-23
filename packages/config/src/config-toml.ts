@@ -184,7 +184,8 @@ export interface QueueSetting {
  * Reads config.toml over `base`. A value that cannot be used is replaced by one that can, and named in
  * `warnings`, as is everything that nothing reads. Throws on a table header it cannot read.
  */
-export const readFactorifyConfigToml = (tomlText: string, base: FactorifyConfig = defaultFactorifyConfig): ReadConfig => {
+export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
+  const base = defaultFactorifyConfig;
   const toml = makeTomlReader(scanToml(tomlText), GONE_SETTINGS);
   const cp = toml.table("control_plane");
   const st = toml.table("storage");

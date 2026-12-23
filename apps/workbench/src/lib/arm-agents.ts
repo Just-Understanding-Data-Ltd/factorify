@@ -1,5 +1,5 @@
 /** The agents of a factory as an arm sets them: what may be chosen for each, and the arm's config after a choice. */
-import { NewArmRoleSchema } from "@factorify/application/control-plane/schemas";
+import { ARM_MARKS, NewArmRoleSchema } from "@factorify/application/control-plane/schemas";
 import { findModel, type OptionDescriptor, type ProviderModel, REASONING_LEVELS, type ReasoningLevel } from "@factorify/provider-core/model";
 import type { AgentChoice, AskedAgent } from "@factorify/sdk/protocol";
 import { AgentSettings, choose, type NamedAgent } from "@factorify/sdk/settings";
@@ -116,17 +116,15 @@ export const armAgentsLine = (config: Schema.JsonObject, agents: ReadonlyArray<N
 };
 
 /** The request for a new arm like `arm` with this config. The control plane stamps its own marks on it. */
-export const armLike = (arm: BanditArmRow, slug: string, config: Schema.JsonObject) => {
-  const { role, configHash: _, createdBy: __, ...settings } = config;
-  return {
+export const armLike = (arm: BanditArmRow, slug: string, config: Schema.JsonObject) =>
+  ({
     factoryId: arm.factory_id,
     slug: slug.trim(),
-    role: NewArmRoleSchema.literals.find((each) => each === role) ?? "explore",
+    role: NewArmRoleSchema.literals.find((role) => role === config["role"]) ?? "explore",
     status: arm.status === "candidate" ? "candidate" : "active",
     parentArmId: arm.id,
-    configJson: JSON.stringify(settings),
-  } as const;
-};
+    configJson: JSON.stringify(Object.fromEntries(Object.entries(config).filter(([key]) => !ARM_MARKS.has(key)))),
+  }) as const;
 
 /** What the arm's trials say of it so far: the counts of its Beta distribution, its mean, and the 95% interval around that. */
 export const armBelief = ({ reward_sum: rewards, trials, ci95 }: BanditArmRow) => ({
