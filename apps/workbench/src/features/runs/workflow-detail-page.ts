@@ -169,7 +169,7 @@ export const WorkflowDetailPage = Html.component({
         : { ...initialAgentDrawerState, runId: $.props.runId },
     };
   },
-  head: ({ props }) => [Head.title(`${props.runId} · Workflows · Factorify`)],
+  head: ({ props, queries }) => [Head.title(`${loadedOr(queries.hierarchy, null)?.run.title || props.runId} · Workflows · Factorify`)],
   subscriptions: ({ model }) =>
     model.drawer.open
       ? [

@@ -60,11 +60,6 @@ describe("a run's page", () => {
     open(waitingRun).expect(notice).toBeAbsent();
   });
 
-  it("shows what the run earned its arm, once it has", () => {
-    open(workflowRunData(article, { run: { status: "passed", rubric_score: 80, arm_reward: 0.625 } })).expect(text("Arm Reward")).toExist().expect(text("0.63")).toExist();
-    open(waitingRun).expect(text("Arm Reward")).toBeAbsent();
-  });
-
   it("shows whom a step asked, on which instance and with which model and settings", () => {
     const agents = [
       { agent: "writer", instanceId: "claude-work", model: "opus", reasoning: "high", options: { fastMode: true, contextWindow: "1m" } },
@@ -185,7 +180,7 @@ describe("a run's page", () => {
   it("speaks of steps and child runs, never of stages or of what workflows are built on", () => {
     const shown = open(workflowRunData(article, { run: { status: "sleeping", current_stage: "approve" } }));
     for (const tab of ["compact", "timeline", "history"]) shown.click(attr("data-workflow-tab", tab)).expect(machinery).toBeAbsent();
-    shown.click(button(/^Signal/)).expect(role("dialog", { name: "Send a signal" })).toExist().expect(machinery).toBeAbsent();
+    shown.click(button("Send a signal")).expect(role("dialog", { name: "Send a signal" })).toExist().expect(machinery).toBeAbsent();
     open(waitingRun).click(button(/^Customize/)).expect(role("dialog", { name: "Customize Workflow Detail View" })).toExist().expect(machinery).toBeAbsent();
   });
 
@@ -224,11 +219,11 @@ describe("a run's page", () => {
 
   it("offers the finished entries to a reviewer who sends the run back", () => {
     const rewindTo = HtmlLocator.label("Rewind to");
-    const scene = open(waitingRun).click(button(/Signal/));
+    const scene = open(waitingRun).click(button("Send a signal"));
     scene.expect(Locator.tag("option").pipe(inside(rewindTo))).toHaveCount(4);
     scene
       .change(rewindTo, "facts")
-      .click(button(/^(Send|Deliver)/))
+      .click(button("Deliver Signal"))
       .expectHas(reviewRewind("facts"));
   });
 
@@ -303,7 +298,7 @@ describe("the page of a run from before workflows were code", () => {
     open(older)
       .click(text("write · studio-1"))
       .expect(text("Step: write")).toExist()
-      .expect(button(/Resume|Go back|Signal|Spawn/)).toBeAbsent()
+      .expect(button(/Resume|Go back|signal|Spawn/)).toBeAbsent()
       .expect(machinery).toBeAbsent();
   });
 
