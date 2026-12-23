@@ -157,7 +157,7 @@ test("names the workflow versions that runs asleep or in review still need, once
     {
       text: "2 runs that wait need a workflow that no online worker has.",
       details: ["article@1: asleep and review"],
-      todo: "Name that version in previousWorkflows of its factory until those runs are over, and start the workers again.",
+      todo: "Start a worker that has it. If a new version took its place, name the old one in previousWorkflows of its factory until those runs are over, and start the workers again.",
     },
   ]);
   expect((yield* diagnose()).workflowsInUse).toEqual([{ workflow: "article@1", runs: 2, workers: [] }]);

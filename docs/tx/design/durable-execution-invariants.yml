@@ -255,7 +255,7 @@ invariants:
     subsystem: import
     test_ref: packages/application/src/control-plane/import/import.test.ts
   - id: INV-DUR-050
-    rule: "When retention has deleted the finished entries of a run, the control plane shall refuse to resume it or send it back, saying that its history was deleted and that its input can be queued again as a new run, and the workbench shall show that in place of the button."
+    rule: "When retention has deleted the finished entries of a run, the control plane shall refuse to resume it or send it back, saying that its history was deleted and that its input can be queued again as a new run, and the workbench and the run's diagnosis shall say so in place of offering to resume it."
     enforcement: integration_test
     subsystem: run-lifecycle
     test_ref: packages/application/src/control-plane/run-workflow/pruned-history.test.ts

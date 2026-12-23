@@ -2,7 +2,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
-import { timeOutExpiredRuns } from "@domains/factory-runs";
+import { pruneClosedRunHistory, timeOutExpiredRuns } from "@domains/factory-runs";
 import { sweepControlPlane } from "../maintenance";
 import { failed, later, ok, reopen, T0, t, useWorkflowTest } from "../run-workflow/testing";
 import { RunDiagnosisSchema } from "../schemas-diagnosis";
@@ -523,6 +523,20 @@ describe("a run that ended", () => {
     expect(yield* said("r1")).toEqual([
       { code: "timed_out", text: "It ran out of time a moment ago: all of it may take 1 hour.", todo: `To give it that long again: ${resume}` },
     ]);
+  }));
+
+  // @spec INV-DUR-050
+  test("failed or ran out of time so long ago that its history was deleted, and has nothing to carry on from", () => Effect.gen(function* () {
+    yield* (yield* t.begin("failed")).finish(failed("no_network", "No network"));
+    yield* t.begin("late");
+    t.db.raw.exec("UPDATE factory_runs SET execution_timeout_sec = 3600 WHERE id = 'late'");
+    later(2 * HOUR);
+    yield* timeOutExpiredRuns(t.db.orm, { now: new Date(), batchSize: 10 });
+    later(91 * 24 * HOUR);
+    yield* pruneClosedRunHistory(t.db.orm, { now: new Date(), retainDays: 90, batchSize: 50 });
+    const todo = "Its history was deleted, so it cannot go on from where it was. Queue its input again as a new run.";
+    expect((yield* said("failed")).map((finding) => [finding.code, finding.todo])).toEqual([["failed", todo]]);
+    expect((yield* said("late")).map((finding) => [finding.code, finding.todo])).toEqual([["timed_out", todo]]);
   }));
 
   test("was turned down, cancelled or terminated by somebody", () => Effect.gen(function* () {

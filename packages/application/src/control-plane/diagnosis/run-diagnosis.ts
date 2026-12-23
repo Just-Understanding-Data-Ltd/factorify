@@ -246,6 +246,12 @@ const endedRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: number)
   }
 });
 
+/** What to do about a run that ended, where resuming it is refused because retention deleted its history (INV-DUR-050). */
+const withoutHistory = (run: Run, finding: Finding): Finding =>
+  run.history_pruned_at === null || finding.todo === undefined
+    ? finding
+    : { ...finding, todo: "Its history was deleted, so it cannot go on from where it was. Queue its input again as a new run." };
+
 export const diagnoseRun = Effect.fnUntraced(function* (deps: Deps, run: Run) {
   const now = Date.now();
   const registered = yield* deps.workerRegistry.list().pipe(Effect.mapError(fromDomainError));
@@ -256,7 +262,7 @@ export const diagnoseRun = Effect.fnUntraced(function* (deps: Deps, run: Run) {
         ? yield* runningRun(deps, run, registered, now)
         : CLOSING_EVENTS[run.status] === undefined
           ? yield* waitingRun(deps, run, registered, now)
-          : [yield* endedRun(deps, run, now)];
+          : [withoutHistory(run, yield* endedRun(deps, run, now))];
   const workflow = pinnedWorkflow(run.manifest_json);
   return {
     run: {
