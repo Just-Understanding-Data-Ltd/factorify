@@ -205,6 +205,9 @@ describe("a command line that is wrong", () => {
     ["workers drain w1 w2", "Unexpected argument: w2"],
     ["events list --typ run.failed", "Unknown option: --typ"],
     ["backup-db now", "Unexpected argument: now"],
+    // An empty variable of a shell, as in "$FACTORY".
+    ["queues push-csv items.csv morning ", "An argument is empty"],
+    ["workers drain ", "An argument is empty"],
   ])("%s sends nothing and says why", async (line, why) => {
     const r = recorder();
     const { exitCode, stderr } = await runFactorifyCli(line.split(" "), r);

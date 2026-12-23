@@ -141,9 +141,9 @@ export const worker: Command = {
   takes: { words: [0, 1], values: ["url", "token", "verticals", "queues", "name", "artifacts-root"], switches: [] },
   // By then it has finished or handed back its runs.
   stopped: printed("Worker stopped"),
-  run: ({ words: [word = "help"], values }, context) => {
-    if (word === "help") return Effect.succeed(printed(usage.join("\n")));
-    if (word !== "start") return Effect.fail(misuse(`Unknown worker command: ${word}`));
+  run: ({ words: [word], values }, context) => {
+    if (word === "help" || (word === undefined && values.size === 0)) return Effect.succeed(printed(usage.join("\n")));
+    if (word !== "start") return Effect.fail(misuse(word === undefined ? "To start a worker: factorify worker start" : `Unknown worker command: ${word}`));
     return Effect.mapError(start(values, context), (message) => refuse(`Worker not started: ${message}`));
   },
 };

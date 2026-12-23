@@ -39,6 +39,7 @@ export const readCommandLine = (
   const switches = new Set<string>();
   for (let i = 0; i < args.length; i++) {
     const arg = args[i] ?? "";
+    if (arg === "") return { ok: false, message: "An argument is empty" };
     if (/^-[^-]/.test(arg)) return { ok: false, message: `Unknown option: ${arg}` };
     if (!arg.startsWith("--")) {
       words.push(arg);

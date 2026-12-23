@@ -247,6 +247,8 @@ describe("factorify worker start", () => {
     expect(help.exitCode).toBe(0);
     expect(help.stdout).toContain("Set the worker token as FACTORIFY_WORKER_TOKEN");
     expect((await runFactorifyCli(["worker", "begin"])).stderr).toContain("Unknown worker command: begin");
+    // A service that starts it so would otherwise end well, and carry nothing.
+    expect(await runFactorifyCli(["worker", "--name", "films"])).toMatchObject({ exitCode: 2, stdout: "" });
     const { env } = project();
     vi.stubEnv("FACTORIFY_CONFIG_PATH", env.FACTORIFY_CONFIG_PATH);
     vi.stubEnv("FACTORIFY_VERTICALS_DIR", env.FACTORIFY_VERTICALS_DIR);
