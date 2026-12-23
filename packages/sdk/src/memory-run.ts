@@ -1,7 +1,21 @@
 /** A run and its journal kept in memory, by the same rules as the control plane's. For tests. */
 import { Duration, Effect, type Schema } from "effect";
 import { JournalError, type RunJournal } from "./journal";
-import type { AskedAgent, EntryKind, EntryOutcome, Feedback, OpenRun, Remarks, Wait, WorkflowRef } from "./protocol";
+import {
+  type AskedAgent,
+  type EntryKind,
+  type EntryOutcome,
+  type Feedback,
+  isNote,
+  MAX_ENTRY_VALUE_CHARS,
+  MAX_TIMER_MS,
+  type OpenRun,
+  passes,
+  type Remarks,
+  turnedDown,
+  type Wait,
+  type WorkflowRef,
+} from "./protocol";
 
 export interface MemoryEntry {
   readonly name: string;
@@ -31,7 +45,11 @@ export interface MemoryRunOptions {
   readonly arm?: Schema.JsonObject;
   readonly rubric?: string;
   readonly passMark?: number;
-  /** How many times a step may fail for now before it fails for good. 3 by default. */
+  /** Whether reviews wait for a person (the default) or pass by the factory's rule, as in `defineFactory`. */
+  readonly approvalMode?: "needs_human_approve" | "auto_approve";
+  /** The score a review needs to pass by itself, as in `defineFactory`. */
+  readonly autoApproveMinScore?: number;
+  /** How many times a step may fail for now before it fails for good. 5 by default, as in the control plane's settings. */
   readonly maxAttempts?: number;
 }
 
@@ -58,25 +76,34 @@ export interface MemoryRun {
 /** What crosses a wire comes back as a copy, so a test cannot pass by sharing an object. */
 const copy = <A>(value: A): A => structuredClone(value);
 
+const refuse = (message: string) => new JournalError({ reason: "refused", message });
+const isTooLarge = (outcome: EntryOutcome): boolean => JSON.stringify(outcome.ok ? outcome.value : outcome.error).length > MAX_ENTRY_VALUE_CHARS;
+
 export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
-  const { runId = "run-1", maxAttempts = 3 } = options;
+  const { runId = "run-1", maxAttempts = 5, passMark = 80, approvalMode, autoApproveMinScore } = options;
   const entries = new Map<string, MemoryEntry>();
   const forgotten: Array<MemoryEntry> = [];
-  const early = new Map<string, EntryOutcome>();
+  /** Signals that no wait has taken, oldest first. */
+  const sent = new Map<string, Array<EntryOutcome>>();
+  /** The attempts and steps whose cost was counted. */
+  const paid = new Set<string>();
   let status: MemoryRunStatus = "queued";
   let waitingFor: ReadonlyArray<string> = [];
   let ended: EntryOutcome | undefined;
-  let feedback: Feedback | undefined;
+  let sentBack: Omit<Feedback, "previous"> | undefined;
   let cancelling = false;
   let attempt = 0;
+  /** Attempts that failed since the last step or verdict finished. */
   let failures = 0;
+  let spent = 0;
   let seq = 0;
   let now = 0;
 
   const finish = (entry: MemoryEntry, outcome: EntryOutcome) => {
     entry.outcome = copy(outcome);
     entry.finishedSeq = ++seq;
-    if (feedback?.step === entry.name) feedback = undefined;
+    // What a step only noted is no progress.
+    if ((entry.kind === "step" || entry.kind === "eval") && !isNote(entry.name)) failures = 0;
   };
   const inOrder = () =>
     [...entries.values()].filter((entry) => entry.finishedSeq !== undefined).sort((a, b) => (a.finishedSeq ?? 0) - (b.finishedSeq ?? 0));
@@ -88,31 +115,62 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     for (const entry of due.sort((a, b) => (a.wakeAt ?? 0) - (b.wakeAt ?? 0))) finish(entry, { ok: true, value: null });
     wake();
   };
-  const forget = (which: (entry: MemoryEntry) => boolean) => {
+  /** Queue the run again without these entries, nor what an ended run failed at or left unfinished. */
+  const again = (which: (entry: MemoryEntry) => boolean) => {
+    const failed = status === "failed" || status === "cancelled";
     for (const [name, entry] of entries) {
-      if (!which(entry)) continue;
+      const undone = entry.outcome ? failed && !entry.outcome.ok : failed || status === "completed";
+      if (!undone && !which(entry)) continue;
       forgotten.push(entry);
       entries.delete(name);
     }
+    ended = undefined;
+    failures = 0;
+    cancelling = false;
+    status = "queued";
+  };
+  const feedback = (): Feedback | undefined => {
+    if (!sentBack || entries.get(sentBack.step)?.outcome) return undefined;
+    const { step } = sentBack;
+    const previous = forgotten.flatMap(({ name, outcome }) => (name === step && outcome?.ok ? [outcome.value] : [])).at(-1);
+    return { ...sentBack, ...(previous === undefined ? {} : { previous }) };
+  };
+  /** The last verdict on the work, and whether a review passed it since. */
+  const lastVerdict = () => {
+    const good = inOrder().filter(({ outcome }) => outcome?.ok);
+    const at = good.map(({ kind, score }) => kind === "eval" && score !== undefined).lastIndexOf(true);
+    const { name = "", score, blockers = 0 } = good[at] ?? {};
+    return score === undefined ? undefined : { name, score, blockers, approvedSince: good.slice(at).some(({ kind }) => kind === "review") };
+  };
+  const passesByRule = (): boolean => {
+    const verdict = lastVerdict();
+    const mark = autoApproveMinScore ?? (verdict ? passMark : undefined);
+    return approvalMode === "auto_approve" && (mark === undefined || (verdict !== undefined && passes(verdict, mark)));
   };
 
   const claim = (): RunJournal => {
+    if (status === "running") failures += 1;
     attempt += 1;
     status = "running";
     const mine = attempt;
     /** Every call is refused once the run has moved on. */
-    const leased = <A>(answer: () => A): Effect.Effect<A, JournalError> =>
-      Effect.suspend(() =>
-        status === "running" && attempt === mine
-          ? Effect.succeed(copy(answer()))
-          : new JournalError({ reason: "lease_lost", message: `Attempt ${mine} no longer holds the run` }),
-      );
+    const leased = <A>(answer: () => A | JournalError): Effect.Effect<A, JournalError> =>
+      Effect.suspend(() => {
+        if (status !== "running" || attempt !== mine) {
+          return new JournalError({ reason: "lease_lost", message: `Attempt ${mine} no longer holds the run` });
+        }
+        const reply = answer();
+        return reply instanceof JournalError ? reply : Effect.succeed(copy(reply));
+      });
+    /** An attempt's step costs something once, however often and in whichever way that is reported. Also after the lease was lost. */
+    const pay = (name: string, millicents = 0): boolean => {
+      const key = `${mine} ${name}`;
+      if (millicents === 0 || paid.has(key)) return false;
+      paid.add(key);
+      spent += millicents;
+      return true;
+    };
     const started = (name: string, kind: EntryKind, wait?: Wait): MemoryEntry => {
-      const existing = entries.get(name);
-      if (existing) {
-        existing.attempt = mine;
-        return existing;
-      }
       const entry: MemoryEntry = {
         name,
         kind,
@@ -135,57 +193,90 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           input: options.input,
           arm: options.arm ?? {},
           rubric: options.rubric,
-          passMark: options.passMark ?? 80,
+          passMark,
           finished: inOrder().flatMap(({ name, kind, outcome }) => (outcome ? [{ name, kind, outcome }] : [])),
-          feedback,
+          feedback: feedback(),
         }),
       ),
       startStep: ({ name, kind }) =>
         leased(() => {
           if (cancelling) return { next: "cancel" };
-          const entry = started(name, kind);
+          const entry = entries.get(name) ?? started(name, kind);
+          if (entry.kind !== kind) return refuse(`"${name}" is already a ${entry.kind}`);
           if (entry.outcome) return { next: "finished", outcome: entry.outcome };
-          return { next: "run", runSpentMillicents: [...entries.values(), ...forgotten].reduce((sum, each) => sum + each.costMillicents, 0) };
+          entry.attempt = mine;
+          return { next: "run", runSpentMillicents: spent };
         }),
-      finishStep: ({ name, kind, outcome, retryable, costMillicents, score, blockers, agents }) =>
-        leased(() => {
-          const entry = started(name, kind);
-          entry.costMillicents += costMillicents ?? 0;
-          if (!entry.outcome) {
+      finishStep: ({ name, kind, outcome, retryable, costMillicents = 0, score, blockers, agents }) =>
+        Effect.suspend(() => {
+          const counts = pay(name, costMillicents);
+          return leased(() => {
+            const entry = entries.get(name);
+            if (entry?.kind !== kind) return refuse(`Step "${name}" was not started`);
+            if (counts) entry.costMillicents += costMillicents;
+            if (entry.outcome) return { next: "continue", outcome: entry.outcome };
+            if (isTooLarge(outcome)) return refuse(`The value of step "${name}" is too large`);
             if (!outcome.ok && retryable && failures + 1 < maxAttempts) return { next: "retry" };
             finish(entry, outcome);
+            entry.attempt = mine;
             entry.score = score;
             entry.blockers = blockers;
             entry.agents = agents;
-          }
-          return { next: "continue", outcome: entry.outcome ?? outcome };
+            return { next: "continue", outcome };
+          });
         }),
       stopStep: ({ name, costMillicents }) =>
-        leased(() => {
-          const entry = entries.get(name);
-          if (entry) entry.costMillicents += costMillicents;
-          return { recorded: entry !== undefined };
+        Effect.suspend(() => {
+          const recorded = pay(name, costMillicents);
+          return leased(() => {
+            const entry = entries.get(name);
+            if (!entry) return refuse(`Step "${name}" was not started`);
+            if (recorded) entry.costMillicents += costMillicents;
+            return { recorded };
+          });
         }),
       askWait: (wait) =>
         leased(() => {
-          const entry = started(wait.name, wait.kind, wait);
-          const waiting = early.get(wait.name);
-          if (!entry.outcome && waiting) finish(entry, waiting);
+          const asked = entries.get(wait.name);
+          if (asked && asked.kind !== wait.kind) return refuse(`"${wait.name}" is already a ${asked.kind}`);
+          if (wait.kind === "timer" && !(wait.durationMs >= 0 && wait.durationMs <= MAX_TIMER_MS)) {
+            return refuse(`Timer "${wait.name}" lasts ${wait.durationMs} ms; use 0 to ${MAX_TIMER_MS}`);
+          }
+          const entry = asked ?? started(wait.name, wait.kind, wait);
+          if (!asked && wait.kind === "review" && passesByRule()) {
+            finish(entry, { ok: true, value: { by: "system:auto_approve", note: "Auto-approved", automatic: true } });
+          }
+          const signal = wait.kind === "signal" && !entry.outcome ? sent.get(wait.name)?.shift() : undefined;
+          if (signal) finish(entry, signal);
           ringTimers();
           return entry.outcome ? { state: "ready", outcome: entry.outcome } : { state: "waiting" };
         }),
       leave: (because) =>
         leased(() => {
-          if (because.reason === "retry") failures += 1;
-          status = because.reason === "waiting" ? "waiting" : "queued";
-          waitingFor = because.reason === "waiting" ? because.names : [];
-          wake();
+          if (cancelling) {
+            status = "cancelled";
+          } else if (because.reason === "retry" && ++failures >= maxAttempts) {
+            status = "failed";
+            ended = { ok: false, error: copy(because.error) };
+          } else if (because.reason === "waiting") {
+            const { names } = because;
+            const unknown = names.find((name) => entries.get(name)?.wait === undefined);
+            if (names.length === 0 || unknown !== undefined) return refuse(`The run does not wait for "${unknown ?? ""}"`);
+            status = "waiting";
+            waitingFor = names;
+            wake();
+          } else {
+            status = "queued";
+          }
           return { status };
         }),
       finish: ({ outcome }) =>
         leased(() => {
-          ended = copy(outcome);
-          status = outcome.ok ? "completed" : "failed";
+          if (isTooLarge(outcome)) return refuse("The value of the run is too large");
+          const verdict = lastVerdict();
+          const down = outcome.ok && verdict && !verdict.approvedSince ? turnedDown(verdict, passMark) : undefined;
+          ended = down ? { ok: false, error: down } : copy(outcome);
+          status = cancelling ? "cancelled" : ended.ok ? "completed" : "failed";
           return { status };
         }),
     };
@@ -200,8 +291,8 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     forgotten: () => forgotten,
     answer: (name, outcome) => {
       const entry = entries.get(name);
-      if (!entry) early.set(name, outcome);
-      else if (!entry.outcome) finish(entry, outcome);
+      if (entry && !entry.outcome) finish(entry, outcome);
+      else sent.set(name, [...(sent.get(name) ?? []), outcome]);
       wake();
     },
     passTime: (duration) => {
@@ -209,21 +300,16 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
       ringTimers();
     },
     rewind: (to, note, more) => {
-      const target = entries.get(to);
-      const finishedSeq = target?.finishedSeq;
-      if (!target?.outcome || finishedSeq === undefined) return;
-      feedback = { step: to, note, ...more, ...(target.outcome.ok ? { previous: target.outcome.value } : {}) };
+      const finishedSeq = entries.get(to)?.finishedSeq;
+      if (finishedSeq === undefined) return;
+      sentBack = { step: to, note, ...more };
       // What started before the step finished cannot depend on what it produced.
-      forget((entry) => entry === target || entry.startedSeq > finishedSeq);
-      status = "queued";
+      again((entry) => entry.name === to || entry.startedSeq > finishedSeq);
     },
-    rerun: () => {
-      forget((entry) => entry.outcome?.ok === false);
-      failures = 0;
-      status = "queued";
-    },
+    rerun: () => again(() => false),
     requestCancel: () => {
-      cancelling = true;
+      if (status === "running") cancelling = true;
+      else if (status === "queued" || status === "waiting") status = "cancelled";
     },
   };
 };

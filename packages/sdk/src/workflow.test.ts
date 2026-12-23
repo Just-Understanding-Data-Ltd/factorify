@@ -133,6 +133,7 @@ describe("an author's workflow", () => {
         const judged = workflow("judged", { version: 1, input: Topic }, () => judge("judge", { handler: Effect.map(askAgent({ prompt: "Judge" }), ({ value }) => value) }));
         const test = yield* testWorkflow(judged, {
           input,
+          maxAttempts: 3,
           agent: () => {
             asked += 1;
             return "It is lovely";
@@ -140,6 +141,28 @@ describe("an author's workflow", () => {
         });
         expect(asked).toBe(3);
         expect(test.state()).toMatchObject({ status: "failed", error: { signature: "no_verdict" } });
+      }),
+    ));
+
+  // @spec INV-WF-027
+  it("ends failed when its last verdict turns the work down, until a review or the factory's rule passes it", () =>
+    run(
+      Effect.gen(function* () {
+        const reviewed = workflow("reviewed", { version: 1, input: Topic }, () =>
+          Effect.gen(function* () {
+            const { passed } = yield* judge("judge", { prompt: "Judge" });
+            if (!passed) return "as it is";
+            const { by } = yield* humanReview("approve");
+            return by;
+          }),
+        );
+        const judged = (score: number) => testWorkflow(reviewed, { input, agent: () => ({ score }), passMark: 80, approvalMode: "auto_approve", autoApproveMinScore: 90 });
+        expect((yield* judged(79)).state()).toEqual({
+          status: "failed",
+          error: { signature: "below_pass_mark", message: '"judge" scored 79 with 0 blockers; the pass mark is 80 with none' },
+        });
+        expect((yield* judged(89)).state()).toEqual({ status: "waiting", waitingFor: ["approve"] });
+        expect((yield* judged(90)).state()).toEqual({ status: "finished", value: "system:auto_approve" });
       }),
     ));
 
@@ -217,7 +240,7 @@ describe("an author's workflow", () => {
           },
         });
         expect(ran).toEqual(["render Tides < scene"]);
-        expect(test.state()).toMatchObject({ status: "finished", value: { uri: "memory://out.mp4" } });
+        expect(test.state()).toMatchObject({ status: "finished", value: { uri: "memory://out.mp4", mimeType: "video/mp4" } });
       }),
     ));
 

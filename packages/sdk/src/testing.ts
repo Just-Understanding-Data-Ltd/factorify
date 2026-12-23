@@ -13,6 +13,7 @@ import type { MediaKind, MediaRequest } from "@factorify/media-core";
 import { type Duration, Effect, type Schema } from "effect";
 import { choiceOf } from "./settings";
 import { runWorkflow } from "./engine";
+import { mimeTypeOf } from "./file-types";
 import { type AgentAsk, type AgentReply, type CommandRun, StepError, type StepHost, type HostTools } from "./journal";
 import { type MemoryEntry, memoryRun, type MemoryRunOptions } from "./memory-run";
 import { type Artifact, type ComparedResult, DEFAULT_REVIEW_SETTINGS, type EntryError, type EntryOutcome, type Remarks, type ReviewSettings, type ReviewSubject } from "./protocol";
@@ -55,7 +56,7 @@ const answered = <A>(answer: Answer<A>): Effect.Effect<A, StepError> => (Effect.
 const madeUpFile = (path: string): Artifact => ({
   uri: `memory://${path}`,
   sha256: "0".repeat(64),
-  mimeType: "application/octet-stream",
+  mimeType: mimeTypeOf(path),
   bytes: 0,
 });
 

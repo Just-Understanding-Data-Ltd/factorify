@@ -17,6 +17,9 @@ export { MEDIA_TYPE, mimeTypeOf, textFileOf } from "./file-types";
 /** The most characters one entry's value may hold as JSON. Larger output belongs in a file. */
 export const MAX_ENTRY_VALUE_CHARS = 262_144;
 
+/** The longest a timer may last: ten years. One past this is a mistake, and its wake time would no longer compare as text. */
+export const MAX_TIMER_MS = 10 * 365 * 86_400_000;
+
 /** Names become journal keys and appear in the workbench: letters, digits, and . _ - / # between them. */
 export const EntryNameSchema = Schema.String.pipe(
   Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._\-/#]{0,119}$/)),
@@ -64,6 +67,22 @@ export const EntryOutcomeSchema = Schema.Union([
   Schema.Struct({ ok: Schema.Literal(false), error: EntryErrorSchema }),
 ]);
 export type EntryOutcome = typeof EntryOutcomeSchema.Type;
+
+/** Whether a verdict passes the work: the score reaches the pass mark and nothing blocks it. */
+export const passes = ({ score, blockers }: { readonly score: number; readonly blockers: number }, passMark: number): boolean =>
+  score >= passMark && blockers === 0;
+
+/** What a run ends with whose last verdict does not pass, when nobody approved the work since. */
+export const turnedDown = (
+  verdict: { readonly name: string; readonly score: number; readonly blockers: number },
+  passMark: number,
+): EntryError | undefined =>
+  passes(verdict, passMark)
+    ? undefined
+    : {
+        signature: "below_pass_mark",
+        message: `"${verdict.name}" scored ${verdict.score} with ${verdict.blockers} blockers; the pass mark is ${passMark} with none`,
+      };
 
 /** How the work did on one criterion of its rubric. An eval's value holds these when it was judged by criterion. */
 export const CriterionResultSchema = Schema.Struct({

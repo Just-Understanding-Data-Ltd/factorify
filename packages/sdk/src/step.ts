@@ -4,7 +4,7 @@ import { Cause, Effect, Option, Schema, type Scope } from "effect";
 import { type Agent, type AgentQuestion, askAgent, capabilitiesFor } from "./agent";
 import { describeFailure, type StepFailed } from "./failure";
 import { type CommandRun, StepError } from "./journal";
-import { type Artifact, CriterionResultSchema } from "./protocol";
+import { type Artifact, CriterionResultSchema, passes } from "./protocol";
 import { criteriaPrompt, GivenCriteria, misfitOf, readCriteria, verdictOf } from "./rubric";
 import { type RunInfo, StepContext, WorkflowRun } from "./runtime";
 import { type SavedAs, savedText, savedWith } from "./values";
@@ -116,7 +116,7 @@ const overall = <E>(name: string, options: JudgedBy<GivenVerdict, E>, { passMark
   return given.pipe(
     Effect.catchCause(asStepError),
     Effect.flatMap((answer) => readVerdict(name, answer)),
-    Effect.map(({ score, blockers = 0, problems = [] }) => ({ score, blockers, note: problems.join("\n"), passed: score >= passMark && blockers === 0 })),
+    Effect.map(({ score, blockers = 0, problems = [] }) => ({ score, blockers, note: problems.join("\n"), passed: passes({ score, blockers }, passMark) })),
   );
 };
 

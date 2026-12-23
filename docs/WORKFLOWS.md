@@ -350,7 +350,7 @@ const test = yield* testWorkflow(note, {
 expect(test.state()).toMatchObject({ status: "finished" });
 ```
 
-It runs in memory, by the rules of the real thing. You answer for each agent, and for `command`, `file` and `media`. When the run waits, carry it on with `approve`, `sendBack`, `signal`, `finishChild` or `passTime`. See the [example's tests](../verticals/example/index.test.ts).
+It runs in memory, by the rules of the real thing: one suite of tests checks both. You answer for each agent, and for `command`, `file` and `media`. When the run waits, carry it on with `approve`, `sendBack`, `signal`, `finishChild` or `passTime`. Give the test the `passMark`, `approvalMode` and `autoApproveMinScore` of your factory. A run whose last verdict is below the pass mark (80 unless you say) ends as `failed`, as it does on the control plane, until a review approves it. To read the verdict itself, use `test.entries()`. See the [example's tests](../verticals/example/index.test.ts).
 
 ## Starting a worker
 

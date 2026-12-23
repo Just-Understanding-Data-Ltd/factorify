@@ -23,6 +23,9 @@ architecture: |
 
   - packages/sdk/src/protocol.ts: what a worker and the control plane say to each other.
   - packages/sdk/src/journal.ts: what the engine needs from whoever runs it.
+  - packages/sdk/src/memory-run.ts: a journal in memory, for tests of workflows.
+  - packages/sdk/src/journal-rules/testing.ts: what every journal must do, as cases that are run against the one in
+    memory and against the control plane's.
   - packages/sdk (`/engine`): calls the workflow from the top, answers finished entries from the
     journal, runs the others and decides when to let go of the run.
   - packages/application/src/control-plane/run-workflow: the only writer of the journal. Each call
@@ -383,6 +386,11 @@ invariants:
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
+  - id: INV-WF-071
+    rule: "The run in memory that tests of workflows use shall answer every journal call as the control plane does in the same state: both shall pass one shared suite of journal rules, which says what the steps, costs, retries, waits, reviews, signals, rewinds, cancellations and ends of a run come to, and that a worker may die at any call."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."
@@ -410,7 +418,8 @@ testing_strategy: |
   Every test that proves an invariant carries a `// @spec INV-WF-NNN` comment on the line above its
   `it(...)`.
 
-  The engine is tested against the in-memory journal, with no server. The control plane's half is tested
+  The engine is tested against the in-memory journal, with no server. That journal and the control plane's
+  pass one suite of rules (INV-WF-071), so what a test of a workflow says holds in production. The control plane's half is tested
   through its use cases on a real SQLite database. The worker's tests run its real loop against the real
   control plane over HTTP, with commands that are small Node programs and an agent CLI replaced by a
   script. The plan for a resource is pure and tested alone. The `*.e2e.test.ts` files of packages/worker and apps/cli
