@@ -47,7 +47,7 @@ export const WorkflowDetailViewConfigSchema = Schema.Struct({
   }),
   customMetadataFields: Schema.Array(WorkflowCustomMetadataFieldSchema),
   customPanels: Schema.Array(WorkflowCustomPanelSchema),
-});
+}).annotate({ identifier: "WorkflowView" });
 export type WorkflowDetailViewConfig = typeof WorkflowDetailViewConfigSchema.Type;
 
 export const defaultWorkflowDetailViewConfig = (factoryId: string): WorkflowDetailViewConfig => ({

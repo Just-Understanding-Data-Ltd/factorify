@@ -32,6 +32,8 @@ import { agentCapability, choose, type NamedAgent } from "@factorify/sdk/setting
 import { Effect, Option, Result, Schema } from "effect";
 import { newHexId, parseJsonObject, utcDayStart } from "@factorify/runtime";
 import { checkArmAgents, declaredAgents } from "./arm-agents";
+import type { triggerGepa } from "./catalog/bandits";
+import type { AnswerOf } from "./catalog/contract";
 import { writeVerticalPlugin } from "./plugins";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
@@ -69,15 +71,7 @@ interface ProposalRequest {
   readonly automatic?: boolean;
 }
 
-interface AskedProposal {
-  readonly runId: string;
-  readonly factoryId: string;
-  readonly parentArmId: string;
-  readonly agent: string;
-  readonly learntFromRuns: number;
-  /** Why the run waits, when no worker can carry it out now. */
-  readonly notice: string | null;
-}
+type AskedProposal = Omit<AnswerOf<typeof triggerGepa>, "ok">;
 
 const noticeOf = (db: ProposalDeps["db"], instanceId: string): string | null =>
   someWorkerOffers(db.orm, { workflow: workflowKey(improveInstructions), capability: agentCapability(instanceId) })

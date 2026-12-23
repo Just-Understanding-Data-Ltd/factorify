@@ -7,7 +7,8 @@ import { and, eq, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { inFlightRunsByArm } from "@domains/factory-runs";
 import { type ControlPlaneSqlite, parseJsonObject } from "@factorify/runtime";
-import { selectOuterLoopArm, type ArmRole, type TwoLevelArmState } from "./evaluation-design";
+import type { TwoLevelArmState } from "./arm-schema";
+import { selectOuterLoopArm } from "./evaluation-design";
 import { banditArms } from "./schema";
 
 const ArmRow = Schema.Struct({
@@ -35,7 +36,7 @@ export const seedFromKey = (key: string): number => {
 /** A control-plane arm row as the two-level bandit sees it: role from its config, Beta posterior from its trials. */
 export const toBanditState = (arm: ArmRow): TwoLevelArmState => {
   const role = parseJsonObject(arm.config_json)["role"];
-  const armRole: ArmRole =
+  const armRole: TwoLevelArmState["role"] =
     role === "baseline" || role === "gepa" || role === "mipro" || role === "explore" ? role : "baseline";
   return {
     id: arm.id,

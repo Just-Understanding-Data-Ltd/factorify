@@ -3,13 +3,7 @@ import { PreferenceSchema, RemarksSchema, ReviewSettingsSchema, ReviewVerdictSch
 import { Effect, Layer, Schema } from "effect";
 import { Command } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
-import {
-  ApiAckResponseSchema,
-  AttachmentRefSchema,
-  CreateBanditArmResponseSchema,
-  GepaAskedSchema,
-  WorkflowDetailViewConfigSchema,
-} from "@wb/domain/types";
+import { AttachmentRefSchema } from "@wb/domain/types";
 import * as api from "@wb/lib/api-client";
 import {
   AnnotateTag,
@@ -157,31 +151,22 @@ export class BackupDbCommand extends Command.Service<BackupDbCommand>()("workben
   static readonly layer = this.toLayer(() => api.ask(cp.admin.backupDatabase, {}));
 }
 
-export class SaveWorkflowViewCommand extends Command.Service<SaveWorkflowViewCommand>()(
-  "workbench/SaveWorkflowView",
-  {
-    args: {
-      factoryId: Schema.String,
-      config: WorkflowDetailViewConfigSchema,
-    },
-    success: ApiAckResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [RunDetailTag, FactoriesTag],
-  },
-) {
-  static readonly layer = this.toLayer((args) => api.saveWorkflowView(args.factoryId, args.config));
+export class SaveWorkflowViewCommand extends Command.Service<SaveWorkflowViewCommand>()("workbench/SaveWorkflowView", {
+  args: cp.factories.saveWorkflowView.input.fields,
+  success: cp.factories.saveWorkflowView.output,
+  error: WorkbenchApiError,
+  invalidates: () => [RunDetailTag, FactoriesTag],
+}) {
+  static readonly layer = this.toLayer((config) => api.ask(cp.factories.saveWorkflowView, config));
 }
 
-export class ResetWorkflowViewCommand extends Command.Service<ResetWorkflowViewCommand>()(
-  "workbench/ResetWorkflowView",
-  {
-    args: { factoryId: Schema.String },
-    success: ApiAckResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [RunDetailTag, FactoriesTag],
-  },
-) {
-  static readonly layer = this.toLayer((args) => api.resetWorkflowView(args.factoryId));
+export class ResetWorkflowViewCommand extends Command.Service<ResetWorkflowViewCommand>()("workbench/ResetWorkflowView", {
+  args: cp.factories.resetWorkflowView.input.fields,
+  success: cp.factories.resetWorkflowView.output,
+  error: WorkbenchApiError,
+  invalidates: () => [RunDetailTag, FactoriesTag],
+}) {
+  static readonly layer = this.toLayer((factory) => api.ask(cp.factories.resetWorkflowView, factory));
 }
 
 export class ResumeRunCommand extends Command.Service<ResumeRunCommand>()("workbench/ResumeRun", {
@@ -205,6 +190,8 @@ export class SendWorkflowSignalCommand extends Command.Service<SendWorkflowSigna
   static readonly layer = this.toLayer((signal) => api.ask(cp.workflowSignals.sendRunSignal, signal));
 }
 
+const Done = Schema.Struct({ ok: Schema.Literal(true) });
+
 /** Says what a reviewer thinks of a run. */
 export class SubmitReviewCommand extends Command.Service<SubmitReviewCommand>()("workbench/SubmitReview", {
   args: {
@@ -217,7 +204,7 @@ export class SubmitReviewCommand extends Command.Service<SubmitReviewCommand>()(
     to: optStr,
     ...RemarksSchema.fields,
   },
-  success: ApiAckResponseSchema,
+  success: Done,
   error: WorkbenchApiError,
   invalidates: () => [AnnotateTag, QueueTag, WorkflowsTag, DashboardTag, RunDetailTag],
 }) {
@@ -248,7 +235,7 @@ export class DecideComparedCommand extends Command.Service<DecideComparedCommand
   args: {
     decisions: Schema.Array(Schema.Struct({ runId: Schema.String, factoryId: Schema.String, approvalId: Schema.NullOr(Schema.String), verdict: Schema.Literals(["good", "bad"]) })),
   },
-  success: ApiAckResponseSchema,
+  success: Done,
   error: WorkbenchApiError,
   invalidates: () => [AnnotateTag, QueueTag, WorkflowsTag, DashboardTag, RunDetailTag],
 }) {
@@ -274,59 +261,48 @@ export class ResetReviewSettingsCommand extends Command.Service<ResetReviewSetti
 }
 
 export class SampleBanditCommand extends Command.Service<SampleBanditCommand>()("workbench/SampleBandit", {
-  args: { factoryId: Schema.String },
-  success: ApiAckResponseSchema,
+  args: cp.bandits.selectBanditArm.input.fields,
+  success: cp.bandits.selectBanditArm.output,
   error: WorkbenchApiError,
   invalidates: () => [BanditsTag, EventsTag],
 }) {
-  static readonly layer = this.toLayer(api.sampleBanditArm);
+  static readonly layer = this.toLayer((choice) => api.ask(cp.bandits.selectBanditArm, choice));
 }
 
 export class DecayBanditsCommand extends Command.Service<DecayBanditsCommand>()("workbench/DecayBandits", {
-  args: { factoryId: optStr },
-  success: ApiAckResponseSchema,
+  args: cp.bandits.decayBandits.input.fields,
+  success: cp.bandits.decayBandits.output,
   error: WorkbenchApiError,
   invalidates: () => [BanditsTag],
 }) {
-  static readonly layer = this.toLayer(({ factoryId }) => api.decayBandits(factoryId));
+  static readonly layer = this.toLayer((decay) => api.ask(cp.bandits.decayBandits, decay));
 }
 
-export class CreateBanditArmCommand extends Command.Service<CreateBanditArmCommand>()(
-  "workbench/CreateBanditArm",
-  {
-    args: {
-      factoryId: Schema.String,
-      slug: Schema.String,
-      role: Schema.optional(Schema.Literals(["baseline", "gepa", "mipro", "explore", "custom"])),
-      status: Schema.optional(Schema.Literals(["active", "candidate"])),
-      /** The arm it was made from. */
-      parentArmId: Schema.optional(Schema.String),
-      configJson: Schema.String,
-    },
-    success: CreateBanditArmResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [BanditsTag, FactoriesTag, EventsTag],
-  },
-) {
-  static readonly layer = this.toLayer(api.createBanditArm);
+export class CreateBanditArmCommand extends Command.Service<CreateBanditArmCommand>()("workbench/CreateBanditArm", {
+  args: cp.bandits.createBanditArm.input.fields,
+  success: cp.bandits.createBanditArm.output,
+  error: WorkbenchApiError,
+  invalidates: () => [BanditsTag, FactoriesTag, EventsTag],
+}) {
+  static readonly layer = this.toLayer((arm) => api.ask(cp.bandits.createBanditArm, arm));
 }
 
 export class TriggerGepaCommand extends Command.Service<TriggerGepaCommand>()("workbench/TriggerGepa", {
-  args: { factoryId: Schema.String },
-  success: GepaAskedSchema,
+  args: cp.bandits.triggerGepa.input.fields,
+  success: cp.bandits.triggerGepa.output,
   error: WorkbenchApiError,
   invalidates: () => [BanditsTag, EventsTag],
 }) {
-  static readonly layer = this.toLayer(({ factoryId }) => api.triggerGepa(factoryId));
+  static readonly layer = this.toLayer((proposal) => api.ask(cp.bandits.triggerGepa, proposal));
 }
 
 export class SetBanditArmStatusCommand extends Command.Service<SetBanditArmStatusCommand>()("workbench/SetBanditArmStatus", {
-  args: { armId: Schema.String, status: Schema.Literals(["active", "retired"]) },
-  success: ApiAckResponseSchema,
+  args: cp.bandits.setBanditArmStatus.input.fields,
+  success: cp.bandits.setBanditArmStatus.output,
   error: WorkbenchApiError,
   invalidates: () => [BanditsTag, EventsTag],
 }) {
-  static readonly layer = this.toLayer(api.setBanditArmStatus);
+  static readonly layer = this.toLayer((arm) => api.ask(cp.bandits.setBanditArmStatus, arm));
 }
 
 export const CommandsLayer = Layer.mergeAll(

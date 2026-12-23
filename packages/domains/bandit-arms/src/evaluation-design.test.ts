@@ -3,8 +3,8 @@ import {
   computeBetaCredibleInterval95,
   evaluateKillAndSpawn,
   selectOuterLoopArm,
-  type TwoLevelArmState,
 } from "./evaluation-design";
+import type { TwoLevelArmState } from "./arm-schema";
 
 describe("Two-Level Evaluation Design (Outer Thompson + 10% Floor + Kill-and-Spawn)", () => {
   it("enforces the 10% allocation floor", () => {

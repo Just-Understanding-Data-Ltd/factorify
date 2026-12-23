@@ -75,7 +75,7 @@ export const VerticalFactoryCoreSchema = Schema.Struct({
   agents: Schema.optional(Schema.Array(AgentSchema)),
   defaultRubricId: Schema.String,
   approvalMode: ApprovalModeSchema,
-  autoApproveMinScore: Schema.optional(Schema.Number),
+  autoApproveMinScore: Schema.optional(Schema.Finite),
 });
 
 export type VerticalFactorySpec = typeof VerticalFactoryCoreSchema.Type & {
@@ -89,7 +89,7 @@ export const VerticalRubricSpecSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   version: Schema.String,
-  passThreshold: Schema.Number,
+  passThreshold: Schema.Finite,
   criteriaJson: Schema.String,
 });
 type VerticalRubricSpec = typeof VerticalRubricSpecSchema.Type;

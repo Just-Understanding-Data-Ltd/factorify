@@ -1,7 +1,9 @@
+import { AddedBenchmarkCase, BenchmarkComparisonMatrix, BenchmarkSuite, BenchmarkSuiteDetail, BenchmarkSuiteSummary } from "@domains/factories/api";
 import { Schema } from "effect";
 import { contract, DELETE, WRITE } from "./contract";
 
 const SuiteIdInput = Schema.Struct({ suiteId: Schema.String });
+const Done = Schema.Struct({ ok: Schema.Literal(true) });
 
 export const listBenchmarks = contract({
   id: "benchmarks.list",
@@ -9,6 +11,7 @@ export const listBenchmarks = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/benchmarks" },
   input: Schema.Struct({}),
+  output: Schema.Struct({ suites: Schema.Array(BenchmarkSuiteSummary) }),
 });
 
 export const createBenchmark = contract({
@@ -22,6 +25,7 @@ export const createBenchmark = contract({
     description: Schema.optionalKey(Schema.String),
     baselineArmId: Schema.optionalKey(Schema.String),
   }),
+  output: Schema.Struct({ suite: BenchmarkSuite }),
   effects: WRITE,
 });
 
@@ -31,6 +35,7 @@ export const removeBenchmarkCase = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/benchmarks/:suiteId/cases/:caseId" },
   input: Schema.Struct({ ...SuiteIdInput.fields, caseId: Schema.String }),
+  output: Done,
   effects: DELETE,
 });
 
@@ -45,6 +50,7 @@ export const addBenchmarkCase = contract({
     otherStatuses: { 201: "The run is a new case of the suite" },
   },
   input: Schema.Struct({ ...SuiteIdInput.fields, runId: Schema.String }),
+  output: Schema.Struct({ ...Done.fields, ...AddedBenchmarkCase.fields }),
   effects: WRITE,
 });
 
@@ -55,6 +61,7 @@ export const replayBenchmark = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/benchmarks/:suiteId/run" },
   input: Schema.Struct({ ...SuiteIdInput.fields, armIds: Schema.optionalKey(Schema.Array(Schema.String)) }),
+  output: Schema.Struct({ ...Done.fields, runId: Schema.String, matrix: BenchmarkComparisonMatrix }),
   effects: WRITE,
 });
 
@@ -64,6 +71,7 @@ export const promoteBenchmarkArm = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/benchmarks/:suiteId/promote" },
   input: Schema.Struct({ ...SuiteIdInput.fields, armId: Schema.String }),
+  output: Schema.Struct({ ...Done.fields, promoted: Schema.Boolean, armId: Schema.String }),
   effects: WRITE,
 });
 
@@ -73,6 +81,7 @@ export const getBenchmark = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/benchmarks/:suiteId" },
   input: SuiteIdInput,
+  output: BenchmarkSuiteDetail,
 });
 
 export const deleteBenchmark = contract({
@@ -81,6 +90,7 @@ export const deleteBenchmark = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/benchmarks/:suiteId" },
   input: SuiteIdInput,
+  output: Done,
   effects: DELETE,
 });
 

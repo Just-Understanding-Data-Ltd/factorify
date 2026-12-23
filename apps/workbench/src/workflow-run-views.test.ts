@@ -7,7 +7,7 @@ import { defaultWorkflowDetailViewConfig } from "@factorify/application/control-
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import type { FactoryRow, WorkflowHierarchyData } from "./domain/types";
 import { Answered, anyAnswer, button, inWorkbench } from "./testing";
-import { entry, factoryRow, olderRunData, runRow, workflowRunData } from "./testing/fixtures";
+import { entry, factoryRow, frozenRun, olderRunData, runRow, workflowRunData } from "./testing/fixtures";
 import { getLatestWorkflowRun, getWorkflowHierarchy, listFactories } from "./lib/api-client";
 import { FactoriesCard, FactoryShape } from "./components/shared/factories-card";
 import { toast, ToastProvider } from "./components/ui/sonner";
@@ -219,7 +219,7 @@ describe("a run's page", () => {
       .loaded("hierarchy", waiting)
       .type(prompt, "Shorter")
       .click(button("Benchmark"))
-      .resolve(AddRunToBenchmarkCommand, { ok: true, createdNew: true, suite: { id: "suite-1", name: "Golden" } })
+      .resolve(AddRunToBenchmarkCommand, frozenRun)
       .sent(ToastProvider, toast.success({ id: `wf-${added}`, title: added }))
       .expect(prompt).toHaveValue("Shorter")
       .click(button("Resume"))
@@ -260,8 +260,9 @@ describe("a run's page", () => {
       .click(button("Save View"))
       .expectHas(
         SaveWorkflowViewCommand.make({
+          ...saved,
           factoryId: "articles",
-          config: { ...saved, sections: [...saved.sections, { id: "input_results", enabled: false, defaultExpanded: true }] },
+          sections: [...saved.sections, { id: "input_results", enabled: false, defaultExpanded: true }],
         }).pipe(anyAnswer),
       );
   });

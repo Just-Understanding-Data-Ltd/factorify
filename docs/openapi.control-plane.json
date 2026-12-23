@@ -6099,6 +6099,179 @@
         ],
         "additionalProperties": true
       },
+      "WorkflowView": {
+        "type": "object",
+        "properties": {
+          "factoryId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "defaultTab": {
+            "type": "string",
+            "enum": [
+              "compact",
+              "timeline",
+              "history",
+              "dag"
+            ]
+          },
+          "visibleTabs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "compact",
+                "timeline",
+                "history",
+                "dag"
+              ]
+            }
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "summary",
+                    "input_results",
+                    "relationships",
+                    "pending_activities",
+                    "custom_panels",
+                    "history_tabs"
+                  ]
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "defaultExpanded": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "enabled",
+                "defaultExpanded"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "actions": {
+            "type": "object",
+            "properties": {
+              "sendSignal": {
+                "type": "boolean"
+              },
+              "agentThread": {
+                "type": "boolean"
+              },
+              "annotate": {
+                "type": "boolean"
+              },
+              "spawnSubWorkflow": {
+                "type": "boolean"
+              },
+              "resumeFromStage": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sendSignal",
+              "agentThread",
+              "annotate",
+              "spawnSubWorkflow",
+              "resumeFromStage"
+            ],
+            "additionalProperties": true
+          },
+          "customMetadataFields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "jsonPath": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "jsonPath"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "customPanels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "manifest",
+                    "enrichment",
+                    "metrics"
+                  ]
+                },
+                "jsonPath": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "kv",
+                    "json"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "source",
+                "kind"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "defaultTab",
+          "visibleTabs",
+          "sections",
+          "actions",
+          "customMetadataFields",
+          "customPanels"
+        ],
+        "additionalProperties": true
+      },
       "ApprovalGate": {
         "type": "object",
         "properties": {
@@ -6313,177 +6486,7 @@
             }
           },
           "workflowViewConfig": {
-            "type": "object",
-            "properties": {
-              "factoryId": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "defaultTab": {
-                "type": "string",
-                "enum": [
-                  "compact",
-                  "timeline",
-                  "history",
-                  "dag"
-                ]
-              },
-              "visibleTabs": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "enum": [
-                    "compact",
-                    "timeline",
-                    "history",
-                    "dag"
-                  ]
-                }
-              },
-              "sections": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "enum": [
-                        "summary",
-                        "input_results",
-                        "relationships",
-                        "pending_activities",
-                        "custom_panels",
-                        "history_tabs"
-                      ]
-                    },
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "defaultExpanded": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "enabled",
-                    "defaultExpanded"
-                  ],
-                  "additionalProperties": true
-                }
-              },
-              "actions": {
-                "type": "object",
-                "properties": {
-                  "sendSignal": {
-                    "type": "boolean"
-                  },
-                  "agentThread": {
-                    "type": "boolean"
-                  },
-                  "annotate": {
-                    "type": "boolean"
-                  },
-                  "spawnSubWorkflow": {
-                    "type": "boolean"
-                  },
-                  "resumeFromStage": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "sendSignal",
-                  "agentThread",
-                  "annotate",
-                  "spawnSubWorkflow",
-                  "resumeFromStage"
-                ],
-                "additionalProperties": true
-              },
-              "customMetadataFields": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "key": {
-                      "type": "string"
-                    },
-                    "label": {
-                      "type": "string"
-                    },
-                    "jsonPath": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "key",
-                    "label",
-                    "jsonPath"
-                  ],
-                  "additionalProperties": true
-                }
-              },
-              "customPanels": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "source": {
-                      "type": "string",
-                      "enum": [
-                        "manifest",
-                        "enrichment",
-                        "metrics"
-                      ]
-                    },
-                    "jsonPath": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "kv",
-                        "json"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "title",
-                    "source",
-                    "kind"
-                  ],
-                  "additionalProperties": true
-                }
-              }
-            },
-            "required": [
-              "defaultTab",
-              "visibleTabs",
-              "sections",
-              "actions",
-              "customMetadataFields",
-              "customPanels"
-            ],
-            "additionalProperties": true
+            "$ref": "#/components/schemas/WorkflowView"
           },
           "attachments": {
             "type": "array",
@@ -8970,14 +8973,6 @@
                             "type": "number"
                           },
                           {
-                            "type": "string",
-                            "enum": [
-                              "Infinity",
-                              "-Infinity",
-                              "NaN"
-                            ]
-                          },
-                          {
                             "type": "boolean"
                           },
                           {
@@ -9064,6 +9059,22 @@
         "required": [
           "factories",
           "rubrics"
+        ],
+        "additionalProperties": true
+      },
+      "FactoriesGetWorkflowViewOutput": {
+        "type": "object",
+        "properties": {
+          "factoryId": {
+            "type": "string"
+          },
+          "config": {
+            "$ref": "#/components/schemas/WorkflowView"
+          }
+        },
+        "required": [
+          "factoryId",
+          "config"
         ],
         "additionalProperties": true
       },
@@ -9228,6 +9239,52 @@
           "customMetadataFields",
           "customPanels"
         ]
+      },
+      "FactoriesSaveWorkflowViewOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "factoryId": {
+            "type": "string"
+          },
+          "config": {
+            "$ref": "#/components/schemas/WorkflowView"
+          }
+        },
+        "required": [
+          "ok",
+          "factoryId",
+          "config"
+        ],
+        "additionalProperties": true
+      },
+      "FactoriesResetWorkflowViewOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "factoryId": {
+            "type": "string"
+          },
+          "config": {
+            "$ref": "#/components/schemas/WorkflowView"
+          }
+        },
+        "required": [
+          "ok",
+          "factoryId",
+          "config"
+        ],
+        "additionalProperties": true
       },
       "FactoriesGetReviewSettingsOutput": {
         "type": "object",
@@ -11988,6 +12045,44 @@
           "providerId"
         ]
       },
+      "ProvidersResolveCredentialsOutput": {
+        "type": "object",
+        "properties": {
+          "providerId": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "authMode": {
+            "type": "string",
+            "enum": [
+              "oauth",
+              "api_key"
+            ]
+          },
+          "apiKey": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "defaultModel": {
+            "type": "string"
+          },
+          "homePath": {
+            "type": "string"
+          },
+          "binaryPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "providerId",
+          "authMode"
+        ],
+        "additionalProperties": true
+      },
       "ProvidersPollOAuthInput": {
         "type": "object",
         "properties": {
@@ -11998,6 +12093,114 @@
         "required": [
           "workerId"
         ]
+      },
+      "ProvidersPollOAuthOutput": {
+        "type": "object",
+        "properties": {
+          "pendingFlows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "flowId": {
+                  "type": "string"
+                },
+                "providerId": {
+                  "type": "string"
+                },
+                "protocol": {
+                  "type": "string"
+                },
+                "authMethod": {
+                  "type": "string"
+                },
+                "binaryPath": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "homePath": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "flowId",
+                "providerId",
+                "protocol",
+                "authMethod",
+                "binaryPath",
+                "homePath"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "submittedCodes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "flowId": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "flowId",
+                "code"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "cancelledFlowIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "instances": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "providerId": {
+                  "type": "string"
+                },
+                "protocol": {
+                  "type": "string"
+                },
+                "revision": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "providerId",
+                "protocol",
+                "revision"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "pendingFlows",
+          "submittedCodes",
+          "cancelledFlowIds"
+        ],
+        "additionalProperties": true
       },
       "ProvidersReportOAuthInput": {
         "type": "object",
@@ -12320,6 +12523,503 @@
         },
         "required": []
       },
+      "ProvidersReportOAuthOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
+      "ProviderSignIn": {
+        "type": "object",
+        "properties": {
+          "flowId": {
+            "type": "string"
+          },
+          "providerId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "awaiting_url",
+              "awaiting_code",
+              "authenticated",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "authMethod": {
+            "type": "string"
+          },
+          "signInUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "userCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hasSubmittedCode": {
+            "type": "boolean"
+          },
+          "workerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detailMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "flowId",
+          "providerId",
+          "status",
+          "authMethod",
+          "signInUrl",
+          "userCode",
+          "hasSubmittedCode",
+          "workerId",
+          "detailMessage",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": true
+      },
+      "Provider": {
+        "type": "object",
+        "properties": {
+          "providerId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "authMode": {
+            "type": "string",
+            "enum": [
+              "oauth",
+              "api_key"
+            ]
+          },
+          "hasApiKey": {
+            "type": "boolean"
+          },
+          "keyHint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "binaryPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "homePath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "defaultModel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isBuiltin": {
+            "type": "boolean"
+          },
+          "oauthStatus": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "authenticated",
+              "unauthenticated",
+              "pending"
+            ]
+          },
+          "oauthAccount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "activeOAuthFlow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderSignIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offered": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "models": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "aliases": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "isDefault": {
+                          "type": "boolean"
+                        },
+                        "options": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "select"
+                                    ]
+                                  },
+                                  "options": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "label": {
+                                          "type": "string"
+                                        },
+                                        "description": {
+                                          "type": "string"
+                                        },
+                                        "isDefault": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "label"
+                                      ],
+                                      "additionalProperties": true
+                                    }
+                                  },
+                                  "role": {
+                                    "type": "string",
+                                    "enum": [
+                                      "reasoning"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "type",
+                                  "options"
+                                ],
+                                "additionalProperties": true
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "boolean"
+                                    ]
+                                  },
+                                  "currentValue": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "type"
+                                ],
+                                "additionalProperties": true
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "fallbackOptions": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "description": {
+                              "type": "string"
+                            },
+                            "type": {
+                              "type": "string",
+                              "enum": [
+                                "select"
+                              ]
+                            },
+                            "options": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "isDefault": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ],
+                                "additionalProperties": true
+                              }
+                            },
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "reasoning"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "label",
+                            "type",
+                            "options"
+                          ],
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "description": {
+                              "type": "string"
+                            },
+                            "type": {
+                              "type": "string",
+                              "enum": [
+                                "boolean"
+                              ]
+                            },
+                            "currentValue": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "label",
+                            "type"
+                          ],
+                          "additionalProperties": true
+                        }
+                      ]
+                    }
+                  },
+                  "reportedAt": {
+                    "type": "string"
+                  },
+                  "workerId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "models",
+                  "fallbackOptions",
+                  "reportedAt",
+                  "workerId"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "providerId",
+          "displayName",
+          "protocol",
+          "enabled",
+          "authMode",
+          "hasApiKey",
+          "keyHint",
+          "binaryPath",
+          "homePath",
+          "baseUrl",
+          "defaultModel",
+          "isBuiltin",
+          "oauthStatus",
+          "oauthAccount",
+          "updatedAt",
+          "activeOAuthFlow"
+        ],
+        "additionalProperties": true
+      },
+      "ProvidersListOutput": {
+        "type": "object",
+        "properties": {
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider"
+            }
+          }
+        },
+        "required": [
+          "providers"
+        ],
+        "additionalProperties": true
+      },
       "ProvidersCreateInput": {
         "type": "object",
         "properties": {
@@ -12361,6 +13061,18 @@
           "protocol"
         ]
       },
+      "ProvidersCreateOutput": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "additionalProperties": true
+      },
       "ProvidersStartOAuthInput": {
         "type": "object",
         "properties": {
@@ -12369,6 +13081,30 @@
           }
         },
         "required": []
+      },
+      "ProvidersStartOAuthOutput": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "$ref": "#/components/schemas/ProviderSignIn"
+          }
+        },
+        "required": [
+          "flow"
+        ],
+        "additionalProperties": true
+      },
+      "ProvidersGetOAuthFlowOutput": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "$ref": "#/components/schemas/ProviderSignIn"
+          }
+        },
+        "required": [
+          "flow"
+        ],
+        "additionalProperties": true
       },
       "ProvidersSubmitOAuthCodeInput": {
         "type": "object",
@@ -12380,6 +13116,42 @@
         "required": [
           "code"
         ]
+      },
+      "ProvidersSubmitOAuthCodeOutput": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "$ref": "#/components/schemas/ProviderSignIn"
+          }
+        },
+        "required": [
+          "flow"
+        ],
+        "additionalProperties": true
+      },
+      "ProvidersCancelOAuthOutput": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "$ref": "#/components/schemas/ProviderSignIn"
+          }
+        },
+        "required": [
+          "flow"
+        ],
+        "additionalProperties": true
+      },
+      "ProvidersClearApiKeyOutput": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "additionalProperties": true
       },
       "ProvidersUpdateInput": {
         "type": "object",
@@ -12442,6 +13214,33 @@
           }
         },
         "required": []
+      },
+      "ProvidersUpdateOutput": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "additionalProperties": true
+      },
+      "ProvidersDeleteOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
       },
       "WebhooksListOutput": {
         "type": "object",
@@ -13333,6 +14132,80 @@
         ],
         "additionalProperties": true
       },
+      "BenchmarksListOutput": {
+        "type": "object",
+        "properties": {
+          "suites": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "factory_id": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "baseline_arm_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                },
+                "caseCount": {
+                  "type": "number"
+                },
+                "runCount": {
+                  "type": "number"
+                },
+                "lastWinnerArmId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "factory_id",
+                "description",
+                "baseline_arm_id",
+                "created_at",
+                "updated_at",
+                "caseCount",
+                "runCount",
+                "lastWinnerArmId"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "suites"
+        ],
+        "additionalProperties": true
+      },
       "BenchmarksCreateInput": {
         "type": "object",
         "properties": {
@@ -13354,6 +14227,76 @@
           "factoryId"
         ]
       },
+      "BenchmarkSuite": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "factory_id": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "baseline_arm_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "factory_id",
+          "description",
+          "baseline_arm_id",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": true
+      },
+      "BenchmarksCreateOutput": {
+        "type": "object",
+        "properties": {
+          "suite": {
+            "$ref": "#/components/schemas/BenchmarkSuite"
+          }
+        },
+        "required": [
+          "suite"
+        ],
+        "additionalProperties": true
+      },
+      "BenchmarksRemoveCaseOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
       "BenchmarksAddCaseInput": {
         "type": "object",
         "properties": {
@@ -13364,6 +14307,91 @@
         "required": [
           "runId"
         ]
+      },
+      "BenchmarkCase": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "suite_id": {
+            "type": "string"
+          },
+          "source_run_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "input_payload_json": {
+            "type": "string"
+          },
+          "input_sha256": {
+            "type": "string"
+          },
+          "expected_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseline_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "suite_id",
+          "source_run_id",
+          "title",
+          "input_payload_json",
+          "input_sha256",
+          "expected_verdict",
+          "baseline_score",
+          "created_at"
+        ],
+        "additionalProperties": true
+      },
+      "BenchmarksAddCaseOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "suite": {
+            "$ref": "#/components/schemas/BenchmarkSuite"
+          },
+          "addedCase": {
+            "$ref": "#/components/schemas/BenchmarkCase"
+          },
+          "createdNew": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "suite",
+          "addedCase",
+          "createdNew"
+        ],
+        "additionalProperties": true
       },
       "BenchmarksReplayInput": {
         "type": "object",
@@ -13377,6 +14405,148 @@
         },
         "required": []
       },
+      "BenchmarkComparison": {
+        "type": "object",
+        "properties": {
+          "baselineArmId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "winnerArmId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "armSummaries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "armId": {
+                  "type": "string"
+                },
+                "armSlug": {
+                  "type": "string"
+                },
+                "caseCount": {
+                  "type": "number"
+                },
+                "avgScore": {
+                  "type": "number"
+                },
+                "deltaVsBaseline": {
+                  "type": "number"
+                },
+                "passRate": {
+                  "type": "number"
+                },
+                "isBaseline": {
+                  "type": "boolean"
+                },
+                "isWinner": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "armId",
+                "armSlug",
+                "caseCount",
+                "avgScore",
+                "deltaVsBaseline",
+                "passRate",
+                "isBaseline",
+                "isWinner"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "untriedArms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "caseId": {
+                  "type": "string"
+                },
+                "caseTitle": {
+                  "type": "string"
+                },
+                "armId": {
+                  "type": "string"
+                },
+                "armSlug": {
+                  "type": "string"
+                },
+                "rubricScore": {
+                  "type": "number"
+                },
+                "passed": {
+                  "type": "boolean"
+                },
+                "notes": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "caseId",
+                "caseTitle",
+                "armId",
+                "armSlug",
+                "rubricScore",
+                "passed"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "baselineArmId",
+          "winnerArmId",
+          "armSummaries",
+          "cells"
+        ],
+        "additionalProperties": true
+      },
+      "BenchmarksReplayOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "runId": {
+            "type": "string"
+          },
+          "matrix": {
+            "$ref": "#/components/schemas/BenchmarkComparison"
+          }
+        },
+        "required": [
+          "ok",
+          "runId",
+          "matrix"
+        ],
+        "additionalProperties": true
+      },
       "BenchmarksPromoteInput": {
         "type": "object",
         "properties": {
@@ -13387,6 +14557,113 @@
         "required": [
           "armId"
         ]
+      },
+      "BenchmarksPromoteOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "promoted": {
+            "type": "boolean"
+          },
+          "armId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "promoted",
+          "armId"
+        ],
+        "additionalProperties": true
+      },
+      "BenchmarksGetOutput": {
+        "type": "object",
+        "properties": {
+          "suite": {
+            "$ref": "#/components/schemas/BenchmarkSuite"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BenchmarkCase"
+            }
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "armIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "winnerArmId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "startedAt": {
+                  "type": "string"
+                },
+                "completedAt": {
+                  "type": "string"
+                },
+                "matrix": {
+                  "$ref": "#/components/schemas/BenchmarkComparison"
+                }
+              },
+              "required": [
+                "id",
+                "status",
+                "armIds",
+                "winnerArmId",
+                "startedAt",
+                "completedAt",
+                "matrix"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "suite",
+          "cases",
+          "runs"
+        ],
+        "additionalProperties": true
+      },
+      "BenchmarksDeleteOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
       },
       "ConfigGetOutput": {
         "type": "object",
@@ -14145,6 +15422,350 @@
         ],
         "additionalProperties": true
       },
+      "ArmsVerdict": {
+        "type": "object",
+        "properties": {
+          "leaderArmId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retireArmIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "readyForInnerUpgradeIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "intervals": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "mean": {
+                  "type": "number"
+                },
+                "ciLow": {
+                  "type": "number"
+                },
+                "ciHigh": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "mean",
+                "ciLow",
+                "ciHigh"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "leaderArmId",
+          "retireArmIds",
+          "readyForInnerUpgradeIds",
+          "intervals"
+        ],
+        "additionalProperties": true
+      },
+      "BanditsListOutput": {
+        "type": "object",
+        "properties": {
+          "arms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "factory_id": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "parent_arm_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "optimizer": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "config_json": {
+                  "type": "string"
+                },
+                "trials": {
+                  "type": "number"
+                },
+                "successes": {
+                  "type": "number"
+                },
+                "reward_sum": {
+                  "type": "number"
+                },
+                "total_cost_millicents": {
+                  "type": "number"
+                },
+                "updated_at": {
+                  "type": "string"
+                },
+                "proposal_json": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "baseline",
+                    "mipro",
+                    "gepa",
+                    "explore"
+                  ]
+                },
+                "ci95": {
+                  "type": "object",
+                  "properties": {
+                    "mean": {
+                      "type": "number"
+                    },
+                    "ciLow": {
+                      "type": "number"
+                    },
+                    "ciHigh": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "mean",
+                    "ciLow",
+                    "ciHigh"
+                  ],
+                  "additionalProperties": true
+                },
+                "freezeWindowPosts": {
+                  "type": "number"
+                },
+                "isLeader": {
+                  "type": "boolean"
+                },
+                "recommendedRetire": {
+                  "type": "boolean"
+                },
+                "onFrontier": {
+                  "type": "boolean"
+                },
+                "proposal": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "agent": {
+                          "type": "string"
+                        },
+                        "diagnosis": {
+                          "type": "string"
+                        },
+                        "before": {
+                          "type": "string"
+                        },
+                        "after": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "agent",
+                        "diagnosis",
+                        "before",
+                        "after"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "factory_id",
+                "slug",
+                "status",
+                "parent_arm_id",
+                "optimizer",
+                "config_json",
+                "trials",
+                "successes",
+                "reward_sum",
+                "total_cost_millicents",
+                "updated_at",
+                "proposal_json",
+                "role",
+                "ci95",
+                "freezeWindowPosts",
+                "isLeader",
+                "recommendedRetire",
+                "onFrontier",
+                "proposal"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "killAndSpawn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArmsVerdict"
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ArmsVerdict"
+                }
+              }
+            ]
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunMetric"
+            }
+          },
+          "gepa": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "howToEnable": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "factories": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "factoryId": {
+                      "type": "string"
+                    },
+                    "agents": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "proposal": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "runId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "instanceId": {
+                              "type": "string"
+                            },
+                            "underWay": {
+                              "type": "boolean"
+                            },
+                            "notice": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "runId",
+                            "status",
+                            "instanceId",
+                            "underWay",
+                            "notice"
+                          ],
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "factoryId",
+                    "agents",
+                    "proposal"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            },
+            "required": [
+              "enabled",
+              "howToEnable",
+              "factories"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "arms",
+          "killAndSpawn",
+          "metrics",
+          "gepa"
+        ],
+        "additionalProperties": true
+      },
       "BanditsCreateArmInput": {
         "type": "object",
         "properties": {
@@ -14159,10 +15780,10 @@
               {
                 "type": "string",
                 "enum": [
+                  "explore",
                   "baseline",
                   "gepa",
                   "mipro",
-                  "explore",
                   "custom"
                 ]
               },
@@ -14215,6 +15836,110 @@
           "configJson"
         ]
       },
+      "BanditArm": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "factory_id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "parent_arm_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "optimizer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "config_json": {
+            "type": "string"
+          },
+          "trials": {
+            "type": "number"
+          },
+          "successes": {
+            "type": "number"
+          },
+          "reward_sum": {
+            "type": "number"
+          },
+          "total_cost_millicents": {
+            "type": "number"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "proposal_json": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "factory_id",
+          "slug",
+          "status",
+          "parent_arm_id",
+          "optimizer",
+          "config_json",
+          "trials",
+          "successes",
+          "reward_sum",
+          "total_cost_millicents",
+          "updated_at",
+          "proposal_json"
+        ],
+        "additionalProperties": true
+      },
+      "BanditsCreateArmOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "arm": {
+            "$ref": "#/components/schemas/BanditArm"
+          },
+          "configHash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "arm",
+          "configHash"
+        ],
+        "additionalProperties": true
+      },
       "BanditsSelectInput": {
         "type": "object",
         "properties": {
@@ -14262,6 +15987,94 @@
           "factoryId"
         ]
       },
+      "BanditsSelectOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "selected": {
+            "type": "object",
+            "properties": {
+              "arm": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "baseline",
+                      "mipro",
+                      "gepa",
+                      "explore"
+                    ]
+                  },
+                  "version": {
+                    "type": "number"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "candidate",
+                      "retired"
+                    ]
+                  },
+                  "alpha": {
+                    "type": "number"
+                  },
+                  "beta": {
+                    "type": "number"
+                  },
+                  "windowPosts": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "id",
+                  "slug",
+                  "role",
+                  "version",
+                  "status",
+                  "alpha",
+                  "beta",
+                  "windowPosts"
+                ],
+                "additionalProperties": true
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "floor",
+                  "thompson"
+                ]
+              },
+              "draw": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "arm",
+              "reason",
+              "draw"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "ok",
+          "selected"
+        ],
+        "additionalProperties": true
+      },
       "BanditsDecayInput": {
         "type": "object",
         "properties": {
@@ -14296,6 +16109,29 @@
         },
         "required": []
       },
+      "BanditsDecayOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "updatedArms": {
+            "type": "number"
+          },
+          "decayFactor": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "updatedArms",
+          "decayFactor"
+        ],
+        "additionalProperties": true
+      },
       "BanditsSetArmStatusInput": {
         "type": "object",
         "properties": {
@@ -14311,6 +16147,34 @@
         "required": [
           "status"
         ]
+      },
+      "BanditsSetArmStatusOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "armId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "candidate",
+              "retired"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "armId",
+          "status"
+        ],
+        "additionalProperties": true
       },
       "BanditsTriggerGepaInput": {
         "type": "object",
@@ -14343,6 +16207,117 @@
           "factoryId"
         ]
       },
+      "BanditsTriggerGepaOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "runId": {
+            "type": "string"
+          },
+          "factoryId": {
+            "type": "string"
+          },
+          "parentArmId": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "learntFromRuns": {
+            "type": "number"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "runId",
+          "factoryId",
+          "parentArmId",
+          "agent",
+          "learntFromRuns",
+          "notice"
+        ],
+        "additionalProperties": true
+      },
+      "ServiceAccount": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "operator",
+              "worker"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "created_at",
+          "last_used_at",
+          "revoked_at"
+        ],
+        "additionalProperties": true
+      },
+      "ServiceAccountsListOutput": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceAccount"
+            }
+          }
+        },
+        "required": [
+          "accounts"
+        ],
+        "additionalProperties": true
+      },
       "ServiceAccountsCreateInput": {
         "type": "object",
         "properties": {
@@ -14361,6 +16336,48 @@
           "name",
           "role"
         ]
+      },
+      "ServiceAccountsCreateOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "account": {
+            "$ref": "#/components/schemas/ServiceAccount"
+          },
+          "tokenOnce": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "account",
+          "tokenOnce"
+        ],
+        "additionalProperties": true
+      },
+      "ServiceAccountsRevokeOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "account": {
+            "$ref": "#/components/schemas/ServiceAccount"
+          }
+        },
+        "required": [
+          "ok",
+          "account"
+        ],
+        "additionalProperties": true
       },
       "SessionsListOutput": {
         "type": "object",
@@ -17711,7 +19728,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesGetWorkflowViewOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -17761,7 +19785,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesSaveWorkflowViewOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -17803,7 +19834,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesResetWorkflowViewOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -19273,7 +21311,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersResolveCredentialsOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -19311,7 +21356,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersPollOAuthOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -19349,7 +21401,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersReportOAuthOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -19384,7 +21443,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersListOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -19424,7 +21490,14 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersCreateOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -19476,7 +21549,14 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersStartOAuthOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -19526,7 +21606,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersGetOAuthFlowOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -19586,7 +21673,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersSubmitOAuthCodeOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -19636,7 +21730,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersCancelOAuthOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -19678,7 +21779,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersClearApiKeyOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -19730,7 +21838,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersUpdateOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -19770,7 +21885,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersDeleteOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -20165,7 +22287,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksListOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -20205,7 +22334,14 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksCreateOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -20255,7 +22391,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksRemoveCaseOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -20307,10 +22450,24 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksAddCaseOutput"
+                }
+              }
+            }
           },
           "201": {
-            "description": "The run is a new case of the suite"
+            "description": "The run is a new case of the suite",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksAddCaseOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -20362,7 +22519,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksReplayOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -20414,7 +22578,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksPromoteOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -20456,7 +22627,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksGetOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -20496,7 +22674,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BenchmarksDeleteOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -20803,7 +22988,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsListOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -20845,7 +23037,14 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsCreateArmOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -20887,7 +23086,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsSelectOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -20929,7 +23135,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsDecayOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -20981,7 +23194,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsSetArmStatusOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -21023,7 +23243,14 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsTriggerGepaOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -21058,7 +23285,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceAccountsListOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -21098,7 +23332,14 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceAccountsCreateOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -21143,7 +23384,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceAccountsRevokeOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"

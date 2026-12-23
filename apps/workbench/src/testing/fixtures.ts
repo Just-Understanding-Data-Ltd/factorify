@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { defaultWorkflowDetailViewConfig, type Finding } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
-import type { BanditArmRow, FactoryRow, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../domain/types";
+import type { BanditArmRow, BanditsPageData, FactoryRow, GepaState, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../domain/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;
 const decodeEntry = Schema.decodeSync(RunEntrySchema);
@@ -128,12 +128,30 @@ export const armRow = (over: Partial<BanditArmRow> = {}): BanditArmRow => ({
   factory_id: "articles",
   slug: "dry",
   status: "active",
+  parent_arm_id: null,
   optimizer: null,
   config_json: "{}",
   trials: 3,
   successes: 1,
   reward_sum: 1,
+  total_cost_millicents: 0,
+  updated_at: "2026-12-21T07:00:00Z",
+  proposal_json: null,
+  role: "baseline",
+  ci95: { mean: 0.4, ciLow: 0, ciHigh: 1 },
+  freezeWindowPosts: 20,
+  isLeader: false,
+  recommendedRetire: false,
+  onFrontier: false,
+  proposal: null,
   ...over,
+});
+
+export const banditsData = (arms: ReadonlyArray<BanditArmRow>, gepa: Partial<GepaState> = {}): BanditsPageData => ({
+  arms,
+  killAndSpawn: {},
+  metrics: [],
+  gepa: { enabled: false, howToEnable: null, factories: [], ...gepa },
 });
 
 export const providerView = (providerId: string, over: Partial<ProviderCredentialView> = {}): ProviderCredentialView => ({
@@ -155,6 +173,17 @@ export const providerView = (providerId: string, over: Partial<ProviderCredentia
   activeOAuthFlow: null,
   ...over,
 });
+
+/** A run of the articles factory, added to a suite of its own. */
+export const frozenRun: AnswerOf<typeof cp.benchmarks.addBenchmarkCase> = {
+  ok: true,
+  createdNew: true,
+  suite: { id: "suite-1", name: "Golden", factory_id: "articles", description: "", baseline_arm_id: "arm-1", created_at: "2026-12-21T07:00:00Z", updated_at: "2026-12-21T07:00:00Z" },
+  addedCase: {
+    id: "case-1", suite_id: "suite-1", source_run_id: "run_1", title: "Tides", input_payload_json: "{}", input_sha256: "0123456789abcdef",
+    expected_verdict: null, baseline_score: 71, created_at: "2026-12-21T07:00:00Z",
+  },
+};
 
 /** The hierarchy of a run of article@1 with these entries. */
 export const workflowRunData = (

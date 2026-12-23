@@ -1,12 +1,12 @@
 import { describe, it } from "vitest";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
-import type { BanditArmRow, BanditsPageData, GepaState } from "./domain/types";
+import type { BanditArmRow, GepaState } from "./domain/types";
 import { SetBanditArmStatusCommand, TriggerGepaCommand } from "./queries";
 import { BanditsPage } from "./pages/bandits-page";
 import { navigatePush, WorkbenchRoute } from "./routes";
 import { anyAnswer, button } from "./testing";
-import { armRow, nobodySaidAnything } from "./testing/fixtures";
+import { armRow, banditsData, nobodySaidAnything } from "./testing/fixtures";
 
 const { text } = Locator;
 const { label } = HtmlLocator;
@@ -15,10 +15,7 @@ const proposal = { runId: "run_gepa_1", agent: "writer", diagnosis: "The point c
 const candidate = armRow({ id: "arm-2", slug: "dry-gepa-1", status: "candidate", optimizer: "gepa", proposal });
 
 const page = (gepa: Partial<GepaState>, arms: ReadonlyArray<BanditArmRow> = [armRow({ onFrontier: true })], factory?: string) => {
-  const data: BanditsPageData = {
-    arms,
-    gepa: { enabled: true, howToEnable: null, factories: [{ factoryId: "articles", agents: ["writer"], proposal: null }], ...gepa },
-  };
+  const data = banditsData(arms, { enabled: true, factories: [{ factoryId: "articles", agents: ["writer"], proposal: null }], ...gepa });
   return HtmlScene.start(BanditsPage, factory === undefined ? {} : { factory }).loaded("data", data).loaded("factories", []).loaded("annotations", nobodySaidAnything).loaded("providers", []);
 };
 
@@ -39,7 +36,7 @@ describe("GEPA in the workbench", () => {
   });
 
   it("links to the last proposal, and says when no worker can carry it out", () => {
-    const proposal = { runId: "run_gepa_9", status: "queued", notice: 'No online worker can ask "codex"' };
+    const proposal = { runId: "run_gepa_9", status: "queued", instanceId: "codex", underWay: true, notice: 'No online worker can ask "codex"' };
     page({ factories: [{ factoryId: "articles", agents: ["writer"], proposal }] })
       .expect(text('No online worker can ask "codex"')).toExist()
       .click(button("Last proposal: run_gepa_9 (queued)"))

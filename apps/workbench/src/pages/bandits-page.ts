@@ -160,9 +160,9 @@ export const BanditsPage = Html.component({
           {
             id: "role",
             header: "Role",
-            sortValue: (a) => a.role ?? "baseline",
+            sortValue: (a) => a.role,
             cellClass: "font-mono text-xs text-muted-foreground",
-            render: (a) => a.role ?? "baseline",
+            render: (a) => a.role,
           },
           {
             id: "status",
@@ -190,9 +190,9 @@ export const BanditsPage = Html.component({
           {
             id: "trials",
             header: "Trials",
-            sortValue: (a) => a.trials ?? 0,
+            sortValue: (a) => a.trials,
             cellClass: "font-mono text-xs",
-            render: (a) => String(a.trials ?? 0),
+            render: (a) => String(a.trials),
           },
           {
             id: "beta",
@@ -211,10 +211,8 @@ export const BanditsPage = Html.component({
             sortValue: (a) => armBelief(a).mean,
             cellClass: "font-mono text-xs",
             render: (a) => {
-              const { mean } = armBelief(a);
-              const lo = a.ci95?.ciLow ?? 0;
-              const hi = a.ci95?.ciHigh ?? 1;
-              return `${(mean * 100).toFixed(1)}% [${(lo * 100).toFixed(0)}-${(hi * 100).toFixed(0)}%]`;
+              const { mean, ciLow, ciHigh } = armBelief(a);
+              return `${(mean * 100).toFixed(1)}% [${(ciLow * 100).toFixed(0)}-${(ciHigh * 100).toFixed(0)}%]`;
             },
           },
         ];

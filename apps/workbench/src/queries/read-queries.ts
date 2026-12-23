@@ -4,7 +4,6 @@ import { Effect, Layer, Schema } from "effect";
 import { Query } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import {
-  BanditsPageDataSchema,
   DashboardSnapshotDataSchema,
   FactoryShapeSchema,
   WorkflowHierarchyDataSchema,
@@ -150,13 +149,13 @@ export class AnnotationsQuery extends Query.Service<AnnotationsQuery>()("workben
 }
 
 export class BanditsQuery extends Query.Service<BanditsQuery>()("workbench/Bandits", {
-  args: { factoryId: optStr },
-  success: BanditsPageDataSchema,
+  args: cp.bandits.listBandits.input.fields,
+  success: cp.bandits.listBandits.output,
   error: WorkbenchApiError,
   staleTime: "15 seconds",
   tags: [BanditsTag],
 }) {
-  static readonly layer = this.toLayer(({ factoryId }) => api.loadBandits(factoryId));
+  static readonly layer = this.toLayer((filter) => api.ask(cp.bandits.listBandits, filter));
 }
 
 export class EventsLogQuery extends Query.Service<EventsLogQuery>()("workbench/EventsLog", {

@@ -2,11 +2,11 @@ import { describe, it } from "vitest";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { reasoningOption } from "@factorify/provider-core/model";
-import type { BanditsPageData, FactoryRow } from "./domain/types";
+import type { FactoryRow } from "./domain/types";
 import { CreateBanditArmCommand } from "./queries";
 import { BanditsPage } from "./pages/bandits-page";
 import { anyAnswer, button } from "./testing";
-import { armRow, factoryRow, nobodySaidAnything, providerView } from "./testing/fixtures";
+import { armRow, banditsData, factoryRow, nobodySaidAnything, providerView } from "./testing/fixtures";
 
 const { inside, tag, text } = Locator;
 const { label } = HtmlLocator;
@@ -29,10 +29,7 @@ const articles: Partial<FactoryRow> = {
 };
 
 const page = (config: object, over: Partial<FactoryRow> = {}, providers = [claude, providerView("codex", { offered: null })]) => {
-  const data: BanditsPageData = {
-    arms: [armRow({ config_json: JSON.stringify(config) })],
-    gepa: { enabled: false, howToEnable: null, factories: [] },
-  };
+  const data = banditsData([armRow({ config_json: JSON.stringify(config) })]);
   return HtmlScene.start(BanditsPage, {})
     .loaded("data", data)
     .loaded("factories", [factoryRow("articles", { ...articles, ...over })])

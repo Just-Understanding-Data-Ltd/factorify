@@ -6,7 +6,7 @@ export const FactoryPayloadFieldSchema = Schema.Struct({
   label: Schema.String,
   type: Schema.Literals(["string", "number", "boolean", "enum"]),
   options: Schema.optional(Schema.Array(Schema.String)),
-  defaultValue: Schema.optional(Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
+  defaultValue: Schema.optional(Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])),
   description: Schema.optional(Schema.String),
 });
 export type FactoryPayloadField = typeof FactoryPayloadFieldSchema.Type;

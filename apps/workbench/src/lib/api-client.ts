@@ -11,27 +11,12 @@ import { WorkbenchApiError } from "@wb/domain/errors";
 import { pinnedWorkflow } from "@wb/domain/run-entries";
 import { attachmentUploadRequest } from "@wb/domain/upload";
 import {
-  ApiAckResponseSchema,
   AttachmentRefSchema,
-  BanditsPageDataSchema,
-  BenchmarkCaseAddedSchema,
-  BenchmarkPromoteResultSchema,
-  BenchmarkRunResultSchema,
-  BenchmarkSuiteCreatedSchema,
-  BenchmarkSuiteDetailViewSchema,
-  BenchmarkSuiteSummarySchema,
-  CreateBanditArmResponseSchema,
-  GepaAskedSchema,
-  ProviderCredentialViewSchema,
-  ProviderOAuthFlowResponseSchema,
-  ProviderResponseSchema,
   type AttachmentRef,
   type DashboardSnapshotData,
   type LatestWorkflowRun,
-  type WorkflowDetailViewConfig,
   type WorkflowHierarchyData,
 } from "@wb/domain/types";
-
 
 /** `call` leaves out what is undefined, so an optional field may be given as undefined. */
 type UndefinedToo<T> = { readonly [K in keyof T]: Partial<Pick<T, K>> extends Pick<T, K> ? T[K] | undefined : T[K] };
@@ -63,27 +48,6 @@ export const ask = <C extends UseCaseContract, A extends object>(
   controlPlane()
     .ask<UseCaseContract, A>(entry, filled(entry, input), options)
     .pipe(Effect.mapError(toWorkbenchError(entry.http.path)), Effect.map(({ value }) => value));
-
-/** The same for a contract that does not declare its answer yet: `schema` says what it is. */
-const call = <C extends UseCaseContract, A>(
-  schema: Schema.Decoder<A>,
-  entry: C,
-  input: Input<C> & object,
-): Effect.Effect<A, WorkbenchApiError> => {
-  const path = entry.http.path;
-  return controlPlane()
-    .call<UseCaseContract>(entry, filled(entry, input))
-    .pipe(
-      Effect.mapError(toWorkbenchError(path)),
-      Effect.flatMap(({ status, body }) =>
-        Schema.decodeUnknownEffect(schema)(body).pipe(
-          Effect.mapError(
-            (error) => new WorkbenchApiError({ status, message: `Unexpected response from ${path}: ${error.message}`, path }),
-          ),
-        ),
-      ),
-    );
-};
 
 const UploadResponseSchema = Schema.fromJsonString(Schema.Struct({ attachment: AttachmentRefSchema }));
 const decodeErrorBody = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ error: Schema.String })));
@@ -133,7 +97,6 @@ const DECISIONS = { good: "approved", bad: "rejected", rewind: "rewind" } as con
 
 export const listFactories = () => ask(cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
 export const listApprovals = () => ask(cp.approvals.listApprovals, {}).pipe(Effect.map((r) => r.approvals));
-
 const listRunEntries = (runId: string) => ask(cp.runs.listRunEntries, { runId }).pipe(Effect.map((r) => r.entries));
 
 export const loadDashboard = () =>
@@ -193,9 +156,6 @@ export const getLatestWorkflowRun = (factoryId: string) =>
     const latest: LatestWorkflowRun = { run, entries: yield* listRunEntries(run.id) };
     return { latest };
   });
-export const saveWorkflowView = (factoryId: string, config: WorkflowDetailViewConfig) =>
-  call(ApiAckResponseSchema, cp.factories.saveWorkflowView, { ...config, factoryId });
-export const resetWorkflowView = (factoryId: string) => call(ApiAckResponseSchema, cp.factories.resetWorkflowView, { factoryId });
 
 /** A verdict answers the review that waits. A note does not, and without a review either is a remark on the run. */
 export const submitReview = ({ runId, factoryId, approvalId, verdict, to, ...remarks }: ReviewAnswer): Effect.Effect<{ readonly ok: true }, WorkbenchApiError> => {
@@ -214,35 +174,3 @@ export const answerComparison = (answer: Omit<Input<typeof cp.comparisons.answer
 export const listEvents = (filters: Omit<Input<typeof cp.events.eventLog>, "limit">) => ask(cp.events.eventLog, { ...filters, limit: "40" });
 export const listAudit = (cursor?: string) => ask(cp.studio.listAudit, { cursor, limit: "30" });
 
-export const loadBandits = (factoryId?: string) => call(BanditsPageDataSchema, cp.bandits.listBandits, { factoryId });
-export const sampleBanditArm = (p: Input<typeof cp.bandits.selectBanditArm>) => call(ApiAckResponseSchema, cp.bandits.selectBanditArm, p);
-export const decayBandits = (factoryId?: string) => call(ApiAckResponseSchema, cp.bandits.decayBandits, { factoryId: factoryId || undefined });
-export const createBanditArm = (p: Input<typeof cp.bandits.createBanditArm>) => call(CreateBanditArmResponseSchema, cp.bandits.createBanditArm, p);
-export const setBanditArmStatus = (p: Input<typeof cp.bandits.setBanditArmStatus>) => call(ApiAckResponseSchema, cp.bandits.setBanditArmStatus, p);
-export const triggerGepa = (factoryId: string) => call(GepaAskedSchema, cp.bandits.triggerGepa, { factoryId });
-
-export const listProviders = () =>
-  call(Schema.Struct({ providers: Schema.Array(ProviderCredentialViewSchema) }), cp.providers.listProviders, {}).pipe(
-    Effect.map((r) => r.providers),
-  );
-export const createProvider = (p: Input<typeof cp.providers.createProvider>) => call(ProviderResponseSchema, cp.providers.createProvider, p);
-export const updateProvider = (providerId: string, p: Omit<Input<typeof cp.providers.updateProvider>, "providerId">) =>
-  call(ProviderResponseSchema, cp.providers.updateProvider, { ...p, providerId });
-export const clearProviderApiKey = (providerId: string) => call(ProviderResponseSchema, cp.providers.clearProviderApiKey, { providerId });
-export const deleteCustomProvider = (providerId: string) => call(ApiAckResponseSchema, cp.providers.deleteProvider, { providerId });
-export const startProviderOAuth = (providerId: string) => call(ProviderOAuthFlowResponseSchema, cp.providers.startProviderOAuth, { providerId });
-export const submitProviderOAuthCode = (providerId: string, flowId: string, code: string) =>
-  call(ProviderOAuthFlowResponseSchema, cp.providers.submitProviderOAuthCode, { providerId, flowId, code });
-export const cancelProviderOAuth = (providerId: string, flowId: string) =>
-  call(ProviderOAuthFlowResponseSchema, cp.providers.cancelProviderOAuth, { providerId, flowId });
-
-export const listBenchmarks = () =>
-  call(Schema.Struct({ suites: Schema.Array(BenchmarkSuiteSummarySchema) }), cp.benchmarks.listBenchmarks, {}).pipe(Effect.map((r) => r.suites));
-export const getBenchmarkDetail = (suiteId: string) => call(BenchmarkSuiteDetailViewSchema, cp.benchmarks.getBenchmark, { suiteId });
-export const createBenchmarkSuite = (p: Input<typeof cp.benchmarks.createBenchmark>) => call(BenchmarkSuiteCreatedSchema, cp.benchmarks.createBenchmark, p);
-export const addRunToBenchmark = (suiteId: string, runId: string) => call(BenchmarkCaseAddedSchema, cp.benchmarks.addBenchmarkCase, { suiteId, runId });
-export const removeBenchmarkCase = (suiteId: string, caseId: string) => call(ApiAckResponseSchema, cp.benchmarks.removeBenchmarkCase, { suiteId, caseId });
-export const runBenchmarkSuite = (suiteId: string, armIds?: ReadonlyArray<string>) =>
-  call(BenchmarkRunResultSchema, cp.benchmarks.replayBenchmark, { suiteId, armIds: armIds?.length ? armIds : undefined });
-export const promoteBenchmarkArm = (suiteId: string, armId: string) =>
-  call(BenchmarkPromoteResultSchema, cp.benchmarks.promoteBenchmarkArm, { suiteId, armId });

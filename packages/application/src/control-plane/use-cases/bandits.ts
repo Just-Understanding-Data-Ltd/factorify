@@ -53,9 +53,7 @@ export const listBandits = useCase({
           freezeWindowPosts: FREEZE_WINDOW_POSTS,
           isLeader: verdict?.leaderArmId === row.id,
           recommendedRetire: verdict?.retireArmIds.includes(row.id) ?? false,
-          /** No other active arm beats it on quality, agreement with people, cost and time at once. */
           onFrontier: frontier.has(row.id),
-          /** What a GEPA candidate changes, and why; null for every other arm. */
           proposal: proposalOf(row),
         };
       });
