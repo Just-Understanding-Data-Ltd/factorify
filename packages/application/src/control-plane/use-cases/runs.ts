@@ -105,7 +105,7 @@ export const getRunHierarchy = useCase({
       const signals = yield* deps.workflow.listSignalsForRun(runId);
       const workflowViewConfig = yield* deps.workflowViews.get(run.factory_id).pipe(Effect.mapError(fromDomainError));
       const attachments = yield* deps.runHierarchy.listAttachments(runId);
-      const pending = yield* deps.workflow.listPendingApprovals();
+      const pendingApprovals = yield* deps.workflow.listPendingApprovals(runId);
       return {
         run,
         breadcrumb,
@@ -121,7 +121,7 @@ export const getRunHierarchy = useCase({
         signals,
         workflowViewConfig,
         attachments,
-        pendingApprovals: pending.filter((approval) => approval.run_id === runId),
+        pendingApprovals,
       };
     }),
 });

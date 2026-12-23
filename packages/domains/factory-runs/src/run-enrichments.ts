@@ -7,6 +7,9 @@ import type { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId } from "@factorify/runtime";
 import { runEnrichments } from "./schema";
 
+/** What a worker keeps its measurements of published media under, and where a review page looks for them. */
+export const MEDIA_PROBE_ENRICHER = "core-media-probe";
+
 export type RunEnrichment = typeof runEnrichments.$inferSelect;
 
 export interface RunEnrichmentInput {

@@ -290,13 +290,13 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
       });
     }),
 
-  /** Gates waiting for a reviewer, oldest first. */
-  listPendingApprovals: (): Effect.Effect<ReadonlyArray<ApprovalGate>, ControlPlaneError> =>
+  /** Gates waiting for a reviewer, of one run or of all, oldest first. */
+  listPendingApprovals: (runId?: string): Effect.Effect<ReadonlyArray<ApprovalGate>, ControlPlaneError> =>
     attempt("all", () =>
       db
         .select()
         .from(approvalGates)
-        .where(eq(approvalGates.status, "pending"))
+        .where(and(eq(approvalGates.status, "pending"), runId === undefined ? undefined : eq(approvalGates.run_id, runId)))
         .orderBy(asc(approvalGates.created_at))
         .all(),
     ),

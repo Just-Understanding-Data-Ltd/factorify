@@ -297,11 +297,6 @@ export const probeSingleMediaFile = (filePath: string, index: number): Effect.Ef
     return { ...still, mediaKind, hasVideo: mediaKind === "video", hasAudio: mediaKind === "audio" };
   });
 
-export const probeMediaItems = (
-  filePaths: ReadonlyArray<string>,
-): Effect.Effect<ReadonlyArray<MediaItemProbe>> =>
-  Effect.forEach(filePaths, (fp, idx) => probeSingleMediaFile(fp, idx), { concurrency: 4 });
-
 export const summarizeProbedItems = (items: ReadonlyArray<MediaItemProbe>): ProbedArraySummary => ({
   itemCount: items.length,
   totalBytes: items.reduce((acc, it) => acc + it.sizeBytes, 0),

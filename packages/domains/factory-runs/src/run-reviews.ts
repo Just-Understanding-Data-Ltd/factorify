@@ -11,6 +11,7 @@ import { rewindTargetOf } from "./approval-gates";
 import { runAiPassed } from "./control-plane-runs";
 import { artifactUrl } from "./published-file";
 import { entryWait, listRunEntries, liveEntries, placesToGoBack } from "./run-entries";
+import { MEDIA_PROBE_ENRICHER } from "./run-enrichments";
 import { findRunRow } from "./run-list";
 import { isTerminalRunStatus } from "./run-status";
 import { runInput } from "./run-version-pin";
@@ -84,7 +85,7 @@ const reviewFiles = (db: ControlPlaneSqlite, runId: string, entries: ReadonlyArr
   const measured = db
     .select()
     .from(runEnrichments)
-    .where(and(eq(runEnrichments.run_id, runId), eq(runEnrichments.enricher_id, "core-media-probe")))
+    .where(and(eq(runEnrichments.run_id, runId), eq(runEnrichments.enricher_id, MEDIA_PROBE_ENRICHER)))
     .orderBy(asc(runEnrichments.updated_at), asc(sql`rowid`))
     .all()
     .flatMap(({ items_json, updated_at: at }) =>

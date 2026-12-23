@@ -161,6 +161,8 @@ describe("durable workflow approval gates", () => {
     // The run is off its worker: it cannot be held a second time.
     expect(holdAtReview(db, { runId: "r1", gateId: "final" })).toBe("");
     expect(await run(workflow.listPendingApprovals())).toHaveLength(1);
+    expect(await run(workflow.listPendingApprovals("r1"))).toHaveLength(1);
+    expect(await run(workflow.listPendingApprovals("r2"))).toEqual([]);
   });
 
   it("resolves the gate a plain human_approval signal answers, scoring the AI against the rubric's pass mark", async () => {

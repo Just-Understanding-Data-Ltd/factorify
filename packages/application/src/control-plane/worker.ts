@@ -32,6 +32,7 @@ export {
   type FactoryEventType,
   pinnedWorkflow,
   makeFactoryEventEnvelope,
+  MEDIA_PROBE_ENRICHER,
   putR2File,
   type R2S3Config,
   sha256OfFile,
