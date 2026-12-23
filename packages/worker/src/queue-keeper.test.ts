@@ -250,6 +250,19 @@ describe("room on a GPU that two queues share", () => {
     expect(waits.settled()).toBe(false);
   });
 
+  // @spec INV-WF-064
+  it("is refused for two queues together only until there is enough, whoever may come for it then", async () => {
+    const queues = keeper({ film, render: { slots: 2, memoryGb: 30 } });
+    const refused = () => Effect.runPromise(queues.claimWithRoom((_, noRoomFor) => Effect.succeed({ job: null, noRoomFor }))).then(({ noRoomFor }) => noRoomFor);
+    queues.look(roomy);
+    const first = taking(queues, ["render"]);
+    await first.answer();
+    await taking(queues, ["film", "render"]).answer();
+    expect(await refused()).toEqual([["film", "render"]]);
+    await first.leave();
+    expect(await refused()).toEqual([]);
+  });
+
   // @spec INV-WF-062
   it("is offered to the run it was kept for, also when a step of another run was refused a part of that", async () => {
     const queues = keeper({ film, render: { slots: 2, memoryGb: 30 }, agent: 1 });
@@ -264,6 +277,24 @@ describe("room on a GPU that two queues share", () => {
     const offered = await Effect.runPromise(queues.claimWithRoom((free, noRoomFor) => Effect.succeed({ job: {}, free, noRoomFor })));
     expect(offered).toMatchObject({ free: all, noRoomFor: [] });
     expect(await taking(queues, all).answer()).toBe("taken");
+  });
+
+  // @spec INV-WF-062
+  it("goes to a run that is handed over before the one it was kept for, which keeps its turn", async () => {
+    const queues = keeper({ film, agent: 1 });
+    const both = ["film", "agent"];
+    const first = taking(queues, ["film"]);
+    await first.answer();
+    await claim(queues, both);
+    clock.atMs = 5 * MINUTE_MS;
+    await first.leave();
+    // An older run is ahead of it in line again, as after a wait. Refused here, it would be handed over again without end.
+    expect(await Effect.runPromise(queues.claimWithRoom((free) => Effect.succeed({ job: {}, free })))).toMatchObject({ free: both });
+    const older = taking(queues, ["film"]);
+    expect(await older.answer()).toBe("taken");
+    await older.leave();
+    expect(await taking(queues, ["film"]).answer()).toBe("elsewhere");
+    expect(await taking(queues, both).answer()).toBe("taken");
   });
 
   // @spec INV-WF-062
@@ -286,10 +317,12 @@ describe("room on a GPU that two queues share", () => {
     const queues = keeper({ film, thumb });
     clock.atMs = 14_900;
     await taking(queues, ["film"]).answer();
-    clock.atMs = 15_000;
-    queues.look(roomy);
-    expect(await taking(queues, ["thumb"]).answer()).toBe("elsewhere");
-    clock.atMs = 25_000;
+    for (const atMs of [15_000, 24_899]) {
+      clock.atMs = atMs;
+      queues.look(roomy);
+      expect(await taking(queues, ["thumb"]).answer()).toBe("elsewhere");
+    }
+    clock.atMs = 24_900;
     queues.look(roomy);
     expect(await taking(queues, ["thumb"]).answer()).toBe("taken");
   });

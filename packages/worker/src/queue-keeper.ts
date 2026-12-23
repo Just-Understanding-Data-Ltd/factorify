@@ -103,6 +103,8 @@ export const makeQueueKeeper = (
   let waiting: ReadonlyArray<Asking> = [];
   /** The first run in line on the control plane, while this worker has no room for it. */
   let passedOver: WaitingTask | undefined;
+  /** Whether the run that was handed over last is that one, or comes before it: the control plane passed over none. */
+  let isFirst = false;
   /** What steps needed that found no room, though each of their queues may have some. */
   let refused: ReadonlyArray<ReadonlyArray<string>> = [];
   /** Whether that run could come here now: a worker with as many runs as it may have asks for none. */
@@ -213,8 +215,11 @@ export const makeQueueKeeper = (
         Effect.acquireRelease(
           Effect.sync((): Asking => {
             // A run that was passed over comes with its next step alone, and has its turn by when it was first told of.
+            // So has one that is handed over before it: the room kept for a run behind it must not keep it out.
             const turn = !wait && passedOver && sameQueues(passedOver.queues, wanted) ? passedOver : undefined;
-            const asking = { queues: wanted, sinceMs: turn?.sinceMs ?? clock(), started, run };
+            const before = turn ?? (!wait && isFirst ? passedOver : undefined);
+            if (!wait) isFirst = false;
+            const asking = { queues: wanted, sinceMs: before?.sinceMs ?? clock(), started, run };
             waiting = [...waiting, asking].sort((a, b) => a.sinceMs - b.sinceMs);
             if (turn) passedOver = undefined;
             startThoseThatMay();
@@ -245,6 +250,7 @@ export const makeQueueKeeper = (
 
   const hear = ({ job, passedOver: needs = [] }: ClaimAnswer) => {
     const wanted = queuesOf(needs);
+    isFirst = job !== null && needs.length === 0;
     if (wanted.length > 0) {
       const before = passedOver && sameQueues(passedOver.queues, wanted) ? passedOver : undefined;
       passedOver = before ?? { queues: wanted, sinceMs: clock(), isAway: true };

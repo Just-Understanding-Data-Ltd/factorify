@@ -342,7 +342,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-062
-    rule: "When a task has waited five minutes, no other shall take the room it needs until it has started, unless a run goes on with the room it has (INV-WF-070). This holds also when its run waits on the control plane as the first in line, and when it needs several queues that each have room but not for all of them together. Of several queues it needs, the room shall be kept in one after the other, the GPU last. A task that is larger than the memory there is shall run alone."
+    rule: "When a task has waited five minutes, no other shall take the room it needs until it has started, unless a run goes on with the room it has (INV-WF-070). This holds also when its run waits on the control plane as the first in line, and when it needs several queues that each have room but not for all of them together. A run that the control plane hands over before that one shall go before it here too. Of several queues it needs, the room shall be kept in one after the other, the GPU last. A task that is larger than the memory there is shall run alone."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
