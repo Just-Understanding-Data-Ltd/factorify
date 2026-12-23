@@ -11,7 +11,7 @@ afterEach(() => vi.unstubAllGlobals());
 const pages = [
   { path: "/workflows", link: "Workflows", field: HtmlLocator.placeholder("Search Run ID, title, or step...") },
   { path: "/queue", link: "Queue", field: HtmlLocator.placeholder("Filter by Run ID, title, or step...") },
-  { path: "/annotations", link: "Annotations", field: HtmlLocator.label("Search annotations") },
+  { path: "/annotations", link: "Annotations", field: HtmlLocator.label("Search notes, tags, fields and runs...") },
 ];
 
 it.each(pages)("$path keeps a space that ends what is typed, and follows a link to the page", ({ path, link, field }) => {

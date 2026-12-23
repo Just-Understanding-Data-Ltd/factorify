@@ -3,12 +3,11 @@ import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { chosenFactory } from "@wb/domain/factory-choice";
 import { QueryView } from "@wb/components/shell/query-view";
-import { FactoryFilter, factoryOptions } from "@wb/components/shared/factory-filter";
+import { FactoryFilter, factoryOptions, SearchFilter } from "@wb/components/shared/factory-filter";
 import { PageHeader } from "@wb/components/shared/page-title";
 import { runColumns } from "@wb/components/shared/run-columns";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
-import { Input } from "@wb/components/ui/input";
 import { NativeSelect } from "@wb/components/ui/native-select";
 import { DataTable } from "@wb/components/ui/data-table";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/domain/table-url-state";
@@ -173,11 +172,7 @@ export const QueuePage = Html.component({
       ),
 
       h.div.class("flex flex-wrap items-center gap-2").children(
-        Input(h, {
-          class: "h-8 flex-1 min-w-[180px] text-xs",
-          props: { value: h.props.q ?? "" },
-          onUpdate: ({ value }) => QueueMsg.SearchChanged({ value }),
-        }).attr("placeholder", "Filter by Run ID, title, or step..."),
+        SearchFilter(h, "Filter by Run ID, title, or step...", h.props.q, ({ value }) => QueueMsg.SearchChanged({ value })),
         FactoryFilter(h, factories, h.props.factory, ({ value }) => QueueMsg.SetFactory({ factory: value })),
       ),
 
