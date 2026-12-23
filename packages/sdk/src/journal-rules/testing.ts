@@ -363,6 +363,21 @@ export const journalRules: ReadonlyArray<JournalRule> = [
     }),
   },
   {
+    rule: "a run whose work a person looks at afterwards never waits for a review, and ends as its workflow does, whatever a verdict said",
+    check: Effect.fnUntraced(function* (open, same) {
+      for (const [outcome, status] of [[ok("the work"), "completed"], [failed("no_stock"), "failed"]] as const) {
+        const trial = yield* open({ approvalMode: "review_after", autoApproveMinScore: 90 });
+        const run = yield* trial.claim;
+        same(isAutomatic(yield* run.askWait(review("plan"))), true, "before anything was judged");
+        yield* judged(run, "judge-1", 10, 2);
+        same(isAutomatic(yield* run.askWait(review("ok"))), true, "of work that was turned down");
+        yield* judged(run, "judge-2", 0, 3);
+        yield* run.finish({ outcome });
+        same(yield* trial.status, status);
+      }
+    }),
+  },
+  {
     rule: "a review waits for a person, or passes by the factory's rule",
     check: Effect.fnUntraced(function* (open, same) {
       const auto = { approvalMode: "auto_approve" } as const;

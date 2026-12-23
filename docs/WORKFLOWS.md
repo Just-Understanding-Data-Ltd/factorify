@@ -204,7 +204,15 @@ yield* humanReview("approve", { rewindTo: "draft-1", show: draft.value });
 
 The run waits, without holding a worker, until someone approves it, rejects it or sends it back with a note, on the workbench's Review page. Sending it back to a step forgets that step and everything that started after it finished. `agent` adds what the reviewer said to its prompt by itself, and a handler of your own finds it in `StepContext`'s `feedback`.
 
-With `approvalMode: "auto_approve"` on the factory, a review passes by itself when the last verdict did, or when nothing judged the work.
+Whether a run waits at all is the factory's `approvalMode`:
+
+| `approvalMode` | A review | A last verdict below the pass mark |
+| --- | --- | --- |
+| `"needs_human_approve"`, the default | waits for a person | fails the run, unless a person approved the work since |
+| `"auto_approve"` | passes by itself when the last verdict did, or when nothing judged the work. Otherwise it waits | the same |
+| `"review_after"` | never waits | fails nothing |
+
+With `"review_after"` every run goes on to its end, and you approve or reject what came out, under **Finished** on the Review page. So whatever the workflow does after its review, such as publishing, happens before anybody has looked.
 
 ### A review page of your own
 
@@ -417,7 +425,7 @@ defineFactory({ id: "notes", workflow: noteV2, previousWorkflows: [noteV1] /* ..
 
 When a run under way meets changed code without a new version, it goes on as well as it can. A renamed step is done, and paid for, again. The run's page and `pnpm factorify diagnose <run>` then say which step was started and which finished one was left out. They cannot tell when the run was resumed or sent back and the finished step came after what is done again: the workflow may then have gone another way for a good reason.
 
-A run also keeps the pass mark and the criteria of the rubric it was created with, on every attempt and after a resume. When you change the rubric, the change counts for new runs. To judge an item by the new one, queue it again under another title, since the same title and input would be skipped. Benchmarks, and GEPA when it looks for what to improve, always go by the rubric as it stands. The factory's `approvalMode` and `autoApproveMinScore` are not kept: a change counts at once, so a factory that starts to ask a person asks for the runs under way too.
+A run also keeps the pass mark and the criteria of the rubric it was created with, on every attempt and after a resume. When you change the rubric, the change counts for new runs. To judge an item by the new one, queue it again under another title, since the same title and input would be skipped. Benchmarks, and GEPA when it looks for what to improve, always go by the rubric as it stands. Who approves the work is not kept: a change of that counts at once, so a factory that starts to ask a person asks for the runs under way too.
 
 To know before you deploy, give `replayRun` of `@factorify/sdk/testing` the changed workflow, a run's `input` and its `entries` (`pnpm factorify cp runs.entries --runId <run>`). It carries nothing out, and answers whether they still fit.
 

@@ -150,6 +150,7 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, tro
           if (!kept(entry) && same(found, entry)) complain(`${about}: "${entry.name}" should have been forgotten`);
         }
         if (new Set(after.pendingReviews).size !== after.pendingReviews.length) complain(`${about}: a review is pending twice: ${after.pendingReviews.join()}`);
+        if (rule.approvalMode === "review_after" && after.pendingReviews.length > 0) complain(`${about}: ${after.pendingReviews.join()} is pending, though the work is looked at afterwards`);
         for (const { name, kind, finishedSeq } of after.entries) {
           if (kind !== "signal" || finishedSeq === undefined || before.entries.some((entry) => entry.finishedSeq === finishedSeq)) continue;
           taken.set(name, (taken.get(name) ?? 0) + 1);
@@ -467,6 +468,7 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, tro
               const wasCancel = cancelling;
               cancelling = false;
               if (!ENDED.includes(after.status) || (after.status === "cancelled") !== wasCancel) complain(`finish made the run ${after.status}`);
+              if (rule.approvalMode === "review_after" && !wasCancel && (after.status === "completed") !== result.outcome.ok) complain(`the run is ${after.status}, though its workflow ended ${result.outcome.ok ? "well" : "badly"}`);
               const finished = (name: string) => after.entries.some((entry) => entry.name === name && entry.outcome);
               for (const name of by.undoable) {
                 if (!result.outcome.ok && !wasCancel && !finished(undoName(name))) complain(`${name} was not undone though the workflow failed`);

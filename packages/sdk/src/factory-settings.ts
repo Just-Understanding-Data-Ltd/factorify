@@ -92,8 +92,8 @@ export const measuredLearning = ({ learnFrom }: Improve, reward: RewardFormula |
   return Result.succeed({ formula: reward, minRuns, worst, best });
 };
 
-/** Whether reviews wait for a person or pass by themselves. */
-const ApprovalModeSchema = Schema.Literals(["needs_human_approve", "auto_approve"]);
+/** Whether reviews wait for a person, pass by themselves when the work is good enough, or never hold a run, whose work a person then judges once it is done. */
+export const ApprovalModeSchema = Schema.Literals(["needs_human_approve", "auto_approve", "review_after"]);
 export type ApprovalMode = typeof ApprovalModeSchema.Type;
 
 export const ArmStatusSchema = Schema.Literals(["active", "candidate", "retired"]);

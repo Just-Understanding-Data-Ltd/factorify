@@ -60,7 +60,7 @@ export interface MemoryRunOptions {
   readonly arm?: Schema.JsonObject;
   readonly rubric?: string;
   readonly passMark?: number;
-  /** Whether reviews wait for a person (the default) or pass by the factory's rule, as in `defineFactory`. */
+  /** Who approves the work: a person by default, as in `defineFactory`. */
   readonly approvalMode?: ApprovalMode;
   /** The score a review needs to pass by itself, as in `defineFactory`. */
   readonly autoApproveMinScore?: number;
@@ -115,6 +115,7 @@ const isWork = ({ kind, name }: MemoryEntry): boolean => (kind === "step" || kin
 
 export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   const { runId = "run-1", maxAttempts = 5, passMark = 80, approvalMode, autoApproveMinScore } = options;
+  const rule = { approvalMode, autoApproveMinScore, passMark };
   const entries = new Map<string, MemoryEntry>();
   const forgotten: Array<MemoryEntry> = [];
   const diverged: Array<ReturnType<MemoryRun["diverged"]>[number]> = [];
@@ -323,7 +324,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           if (!asked && wait.kind === "signal" && wait.name === HUMAN_APPROVAL_SIGNAL) return refuse(`"${wait.name}" is how a review is decided`);
           const entry = asked ?? started(wait.name, wait.kind, insteadOf, wait);
           if (isRefusal(entry)) return entry;
-          if (!asked && wait.kind === "review" && passesByRule({ approvalMode, autoApproveMinScore, passMark }, lastVerdict())) {
+          if (!asked && wait.kind === "review" && passesByRule(rule, lastVerdict())) {
             finish(entry, { ok: true, value: { by: "system:auto_approve", note: "Approved by the factory's rule", automatic: true } });
           }
           if (wait.kind === "signal" && !entry.outcome) {
@@ -361,8 +362,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
       finish: ({ outcome, signalsGivenUp = [] }) =>
         leased(() => {
           if (isTooLarge(outcome)) return refuse("The value of the run is too large");
-          const verdict = lastVerdict();
-          const down = outcome.ok && verdict && !verdict.approvedSince ? turnedDown(verdict, passMark) : undefined;
+          const down = outcome.ok ? turnedDown(rule, lastVerdict()) : undefined;
           givenUp = signalsGivenUp;
           ended = down ? { ok: false, error: down } : copy(outcome);
           status = cancelling ? "cancelled" : ended.ok ? "completed" : "failed";

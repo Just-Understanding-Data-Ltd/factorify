@@ -345,14 +345,22 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       }).pipe(orLog);
     });
 
+  /** What the factory says of who approves this run's work, as it stands now. */
+  const ruleOf = ({ approval_mode: approvalMode, auto_approve_min_score: autoApproveMinScore, pass_threshold: passMark }: LeasedRun) => ({
+    approvalMode,
+    autoApproveMinScore,
+    passMark,
+  });
+
   /** Whether the factory's rule passes a review of this run, and why, for the reviewer and for whoever looks back. */
   const judgeReview = (run: LeasedRun): { readonly passed: boolean; readonly reason: string } => {
-    const { approval_mode: approvalMode, auto_approve_min_score: autoApproveMinScore, pass_threshold: passMark } = run;
+    const rule = ruleOf(run);
     const verdict = lastVerdict(liveEntries(orm, run.runId));
-    const passed = passesByRule({ approvalMode, autoApproveMinScore, passMark }, verdict);
-    if (approvalMode !== "auto_approve") return { passed, reason: "A person decides on this factory's work" };
+    const passed = passesByRule(rule, verdict);
+    if (rule.approvalMode === "review_after") return { passed, reason: "Nobody was asked. A person approves or rejects this factory's work once it is done." };
+    if (rule.approvalMode !== "auto_approve") return { passed, reason: "A person decides on this factory's work" };
     const scored = verdict
-      ? `It scored ${verdict.score} with ${counted(verdict.blockers, "hard blocker")}, and the rule asks for ${autoApproveMinScore ?? passMark} with none.`
+      ? `It scored ${verdict.score} with ${counted(verdict.blockers, "hard blocker")}, and the rule asks for ${rule.autoApproveMinScore ?? rule.passMark} with none.`
       : "Nothing scored it.";
     return { passed, reason: `${passed ? "Approved" : "Not approved"} by the factory's rule. ${scored}` };
   };
@@ -621,7 +629,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             verdict: lastVerdict(liveEntries(orm, runId)),
           },
       );
-      const down = verdict && !verdict.approvedSince ? turnedDown(verdict, run.pass_threshold) : undefined;
+      const down = turnedDown(ruleOf(run), verdict);
       const failure = outcome.ok ? down : outcome.error;
       const value = outcome.ok ? outcome.value : null;
       // Work a judge turned down is kept too, so a person can look at it and overrule the judge.

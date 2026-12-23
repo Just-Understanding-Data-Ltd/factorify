@@ -60,7 +60,11 @@ export interface FactoryDefinition<Name extends string = string> {
     readonly config: ArmConfig<NoInfer<Name>>;
   }>;
   readonly version?: string;
-  /** Whether reviews wait for a person (the default) or pass by themselves, unless a verdict turned the work down. */
+  /**
+   * Whether reviews wait for a person (the default), pass by themselves unless a verdict turned the work down
+   * ("auto_approve"), or never hold a run ("review_after"): then every run goes on to its end, whatever it scored,
+   * and a person approves or rejects what came out. Whoever runs the factory can choose another one in the workbench.
+   */
   readonly approvalMode?: ApprovalMode;
   /** The score a review needs to pass by itself under "auto_approve". Without it, a verdict needs the rubric's pass mark, and work without one passes. */
   readonly autoApproveMinScore?: number;

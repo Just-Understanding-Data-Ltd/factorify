@@ -147,6 +147,19 @@ describe("verdicts", () => {
       "ready: Approved by the factory's rule. Nothing scored it.",
     ]);
   })));
+
+  // @spec INV-WF-105
+  it("holds no run and fails none where a person judges the work afterwards, and still keeps its score", () => Effect.runPromise(Effect.gen(function* () {
+    yield* registerVerticalPlugin(t.db, { id: "after", name: "After", version: "1", rubrics: [], arms: [], factories: [factory("after", { approvalMode: "review_after" })] });
+    const run = yield* t.begin("r1", "after");
+    yield* run.judge("judge", 20, 1);
+    const reason = "Nobody was asked. A person approves or rejects this factory's work once it is done.";
+    expect(yield* run.ask(review("ok"))).toEqual({ state: "ready", outcome: ok({ by: "system:auto_approve", note: reason, automatic: true }) });
+    yield* run.judge("judge-again", 10, 2);
+    expect(yield* run.finish()).toBe("passed");
+    expect(t.runRow("r1")).toMatchObject({ rubric_score: 10, blocker_count: 2, last_error: null });
+    expect(reasonsIn("r1")).toEqual([reason]);
+  })));
 });
 
 describe("going back", () => {

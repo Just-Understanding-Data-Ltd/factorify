@@ -18,7 +18,7 @@ import { makeTroubles } from "./troubles";
 
 export type { OpenHistoryTrial } from "./carry-out/testing";
 
-const RULES = [{}, {}, { approvalMode: "auto_approve" }, { approvalMode: "auto_approve", autoApproveMinScore: 90 }] as const satisfies ReadonlyArray<ApprovalRule>;
+const RULES = [{}, {}, { approvalMode: "auto_approve" }, { approvalMode: "auto_approve", autoApproveMinScore: 90 }, { approvalMode: "review_after" }] as const satisfies ReadonlyArray<ApprovalRule>;
 
 const printHistory = ({ seed, rule, program, troubles }: History): string =>
   [

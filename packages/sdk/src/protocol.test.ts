@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { passesByRule } from "./protocol";
+import { passesByRule, turnedDown } from "./protocol";
 
 const scored = (score: number, blockers = 0) => ({ score, blockers });
 
@@ -24,5 +24,25 @@ describe("the factory's rule for a review", () => {
     for (const approvalMode of ["needs_human_approve", null, undefined]) {
       expect(passesByRule({ ...rule, approvalMode }, scored(100))).toBe(false);
     }
+  });
+
+  it("holds nothing when a person looks at the work afterwards, whatever it scored", () => {
+    const after = { ...rule, approvalMode: "review_after" };
+    expect([undefined, scored(100), scored(3, 2)].map((verdict) => passesByRule(after, verdict))).toEqual([true, true, true]);
+  });
+});
+
+describe("work that its last verdict turned down", () => {
+  const verdict = { name: "check", score: 40, blockers: 1, approvedSince: false };
+  const ends = (approvalMode: string, last?: typeof verdict) => turnedDown({ approvalMode, passMark: 80 }, last)?.signature;
+
+  it("fails the run, unless somebody or the factory's rule approved it since", () => {
+    for (const approvalMode of ["needs_human_approve", "auto_approve"]) {
+      expect([ends(approvalMode, verdict), ends(approvalMode, { ...verdict, approvedSince: true }), ends(approvalMode)]).toEqual(["below_pass_mark", undefined, undefined]);
+    }
+  });
+
+  it("fails nothing when a person looks at the work afterwards", () => {
+    expect(ends("review_after", verdict)).toBeUndefined();
   });
 });

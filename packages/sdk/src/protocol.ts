@@ -127,28 +127,36 @@ export type EntryOutcome = typeof EntryOutcomeSchema.Type;
 export const passes = ({ score, blockers }: { readonly score: number; readonly blockers: number }, passMark: number): boolean =>
   score >= passMark && blockers === 0;
 
+/** What a factory says about who approves its work, with the pass mark of the run. */
+interface ReviewRule {
+  readonly approvalMode?: string | null | undefined;
+  readonly autoApproveMinScore?: number | null | undefined;
+  readonly passMark: number;
+}
+
+/** Whether a person judges the work once it is done, so that neither a review nor a verdict stops a run. */
+const isJudgedAfter = ({ approvalMode }: ReviewRule): boolean => approvalMode === "review_after";
+
 /**
  * Whether a review passes by the factory's rule, with nobody asked. The factory's own minimum always counts;
  * the run's pass mark only for work that something scored.
  */
-export const passesByRule = (
-  rule: { readonly approvalMode?: string | null | undefined; readonly autoApproveMinScore?: number | null | undefined; readonly passMark: number },
-  verdict: { readonly score: number; readonly blockers: number } | undefined,
-): boolean => {
+export const passesByRule = (rule: ReviewRule, verdict: { readonly score: number; readonly blockers: number } | undefined): boolean => {
+  if (isJudgedAfter(rule)) return true;
   const mark = rule.autoApproveMinScore ?? (verdict ? rule.passMark : undefined);
   return rule.approvalMode === "auto_approve" && (mark === undefined || (verdict !== undefined && passes(verdict, mark)));
 };
 
-/** What a run ends with whose last verdict does not pass, when nobody approved the work since. */
+/** What a run fails with although its workflow ended well: its last verdict does not pass, and nobody approved the work since. */
 export const turnedDown = (
-  verdict: { readonly name: string; readonly score: number; readonly blockers: number },
-  passMark: number,
+  rule: ReviewRule,
+  verdict: { readonly name: string; readonly score: number; readonly blockers: number; readonly approvedSince: boolean } | undefined,
 ): EntryError | undefined =>
-  passes(verdict, passMark)
+  verdict === undefined || verdict.approvedSince || isJudgedAfter(rule) || passes(verdict, rule.passMark)
     ? undefined
     : {
         signature: "below_pass_mark",
-        message: `"${verdict.name}" scored ${verdict.score} with ${verdict.blockers} blockers; the pass mark is ${passMark} with none`,
+        message: `"${verdict.name}" scored ${verdict.score} with ${verdict.blockers} blockers; the pass mark is ${rule.passMark} with none`,
       };
 
 /** How the work did on one criterion of its rubric. An eval's value holds these when it was judged by criterion. */
