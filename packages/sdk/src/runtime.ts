@@ -25,7 +25,11 @@ export class StepContext extends Context.Service<
     readonly attempt: number;
     /** The settings of the arm this run tries. */
     readonly arm: Schema.JsonObject;
-    /** The same each time this step runs, for a service that must not do the same paid thing twice. */
+    /**
+     * The same each time this step runs, for a service that must not do the same paid thing twice. Also after the
+     * run was sent back: the steps after the one it went back to are done again, and must not pay again. Where the
+     * step should then do new work, add a hash of what it sends and of `feedback`.
+     */
     readonly idempotencyKey: string;
     /** An earlier attempt started this step and did not finish it: files it made and things it did may remain. */
     readonly startedBefore: boolean;

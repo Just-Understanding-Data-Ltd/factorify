@@ -83,6 +83,14 @@ The worker calls your function from the top after every wait, retry or crash. Fi
 
 A finished step never runs again, but one that was under way in a crash does. Give each paid or visible call a step of its own, and pass on `idempotencyKey` so that the service can tell a repeat. `generate` does this for you.
 
+The key stays the same when a reviewer sends the run back, or a payment that comes after the step it was sent back to would be made twice. Where the step should then do new work, add a hash of what you send, and of the `feedback`, which only the step that was sent back gets:
+
+```ts
+const key = `${idempotencyKey}/${createHash("sha256").update(JSON.stringify([order, feedback ?? null])).digest("hex")}`;
+```
+
+A step that sends the same thing again is still recognised as a repeat.
+
 ## Agents
 
 ```ts
@@ -127,7 +135,7 @@ const lookUpPrice = Tool("look_up_price", {
 yield* agent("offer", { prompt: "Write an offer for A1.", tools: [lookUpPrice] }); // or on the Agent itself
 ```
 
-`run` may do what a handler may. When it fails, the agent is told why and goes on. A step that is tried again may call a tool twice, so one that changes something must be safe to repeat.
+`run` may do what a handler may. When it fails, the agent is told why and goes on. A step that is tried again may call a tool twice, so one that changes something must be safe to repeat. Every call within a step sees the same `idempotencyKey`, so add what was asked for: `${idempotencyKey}/${sku}`.
 
 Claude Code, Codex, pi, OpenCode and services with OpenAI's chat API take tools. With Cursor, Kiro, Antigravity and T3 Code the step fails before the agent starts.
 

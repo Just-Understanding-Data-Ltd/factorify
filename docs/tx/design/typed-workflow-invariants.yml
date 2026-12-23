@@ -77,7 +77,7 @@ invariants:
     subsystem: journal
     test_ref: packages/sdk/src/engine.test.ts
   - id: INV-WF-003
-    rule: "When an attempt ends without reporting (a crash or a lost lease), the next attempt shall repeat only the steps that had started and not finished, and shall give each the idempotency key it had before, `<runId>/<step>`."
+    rule: "When an attempt ends without reporting (a crash or a lost lease), the next attempt shall repeat only the steps that had started and not finished, and shall give each the idempotency key it had before, `<runId>/<step>`. A step shall have that key also when it is done again because the run was sent back, and only the step the run was sent back to shall be given the reviewer's feedback, so that its handler can tell new work from a repeat."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/sdk/src/engine.test.ts

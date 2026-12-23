@@ -638,6 +638,37 @@ describe("a step that is repeated", () => {
         expect(keys).toEqual(["1 run-1/pay", "2 run-1/pay"]);
       }),
     ));
+
+  // @spec INV-WF-003, INV-WF-021
+  it("has that key after the run was sent back past it too, and only the step it was sent back to hears why, also after a crash", () =>
+    run(
+      Effect.gen(function* () {
+        const calls: Array<string> = [];
+        let crash = false;
+        const calling = (name: string) =>
+          step(
+            name,
+            StepContext.use(({ idempotencyKey, feedback }) => {
+              calls.push(`${idempotencyKey}: ${JSON.stringify(feedback)}`);
+              return crash ? Effect.never : Effect.succeed(name);
+            }),
+          );
+        const flow = workflow("w", options, () => Effect.andThen(calling("order"), Effect.andThen(calling("pay"), Effect.as(humanReview("approve"), 1))));
+        const memory = makeRun(flow);
+        yield* attemptOf(flow, memory);
+        expect(calls.splice(0)).toEqual(["run-1/order: undefined", "run-1/pay: undefined"]);
+
+        memory.rewind("order", "Make it blue");
+        crash = true;
+        const crashed = yield* Effect.forkChild(attemptOf(flow, memory));
+        while (calls.length === 0) yield* Effect.sleep(1);
+        yield* Fiber.interrupt(crashed);
+        crash = false;
+        yield* attemptOf(flow, memory);
+        const again = 'run-1/order: {"step":"order","note":"Make it blue","previous":"order"}';
+        expect(calls).toEqual([again, again, "run-1/pay: undefined"]);
+      }),
+    ));
 });
 
 describe("starting a step", () => {
