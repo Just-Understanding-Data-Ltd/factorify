@@ -83,9 +83,9 @@ export const createProvider = useCase({
 export const startProviderOAuth = useCase({
   ...contract.startProviderOAuth,
   deps: ["providerCredentials", "auditLog"],
-  run: (deps, { providerId, authMethod }) =>
+  run: (deps, { providerId, authMethod, workerId }) =>
     Effect.gen(function* () {
-      const flow = yield* deps.providerCredentials.startOAuthFlow(providerId, authMethod ?? "oauth");
+      const flow = yield* deps.providerCredentials.startOAuthFlow(providerId, authMethod ?? "oauth", workerId);
       yield* deps.auditLog.record({
         actor: "operator",
         action: "provider.oauth_started",

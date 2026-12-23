@@ -180,6 +180,18 @@ describe("provider credentials service", () => {
     expect((await run(service.pollOAuthFlowsForWorker("w2"))).cancelledFlowIds).toEqual([]);
   });
 
+  // Whichever worker asked first signed in, on a machine that nobody had meant.
+  it("leaves a sign-in for the worker that a person chose, and else to the first that asks", async () => {
+    const { service } = setup();
+    await run(service.ensureDefaults());
+    const chosen = await run(service.startOAuthFlow("claude", "oauth", "w2"));
+    expect(chosen).toMatchObject({ status: "pending", workerId: "w2" });
+    const { flowId } = await run(service.startOAuthFlow("codex", "oauth"));
+    const given = async (workerId: string) => (await run(service.pollOAuthFlowsForWorker(workerId))).pendingFlows.map((flow) => flow.flowId);
+    expect(await given("w1")).toEqual([flowId]);
+    expect(await given("w2")).toEqual([chosen.flowId]);
+  });
+
   it("keeps an ended flow's final state and a completed sign-in against later reports", async () => {
     const { service } = setup();
     await run(service.ensureDefaults());

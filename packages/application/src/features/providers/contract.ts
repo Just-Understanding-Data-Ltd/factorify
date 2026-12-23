@@ -71,10 +71,10 @@ export const createProvider = contract({
 
 export const startProviderOAuth = contract({
   id: "providers.startOAuth",
-  summary: "Start a sign-in flow for a provider, for a worker to pick up and drive.",
+  summary: "Start a sign-in flow for a provider, for the named worker to pick up and drive, or else any.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/providers/:providerId/oauth/start", successStatus: 201 },
-  input: Schema.Struct({ ...ProviderIdInput.fields, authMethod: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({ ...ProviderIdInput.fields, authMethod: Schema.optionalKey(Schema.String), workerId: Schema.optionalKey(Schema.String) }),
   output: FlowOutput,
   effects: WRITE,
 });

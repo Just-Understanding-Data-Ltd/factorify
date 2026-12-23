@@ -340,8 +340,8 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
         };
       }),
 
-    /** Start a sign-in flow, cancelling any the provider already has in progress. */
-    startOAuthFlow: (providerId: string, authMethod: string): Effect.Effect<PublicOAuthFlowView, ControlPlaneError> =>
+    /** Start a sign-in flow on one worker's machine, or on any, cancelling any the provider already has in progress. */
+    startOAuthFlow: (providerId: string, authMethod: string, workerId?: string): Effect.Effect<PublicOAuthFlowView, ControlPlaneError> =>
       inTransaction(db, (tx) => {
         const ts = new Date().toISOString();
         const provider = selectProvider(tx, providerId);
@@ -360,6 +360,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
             provider_id: providerId,
             status: "pending",
             auth_method: authMethod,
+            worker_id: workerId ?? null,
             detail_message: "Waiting for a worker to start the sign-in.",
             created_at: ts,
             updated_at: ts,
@@ -400,8 +401,8 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
       }),
 
     /**
-     * Claim up to four pending flows for a worker, hand it the codes operators submitted for its flows (each code is
-     * handed over once), and tell it which flows it is to have under way and which an operator cancelled.
+     * Claim up to four pending flows that no other worker was chosen for, hand it the codes operators submitted for its
+     * flows (each code is handed over once), and tell it which flows it is to have under way and which were cancelled.
      */
     pollOAuthFlowsForWorker: (workerId: string): Effect.Effect<WorkerOAuthPoll, ControlPlaneError> =>
       inTransaction(db, (tx): WorkerOAuthPoll => {
@@ -418,7 +419,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
           })
           .from(providerOAuthFlows)
           .innerJoin(providerCredentials, eq(providerCredentials.provider_id, providerOAuthFlows.provider_id))
-          .where(eq(providerOAuthFlows.status, "pending"))
+          .where(and(eq(providerOAuthFlows.status, "pending"), or(isNull(providerOAuthFlows.worker_id), eq(providerOAuthFlows.worker_id, workerId))))
           .orderBy(asc(providerOAuthFlows.created_at))
           .limit(WORKER_POLL_BATCH)
           .all();
