@@ -211,7 +211,20 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* finish(second, "write", ok());
       same(yield* start(second, "draw"), fresh);
       yield* failForNow(second, "draw");
-      same(yield* start(yield* trial.claim, "draw"), again);
+      const third = yield* trial.claim;
+      same(yield* start(third, "draw"), again);
+
+      // The end of a run forgets a step that was under way, and what it did is there all the same.
+      yield* trial.requestCancel;
+      yield* third.finish({ outcome: ok() });
+      yield* trial.rerun;
+      const fourth = yield* trial.claim;
+      for (const _ of [1, 2]) same(yield* start(fourth, "draw"), again, "after a run that was cancelled");
+      yield* finish(fourth, "draw", ok());
+      yield* putDown(fourth, "ok");
+      yield* trial.sendBack("ok", "draw", "bolder");
+      const feedback = { step: "draw", note: "bolder", previous: null };
+      same(yield* start(yield* trial.claim, "draw"), { ...fresh, feedback }, "after it finished");
     }),
   },
   {
@@ -270,7 +283,7 @@ export const journalRules: ReadonlyArray<JournalRule> = [
         same(yield* refusal(start(yield* trial.claim, "write")), "lease_lost", status);
         same(yield* trial.status, status);
         yield* trial.rerun;
-        same(yield* start(yield* trial.claim, "write"), { next: "run", runSpentMillicents: 0 }, status);
+        same(yield* start(yield* trial.claim, "write"), { next: "run", runSpentMillicents: 0, startedBefore: true }, status);
       }
     }),
   },

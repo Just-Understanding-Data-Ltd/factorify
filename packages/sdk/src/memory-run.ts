@@ -231,7 +231,9 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           if (entry.kind !== kind) return refuse(`"${name}" is already a ${entry.kind}`);
           if (entry.outcome) return { next: "finished", outcome: entry.outcome };
           entry.attempt = mine;
-          return { next: "run", runSpentMillicents: spent, ...(entry.firstAttempt === mine ? {} : { startedBefore: true }), feedback: feedback(name) };
+          const last = forgotten.filter((each) => each.name === name).at(-1);
+          const startedBefore = entry.firstAttempt !== mine || (last !== undefined && !last.outcome);
+          return { next: "run", runSpentMillicents: spent, ...(startedBefore ? { startedBefore } : {}), feedback: feedback(name) };
         }),
       finishStep: ({ name, kind, outcome, retryable, costMillicents = 0, score, blockers, agents }) =>
         Effect.suspend(() => {

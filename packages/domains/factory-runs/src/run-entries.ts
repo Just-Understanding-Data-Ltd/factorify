@@ -296,6 +296,18 @@ export const forgottenValue = (db: ControlPlaneSqlite, runId: string, name: stri
   return undefined;
 };
 
+/** Whether an entry of this name was forgotten before it had finished, as when its run was cancelled, and none was since. */
+export const wasCutOff = (db: ControlPlaneSqlite, runId: string, name: string): boolean => {
+  const last = db
+    .select({ finishedSeq: workflowJournal.finished_seq })
+    .from(workflowJournal)
+    .where(and(eq(workflowJournal.run_id, runId), eq(workflowJournal.activity_name, name), eq(workflowJournal.status, "invalidated")))
+    .orderBy(desc(workflowJournal.started_seq))
+    .limit(1)
+    .get();
+  return last?.finishedSeq === null;
+};
+
 /** The last verdict on the run's work, and whether anybody, or the factory's rule, approved it since. */
 export const lastVerdict = (
   entries: ReadonlyArray<RunEntryRow>,

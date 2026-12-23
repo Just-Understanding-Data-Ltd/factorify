@@ -48,6 +48,7 @@ import {
   takeBufferedSignal,
   transitionEvents,
   transitionRun,
+  wasCutOff,
   type WorkflowRun,
 } from "@domains/factory-runs";
 import {
@@ -186,11 +187,12 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           else if (row.attempt !== attempt) restartEntry(orm, row, { attempt, workerId, at });
           enterStage(orm, { runId, stageId: stepOfEntry(name), at });
           const feedback = feedbackFor(runId, name);
+          // By its times too, for a worker that asks again because it never got the answer.
+          const wasLeft = row !== undefined && (row.attempt !== attempt || row.started_at !== row.created_at);
           const reply: StartStepReply = {
             next: "run",
             runSpentMillicents: run.cost_millicents,
-            // By its times too, for a worker that asks again because it never got the answer.
-            ...(row && (row.attempt !== attempt || row.started_at !== row.created_at) ? { startedBefore: true } : {}),
+            ...(wasLeft || wasCutOff(orm, runId, name) ? { startedBefore: true } : {}),
             ...(feedback ? { feedback } : {}),
           };
           // A call the worker sent again starts nothing new.

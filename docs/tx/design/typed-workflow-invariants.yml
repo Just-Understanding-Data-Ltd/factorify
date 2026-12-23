@@ -392,7 +392,7 @@ invariants:
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
   - id: INV-WF-085
-    rule: "When a step starts whose entry an earlier attempt started and left unfinished, the control plane shall say so, a handler shall be able to see it, and an agent that does the step shall be told that an earlier try may have left work behind."
+    rule: "When a step starts that an earlier attempt started and did not finish, also when the run ended or was sent back meanwhile, the control plane shall say so, a handler shall be able to see it, and an agent that does the step shall be told that an earlier try may have left work behind."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
