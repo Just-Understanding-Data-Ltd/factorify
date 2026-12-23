@@ -50,6 +50,7 @@ export const message = (text: string, id = "msg_1"): ThreadItem => ({
   memoryCitation: null,
   delivery: null,
   questions: null,
+  fileEnvironment: null,
 });
 export const command = (exitCode: number | null, aggregatedOutput: string | null): ThreadItem => ({
   type: "commandExecution",

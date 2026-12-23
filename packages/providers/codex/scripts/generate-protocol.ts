@@ -11,7 +11,17 @@ import { dirname, join, normalize } from "node:path";
 
 /** The two lists of every message there is, cut down to the ones used here. */
 const MESSAGES = {
-  ClientRequest: ["initialize", "account/login/start", "model/list", "thread/start", "thread/resume", "thread/fork", "turn/start", "turn/interrupt"],
+  ClientRequest: [
+    "initialize",
+    "account/login/start",
+    "account/rateLimits/read",
+    "model/list",
+    "thread/start",
+    "thread/resume",
+    "thread/fork",
+    "turn/start",
+    "turn/interrupt",
+  ],
   ServerNotification: [
     "error",
     "item/started",
@@ -23,7 +33,15 @@ const MESSAGES = {
   ],
 };
 /** What neither list names: the notice that Codex wants of us, and its answers. */
-const OTHERS = ["ClientNotification", "v2/ModelListResponse", "v2/ThreadStartResponse", "v2/ThreadResumeResponse", "v2/ThreadForkResponse", "v2/TurnStartResponse"];
+const OTHERS = [
+  "ClientNotification",
+  "v2/GetAccountRateLimitsResponse",
+  "v2/ModelListResponse",
+  "v2/ThreadStartResponse",
+  "v2/ThreadResumeResponse",
+  "v2/ThreadForkResponse",
+  "v2/TurnStartResponse",
+];
 
 const IMPORT = /^import type \{ (\w+) \} from "(\..+)";$/gm;
 
