@@ -8877,13 +8877,18 @@
                       "defaultValue": {
                         "anyOf": [
                           {
-                            "type": "string"
-                          },
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "boolean"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ],
+                            "description": "What it is when it is left out, where the workflow says so, or else a value that fits"
                           },
                           {
                             "type": "null"
@@ -8946,13 +8951,18 @@
                       "defaultValue": {
                         "anyOf": [
                           {
-                            "type": "string"
-                          },
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "boolean"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ],
+                            "description": "What it is when it is left out, where the workflow says so, or else a value that fits"
                           },
                           {
                             "type": "null"
