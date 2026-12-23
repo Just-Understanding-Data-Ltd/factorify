@@ -85,7 +85,7 @@ describe("webhook triggers service", () => {
   it("logs a filtered delivery without a run and without counting it as matched", async () => {
     const { db, webhooks, trigger, deliver } = await setup();
     const outcome = await deliver({ event: "post.draft" }, { "x-delivery-id": "d-draft" });
-    expect(outcome).toEqual({ status: "filtered", detail: "Filtered out (failed rule: event == post.published)" });
+    expect(outcome).toEqual({ status: "filtered", detail: 'Left out by the filter: event is "post.draft", not "post.published"' });
     const deliveries = await Effect.runPromise(webhooks.listDeliveries(trigger.id));
     expect(deliveries.map((d) => [d.delivery_key, d.status, d.enqueued_run_id])).toEqual([["d-draft", "filtered", null]]);
     const [view] = await Effect.runPromise(webhooks.listTriggers());
@@ -100,11 +100,20 @@ describe("webhook triggers service", () => {
     expect(await Effect.runPromise(webhooks.listDeliveries(trigger.id))).toEqual([]);
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM factory_runs").get()).toEqual({ n: 0 });
 
+    expect(await Effect.runPromise(webhooks.listTriggers())).toMatchObject([{ obstacle: 'There is no factory "hook-fac"' }]);
+
     const orphan = await failureOf(webhooks.createTrigger({ name: "Orphan", factoryId: "hook-fac" }));
     expect(orphan).toMatchObject({ code: "bad_request", message: 'There is no factory "hook-fac"' });
 
     db.raw.prepare("UPDATE factories SET id = 'hook-fac' WHERE id = 'moved'").run();
+    expect(await Effect.runPromise(webhooks.listTriggers())).toMatchObject([{ obstacle: null }]);
     expect(await deliver(published)).toMatchObject({ status: "enqueued" });
+  });
+
+  it("is not made without a name", async () => {
+    const { webhooks } = await setup();
+    expect(await failureOf(webhooks.createTrigger({ name: " ", factoryId: "hook-fac" }))).toMatchObject({ code: "bad_request", message: "A webhook needs a name" });
+    expect(await Effect.runPromise(webhooks.listTriggers())).toHaveLength(1);
   });
 
   // @spec INV-DISPATCH-029

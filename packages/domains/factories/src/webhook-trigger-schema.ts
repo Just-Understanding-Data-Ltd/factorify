@@ -38,6 +38,8 @@ export const WebhookTriggerViewSchema = Schema.Struct({
   ingestPath: Schema.String,
   createdAt: Schema.String,
   updatedAt: Schema.String,
+  /** Why every delivery is refused now, when its factory is gone or cannot run. Absent from an older control plane. */
+  obstacle: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type WebhookTriggerView = typeof WebhookTriggerViewSchema.Type;
 

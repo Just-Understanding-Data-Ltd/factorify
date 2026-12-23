@@ -71,6 +71,14 @@ describe("webhook use cases", () => {
     ]);
   });
 
+  it("announces a delivery that its filter left out, so that a page that shows the trigger reads it again", async () => {
+    const { deps, events, trigger } = await setup();
+    await Effect.runPromise(updateWebhook.run(deps, { triggerId: trigger.id, filterRules: [{ path: "event", op: "eq", value: "post.published" }] }));
+    const before = events.length;
+    expect(await Effect.runPromise(testWebhook.run(deps, { triggerId: trigger.id, rawBody: "{}" }))).toMatchObject({ status: "filtered" });
+    expect(events.slice(before).map((e) => [e.type, e.payload["triggerId"]])).toEqual([["webhook.updated", trigger.id]]);
+  });
+
   it("a paused trigger refuses deliveries with 409", async () => {
     const { deps, trigger, signingSecretOnce } = await setup();
     const { trigger: paused } = await Effect.runPromise(

@@ -60,7 +60,7 @@ const filterRulesOf = (row: WebhookTrigger): ReadonlyArray<WebhookFilterRule> =>
 const payloadMapOf = (row: WebhookTrigger): ReadonlyArray<WebhookPayloadMapEntry> =>
   Option.getOrElse(decodePayloadMap(row.payload_map_json), () => []);
 
-const toView = (row: WebhookTrigger): WebhookTriggerView => ({
+const toView = (db: ControlPlaneSqlite, row: WebhookTrigger): WebhookTriggerView => ({
   id: row.id,
   name: row.name,
   factoryId: row.factory_id,
@@ -78,6 +78,7 @@ const toView = (row: WebhookTrigger): WebhookTriggerView => ({
   ingestPath: `/v1/webhooks/${encodeURIComponent(row.id)}/ingest`,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
+  obstacle: factoryRefusal(db, row.factory_id) ?? null,
 });
 
 const selectTrigger = (db: ControlPlaneSqlite, id: string): WebhookTrigger | undefined =>
@@ -157,7 +158,7 @@ const ingestInTx = (
       })
       .run();
   if (!filterCheck.matched) {
-    const detail = `Filtered out (failed rule: ${filterCheck.failedRule ?? "filter"})`;
+    const detail = `Left out by the filter: ${filterCheck.because ?? "a rule"}`;
     log("filtered", null, detail);
     return { status: "filtered", detail };
   }
@@ -211,16 +212,23 @@ const ingestInTx = (
 /** The webhook triggers service on the control-plane database. */
 export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCipher) => ({
   listTriggers: (): Effect.Effect<ReadonlyArray<WebhookTriggerView>, ControlPlaneError> =>
-    attempt("all", () => db.select().from(webhookTriggers).orderBy(desc(webhookTriggers.created_at)).all()).pipe(
-      Effect.map((rows) => rows.map(toView)),
+    attempt("all", () =>
+      db
+        .select()
+        .from(webhookTriggers)
+        .orderBy(desc(webhookTriggers.created_at))
+        .all()
+        .map((row) => toView(db, row)),
     ),
 
   /** Create a trigger. Its plaintext signing secret is returned this once; only a hint is kept readable. */
   createTrigger: (
     input: CreateWebhookTriggerInput,
   ): Effect.Effect<{ readonly trigger: WebhookTriggerView; readonly signingSecretOnce: string }, ControlPlaneError> => {
+    const name = input.name.trim();
     const factoryId = input.factoryId.trim();
     return inTransaction(db, (tx) => {
+      if (name === "") return refuse("bad_request", "A webhook needs a name");
       // A trigger for a factory that cannot run would accept deliveries for nothing.
       const refusal = factoryRefusal(tx, factoryId);
       if (refusal !== undefined) return refuse("bad_request", refusal);
@@ -232,7 +240,7 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
         .insert(webhookTriggers)
         .values({
           id: newHexId("wh", 10),
-          name: input.name.trim(),
+          name,
           factory_id: factoryId,
           queue_id: input.queueId?.trim() || "default",
           arm_id: input.armId?.trim() || "auto",
@@ -248,7 +256,7 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
         })
         .returning()
         .get();
-      return { trigger: toView(row), signingSecretOnce: signingSecret };
+      return { trigger: toView(tx, row), signingSecretOnce: signingSecret };
     });
   },
 
@@ -268,8 +276,9 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
         })
         .where(eq(webhookTriggers.id, id))
         .run();
-      return selectTrigger(tx, id);
-    }).pipe(Effect.map((row) => (row ? toView(row) : null))),
+      const changed = selectTrigger(tx, id);
+      return changed && toView(tx, changed);
+    }).pipe(Effect.map((view) => view ?? null)),
 
   /** Delete a trigger and its delivery log. Runs it already created are kept. */
   deleteTrigger: (id: string): Effect.Effect<boolean, ControlPlaneError> =>

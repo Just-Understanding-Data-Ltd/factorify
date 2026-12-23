@@ -8,12 +8,13 @@ import { newId } from "@factorify/runtime";
 import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
 
-/** Take a delivery in, and announce the run it started. */
+/** Take a delivery in, and announce the run it started, or that it was left out: a page that shows the trigger counts both. */
 const deliver = (deps: Pick<ControlPlaneDeps, "webhooks" | "bus">, delivery: Parameters<ControlPlaneDeps["webhooks"]["ingestDelivery"]>[0]) =>
   deps.webhooks.ingestDelivery(delivery).pipe(
     Effect.tap((result) =>
       Effect.sync(() => {
         if (result.status === "enqueued") deps.bus.emit("run.created", { runId: result.runId ?? null, triggerId: delivery.triggerId });
+        if (result.status === "filtered") deps.bus.emit("webhook.updated", { triggerId: delivery.triggerId });
       }),
     ),
   );
