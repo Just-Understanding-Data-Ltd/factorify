@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { type ControlPlaneSqlite, countOf, idsOf } from "@factorify/runtime";
 import { CLEAR_RUN_LEASE, transitionRun, type RunTransitionResult } from "./run-state-machine";
+import { topicTitle } from "./run-inputs";
 import { OPEN_RUN_STATUSES, type RunPriority } from "./run-status";
 import { DescendantRun, RunBreadcrumbNode } from "./run-tree-schema";
 import { pinRunManifest } from "./run-version-pin";
@@ -28,7 +29,7 @@ export const activeScheduleRunIds = (db: ControlPlaneSqlite, scheduleId: string)
 /** The input hash of a proposed topic: the same topic in another case or spacing is the same topic. */
 export const computeTopicHash = (factoryId: string, title: string, payloadJson: string): string =>
   createHash("sha256")
-    .update(`${factoryId.trim().toLowerCase()}::${title.trim().toLowerCase()}::${payloadJson.trim()}`)
+    .update(`${factoryId.trim().toLowerCase()}::${topicTitle(title)}::${payloadJson.trim()}`)
     .digest("hex");
 
 /** Whether a factory already has a run with this input hash (the idempotency check for generated runs). */

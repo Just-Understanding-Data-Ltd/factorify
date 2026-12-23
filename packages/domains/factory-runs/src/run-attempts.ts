@@ -6,7 +6,7 @@
  */
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { type ControlPlaneSqlite, idsOf } from "@factorify/runtime";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
@@ -164,19 +164,3 @@ export const closeAttempt = (db: ControlPlaneSqlite, closed: ClosedAttempt): Fac
     }),
   ).event;
 };
-
-/**
- * Whether `workerId` holds the lease of a running run for its current attempt `attempt` at `at`. A
- * lease that has expired is no longer held, even before the reaper releases the run, as renewal and
- * completion already treat it (INV-DISPATCH-002).
- */
-export const holdsRunLease = (
-  db: ControlPlaneSqlite,
-  lease: { readonly runId: string; readonly workerId: string; readonly attempt: number; readonly at: string },
-): boolean =>
-  idsOf(
-    db,
-    sql`SELECT id FROM factory_runs
-      WHERE id = ${lease.runId} AND status = 'running' AND leased_by_worker = ${lease.workerId}
-        AND attempts = ${lease.attempt} AND lease_expires_at > ${lease.at}`,
-  ).length > 0;

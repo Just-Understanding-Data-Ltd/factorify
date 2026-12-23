@@ -357,13 +357,17 @@ export const settleChildEntry = (
 };
 
 /**
- * Whether what a run failed with came from a child run it waited for. The last entry that failed this way
- * decides: after a child's failure that the workflow got over, a step of its own may fail the same way.
+ * The entry that a run failed with: the last one that failed this way. After a child's failure that the workflow
+ * got over, a step of its own may fail the same way.
  */
-export const failedByChild = (db: ControlPlaneSqlite, runId: string, signature: string): boolean =>
-  finishedEntries(liveEntries(db, runId))
+export const lastFailure = (entries: ReadonlyArray<RunEntryRow>, signature: string | undefined): RunEntryRow | undefined =>
+  finishedEntries(entries)
     .filter(({ outcome }) => !outcome.ok && outcome.error.signature === signature)
-    .at(-1)?.row.kind === "child";
+    .at(-1)?.row;
+
+/** Whether what a run failed with came from a child run it waited for. */
+export const failedByChild = (db: ControlPlaneSqlite, runId: string, signature: string): boolean =>
+  lastFailure(liveEntries(db, runId), signature)?.kind === "child";
 
 const ENTRY_STATUS: Readonly<Record<string, RunEntry["status"]>> = {
   running: "running",
