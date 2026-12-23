@@ -140,6 +140,10 @@ describe("the settings of a factory's page", () => {
       .emitted(ReviewSettingsFormEvents.Closed());
   });
 
+  it("are left as they were by closing the form", () => {
+    open().click(button("Cancel")).emitted(ReviewSettingsFormEvents.Closed());
+  });
+
   it("can be given back to the factory, and stay open when that fails", () => {
     open().click(button("Back to the factory's own")).expectHas(ResetReviewSettingsCommand.make({ factoryId: "films" }).pipe(anyAnswer)).fail(ResetReviewSettingsCommand, busy).expect(button("Save")).toExist();
   });

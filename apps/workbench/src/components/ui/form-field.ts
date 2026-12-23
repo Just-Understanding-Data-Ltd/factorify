@@ -53,12 +53,13 @@ export const CheckboxField = <Msg>(
     h.span.children(opts.label),
   );
 
-/** The two ways out of a form in a modal. */
+/** The ways out of a form in a modal: what puts back the default, when there is one, then leaving it, then sending it. */
 export const FormActions = <Msg>(
   h: Html.H<Msg>,
-  opts: { readonly onCancel: Msg; readonly onSubmit: Msg; readonly submit: string; readonly disabled: boolean },
+  opts: { readonly onCancel: Msg; readonly onSubmit: Msg; readonly submit: string; readonly disabled: boolean; readonly reset?: { readonly label: string; readonly onReset: Msg } },
 ) =>
-  h.div.class("flex justify-end gap-2").children(
+  h.div.class("flex w-full items-center justify-end gap-2").children(
+    opts.reset && Button(h, { variant: "ghost", size: "xs", class: "mr-auto", props: { disabled: opts.disabled } }).on("click", opts.reset.onReset).children(opts.reset.label),
     Button(h, { variant: "ghost", size: "xs" }).on("click", () => opts.onCancel).children("Cancel"),
     Button(h, { size: "xs" }).prop("disabled", opts.disabled).on("click", () => opts.onSubmit).children(opts.submit),
   );

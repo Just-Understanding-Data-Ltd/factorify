@@ -168,6 +168,10 @@ describe("picking another run to compare with", () => {
       .expectHas(openComparisonPage("cmp_7"));
   });
 
+  it("closes without comparing anything", () => {
+    open().click(button("Cancel")).emitted(CompareWithEvents.Closed());
+  });
+
   it("says when there is none, and closes", () => {
     open(runs.slice(0, 1)).expect(text("There is no other run to compare it with")).toExist().click(button("Close Compare with another run")).emitted(CompareWithEvents.Closed());
   });

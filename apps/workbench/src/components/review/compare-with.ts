@@ -4,8 +4,7 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { isTerminalRunStatus } from "@factorify/application/control-plane/schemas";
 import { QueryView } from "@wb/components/shell/query-view";
-import { Button } from "@wb/components/ui/button";
-import { SelectField } from "@wb/components/ui/form-field";
+import { FormActions, SelectField } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { RUN_WAITING_FOR_HUMAN } from "@wb/domain/run-status";
@@ -75,7 +74,7 @@ export const CompareWith = Html.component({
               h.p.class("text-xs text-muted-foreground").children("The two are shown as A and B, drawn by lot. You are told which is which once you have answered."),
             ),
         }),
-        footer: Button(h, { size: "sm", props: { disabled: model.picked === "" || model.opening } }).on("click", Message.Confirmed()).children("Compare"),
+        footer: FormActions(h, { onCancel: Message.Closed(), onSubmit: Message.Confirmed(), submit: "Compare", disabled: model.picked === "" || model.opening }),
       }),
     );
   },

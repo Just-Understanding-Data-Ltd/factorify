@@ -3,8 +3,7 @@ import { ReviewModeSchema, ReviewSettingsSchema } from "@factorify/sdk/protocol"
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Button } from "@wb/components/ui/button";
-import { CheckboxField, SelectField, TextField } from "@wb/components/ui/form-field";
+import { CheckboxField, FormActions, SelectField, TextField } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { NullableString } from "@wb/domain/field-schemas";
@@ -93,10 +92,13 @@ export const ReviewSettingsForm = Html.component({
               : ["These runs are reviewed on ", code(page), "."]),
           ),
         ),
-        footer: h.div.class("flex w-full items-center justify-between gap-2").children(
-          Button(h, { variant: "ghost", size: "sm", props: { disabled: model.saving } }).on("click", Message.ClickedReset()).children("Back to the factory's own"),
-          Button(h, { size: "sm", props: { disabled: model.saving } }).on("click", Message.ClickedSave()).children("Save"),
-        ),
+        footer: FormActions(h, {
+          onCancel: Message.ClickedClose(),
+          onSubmit: Message.ClickedSave(),
+          submit: "Save",
+          disabled: model.saving,
+          reset: { label: "Back to the factory's own", onReset: Message.ClickedReset() },
+        }),
       }),
     );
   },
