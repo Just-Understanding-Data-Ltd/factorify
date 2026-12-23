@@ -21,7 +21,8 @@ export const resolveApproval = contract({
     otherStatuses: { 409: "The review has an answer already, or its run no longer waits" },
   },
   input: Schema.Struct({ ...ApprovalResolveInputSchema.fields, approvalId: Schema.String }),
-  effects: SPENDS,
+  // Sending a run back forgets steps, as resuming it from one does.
+  effects: { ...SPENDS, destructive: true },
 });
 
 export const contracts = [listApprovals, resolveApproval] as const;

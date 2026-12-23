@@ -60,8 +60,10 @@ describe("control-plane catalog", () => {
       "runs.resume",
       "runs.cancel",
       "runs.terminate",
+      "signals.send",
       "factories.resetWorkflowView",
       "factories.resetReviewSettings",
+      "approvals.resolve",
     ]);
     expect(having("spends")).toEqual([
       "schedules.create",

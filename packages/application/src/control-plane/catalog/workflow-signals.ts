@@ -22,7 +22,8 @@ export const sendRunSignal = contract({
     otherStatuses: { 409: "The run has ended, or no review waits for the decision" },
   },
   input: Schema.Struct({ ...SendWorkflowSignalInputSchema.fields, ...RunIdInput.fields }),
-  effects: SPENDS,
+  // It can send a run back, as approvals.resolve can.
+  effects: { ...SPENDS, destructive: true },
 });
 
 export const awaitRunSignal = contract({
