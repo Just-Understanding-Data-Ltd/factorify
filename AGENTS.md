@@ -66,7 +66,7 @@ The end of a test file's name says what kind it is:
 | --- | --- | --- |
 | `*.test.ts` | Tests one module, or one server in the test's own process | `pnpm test:quick`, with the next ones |
 | `*.play.test.ts` | Uses a page of the workbench as a person does, without a browser | `pnpm exec vitest run .play.test` |
-| `*.e2e.test.ts` | Runs a whole factory: a real control plane and worker, most of them as processes. Slow | `pnpm exec vitest run --project e2e` |
+| `*.e2e.test.ts` | Runs a control plane together with real workers, or starts the programs themselves. Slow | `pnpm exec vitest run --project e2e` |
 
 ## Working in parallel
 
