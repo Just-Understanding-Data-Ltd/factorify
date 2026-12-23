@@ -1,5 +1,5 @@
 /** A run and its journal kept in memory, by the same rules as the control plane's. For tests. */
-import { Duration, Effect, type Schema } from "effect";
+import { Duration, Effect, Schema } from "effect";
 import { JournalError, type RunJournal } from "./journal";
 import {
   type AskedAgent,
@@ -76,6 +76,7 @@ export interface MemoryRun {
 /** What crosses a wire comes back as a copy, so a test cannot pass by sharing an object. */
 const copy = <A>(value: A): A => structuredClone(value);
 
+const isRefusal = Schema.is(JournalError);
 const refuse = (message: string) => new JournalError({ reason: "refused", message });
 const isTooLarge = (outcome: EntryOutcome): boolean => JSON.stringify(outcome.ok ? outcome.value : outcome.error).length > MAX_ENTRY_VALUE_CHARS;
 
@@ -171,7 +172,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           return new JournalError({ reason: "lease_lost", message: `Attempt ${mine} no longer holds the run` });
         }
         const reply = answer();
-        return reply instanceof JournalError ? reply : Effect.succeed(copy(reply));
+        return isRefusal(reply) ? reply : Effect.succeed(copy(reply));
       });
     /** An attempt's step costs something once, however often and in whichever way that is reported. Also after the lease was lost. */
     const pay = (name: string, millicents = 0): boolean => {
