@@ -254,8 +254,8 @@ export const chanceOf = (wins: number, losses: number): number => {
   return Math.min(1, 2 * tail);
 };
 
-/** The version of its factory that a run was made with, or "" when it does not say. */
-const versionIn = (manifestJson: SQLWrapper) => sql`COALESCE(json_extract(${manifestJson}, '$.factoryVersion'), '')`.mapWith(String);
+/** The version of its factory that a run was made with, or "" when it does not say, or cannot be read. */
+const versionIn = (manifestJson: SQLWrapper) => sql`COALESCE(IIF(json_valid(${manifestJson}), json_extract(${manifestJson}, '$.factoryVersion'), NULL), '')`.mapWith(String);
 
 const countContests = (db: ControlPlaneSqlite, factoryId: string | undefined): ReadonlyArray<Contest> => {
   const [runA, runB] = [alias(factoryRuns, "a"), alias(factoryRuns, "b")];
