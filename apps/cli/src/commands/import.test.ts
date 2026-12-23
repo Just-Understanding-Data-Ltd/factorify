@@ -104,4 +104,8 @@ it("ends with 1 and takes nothing when something is in the way", async () => {
   expect(await cli("--yes")).toMatchObject({ exitCode: 1, stderr: `Another program has ${ours} open. Stop this control plane first.\nNothing was taken.\n` });
   await run(running.close());
   expect(await cli("--yes")).toMatchObject({ exitCode: 1, stdout: "In the way:\n  Another run has the same id here: run-1.\n\nNothing was taken.\n" });
+  // Without --yes it still says what it would take.
+  const said = await cli();
+  expect(said.exitCode).toBe(1);
+  expect(said.stdout).toMatch(/^To take:\n {2}1 schedule\n[^]*\nIn the way:\n {2}Another run has the same id here: run-1\.\n\nNothing was taken\.\n$/);
 });

@@ -79,7 +79,9 @@ export const importCommand: Command = {
       tell: context.print,
     }).pipe(Effect.mapError(({ message }) => refuse(`${message}\nNothing was taken.`)));
 
-    if (report.problems.length > 0) return printed([...section("In the way:", report.problems), "Nothing was taken."].join("\n"), 1);
+    if (report.problems.length > 0) {
+      return printed([...(switches.has("yes") ? [] : describe(report)), ...section("In the way:", report.problems), "Nothing was taken."].join("\n"), 1);
+    }
     const some = report.files.copy.length + report.evidence.length + report.tables.reduce((sum, { taken }) => sum + taken, 0) > 0;
     if (!some) return printed("There is nothing to take: all of it is here already.");
     const again = `factorify import ${quoted(file)}${files === undefined ? "" : ` --files ${quoted(files)}`} --yes`;
