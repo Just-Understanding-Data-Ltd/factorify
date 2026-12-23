@@ -85,9 +85,12 @@ export const recordsOfPublished = (
 const recordInR2 = (db: ControlPlaneSqlite, file: PublishedFile, sha256?: string): RunArtifact | undefined =>
   recordsOfPublished(db, file).named.find((record) => record.uri.startsWith("r2://") && (sha256 === undefined || record.sha256 === sha256));
 
-/** Where a file that a step returned is now. A run's journal keeps its `file://` address after it has moved to R2. */
+/**
+ * Where a file that a step returned is now. A run's journal keeps the address that the file had then: after it has
+ * moved to R2, and after the run was brought in from a control plane that kept its files in another bucket.
+ */
 export const currentAddress = (db: ControlPlaneSqlite, { uri, sha256 }: Pick<Artifact, "uri" | "sha256">): string => {
-  const file = uri.startsWith("file://") ? publishedFileAt(uri) : undefined;
+  const file = /^(?:file|r2):\/\//.test(uri) ? publishedFileAt(uri) : undefined;
   return (file && recordInR2(db, file, sha256)?.uri) ?? uri;
 };
 

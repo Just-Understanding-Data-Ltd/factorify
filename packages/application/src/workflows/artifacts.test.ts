@@ -167,6 +167,15 @@ describe("a file in R2 that this control plane cannot reach", () => {
     expect(await failureOf(locatePublishedPath(deps, join(artifactsRoot, "run1", "attempt-1", "post.md")))).toMatchObject(unreachable);
   });
 
+  // @spec INV-DUR-044
+  it.each([false, true])("is served from the folder when it was brought along from another's bucket (R2 of its own: %s)", async (withR2) => {
+    const { deps, artifactsRoot, addArtifact } = await setup(withR2, "films");
+    await addArtifact({ filename: "post.md", backend: "cloudflare-r2", storage_key: "runs/run1/attempt-1/post.md", uri });
+    mkdirSync(join(artifactsRoot, "run1", "attempt-1"));
+    writeFileSync(join(artifactsRoot, "run1", "attempt-1", "post.md"), "# Tea");
+    expect((await run(locateRunArtifact(deps, "run1", "post.md"))).source).toMatchObject({ kind: "local", size: 5 });
+  });
+
   it("names R2 when a published file is not on the disk and no record says where it is", async () => {
     const { deps, artifactsRoot } = await setup();
     const error = await failureOf(locatePublishedPath(deps, join(artifactsRoot, "run1", "attempt-1", "post.md")));

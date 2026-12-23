@@ -262,7 +262,7 @@ invariants:
     subsystem: import
     test_ref: packages/application/src/workflows/import/import.test.ts
   - id: INV-DUR-044
-    rule: "A run that was brought in shall go on from its last finished step: a decision, a due timer or the end of a lost lease moves it as it does any run, and the files that its journal names under the other control plane's folder shall be found under this one's."
+    rule: "A run that was brought in shall go on from its last finished step: a decision, a due timer or the end of a lost lease moves it as it does any run, and the files that its journal names in the other control plane's folder or bucket shall be found in this one's."
     enforcement: integration_test
     subsystem: import
     test_ref: packages/application/src/workflows/import/import.test.ts

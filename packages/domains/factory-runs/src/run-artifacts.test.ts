@@ -74,6 +74,8 @@ describe("run artifacts", () => {
     const moved = recordArtifact(db, input({ backend: "cloudflare-r2", storageKey: "runs/run_a/attempt-1/final.mp4", uri: "r2://media/runs/run_a/attempt-1/final.mp4" }), at);
     const returned = { uri: old, sha256: "sha", mimeType: "video/mp4", bytes: 1 };
     expect(recordStepOutput(db, { runId: "run_a", ...returned }, at)).toEqual(moved);
+    // The run was brought in from a control plane that kept its files in a bucket of its own.
+    expect(recordStepOutput(db, { runId: "run_a", ...returned, uri: "r2://theirs/runs/run_a/attempt-1/final.mp4" }, at)).toEqual(moved);
     expect(recordStepOutput(db, { runId: "run_parent", ...returned }, at)).toMatchObject({ backend: "cloudflare-r2", storage_key: moved.storage_key, uri: moved.uri });
     expect(currentAddress(db, { uri: old, sha256: "other" })).toBe(old);
     expect(currentAddress(db, { uri: old.replace("attempt-1", "attempt-2"), sha256: "sha" })).toBe(old.replace("attempt-1", "attempt-2"));

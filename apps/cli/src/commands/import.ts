@@ -32,7 +32,13 @@ const remarks = ({ tables, files, runsHere }: ImportReport): ReadonlyArray<strin
     ...(took("schedule") || took("webhook") ? ["Its schedules and webhooks arrive paused. Turn on those that you want here."] : []),
     ...(took("webhook") ? ["A webhook takes no deliveries here unless both control planes have the same key for secrets. If not, make it again."] : []),
     ...(files.missing.length > 0 ? [`${counted(files.missing.length, "file")} of these runs ${files.missing.length === 1 ? "was" : "were"} not found: ${listed(files.missing, 3)}. Say where they are with --files.`] : []),
-    ...(files.otherBuckets.length > 0 ? [`Some files are in R2, in a bucket that this control plane does not use: ${listed(files.otherBuckets)}. They cannot be opened here.`] : []),
+    ...(files.inOtherBuckets.length > 0
+      ? [
+          `${counted(files.inOtherBuckets.length, "file")} of these runs ${files.inOtherBuckets.length === 1 ? "is" : "are"} only in R2, in a bucket that this control plane does not use: ` +
+            `${listed([...new Set(files.inOtherBuckets.map((address) => new URL(address).host))])}. Copy what is under runs/ there into the folder that you name with --files, ` +
+            `or ${files.inOtherBuckets.length === 1 ? "it" : "they"} cannot be opened here.`,
+        ]
+      : []),
     "Sign-ins, API keys and access tokens do not come along. Set them up here, and start the other's workers with the address of this control plane.",
   ];
 };
@@ -61,7 +67,8 @@ export const importCommand: Command = {
     "It never changes what it takes from. Without --yes it only says what it would do. With --yes it keeps a copy of",
     "this control plane's database first, and then takes everything or nothing.",
     "",
-    "  --files <folder>  The artifacts folder of the other control plane, or a copy of it",
+    "  --files <folder>  The artifacts folder of the other control plane, or a copy of it. Files that it kept in a",
+    "                    bucket of its own belong there too: what is under runs/ in the bucket",
     "  --yes             Do it",
   ],
   takes: { words: [1, 1], values: ["files"], switches: ["yes"] },

@@ -23,8 +23,8 @@ export interface FilePlan {
   readonly clashes: ReadonlyArray<string>;
   /** Files that a run which is taken names, and that are in neither folder. */
   readonly missing: ReadonlyArray<string>;
-  /** Buckets of R2 that this control plane does not use, and that such a run has a file in. */
-  readonly otherBuckets: ReadonlyArray<string>;
+  /** The addresses of such files that are only in a bucket of R2 which this control plane does not use. */
+  readonly inOtherBuckets: ReadonlyArray<string>;
   /** What the disk lacks to hold them all. */
   readonly bytesShort: number;
 }
@@ -43,6 +43,9 @@ const freeBytes = (folder: string): number => {
   const { bavail, bsize } = statfsSync(folder);
   return bavail * bsize;
 };
+
+/** The bucket that an address in R2 names. */
+const bucketOf = (uri: string): string | undefined => /^r2:\/\/([^/]+)\//.exec(uri)?.[1];
 
 /** `folder` is the other's artifacts folder, or a copy of it. Without one, the files that runs name are missing unless they are here. */
 export const planFiles = (
@@ -70,7 +73,7 @@ export const planFiles = (
           const ours = sizeOf(join(artifactsRoot, path));
           if (ours === undefined) {
             // One of a run that is here may have moved to R2 since.
-            if (run.taken || !recordsOfPublished(to, file).named.some(({ uri }) => uri.startsWith("r2://"))) copy.push(found);
+            if (run.taken || r2Bucket === undefined || !recordsOfPublished(to, file).named.some(({ uri }) => bucketOf(uri) === r2Bucket)) copy.push(found);
           } else if (run.taken) {
             if (ours === found.bytes) here.push(found);
             else clashes.push(path);
@@ -80,20 +83,21 @@ export const planFiles = (
     }
 
     const missing = new Set<string>();
-    const otherBuckets = new Set<string>();
+    const inOtherBuckets = new Set<string>();
     for (const batch of readStoredRows(from, controlPlaneSchema.artifacts)) {
       for (const { run_id, uri } of batch) {
         if (typeof uri !== "string" || !runs.get(String(run_id))?.taken) continue;
-        const bucket = /^r2:\/\/([^/]+)\//.exec(uri)?.[1];
-        if (bucket !== undefined && bucket !== r2Bucket) otherBuckets.add(bucket);
-        if (!uri.startsWith("file://")) continue;
+        const bucket = bucketOf(uri);
+        if (bucket === undefined ? !uri.startsWith("file://") : bucket === r2Bucket) continue;
         const file = publishedFileAt(uri);
         const path = file ? publishedPath(file) : uri;
-        if (!there.has(path) && !(file && existsSync(join(artifactsRoot, path)))) missing.add(path);
+        if (there.has(path) || (file && existsSync(join(artifactsRoot, path)))) continue;
+        if (bucket === undefined) missing.add(path);
+        else inOtherBuckets.add(uri);
       }
     }
     const bytes = copy.reduce((sum, file) => sum + file.bytes, 0);
-    return { copy, here, clashes, missing: [...missing], otherBuckets: [...otherBuckets], bytesShort: bytes === 0 ? 0 : Math.max(0, bytes - freeBytes(artifactsRoot)) };
+    return { copy, here, clashes, missing: [...missing], inOtherBuckets: [...inOtherBuckets], bytesShort: bytes === 0 ? 0 : Math.max(0, bytes - freeBytes(artifactsRoot)) };
   });
 
 /** Copies the files, and checks those that are here. What was copied before a failure stays, and need not be copied again. */

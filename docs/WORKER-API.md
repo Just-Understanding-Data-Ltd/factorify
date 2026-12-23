@@ -59,7 +59,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `POST /v1/workers/{workerId}/leave-run` | worker | Let go of a run whose workflow waits, needs another worker, or must retry a step |
 | `POST /v1/workers/{workerId}/finish-run` | worker | End a run with what its typed workflow returned, or failed with |
 | `PUT /v1/workers/{workerId}/runs/{runId}/files/{name}` | worker | Send a finished file of a run the worker holds |
-| `GET /v1/workers/{workerId}/runs/{runId}/published-file` | worker | Read a published file by the file:// address a step was given |
+| `GET /v1/workers/{workerId}/runs/{runId}/published-file` | worker | Read a published file by the address a step was given |
 
 ### Queues
 

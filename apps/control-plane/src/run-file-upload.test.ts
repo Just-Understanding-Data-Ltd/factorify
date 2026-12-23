@@ -217,6 +217,8 @@ describe("files a worker sends for a run it holds", () => {
     rmSync(published);
     expect(await (await read(`file://${published}`)).text()).toBe("the film");
     expect(await (await read("file:///mnt/share/run_child/attempt-1/clip.mp4")).text()).toBe("the film");
+    // As the journal has it of a file that went to R2 at once, here or before its run was brought in from another control plane.
+    for (const bucket of [fakeR2Config.bucket, "theirs"]) expect(await (await read(`r2://${bucket}/runs/run_child/attempt-1/clip.mp4`)).text()).toBe("the film");
 
     const secret = join(dir, "attempt-1", "secrets.key");
     mkdirSync(join(secret, ".."));
@@ -227,6 +229,7 @@ describe("files a worker sends for a run it holds", () => {
       [read(`file://${published}`, { worker: "w2" }), 409],
       [read(`file://${dir}/config.toml`), 400],
       [read("https://example.com/run_child/attempt-1/clip.mp4"), 400],
+      [read("r2://media/backups/sqlite/factorify.db"), 400],
       [read(`file://${secret}`), 401],
       [read(`file://${folder}/none.mp4`), 404],
     ] as const;

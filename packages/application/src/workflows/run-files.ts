@@ -58,8 +58,8 @@ const receive = (
   });
 
 /**
- * Where the published file with this `file://` address is now, for the worker that holds the attempt.
- * Its workflow may have been given the file of any run, such as a child's.
+ * Where the published file with this `file://` or `r2://` address is now, for the worker that holds the
+ * attempt. Its workflow may have been given the file of any run, such as a child's.
  */
 export const locateForWorker = (
   deps: Pick<ControlPlaneDeps, "db" | "runArtifacts" | "artifactsRoot" | "r2Config">,
@@ -69,8 +69,8 @@ export const locateForWorker = (
     if (!holdsRunLease(deps.db.orm, { ...lease, at: new Date().toISOString() })) {
       return yield* leaseLost(lease);
     }
-    const path = uri.startsWith("file://") ? uri.slice("file://".length) : "";
-    if (!publishedFileAt(path)) return yield* refuse("bad_request", "Not the address of a published file");
+    const path = /^(?:file:\/\/|r2:\/\/[^/]+\/)(.+)$/.exec(uri)?.[1];
+    if (path === undefined || !publishedFileAt(path)) return yield* refuse("bad_request", "Not the address of a published file");
     return yield* locatePublishedPath(deps, path);
   });
 

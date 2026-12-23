@@ -32,20 +32,19 @@ const asStepError = (error: MediaFailure | StepError): StepError => {
   }
 };
 
-/** Reads a file that an earlier step published: from R2, or from the control plane when its `file://` address leads nowhere here. */
+/** Reads a file that an earlier step published: from R2 when it is in this worker's bucket, or else from the control plane, which knows where it is now. */
 const readPublished =
   ({ runtime, run, client }: { readonly runtime: WorkerRuntimeConfig; readonly run: ClaimedRun; readonly client: ControlPlaneClient }) =>
   (uri: string): Effect.Effect<Uint8Array, MediaProviderError> => {
-    if (uri.startsWith("file://")) {
-      return client.readPublishedFile({ runId: run.id, attempt: run.attempts, uri }).pipe(
-        Effect.mapError((error) => badReference(`This worker cannot read ${uri}: ${error.message}`, isTransient(error))),
-      );
-    }
     const cfg = runtime.r2;
     const prefix = `r2://${cfg?.bucket}/`;
-    if (cfg === undefined || !uri.startsWith(prefix)) return badReference(`This worker cannot read ${uri}`);
-    return Effect.suspend(() => callProvider({ provider: "r2", ...buildR2SignedRequest({ cfg, method: "GET", key: uri.slice(prefix.length) }) })).pipe(
-      Effect.map(({ bytes }) => bytes),
+    if (cfg !== undefined && uri.startsWith(prefix)) {
+      return Effect.suspend(() => callProvider({ provider: "r2", ...buildR2SignedRequest({ cfg, method: "GET", key: uri.slice(prefix.length) }) })).pipe(
+        Effect.map(({ bytes }) => bytes),
+      );
+    }
+    return client.readPublishedFile({ runId: run.id, attempt: run.attempts, uri }).pipe(
+      Effect.mapError((error) => badReference(`This worker cannot read ${uri}: ${error.message}`, isTransient(error))),
     );
   };
 

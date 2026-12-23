@@ -62,14 +62,14 @@ export const TRANSPORT_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     method: "GET",
     path: "/v1/workers/{workerId}/runs/{runId}/published-file",
     tag: "Workers",
-    summary: "Read a published file by the file:// address a step was given.",
+    summary: "Read a published file by the address a step was given.",
     description:
-      "For the worker that holds the run's attempt. The address may name a file of any run, and still works after the file has moved from the artifacts folder to R2.",
+      "For the worker that holds the run's attempt. The address may name a file of any run. It still works after the file has moved from the artifacts folder to R2, and after its run was brought in from another control plane.",
     auth: "worker-bearer",
     otherStatuses: { ...PART_OF_A_FILE, 409: "The worker does not hold this attempt" },
     queryParams: [
       { name: "attempt", description: "The attempt the worker claimed.", required: true },
-      { name: "uri", description: "The file:// address of the published file.", required: true },
+      { name: "uri", description: "The file:// or r2:// address of the published file.", required: true },
     ],
     curlExample: `curl -G "$FACTORIFY_URL/v1/workers/worker-01/runs/run_123/published-file" -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -d attempt=2 --data-urlencode uri=file:///artifacts/run_123/attempt-1/clip.mp4 -o clip.mp4`,
     responseExample: FILE_ANSWER,

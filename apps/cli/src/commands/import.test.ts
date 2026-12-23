@@ -90,6 +90,17 @@ it("says what it would take, where it would go and what stays behind, and does i
   expect(await cli("--files", files, "--yes")).toMatchObject({ exitCode: 0, stdout: "There is nothing to take: all of it is here already.\n" });
 });
 
+it("names the bucket of a file that did not come along, and says how to bring it", async () => {
+  const { cli, ours, from, files } = await setup();
+  await run((await database(ours)).close());
+  const theirs = await database(from, ({ raw }) => raw.exec("UPDATE artifacts SET backend = 'cloudflare-r2', uri = 'r2://attic/runs/run-1/attempt-1/film.mp4'"));
+  await run(theirs.close());
+  expect((await cli()).stdout).toContain(
+    "  1 file of these runs is only in R2, in a bucket that this control plane does not use: attic. Copy what is under runs/ there into the folder that you name with --files, or it cannot be opened here.\n",
+  );
+  expect((await cli("--files", files)).stdout).not.toContain("attic");
+});
+
 it("ends with 1 and takes nothing when something is in the way", async () => {
   const { cli, ours } = await setup();
   const early = await cli("--yes");

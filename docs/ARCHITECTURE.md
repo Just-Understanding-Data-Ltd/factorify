@@ -190,6 +190,12 @@ Whoever runs two control planes can go on with one. `factorify import` brings th
    rsync -a 'other-machine:.local/state/factorify/factorify.db*' other-machine:.local/state/factorify/artifacts other/
    ```
 
+   If the other keeps files in a bucket of its own, bring those too, as this control plane cannot reach them there. Under `runs/` they lie as in the files folder. With [rclone](https://developers.cloudflare.com/r2/examples/rclone/), for instance:
+
+   ```sh
+   rclone copy r2:other-bucket/runs other/artifacts
+   ```
+
 3. See what it would take and what is in the way. This changes nothing. Then do it, and start the control plane again:
 
    ```sh

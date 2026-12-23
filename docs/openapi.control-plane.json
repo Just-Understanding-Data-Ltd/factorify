@@ -20728,8 +20728,8 @@
         "tags": [
           "Workers"
         ],
-        "summary": "Read a published file by the file:// address a step was given.",
-        "description": "For the worker that holds the run's attempt. The address may name a file of any run, and still works after the file has moved from the artifacts folder to R2.",
+        "summary": "Read a published file by the address a step was given.",
+        "description": "For the worker that holds the run's attempt. The address may name a file of any run. It still works after the file has moved from the artifacts folder to R2, and after its run was brought in from another control plane.",
         "security": [
           {
             "workerBearer": []
@@ -20765,7 +20765,7 @@
             "name": "uri",
             "in": "query",
             "required": true,
-            "description": "The file:// address of the published file.",
+            "description": "The file:// or r2:// address of the published file.",
             "schema": {
               "type": "string"
             }

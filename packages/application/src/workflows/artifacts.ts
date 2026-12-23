@@ -71,17 +71,20 @@ const containedLocalFile = (
   });
 
 /**
- * A file whose record says it is in R2. Without the settings that reach it, the file is not lost but the
- * control plane is set up wrongly, so this is an error of the server: a worker tries again later.
+ * A file whose record says it is in R2. One that another control plane kept in a bucket of its own is in
+ * the folder here if it was brought along with its run. Else the file is not lost but the control plane is
+ * set up wrongly, so this is an error of the server: a worker tries again later.
  */
 const recordedInR2 = (
-  r2Config: R2S3Config | undefined,
+  { artifactsRoot, r2Config }: Pick<ControlPlaneDeps, "artifactsRoot" | "r2Config">,
   { uri, storage_key }: Pick<RunArtifact, "uri" | "storage_key">,
-): Effect.Effect<Extract<ArtifactSource, { readonly kind: "r2" }>, ControlPlaneError> => {
-  const unreachable = (why: string) => Effect.fail(refuse("external_error", `The file is in R2 at ${uri}, and this control plane ${why}`));
-  if (!r2Config) return unreachable("has no R2 settings");
-  if (uri.startsWith("r2://") && !uri.startsWith(`r2://${r2Config.bucket}/`)) return unreachable(`uses another bucket, ${r2Config.bucket}`);
-  return Effect.succeed({ kind: "r2", cfg: r2Config, key: storage_key });
+): Effect.Effect<Extract<ArtifactSource, { readonly kind: "local" | "r2" }>, ControlPlaneError> => {
+  if (r2Config && (!uri.startsWith("r2://") || uri.startsWith(`r2://${r2Config.bucket}/`))) return Effect.succeed({ kind: "r2", cfg: r2Config, key: storage_key });
+  const published = publishedFileAt(uri);
+  const here = published && join(artifactsRoot, publishedPath(published));
+  if (here && existsSync(here)) return containedLocalFile(artifactsRoot, here);
+  const why = r2Config ? `uses another bucket, ${r2Config.bucket}` : "has no R2 settings";
+  return Effect.fail(refuse("external_error", `The file is in R2 at ${uri}, and this control plane ${why}`));
 };
 
 /**
@@ -92,16 +95,17 @@ const recordedInR2 = (
  * A worker without R2 may also share the folder of a control plane that has it.
  */
 export const locatePublishedPath = (
-  { runArtifacts, artifactsRoot, r2Config }: Pick<ControlPlaneDeps, "runArtifacts" | "artifactsRoot" | "r2Config">,
+  deps: Pick<ControlPlaneDeps, "runArtifacts" | "artifactsRoot" | "r2Config">,
   localPath: string,
 ): Effect.Effect<Exclude<ArtifactSource, { readonly kind: "record" }>, ControlPlaneError> =>
   Effect.gen(function* () {
+    const { runArtifacts, artifactsRoot, r2Config } = deps;
     const published = publishedFileAt(localPath);
     if (published) {
       const here = join(artifactsRoot, publishedPath(published));
       if (existsSync(here)) return yield* containedLocalFile(artifactsRoot, here);
       const moved = yield* runArtifacts.inR2(published);
-      if (moved) return yield* recordedInR2(r2Config, moved);
+      if (moved) return yield* recordedInR2(deps, moved);
       if (!existsSync(localPath)) {
         if (r2Config) return { kind: "r2", cfg: r2Config, key: publishedR2Key(published) } as const;
         return yield* refuse("not_found", `${publishedPath(published)} is not in the artifacts folder, and this control plane has no R2 settings to look for it there`);
@@ -130,7 +134,7 @@ export const locateRunArtifact = (
     if (artifact.uri.startsWith("file://")) {
       return { mimeType, source: yield* locatePublishedPath(deps, artifact.uri.slice("file://".length)) };
     }
-    if (artifact.backend === "cloudflare-r2") return { mimeType, source: yield* recordedInR2(deps.r2Config, artifact) };
+    if (artifact.backend === "cloudflare-r2") return { mimeType, source: yield* recordedInR2(deps, artifact) };
     return { mimeType, source: { kind: "record", artifact } };
   });
 

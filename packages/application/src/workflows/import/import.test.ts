@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { getTableColumns, getTableName, is } from "drizzle-orm";
@@ -17,7 +17,7 @@ import { controlPlaneSchema } from "../../platform/db/schema";
 import { makeLocalFileMover } from "../local-files";
 import { sweepControlPlane } from "../maintenance";
 import { registerVerticalPlugin } from "../plugins";
-import { receiveRunFile } from "../run-files";
+import { locateForWorker, receiveRunFile } from "../run-files";
 import { factory, later, ok, openWorkflowTest, T0, type WorkflowTest } from "../run-workflow/testing";
 import { addQueue, fixedConfigStore, openTestDb } from "../../platform/testing";
 import { importControlPlane, type ImportInput } from "./index";
@@ -48,7 +48,7 @@ const openAt = async (folder: string) => {
 };
 
 /** A worker sends a file for the attempt that it holds. */
-const sendFile = (t: WorkflowTest, runId: string, name: string, text: string) =>
+const sendFile = (t: { readonly deps: Parameters<typeof receiveRunFile>[0] }, runId: string, name: string, text: string) =>
   receiveRunFile(t.deps, {
     workerId: "w1",
     runId,
@@ -300,6 +300,35 @@ describe("bringing the work of another control plane into this one", () => {
     t.db.raw.close();
     expect(await run(bring({ r2Bucket: fakeR2Config.bucket }))).toMatchObject({ done: false, files: { copy: [] } });
     expect(existsSync(join(input.artifactsRoot, "theirs-passed", "attempt-1", "film.mp4"))).toBe(false);
+  });
+
+  // @spec INV-DUR-044
+  it("says which files are only in a bucket of the other, and has them here once they came along in the folder", async () => {
+    const theirs = { ...fakeR2Config, bucket: "theirs" };
+    const theirR2 = await openFakeR2();
+    vi.stubGlobal("fetch", theirR2.fetch);
+    const { input, bring, start } = await twoControlPlanes((t) => sendFile({ ...t, deps: { ...t.deps, r2Config: theirs } }, "theirs-under-way", "still.png", "a picture of theirs"));
+    vi.unstubAllGlobals();
+    const [place, withOurs] = ["theirs-under-way/attempt-1/still.png", { r2Bucket: fakeR2Config.bucket }];
+    const address = `r2://theirs/runs/${place}`;
+    expect(theirR2.uploads()).toEqual([expect.stringContaining(`runs/${place}`)]);
+
+    expect(await run(bring(withOurs))).toMatchObject({ done: true, files: { inOtherBuckets: [address] } });
+    const before = await start();
+    const unreachable = await failureOf(locateRunArtifact(before.deps, "theirs-under-way", "still.png"));
+    expect(unreachable.message).toContain(address);
+    before.db.raw.close();
+
+    // Somebody copies what is under runs/ in that bucket into the folder.
+    writeFileSync(join(input.files ?? "", place), "a picture of theirs");
+    expect(await run(bring(withOurs))).toMatchObject({ done: true, files: { inOtherBuckets: [], copy: [{ path: place }] } });
+    const t = await start();
+    const isHere = { kind: "local", path: join(realpathSync(input.artifactsRoot), place) };
+    expect((await run(locateRunArtifact(t.deps, "theirs-under-way", "still.png"))).source).toMatchObject(isHere);
+    // A step is given it by the address that the journal kept.
+    await run(t.decide("theirs-waiting", "ok", "approved").pipe(Effect.andThen(t.take("theirs-waiting"))));
+    const { attempts } = t.runRow("theirs-waiting");
+    expect(await run(locateForWorker(t.deps, { workerId: "w1", runId: "theirs-waiting", attempt: attempts, uri: address }))).toMatchObject(isHere);
   });
 
   // @spec INV-DUR-041
