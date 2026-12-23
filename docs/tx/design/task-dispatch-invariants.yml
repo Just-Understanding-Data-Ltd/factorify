@@ -38,6 +38,8 @@ architecture: |
     packages/worker follows (INV-DISPATCH-012 to 018).
   - maintenance.ts: the periodic work: due schedules, lost leases, clocks, timeouts and retention.
 
+  In apps/control-plane/src, http-security.ts: who may call, and from which page (INV-DISPATCH-078).
+
   In apps/cli/src/commands, update-here.ts brings a machine to another version (INV-DISPATCH-058).
 
   In packages/domains:
@@ -372,6 +374,11 @@ invariants:
     enforcement: integration_test
     subsystem: queues
     test_ref: packages/domains/queues/src/queued-runs.test.ts
+  - id: INV-DISPATCH-078
+    rule: "When a request that is not a GET or HEAD says that a page from elsewhere asked for it, the control plane shall refuse it with unauthorized before any handler runs: when Sec-Fetch-Site is there and is neither same-origin nor none, or when it does not say same-origin and there is an Origin that is neither the address in Host nor one of FACTORIFY_ALLOWED_HOSTS. A signed webhook delivery, which its signature vouches for, and a request with neither header shall not be refused for this."
+    enforcement: integration_test
+    subsystem: access
+    test_ref: apps/control-plane/src/request-pipeline.test.ts
 
 failure_modes:
   - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."
@@ -398,6 +405,7 @@ failure_modes:
   - "A laptop sleeps while it answers an operator, wakes after another worker took the run, and adds a second answer. Prevented by INV-DISPATCH-063."
   - "The control plane is away for longer than an answer is tried: the step fails for now with agent_session_unavailable and its cost, and the turn runs again when the step is tried again."
   - "An operator resumes a run twice before a worker takes it, or the agent has no room when it comes to answer: an instruction is lost while it looks answered. Prevented by INV-DISPATCH-062."
+  - "An operator who is signed in over plain http opens a page of somebody else, which pauses the queues or adds a program for workers to start through that browser. Prevented by INV-DISPATCH-078."
 
 edge_cases:
   - "A worker that registered no capabilities can only take runs whose next step needs none."

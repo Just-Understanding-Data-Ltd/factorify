@@ -41,6 +41,8 @@ In packages/application/src/control-plane:
   packages/worker follows (INV-DISPATCH-012 to 018).
 - maintenance.ts: the periodic work: due schedules, lost leases, clocks, timeouts and retention.
 
+In apps/control-plane/src, http-security.ts: who may call, and from which page (INV-DISPATCH-078).
+
 In apps/cli/src/commands, update-here.ts brings a machine to another version (INV-DISPATCH-058).
 
 In packages/domains:
@@ -139,6 +141,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-066 | While an agent's turn runs, the worker shall post its events one at a time and in order, and shall start none after the turn's final message; the step's result shall not depend on whether they arrived. (worker-runtime) | integration_test | packages/worker/src/agent-bridge.test.ts |
 | INV-DISPATCH-067 | When the control plane goes away for less than a minute and is back before the lease of a run under way has run out, the run shall go on without repeating a step or using a try. When the lease has run out by then, the run shall go on from its last finished step in another attempt. (leases) | integration_test | packages/worker/src/typed-workflow-failures.e2e.test.ts |
 | INV-DISPATCH-068 | When a worker claims, the control plane shall look at the claimable runs of all active queues in order of priority (high, normal, low) and then of age, and shall lease the first that this worker and its queue can take. (queues) | integration_test | packages/domains/queues/src/queued-runs.test.ts |
+| INV-DISPATCH-078 | When a request that is not a GET or HEAD says that a page from elsewhere asked for it, the control plane shall refuse it with unauthorized before any handler runs: when Sec-Fetch-Site is there and is neither same-origin nor none, or when it does not say same-origin and there is an Origin that is neither the address in Host nor one of FACTORIFY_ALLOWED_HOSTS. A signed webhook delivery, which its signature vouches for, and a request with neither header shall not be refused for this. (access) | integration_test | apps/control-plane/src/request-pipeline.test.ts |
 
 ## Failure Modes
 
@@ -168,6 +171,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | A laptop sleeps while it answers an operator, wakes after another worker took the run, and adds a second answer. Prevented by INV-DISPATCH-063. | - |
 | - | The control plane is away for longer than an answer is tried: the step fails for now with agent_session_unavailable and its cost, and the turn runs again when the step is tried again. | - |
 | - | An operator resumes a run twice before a worker takes it, or the agent has no room when it comes to answer: an instruction is lost while it looks answered. Prevented by INV-DISPATCH-062. | - |
+| - | An operator who is signed in over plain http opens a page of somebody else, which pauses the queues or adds a program for workers to start through that browser. Prevented by INV-DISPATCH-078. | - |
 
 ## Edge Cases
 

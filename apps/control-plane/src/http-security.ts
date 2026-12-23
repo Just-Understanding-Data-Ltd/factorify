@@ -53,6 +53,10 @@ export const safeDecodePathSegment = (raw: string, label: string): Effect.Effect
       refuse("bad_request", `Malformed URL encoding in ${label}`),
   });
 
+/** Whether a host name is one of FACTORIFY_ALLOWED_HOSTS. */
+export const isAllowedHost = (name: string, allowed: ReadonlyArray<string>): boolean =>
+  allowed.some((entry) => entry.trim().toLowerCase() === name);
+
 /** The control plane's tokens. Without an operator token, being able to reach it is what admits an operator. */
 export interface ControlPlaneTokens {
   readonly worker?: string | undefined;
@@ -96,12 +100,32 @@ export const verifyWorker = (authHeader: string | undefined, tokens: ControlPlan
   return Effect.fail(refuse("unauthorized", "Missing or invalid worker Bearer token"));
 };
 
-export const checkCrossSiteCsrf = (req: IncomingMessage): Effect.Effect<void, ControlPlaneError> => {
-  const fetchSite = req.headers["sec-fetch-site"];
-  if (fetchSite === "cross-site") {
+/**
+ * Refuse a change that a browser asks for on behalf of a page from elsewhere: it adds the sign-in it keeps to
+ * those as well. It says whose page asked in Sec-Fetch-Site, which no page can set, but only to https and loopback
+ * addresses. To any other it says just the page's Origin, which has to be the address in Host, or one of
+ * `allowedHosts` where a proxy changed that. A program says neither, and has no sign-in that a page could use.
+ */
+export const checkCrossSiteCsrf = (req: IncomingMessage, allowedHosts: ReadonlyArray<string>): Effect.Effect<void, ControlPlaneError> => {
+  const { "sec-fetch-site": fetchSite, origin, host = "" } = req.headers;
+  if (fetchSite === "same-origin") return Effect.void;
+  // "none" is what the person did themselves, such as typing the address.
+  if (fetchSite !== undefined && fetchSite !== "none") {
     return Effect.fail(refuse("unauthorized", "Cross-site state-mutating request rejected"));
   }
-  return Effect.void;
+  if (origin === undefined) return Effect.void;
+  const page = URL.canParse(origin) ? new URL(origin) : undefined;
+  if (page !== undefined) {
+    // Read as an address of the page's own kind, so that a proxy may name a port that goes without saying, such as 80.
+    const here = `${page.protocol}//${host}`;
+    if ((URL.canParse(here) && new URL(here).host === page.host) || isAllowedHost(page.hostname, allowedHosts)) return Effect.void;
+  }
+  return Effect.fail(
+    refuse(
+      "unauthorized",
+      `Refused a change from a page at ${origin}, because this control plane was reached as ${host}. If you opened the workbench there through a proxy, have the proxy keep the Host header, or add the name to FACTORIFY_ALLOWED_HOSTS.`,
+    ),
+  );
 };
 
 export const sendJson = (res: ServerResponse, status: number, body: object) => {

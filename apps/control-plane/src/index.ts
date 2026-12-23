@@ -24,7 +24,7 @@ import {
   sweepControlPlane,
 } from "@factorify/application/control-plane";
 import { BUILD_PAGE } from "@factorify/application/control-plane/schemas";
-import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, logServerError, operatorRequired, sendJson } from "./http-security";
+import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isAllowedHost, isOperatorRequest, logServerError, operatorRequired, sendJson } from "./http-security";
 import { handleRunAttachmentUpload } from "./media-upload";
 import { collectBody } from "./request-body";
 import { handlePublishedFileRead, handleRunFileUpload, isRunFileUpload } from "./run-file-upload";
@@ -77,7 +77,7 @@ export interface ControlPlaneServerOptions {
   readonly operatorToken?: string;
   readonly resendApiKey?: string;
   readonly r2Config?: R2S3Config;
-  /** Extra Host names a loopback control plane answers to (FACTORIFY_ALLOWED_HOSTS). */
+  /** Extra Host names a loopback control plane answers to, and the names of its workbench behind a proxy (FACTORIFY_ALLOWED_HOSTS). */
   readonly allowedHosts?: ReadonlyArray<string>;
 }
 
@@ -110,7 +110,7 @@ const hostHeaderAllowed = (
 ): boolean => {
   if (!isLoopbackHost(boundHost) || header === undefined) return true;
   const name = hostHeaderName(header);
-  return isLoopbackHost(name) || name.endsWith(".localhost") || allowed.some((a) => a.trim().toLowerCase() === name);
+  return isLoopbackHost(name) || name.endsWith(".localhost") || isAllowedHost(name, allowed);
 };
 
 export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
@@ -236,8 +236,10 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
           res,
         };
 
-        // Before any handler: a browser on another site must not change state here.
-        if (method !== "GET" && method !== "HEAD") yield* checkCrossSiteCsrf(req);
+        // Before any handler: a page from elsewhere must not change state here. A webhook delivery proves who it is
+        // from with its signature, which no browser adds, so its sender may name any Origin.
+        const isWebhookDelivery = /^\/v1\/webhooks\/[^/]+\/ingest$/.test(url.pathname);
+        if (method !== "GET" && method !== "HEAD" && !isWebhookDelivery) yield* checkCrossSiteCsrf(req, opts.allowedHosts ?? []);
 
         // Both check each use case's own auth.
         if (yield* serveUseCase(ctx)) return;
