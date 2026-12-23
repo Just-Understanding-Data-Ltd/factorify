@@ -80,13 +80,6 @@ const ResetEvent = Schema.Struct({
     }),
   ),
 });
-const runLifecycleEvents = (db: SqliteDb, runId: string) =>
-  db.raw
-    .prepare(
-      `SELECT event_type FROM factory_events WHERE run_id = ? AND event_type IN ('run_reset', 'run_resumed') ORDER BY rowid`,
-    )
-    .all(runId)
-    .map((row) => String(row["event_type"]));
 const resetEvents = (db: SqliteDb, runId: string) =>
   Schema.decodeUnknownSync(Schema.Array(ResetEvent))(
     db.raw
@@ -162,7 +155,7 @@ describe("resume from a step", () => {
   });
 
   // @spec INV-DUR-005
-  it("records run_reset with the previous status and step, target, mode, actor and forgotten journal keys, and no run_resumed", async () => {
+  it("records run_reset with the previous status and step, target, mode, actor and forgotten journal keys", async () => {
     const { db, deps, events } = await setup();
     journal(db, "run_a", ["script", "draft", "render", "publish"]);
     setRun(db, "run_a", "passed", "publish");
@@ -190,7 +183,6 @@ describe("resume from a step", () => {
         invalidatedJournalKeys: ["step:run_a:draft", "step:run_a:render", "step:run_a:publish"],
       },
     });
-    expect(runLifecycleEvents(db, "run_a")).toEqual(["run_reset"]);
     // The committed event is announced to live subscribers too.
     expect(events.filter((event) => event.type === "run_reset")).toHaveLength(1);
   });

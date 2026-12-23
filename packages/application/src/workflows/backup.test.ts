@@ -153,7 +153,7 @@ describe("a copy of the database in R2", () => {
     r2.store("backups/sqlite/factorify-2030-01-01T00-00-00-000Z.db", Buffer.from("somebody else's"), "2030-01-01T00:00:00.000Z");
     others.push("backups/sqlite/factorify-2030-01-01T00-00-00-000Z.db");
     // Workers may send events too, but not the one that says a copy was made.
-    for (const key of others) noteCopy(db, Date.now(), key, "artifact_uploaded_r2");
+    for (const key of others) noteCopy(db, Date.now(), key, "attachment_uploaded");
     const { r2Key, prunedCount } = await run(deps.backup("test"));
     expect(prunedCount).toBe(2);
     expect([...r2.objects.keys()].sort()).toEqual([...others, must(OLD[2], "the newest old copy").key, must(r2Key, "its key")].sort());

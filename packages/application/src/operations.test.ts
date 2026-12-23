@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { type FactoryEventSource, type FactoryEventType, FactoryEventTypeSchema, makeFactoryEventEnvelope } from "@domains/factory-runs";
-import { insertRuns } from "@domains/factory-runs/testing";
+import { factoryEvents } from "@domains/factory-runs/schema";
+import { createFactoryEventsFactory, insertRuns } from "@domains/factory-runs/testing";
 import { run, tempDir } from "@factorify/testing/testing";
 import { createConfigStore } from "./platform/config-store";
 import { backupDatabase, checkHealth } from "./features/admin/use-cases";
@@ -201,17 +202,14 @@ describe("queue use cases", () => {
 /** The events a worker or the CLI may report. A new kind of event fails the test until somebody adds it here or has it refused. */
 const ANYONE_MAY_SEND: ReadonlySet<string> = new Set(
   `
-  run_created run_stage_started run_stage_completed run_resumed run_enriched approval_requested approval_resolved
-  annotation_recorded review_settings_updated annotation_view_updated worker_booted worker_registered worker_heartbeat
-  worker_lease_renewed worker_lease_lost worker_drained worker_resumed worker_deregistered
-  worker_reclaimed worker_complete_retried stage_assets_verified stage_assets_failed media_generated artifact_uploaded_r2
-  intermediate_evicted queue_batch_pushed queue_paused queue_resumed queue_draining andon_triggered session_upserted
-  bandit_arm_selected bandit_arm_created bandit_drift_decayed bandit_arm_status_changed ui_page_viewed
-  ui_verdict_clicked ui_dag_node_selected ui_layout_customized queue_created child_workflow_started
-  child_workflow_completed child_workflow_failed activity_scheduled activity_started activity_completed activity_failed
-  attachment_uploaded agent_message_recorded session_forked session_compacted workflow_signal_waiting
-  workflow_signal_sent workflow_signal_consumed schedule_created schedule_updated schedule_triggered schedule_skipped
-  schedule_missed schedule_deleted agent_stream_item
+  run_created run_stage_started run_stage_completed run_enriched approval_requested approval_resolved
+  annotation_recorded review_settings_updated annotation_view_updated worker_booted worker_registered
+  worker_lease_renewed worker_lease_lost worker_drained worker_resumed worker_deregistered worker_reclaimed
+  queue_batch_pushed queue_paused queue_resumed queue_draining andon_triggered session_upserted
+  bandit_arm_selected bandit_arm_created bandit_drift_decayed bandit_arm_status_changed queue_created
+  child_workflow_started child_workflow_completed child_workflow_failed attachment_uploaded agent_message_recorded
+  session_forked session_compacted workflow_signal_sent schedule_created schedule_updated schedule_triggered
+  schedule_skipped schedule_missed schedule_deleted agent_stream_item
   `
     .trim()
     .split(/\s+/),
@@ -221,60 +219,38 @@ describe("event use cases", () => {
   const envelope = (source: FactoryEventSource, eventType: FactoryEventType) =>
     makeFactoryEventEnvelope({ eventType, source, actor: `${source}:test`, payload: {} });
 
-  it("ingests worker and CLI events only from a caller that may act as a worker", async () => {
-    const { deps } = await setup();
-    expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("cli", "run_created"), caller: "operator" })))).toBe(
-      "unauthorized",
-    );
-    expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("cli", "run_created"), caller: "local" })))).toBe("succeeded");
-    expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("cli", "run_created"), caller: "worker" })))).toBe("succeeded");
-  });
-
-  it("never ingests control-plane events and only ui_* events from the workbench", async () => {
-    const { deps } = await setup();
-    expect(
-      await run(failureCode(ingestEvent.run(deps, { ...envelope("control-plane", "run_created"), caller: "worker" }))),
-    ).toBe("unauthorized");
-    expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("workbench", "run_created"), caller: "operator" })))).toBe(
-      "unauthorized",
-    );
-    expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("workbench", "ui_page_viewed"), caller: "operator" })))).toBe(
-      "succeeded",
-    );
-  });
-
   // @spec INV-DISPATCH-030
   it("takes from nobody the events that record what the control plane did, which it reads back to decide by", async () => {
     const { deps } = await setup();
     const refused = FactoryEventTypeSchema.literals.filter((eventType) => !ANYONE_MAY_SEND.has(eventType));
     for (const eventType of refused) {
       for (const source of ["cli", "studio-worker"] as const) {
-        const code = await run(failureCode(ingestEvent.run(deps, { ...envelope(source, eventType), caller: "worker" })));
+        const code = await run(failureCode(ingestEvent.run(deps, envelope(source, eventType))));
         expect(code, `${eventType} from ${source}`).toBe("unauthorized");
       }
     }
+    // And none in its name.
+    expect(await run(failureCode(ingestEvent.run(deps, envelope("control-plane", "run_created"))))).toBe("unauthorized");
     expect((await run(eventLog.run(deps, { limit: 50 }))).events).toEqual([]);
 
     const allowed = FactoryEventTypeSchema.literals.filter((eventType) => ANYONE_MAY_SEND.has(eventType));
     expect(allowed).toHaveLength(ANYONE_MAY_SEND.size);
     for (const eventType of allowed) {
-      expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("cli", eventType), caller: "worker" }))), eventType).toBe("succeeded");
+      expect(await run(failureCode(ingestEvent.run(deps, envelope("cli", eventType)))), eventType).toBe("succeeded");
     }
   });
 
-  it("filters the log by type, up to the limit", async () => {
+  it("filters the log by type, up to the limit, also by one that only an older version wrote", async () => {
     const { deps } = await setup();
-    for (let i = 0; i < 3; i += 1) {
-      await run(ingestEvent.run(deps, { ...envelope("workbench", "ui_page_viewed"), caller: "operator" }));
-    }
-    const filter = { eventType: "ui_page_viewed" };
+    for (let i = 0; i < 3; i += 1) await run(ingestEvent.run(deps, envelope("cli", "andon_triggered")));
+    const filter = { eventType: "andon_triggered" };
     expect((await run(eventLog.run(deps, { ...filter, limit: 1 }))).events).toHaveLength(1);
     const page = await run(eventLog.run(deps, { ...filter, limit: 50 }));
     expect(page.events).toHaveLength(3);
     // And nothing of the rest of the log, which only grows: to count it holds up everybody else.
     expect(Object.keys(page).sort()).toEqual(["events", "hasMore", "nextCursor"]);
-    await run(ingestEvent.run(deps, { ...envelope("workbench", "ui_verdict_clicked"), caller: "operator" }));
-    expect((await run(eventLog.run(deps, { eventType: "ui_verdict_clicked, ui_page_viewed", limit: 50 }))).events).toHaveLength(4);
+    deps.db.orm.insert(factoryEvents).values(createFactoryEventsFactory({ event_type: "activity_completed" })).run();
+    expect((await run(eventLog.run(deps, { eventType: "activity_completed, andon_triggered", limit: 50 }))).events).toHaveLength(4);
   });
 
   // The log is kept for ever, and a run's page shows its newest: these came every few seconds, and hid whatever else happened.

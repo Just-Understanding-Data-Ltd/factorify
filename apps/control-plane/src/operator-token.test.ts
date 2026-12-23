@@ -62,12 +62,10 @@ describe("the operator token", () => {
     }
   });
 
-  it("lets the operator token into every use case for operators", async () => {
+  it("lets the operator token into every use case for operators, and into none that is for workers alone", async () => {
     const { status } = await secured();
     for (const { id, auth, method, path } of useCases) {
-      if (auth === "tailscale-operator" && id !== "admin.backupDb") {
-        expect(await status(method, path, bearer(OPERATOR)), id).not.toBe(401);
-      }
+      if (id !== "admin.backupDb") expect((await status(method, path, bearer(OPERATOR))) === 401, id).toBe(auth === "worker-bearer");
     }
   });
 

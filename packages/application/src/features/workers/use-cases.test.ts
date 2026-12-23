@@ -54,7 +54,7 @@ const GIVING_IT_UP: typeof ON_A_CLAIMED_RUN = [
   ["workers.complete", { stageId: "script", ok: false, durationMs: 5, costMillicents: 300 }],
 ];
 /** What a worker may write without its attempt, as an older one does. */
-const MAY_NAME_NO_ATTEMPT = ["enrichments.upsert", "sessions.upsert", "transcripts.recordMessage", "transcripts.recordStreamItem"];
+const MAY_NAME_NO_ATTEMPT = ["enrichments.upsert", "events.ingest", "sessions.upsert", "transcripts.recordMessage", "transcripts.recordStreamItem"];
 
 describe("worker calls name their attempt", () => {
   // @spec INV-DISPATCH-001

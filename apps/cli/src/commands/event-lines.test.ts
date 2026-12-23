@@ -88,7 +88,7 @@ it.each<[string, PlaneEvent["payload"], string | undefined]>([
   ["worker_reclaimed", { offlineCount: 1, reclaimedRuns: 2 }, "1 worker went away."],
   ["worker_reclaimed", { offlineCount: 0, reclaimedRuns: 2 }, undefined],
   ["backup_completed", {}, "A copy of the database was saved."],
-  ["ui_page_viewed", {}, undefined],
+  ["schedule_created", {}, undefined],
 ])("tells %s %j as a sentence", (type, payload, line) => {
   expect(ofTheRest(event(type, { payload }))).toBe(line);
   expect(ofRun(event(type, { payload }))).toBeUndefined();

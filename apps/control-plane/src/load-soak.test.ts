@@ -89,12 +89,12 @@ describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
         postJson(`${base}/v1/events/ingest`, {
           eventId: `evt_soak_${idx % 40}`,
           schemaVersion: "1.0.0",
-          eventType: "ui_page_viewed",
+          eventType: "worker_booted",
           occurredAt: new Date().toISOString(),
-          source: "workbench",
+          source: "studio-worker",
           actor: "soak-tester",
           payload: { idx },
-        }).then(async (r) => {
+        }, { Authorization: `Bearer ${token}` }).then(async (r) => {
           await r.text();
           return r.status;
         }),
@@ -113,7 +113,7 @@ describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
     expect(ingests.every((s) => s === 201)).toBe(true);
 
     // Verify deduplicated event count (40 unique IDs stored out of 80 concurrent requests)
-    const evRes = await fetch(`${base}/v1/events/log?eventType=ui_page_viewed&limit=100`);
+    const evRes = await fetch(`${base}/v1/events/log?eventType=worker_booted&limit=100`);
     const evLog = await readJson(evRes, Schema.Struct({ events: Schema.Array(Schema.JsonObject) }));
     expect(evLog.events.length).toBe(40);
 

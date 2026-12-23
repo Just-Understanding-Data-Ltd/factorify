@@ -52,7 +52,7 @@ const queryFields = (query: URLSearchParams): Record<string, string> => {
 /** Who is calling, for use cases whose rules depend on it (see `CallerSchema`). */
 const identifyCaller = (authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<ControlPlaneCaller, ControlPlaneError> =>
   verifyWorker(authHeader, tokens).pipe(
-    Effect.as<ControlPlaneCaller>(authHeader ? "worker" : "local"),
+    Effect.as<ControlPlaneCaller>(authHeader ? "worker" : "operator"),
     Effect.catchIf((err) => err.code === "unauthorized", () => Effect.succeed<ControlPlaneCaller>("operator")),
   );
 

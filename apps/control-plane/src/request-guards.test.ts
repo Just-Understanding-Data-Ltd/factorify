@@ -8,7 +8,7 @@ const token = "r11-secret-token";
 describe("guards on event ingest, enrichments and run filters", () => {
   const boot = () => bootPlane({ workerBearerToken: token });
 
-  it("blocks unauthenticated control-plane/cli/non-ui workbench spoofing on POST /v1/events/ingest", async () => {
+  it("blocks events in the control plane's name and unauthenticated ones on POST /v1/events/ingest, and dates none ahead", async () => {
     const { base } = await boot();
     const mkEvt = (source: string, eventType: string, occurredAt = new Date().toISOString()) => ({
       eventId: `evt_${Math.random().toString(36).slice(2, 10)}`,
@@ -36,15 +36,11 @@ describe("guards on event ingest, enrichments and run filters", () => {
       expect(r2.status).toBe(401);
     }
 
-    // workbench source rejected for non-ui event types
-    const r3 = await postJson(`${base}/v1/events/ingest`, mkEvt("workbench", "andon_triggered"));
-    expect(r3.status).toBe(401);
-
-    // workbench source allowed for ui_page_viewed, and future occurredAt is clamped
-    const r4 = await postJson(`${base}/v1/events/ingest`, mkEvt("workbench", "ui_page_viewed", "2099-12-31T23:59:59.000Z"));
-    expect(r4.status).toBe(201);
+    // a worker's own event is taken, and its future occurredAt is clamped
+    const r3 = await postJson(`${base}/v1/events/ingest`, mkEvt("studio-worker", "worker_booted", "2099-12-31T23:59:59.000Z"), { Authorization: `Bearer ${token}` });
+    expect(r3.status).toBe(201);
     const log = await readJson(
-      fetch(`${base}/v1/events/log?eventType=ui_page_viewed`),
+      fetch(`${base}/v1/events/log?eventType=worker_booted`),
       Schema.Struct({ events: Schema.Array(Schema.Struct({ occurred_at: Schema.String })) }),
     );
     expect(log.events[0]?.occurred_at.startsWith("2099")).toBe(false);

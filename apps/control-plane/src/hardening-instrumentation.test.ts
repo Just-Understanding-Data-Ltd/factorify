@@ -68,12 +68,12 @@ describe("Hardening and instrumentation", () => {
 
     // 9. Worker ingests standardized instrumentation event via POST /v1/events/ingest
     const workerEvt = makeFactoryEventEnvelope({
-      eventType: "intermediate_evicted",
+      eventType: "worker_booted",
       source: "studio-worker",
       actor: "worker:w1",
       runId: "run_fence_1",
       workerId: "w1",
-      payload: { bytesFreed: 42000 },
+      payload: { queues: "render=1" },
     });
     const ingestRes = await postJson(`${base}/v1/events/ingest`, workerEvt, wAuth);
     expect(ingestRes.status).toBe(201);
@@ -91,7 +91,7 @@ describe("Hardening and instrumentation", () => {
     expect(types).toContain("run_created");
     expect(types).toContain("run_claimed");
     expect(types).toContain("run_passed");
-    expect(types).toContain("intermediate_evicted");
+    expect(types).toContain("worker_booted");
     expect(evtLog.events.every((e) => e.schema_version === "1.0.0")).toBe(true);
 
     const schemaRes = await readJson(fetch(`${base}/v1/events/schema`), Schema.Struct({ schema: Schema.Json }));

@@ -86,14 +86,10 @@ export interface ControlPlaneDeps {
  * Who the transport established the caller to be. A use case whose rules depend on it declares a
  * `caller` input field; the transport sets it and it wins over any field of that name in the request.
  * - `worker`: presented a worker Bearer token the control plane accepts.
- * - `local`: presented none, and the control plane requires none (it is bound to loopback without a
- *   worker token), so the caller may act as a worker.
  * - `operator`: anyone else.
  */
-export const CallerSchema = Schema.Literals(["worker", "local", "operator"]);
+export const CallerSchema = Schema.Literals(["worker", "operator"]);
 export type ControlPlaneCaller = typeof CallerSchema.Type;
-
-export const mayActAsWorker = (caller: ControlPlaneCaller): boolean => caller !== "operator";
 
 interface UseCaseSpec<K extends keyof ControlPlaneDeps, I, E, O extends S & A, S extends object = object, A extends object = object>
   extends Omit<UseCaseContract, "http" | "input" | "output"> {

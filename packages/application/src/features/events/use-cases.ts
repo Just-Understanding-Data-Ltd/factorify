@@ -1,19 +1,11 @@
 /**
  * The instrumentation event log: its JSON Schema, a filtered keyset page of past events, and ingest
- * of events from workers, the CLI and the workbench. The live stream is served by the transport.
+ * of events from workers and the CLI. The live stream is served by the transport.
  */
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { buildInstrumentationJsonSchema, type FactoryEventType } from "@domains/factory-runs";
-import { CallerSchema, mayActAsWorker, refuse, useCase } from "../../platform/use-case";
+import { refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
-
-/** The workbench may only report its own UI interactions. */
-const WORKBENCH_ALLOWED_EVENTS: ReadonlySet<string> = new Set([
-  "ui_page_viewed",
-  "ui_verdict_clicked",
-  "ui_dag_node_selected",
-  "ui_layout_customized",
-]);
 
 /** What the control plane did to a run, a queue's limit or a proposal, what was measured of a run, and when it last pruned or backed up: it reads some of these back to decide by. */
 const CONTROL_PLANE_EVENTS: ReadonlySet<FactoryEventType> = new Set([
@@ -65,19 +57,11 @@ export const eventLog = useCase({
 
 export const ingestEvent = useCase({
   ...contract.ingestEvent,
-  // Who is calling decides which sources it may claim, so the transport fills it in.
-  input: Schema.Struct({ ...contract.ingestEvent.input.fields, caller: CallerSchema }),
   deps: ["instrumentation"],
-  run: (deps, { caller, ...evt }) =>
+  run: (deps, evt) =>
     Effect.gen(function* () {
       if (evt.source === "control-plane" || CONTROL_PLANE_EVENTS.has(evt.eventType)) {
         return yield* refuse("unauthorized", "External callers cannot ingest control-plane events");
-      }
-      if ((evt.source === "studio-worker" || evt.source === "cli") && !mayActAsWorker(caller)) {
-        return yield* refuse("unauthorized", "Missing or invalid worker Bearer token");
-      }
-      if (evt.source === "workbench" && !WORKBENCH_ALLOWED_EVENTS.has(evt.eventType)) {
-        return yield* refuse("unauthorized", `Workbench event source may only emit ui_* events (got "${evt.eventType}")`);
       }
       const saved = yield* deps.instrumentation.ingest(evt);
       return { ok: true as const, eventId: saved.eventId };

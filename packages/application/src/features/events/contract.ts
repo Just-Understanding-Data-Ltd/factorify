@@ -30,10 +30,9 @@ export const eventLog = contract({
 
 export const ingestEvent = contract({
   id: "events.ingest",
-  summary: "Record an instrumentation event from a worker, the CLI or the workbench.",
-  details: "The sources `studio-worker` and `cli` need the worker token. The workbench may only report its own ui_* events, and nobody may report what the control plane itself did.",
-  auth: "tailscale-operator",
-  alsoFor: "workers",
+  summary: "Record an instrumentation event from a worker or the CLI.",
+  details: "Its source is `studio-worker` or `cli`. Nobody may report what the control plane itself did.",
+  auth: "worker-bearer",
   http: { method: "POST", path: "/v1/events/ingest", successStatus: 201 },
   input: FactoryEventEnvelopeSchema,
   output: Schema.Struct({ ok: Schema.Literal(true), eventId: Schema.String }),

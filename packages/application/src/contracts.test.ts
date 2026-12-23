@@ -38,7 +38,7 @@ describe("control-plane catalog", () => {
       expect(serverFields.get("caller"), useCase.id).toBe(CallerSchema.ast);
       for (const [name, ast] of clientFields) expect(serverFields.get(name), `${useCase.id}.${name}`).toBe(ast);
     }
-    expect(withCaller).toEqual(["events.ingest", "workers.drain", "workers.resume"]);
+    expect(withCaller).toEqual(["workers.drain", "workers.resume"]);
   });
 
   it("has unique ids and routes", () => {
