@@ -107,14 +107,18 @@ export const listExternalRefs = (
 /**
  * A rewind sets aside what the steps it forgets had made elsewhere, and once finished work is replaced also what was
  * recorded by hand without a step. They stay on record, but nothing measured of them counts for the new work.
+ * True when all that the run had made still stands: then what was measured of it goes on counting.
  */
 export const supersedeExternalRefs = (
   db: ControlPlaneSqlite,
   { runId, stepNames, replacedWork, at }: { readonly runId: string; readonly stepNames: ReadonlyArray<string>; readonly replacedWork: boolean; readonly at: string },
-): void => {
-  const { run_id, step_name, superseded_at } = runExternalRefs;
-  db.update(runExternalRefs)
+): boolean => {
+  const { id, run_id, step_name, superseded_at } = runExternalRefs;
+  const stands = and(eq(run_id, runId), isNull(superseded_at));
+  const { changes } = db
+    .update(runExternalRefs)
     .set({ superseded_at: at })
-    .where(and(eq(run_id, runId), isNull(superseded_at), or(inArray(step_name, [...stepNames]), replacedWork ? isNull(step_name) : undefined)))
+    .where(and(stands, or(inArray(step_name, [...stepNames]), replacedWork ? isNull(step_name) : undefined)))
     .run();
+  return Number(changes) === 0 && db.select({ id }).from(runExternalRefs).where(stands).limit(1).get() !== undefined;
 };

@@ -31,6 +31,12 @@ const announced = (runId: string) => t.eventsOf(runId, "external_ref_recorded");
 
 const measure = (of: { readonly runId?: string; readonly ref?: ExternalRefKey }, value: number, more: { readonly observedAt?: string; readonly lagHours?: number } = {}) =>
   recordRunMetric.run(t.deps, { ...of, metricKey: "views", value, unit: "count", source: "api", ...more });
+/** The factory's runs earn by their views alone, as they were about a day after the run published. */
+const earnByViews = Effect.sync(() => {
+  const reward = { scoreWeight: 0, metrics: [{ metric: "views", weight: 1, fullMarkAt: 100, afterHours: { from: 20, to: 30 } }] };
+  t.db.raw.prepare(`UPDATE factories SET reward_json = ? WHERE id = 'fac'`).run(JSON.stringify(reward));
+});
+const earned = () => t.db.raw.prepare(`SELECT arm_reward FROM factory_runs WHERE id = 'r1'`).get()?.["arm_reward"];
 const lagsOf = (runId: string) => Effect.map(listRunMetrics.run(t.deps, { runId }), ({ metrics }) => metrics.map(({ lag_hours }) => lag_hours));
 
 describe("what a step publishes", () => {
@@ -124,10 +130,8 @@ describe("refs.list", () => {
 describe("a metric of what a run published", () => {
   // @spec INV-WF-067
   it("is one of the run, measured from when it was published unless it says otherwise", () => Effect.runPromise(Effect.gen(function* () {
-    const reward = { scoreWeight: 0, metrics: [{ metric: "views", weight: 1, fullMarkAt: 100, afterHours: { from: 20, to: 30 } }] };
-    t.db.raw.prepare(`UPDATE factories SET reward_json = ? WHERE id = 'fac'`).run(JSON.stringify(reward));
+    yield* earnByViews;
     yield* published("r1", ARTICLE);
-    const earned = () => t.db.raw.prepare(`SELECT arm_reward FROM factory_runs WHERE id = 'r1'`).get()?.["arm_reward"];
 
     const { id, ...answer } = yield* measure({ ref: ARTICLE }, 50, { observedAt: "2026-06-02T10:00:00.000Z" });
     expect(answer).toEqual({ ok: true, runId: "r1", lagHours: 24 });
@@ -177,6 +181,32 @@ describe("a metric of what a run published", () => {
     expect(yield* find(ARTICLE)).toMatchObject({ superseded_at: null, published_at: "2026-06-01T13:00:00.000Z" });
     expect(announced("r1")).toHaveLength(3);
     expect(yield* measure({ ref: ARTICLE }, 60, { observedAt: "2026-06-02T13:00:00.000Z" })).toMatchObject({ runId: "r1", lagHours: 24 });
+  })));
+
+  // @spec INV-WF-045
+  it("goes on counting while all that the run published stands, though a later step is done again", () => Effect.runPromise(Effect.gen(function* () {
+    yield* earnByViews;
+    yield* published("r1", ARTICLE);
+    later(22 * HOUR_MS);
+    yield* measure({ ref: ARTICLE }, 5);
+    expect(earned()).toBeCloseTo(0.05);
+
+    /** Send the run back to this step, and do it and those after it again. */
+    const again = Effect.fnUntraced(function* (...steps: ReadonlyArray<string>) {
+      later(HOUR_MS);
+      yield* t.resume("r1", steps[0]);
+      const run = yield* t.take("r1");
+      for (const step of steps) yield* run.step(step);
+      yield* run.finish();
+      return earned();
+    });
+    expect(yield* again("tell")).toBeCloseTo(0.05);
+    // Something that nobody knows the step of was perhaps made by what is done again now.
+    yield* recordRef.run(t.deps, { runId: "r1", ...ITEM });
+    expect(yield* again("tell")).toBe(1);
+    yield* measure({ ref: ARTICLE }, 6);
+    expect(earned()).toBeCloseTo(0.06);
+    expect(yield* again("deliver", "tell")).toBe(1);
   })));
 
   // @spec INV-WF-069

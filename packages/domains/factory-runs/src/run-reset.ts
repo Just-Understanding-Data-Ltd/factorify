@@ -141,8 +141,9 @@ export const planRunReset = (
 /**
  * Forget what a plan runs again, in the caller's transaction. A child run that a forgotten entry
  * still waited on is cancelled, because the workflow starts a new one when it gets there. The run's
- * score becomes that of the last verdict that stands. Returns what the event of it records, which says
- * whether finished work is done again and not only what failed, and the other events recorded.
+ * score becomes that of the last verdict that stands. Returns the other events recorded, and what the event
+ * of it says: `replacedWork` is true when finished work is done again and not only what failed, unless all
+ * that the run had published stands.
  */
 export const forgetPlanned = (
   db: ControlPlaneSqlite,
@@ -165,8 +166,8 @@ export const forgetPlanned = (
   });
   // A signal is no work, and a run that failed made nothing of it.
   const replacedWork = entries.some(({ kind, status }) => status === "completed" && !(kind === "signal" && plan.fromStatus === "failed"));
-  supersedeExternalRefs(db, { runId: plan.runId, stepNames: entries.map(({ activity_name }) => activity_name), replacedWork, at: by.at });
-  return { detail: { invalidatedJournalKeys: JSON.stringify(keys), replacedWork }, events };
+  const stillPublished = supersedeExternalRefs(db, { runId: plan.runId, stepNames: entries.map(({ activity_name }) => activity_name), replacedWork, at: by.at });
+  return { detail: { invalidatedJournalKeys: JSON.stringify(keys), replacedWork: replacedWork && !stillPublished }, events };
 };
 
 /**
