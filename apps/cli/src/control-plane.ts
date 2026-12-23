@@ -1,7 +1,8 @@
 /** The control plane, as the CLI talks to it. */
+import * as Undici from "@effect/platform-node/Undici";
 import {
-  type ControlPlaneCallOptions,
   type ControlPlaneClientError,
+  controlPlaneContracts,
   type ControlPlaneFetch,
   type ControlPlaneReply,
   makeControlPlaneClient,
@@ -11,8 +12,17 @@ import { sentence } from "@factorify/application/control-plane/schemas";
 import { Effect, Option, Schema } from "effect";
 import { type CommandFailure, refuse } from "./commands/command";
 
-/** Calls give up after 30 s, unless they say otherwise. */
+/** How long a call may take. */
 const CALL_TIMEOUT_MS = 30_000;
+/** The same for a backup: copying a large database, checking it and sending it to R2 runs inside the request. */
+const BACKUP_TIMEOUT_MS = 15 * 60_000;
+
+/** By itself Node gives up on an answer that has not begun after five minutes, whatever the call's own limit is. */
+const patient = { dispatcher: new Undici.Dispatcher1Wrapper(new Undici.Agent({ headersTimeout: 0 })) };
+const patientFetch: ControlPlaneFetch = (url, init) => {
+  const options = { ...init, ...patient };
+  return fetch(url, options);
+};
 
 export interface Answered<A> {
   /** As the control plane sent it. */
@@ -48,7 +58,7 @@ export const makeControlPlane = (options: {
 }) => {
   const { workerToken, operatorToken } = options;
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
-  const fetchFn: ControlPlaneFetch = options.fetch ?? fetch;
+  const fetchFn: ControlPlaneFetch = options.fetch ?? patientFetch;
   const client = makeControlPlaneClient({ baseUrl, fetch: fetchFn });
   const bearer = (token: string): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {});
   /** The token a use case asks for; an operator's call without an operator token sends the worker's, if any. */
@@ -57,11 +67,12 @@ export const makeControlPlane = (options: {
   const call = <C extends UseCaseContract>(
     entry: C,
     input: C["input"]["Encoded"],
-    more: ControlPlaneCallOptions = {},
+    headers: Readonly<Record<string, string>> = {},
   ): Effect.Effect<ControlPlaneReply, ControlPlaneClientError> =>
-    Effect.suspend(() =>
-      client.call(entry, input, { ...more, headers: { ...authFor(entry.auth), ...more.headers }, signal: more.signal ?? AbortSignal.timeout(CALL_TIMEOUT_MS) }),
-    );
+    Effect.suspend(() => {
+      const signal = AbortSignal.timeout(entry.id === controlPlaneContracts.admin.backupDatabase.id ? BACKUP_TIMEOUT_MS : CALL_TIMEOUT_MS);
+      return client.call(entry, input, { headers: { ...authFor(entry.auth), ...headers }, signal });
+    });
 
   return {
     baseUrl,
@@ -71,9 +82,8 @@ export const makeControlPlane = (options: {
       entry: C,
       input: C["input"]["Encoded"],
       answer: Schema.Codec<A, I>,
-      more?: ControlPlaneCallOptions,
     ): Effect.Effect<Answered<A>, CommandFailure> =>
-      call(entry, input, more).pipe(
+      call(entry, input).pipe(
         Effect.mapError((error) => inWords(baseUrl, error)),
         Effect.flatMap(({ text, body }) =>
           Schema.decodeUnknownEffect(answer)(body).pipe(

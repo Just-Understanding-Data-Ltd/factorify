@@ -4,7 +4,6 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { codeVersion } from "@factorify/config";
 import { Effect, FileSystem, Option, Result, Schema, SchemaIssue } from "effect";
 import {
-  type ControlPlaneCallOptions,
   type ControlPlaneClientError,
   controlPlaneCatalog,
   controlPlaneContracts as cp,
@@ -115,9 +114,6 @@ const queryFromFlags = (
 const flagMissingValue = (args: ReadonlyArray<string>, name: string): boolean =>
   (args.includes(name) || args.includes(`${name}=`)) && getFlag(args, name) === undefined;
 
-/** backup-db waits for the whole backup, which can take minutes on a large database. */
-const BACKUP_TIMEOUT_MS = 15 * 60_000;
-
 /** A control-plane answer, or why there was none. */
 type Answer = Result.Result<ControlPlaneReply, ControlPlaneClientError>;
 
@@ -225,8 +221,8 @@ export const runFactorifyCli = async (
     operatorToken: opts.operatorToken ?? env["FACTORIFY_OPERATOR_TOKEN"] ?? "",
     fetch: opts.fetchImpl,
   });
-  const send = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], options?: ControlPlaneCallOptions): Promise<Answer> =>
-    Effect.runPromise(Effect.result(plane.call(entry, input, options)));
+  const send = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], headers?: Readonly<Record<string, string>>): Promise<Answer> =>
+    Effect.runPromise(Effect.result(plane.call(entry, input, headers)));
 
   const [group, rawSub, rawTarget] = argv;
   /** What a command is about: a queue, run, worker or skill. */
@@ -323,8 +319,7 @@ export const runFactorifyCli = async (
   }
 
   if (group === "backup-db") {
-    // The backup (VACUUM INTO, integrity check, R2 upload) runs inside the request.
-    return toCliResult(await send(cp.admin.backupDatabase, {}, { signal: AbortSignal.timeout(BACKUP_TIMEOUT_MS) }));
+    return toCliResult(await send(cp.admin.backupDatabase, {}));
   }
 
   if (group === "cp") {
@@ -385,7 +380,7 @@ export const runFactorifyCli = async (
           await send(
             cp.queues.pushCsvToQueue,
             { queueId: qid, csv: raw, factoryId },
-            { headers: { "Content-Type": "text/csv" } },
+            { "Content-Type": "text/csv" },
           ),
         );
       }

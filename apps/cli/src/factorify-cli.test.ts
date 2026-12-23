@@ -230,7 +230,7 @@ describe("list paging flags", () => {
 
 // The backup, its check and its upload run inside the request.
 describe("backup-db timeout", () => {
-  it("waits longer than the 30 s used for ordinary calls", async () => {
+  it.each([[["backup-db"]], [["cp", "admin.backupDb"]]])("%j waits longer than the 30 s used for ordinary calls", async (argv) => {
     let timeoutMs = 0;
     const realTimeout = AbortSignal.timeout.bind(AbortSignal);
     const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => {
@@ -238,7 +238,7 @@ describe("backup-db timeout", () => {
       return realTimeout(ms);
     });
     try {
-      await runFactorifyCli(["backup-db"], recorder());
+      await runFactorifyCli(argv, recorder());
       expect(timeoutMs).toBeGreaterThanOrEqual(10 * 60_000);
     } finally {
       spy.mockRestore();
