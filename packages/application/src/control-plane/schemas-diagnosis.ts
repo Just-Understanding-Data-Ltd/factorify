@@ -66,6 +66,8 @@ export const WaitingReviewSchema = Schema.Struct({
   /** Null when nothing judged the run. */
   score: Schema.NullOr(Schema.Finite),
   passMark: Schema.Finite,
+  /** How many hard blockers the judge says it fails. Absent from an older control plane. */
+  blockers: Schema.optionalKey(Schema.Finite),
   since: Schema.String,
   /** What the run may be sent back to, in the order it was done. */
   steps: Schema.Array(Schema.String),

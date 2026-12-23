@@ -7835,6 +7835,9 @@
                 "passMark": {
                   "type": "number"
                 },
+                "blockers": {
+                  "type": "number"
+                },
                 "since": {
                   "type": "string"
                 },

@@ -33,6 +33,15 @@ it("lists what waits for a person, and how to decide it", async () => {
   expect(parseJson(json.stdout)).toMatchObject({ reviews: [{ runId: "run_rivers", review: "approve", steps: ["write"] }] });
 });
 
+it("says that a run fails a hard blocker, whatever it scored", async () => {
+  const cp = await open();
+  await cp.push("run_rivers", "Rivers of Europe");
+  const attempt = await (await cp.worker()).take();
+  await attempt.judge("judge", 90, 1);
+  await attempt.askFor("approve");
+  expect((await cp.cli("review")).stdout).toContain("It scored 90, and the pass mark is 85. It fails 1 hard blocker.\n");
+});
+
 it("approves a run by the beginning of its id, with a note", async () => {
   const cp = await open();
   await waiting(cp, "run_rivers", "Rivers of Europe", "approve");

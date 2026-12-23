@@ -43,9 +43,9 @@ export const cliTests = () => {
             await start(name);
             await finish(name, { outcome: { ok: true, value: name } });
           },
-          judge: async (name: string, score: number) => {
+          judge: async (name: string, score: number, blockers = 0) => {
             await start(name, "eval");
-            await finish(name, { kind: "eval", outcome: { ok: true, value: { score } }, score });
+            await finish(name, { kind: "eval", outcome: { ok: true, value: { score } }, score, blockers });
           },
           /** Ask a person to decide each of these, and be put down for it. */
           askFor: async (...names: ReadonlyArray<string>) => {
