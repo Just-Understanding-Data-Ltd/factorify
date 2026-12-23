@@ -1,5 +1,5 @@
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { ANSWER, describeProvider, failureOf, type RequestChanges, type Scene, temporaryFolder, tryTurn, turnRequest } from "@factorify/provider-testing";
 import { Effect, Fiber } from "effect";
 import { describe, expect, it, vi } from "vitest";
@@ -73,6 +73,24 @@ describe("T3 Code", { timeout: 30_000 }, () => {
     expect(JSON.stringify(outputs)).not.toMatch(/earlier/);
   });
 
+  it("gives a thread that goes on the model the turn names, before the message", async () => {
+    const onward = { conversation: { nativeSessionId: "thread-old" } };
+    const { t3, run, seen } = await attempt({}, { ...onward, model: "codex/model-a", reasoning: "low" });
+    expect(await run()).toMatchObject({ success: { text: ANSWER } });
+    expect(t3.calls("t3_thread_configure")).toEqual([
+      { threadId: "thread-old", modelSelection: { instanceId: "codex", model: "model-a", options: { reasoningEffort: "low" } } },
+    ]);
+    expect(seen()).toMatch(/"t3_thread_configure"[^]*"t3_thread_send"/);
+
+    const free = await attempt({}, { ...onward, model: "auto" });
+    expect(await free.run()).toMatchObject({ _tag: "Success" });
+    expect(free.t3.calls("t3_thread_configure")).toEqual([]);
+
+    const refused = await attempt({ refusals: { t3_thread_configure: "Model model-z is not offered by codex" } }, { ...onward, model: "codex/model-z" });
+    expect(failureOf(await refused.run())).toMatchObject({ reason: "failed", message: "Model model-z is not offered by codex" });
+    expect(refused.t3.calls("t3_thread_send")).toEqual([]);
+  });
+
   it("tells of each piece once, and takes the last message as the answer", async () => {
     const command = { type: "command_execution", title: "Command", text: "$ ls" };
     const { run, outputs } = await attempt({
@@ -93,6 +111,26 @@ describe("T3 Code", { timeout: 30_000 }, () => {
       ["reasoning", "completed", "m."],
       ["message_delta", "inProgress", "Two files."],
     ]);
+  });
+
+  it("shows a command with what it printed, and ends a thought that T3 ends without a word more", async () => {
+    const command = { type: "command_execution", title: "Command", text: "$ ls\nnotes.md", commandInput: "ls" };
+    const thought = { type: "reasoning", text: "Hm" };
+    const { run, outputs } = await attempt({
+      looks: [
+        running({ ...command, status: "running" }, { ...thought, status: "running" }),
+        completed({ ...command, status: "failed", commandOutput: "notes.md" }, thought, said("One file.")),
+      ],
+    });
+    expect(await run()).toMatchObject({ success: { text: "One file." } });
+    const events = outputs.flatMap(({ events }) => events).filter(({ itemType }) => itemType !== "message_delta");
+    expect(events.map(({ title, status, detailText }) => [title, status, detailText])).toEqual([
+      ["ls", "inProgress", ""],
+      ["Thinking", "inProgress", "Hm"],
+      ["ls", "failed", "notes.md"],
+      ["Thinking", "completed", ""],
+    ]);
+    expect(events[2]?.payloadJson).toBe('{"command":"ls"}');
   });
 
   it("reads a long answer to its end", async () => {
@@ -215,6 +253,14 @@ describe("a machine without T3 Code running", () => {
     expect(failure).toMatchObject({ reason: "failed", retryable: true });
     expect(failure.message).toMatch(/not running on this machine.*Start it/);
     expect(t3.seen()).toBe("");
+  });
+
+  it("is looked for in the folder a person named, from the home of whoever runs the worker", async () => {
+    const { t3, instance } = await attempt();
+    const setup = { ...instance.setup, homePath: `~/${basename(t3.home)}` };
+    const isPresent = (home: string) => Effect.runPromise(t3Provider.isPresent({ setup, host: { ...instance.host, home } }));
+    expect(await isPresent(dirname(t3.home))).toBe(true);
+    expect(await isPresent("/nowhere")).toBe(false);
   });
 
   it("is told apart from one whose T3 does not answer", async () => {

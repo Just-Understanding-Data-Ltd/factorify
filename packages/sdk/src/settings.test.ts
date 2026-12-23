@@ -1,6 +1,6 @@
 import { Result, type Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { ArmConfig } from "./plugin";
+import type { ArmConfig } from "./factory";
 import { Agent } from "./agent";
 import { type AgentSettings, choicesSetBy, choose, type Whom, type WrittenSettings } from "./settings";
 

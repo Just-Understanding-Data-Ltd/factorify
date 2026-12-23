@@ -1,70 +1,47 @@
-export interface AiSpendCapConfig {
-  /** When explicitly false, spend caps are disabled and all preflight checks pass. */
-  readonly enforced?: boolean;
-  readonly perRunMaxMillicents: number | null;
-  readonly perQueueMaxMillicents: number | null;
-  readonly dailyUtcMaxMillicents: number | null;
-  readonly allowedBilledProviders: ReadonlyArray<string>;
+import type { ClaimSpendLimits } from "./api";
+
+/** What a paid call is checked against: what the claim said, and what the worker has heard since. */
+export interface PaidCallLimits extends ClaimSpendLimits {
+  /** The cap that left the run the least when it last started a step, and what the run may have cost in all to stay within it. */
+  readonly spendLimit?: { readonly cap: "per-run" | "daily" | "queue"; readonly millicents: number } | undefined;
+  /** The providers that a key has paid, in this attempt or in what a cap counts besides, and that named no price. */
+  readonly unpriced?: ReadonlySet<string> | undefined;
 }
 
-export interface SpendPreflightInput {
-  readonly providerId: string;
-  readonly costKind: "billed" | "subscription-equivalent";
-  readonly estimatedMillicents: number;
-  readonly runSpentMillicents: number;
-  readonly queueSpentMillicents: number;
-  readonly dailyUtcSpentMillicents: number;
+interface PaidCallRefusal {
+  readonly trippedCap: "provider-blocked" | "unpriced" | "per-run" | "daily" | "queue";
+  readonly reason: string;
 }
 
-export interface SpendPreflightResult {
-  readonly allowed: boolean;
-  readonly reason: string | null;
-  readonly trippedCap: "provider-blocked" | "per-run" | "per-queue" | "daily-utc" | null;
-}
-
-const ALLOWED: SpendPreflightResult = { allowed: true, reason: null, trippedCap: null };
-
-export const checkAiSpendPreflight = (
-  cfg: AiSpendCapConfig,
-  input: SpendPreflightInput,
-): SpendPreflightResult => {
-  if (cfg.enforced === false || input.costKind === "subscription-equivalent" || input.estimatedMillicents <= 0) return ALLOWED;
-  if (cfg.allowedBilledProviders.length > 0 && !cfg.allowedBilledProviders.includes(input.providerId)) {
+/** What stops a run from making a paid call, or undefined when nothing does. */
+export const checkPaidCall = (
+  limits: PaidCallLimits,
+  call: { readonly providerId: string; readonly estimatedMillicents: number },
+): PaidCallRefusal | undefined => {
+  if (call.estimatedMillicents <= 0) return undefined;
+  const { perRunMaxMillicents, allowedBilledProviders, spendLimit, unpriced } = limits;
+  if (allowedBilledProviders.length > 0 && !allowedBilledProviders.includes(call.providerId)) {
     return {
-      allowed: false,
-      reason: `Paid provider "${input.providerId}" is not in allowedBilledProviders [${cfg.allowedBilledProviders.join(", ")}]`,
       trippedCap: "provider-blocked",
+      reason: `Paid provider "${call.providerId}" is not in allowedBilledProviders [${allowedBilledProviders.join(", ")}]`,
     };
   }
-  if (
-    cfg.perRunMaxMillicents !== null &&
-    input.runSpentMillicents + input.estimatedMillicents > cfg.perRunMaxMillicents
-  ) {
+  if (unpriced?.has(call.providerId) && (perRunMaxMillicents !== null || spendLimit !== undefined)) {
     return {
-      allowed: false,
-      reason: `Run AI spend cap exceeded (${input.runSpentMillicents + input.estimatedMillicents} > ${cfg.perRunMaxMillicents} millicents)`,
-      trippedCap: "per-run",
+      trippedCap: "unpriced",
+      reason: `The provider "${call.providerId}" does not say what its work costs, so the spend limit cannot be kept. Take the limit off, or use a provider that names a price`,
     };
   }
-  if (
-    cfg.perQueueMaxMillicents !== null &&
-    input.queueSpentMillicents + input.estimatedMillicents > cfg.perQueueMaxMillicents
-  ) {
-    return {
-      allowed: false,
-      reason: `Queue AI spend cap exceeded (${input.queueSpentMillicents + input.estimatedMillicents} > ${cfg.perQueueMaxMillicents} millicents)`,
-      trippedCap: "per-queue",
-    };
+  const total = limits.runSpentMillicents + call.estimatedMillicents;
+  // First, because it is for good: tomorrow does not help a run that has reached its own cap.
+  if (perRunMaxMillicents !== null && total > perRunMaxMillicents) {
+    return { trippedCap: "per-run", reason: `Run AI spend cap exceeded (${total} > ${perRunMaxMillicents} millicents)` };
   }
-  if (
-    cfg.dailyUtcMaxMillicents !== null &&
-    input.dailyUtcSpentMillicents + input.estimatedMillicents > cfg.dailyUtcMaxMillicents
-  ) {
-    return {
-      allowed: false,
-      reason: `Daily UTC AI spend cap exceeded (${input.dailyUtcSpentMillicents + input.estimatedMillicents} > ${cfg.dailyUtcMaxMillicents} millicents)`,
-      trippedCap: "daily-utc",
-    };
-  }
-  return ALLOWED;
+  if (spendLimit === undefined || total <= spendLimit.millicents) return undefined;
+  const { cap, millicents } = spendLimit;
+  const reason =
+    cap === "per-run"
+      ? `Run AI spend cap exceeded (${total} > ${millicents} millicents)`
+      : `${cap === "daily" ? "Today's spend cap" : "Today's spend cap of the queue"} does not leave enough for this call: with it the run would have cost ${total} millicents, and it may cost ${millicents} today`;
+  return { trippedCap: cap, reason };
 };

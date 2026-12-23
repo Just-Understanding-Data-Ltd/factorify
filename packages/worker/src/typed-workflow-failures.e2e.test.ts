@@ -1,11 +1,12 @@
 /** What goes wrong with a run, end to end: steps that fail, stop, or lose their worker, and code that changes. */
+import { copyFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { agent, command, humanReview, step, StepContext, workflow } from "@factorify/sdk";
+import { setTimeout as sleep } from "node:timers/promises";
+import { agent, command, humanReview, publishRef, step, StepContext, workflow } from "@factorify/sdk";
 import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { e2e, linesOf, node } from "./testing";
-
-const { tempDir, pluginOf, openLab, fakeClaude } = e2e();
+import { interceptFetch, tempDir } from "@factorify/testing/testing";
+import { fakeClaude, linesOf, node, openLab, pluginOf } from "./testing";
 
 const Nothing = Schema.Struct({});
 const queues = { agent: 1 };
@@ -47,6 +48,38 @@ describe("a step that fails", () => {
     expect(linesOf(plan)).toHaveLength(1);
   }, 60_000);
 
+  // @spec INV-DISPATCH-071, INV-WF-097
+  it("waits for the next day when the day's cap refuses it, without using up its only try", async () => {
+    const did = join(tempDir(), "did");
+    const buy = (name: string) => step(name, command(node(`fs.appendFileSync(process.argv[1],"${name}\\n");console.log(JSON.stringify({costMillicents:60}))`, did), { spends: "shop" }));
+    const shop = workflow("shop", { version: 1, input: Nothing }, () => Effect.andThen(buy("one"), Effect.andThen(buy("two"), buy("three"))));
+    const lab = await openLab(pluginOf({ id: "shops", workflow: shop }), {
+      config: "[retry]\ninitial_interval_sec = 0\nmax_attempts = 1\n[spend]\nenforced = true\ndaily_utc_max_millicents = 100\n",
+    });
+    await lab.push("shops", "run_shop");
+    await lab.work("desk", { workflows: [shop], queues });
+    await vi.waitFor(async () => expect((await lab.view("run_shop")).last_error).toContain("Today's spend cap"), { timeout: 20_000 });
+    // What one call costs is not known before, so the second one could pass the cap.
+    expect(await lab.view("run_shop")).toMatchObject({ status: "queued", attempts: 1, cost_millicents: 120 });
+    expect(await lab.journal("run_shop")).toEqual(["one: completed", "two: completed", "three: running"]);
+    await sleep(500);
+    expect(await lab.view("run_shop")).toMatchObject({ status: "queued", attempts: 1 });
+    expect(linesOf(did)).toEqual(["one", "two"]);
+  }, 60_000);
+
+  // @spec INV-WF-080
+  it("is stopped when it hangs, and gives back its place for the next try", async () => {
+    let tries = 0;
+    const call = Effect.suspend(() => ((tries += 1) === 1 ? Effect.never : Effect.succeed("answered")));
+    const ask = workflow("ask", { version: 1, input: Nothing }, () => step("call", { needs: ["service"], timeout: "1 second" }, call));
+    const lab = await openLab(pluginOf({ id: "calls", workflow: ask }), { config: "[retry]\ninitial_interval_sec = 0\n" });
+    await lab.push("calls", "run_call");
+    await lab.work("one", { workflows: [ask], queues: { service: 1 } });
+    await lab.until("run_call", "passed");
+    expect(await lab.view("run_call")).toMatchObject({ attempts: 2 });
+    expect((await lab.entry("run_call", "call")).outcome).toEqual({ ok: true, value: "answered" });
+  }, 60_000);
+
   // @spec INV-WF-009
   it("fails the run with its own words once the retries are used up", async () => {
     const did = join(tempDir(), "did");
@@ -59,6 +92,25 @@ describe("a step that fails", () => {
     expect(attempts).toBe(3);
     expect(last_error).toContain("busy");
     expect(linesOf(did)).toHaveLength(3);
+  }, 60_000);
+
+  // @spec INV-WF-066
+  it("ends the run for good when another run has what it published, and is not done again", async () => {
+    let posted = 0;
+    const post = Effect.suspend(() => {
+      posted += 1;
+      return Effect.as(publishRef({ system: "cms", kind: "article", externalId: "a-1", publishedAt: "2026-06-01T10:00:00Z" }), "posted");
+    });
+    const posts = workflow("posts", { version: 1, input: Nothing }, () => step("post", post));
+    const lab = await openLab(pluginOf({ id: "posts", workflow: posts }), { config: "[retry]\ninitial_interval_sec = 0\n" });
+    await lab.push("posts", "run_first");
+    await lab.work("one", { workflows: [posts], queues });
+    await lab.until("run_first", "passed");
+    await lab.push("posts", "run_second");
+    await lab.until("run_second", "failed");
+    const { attempts, last_error } = await lab.view("run_second");
+    expect([attempts, posted]).toEqual([1, 2]);
+    expect(last_error).toContain('External ref cms/article/a-1 already belongs to run "run_first"');
   }, 60_000);
 
   it("asks an agent again when its answer does not fit, and hands on the typed one", async () => {
@@ -121,7 +173,7 @@ describe("a step that is under way", () => {
     const long = workflow("long", { version: 1, input: Nothing }, () => Effect.andThen(step("film", endless(did, 30)), step("send", Effect.succeed("sent"))));
     const lab = await openLab(pluginOf({ id: "films", workflow: long }));
     await lab.push("films", "run_long");
-    await lab.work("one", { workflows: [long], queues });
+    await lab.work("one", { workflows: [long], queues, shutdownGraceMs: 0 });
     await vi.waitFor(() => expect(linesOf(did)).toEqual(["up"]), { timeout: 20_000 });
     await lab.post("/v1/runs/run_long/cancel", { reason: "Changed our minds" });
     await lab.until("run_long", "cancelled");
@@ -173,8 +225,70 @@ describe("a step that is under way", () => {
   }, 60_000);
 });
 
+describe("a control plane that goes away", () => {
+  /** A run whose second step is under way while the control plane stops, ends, and comes back at the same address. */
+  const away = async () => {
+    const did = join(tempDir(), "did");
+    const go = join(tempDir(), "go");
+    const noted = (name: string, until: string) =>
+      step(name, command(node(`fs.appendFileSync(process.argv[1],"${name}\\n");const t=setInterval(()=>{if(fs.existsSync(process.argv[2]))clearInterval(t)},20)`, did, until)));
+    const film = workflow("film", { version: 1, input: Nothing }, () => Effect.andThen(noted("plan", "/"), Effect.andThen(noted("shoot", go), noted("cut", "/"))));
+    const verticals = pluginOf({ id: "films", workflow: film });
+    const lab = await openLab(verticals);
+    await lab.push("films", "run_film");
+    await lab.work("one", { workflows: [film], queues });
+    await vi.waitFor(() => expect(linesOf(did)).toEqual(["plan", "shoot"]), { timeout: 20_000 });
+    await lab.close();
+    const back = () => openLab(verticals, { dir: lab.dir, port: Number(new URL(lab.base).port) });
+    return { did, letGo: () => writeFileSync(go, ""), back };
+  };
+
+  // @spec INV-DISPATCH-067
+  it("leaves the run under way alone when it is back before the lease has run out: nothing is repeated, and no try is used", async () => {
+    const { did, letGo, back } = await away();
+    letGo();
+    await sleep(1_500);
+    const lab = await back();
+    await lab.until("run_film", "passed");
+    expect(linesOf(did)).toEqual(["plan", "shoot", "cut"]);
+    expect(await lab.view("run_film")).toMatchObject({ attempts: 1 });
+  }, 60_000);
+
+  // @spec INV-DISPATCH-067
+  it("takes the run back when the lease has run out by then, and the run goes on from its last finished step", async () => {
+    const { did, letGo, back } = await away();
+    const lab = await back();
+    await lab.lapse("run_film");
+    await vi.waitFor(() => expect(linesOf(did)).toEqual(["plan", "shoot", "shoot"]), { timeout: 20_000 });
+    letGo();
+    await lab.until("run_film", "passed");
+    expect(linesOf(did)).toEqual(["plan", "shoot", "shoot", "cut"]);
+    expect((await lab.entries("run_film")).map(({ name, attempt }) => [name, attempt])).toEqual([["plan", 1], ["shoot", 2], ["cut", 2]]);
+  }, 60_000);
+});
+
+describe("a second worker under the name of one that runs", () => {
+  // @spec INV-DISPATCH-050
+  it("ends and says what to do, while the first one goes on with its run", async () => {
+    const did = join(tempDir(), "did");
+    const go = join(tempDir(), "go");
+    const film = workflow("film", { version: 1, input: Nothing }, () =>
+      step("shoot", command(node(`fs.appendFileSync(process.argv[1],"up\\n");const t=setInterval(()=>{if(fs.existsSync(process.argv[2]))clearInterval(t)},20)`, did, go))),
+    );
+    const lab = await openLab(pluginOf({ id: "films", workflow: film }));
+    await lab.push("films", "run_film");
+    await lab.work("one", { workflows: [film], queues });
+    await vi.waitFor(() => expect(linesOf(did)).toEqual(["up"]), { timeout: 20_000 });
+    await expect(lab.work("one", { workflows: [film], queues })).rejects.toThrow("give this one a name of its own");
+    writeFileSync(go, "");
+    await lab.until("run_film", "passed");
+    expect(linesOf(did)).toEqual(["up"]);
+    expect(await lab.view("run_film")).toMatchObject({ attempts: 1 });
+  }, 60_000);
+});
+
 describe("a workflow that changes", () => {
-  // @spec INV-WF-023, INV-WF-024
+  // @spec INV-DUR-006, INV-WF-024
   it("carries runs under way to their end with the version they began with", async () => {
     const asked = fakeClaude(`return "Text";`);
     const noteV1 = workflow("note", { version: 1, input: Nothing }, () =>
@@ -207,5 +321,69 @@ describe("a workflow that changes", () => {
     await lab.until("run_old", "passed");
     expect((await lab.entries("run_old")).map(({ name }) => name)).toEqual(["write", "approve", "send-by-post"]);
     expect(linesOf(asked)).toHaveLength(1);
+  }, 60_000);
+
+  // The attempt that the worker has under way and the one it is given have the same number then.
+  // @spec INV-DISPATCH-077
+  it("is not done twice at once when an older database is put back while the worker runs", async () => {
+    const did = join(tempDir(), "did");
+    const film = workflow("film", { version: 1, input: Nothing }, () =>
+      step(
+        "render",
+        command(
+          node(
+            `const did=process.argv[1];const others=fs.existsSync(did)?fs.readFileSync(did,"utf8").trim().split("\\n").map(Number):[];
+             const isUp=(pid)=>{try{process.kill(pid,0);return true}catch{return false}};
+             fs.appendFileSync(did,process.pid+"\\n");
+             console.log(JSON.stringify({costMillicents:40,providerId:"p",beside:others.filter(isUp).length}));
+             if(others.length===0)setInterval(()=>{},1000)`,
+            did,
+          ),
+        ),
+      ),
+    );
+    const verticals = pluginOf({ id: "films", workflow: film });
+    const config = "[retry]\nmax_attempts = 1\n";
+    const { dir, base, push, close } = await openLab(verticals, { config });
+    const again = () => openLab(verticals, { dir, port: Number(new URL(base).port), config });
+    await push("films", "run_film");
+    await close();
+    const [database, backup] = [join(dir, "control-plane.db"), join(dir, "backup.db")];
+    copyFileSync(database, backup);
+    const before = await again();
+    // Seldom, as on a real machine: a renewal could tell it that the run is not its own before it claims it again.
+    await before.work("one", { workflows: [film], queues: { agent: 2 }, leaseRenewIntervalMs: 60_000 });
+    await vi.waitFor(() => expect(linesOf(did)).toHaveLength(1), { timeout: 20_000 });
+    await before.close();
+    copyFileSync(backup, database);
+    const lab = await again();
+    await lab.until("run_film", "passed");
+    expect((await lab.entry("run_film", "render")).outcome).toEqual({ ok: true, value: '{"costMillicents":40,"providerId":"p","beside":0}' });
+    expect(await lab.view("run_film")).toMatchObject({ cost_millicents: 80 });
+  }, 60_000);
+
+  // @spec INV-DISPATCH-075 INV-DISPATCH-076
+  it.each(["claim", "open-run", "finish-step"])("goes on with a newer worker, and loses no try and no money, when an older one cannot read the answer to %s", async (operation) => {
+    const did = join(tempDir(), "did");
+    const film = workflow("film", { version: 1, input: Nothing }, () =>
+      step("render", command(node(`fs.appendFileSync(process.argv[1],"x\\n");console.log(JSON.stringify({costMillicents:40,providerId:"p"}))`, did))),
+    );
+    const lab = await openLab(pluginOf({ id: "films", workflow: film }), { config: "[retry]\nmax_attempts = 1\n" });
+    const real = globalThis.fetch;
+    interceptFetch((url, init) =>
+      url.includes("-old/") && url.endsWith(`/${operation}`)
+        ? real(url, init).then(async (answer) => {
+            const text = await answer.text();
+            return new Response(text.includes('"job":null') ? text : text.replaceAll(/"(title|entry|finished|next)":/g, '"$1":[7],"was":'), { status: answer.status });
+          })
+        : undefined,
+    );
+    await lab.push("films", "run_film");
+    const old = await lab.work("old", { workflows: [film], queues: { agent: 1 } });
+    expect(await Effect.runPromise(Effect.flip(Fiber.join(old)))).toMatchObject({ reason: "outdated" });
+    await lab.work("new", { workflows: [film], queues: { agent: 1 } });
+    await lab.until("run_film", "passed");
+    expect(await lab.view("run_film")).toMatchObject({ cost_millicents: 40 });
+    expect(linesOf(did)).toHaveLength(1);
   }, 60_000);
 });

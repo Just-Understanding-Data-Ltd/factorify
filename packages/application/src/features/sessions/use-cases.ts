@@ -1,0 +1,47 @@
+/**
+ * Agent sessions: the native agent sessions (ACP, Claude, Codex, pi, OpenAI-compatible) a worker
+ * opens for a run's stages.
+ */
+import { Effect } from "effect";
+import { refuse, useCase } from "../../platform/use-case";
+import * as contract from "./contract";
+
+export const listSessions = useCase({
+  ...contract.listSessions,
+  deps: ["agentSessions"],
+  run: (deps, { runId }) =>
+    deps.agentSessions.listInDetail(runId).pipe(Effect.map((sessions) => ({ sessions }))),
+});
+
+export const upsertSession = useCase({
+  ...contract.upsertSession,
+  deps: ["agentSessions", "instrumentation"],
+  run: (deps, input) =>
+    Effect.gen(function* () {
+      yield* deps.agentSessions.upsert(input);
+      yield* deps.instrumentation.emit({
+        eventType: "session_upserted",
+        actor: "worker",
+        sessionId: input.sessionId,
+        ...(input.runId ? { runId: input.runId } : {}),
+        ...(input.stageId ? { stageId: input.stageId } : {}),
+        payload: { protocol: input.protocol, providerId: input.providerId, status: input.status ?? "active" },
+      });
+      return { ok: true as const, sessionId: input.sessionId };
+    }),
+});
+
+export const getSession = useCase({
+  ...contract.getSession,
+  deps: ["agentSessions"],
+  run: (deps, { sessionId }) =>
+    Effect.gen(function* () {
+      const session = yield* deps.agentSessions.get(sessionId);
+      if (!session) {
+        return yield* refuse("not_found", `Session "${sessionId}" not found`);
+      }
+      return { session };
+    }),
+});
+
+export const sessionUseCases = [listSessions, upsertSession, getSession] as const;

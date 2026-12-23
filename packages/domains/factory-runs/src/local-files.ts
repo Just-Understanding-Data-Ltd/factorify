@@ -5,22 +5,15 @@
  */
 import { lstatSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { inArray, sql } from "drizzle-orm";
-import { Data, Effect, Schema } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
-import { mimeTypeOf } from "./media-probe";
+import { and, inArray, sql } from "drizzle-orm";
+import { Effect, Schema } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction } from "@factorify/runtime";
+import { mimeTypeOf } from "@factorify/sdk/protocol";
 import { isPublishedFolder, publishedPath, publishedR2Key, type PublishedFile } from "./published-file";
 import { putR2File, type R2S3Config, sha256OfFile, sha256OfR2Object } from "./r2-s3";
 import { recordArtifact, recordsOfPublished } from "./run-artifacts";
-import { TERMINAL_RUN_STATUSES } from "./run-state-machine";
-import { artifacts } from "./schema";
-
-export class LocalFilesError extends Data.TaggedError("LocalFilesError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
-
-const attempt = sqliteAttempt((failure) => new LocalFilesError(failure));
+import { TERMINAL_RUN_STATUSES } from "./run-status";
+import { artifacts, factoryRuns } from "./schema";
 
 /** R2 takes no more than this in one upload. */
 const MAX_UPLOAD_BYTES = 5 * 1024 ** 3;
@@ -55,7 +48,7 @@ const RUNS_PER_QUERY = 1000;
 export const listSettledRuns = (
   db: ControlPlaneSqlite,
   runIds: ReadonlyArray<string>,
-): Effect.Effect<ReadonlyArray<SettledRun>, LocalFilesError> =>
+): Effect.Effect<ReadonlyArray<SettledRun>, ControlPlaneError> =>
   Effect.gen(function* () {
     const found: Array<SettledRun> = [];
     for (let from = 0; from < runIds.length; from += RUNS_PER_QUERY) {
@@ -98,9 +91,16 @@ const pointToR2 = (db: ControlPlaneSqlite, file: PublishedFile, { bucket, sha256
   }
   // A run that ended with the file has a record of it too.
   const tail = `/${publishedPath(file)}`;
-  db.run(sql`UPDATE factory_runs SET final_artifact_uri = ${uri}
-    WHERE id IN (SELECT value FROM json_each(${JSON.stringify([file.runId, ...named.map((record) => record.run_id)])}))
-      AND substr(final_artifact_uri, ${-tail.length}) = ${tail} AND COALESCE(final_artifact_sha256, ${sha256}) = ${sha256}`);
+  db.update(factoryRuns)
+    .set({ final_artifact_uri: uri })
+    .where(
+      and(
+        inArray(factoryRuns.id, [file.runId, ...named.map((record) => record.run_id)]),
+        sql`substr(${factoryRuns.final_artifact_uri}, ${-tail.length}) = ${tail}`,
+        sql`COALESCE(${factoryRuns.final_artifact_sha256}, ${sha256}) = ${sha256}`,
+      ),
+    )
+    .run();
 };
 
 /** What tells a file apart from itself after a change. Undefined for a link, or for what only a link leads to. */
@@ -115,7 +115,7 @@ const markOf = (path: string): { readonly mark: string; readonly bytes: number; 
   }
 };
 
-export type MoveOutcome =
+type MoveOutcome =
   | { readonly kind: "moved"; readonly bytes: number }
   /** The run was opened again, or the file has gone or has only just been written: nothing is wrong. */
   | { readonly kind: "skipped" }
@@ -126,7 +126,7 @@ export type MoveOutcome =
 
 const refused = (reason: string): MoveOutcome => ({ kind: "refused", reason });
 
-export interface MoveLocalFileInput {
+interface MoveLocalFileInput {
   /** The artifacts folder, with no link in its path. */
   readonly root: string;
   readonly file: PublishedFile;
@@ -149,31 +149,30 @@ const obstacle = (db: ControlPlaneSqlite, file: PublishedFile, sha256?: string):
 const finishMove = (
   db: ControlPlaneSqlite,
   { path, file, mark, copy }: { readonly path: string; readonly file: PublishedFile; readonly mark: string; readonly copy: R2Copy },
-): MoveOutcome => {
-  const stopped = db.transaction(
-    (tx): MoveOutcome | undefined => {
-      const inTheWay = obstacle(tx, file, copy.sha256);
-      if (inTheWay) return inTheWay;
-      if (markOf(path)?.mark !== mark) return refused("it changed while it was being moved");
-      pointToR2(tx, file, copy);
-      return undefined;
-    },
-    { behavior: "immediate" },
+): Effect.Effect<MoveOutcome, ControlPlaneError> =>
+  inTransaction(db, (tx): MoveOutcome | undefined => {
+    const inTheWay = obstacle(tx, file, copy.sha256);
+    if (inTheWay) return inTheWay;
+    if (markOf(path)?.mark !== mark) return refused("it changed while it was being moved");
+    pointToR2(tx, file, copy);
+    return undefined;
+  }).pipe(
+    Effect.map((stopped): MoveOutcome => {
+      if (stopped) return stopped;
+      try {
+        unlinkSync(path);
+        return { kind: "moved", bytes: copy.bytes };
+      } catch (err) {
+        return refused(`it is in R2, but the local copy could not be deleted: ${String(err)}`);
+      }
+    }),
   );
-  if (stopped) return stopped;
-  try {
-    unlinkSync(path);
-    return { kind: "moved", bytes: copy.bytes };
-  } catch (err) {
-    return refused(`it is in R2, but the local copy could not be deleted: ${String(err)}`);
-  }
-};
 
 /** Move one file. Anything but `moved` leaves it on the disk. */
 export const moveLocalFile = (
   db: ControlPlaneSqlite,
   { root, file, r2, quietSince }: MoveLocalFileInput,
-): Effect.Effect<MoveOutcome, LocalFilesError> =>
+): Effect.Effect<MoveOutcome, ControlPlaneError> =>
   Effect.gen(function* () {
     const path = join(root, publishedPath(file));
     const found = markOf(path);
@@ -196,7 +195,7 @@ export const moveLocalFile = (
     } else if (there !== sha256) {
       return refused("R2 has a different file under its name");
     }
-    return yield* attempt("tx", () => finishMove(db, { path, file, mark, copy: { bucket: r2.bucket, sha256, bytes, writtenAt } }));
+    return yield* finishMove(db, { path, file, mark, copy: { bucket: r2.bucket, sha256, bytes, writtenAt } });
   }).pipe(
     Effect.catchTag("R2S3Error", ({ message }) => Effect.succeed<MoveOutcome>({ kind: "failed", reason: message })),
     Effect.catchIf(
@@ -217,7 +216,7 @@ const removeIfEmpty = (folder: string): void => {
 export const removeEmptiedFolders = (
   db: ControlPlaneSqlite,
   run: { readonly root: string; readonly runId: string; readonly folders: ReadonlyArray<string> },
-): Effect.Effect<void, LocalFilesError> =>
+): Effect.Effect<void, ControlPlaneError> =>
   attempt("all", () => {
     const [settled] = settledRuns(db, [run.runId]);
     if (settled?.twin !== null) return;

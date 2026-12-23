@@ -1,0 +1,195 @@
+/**
+ * The worker's runtime policy (INV-DISPATCH-013 to 018), as pure functions the worker in
+ * packages/worker calls: when it renews a lease, how long it may take to stop, what it
+ * reports for an aborted attempt, which folder a run's steps work in and which operator turn
+ * is pending.
+ */
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { isSafeRunId } from "@domains/factory-runs";
+import { STOP_TIMEOUT_SEC } from "@factorify/config";
+import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
+import { checkPaidCall, type PaidCallLimits } from "@domains/spend";
+import { WORKER_LOST } from "@factorify/sdk/protocol";
+import { Option, Schema } from "effect";
+
+const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Json)));
+
+const hasAttachments = (attachmentsJson: string): boolean =>
+  Option.match(decodeAttachments(attachmentsJson), { onNone: () => false, onSome: (items) => items.length > 0 });
+
+/**
+ * The operator turn a claimed run is waiting on: its latest message, when that is a user turn
+ * with text or attachments. An attachment-only turn is pending too, so it is answered.
+ */
+export const pendingOperatorTurn = <M extends { readonly role: string; readonly content_text: string; readonly attachments_json: string }>(
+  agentThread: ReadonlyArray<M>,
+): M | undefined => {
+  const latest = agentThread.at(-1);
+  if (latest === undefined || latest.role !== "user") return undefined;
+  return latest.content_text.trim().length > 0 || hasAttachments(latest.attachments_json) ? latest : undefined;
+};
+
+/**
+ * Delay before the next lease renewal: the configured interval, but never more than a third of
+ * the TTL the control plane last granted, so two renewals can fail before the lease lapses.
+ */
+export const nextRenewDelayMs = (configuredIntervalMs: number, grantedTtlSec: number | undefined): number =>
+  grantedTtlSec === undefined ? configuredIntervalMs : Math.min(configuredIntervalMs, (grantedTtlSec * 1_000) / 3);
+
+const STOP_MARGIN_MS = 1_000;
+const STOP_CALL_TIMEOUT_MS = 2_000;
+
+interface ShutdownBudget {
+  /** Request timeout for telling the control plane the worker is draining. */
+  readonly drainTimeoutMs: number;
+  /** How long in-flight jobs may finish before they are aborted. */
+  readonly graceMs: number;
+  /** How long aborted jobs get to end, long enough for the SIGKILL escalation. */
+  readonly abortWaitMs: number;
+  /** Request timeout for deregistering, which releases the worker's leases. */
+  readonly deregisterTimeoutMs: number;
+}
+
+/**
+ * How stop() spends the service manager's stop timeout. Every part is bounded and their sum plus
+ * a one second margin stays within the timeout: the abort wait and the two control-plane calls are
+ * funded first, and the grace period gets what is left (or less, if a shorter one is asked for).
+ */
+export const shutdownBudget = (requestedGraceMs: number | undefined, stopTimeoutMs = STOP_TIMEOUT_SEC * 1_000): ShutdownBudget => {
+  let remaining = Math.max(0, stopTimeoutMs - STOP_MARGIN_MS);
+  const take = (wantedMs: number): number => {
+    const granted = Math.max(0, Math.min(wantedMs, remaining));
+    remaining -= granted;
+    return granted;
+  };
+  const abortWaitMs = take(AGENT_KILL_GRACE_MS + 1_000);
+  const deregisterTimeoutMs = take(STOP_CALL_TIMEOUT_MS);
+  const drainTimeoutMs = take(STOP_CALL_TIMEOUT_MS);
+  const graceMs = take(requestedGraceMs ?? remaining);
+  return { drainTimeoutMs, graceMs, abortWaitMs, deregisterTimeoutMs };
+};
+
+const SPEND_REFUSED_PREFIX = "spend_refused:";
+
+/** Whether a paid call was refused by a cap that counts anew each day, so that the run can go on tomorrow. */
+export const isRefusedForToday = (errorSignature: string): boolean =>
+  errorSignature === `${SPEND_REFUSED_PREFIX}daily` || errorSignature === `${SPEND_REFUSED_PREFIX}queue`;
+
+/** Why the worker aborted an attempt. */
+export type AttemptAbortReason = "lease_lost" | "cancel_requested" | "shutdown";
+
+/**
+ * Whether a renew reply ends the attempt: a refused renewal means the lease is lost, and
+ * cancelRequested means the run's cancellation was requested, so the work stops and the worker
+ * reports the cancellation.
+ */
+export const leaseRenewalAbort = (reply: {
+  readonly renewed: boolean;
+  readonly cancelRequested?: boolean;
+}): AttemptAbortReason | undefined =>
+  !reply.renewed ? "lease_lost" : reply.cancelRequested === true ? "cancel_requested" : undefined;
+
+/** What a worker that stops says of an attempt it gives back. */
+export const SHUTDOWN_SIGNATURE = "worker_shutdown";
+
+const ABORT_SIGNATURE: Record<AttemptAbortReason, { readonly errorSignature: string; readonly errorMessage: string }> = {
+  lease_lost: {
+    errorSignature: "lease_lost",
+    errorMessage: "Attempt aborted after it incurred cost: this attempt no longer holds the run's lease",
+  },
+  cancel_requested: {
+    errorSignature: "cancel_requested",
+    errorMessage: "Attempt stopped: the run's cancellation was requested",
+  },
+  shutdown: {
+    errorSignature: SHUTDOWN_SIGNATURE,
+    errorMessage: "Attempt aborted after it incurred cost: the worker was stopped",
+  },
+};
+
+/**
+ * What a failed completion says about the run. "stage": the work itself failed. "aborted": the
+ * attempt was stopped from outside (a lost lease, a worker restart, a cancellation), or its workflow
+ * could not go on after a worker was lost.
+ * "spend-refused": the operator's spend limits refused a paid call.
+ */
+export const completionFailureKind = (errorSignature: string | undefined): "stage" | "aborted" | "spend-refused" =>
+  errorSignature?.startsWith(SPEND_REFUSED_PREFIX)
+    ? "spend-refused"
+    : errorSignature === WORKER_LOST || Object.values(ABORT_SIGNATURE).some((abort) => abort.errorSignature === errorSignature)
+      ? "aborted"
+      : "stage";
+
+/** The completion the worker sends for an attempt it aborted. */
+interface AbortedAttemptReport {
+  readonly runId: string;
+  readonly attempt: number;
+  readonly stageId: string;
+  readonly ok: false;
+  /** Set for a lost lease or a shutdown: the work did not fail, so the run must not be failed. */
+  readonly retryable?: true;
+  readonly durationMs: number;
+  readonly costMillicents?: number;
+  readonly providerId?: string;
+  readonly errorSignature: string;
+  readonly errorMessage: string;
+}
+
+/**
+ * What an aborted attempt still owes the control plane: one completion carrying the spend it
+ * incurred and its attempt number, so the lost-lease conflict records that spend once. The worker
+ * treats the conflict it expects as final. A cancelled attempt always reports, so the control
+ * plane learns the work stopped. Otherwise nothing is reported for an attempt that spent
+ * nothing. A lost lease or a shutdown is not a failure of the work, so its report is retryable: should
+ * the control plane still hold the lease (a deregister that failed), the run is requeued, not failed.
+ */
+export const abortedAttemptReport = (
+  attempt: { readonly runId: string; readonly attempt: number },
+  outcome: {
+    readonly stageId: string;
+    readonly durationMs: number;
+    readonly costMillicents?: number;
+    readonly providerId?: string;
+  },
+  reason: AttemptAbortReason,
+): AbortedAttemptReport | undefined => {
+  const spent = outcome.costMillicents !== undefined && outcome.costMillicents !== 0;
+  if (!spent && reason !== "cancel_requested") return undefined;
+  return {
+    runId: attempt.runId,
+    attempt: attempt.attempt,
+    stageId: outcome.stageId,
+    ok: false,
+    ...(reason === "cancel_requested" ? {} : { retryable: true }),
+    durationMs: outcome.durationMs,
+    ...(spent ? { costMillicents: outcome.costMillicents } : {}),
+    ...(outcome.providerId !== undefined ? { providerId: outcome.providerId } : {}),
+    ...ABORT_SIGNATURE[reason],
+  };
+};
+
+/**
+ * Why a worker must not make a paid provider call, or undefined when it may. Checked before the
+ * call: the ledger only learns of the cost afterwards, when the money is gone. A refusal is for good,
+ * since a run's spend never goes down, unless it was by a cap that counts anew tomorrow.
+ */
+export const paidCallRefusal = (
+  limits: PaidCallLimits | undefined,
+  call: { readonly providerId: string; readonly estimatedMillicents: number },
+): { readonly errorSignature: string; readonly errorMessage: string; readonly retryable?: true } | undefined => {
+  const refusal = limits && checkPaidCall(limits, call);
+  if (refusal === undefined) return undefined;
+  const errorSignature = `${SPEND_REFUSED_PREFIX}${refusal.trippedCap}`;
+  return { errorSignature, errorMessage: refusal.reason, ...(isRefusedForToday(errorSignature) ? { retryable: true } : {}) };
+};
+
+/** Where the folders of one control plane's runs are: another one, whose worker is on this host too, may have a run of the same id. */
+export const runFoldersOf = (root: string, controlPlaneUrl: string): string => join(root, createHash("sha256").update(controlPlaneUrl).digest("hex").slice(0, 16));
+
+/**
+ * The folder a run's steps work in on this host. Every step and attempt of the run shares it, so a
+ * later step finds the files an earlier one wrote. An unsafe run id gets no folder.
+ */
+export const runFolderPath = (root: string, { controlPlaneUrl, runId }: { readonly controlPlaneUrl: string; readonly runId: string }): string | undefined =>
+  isSafeRunId(runId) ? join(runFoldersOf(root, controlPlaneUrl), runId, "stages") : undefined;

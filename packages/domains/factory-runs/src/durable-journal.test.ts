@@ -1,24 +1,29 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { asc, eq } from "drizzle-orm";
 import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
-import { entryOutcome, findEntry, finishEntry, forgetEntries, forgottenValue, liveEntries, startEntry } from "./run-entries";
+import { cancelRunInTransaction } from "./run-cancellation";
+import { entryOutcome, findEntry, finishEntry, forgetEntries, forgottenValue, liveEntries, markAwaited, startEntry } from "./run-entries";
 import { workflowJournal } from "./schema";
-import { createWorkflowJournalFactory, openDurableWorkflowDb, runState, seedRun } from "./testing";
+import { openDurableWorkflowDb, runState, seedRun } from "./testing";
 
 const AT = "2026-12-21T00:00:00.000Z";
 const LATER = "2026-12-21T01:00:00.000Z";
 const started = { runId: "r1", kind: "step", attempt: 1, workerId: "w1", at: AT } as const;
 const value = (json: Schema.Json) => ({ ok: true, value: json }) as const;
+/** Every row of a run's journal, oldest first. */
+const journalOf = (db: ControlPlaneSqlite, runId: string) =>
+  db.select().from(workflowJournal).where(eq(workflowJournal.run_id, runId)).orderBy(asc(workflowJournal.created_at)).all();
 
 describe("durable journal results", () => {
-  // @spec INV-DUR-019
-  it("keeps the first outcome when the same step is finished again, whatever the second one says", async () => {
+  // @spec INV-WF-001
+  it("keeps the first outcome when the same step is finished again, whatever the second one says", () => {
     const { db } = openDurableWorkflowDb();
-    const workflow = makeDurableWorkflow(db);
     const row = startEntry(db, { ...started, name: "voice" });
     expect(entryOutcome(row)).toBeUndefined();
 
@@ -29,11 +34,10 @@ describe("durable journal results", () => {
 
     const kept = findEntry(db, "r1", "voice");
     expect(kept && entryOutcome(kept)).toEqual(value({ cost: 2 }));
-    const journal = await run(workflow.listJournalForRun("r1"));
-    expect(journal.map((entry) => [entry.status, entry.finished_at])).toEqual([["completed", AT]]);
+    expect(journalOf(db, "r1").map((entry) => [entry.status, entry.finished_at])).toEqual([["completed", AT]]);
   });
 
-  // @spec INV-DUR-019
+  // @spec INV-WF-001
   it("has one live entry for a name, so a step cannot be started twice", () => {
     const { db } = openDurableWorkflowDb();
     startEntry(db, { ...started, name: "voice" });
@@ -44,16 +48,15 @@ describe("durable journal results", () => {
 
 describe("durable journal invalidation", () => {
   // @spec INV-DUR-020
-  it("marks forgotten entries invalidated and keeps them, freeing their names so the steps run again", async () => {
+  it("marks forgotten entries invalidated and keeps them, freeing their names so the steps run again", () => {
     const { db } = openDurableWorkflowDb();
-    const workflow = makeDurableWorkflow(db);
     for (const name of ["script", "render", "publish"]) finishEntry(db, startEntry(db, { ...started, name }), { outcome: value(name), at: AT });
-    const originalKeys = new Map((await run(workflow.listJournalForRun("r1"))).map((entry) => [entry.id, entry.idempotency_key]));
+    const originalKeys = new Map(journalOf(db, "r1").map((entry) => [entry.id, entry.idempotency_key]));
     const named = (...names: ReadonlyArray<string>) => liveEntries(db, "r1").filter((entry) => names.includes(entry.activity_name));
 
     expect(forgetEntries(db, named("render", "publish"), LATER)).toEqual(["step:r1:render", "step:r1:publish"]);
 
-    const journal = await run(workflow.listJournalForRun("r1"));
+    const journal = journalOf(db, "r1");
     expect(journal).toHaveLength(3);
     const invalidated = journal.filter((entry) => entry.status === "invalidated");
     expect(invalidated).toHaveLength(2);
@@ -72,7 +75,7 @@ describe("durable journal invalidation", () => {
 
     // Forgetting it once more re-keys only the live row; the one forgotten before keeps its history.
     expect(forgetEntries(db, named("render"), LATER)).toEqual(["step:r1:render"]);
-    const after = await run(workflow.listJournalForRun("r1"));
+    const after = journalOf(db, "r1");
     expect(after).toHaveLength(4);
     expect(after.filter((entry) => entry.status === "invalidated")).toHaveLength(3);
   });
@@ -100,37 +103,31 @@ describe("durable clocks", () => {
   const now = "2000-01-02T00:00:00.000Z";
 
   // @spec INV-DUR-021
-  it("wakes only sleeping runs whose clock is due at the injected time, and retires due clocks of runs that moved on", async () => {
+  it("finishes the timers due at the injected time, and wakes only the runs put down for one", async () => {
     const { raw, db } = openDurableWorkflowDb();
     const workflow = makeDurableWorkflow(db);
-    const clock = (runId: string, wakeAt: string) =>
-      db.insert(workflowJournal).values(createWorkflowJournalFactory({ run_id: runId, status: "sleeping", wake_at: wakeAt })).run();
-    seedRun(raw, { id: "overdue", status: "sleeping" });
-    seedRun(raw, { id: "on-time", status: "sleeping" });
-    seedRun(raw, { id: "later", status: "sleeping" });
-    seedRun(raw, { id: "moved-on", status: "running" });
-    seedRun(raw, { id: "cancelled", status: "cancelled" });
-    clock("overdue", "2000-01-01T00:00:00.000Z");
-    clock("on-time", now);
+    const sleep = (runId: string, status: string, wakeAt: string) => {
+      seedRun(raw, { id: runId, status });
+      startEntry(db, { ...started, runId, name: "pause", kind: "timer", wait: { kind: "timer", name: "pause", durationMs: 1000 }, wakeAt });
+      if (status === "sleeping") markAwaited(db, runId, ["pause"]);
+    };
+    sleep("overdue", "sleeping", "2000-01-01T00:00:00.000Z");
+    sleep("on-time", "sleeping", now);
     // Due by the wall clock, but not at the injected time.
-    clock("later", "2000-01-03T00:00:00.000Z");
-    clock("moved-on", "2000-01-01T00:00:00.000Z");
-    clock("cancelled", "2000-01-01T00:00:00.000Z");
+    sleep("later", "sleeping", "2000-01-03T00:00:00.000Z");
+    sleep("busy", "running", "2000-01-01T00:00:00.000Z");
+    sleep("cancelled", "sleeping", "2000-01-01T00:00:00.000Z");
+    cancelRunInTransaction(db, { runId: "cancelled", actor: "operator", reason: "not needed", at: AT });
 
-    expect(await run(workflow.wakeDueClocks({ now }))).toMatchObject({ wokenCount: 2, retiredCount: 2, events: [{ eventType: "run_transitioned" }, { eventType: "run_transitioned" }] });
-    expect(runState(raw, "overdue")).toMatchObject({ status: "queued", leased_by_worker: null });
-    expect(runState(raw, "on-time").status).toBe("queued");
-    expect(runState(raw, "later").status).toBe("sleeping");
-    expect(runState(raw, "moved-on").status).toBe("running");
-    expect(runState(raw, "cancelled").status).toBe("cancelled");
+    expect(await run(workflow.wakeDueClocks({ now }))).toMatchObject({ wokenCount: 2, events: [{ eventType: "run_transitioned" }, { eventType: "run_transitioned" }] });
+    const runs = ["overdue", "on-time", "later", "busy", "cancelled"];
+    expect(runs.map((id) => runState(raw, id).status)).toEqual(["queued", "queued", "sleeping", "running", "cancelled"]);
+    expect(runState(raw, "overdue").leased_by_worker).toBeNull();
+    const timers = runs.flatMap((id) => journalOf(db, id));
+    expect(timers.map((entry) => [entry.status, entry.finished_at])).toEqual([
+      ["completed", now], ["completed", now], ["sleeping", null], ["completed", now], ["invalidated", null],
+    ]);
 
-    const clockOf = async (runId: string) => (await run(workflow.listJournalForRun(runId)))[0];
-    expect(await clockOf("overdue")).toMatchObject({ status: "woken", updated_at: now });
-    expect(await clockOf("later")).toMatchObject({ status: "sleeping" });
-    expect(await clockOf("moved-on")).toMatchObject({ status: "retired", updated_at: now });
-    expect(await clockOf("cancelled")).toMatchObject({ status: "retired" });
-
-    // Retired clocks leave the due set, so the next sweep at the same time finds nothing to do.
-    expect(await run(workflow.wakeDueClocks({ now }))).toEqual({ wokenCount: 0, retiredCount: 0, events: [] });
+    expect(await run(workflow.wakeDueClocks({ now }))).toEqual({ wokenCount: 0, events: [] });
   });
 });

@@ -1,167 +1,133 @@
 /**
- * External refs on the control-plane SQLite database: links a run to something it created in another
- * system. Unique on (system, kind, external_id). Outlives journal pruning. Every function joins the
- * caller's transaction.
+ * What runs made in other systems, such as an article or a message. Each is found by its id there, for instance to
+ * record how it did, and belongs to one run. They outlive the journal of a run that has ended. Every function joins
+ * the caller's transaction.
  */
-import { and, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
-import { newId, type ControlPlaneSqlite } from "@factorify/runtime";
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { type ControlPlaneError, type ControlPlaneSqlite, newId, refuse } from "@factorify/runtime";
+import type { ExternalRefKey, PublishedRef } from "@factorify/sdk/protocol";
 import { runExternalRefs } from "./schema";
 
 export type ExternalRef = typeof runExternalRefs.$inferSelect;
 
-export interface ExternalRefKey {
-  readonly system: string;
-  readonly kind: string;
-  readonly externalId: string;
-}
+/** How a step failed that made something another run has already. */
+export const EXTERNAL_REF_CONFLICT = "external_ref_conflict";
 
-export interface RecordExternalRefInput extends ExternalRefKey {
-  readonly runId: string;
-  readonly factoryId: string;
-  readonly stepName?: string | undefined;
-  readonly url?: string | undefined;
-  readonly publishedAt: string;
-  readonly at: string;
-}
+export const nameOfRef = ({ system, kind, externalId }: ExternalRefKey): string => `${system}/${kind}/${externalId}`;
 
-export type RecordExternalRefResult =
-  | { readonly ok: true; readonly ref: ExternalRef; readonly created: boolean }
-  | { readonly ok: false; readonly code: "bad_request" | "conflict"; readonly message: string; readonly existingRunId?: string };
-
-export const findExternalRef = (db: ControlPlaneSqlite, key: ExternalRefKey): ExternalRef | undefined =>
+export const findExternalRef = (db: ControlPlaneSqlite, { system, kind, externalId }: ExternalRefKey): ExternalRef | undefined =>
   db
     .select()
     .from(runExternalRefs)
-    .where(
-      and(
-        eq(runExternalRefs.system, key.system.trim()),
-        eq(runExternalRefs.kind, key.kind.trim()),
-        eq(runExternalRefs.external_id, key.externalId.trim()),
-      ),
-    )
+    .where(and(eq(runExternalRefs.system, system), eq(runExternalRefs.kind, kind), eq(runExternalRefs.external_id, externalId)))
     .get();
 
-/**
- * Check a batch of refs before writing a step outcome, so a conflict with another run refuses cleanly
- * without partially committing either the step outcome or earlier refs.
- */
-export const checkExternalRefConflicts = (
-  db: ControlPlaneSqlite,
-  runId: string,
-  refs: ReadonlyArray<ExternalRefKey & { readonly publishedAt: string }>,
-): { readonly code: "bad_request" | "conflict"; readonly message: string } | undefined => {
+/** Who made it, and when that is recorded. */
+interface RefMaker {
+  readonly runId: string;
+  readonly factoryId: string;
+  /** Absent when a person did it by hand. */
+  readonly stepName?: string | undefined;
+  readonly at: string;
+}
+
+interface RecordedRef {
+  readonly ref: ExternalRef;
+  /** False when it stood already. */
+  readonly created: boolean;
+}
+
+/** Why the run cannot have all of these, if so: one is another run's, which the refusal names. */
+const refuseTaken = (db: ControlPlaneSqlite, refs: ReadonlyArray<ExternalRefKey>, { runId }: RefMaker): ControlPlaneError | undefined => {
   for (const ref of refs) {
-    const system = ref.system.trim();
-    const kind = ref.kind.trim();
-    const externalId = ref.externalId.trim();
-    const publishedAt = ref.publishedAt.trim();
-    if (!system || !kind || !externalId || !publishedAt) {
-      return { code: "bad_request", message: "External ref requires non-empty system, kind, externalId and publishedAt" };
-    }
-    if (!Number.isFinite(Date.parse(publishedAt))) {
-      return { code: "bad_request", message: `External ref publishedAt "${publishedAt}" must be a valid ISO timestamp` };
-    }
-    const existing = findExternalRef(db, { system, kind, externalId });
-    if (existing && existing.run_id !== runId) {
-      return {
-        code: "conflict",
-        message: `External ref ${system}/${kind}/${externalId} already belongs to run "${existing.run_id}"`,
-      };
-    }
+    const found = findExternalRef(db, ref);
+    if (found && found.run_id !== runId) return refuse("conflict", `External ref ${nameOfRef(ref)} already belongs to run "${found.run_id}"`);
   }
   return undefined;
 };
 
-/**
- * Record an external ref for a run. Repeating the same ref for the same run changes nothing;
- * recording the same ref for another run returns a conflict naming the first run.
- */
-export const recordExternalRef = (db: ControlPlaneSqlite, input: RecordExternalRefInput): RecordExternalRefResult => {
-  const system = input.system.trim();
-  const kind = input.kind.trim();
-  const externalId = input.externalId.trim();
-  const publishedAt = input.publishedAt.trim();
-  if (!system || !kind || !externalId || !publishedAt) {
-    return { ok: false, code: "bad_request", message: "External ref requires non-empty system, kind, externalId and publishedAt" };
+const keepRef = (db: ControlPlaneSqlite, { system, kind, externalId, url, publishedAt }: PublishedRef, { runId, factoryId, stepName, at }: RefMaker): RecordedRef => {
+  const before = findExternalRef(db, { system, kind, externalId });
+  if (before?.superseded_at === null) {
+    if (before.step_name !== null || !stepName) return { ref: before, created: false };
+    // A person was first to say so, and now the step that made it does.
+    db.update(runExternalRefs).set({ step_name: stepName }).where(eq(runExternalRefs.id, before.id)).run();
+    return { ref: { ...before, step_name: stepName }, created: false };
   }
-  if (!Number.isFinite(Date.parse(publishedAt))) {
-    return { ok: false, code: "bad_request", message: `External ref publishedAt "${publishedAt}" must be a valid ISO timestamp` };
+  const said = { step_name: stepName || null, url: url || null, published_at: publishedAt, superseded_at: null };
+  if (before) {
+    db.update(runExternalRefs).set(said).where(eq(runExternalRefs.id, before.id)).run();
+    return { ref: { ...before, ...said }, created: true };
   }
-  const existing = findExternalRef(db, { system, kind, externalId });
-  if (existing) {
-    if (existing.run_id !== input.runId) {
-      return {
-        ok: false,
-        code: "conflict",
-        existingRunId: existing.run_id,
-        message: `External ref ${system}/${kind}/${externalId} already belongs to run "${existing.run_id}"`,
-      };
-    }
-    return { ok: true, ref: existing, created: false };
-  }
-  const row: ExternalRef = {
-    id: newId("ref"),
-    run_id: input.runId,
-    factory_id: input.factoryId,
-    step_name: input.stepName?.trim() || null,
-    system,
-    kind,
-    external_id: externalId,
-    url: input.url?.trim() || null,
-    published_at: publishedAt,
-    superseded_at: null,
-    created_at: input.at,
-  };
-  db.insert(runExternalRefs).values(row).run();
-  return { ok: true, ref: row, created: true };
+  const ref: ExternalRef = { id: newId("ref"), run_id: runId, factory_id: factoryId, system, kind, external_id: externalId, ...said, created_at: at };
+  db.insert(runExternalRefs).values(ref).run();
+  return { ref, created: true };
 };
 
-export interface ListExternalRefsFilter {
+/**
+ * Keep that a run made this. Saying it again only adds the step that made it, if that was not known. But when a
+ * rewind had set it aside, the work that replaced the old has made the same thing again, so it stands with what is
+ * said of it now.
+ */
+export const recordExternalRef = (db: ControlPlaneSqlite, ref: PublishedRef, by: RefMaker): RecordedRef | ControlPlaneError =>
+  refuseTaken(db, [ref], by) ?? keepRef(db, ref, by);
+
+/** The same for all that one step made, or for none of it when another run has some. Answers with those that are new. */
+export const recordExternalRefs = (db: ControlPlaneSqlite, refs: ReadonlyArray<PublishedRef>, by: RefMaker): ReadonlyArray<ExternalRef> | ControlPlaneError =>
+  refuseTaken(db, refs, by) ?? refs.map((ref) => keepRef(db, ref, by)).flatMap(({ ref, created }) => (created ? [ref] : []));
+
+interface ExternalRefFilter {
   readonly runId?: string | undefined;
   readonly factoryId?: string | undefined;
   readonly system?: string | undefined;
-  readonly publishedBefore?: string | undefined;
+  /** From this moment on. */
   readonly publishedAfter?: string | undefined;
-  readonly limit?: number | undefined;
+  /** Up to and including this moment. */
+  readonly publishedBefore?: string | undefined;
+  readonly after?: { readonly publishedAt: string; readonly id: string } | undefined;
+  readonly limit: number;
 }
 
-export const listExternalRefs = (db: ControlPlaneSqlite, filter: ListExternalRefsFilter = {}): ReadonlyArray<ExternalRef> => {
-  const limit = Math.max(1, Math.min(500, filter.limit ?? 100));
-  const clauses = [
-    ...(filter.runId ? [eq(runExternalRefs.run_id, filter.runId)] : []),
-    ...(filter.factoryId ? [eq(runExternalRefs.factory_id, filter.factoryId)] : []),
-    ...(filter.system ? [eq(runExternalRefs.system, filter.system)] : []),
-    ...(filter.publishedBefore ? [lte(runExternalRefs.published_at, filter.publishedBefore)] : []),
-    ...(filter.publishedAfter ? [gte(runExternalRefs.published_at, filter.publishedAfter)] : []),
-  ];
-  const base = db.select().from(runExternalRefs);
-  return (clauses.length > 0 ? base.where(and(...clauses)) : base)
-    .orderBy(desc(runExternalRefs.published_at), desc(runExternalRefs.id))
-    .limit(limit)
+/** What was published last comes first, from the one after `after`: one more than `limit`, which says whether there is another page. */
+export const listExternalRefs = (
+  db: ControlPlaneSqlite,
+  { runId, factoryId, system, publishedAfter, publishedBefore, after, limit }: ExternalRefFilter,
+): ReadonlyArray<ExternalRef> => {
+  const { id, published_at } = runExternalRefs;
+  return db
+    .select()
+    .from(runExternalRefs)
+    .where(
+      and(
+        // An empty value asks for nothing.
+        runId ? eq(runExternalRefs.run_id, runId) : undefined,
+        factoryId ? eq(runExternalRefs.factory_id, factoryId) : undefined,
+        system ? eq(runExternalRefs.system, system) : undefined,
+        publishedAfter ? gte(published_at, publishedAfter) : undefined,
+        publishedBefore ? lte(published_at, publishedBefore) : undefined,
+        after && sql`(${published_at}, ${id}) < (${after.publishedAt}, ${after.id})`,
+      ),
+    )
+    .orderBy(desc(published_at), desc(id))
+    .limit(limit + 1)
     .all();
 };
 
 /**
- * Mark active refs superseded when a rewind forgets their publishing step (or replaces completed work
- * for hand-recorded refs without a step name). Keeps the rows so they remain inspectable and unique.
+ * A rewind sets aside what the steps it forgets had made elsewhere, and once finished work is replaced also what was
+ * recorded by hand without a step. They stay on record, but nothing measured of them counts for the new work.
+ * True when all that the run had made still stands: then what was measured of it goes on counting.
  */
-export const supersedeRefsForSteps = (
+export const supersedeExternalRefs = (
   db: ControlPlaneSqlite,
-  params: {
-    readonly runId: string;
-    readonly stepNames: ReadonlyArray<string>;
-    readonly replacedWork: boolean;
-    readonly at: string;
-  },
-): number => {
-  const stepMatch = params.stepNames.length > 0 ? inArray(runExternalRefs.step_name, params.stepNames) : undefined;
-  const handMatch = params.replacedWork ? isNull(runExternalRefs.step_name) : undefined;
-  const target = stepMatch && handMatch ? or(stepMatch, handMatch) : (stepMatch ?? handMatch);
-  if (!target) return 0;
-  const res = db
+  { runId, stepNames, replacedWork, at }: { readonly runId: string; readonly stepNames: ReadonlyArray<string>; readonly replacedWork: boolean; readonly at: string },
+): boolean => {
+  const { id, run_id, step_name, superseded_at } = runExternalRefs;
+  const stands = and(eq(run_id, runId), isNull(superseded_at));
+  const { changes } = db
     .update(runExternalRefs)
-    .set({ superseded_at: params.at })
-    .where(and(eq(runExternalRefs.run_id, params.runId), isNull(runExternalRefs.superseded_at), target))
+    .set({ superseded_at: at })
+    .where(and(stands, or(inArray(step_name, [...stepNames]), replacedWork ? isNull(step_name) : undefined)))
     .run();
-  return Number(res.changes);
+  return Number(changes) === 0 && db.select({ id }).from(runExternalRefs).where(stands).limit(1).get() !== undefined;
 };

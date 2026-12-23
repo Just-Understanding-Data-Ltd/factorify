@@ -11,7 +11,7 @@ problem_definition: |
 
 goals:
   - "Off by default, and opted in to twice: in config.toml, and on the factory."
-  - "A person sees the old and the new instructions before any run uses them."
+  - "A person sees the old and the new instructions before any run is given them, unless that run names the arm."
   - "What a proposal was made from can be read in its run afterwards."
 
 architecture: |
@@ -20,7 +20,7 @@ architecture: |
   - packages/optimizer: the built-in workflow `factorify-gepa`. It asks an agent and checks the answer.
   - packages/domains/bandit-arms/src/proposal-evidence.ts: the runs a proposal learns from, within bounds.
   - packages/domains/bandit-arms/src/proposals.ts: the counts behind the limits, and the candidate arm.
-  - packages/application/src/control-plane/gepa.ts: creates the run, and makes an arm of its answer.
+  - packages/application/src/workflows/gepa.ts: creates the run, and makes an arm of its answer.
 
   ## One proposal
   1. Somebody asks, or enough runs have finished. One transaction checks the limits, collects the evidence
@@ -32,34 +32,35 @@ data_model: |
   - factories.improve_json: the agents a factory lets improve, and what must stay.
   - bandit_arms.proposal_json: the run, the agent, the diagnosis and the instructions before. It outlives the
     run's journal.
-  - The candidate's id is `arm_<runId>`, so a second pass finds it.
+  - The candidate's id is `arm_<runId>`, so a second pass finds it. One that was refused is found by its
+    gepa_candidate_refused event.
 
 invariants:
   - id: INV-GEPA-001
     rule: "While GEPA is off, or a factory has no `improve`, the control plane shall create no proposal run, factory or arm. A request shall be refused with what to switch on."
     enforcement: integration_test
     subsystem: switch
-    test_ref: packages/application/src/control-plane/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa.test.ts
   - id: INV-GEPA-002
-    rule: "A proposal shall never change an existing arm nor make one active. Its arm is a candidate, and no new run uses a candidate until a person activates it or a benchmark promotes it."
+    rule: "A proposal shall never change an existing arm nor make one active. Its arm is a candidate: a run that leaves the choice of arm to the control plane shall not be given it until it was made active. A run that names the candidate shall be given it, so that it can be tried."
     enforcement: integration_test
     subsystem: candidates
-    test_ref: packages/application/src/control-plane/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa.test.ts
   - id: INV-GEPA-003
     rule: "A proposal run shall become at most one arm, however often or however many at once look at it. When its arm could not be used, because the factory, its `improve` or the parent arm is gone or the settings are not accepted, the proposal shall be refused once and not looked at again."
     enforcement: integration_test
     subsystem: candidates
-    test_ref: packages/application/src/control-plane/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa.test.ts
   - id: INV-GEPA-004
-    rule: "A factory shall have at most one proposal under way, and all factories together no more than `max_per_day` in one UTC day, asked for or not. Both are checked in the transaction that creates the run. A proposal run shall never be resumed or sent back, since it would pay again outside those limits."
+    rule: "A factory shall have at most one proposal under way, and all factories together no more than `max_per_day` in one UTC day, asked for or not. Both are checked in the transaction that creates the run. No other way of starting runs (a push, a topic, a schedule, a webhook or a child run) shall start a proposal run. A proposal run shall never be resumed or sent back, since it would pay again outside those limits."
     enforcement: integration_test
     subsystem: limits
-    test_ref: packages/application/src/control-plane/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa.test.ts
   - id: INV-GEPA-005
     rule: "Proposal runs shall count for no factory's bandit, and the factory that carries them out shall never be improved itself. That factory and its runs shall stay out of the ordinary factory and run lists, the review and annotation queues and the dashboard's figures."
     enforcement: integration_test
     subsystem: isolation
-    test_ref: packages/application/src/control-plane/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa.test.ts
   - id: INV-GEPA-006
     rule: "A proposal whose instructions are empty, the same as before or longer than allowed, or that gives no diagnosis, shall fail its run and add no arm."
     enforcement: integration_test
@@ -74,60 +75,66 @@ invariants:
     rule: "What a proposal is given of runs shall take at most 30,000 characters as they are sent, and one run at most 5,000, whatever the texts hold: answers, findings, notes, titles and good examples all count."
     enforcement: integration_test
     subsystem: limits
-    test_ref: packages/application/src/control-plane/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa.test.ts
   - id: INV-GEPA-009
     rule: "By itself, the control plane shall ask about an arm and agent only when new evidence has arrived since the last proposal for them, whatever became of that proposal: in score mode, a run that ended or was remarked on; in reward mode, a reward metric recorded (`metric_recorded` event time, not backdated `observed_at`) for a run in the cohort. Otherwise it records a skip and waits for `every_runs` more qualifying runs (finished runs in score mode, runs receiving a reward metric in reward mode). In reward mode, having fewer than `minRuns` measured runs shall not record a skip so the metric that completes the cohort lets the next sweep propose."
     enforcement: integration_test
     subsystem: limits
-    test_ref: packages/application/src/control-plane/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa.test.ts
   - id: INV-GEPA-010
-    rule: "In score mode, only a run whose work a judge or a person turned down is a lesson, with something in it to read; why a run failed shall never make it one. In reward mode, lessons are the worst share and good examples the best share of the arm's measured passed cohort, ranked by strict reward even when judge scores were high."
+    rule: "In score mode, only a run whose work a judge or a person turned down is a lesson, with something in it to read; why a run failed shall never make it one. A person who called the work good overrules what was known against it by then, so approving a review does not overrule a verdict or a score that came later. In reward mode, lessons are the worst share and good examples the best share of the arm's measured passed cohort, ranked by strict reward even when judge scores were high."
     enforcement: integration_test
     subsystem: evidence
-    test_ref: packages/application/src/control-plane/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa.test.ts
   - id: INV-GEPA-011
     rule: "In reward mode, only passed runs with a strict reward shall enter the cohort and be ranked: every metric in the formula must have a valid measurement respecting `afterHours`, `lagHours` and replaced work, and a finite score must exist when `scoreWeight > 0`."
     enforcement: integration_test
     subsystem: evidence
-    test_ref: packages/application/src/control-plane/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa-reward.test.ts
   - id: INV-GEPA-012
     rule: "In reward mode, a proposal cohort shall contain only runs of the single parent arm and shall never mix runs across arms."
     enforcement: integration_test
     subsystem: evidence
-    test_ref: packages/application/src/control-plane/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa-reward.test.ts
   - id: INV-GEPA-013
-    rule: "In reward mode, no run shall appear in both the worst (traces) and best (good examples) groups, ranking ties shall break deterministically, and if the two groups do not differ in reward the proposal shall be refused as having nothing to learn from."
+    rule: "In reward mode, no run shall appear in both the worst (traces) and best (good examples) groups, and ranking ties shall break deterministically. A reward that both groups reach into shall be among the worst only when nothing earned less, and among the best only when nothing earned more. If the two groups do not differ in reward the proposal shall be refused as having nothing to learn from."
     enforcement: integration_test
     subsystem: evidence
-    test_ref: packages/application/src/control-plane/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa-reward.test.ts
   - id: INV-GEPA-014
-    rule: "In reward mode, a person's verdict shall overrule the metrics: a run marked bad shall never be a good example, and a run marked good shall never be a lesson."
+    rule: "In reward mode, a person's verdict shall overrule the metrics: a run marked bad shall never be a good example, and a run marked good once it was over shall never be a lesson. Approving a review is no such verdict, since nothing had been measured by then."
     enforcement: integration_test
     subsystem: evidence
-    test_ref: packages/application/src/control-plane/gepa.test.ts
+    test_ref: packages/application/src/workflows/gepa-reward.test.ts
   - id: INV-GEPA-015
     rule: "A proposal's status shall be derived purely and exhaustively from its run status, candidate arm status, and candidate refusal event, yielding exactly one of queued, running, collecting, awaiting_decision, activated, retired, refused, failed, or cancelled."
     enforcement: integration_test
     subsystem: candidates
     test_ref: packages/domains/bandit-arms/src/proposals.test.ts
   - id: INV-GEPA-016
-    rule: "`proposals.preview` shall run the exact same planning logic and limits as `proposals.create` and automatic sweeps, and shall write nothing and spend nothing."
+    rule: "`proposals.preview` shall run the exact same planning logic and limits as `proposals.create`, and shall write nothing and spend nothing. What holds back only automatic sweeps (`every_runs`, `max_open_candidates`, nothing new to learn from) is no part of it."
     enforcement: integration_test
     subsystem: limits
-    test_ref: packages/application/src/control-plane/proposals.test.ts
+    test_ref: packages/application/src/features/proposals/use-cases.test.ts
   - id: INV-GEPA-017
     rule: "`proposals.create` with an `idempotencyKey` shall return the first proposal for matching input, refuse with conflict for a different input under the same key, and create strictly one run under concurrent calls."
     enforcement: integration_test
     subsystem: limits
-    test_ref: packages/application/src/control-plane/proposals.test.ts
+    test_ref: packages/application/src/features/proposals/use-cases.test.ts
   - id: INV-GEPA-018
     rule: "`proposals.decide` shall activate or retire only a proposal awaiting decision, shall be idempotent when repeated with the same decision (writing no duplicate events), and shall refuse with conflict on a different decision afterwards."
     enforcement: integration_test
     subsystem: candidates
-    test_ref: packages/application/src/control-plane/proposals.test.ts
+    test_ref: packages/application/src/features/proposals/use-cases.test.ts
+  - id: INV-GEPA-019
+    rule: "The agents that a factory lets GEPA improve shall take turns, and one with nothing to learn from shall leave its turn to the next. For want of lessons a proposal shall be refused only when none of them has any."
+    enforcement: integration_test
+    subsystem: limits
+    test_ref: packages/application/src/workflows/gepa-reward.test.ts
 
 failure_modes:
   - "The control plane stops between the end of a proposal run and the sweep: the next sweep adds the arm (INV-GEPA-003)."
+  - "Two control planes on one database sweep at once: the one whose transaction comes second finds the proposal settled (INV-GEPA-003)."
   - "The arm that was improved is retired meanwhile: the candidate is still added, since its settings are complete."
 
 edge_cases:

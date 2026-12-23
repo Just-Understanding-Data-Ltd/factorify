@@ -5,9 +5,6 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 /** @type {Map<string, string>} */
 const repoRootCache = new Map();
 
-/** @type {Map<string, readonly string[]>} */
-const domainNamesCache = new Map();
-
 /** @type {Map<string, ReadonlySet<string>>} */
 const domainPackagesCache = new Map();
 
@@ -38,21 +35,6 @@ export function fileContext(context) {
   return { root, path, owner: /^packages\/domains\/([^/]+)\//.exec(path)?.[1] };
 }
 
-/** @param {string} root */
-function domainNames(root) {
-  const key = resolve(root);
-  const cached = domainNamesCache.get(key);
-  if (cached !== undefined) return cached;
-  const domainsDir = join(key, "packages/domains");
-  const names = existsSync(domainsDir)
-    ? readdirSync(domainsDir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name)
-    : [];
-  domainNamesCache.set(key, names);
-  return names;
-}
-
 /**
  * The package names whose source lives in packages/domains/*, read from each domain's package.json.
  * @param {string} root
@@ -61,9 +43,10 @@ export function domainPackageNames(root) {
   const key = resolve(root);
   const cached = domainPackagesCache.get(key);
   if (cached !== undefined) return cached;
+  const domains = join(key, "packages/domains");
   const names = new Set(
-    domainNames(key).flatMap((directory) => {
-      const manifest = join(key, "packages/domains", directory, "package.json");
+    (existsSync(domains) ? readdirSync(domains) : []).flatMap((directory) => {
+      const manifest = join(domains, directory, "package.json");
       if (!existsSync(manifest)) return [];
       const name = /"name"\s*:\s*"([^"]+)"/.exec(readFileSync(manifest, "utf8"))?.[1];
       return name === undefined ? [] : [name];
@@ -74,8 +57,7 @@ export function domainPackageNames(root) {
 }
 
 /**
- * Identify the owning workspace unit for a repo-relative POSIX path.
- * Returns undefined for repo-root configuration files outside workspace dirs.
+ * The package that a path, given from the root, lies in; undefined for the verticals and the files at the root.
  * @param {string} path
  */
 export function workspacePackage(path) {
@@ -138,6 +120,35 @@ export function memberName(node) {
   return !node.computed && node.property.type === "Identifier"
     ? node.property.name
     : staticString(node.property);
+}
+
+/**
+ * Tells what an import or a member is called where it comes from: "Effect.runSync" for `Effect.runSync`, for `Fx.runSync`
+ * and `E.Effect.runSync`, whatever this file calls Effect, and for a `runSync` that it imports from "effect/Effect".
+ * What it does not import from Effect goes by its own name, so a module that another file hands on is found as well.
+ * @param {import('./types.ts').RuleContext} context
+ */
+export function effectNames(context) {
+  /** @type {Map<string, string>} */
+  const imported = new Map();
+  for (const node of context.sourceCode.ast.body) {
+    if (node.type !== "ImportDeclaration") continue;
+    const [library = "", ...modules] = node.source.value.split("/");
+    if (library !== "effect") continue;
+    const module = modules.at(-1) ?? library;
+    for (const binding of node.specifiers) {
+      const name = importedName(binding);
+      imported.set(binding.local.name, name === undefined ? module : `${module}.${name}`);
+    }
+  }
+  /** @param {import('./types.ts').AstNode} node @returns {string} empty for what has no name, such as a call */
+  const nameOf = (node) => {
+    if (node.type === "ImportSpecifier") return nameOf(node.local);
+    if (node.type === "Identifier") return imported.get(node.name) ?? node.name;
+    // Only the last part of what it belongs to counts: `E.Effect` is Effect, and `globalThis.JSON` is JSON.
+    return node.type === "MemberExpression" ? `${nameOf(node.object).split(".").at(-1)}.${memberName(node) ?? ""}` : "";
+  };
+  return nameOf;
 }
 
 /**

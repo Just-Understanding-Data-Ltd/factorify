@@ -1,12 +1,12 @@
-import { testWorkflow } from "@factorify/sdk/testing";
+import { neverUsed, testFactory, testWorkflow } from "@factorify/sdk/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { article, articleV1, plugin } from "./index";
+import { articleV1, articleV2, editorial } from "./index";
 
 const run = Effect.runPromise;
 /** What the critic says of each criterion: this score, and a problem when there is one. */
 const verdict = (score: number, problem = "") => ({
-  criteria: ["fact_accuracy", "reader_clarity", "zero_slop"].map((id) => ({ id, score, passed: problem === "" || id !== "reader_clarity", evidence: problem })),
+  criteria: editorial.rubric.criteria.map(({ id }) => ({ id, score, passed: problem === "" || id !== "reader_clarity", evidence: problem })),
 });
 
 /** A writer that numbers its drafts, and a critic that gives these verdicts in turn. */
@@ -14,12 +14,10 @@ const start = (...verdicts: ReadonlyArray<ReturnType<typeof verdict>>) => {
   let judged = 0;
   const written: Array<string | undefined> = [];
   return Effect.map(
-    testWorkflow(article, {
-      input: {},
+    testFactory(editorial, {
+      arm: "dry",
+      input: { audience: "anglers" },
       title: "Why rivers bend",
-      arm: { tone: "dry" },
-      passMark: 85,
-      rubric: plugin.rubrics[0]?.criteriaJson ?? "",
       agent: {
         researcher: { facts: ["Water is lazy", "Banks wear away"] },
         writer: (_ask, step) => `The ${step} text`,
@@ -34,13 +32,13 @@ const start = (...verdicts: ReadonlyArray<ReturnType<typeof verdict>>) => {
   );
 };
 
-describe("the example article workflow", () => {
+describe("the example factory", () => {
   it("publishes the draft that a person approved", () =>
     run(
       Effect.gen(function* () {
         const { test, written, lastAsked } = yield* start(verdict(90));
         expect(test.state()).toEqual({ status: "waiting", waitingFor: ["human-review"] });
-        expect(lastAsked("draft-1")?.prompt).toContain('Write a dry 300-word article titled "Why rivers bend" from these facts only:\n\nWater is lazy\nBanks wear away');
+        expect(lastAsked("draft-1")?.prompt).toContain('Write a dry 300-word article for anglers titled "Why rivers bend" from these facts only:\n\nWater is lazy\nBanks wear away');
         expect(yield* test.approve("human-review")).toMatchObject({ status: "finished", value: { uri: "memory://article.md" } });
         expect(written).toEqual(["The draft-1 text\n"]);
       }),
@@ -54,23 +52,22 @@ describe("the example article workflow", () => {
         expect(lastAsked("draft-3")?.prompt).toContain("changed:\nClear reader-first explanation: no dates");
         // One conversation: each draft carries on from the one before.
         expect([lastAsked("draft-2"), lastAsked("draft-3")]).toMatchObject([{ agent: "writer", thread: { turn: 1 } }, { agent: "writer", thread: { turn: 2 } }]);
-        // No review and no file: the control plane fails a run whose last verdict turns the work down.
-        expect(test.state()).toEqual({ status: "finished", value: "The draft-3 text" });
+        // No review and no file: a run whose last verdict turns the work down has failed.
+        expect(test.state()).toMatchObject({ status: "failed", error: { signature: "below_pass_mark" } });
         expect(test.entries().map(({ name }) => name)).toEqual(["research", "draft-1", "eval-1", "draft-2", "eval-2", "draft-3", "eval-3"]);
       }),
     ));
 
-  it("finishes a run of version 1 with one score from the critic", () =>
+  it("finishes runs of its earlier versions: in a direct tone unless the arm has another, and in version 1 with one score", () =>
     run(
       Effect.gen(function* () {
-        const test = yield* testWorkflow(articleV1, {
-          input: {},
-          passMark: 85,
-          rubric: "the criteria",
-          agent: { researcher: { facts: [] }, writer: "The text", critic: { score: 90 } },
-        });
-        expect(test.state()).toEqual({ status: "waiting", waitingFor: ["human-review"] });
-        expect(test.asked().at(-1)?.prompt).toContain("against these criteria: the criteria");
+        const agent = { researcher: { facts: [] }, writer: "The text" };
+        const first = yield* testWorkflow(articleV1, { input: {}, passMark: 85, rubric: "the criteria", agent: { ...agent, critic: { score: 90 } } });
+        expect(first.state()).toEqual({ status: "waiting", waitingFor: ["human-review"] });
+        expect(first.asked().at(-1)?.prompt).toContain("against these criteria: the criteria");
+        const second = yield* testWorkflow(articleV2, { input: {}, passMark: 85, rubric: JSON.stringify(editorial.rubric.criteria), agent: { ...agent, critic: verdict(90) } });
+        expect(second.state()).toEqual({ status: "waiting", waitingFor: ["human-review"] });
+        for (const test of [first, second]) expect(test.asked()[1]?.prompt).toContain("Write a direct 300-word article titled");
       }),
     ));
 
@@ -83,4 +80,7 @@ describe("the example article workflow", () => {
         expect(test.asked().map(({ step }) => step)).toEqual(["research", "draft-1", "eval-1", "draft-1", "eval-1"]);
       }),
     ));
+
+  // The last one, because it goes by the runs of those before it.
+  it("reads every setting of its arms, and judges by every criterion", () => expect(neverUsed(editorial)).toEqual([]));
 });

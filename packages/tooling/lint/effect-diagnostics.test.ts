@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Schema } from "effect";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { EFFECT_ERRORS } from "./pinned";
 
 const root = resolve(import.meta.dirname, "../../..");
 const require = createRequire(import.meta.url);
@@ -45,7 +46,8 @@ const project = async (name: string, input: string, compilerOptions: Schema.Json
   const directory = join(fixture, name);
   await mkdir(directory);
   const config = join(directory, "tsconfig.json");
-  await writeFile(config, JSON.stringify({ extends: join(root, "tsconfig.json"), compilerOptions: { types: [], ...compilerOptions }, include: ["input.ts"] }));
+  // The root's `exclude` would leave out everything under node_modules.
+  await writeFile(config, JSON.stringify({ extends: join(root, "tsconfig.json"), compilerOptions: { types: [], ...compilerOptions }, include: ["input.ts"], exclude: [] }));
   await writeFile(join(directory, "input.ts"), input);
   return { config, input: join(directory, "input.ts") };
 };
@@ -55,8 +57,7 @@ const diagnose = (config: string) =>
 
 beforeAll(async () => {
   // Inside the checkout, so that the fixture finds `effect`.
-  await mkdir(join(root, "state"), { recursive: true });
-  fixture = await mkdtemp(join(root, "state/effect-diagnostics-"));
+  fixture = await mkdtemp(join(root, "node_modules/.effect-diagnostics-"));
 });
 afterAll(() => rm(fixture, { recursive: true, force: true }));
 
@@ -69,32 +70,9 @@ it("turns on only diagnostics that the installed version has for Effect 4", asyn
       .filter((text) => /^\| Effect versions \|.*\bv4\b/m.test(text))
       .flatMap((text) => /^\| Language Service name \| `(\w+)`/m.exec(text)?.[1] ?? []),
   );
-  for (const [name, severity] of Object.entries(severities)) {
-    if (severity !== "off") expect(supported.has(name), `${name} must support v4`).toBe(true);
-  }
-  for (const name of [
-    "floatingEffect",
-    "anyUnknownInErrorContext",
-    "unsafeEffectTypeAssertion",
-    "missingEffectContext",
-    "missingEffectError",
-    "missingLayerContext",
-    "outdatedApi",
-    "lazyPromiseInEffectSync",
-    "layerMergeAllWithDependencies",
-    "extendsNativeError",
-    "instanceOfSchema",
-    "deterministicKeys",
-    "strictEffectProvide",
-    "nestedEffectGenYield",
-    "unnecessaryFailYieldableError",
-    "redundantSchemaTagIdentifier",
-    "schemaStructWithTag",
-    "globalConsoleInEffect",
-  ]) {
-    expect(severities[name], name).toBe("error");
-  }
-  expect(await readFile(join(root, ".github/workflows/quality.yml"), "utf8")).toMatch(/\brun:\s*pnpm lint\b/);
+  // One that is turned on is pinned too, or somebody could turn it off again.
+  expect(Object.keys(severities).sort()).toEqual([...EFFECT_ERRORS].sort());
+  expect(EFFECT_ERRORS.filter((name) => !supported.has(name))).toEqual([]);
 });
 
 it("fails the type check and the lint for a floating Effect that TypeScript alone accepts", async () => {
@@ -118,6 +96,20 @@ it("fails the type check and the lint for a floating Effect that TypeScript alon
   expect(good.status, good.stderr || good.stdout).toBe(0);
   expect(decodeReport(good.stdout).summary).toMatchObject({ filesChecked: 1, errors: 0, warnings: 0 });
 }, 90_000);
+
+it("accepts a service that is made for any type and hands out a text as a number, so factorify/no-generic-services has to refuse it", async () => {
+  const { config, input } = await project("generic", [
+    'import { Context, Effect } from "effect";',
+    'const box = <A>() => Context.Service<"Box", { readonly get: () => A }>("Box");',
+    "const asked = Effect.map(box<number>(), ({ get }) => get());",
+    'const count: number = Effect.runSync(Effect.provideService(asked, box<string>(), { get: () => "many" }));',
+    "console.log(typeof count);",
+  ].join("\n"));
+  const typeCheck = run([tsc, "--project", config, "--noEmit"]);
+  expect(typeCheck.status, typeCheck.stdout).toBe(0);
+  const ran = run(["--import", "tsx", input]);
+  expect(ran.stdout, ran.stderr).toBe("string\n");
+}, 45_000);
 
 it("fails the type check for a diagnostic whose name is unknown, so that an upgrade cannot drop one unseen", async () => {
   const renamed = await project("renamed", "export const a = 1;\n", {

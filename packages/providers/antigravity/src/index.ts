@@ -1,56 +1,14 @@
 /** Antigravity: `agy --output-format stream-json`. */
-import { existsSync, lstatSync, readdirSync, readlinkSync, symlinkSync } from "node:fs";
+import { existsSync, readdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import {
-  type AgentLine,
-  chosenModel,
-  classifyToolType,
-  type LineEvents,
-  messageEvent,
-  REASONING_LEVELS,
-  reasoningOption,
-  usageEvents,
-} from "@factorify/provider-core";
-import { type CliAgent, cliProvider, installedStatus, makeIsolatedHome } from "@factorify/provider-core/node";
+import { chosenModel, REASONING_LEVELS, reasoningOption, type SignInStatus } from "@factorify/provider-core";
+import { type CliAgent, cliProvider, leadsToDesktop, makeIsolatedHome, type QuickAnswer } from "@factorify/provider-core/node";
+import { Effect } from "effect";
 import { antigravityInfo } from "./info";
+import { readLimits } from "./limits";
+import { readLine } from "./lines";
 
 const EFFORT = "effort";
-
-const readStep = (step: NonNullable<AgentLine["step_update"]>, turnId: string, seq: number): LineEvents => {
-  const done = step.state === "DONE";
-  if (step.step_type === "agent_response") {
-    const usage = usageEvents(turnId, step.usage);
-    return step.text_delta
-      ? { assistantDelta: step.text_delta, events: [messageEvent(turnId, step.text_delta, { append: true, done }), ...usage] }
-      : { events: usage };
-  }
-  if (step.thought_delta) {
-    return {
-      events: [
-        {
-          itemId: `${turnId}_think`,
-          itemType: "reasoning",
-          status: done ? "completed" : "inProgress",
-          title: "Thinking",
-          detailText: step.thought_delta,
-          appendDelta: true,
-        },
-      ],
-    };
-  }
-  if (!step.tool_name) return { events: [] };
-  return {
-    events: [
-      {
-        itemId: `${turnId}_tool_${step.step_index ?? seq}`,
-        itemType: classifyToolType(step.tool_name),
-        status: done ? "completed" : "inProgress",
-        title: step.tool_name,
-        detailText: step.text_delta ?? "",
-      },
-    ],
-  };
-};
 
 /** Link the entries of a settings folder into the isolated home, except links into ~/Desktop. */
 const linkEntries = (from: string, to: string): void => {
@@ -59,8 +17,7 @@ const linkEntries = (from: string, to: string): void => {
     for (const entry of readdirSync(from)) {
       const source = join(from, entry);
       const target = join(to, entry);
-      if (entry === "GEMINI.md" || entry === "config" || existsSync(target)) continue;
-      if (lstatSync(source).isSymbolicLink() && readlinkSync(source).includes("/Desktop/")) continue;
+      if (entry === "GEMINI.md" || entry === "config" || existsSync(target) || leadsToDesktop(source)) continue;
       symlinkSync(source, target);
     }
   } catch {
@@ -68,10 +25,17 @@ const linkEntries = (from: string, to: string): void => {
   }
 };
 
+/** Who is signed in, as `agy login --status` says: "Signed in as me@example.com (Google OAuth)." */
+export const readStatus = ({ code, stdout, stderr }: QuickAnswer): SignInStatus => {
+  const account = /^Signed in as (.+?)(?: \([^()]*\))?\.?$/mu.exec(stdout.trim())?.[1];
+  if (code === 0 && account !== undefined) return { oauthStatus: "authenticated", oauthAccount: account };
+  return { oauthStatus: /not signed in/iu.test(stderr) ? "unauthenticated" : "unknown", oauthAccount: null };
+};
+
 export const antigravityAgent: CliAgent = {
   info: antigravityInfo,
   // Its tool servers are listed in one settings file for all turns, which can hold neither a turn's own address nor its token.
-  capabilities: { resume: true, fork: false, models: true, tools: false },
+  capabilities: { resume: true, fork: false, tools: false },
   bin: "agy",
   homeVariable: undefined,
   chosenModel: (model) => chosenModel(model, /^(?:acp|agy|gemini):/, "gemini-2.5-pro"),
@@ -79,6 +43,7 @@ export const antigravityAgent: CliAgent = {
   fallbackOptions: [
     reasoningOption(EFFORT, "Effort", REASONING_LEVELS.flatMap((id) => (id === "minimal" ? [] : [{ id }]))),
   ],
+  limits: { start: { args: ["usage", "--json"] }, read: readLimits },
   turn: ({ model, settings, prompt, nativeSessionId, fork }) => ({
     args: [
       "--output-format",
@@ -92,25 +57,18 @@ export const antigravityAgent: CliAgent = {
     ],
   }),
   apiKeyEnv: (apiKey) => ({ GEMINI_API_KEY: apiKey }),
-  readLine: (line, turnId, seq) => {
-    if (line.event === "step_update" && line.step_update) return readStep(line.step_update, turnId, seq);
-    if (line.event !== "result" || typeof line.result !== "object") return undefined;
-    const text = line.result.response?.trim();
-    const usage = usageEvents(turnId, line.result.usage);
-    // Older versions exit 0 after an error, with what had been said as the response.
-    const failed = line.result.status === "ERROR" ? { turnFailed: true, errorMessage: line.result.error ?? "The agent ended with an error" } : {};
-    return text ? { ...failed, finalAssistantText: text, events: [messageEvent(turnId, text, { done: true }), ...usage] } : { ...failed, events: usage };
-  },
+  readLine,
   isolateHome: (realHome, isolatedHome) => {
     makeIsolatedHome(realHome, isolatedHome, [".gemini"]);
     for (const folder of [".gemini", ".config"]) linkEntries(join(realHome, folder), join(isolatedHome, folder));
     return { env: { HOME: isolatedHome } };
   },
   signIn: {
-    loginArgs: ["login"],
+    // Without the flag it waits for a browser on the worker's own machine, and never reads the code that a person pastes.
+    loginArgs: ["login", "--no-browser"],
     hosts: ["google.com"],
     command: "agy login",
-    status: installedStatus("agy"),
+    status: (_host, run) => Effect.map(run(["login", "--status"]), readStatus),
   },
 };
 

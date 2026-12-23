@@ -2,6 +2,7 @@
  * A worker queue is how much of one kind of work a worker does at once, such as one GPU job, four agents
  * and three renders, and what that work uses up. When a task may start is decided in ./resource-plan.
  */
+import { agentCapability } from "@factorify/sdk/settings";
 
 export const WORKER_RESOURCES = ["gpu", "general", "provider"] as const;
 /** What a queue's tasks use up: the GPU, this machine's processor and memory, or a rate limit elsewhere. */
@@ -16,6 +17,13 @@ export interface WorkerQueue {
   /** What one task takes of the GPU's own memory, or of the host's for any other queue and for a GPU that shares it. */
   readonly memoryGb?: number | undefined;
 }
+
+/** A queue for agents of every kind, by either of its names. Without one a worker asks no agents. */
+export const isAgentQueue = ({ name }: Pick<WorkerQueue, "name">): boolean => name === "agent" || name === "agent-bridge";
+
+/** The one of these queues that a step with this need takes a slot of; a queue for agents takes those of every kind. */
+export const queueFor = <Queue extends Pick<WorkerQueue, "name">>(queues: ReadonlyArray<Queue>, need: string): Queue | undefined =>
+  queues.find(({ name }) => name === need) ?? (need.startsWith(agentCapability("")) ? queues.find(isAgentQueue) : undefined);
 
 /** Worker queues as a script writes them: `{ film: { slots: 2, resource: "gpu", memoryGb: 20 }, agent: 4 }`. A number is its slots. */
 export type WorkerQueueSettings = Readonly<Record<string, number | (Pick<WorkerQueue, "slots" | "memoryGb"> & { readonly resource?: WorkerResource | undefined })>>;

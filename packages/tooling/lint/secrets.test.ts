@@ -1,11 +1,5 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { expect, it } from "vitest";
-import {
-  checkFileForHardcodedSecrets,
-  scanHardcodedSecrets,
-} from "./secrets";
+import { checkFileForHardcodedSecrets, isScanned } from "./secrets";
 
 const FAKE_CF_ACCOUNT = ["0123abcd", "4567ef01", "89ab2345", "cdef6789"].join(
   "",
@@ -46,14 +40,13 @@ it("catches live provider secrets and allows placeholder IDs, env vars and op://
   ).toEqual([]);
 });
 
-it("scans a repository, leaving out test files", async () => {
-  const fixture = await mkdtemp(join(tmpdir(), "factorify-secrets-"));
-  try {
-    await mkdir(join(fixture, "apps/cli/src"), { recursive: true });
-    for (const file of ["provision.ts", "provision.test.ts"])
-      await writeFile(join(fixture, "apps/cli/src", file), `const accountId = "${FAKE_CF_ACCOUNT}";\n`);
-    expect(await scanHardcodedSecrets(fixture)).toEqual([expect.stringContaining("apps/cli/src/provision.ts:1:")]);
-  } finally {
-    await rm(fixture, { recursive: true, force: true });
-  }
+it.each([
+  ["apps/cli/src/provision.ts", true],
+  ["packages/config/package.json", true],
+  ["verticals/example/index.ts", true],
+  ["apps/cli/src/provision.test.ts", false],
+  ["apps/workbench/public/logo.png", false],
+  ["docs/openapi.control-plane.json", false],
+])("looks for secrets in %s: %s", (path, scanned) => {
+  expect(isScanned(path)).toBe(scanned);
 });

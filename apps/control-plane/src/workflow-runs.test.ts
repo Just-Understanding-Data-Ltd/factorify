@@ -2,7 +2,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { postJson, readJson, testServers } from "./test-http";
+import { tempDir } from "@factorify/testing/testing";
+import { boot, postJson, readJson } from "./testing";
 
 const WORKFLOW_VERTICAL = `export const plugin = {
   id: "wire", name: "Wire", version: "1",
@@ -17,8 +18,6 @@ const WORKFLOW_VERTICAL = `export const plugin = {
 `;
 
 describe("typed workflow operations over HTTP", () => {
-  const { boot, tempDir } = testServers();
-
   it("takes a run from claim to finish with the six worker calls, and lists its entries", async () => {
     const verticalsDir = tempDir();
     mkdirSync(join(verticalsDir, "wire"));

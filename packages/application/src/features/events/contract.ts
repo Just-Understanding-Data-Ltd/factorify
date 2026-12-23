@@ -1,0 +1,42 @@
+import { Schema } from "effect";
+import { FactoryEventEnvelopeSchema, FactoryEventRowSchema } from "@domains/factory-runs/api";
+import { contract, PageEndFields, QueryCursor, QueryText, QueryPageSize, WRITE } from "../../platform/contract";
+
+
+export const eventSchema = contract({
+  id: "events.schema",
+  summary: "Return the JSON Schema of the instrumentation event envelope.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/events/schema" },
+  input: Schema.Struct({}),
+  output: Schema.Struct({ schema: Schema.JsonObject }),
+});
+
+export const eventLog = contract({
+  id: "events.log",
+  summary: "Page through the instrumentation event log, newest first, filtered by type (several with commas), run, factory or worker.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/events/log" },
+  input: Schema.Struct({
+    eventType: QueryText("Only this type, or several with commas, such as run_created,run_passed."),
+    runId: QueryText("Only those of this run."),
+    factoryId: QueryText("Only those of this factory."),
+    workerId: QueryText("Only those of this worker."),
+    cursor: QueryCursor,
+    limit: QueryPageSize(50),
+  }),
+  output: Schema.Struct({ events: Schema.Array(FactoryEventRowSchema), ...PageEndFields }),
+});
+
+export const ingestEvent = contract({
+  id: "events.ingest",
+  summary: "Record an instrumentation event from a worker or the CLI.",
+  details: "Its source is `studio-worker` or `cli`. Nobody may report what the control plane itself did.",
+  auth: "worker-bearer",
+  http: { method: "POST", path: "/v1/events/ingest", successStatus: 201 },
+  input: FactoryEventEnvelopeSchema,
+  output: Schema.Struct({ ok: Schema.Literal(true), eventId: Schema.String }),
+  effects: WRITE,
+});
+
+export const contracts = [eventSchema, eventLog, ingestEvent] as const;

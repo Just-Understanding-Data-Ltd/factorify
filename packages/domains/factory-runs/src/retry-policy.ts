@@ -1,7 +1,7 @@
 /**
  * The retry policy of a run's attempts (config [retry]): the wait before the next attempt grows by
  * backoffCoefficient from initialIntervalSec up to maxIntervalSec. It applies to a retryable
- * failure and to an attempt that lost its lease; a run claimed maxAttempts times is not retried again.
+ * failure and to an attempt that lost its lease; a run with maxAttempts such attempts is not retried again.
  */
 export interface RetryPolicy {
   readonly initialIntervalSec: number;

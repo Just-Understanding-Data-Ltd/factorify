@@ -1,40 +1,30 @@
-import { createHash } from "node:crypto";
 import type { BenchmarkArmSummary, BenchmarkCellResult, BenchmarkComparisonMatrix } from "./benchmark-schema";
 
-/** The frozen case a replay cell is estimated for. */
-export interface ReplayCase {
+/** The frozen case an arm's score is estimated for. */
+export interface EstimatedCase {
   readonly id: string;
   readonly title: string;
-  readonly input_sha256: string;
   readonly baseline_score: number | null;
 }
 
-/** The arm a replay cell is estimated for, with its live bandit totals. */
-export interface ReplayArm {
+/** The arm whose score is estimated, with its live bandit totals. It must have been tried. */
+export interface EstimatedArm {
   readonly id: string;
   readonly slug: string;
-  readonly status: string;
   readonly trials: number;
   readonly reward_sum: number;
-  readonly config_json: string;
 }
 
 /**
- * An ESTIMATE of how an arm would score on a frozen case. It is not a replay: the arm is never
- * run on the case's input. The score blends the case's baseline score (80 when it has none) with
- * the arm's live mean reward, plus a deterministic jitter of up to 4 points from a hash of the
- * case input, arm id and arm config. An arm with no trials is given a made-up mean of 82. Cost
- * and duration are hash-derived placeholders, not measurements. The same inputs always give the
- * same cell, and nothing about the live bandit changes. `passMark` is the factory's own, so a case
- * passes here by the rule a real run passes review by.
+ * How well an arm would do on a frozen case, going by past results only: the arm is never run on the
+ * case's input. The score weighs what the case's own run scored against the arm's mean live reward, or is
+ * that mean when the run was never scored. `passMark` is the factory's own as it stands, so a case
+ * passes here by the rule a new run passes review by.
  */
-export const estimateReplayCellFromLiveArmMean = (c: ReplayCase, arm: ReplayArm, passMark: number): BenchmarkCellResult => {
-  const digest = createHash("sha256").update(`${c.input_sha256}:${arm.id}:${arm.config_json}`).digest();
-  const jitter = (digest.readUInt8(0) / 255 - 0.5) * 8;
-  const historicalMean = arm.trials > 0 ? (arm.reward_sum / arm.trials) * 100 : 82;
-  const base = c.baseline_score ?? 80;
-  const rawScore = Math.max(40, Math.min(99.5, base * 0.45 + historicalMean * 0.55 + jitter));
-  const rubricScore = Math.round(rawScore * 10) / 10;
+export const estimateCell = (c: EstimatedCase, arm: EstimatedArm, passMark: number): BenchmarkCellResult => {
+  const mean = (arm.reward_sum / arm.trials) * 100;
+  const score = c.baseline_score === null ? mean : c.baseline_score * 0.45 + mean * 0.55;
+  const rubricScore = Math.round(score * 10) / 10;
   return {
     caseId: c.id,
     caseTitle: c.title,
@@ -42,19 +32,18 @@ export const estimateReplayCellFromLiveArmMean = (c: ReplayCase, arm: ReplayArm,
     armSlug: arm.slug,
     rubricScore,
     passed: rubricScore >= passMark,
-    costMillicents: Math.round(2800 + (digest.readUInt8(1) / 255) * 4200),
-    durationMs: Math.round(1400 + (digest.readUInt8(2) / 255) * 3200),
-    notes: arm.status === "candidate" ? "Offline candidate replay (isolated from live bandit)" : "Offline replay",
+    notes: "Estimate from past results, no arm was run",
   };
 };
 
 /**
- * Aggregate per-(case, arm) replay cells into a side-by-side benchmark matrix
- * with baseline delta and highest-scoring winner selection (tie-breaking on lower cost).
+ * The estimates put side by side: each arm's mean score, how far it is from the baseline, and the best arm.
+ * Arms that do equally well keep the order they are given in. `untriedArms` have no results to estimate from.
  */
 export const computeBenchmarkComparison = (
   cells: ReadonlyArray<BenchmarkCellResult>,
-  baselineArmId?: string | null,
+  baselineArmId: string | null,
+  untriedArms: ReadonlyArray<string>,
 ): BenchmarkComparisonMatrix => {
   const byArm = new Map<string, Array<BenchmarkCellResult>>();
   for (const c of cells) {
@@ -67,16 +56,12 @@ export const computeBenchmarkComparison = (
     const count = list.length || 1;
     const avgScore = Math.round((list.reduce((s, c) => s + c.rubricScore, 0) / count) * 10) / 10;
     const passRate = Math.round((list.filter((c) => c.passed).length / count) * 1000) / 1000;
-    const totalCostMillicents = list.reduce((s, c) => s + c.costMillicents, 0);
-    const avgDurationMs = Math.round(list.reduce((s, c) => s + c.durationMs, 0) / count);
     return {
       armId,
       armSlug: list[0]?.armSlug ?? armId,
       caseCount: list.length,
       avgScore,
       passRate,
-      totalCostMillicents,
-      avgDurationMs,
     };
   });
 
@@ -88,8 +73,7 @@ export const computeBenchmarkComparison = (
 
   const sortedForWinner = [...rawSummaries].sort((a, b) => {
     if (b.avgScore !== a.avgScore) return b.avgScore - a.avgScore;
-    if (b.passRate !== a.passRate) return b.passRate - a.passRate;
-    return a.totalCostMillicents - b.totalCostMillicents;
+    return b.passRate - a.passRate;
   });
   const winnerArmId = sortedForWinner[0]?.armId ?? null;
 
@@ -104,6 +88,7 @@ export const computeBenchmarkComparison = (
     baselineArmId: effectiveBaseline,
     winnerArmId,
     armSummaries,
+    untriedArms,
     cells,
   };
 };

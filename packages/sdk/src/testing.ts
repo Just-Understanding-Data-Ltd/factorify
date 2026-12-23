@@ -1,24 +1,33 @@
 /**
- * Test a workflow without a server, a worker or an agent:
+ * Test a factory without a server, a worker or an agent, and a review page without a run (`reviewProps`):
  *
  * ```ts
- * const test = yield* testWorkflow(article, { input: { title: "Tides" }, agent: ({ prompt }) => `Answer to: ${prompt}` });
+ * const test = yield* testFactory(editorial, { arm: "dry", input: {}, agent: { writer: "A draft", critic: { score: 90 } } });
  * expect(test.state()).toEqual({ status: "waiting", waitingFor: ["approve"] });
  * expect(yield* test.approve("approve")).toEqual({ status: "finished", value: "..." });
  * ```
  *
- * The run is kept in memory by the rules of the real one, and replayed from the top each time it goes on.
+ * The run is kept in memory by the rules of the real one, and replayed from the top each time it goes on. What the
+ * factory says and no run used, `neverUsed(editorial)` tells at the end.
  */
 import type { MediaKind, MediaRequest } from "@factorify/media-core";
-import { type Duration, Effect, type Schema } from "effect";
+import { type Duration, Effect, Schema } from "effect";
 import { choiceOf } from "./settings";
 import { runWorkflow } from "./engine";
-import { type AgentAsk, type AgentReply, type CommandRun, StepError, type StepHost, type HostTools } from "./journal";
+import { armNamed, type Factory } from "./factory";
+import { mimeTypeOf } from "./file-types";
+import { type AgentAsk, type AgentReply, type CommandRun, JournalError, type RunJournal, StepError, type StepHost, type HostTools } from "./journal";
 import { type MemoryEntry, memoryRun, type MemoryRunOptions } from "./memory-run";
-import type { Artifact, EntryError, EntryOutcome } from "./protocol";
-import type { Workflow } from "./workflow";
+import { watch } from "./never-used";
+import { whatItShares } from "./plugin";
+import { type Artifact, type ComparedResult, DEFAULT_REVIEW_SETTINGS, type EntryError, type EntryKind, type EntryOutcome, type Remarks, type ReviewSettings, type ReviewSubject } from "./protocol";
+import type { CompareProps } from "./review/compare";
+import type { ReviewProps } from "./review/page";
+import { waitForSignal } from "./wait";
+import { type AnyWorkflow, callWorkflow, type Workflow, workflow as makeWorkflow } from "./workflow";
 
 export { type MemoryEntry, type MemoryRun, memoryRun, type MemoryRunOptions, type MemoryRunStatus } from "./memory-run";
+export { neverUsed } from "./never-used";
 
 type Answer<A> = A | Effect.Effect<A, StepError>;
 
@@ -53,7 +62,7 @@ const answered = <A>(answer: Answer<A>): Effect.Effect<A, StepError> => (Effect.
 const madeUpFile = (path: string): Artifact => ({
   uri: `memory://${path}`,
   sha256: "0".repeat(64),
-  mimeType: "application/octet-stream",
+  mimeType: mimeTypeOf(path),
   bytes: 0,
 });
 
@@ -126,10 +135,10 @@ export interface WorkflowTest<O> {
   readonly entries: () => ReadonlyArray<Readonly<MemoryEntry>>;
   /** What agents were asked so far: the step, the prompt, whom it went to with which settings, and the thread it carried on. */
   readonly asked: () => ReadonlyArray<AgentAsk & { readonly step: string }>;
-  readonly approve: (review: string, options?: { readonly by?: string; readonly note?: string }) => Effect.Effect<TestState<O>>;
-  /** Send the run back to a step, which is given the note and what it made before. */
-  readonly sendBack: (to: string, note: string) => Effect.Effect<TestState<O>>;
-  /** Send a signal, even before the workflow waits for it. */
+  readonly approve: (review: string, options?: Remarks & { readonly by?: string }) => Effect.Effect<TestState<O>>;
+  /** Send the run back to a step, which is given the note, the review page's tags and fields, and what it made before. */
+  readonly sendBack: (to: string, note: string, more?: Omit<Remarks, "note">) => Effect.Effect<TestState<O>>;
+  /** Send a signal, even before the workflow waits for it. One that the workflow waits for and that does not fit its schema ends the test. */
   readonly signal: (name: string, value: Schema.Json) => Effect.Effect<TestState<O>>;
   /** End a child run with what it produced. */
   readonly finishChild: (name: string, value: Schema.Json) => Effect.Effect<TestState<O>>;
@@ -139,8 +148,10 @@ export interface WorkflowTest<O> {
   readonly rerun: Effect.Effect<TestState<O>>;
 }
 
+/** Test a workflow without its factory: an earlier version of it, or settings that no arm has. `testFactory` gives a run what its factory says. */
 export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOptions<I>): Effect.Effect<WorkflowTest<O>> =>
   Effect.gen(function* () {
+    const { shown, journal: note } = watch(workflow);
     const memory = memoryRun({ ...options, workflow, input: yield* Effect.orDie(workflow.input.encode(options.input)) });
     const asked: Array<AgentAsk & { readonly step: string }> = [];
     const machine = testHost(options);
@@ -158,7 +169,8 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
     };
 
     const carryOn = Effect.gen(function* () {
-      while (memory.status() === "queued") yield* Effect.orDie(runWorkflow(workflow, { journal: memory.claim(), host }));
+      while (memory.status() === "queued") yield* Effect.orDie(runWorkflow(workflow, { journal: memory.claim(), host, shown }));
+      note([...memory.forgotten(), ...memory.entries()]);
       const outcome = memory.outcome();
       if (memory.status() === "waiting" || outcome === undefined) return { status: "waiting", waitingFor: memory.waitingFor() } as const;
       if (!outcome.ok) return { status: "failed", error: outcome.error } as const;
@@ -185,16 +197,185 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
       state: () => state,
       entries: memory.entries,
       asked: () => asked,
-      approve: (review, { by = "tester", note } = {}) =>
-        answer(review, { ok: true, value: { by, automatic: false, ...(note === undefined ? {} : { note }) } }),
-      sendBack: (to, note) =>
-        memory.entries().some((entry) => entry.name === to && entry.outcome)
-          ? after(() => memory.rewind(to, note))
-          : Effect.die(`The run cannot go back to "${to}", which has not finished`),
-      signal: (name, value) => after(() => memory.answer(name, { ok: true, value })),
+      approve: (review, { by = "tester", note, tags, data } = {}) =>
+        answer(review, {
+          ok: true,
+          value: { by, automatic: false, ...(note === undefined ? {} : { note }), ...(tags ? { tags } : {}), ...(data ? { data } : {}) },
+        }),
+      sendBack: (to, note, more) =>
+        Effect.suspend(() =>
+          memory.rewind(to, note, more) ? after(() => undefined) : Effect.die(`The run cannot go back to "${to}": it is no step that has finished`),
+        ),
+      signal: (name, value) =>
+        Effect.suspend(() => {
+          const refused = memory.signal(name, value);
+          return refused === undefined ? after(() => undefined) : Effect.die(`The signal "${name}" was refused: ${refused}`);
+        }),
       finishChild: (name, value) => answer(name, { ok: true, value }),
       failChild: (name, error) => answer(name, { ok: false, error }),
       passTime: (duration) => after(() => memory.passTime(duration)),
       rerun: after(memory.rerun),
     };
   });
+
+/** What a test of a factory says. The rest comes from the factory. */
+export interface FactoryTestOptions<I, ArmName extends string> extends TestHostOptions, Pick<MemoryRunOptions, "runId" | "title" | "maxAttempts"> {
+  readonly input: I;
+  /** The arm that the run tries. The first one by default. */
+  readonly arm?: ArmName;
+}
+
+/**
+ * A run of a factory, with what the factory gives it: the settings of an arm, the rubric, the pass mark and who approves.
+ * The test plays the agents, by their names or by the names of the steps that ask them:
+ *
+ *     const test = yield* testFactory(editorial, { arm: "dry", input: { audience: "anglers" }, agent: { writer: "A draft" } });
+ */
+export const testFactory = <I, O, ArmName extends string>(
+  factory: Factory<I, O, ArmName>,
+  { arm, ...options }: FactoryTestOptions<I, NoInfer<ArmName>>,
+): Effect.Effect<WorkflowTest<O>> =>
+  Effect.gen(function* () {
+    const { workflow, rubric, arms, approvalMode, autoApproveMinScore } = factory;
+    const shared = whatItShares(factory);
+    if (shared !== undefined) return yield* Effect.die(shared);
+    const { id: armId, config } = (arm === undefined ? arms[0] : yield* armNamed(factory, arm)) ?? { id: "default", config: {} };
+    return yield* testWorkflow(workflow, {
+      ...options,
+      armId,
+      arm: config,
+      rubric: JSON.stringify(rubric.criteria),
+      passMark: rubric.passMark,
+      approvalMode,
+      ...(autoApproveMinScore === undefined ? {} : { autoApproveMinScore }),
+    });
+  });
+
+/** What a run has done, as `runs.entries` or `memoryRun` lists it. */
+export interface RunHistory extends Pick<MemoryRunOptions, "arm" | "rubric" | "passMark"> {
+  readonly input: Schema.Json;
+  readonly entries: ReadonlyArray<{
+    readonly name: string;
+    readonly kind: EntryKind;
+    readonly status?: string;
+    readonly finishedSeq?: number | null;
+    readonly outcome?: EntryOutcome | null;
+  }>;
+}
+
+export interface Replayed {
+  /** Whether the run could go on with this code: nothing is left out and nothing fails. */
+  readonly fits: boolean;
+  /** What the workflow asks for next, unless it ends. */
+  readonly next?: string;
+  /** The first finished entry it no longer asks for, whose work may be done again. A run that was sent back may have one for good reason. */
+  readonly leftOut?: string;
+  /** What the run would fail with. */
+  readonly error?: EntryError;
+}
+
+const THE_END = "the-end-of-the-replay";
+
+/** Replay what a run has done through changed code, to see before a deploy whether that code still fits it. Carries nothing out. */
+export const replayRun = (workflow: AnyWorkflow, { input, entries, passMark = 80, ...more }: RunHistory): Effect.Effect<Replayed> =>
+  Effect.gen(function* () {
+    let found: Replayed = { fits: true };
+    const stop = new JournalError({ reason: "lease_lost", message: "The replay is over" });
+    const asked = (name: string, leftOut: string | undefined) =>
+      Effect.suspend(() => {
+        const next = name === THE_END ? {} : { next: name };
+        found = { ...found, ...next, ...(leftOut === undefined ? {} : { fits: false, leftOut }) };
+        return stop;
+      });
+    const finished = entries
+      .flatMap(({ name, kind, status, finishedSeq, outcome }) => (finishedSeq && outcome && status !== "forgotten" ? [{ name, kind, outcome, finishedSeq }] : []))
+      .sort((a, b) => a.finishedSeq - b.finishedSeq);
+    const { name, version } = workflow;
+    const journal: RunJournal = {
+      runId: "replay",
+      attempt: 1,
+      open: Effect.succeed({ workflow: { name, version }, title: "Replay", input, arm: {}, passMark, finished, ...more }),
+      startStep: (step) => asked(step.name, step.insteadOf),
+      askWait: (wait, insteadOf) => asked(wait.name, insteadOf),
+      finishStep: () => stop,
+      stopStep: () => stop,
+      leave: () => stop,
+      finish: ({ outcome }) =>
+        Effect.suspend(() => {
+          if (!outcome.ok) found = { ...found, fits: false, error: outcome.error };
+          return stop;
+        }),
+    };
+    // Asks for one thing more, so that what is left out before the end is found too.
+    const andThenSome = makeWorkflow(name, { version, input: Schema.Json }, (given, run) =>
+      Effect.flatMap(callWorkflow(workflow, given, run), (outcome) => {
+        if (!outcome.ok) found = { fits: false, error: outcome.error };
+        return waitForSignal(THE_END, Schema.Json);
+      }),
+    );
+    yield* Effect.ignore(runWorkflow(andThenSome, { journal, host: testHost() }));
+    return found;
+  });
+
+/** What a test says of a run under review. The rest is made up. */
+export interface TestReview extends Partial<Omit<ReviewProps, "run" | "review" | "settings">> {
+  readonly run?: Partial<ReviewSubject["run"]>;
+  /** The review that waits; null when none does. */
+  readonly review?: Partial<NonNullable<ReviewSubject["review"]>> | null;
+  readonly settings?: Partial<ReviewSettings>;
+}
+
+/**
+ * What a review page is given, of a run that waits for its review unless the test says otherwise:
+ *
+ * ```ts
+ * const scene = yield* HtmlScene.make(FilmReview, reviewProps({ show: "The draft" }));
+ * ```
+ */
+export const reviewProps = ({ run, review = {}, settings, ...more }: TestReview = {}): ReviewProps => ({
+  run: {
+    id: "run_1",
+    factoryId: "factory",
+    title: "A run",
+    status: "waiting-human-review",
+    ended: false,
+    armId: "default",
+    input: {},
+    score: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    ...run,
+  },
+  page: null,
+  show: null,
+  review: review && { approvalId: "appr_1", name: "review", steps: [], sendsBackTo: null, ...review },
+  steps: [],
+  files: [],
+  main: [],
+  annotations: [],
+  compareWith: null,
+  stillMaking: 0,
+  settings: { ...DEFAULT_REVIEW_SETTINGS, ...settings },
+  sending: false,
+  ...more,
+});
+
+/** What a test says of two results side by side. The rest is made up. */
+export interface TestComparison extends Partial<Omit<CompareProps, "a" | "b" | "settings">> {
+  readonly a?: Partial<ComparedResult>;
+  readonly b?: Partial<ComparedResult>;
+  readonly settings?: Partial<ReviewSettings>;
+}
+
+/** What a comparison page is given: `HtmlScene.make(FilmComparison, compareProps({ a: { show: "One" }, b: { show: "Other" } }))`. */
+export const compareProps = ({ a, b, settings, ...more }: TestComparison = {}): CompareProps => ({
+  id: "cmp_1",
+  factoryId: "factory",
+  title: "A run",
+  page: null,
+  input: {},
+  a: { files: [], show: null, ...a },
+  b: { files: [], show: null, ...b },
+  settings: { ...DEFAULT_REVIEW_SETTINGS, ...settings },
+  sending: false,
+  ...more,
+});

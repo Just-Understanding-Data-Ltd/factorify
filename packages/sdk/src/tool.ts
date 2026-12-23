@@ -18,6 +18,7 @@ export interface ToolOptions<I, IE, O, OE, E> {
    * what a step's handler may, and is interrupted when the agent's time is up.
    *
    * An agent may call it more than once, at the same time too, and does so again when the step is tried again.
+   * Every call within a step sees the same `idempotencyKey`: add what was asked for, to tell one call from another.
    */
   readonly run: (input: I) => Effect.Effect<string | NoInfer<O>, E, StepContext | Scope.Scope>;
 }

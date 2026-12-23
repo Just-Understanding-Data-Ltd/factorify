@@ -1,3 +1,4 @@
+import type { Html } from "effect/ui/html"
 import { Button as ButtonPrimitive, type ButtonElement, type ButtonProps } from "effect/ui/kit"
 import { cva, type VariantProps } from "class-variance-authority"
 import { type ClassOption, cn } from "@wb/lib/utils"
@@ -37,11 +38,20 @@ const buttonVariants = cva(
  * A button with shadcn/ui's variants and sizes, on the kit's `Button`.
  *
  * `Button(h, { variant: "outline" }).on("click", () => Message.ClickedSave()).children("Save")`
+ *
+ * One that is disabled while it works has `focusableWhenDisabled`, so that the focus is still on it when that failed.
+ * What it says is then given as `onPress`: it takes no `click`.
  */
 export const Button = <Msg>(
   h: { readonly button: ButtonElement<Msg> },
-  { variant, size, props, class: className }: VariantProps<typeof buttonVariants> & ClassOption & { readonly props?: ButtonProps | undefined } = {}
+  { variant, size, props, onPress, class: className }: VariantProps<typeof buttonVariants> & ClassOption & { readonly props?: ButtonProps | undefined; readonly onPress?: Msg } = {}
 ): ButtonElement<Msg> =>
-  ButtonPrimitive(h, { props })
+  ButtonPrimitive(h, { props, onPress })
     .class(cn(buttonVariants({ variant, size }), className))
     .attr("data-slot", "button")
+
+/** A link that looks like a button, for what leads to another page: it can be opened in a new tab. */
+export const ButtonLink = <Msg>(
+  h: Html.H<Msg>,
+  { href, variant, size, class: className }: VariantProps<typeof buttonVariants> & ClassOption & { readonly href: string }
+) => h.a.attrs({ href, "data-slot": "button" }).class(cn(buttonVariants({ variant, size }), className))

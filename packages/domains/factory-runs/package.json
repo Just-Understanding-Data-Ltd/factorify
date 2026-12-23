@@ -1,5 +1,5 @@
 {
-  "name": "@factorify/factory-runs",
+  "name": "@domains/factory-runs",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -11,7 +11,9 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@factorify/annotations": "workspace:*",
+    "@domains/annotations": "workspace:*",
+    "@domains/spend": "workspace:*",
+    "@factorify/optimizer": "workspace:*",
     "@factorify/runtime": "workspace:*",
     "@factorify/sdk": "workspace:*",
     "drizzle-orm": "catalog:",

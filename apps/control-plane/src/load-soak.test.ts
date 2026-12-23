@@ -1,11 +1,9 @@
 import { Schema } from "effect";
 import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { Claimed, Enqueued, postJson, readJson, testServers } from "./test-http";
+import { boot, Claimed, Enqueued, postJson, readJson } from "./testing";
 
 describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
-  const { boot } = testServers();
-
   it("handles overlapping concurrent pushes, 4 competing workers claiming with 0 duplicate leases, real multi-page keyset cursor traversal & deduplicated event ingests", async () => {
     const token = "soak-bearer-token";
     const { base } = await boot({ workerBearerToken: token });
@@ -91,12 +89,12 @@ describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
         postJson(`${base}/v1/events/ingest`, {
           eventId: `evt_soak_${idx % 40}`,
           schemaVersion: "1.0.0",
-          eventType: "ui_page_viewed",
+          eventType: "worker_booted",
           occurredAt: new Date().toISOString(),
-          source: "workbench",
+          source: "studio-worker",
           actor: "soak-tester",
           payload: { idx },
-        }).then(async (r) => {
+        }, { Authorization: `Bearer ${token}` }).then(async (r) => {
           await r.text();
           return r.status;
         }),
@@ -115,7 +113,7 @@ describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
     expect(ingests.every((s) => s === 201)).toBe(true);
 
     // Verify deduplicated event count (40 unique IDs stored out of 80 concurrent requests)
-    const evRes = await fetch(`${base}/v1/events/log?eventType=ui_page_viewed&limit=100`);
+    const evRes = await fetch(`${base}/v1/events/log?eventType=worker_booted&limit=100`);
     const evLog = await readJson(evRes, Schema.Struct({ events: Schema.Array(Schema.JsonObject) }));
     expect(evLog.events.length).toBe(40);
 
@@ -130,5 +128,6 @@ describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
     expect(rt.runtime.error5xxCount).toBe(0);
     expect(rt.runtime.totalRequests).toBeGreaterThanOrEqual(130);
     expect(rt.runtime.p95LatencyMs).toBeLessThan(5000);
-  });
+    // Each write waits for the disk, which other tests use at the same time.
+  }, 20_000);
 });

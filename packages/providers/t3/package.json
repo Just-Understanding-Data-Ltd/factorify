@@ -13,6 +13,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@factorify/provider-testing": "workspace:*"
+    "@factorify/provider-testing": "workspace:*",
+    "@factorify/testing": "workspace:*"
   }
 }

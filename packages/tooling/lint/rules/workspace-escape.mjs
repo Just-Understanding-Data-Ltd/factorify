@@ -7,37 +7,18 @@ const rule = {
   meta: {
     type: "problem",
     schema: [],
-    docs: {
-      description:
-        "Prevent deep relative imports from escaping a workspace package into another workspace package.",
-    },
+    docs: { description: "Keep relative imports within their package." },
     messages: {
-      escape:
-        "Relative import '{{specifier}}' crosses workspace boundary from '{{source}}' into '{{target}}'. Import through the public workspace package entry instead.",
+      escape: "A relative import stays within its package, and {{specifier}} leaves it. Import another package by name, through its public entry.",
     },
   },
   create(context) {
     const { root, path } = fileContext(context);
-    const sourceUnit = workspacePackage(path);
-    if (!sourceUnit) return {};
-
+    const own = workspacePackage(path);
     return importVisitors((specifier, node) => {
       if (!specifier.startsWith(".")) return;
-      const destination = relative(root, resolve(root, path, "..", specifier))
-        .split(sep)
-        .join("/");
-      const targetUnit = workspacePackage(destination);
-      if (targetUnit && targetUnit !== sourceUnit) {
-        context.report({
-          node,
-          messageId: "escape",
-          data: {
-            specifier,
-            source: sourceUnit,
-            target: targetUnit,
-          },
-        });
-      }
+      const target = relative(root, resolve(root, path, "..", specifier)).split(sep).join("/");
+      if (workspacePackage(target) !== own) context.report({ node, messageId: "escape", data: { specifier } });
     });
   },
 };

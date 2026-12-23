@@ -1,7 +1,7 @@
 /**
  * The endpoints that are transport rather than use cases: the API docs, the live event stream and
  * artifact downloads with HTTP Range. Which artifact bytes may be served is decided in the
- * application (`locateRunArtifact`); this file only writes them.
+ * application (`locateRunArtifact`, `locateComparedFile`); this file only writes them.
  */
 import { createReadStream } from "node:fs";
 import type { ServerResponse } from "node:http";
@@ -13,6 +13,7 @@ import {
   type ControlPlaneDeps,
   ControlPlaneError,
   type EventBus,
+  locateComparedFile,
   locateRunArtifact,
   openR2ObjectStream,
   parseByteRange,
@@ -23,8 +24,10 @@ import type { HttpCtx } from "./http-ctx";
 import { BASE_SECURITY_HEADERS, safeArtifactHeaders, safeDecodePathSegment, sendJson } from "./http-security";
 
 interface TransportDeps
-  extends Pick<ControlPlaneDeps, "execRepo" | "runArtifacts" | "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config"> {
+  extends Pick<ControlPlaneDeps, "dispatch" | "runArtifacts" | "runComparisons" | "runEnrichments" | "runHierarchy" | "artifactsRoot" | "r2Config"> {
   readonly bus: EventBus;
+  /** Whether a token admits an operator at this moment. */
+  readonly admitsOperator: (authHeader: string | undefined) => boolean;
   /** Open event streams, ended on shutdown. */
   readonly activeSseResponses: Set<ServerResponse>;
 }
@@ -66,6 +69,12 @@ const streamEvents = (ctx: HttpCtx, deps: TransportDeps): void => {
   };
 
   const safeWrite = (chunk: string) => {
+    // A token may be revoked while its stream is open.
+    if (!cleaned && !deps.admitsOperator(ctx.authHeader)) {
+      cleanup();
+      ctx.res.end();
+      return;
+    }
     if (cleaned || ctx.res.destroyed || ctx.res.writableEnded) {
       cleanup();
       return;
@@ -151,10 +160,7 @@ export const sendArtifact = (ctx: HttpCtx, mimeType: string, source: ArtifactSou
           ctx.res.end();
           return;
         }
-        return yield* new ControlPlaneError({
-          code: upstream.status === 404 ? "not_found" : "external_error",
-          message: `R2 object returned HTTP ${upstream.status}`,
-        });
+        return yield* refuse(upstream.status === 404 ? "not_found" : "external_error", `R2 object returned HTTP ${upstream.status}`);
       }
       ctx.res.writeHead(upstream.status, {
         ...mimeHeaders,
@@ -199,6 +205,13 @@ export const handleTransportRoute = (ctx: HttpCtx, deps: TransportDeps): Effect.
       const runId = yield* safeDecodePathSegment(artifactMatch[1] ?? "", "runId");
       const filename = yield* safeDecodePathSegment(artifactMatch[2] ?? "", "filename");
       const { mimeType, source } = yield* locateRunArtifact(deps, runId, filename);
+      yield* sendArtifact(ctx, mimeType, source);
+      return true;
+    }
+    const comparedMatch = /^\/v1\/comparisons\/([^/]+)\/files\/([ab])\/(\d{1,6})$/.exec(pathname);
+    if ((method === "GET" || method === "HEAD") && comparedMatch) {
+      const comparisonId = yield* safeDecodePathSegment(comparedMatch[1] ?? "", "comparisonId");
+      const { mimeType, source } = yield* locateComparedFile(deps, { comparisonId, side: comparedMatch[2] === "a" ? "a" : "b", n: Number(comparedMatch[3]) });
       yield* sendArtifact(ctx, mimeType, source);
       return true;
     }

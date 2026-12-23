@@ -1,11 +1,11 @@
 /** A T3 Code server and program for tests: as much of T3's sign-in and tools as the provider uses. */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingHttpHeaders } from "node:http";
+import type { IncomingHttpHeaders } from "node:http";
 import { join } from "node:path";
 import { ANSWER, FORBIDDEN_SETTINGS, type Scene, SOMETHING_BROKE, type StandIn } from "@factorify/provider-testing";
+import { serve } from "@factorify/testing/testing";
 import { Result, Schema } from "effect";
-import { onTestFinished } from "vitest";
 import { recordsOf } from "./server";
 import { keepToken } from "./sign-in";
 
@@ -17,6 +17,9 @@ export interface FakeItem {
   readonly status?: string;
   readonly text?: string;
   readonly title?: string;
+  /** The two parts of a command's text. Versions before 0.1.18 leave them out. */
+  readonly commandInput?: string;
+  readonly commandOutput?: string;
 }
 /** What a thread shows at each look at it. The last one stays. */
 export interface FakeLook {
@@ -87,6 +90,11 @@ const MODELS = [
 const atLeast = (minimum: number) => Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(minimum)));
 const optional = Schema.optionalKey;
 const RUN = { threadId: Schema.String, runId: Schema.String };
+const ModelSelection = Schema.Struct({
+  instanceId: Schema.String,
+  model: Schema.String,
+  options: optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean]))),
+});
 
 /** What T3 0.1.16 takes, from the rules it publishes for the tools Factorify calls. It refuses anything else. */
 const INPUTS: Readonly<Record<string, Schema.Codec<object, Json>>> = {
@@ -100,12 +108,12 @@ const INPUTS: Readonly<Record<string, Schema.Codec<object, Json>>> = {
     runtimeMode: Schema.Literals(["approval-required", "auto-accept-edits", "auto", "full-access"]),
     interactionMode: Schema.Literals(["default", "plan"]),
     workspaceStrategy: Schema.Struct({ type: Schema.Literal("root") }),
-    modelSelection: optional(
-      Schema.Struct({ instanceId: Schema.String, model: Schema.String, options: optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean]))) }),
-    ),
+    modelSelection: optional(ModelSelection),
     message: Schema.String.pipe(Schema.check(Schema.isMaxLength(120_000))),
     clientRequestId: Schema.String,
   }),
+  // From the rules of 0.1.17.
+  t3_thread_configure: Schema.Struct({ threadId: Schema.String, modelSelection: ModelSelection }),
   t3_thread_send: Schema.Struct({ threadId: Schema.String, message: Schema.String, clientRequestId: Schema.String }),
   t3_thread_wait: Schema.Struct({ ...RUN, timeoutMs: Schema.Number, untilDelegatedWorkSettled: Schema.Boolean }),
   t3_thread_read: Schema.Struct({
@@ -182,6 +190,7 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks = LOOKS[scene], 
     }),
     t3_project_delete: ({ projectId }) => ({ deleted: projects.delete(text(projectId)) }),
     t3_thread_launch: () => begin("thread-1"),
+    t3_thread_configure: () => ({}),
     t3_thread_send: ({ threadId }) => begin(text(threadId)),
     t3_thread_wait: ({ runId }) => {
       looked += 1;
@@ -202,6 +211,8 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks = LOOKS[scene], 
             status: item.status ?? "completed",
             title: item.title ?? null,
             text: all?.slice(start, end) ?? null,
+            ...(item.commandInput === undefined ? {} : { commandInput: item.commandInput }),
+            ...(item.commandOutput === undefined ? {} : { commandOutput: item.commandOutput }),
             textTruncated: all !== null && all.length > end,
             ...(all !== null && all.length > end ? { nextTextOffset: end } : {}),
           };
@@ -264,7 +275,7 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks = LOOKS[scene], 
     return [200, scene === "answers among garbage" ? streamed : reply, { "mcp-session-id": "session-1" }];
   };
 
-  const server = createServer((request, response) => {
+  const origin = await serve((request, response) => {
     const path = request.url ?? "";
     requests.push({ path, headers: request.headers });
     let body = "";
@@ -275,13 +286,6 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks = LOOKS[scene], 
       response.writeHead(status, { "content-type": "application/json", ...headers }).end(reply);
     });
   });
-  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
-  onTestFinished(() => {
-    server.closeAllConnections();
-    server.close();
-  });
-  const address = server.address();
-  const origin = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
   writeFileSync(join(home, "userdata", "server-runtime.json"), JSON.stringify({ version: 1, pid: 1, port: 1, origin, startedAt: "now" }));
   const pairing = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
 

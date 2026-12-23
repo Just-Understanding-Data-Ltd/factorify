@@ -1,15 +1,23 @@
 {
-  "name": "@factorify/queues",
+  "name": "@domains/queues",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./api": "./src/api.ts",
+    "./schema": "./src/schema.ts",
+    "./testing": "./src/testing.ts"
   },
   "dependencies": {
     "@factorify/runtime": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@domains/factory-runs": "workspace:*",
+    "@domains/spend": "workspace:*",
+    "@factorify/testing": "workspace:*"
   }
 }

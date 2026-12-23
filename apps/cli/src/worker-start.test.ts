@@ -1,19 +1,14 @@
 /** `factorify worker start` against a control plane that only answers as each test says. */
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { e2e, WORKER_TOKEN } from "@factorify/worker/testing";
-import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { openLab, WORKER_TOKEN } from "@factorify/worker/testing";
+import { fakeR2Config, openFakeR2, serve, tempDir } from "@factorify/testing/testing";
+import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "./factorify-cli";
-import { runWorkerCommand } from "./worker-start";
 
-const { openLab } = e2e();
-const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) await cleanup();
-});
+/** A vertical whose one workflow makes a page. */
+const PAGES = fileURLToPath(new URL("./test-verticals", import.meta.url));
 
 /** A project folder with one workflow, an agent program on its PATH, and settings of its own. */
 const project = () => {
@@ -33,11 +28,11 @@ const project = () => {
   return { dir, plugin, env };
 };
 
-/** Answers every call, except that a set token is asked for when a worker registers. */
-const controlPlane = async (token?: string) => {
+/** Answers every call, except that a set token is asked for when a worker registers. `job` is what a claim gives. */
+const controlPlane = async (token?: string, job: object | null = null) => {
   const registered: Array<{ readonly auth: string | undefined; readonly body: string }> = [];
   const paths: Array<string> = [];
-  const server = createServer((req, res) => {
+  const url = await serve((req, res) => {
     let body = "";
     req.on("data", (chunk: Buffer) => (body += chunk.toString()));
     req.on("end", () => {
@@ -46,19 +41,10 @@ const controlPlane = async (token?: string) => {
       if (registering) registered.push({ auth: req.headers.authorization, body });
       const refused = registering && token !== undefined && req.headers.authorization !== `Bearer ${token}`;
       res.writeHead(refused ? 401 : 200, { "content-type": "application/json" });
-      res.end(JSON.stringify(refused ? { error: "Unauthorized", code: "unauthorized" } : { ok: true, job: null }));
+      res.end(JSON.stringify(refused ? { error: "Unauthorized", code: "unauthorized" } : { ok: true, job }));
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  cleanups.push(
-    () =>
-      new Promise((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      }),
-  );
-  const address = server.address();
-  return { url: `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`, registered, paths };
+  return { url, registered, paths };
 };
 
 /** Run the command; one that starts a worker is stopped as soon as the worker says it takes work. */
@@ -69,7 +55,7 @@ const run = async (args: ReadonlyArray<string>, env: Readonly<Record<string, str
     lines.push(line);
     if (line.startsWith("Worker ")) stopping.abort();
   };
-  const result = await runWorkerCommand(["start", ...args], { env, baseUrl, print, stop: stopping.signal });
+  const result = await runFactorifyCli(["worker", "start", ...args], { env, baseUrl, print, stop: stopping.signal });
   return { ...result, lines };
 };
 
@@ -86,6 +72,19 @@ describe("factorify worker start", () => {
     expect(cp.paths.filter((path) => path.endsWith("/deregister"))).toHaveLength(1);
     expect(cp.registered.map(({ auth }) => auth)).toEqual(["Bearer from-env"]);
     expect(cp.registered[0]?.body).toContain("article");
+  });
+
+  // @spec INV-DISPATCH-075
+  it("says why it stopped when its control plane is newer than it can read", async () => {
+    const { env } = project();
+    const cp = await controlPlane(undefined, { id: "run_a" });
+    const { exitCode, stdout, stderr } = await runFactorifyCli(["worker", "start"], { env: { ...env, FACTORIFY_HEARTBEAT_MS: "1000" }, baseUrl: cp.url, print: () => undefined });
+    expect({ exitCode, stdout, stderr }).toEqual({
+      exitCode: 1,
+      stdout: "",
+      stderr: `Worker stopped: The control plane at ${cp.url} is newer than this worker, which cannot read its answers. Update this worker\n`,
+    });
+    expect(cp.paths.at(-1)).toMatch(/\/deregister$/);
   });
 
   it("reads who it is and how often it asks from the environment, for a machine that is set up once", async () => {
@@ -107,6 +106,7 @@ describe("factorify worker start", () => {
       ["FACTORIFY_POLL_MS", "0"],
       ["FACTORIFY_HEARTBEAT_MS", "-5"],
       ["FACTORIFY_HEARTBEAT_MS", "999"],
+      ["FACTORIFY_HEARTBEAT_MS", "30001"],
     ] as const) {
       const { exitCode, stderr } = await run([], { ...env, [name]: value }, cp.url);
       expect(exitCode).toBe(1);
@@ -135,19 +135,12 @@ describe("factorify worker start", () => {
     expect(`${withKey}${lines.join()}`).not.toContain("sk-secret");
   });
 
-  it("sends finished files to its own R2, past the control plane", async () => {
-    const r2 = await openFakeR2();
-    vi.stubGlobal("fetch", r2.fetch);
-    cleanups.push(() => void vi.unstubAllGlobals());
-    const { env } = project();
-    const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));
-    const lab = await openLab(verticals);
+  /** Where the file is that a worker with these settings makes, in a run of its own. */
+  const carryPage = async (lab: Awaited<ReturnType<typeof openLab>>, settings: Readonly<Record<string, string>>) => {
     await lab.push("pages", "run_page");
-    const { accountId, bucket, accessKeyId, secretAccessKey } = fakeR2Config;
-    const settings = { R2_ACCOUNT_ID: accountId, R2_BUCKET: bucket, R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey };
     const stopping = new AbortController();
-    const worker = runWorkerCommand(["start", "--verticals", verticals], {
-      env: { ...env, ...settings, PATH: process.env["PATH"], FACTORIFY_WORKER_TOKEN: WORKER_TOKEN },
+    const worker = runFactorifyCli(["worker", "start", "--verticals", PAGES], {
+      env: { ...project().env, ...settings, PATH: process.env["PATH"], FACTORIFY_WORKER_TOKEN: WORKER_TOKEN },
       baseUrl: lab.base,
       print: () => undefined,
       stop: stopping.signal,
@@ -155,9 +148,22 @@ describe("factorify worker start", () => {
     await lab.until("run_page", "passed");
     stopping.abort();
     await worker;
-    const { artifact } = await lab.entry("run_page", "page");
-    expect(artifact?.uri).toMatch(/^r2:\/\/media\/runs\/run_page\/attempt-1\//);
-    expect(r2.uploads()).toEqual([artifact?.uri.replace("r2://media/", "")]);
+    return (await lab.entry("run_page", "page")).artifact?.uri;
+  };
+
+  it("sends finished files to its own R2, past the control plane", async () => {
+    const r2 = await openFakeR2();
+    vi.stubGlobal("fetch", r2.fetch);
+    const { accountId, bucket, accessKeyId, secretAccessKey } = fakeR2Config;
+    const uri = await carryPage(await openLab(PAGES), { R2_ACCOUNT_ID: accountId, R2_BUCKET: bucket, R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey });
+    expect(uri).toMatch(/^r2:\/\/media\/runs\/run_page\/attempt-1\//);
+    expect(r2.uploads()).toEqual([uri?.replace("r2://media/", "")]);
+  }, 30_000);
+
+  it("shares the control plane's folder in the home folder, as the control plane reads the same setting", async () => {
+    const lab = await openLab(PAGES);
+    vi.stubEnv("HOME", lab.dir);
+    expect(await carryPage(lab, { FACTORIFY_ARTIFACTS_ROOT: "~/artifacts" })).toContain(join(lab.dir, "artifacts/run_page/attempt-1/"));
   }, 30_000);
 
   it("starts without a token when the settings cannot be read, and says so", async () => {
@@ -238,10 +244,11 @@ describe("factorify worker start", () => {
     expect(help.exitCode).toBe(0);
     expect(help.stdout).toContain("Set the worker token as FACTORIFY_WORKER_TOKEN");
     expect((await runFactorifyCli(["worker", "begin"])).stderr).toContain("Unknown worker command: begin");
+    // A service that starts it so would otherwise end well, and carry nothing.
+    expect(await runFactorifyCli(["worker", "--name", "films"])).toMatchObject({ exitCode: 2, stdout: "" });
     const { env } = project();
     vi.stubEnv("FACTORIFY_CONFIG_PATH", env.FACTORIFY_CONFIG_PATH);
     vi.stubEnv("FACTORIFY_VERTICALS_DIR", env.FACTORIFY_VERTICALS_DIR);
-    cleanups.push(() => void vi.unstubAllEnvs());
     expect((await runFactorifyCli(["worker", "start"], { baseUrl: "http://127.0.0.1:1" })).stderr).toContain("No control plane answers");
   });
 });

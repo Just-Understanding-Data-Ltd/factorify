@@ -1,0 +1,159 @@
+/* How Markdown looks (markdown.ts). The measures are those of T3 Code's threads: see THIRD-PARTY.md. */
+@layer components {
+  .markdown {
+    /* As weak as it can be, so that every rule about a margin below wins. */
+    :where(p, ul, ol, blockquote, .markdown-table, [data-code-block]) {
+      margin-block: 0.65rem;
+    }
+    > :first-child {
+      margin-top: 0;
+    }
+    > :last-child {
+      margin-bottom: 0;
+    }
+
+    :is(h1, h2, h3, h4, h5, h6) {
+      margin: 1.25rem 0 0.5rem;
+      font-size: 0.875rem;
+      font-weight: 600;
+      line-height: 1.3;
+      color: var(--foreground);
+    }
+    h1 {
+      font-size: 1.25rem;
+    }
+    h2 {
+      font-size: 1.125rem;
+    }
+    h3 {
+      font-size: 1rem;
+    }
+    h6 {
+      color: var(--muted-foreground);
+    }
+
+    /* Bullets and numbers stand in this margin, and so does the box of a task. */
+    ul {
+      --gutter: 1.25rem;
+      list-style-type: disc;
+      ul {
+        list-style-type: circle;
+        ul {
+          list-style-type: square;
+        }
+      }
+    }
+    ol {
+      --gutter: max(1.25rem, calc(var(--digits) * 1ch + 0.75em));
+      list-style-type: decimal;
+      > li::marker {
+        font-variant-numeric: tabular-nums;
+      }
+      ol {
+        list-style-type: lower-alpha;
+        ol {
+          list-style-type: lower-roman;
+        }
+      }
+    }
+    :is(ul, ol) {
+      padding-inline-start: var(--gutter);
+    }
+    li + li {
+      margin-top: 0.25rem;
+    }
+    li > :is(p, ul, ol) {
+      margin-block: 0.25rem;
+    }
+    li > :first-child {
+      margin-top: 0;
+    }
+    li > :last-child {
+      margin-bottom: 0;
+    }
+    li[data-task] {
+      list-style-type: none;
+      > input {
+        margin-block: 0 0.15em;
+        margin-inline: calc(-1 * var(--gutter)) 0.35em;
+        vertical-align: middle;
+      }
+      > input + p {
+        display: inline;
+      }
+    }
+
+    a {
+      color: var(--color-blue-400);
+      &:is(:hover, :focus-visible) {
+        background: radial-gradient(circle, currentcolor 0.75px, transparent 1px) left bottom / 4px 2px repeat-x;
+      }
+    }
+    strong {
+      font-weight: 700;
+    }
+    :not(pre) > code {
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
+      border-radius: 0.25rem;
+      background: color-mix(in srgb, var(--foreground) 10%, transparent);
+      padding: 0.1em 0.35em;
+      color: var(--foreground);
+      font-size: 0.85em;
+    }
+    blockquote {
+      border-inline-start: 2px solid color-mix(in srgb, currentcolor 35%, transparent);
+      padding-inline-start: 0.8rem;
+    }
+    hr {
+      margin-block: 1.25rem;
+      border-color: color-mix(in srgb, var(--muted-foreground) 50%, transparent);
+    }
+
+    /* A table is as wide as the text, and one that needs more is moved sideways. No column is thinner than its longest word. */
+    .markdown-table {
+      overflow-x: auto;
+      scrollbar-width: thin;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      overflow-wrap: normal;
+    }
+    :is(th, td) {
+      max-width: 24rem;
+      border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+      padding: 0.45rem 0.75rem;
+      vertical-align: top;
+      text-align: start;
+      text-wrap: pretty;
+      overflow-wrap: break-word;
+      &:first-child {
+        padding-inline-start: 0;
+      }
+      &:last-child {
+        padding-inline-end: 0.4em;
+      }
+    }
+    th {
+      padding-block: 0.55rem;
+      font-weight: 600;
+      color: var(--foreground);
+    }
+
+    /* What a person typed keeps its lines. */
+    &[data-breaks] {
+      white-space: pre-line;
+    }
+
+    /* Each new piece of a text that is still being written comes in softly, once. */
+    @media (prefers-reduced-motion: no-preference) {
+      &[data-live] > * {
+        transition: opacity 600ms ease-out;
+        @starting-style {
+          opacity: 0;
+        }
+      }
+    }
+  }
+}

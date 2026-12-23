@@ -1,18 +1,18 @@
 /** A whole worker against a fake control plane, with the workflow engine replaced by what each test does. */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { codeVersion } from "@factorify/config";
 import { fakeMedia, memoryNotes } from "@factorify/media-core/testing";
 import { step, StepContext, workflow } from "@factorify/sdk";
 import { runWorkflow } from "@factorify/sdk/engine";
-import { tempDir } from "@factorify/testing/testing";
+import { failureOf, tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
 import { mediaFromEnv } from "./media";
 import { makeOwedSpendStore } from "./owed-spend";
-import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram, tea } from "./test-support";
+import { type Answers, claimedRun, fakeControlPlane, fakeControlPlaneWith, fakeProgram, tea } from "./testing";
 
-const fake = fakeControlPlanes();
 const workers: Array<Fiber.Fiber<never, { readonly message: string }>> = [];
 afterEach(async () => {
   for (const worker of workers.splice(0)) await Effect.runPromise(Fiber.interrupt(worker));
@@ -22,7 +22,7 @@ type Engine = typeof runWorkflow;
 
 interface Shift {
   readonly jobs?: ReadonlyArray<ReturnType<typeof claimedRun>>;
-  readonly answers?: (operation: string, body: Schema.Json) => FakeAnswer | undefined | Promise<FakeAnswer>;
+  readonly answers?: Answers;
   readonly options?: Partial<WorkerOptions>;
   /** What the engine does; it finishes the run by default. */
   readonly engine?: Engine;
@@ -30,15 +30,12 @@ interface Shift {
 
 /** Start a worker that is given these jobs, one with each claim. */
 const shift = async ({ jobs = [], answers, options, engine }: Shift = {}) => {
-  const queue = [...jobs];
-  const cp = await fake((operation, body) => {
+  const cp = await fakeControlPlaneWith(jobs, (operation, body) => {
     const answer = answers?.(operation, body);
     if (answer) return answer;
-    if (operation === "claim") return { body: { job: queue.shift() ?? null } };
     if (operation === "open-run") return { body: { workflow: { name: tea.name, version: tea.version }, title: "Tea", input: {}, arm: {}, passMark: 80, finished: [] } };
     if (operation === "start-step") return { body: { next: "run", runSpentMillicents: 0 } };
     if (operation === "finish-step") return { body: { next: "continue", outcome: { ok: true, value: null } } };
-    if (operation === "finish-run") return { body: { status: "passed" } };
     return undefined;
   });
   let started: StartedWorker | undefined;
@@ -70,7 +67,7 @@ const paidStep = (after: Effect.Effect<never>, name = "voice", command?: readonl
     const run = yield* journal.open;
     yield* journal.startStep({ name, kind: "step" });
     const { runCommand } = yield* host
-      .tools({ name, run, runSpentMillicents: 0, feedback: undefined, notes: memoryNotes(), report: { addCost: () => Effect.void, setSession: () => Effect.void } })
+      .tools({ name, needs: [], run, runSpentMillicents: 0, feedback: undefined, notes: memoryNotes(), report: { addCost: () => Effect.void, setSession: () => Effect.void } })
       .pipe(Effect.orDie);
     yield* runCommand({ command: command ?? ["/bin/echo", '{"costMillicents":40,"providerId":"voice"}'] }).pipe(Effect.orDie);
     return yield* after;
@@ -86,7 +83,7 @@ describe("createWorker", () => {
       { workerId: "worker-desk-kitchen", name: "Kitchen", capabilities: ["agent", "gpu", "editor"], maxConcurrency: 2, workflows: ["tea@1", "factorify-gepa@1"] },
     ]);
     expect(cp.calls.every(({ auth }) => auth === "Bearer secret")).toBe(true);
-    await vi.waitFor(() => expect(cp.sent("claim")).toContainEqual({ available: ["agent", "gpu", "editor"] }));
+    await vi.waitFor(() => expect(cp.sent("claim")).toContainEqual(expect.objectContaining({ available: ["agent", "gpu", "editor"] })));
     expect(cp.sent("heartbeat")[0]).toMatchObject({
       load: {
         queues: [
@@ -100,6 +97,66 @@ describe("createWorker", () => {
     const claims = cp.sent("claim").length;
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(cp.sent("claim")).toHaveLength(claims);
+  });
+
+  // @spec INV-DISPATCH-050
+  it("waits for its name after a crash, and says all along which process it is", async () => {
+    let refusals = 0;
+    const { cp, stop } = await shift({
+      options: { heartbeatIntervalMs: 60 },
+      answers: (operation) => {
+        if (operation === "workers") return { body: { workers: [{ worker_id: "worker-desk-kitchen", last_heartbeat_at: "2026-07-01T00:00:00.000Z" }] } };
+        // The process before it was heard of a moment ago, but is not there any more.
+        if (operation === "register" && refusals < 3) {
+          refusals += 1;
+          return { status: 409, body: { error: "Another process is running" } };
+        }
+        return undefined;
+      },
+    });
+    await vi.waitFor(() => expect(cp.sent("claim").length).toBeGreaterThan(0));
+    await stop();
+    expect(cp.sent("register")).toHaveLength(4);
+    const sent = ["register", "heartbeat", "claim", "drain", "deregister"].flatMap((operation) => cp.sent(operation));
+    const Named = Schema.Struct({ instanceId: Schema.String });
+    expect(new Set(sent.map((body) => Schema.decodeUnknownSync(Named)(body).instanceId)).size).toBe(1);
+  });
+
+  // @spec INV-DISPATCH-050
+  it("does not start under the name of a worker that is there", async () => {
+    let beat = 0;
+    const { cp, worker, started } = await shift({
+      options: { heartbeatIntervalMs: 60 },
+      answers: (operation) => {
+        if (operation === "register") return { status: 409, body: { error: "Another process is running. Give this one another name" } };
+        if (operation !== "workers") return undefined;
+        beat += 1;
+        return { body: { workers: [{ worker_id: "worker-desk-kitchen", last_heartbeat_at: `2026-07-01T00:00:0${beat}.000Z` }] } };
+      },
+    });
+    expect(started).toBeUndefined();
+    const { reason, message } = await failureOf(Fiber.join(worker));
+    expect(reason).toBe("refused");
+    expect(message).toContain("Give this one another name");
+    expect(cp.sent("claim")).toEqual([]);
+    expect(cp.sent("deregister")).toEqual([]);
+  });
+
+  it("registers the version of the code it runs, also when it registers again", async () => {
+    let forgotten = false;
+    const { cp, stop, until } = await shift({
+      options: { version: "1.4.0+0a1b2c3", heartbeatIntervalMs: 30 },
+      answers: (operation) => {
+        if (operation !== "heartbeat" || forgotten) return undefined;
+        forgotten = true;
+        return { status: 404, body: { error: "Worker not registered" } };
+      },
+    });
+    await until(() => expect(cp.sent("register")).toMatchObject([{ version: "1.4.0+0a1b2c3" }, { version: "1.4.0+0a1b2c3" }]));
+    await stop();
+    const itself = await shift();
+    expect(itself.cp.sent("register")).toMatchObject([{ version: codeVersion() }]);
+    await itself.stop();
   });
 
   it("registers the providers of media it has a key for, and no others", async () => {
@@ -128,8 +185,21 @@ describe("createWorker", () => {
     await until(() => expect(cp.sent("register")).toHaveLength(2));
     const [first, second] = cp.sent("register");
     expect(first).not.toHaveProperty("refresh");
-    expect(second).toMatchObject({ capabilities: ["agent", "gpu", "agent:router"], refresh: true });
+    expect(second).toMatchObject({ capabilities: ["agent", "gpu", "agent:router"], refresh: true, version: codeVersion() });
     await stop();
+  });
+
+  // @spec INV-WF-036
+  it("neither registers nor claims runs for an agent that is switched off, though it has a queue of its own, unless it is told that it has it", async () => {
+    const answers = (operation: string) =>
+      operation === "providers" ? { body: { providers: [{ providerId: "claude", protocol: "claude-agent-rpc", enabled: false, binaryPath: null, updatedAt: "1" }] } } : undefined;
+    const queues = { agent: 1, "agent:claude": 1 };
+    for (const [capabilities, offered] of [[[], ["agent"]], [["agent:claude"], ["agent", "agent:claude"]]] as const) {
+      const { cp, stop, until } = await shift({ answers, options: { queues, capabilities } });
+      expect(cp.sent("register")).toMatchObject([{ capabilities: offered }]);
+      await until(() => expect(cp.sent("claim").at(-1)).toMatchObject({ available: offered }));
+      await stop();
+    }
   });
 
   // @spec INV-WF-025
@@ -144,8 +214,29 @@ describe("createWorker", () => {
     expect(cp.sent("claim")).toHaveLength(0);
   });
 
+  // It is told apart from an address where nothing answers, which has another remedy.
+  it("does not start at an address where something else answers", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response("<html>")));
+    const { reason, message } = await failureOf(createWorker({ url: "http://cp.test", workflows: [tea] }).run());
+    expect(reason).toBe("refused");
+    expect(message).toBe("The control plane at http://cp.test did not register this worker: workers.register: the answer is not JSON");
+  });
+
+  // @spec INV-DISPATCH-075
+  it("ends by itself, as one that is stopped, when its control plane is newer than it can read", async () => {
+    const { cp, worker } = await shift({
+      options: { heartbeatIntervalMs: 100 },
+      answers: (operation) => (operation === "claim" ? { body: { job: { ...claimedRun("run_a"), title: { en: "Tea" } } } } : undefined),
+    });
+    const { reason, message } = await failureOf(Fiber.join(worker));
+    expect(reason).toBe("outdated");
+    expect(message).toContain(cp.url);
+    expect(cp.sent("claim")).toHaveLength(1);
+    expect(cp.sent("deregister")).toHaveLength(1);
+  });
+
   it("can be stopped while it is still looking for its control plane", async () => {
-    const cp = await fake(() => ({ status: 503 }));
+    const cp = await fakeControlPlane(() => ({ status: 503 }));
     const worker = Effect.runFork(createWorker({ url: cp.url, workflows: [tea] }).run());
     await vi.waitFor(() => expect(cp.sent("register").length).toBeGreaterThan(0));
     await Effect.runPromise(Fiber.interrupt(worker));
@@ -183,7 +274,7 @@ describe("a run of a typed workflow", () => {
         ),
     });
     await until(() => expect([...running]).toEqual(["run_a", "run_b"]));
-    expect(cp.sent("claim").slice(0, 2)).toEqual([
+    expect(cp.sent("claim").slice(0, 2)).toMatchObject([
       { available: ["agent", "gpu"] },
       { available: ["agent"] },
     ]);
@@ -280,6 +371,21 @@ describe("a run of a typed workflow", () => {
   });
 
   // @spec INV-DISPATCH-016
+  it("reports what each step had cost when the worker stops while two are at work", async () => {
+    const paid: Array<string> = [];
+    const paying = (name: string, millicents: number) =>
+      step(name, Effect.flatMap(StepContext, ({ addCost }) => Effect.andThen(addCost({ millicents }), Effect.suspend(() => (paid.push(name), Effect.never)))));
+    const both = workflow("tea", { version: 1, input: Schema.Struct({}) }, () => Effect.all([paying("voice", 70), paying("music", 30)], { concurrency: "unbounded" }));
+    const { cp, stop, until } = await shift({ jobs: [claimedRun("run_a")], options: { workflows: [both] }, engine: runWorkflow });
+    await until(() => expect(paid).toHaveLength(2));
+    await stop();
+    expect(completions(cp)).toMatchObject([
+      { stageId: "voice", costMillicents: 70, errorSignature: "worker_shutdown" },
+      { stageId: "music", costMillicents: 30, errorSignature: "worker_shutdown" },
+    ]);
+  });
+
+  // @spec INV-DISPATCH-016, INV-WF-040
   it("tells what a worker that was killed still owed when it starts again, and tells it once", async () => {
     const killed = await shift({ jobs: [claimedRun("run_a")], engine: paidStep(Effect.never) });
     await killed.until(() => expect(killed.cp.sent("start-step")).toHaveLength(1));

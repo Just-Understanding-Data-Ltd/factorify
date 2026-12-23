@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import type { SessionConfigOption, SessionUpdate } from "@agentclientprotocol/sdk";
 import type { ModelInfo, SDKControlInitializeResponse, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderInstance, ProviderSetup } from "@factorify/provider-core";
+import { isAlive } from "@factorify/provider-core/node";
 import type { AcpPlan, WrittenPlan } from "./acp-plan";
 import type { FakeFile } from "./fake-record";
 import type { TalkPlan } from "./talk-plan";
@@ -44,14 +45,6 @@ export interface StandIn {
   readonly prepare?: (instance: ProviderInstance) => void;
 }
 
-const isAlive = (pid: number): boolean => {
-  try {
-    return process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-};
-
 /** A program at `dir`/`name` that runs a fake with what was written for it: one of those here, or another by its full path. */
 export const program = (dir: string, fake: string, files: Readonly<Partial<Record<FakeFile, string>>>, name = "agent"): StandIn => {
   const binaryPath = join(dir, name);
@@ -83,21 +76,19 @@ export type CliRecordings = Readonly<Record<"answers" | "fails" | "is rate limit
 
 const GARBAGE = ["\u0000\u0007not json", '{"type":"assistant","message":', "null", "42", '{"type":7,"message":[{}],"result":[],"error":3}', "{}"];
 
-/** Stand in for a program that runs once per turn. `listing` is what it prints about its models when started with `argument`. */
+/** Stand in for a program that runs once per turn. */
 export const cliStandIn =
-  (recordings: CliRecordings, listing?: { readonly argument: string; readonly lines: ReadonlyArray<object> }) =>
+  (recordings: CliRecordings) =>
   (scene: Scene, dir: string): StandIn => {
     const recording: Recording =
       scene === "says nothing" ? { lines: [] } : scene === "hangs" || scene === "answers among garbage" ? recordings.answers : (recordings[scene] ?? { lines: [] });
     const printed = recording.lines.map((line) => JSON.stringify(line));
-    const text = (lines: ReadonlyArray<string>) => lines.map((line) => `${line}\n`).join("");
     return program(dir, "fake-cli.ts", {
-      lines: text(scene === "answers among garbage" ? printed.flatMap((line) => [...GARBAGE, line]) : printed),
+      lines: (scene === "answers among garbage" ? printed.flatMap((line) => [...GARBAGE, line]) : printed).map((line) => `${line}\n`).join(""),
       stderr: recording.stderr ?? "",
       exitCode: String(recording.exitCode ?? 0),
       ...(scene === "hangs" ? { hangs: "" } : {}),
       ...(scene === "uses a tool" ? { tool: JSON.stringify(GIVEN_TOOL) } : {}),
-      ...(listing ? { listingArgument: listing.argument, listing: text(listing.lines.map((line) => JSON.stringify(line))) } : {}),
     });
   };
 
@@ -128,9 +119,9 @@ interface ClaudeRecording extends Recording {
 const introduction = (models: ReadonlyArray<ModelInfo>): string =>
   JSON.stringify({ commands: [], agents: [], output_style: "default", available_output_styles: [], account: {}, models: [...models] } satisfies SDKControlInitializeResponse);
 
-/** Stand in for Claude Code, as its vendor's SDK starts it. */
+/** Stand in for Claude Code, as its vendor's SDK starts it. Without `usage` it is one that cannot tell its limits. */
 export const claudeStandIn =
-  (recordings: Readonly<Record<keyof CliRecordings, ClaudeRecording>>, models: ReadonlyArray<ModelInfo>) =>
+  (recordings: Readonly<Record<keyof CliRecordings, ClaudeRecording>>, models: ReadonlyArray<ModelInfo>, usage?: object) =>
   (scene: Scene, dir: string): StandIn => {
     const { lines, stderr = "", exitCode = 0 }: ClaudeRecording =
       scene === "says nothing" ? { lines: [] } : scene === "hangs" || scene === "answers among garbage" ? recordings.answers : recordings[scene];
@@ -141,6 +132,7 @@ export const claudeStandIn =
       stderr,
       exitCode: String(exitCode),
       introduction: introduction(models),
+      ...(usage ? { usage: JSON.stringify(usage) } : {}),
       ...(scene === "hangs" ? { hangs: "" } : {}),
       ...(scene === "uses a tool" ? { tool: JSON.stringify(GIVEN_TOOL) } : {}),
     });
@@ -206,7 +198,7 @@ export const acpStandIn =
       ...(scene === "uses a tool" ? { tool: JSON.stringify(GIVEN_TOOL) } : {}),
       plan: JSON.stringify({ ...({
         protocolVersion: 1,
-        capabilities: { loadSession: true, promptCapabilities: { image: true } },
+        capabilities: { loadSession: true },
         session: {},
         settings: [],
         models: ACP_MODELS,

@@ -6,7 +6,7 @@ import { type ClaimSpendLimits, runFolderPath } from "@factorify/application/con
 import type { MediaProvider } from "@factorify/media-core";
 import { fakeImage, fakeMedia, fakeVideo, tinyFile } from "@factorify/media-core/testing";
 import { buildSanitizedOAuthEnv } from "@factorify/provider-core/node";
-import { type AnyWorkflow, generate, generateMedia, step, workflow } from "@factorify/sdk";
+import { type AnyWorkflow, generate, generateMedia, humanReview, step, workflow } from "@factorify/sdk";
 import { runWorkflow } from "@factorify/sdk/engine";
 import { memoryRun } from "@factorify/sdk/testing";
 import { tempDir } from "@factorify/testing/testing";
@@ -19,12 +19,10 @@ import { makeQueueKeeper } from "./queue-keeper";
 import { mediaCapabilities, mediaFromEnv } from "./media";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
-import { fakeControlPlanes } from "./test-support";
+import { claimedRun, fakeControlPlane } from "./testing";
 
-const fake = fakeControlPlanes();
 const dirs: Array<string> = [];
 afterEach(() => {
-  vi.unstubAllGlobals();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -32,24 +30,26 @@ let runs = 0;
 const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readonly spendLimits?: ClaimSpendLimits; readonly runtime?: Partial<WorkerRuntimeConfig>; readonly url?: string }) => {
   const dir = tempDir();
   const runId = `run_media_${process.pid}_${(runs += 1)}`;
-  dirs.push(runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, runId) ?? dir);
+  const baseUrl = options.url ?? "http://127.0.0.1:1";
+  dirs.push(runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, { controlPlaneUrl: baseUrl, runId }) ?? dir);
   const ledger = makeSpendLedger();
   const { media } = options;
   const host = makeStepHost({
-    run: { id: runId, factory_id: "f", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 1 },
-    // Without a control plane a file has no labels, and nothing else is missing.
-    client: makeControlPlaneClient({ baseUrl: options.url ?? "http://127.0.0.1:1", bearerToken: "", workerId: "w1" }),
+    run: { ...claimedRun(runId), attempts: 1 },
+    // This control plane only takes note of files: they have no labels, and nothing else is missing.
+    client: { ...makeControlPlaneClient({ baseUrl, bearerToken: "", workerId: "w1" }), recordFile: () => Effect.void },
     runtime: { artifactsRoot: join(dir, "artifacts"), media, ...options.runtime },
     queues: makeQueueKeeper([], { unlimited: mediaCapabilities(media) }),
     signal: new AbortController().signal,
     spendLimits: options.spendLimits,
     ledger,
     onPlaced: () => undefined,
+    retryBaseMs: 1,
   });
   return {
     ledger,
     /** One attempt, with the ledger told of what is saved as workflow-run.ts does. */
-    attempt: (flow: AnyWorkflow, memory: ReturnType<typeof memoryRun>) => {
+    attempt: (flow: AnyWorkflow, memory: Pick<ReturnType<typeof memoryRun>, "claim">) => {
       const journal = memory.claim();
       return Effect.runPromise(
         runWorkflow(flow, {
@@ -81,7 +81,7 @@ describe("generate on a worker", () => {
   });
 
   it("tells the control plane the size of what it made", async () => {
-    const cp = await fake();
+    const cp = await fakeControlPlane();
     const flow = workflow("film", options, () => generate("still", { kind: "image", model: fakeImage, prompt: "A crab" }));
     await machine({ media: [fakeMedia()], url: cp.url }).attempt(flow, memoryRun({ workflow: flow, input: null }));
     expect(cp.sent("enrichments")).toMatchObject([{ enricherId: "core-media-probe", tags: ["image", "1:1"] }]);
@@ -99,6 +99,23 @@ describe("generate on a worker", () => {
     const refused = memory.entries().find(({ name }) => name === "two")?.outcome;
     expect(refused?.ok === false && refused.error.signature).toContain("spend");
     expect(ledger.total()).toBe(4000);
+  });
+
+  // @spec INV-DISPATCH-031
+  it("puts the run down before a job that would pass what is left of the day", async () => {
+    const flow = workflow("film", options, () => clip("clip", "Low tide"));
+    const provider = fakeMedia();
+    const { attempt } = machine({ media: [provider] });
+    const memory = memoryRun({ workflow: flow, input: null });
+    const day = (millicents: number) => ({
+      claim: () => {
+        const journal = memory.claim();
+        return { ...journal, startStep: (each: Parameters<typeof journal.startStep>[0]) => Effect.map(journal.startStep(each), (reply) => (reply.next === "run" ? { ...reply, spendLimit: { cap: "daily" as const, millicents } } : reply)) };
+      },
+    });
+    expect(await attempt(flow, day(3_999))).toMatchObject({ end: "released", reason: "retry" });
+    expect(provider.paid).toHaveLength(0);
+    expect(await attempt(flow, day(4_000))).toMatchObject({ status: "completed" });
   });
 
   it("hands the run to a worker that has the provider", async () => {
@@ -133,6 +150,20 @@ describe("generate on a worker", () => {
     await machine({ media: [reader], runtime: { r2 } }).attempt(flow, memory);
     expect(asked[0]).toBe("https://acc.r2.cloudflarestorage.com/films/runs/1/a.png");
     expect(read).toEqual(["a picture"]);
+  });
+
+  it("is asked again each time the run is sent back, also with nothing but other scores", async () => {
+    const film = step("film", {}, Effect.as(generateMedia({ kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4 }), "done"));
+    const flow = workflow("film", options, () => film.pipe(Effect.andThen(humanReview("cut")), Effect.as("done")));
+    const memory = memoryRun({ workflow: flow, input: null });
+    const provider = fakeMedia();
+    const { attempt } = machine({ media: [provider] });
+    await attempt(flow, memory);
+    for (const likeness of [2, 3]) {
+      memory.rewind("film", "", { data: { likeness } });
+      await attempt(flow, memory);
+    }
+    expect(provider.paid).toHaveLength(3);
   });
 
   it("can make two files in one step", async () => {

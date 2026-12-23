@@ -1,28 +1,30 @@
 /** The tools of a workflow's steps against a real control plane, with small programs for commands and agents. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type ClaimSpendLimits, readWorkerQueues, type WorkerQueueSettings } from "@factorify/application/control-plane/worker";
 import { memoryNotes, tinyFile } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
-import type { HostTools } from "@factorify/sdk";
-import type { OpenRun } from "@factorify/sdk/protocol";
-import { failureOf, fakeR2Config, must, openFakeR2, run } from "@factorify/testing/testing";
+import { agent, type HostTools, workflow } from "@factorify/sdk";
+import { runWorkflow } from "@factorify/sdk/engine";
+import type { OpenRun, RunSpendLimit } from "@factorify/sdk/protocol";
+import { memoryRun } from "@factorify/sdk/testing";
+import { failureOf, fakeR2Config, interceptFetch, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readJson, testServers } from "@factorify/control-plane/testing";
+import { boot, readJson } from "@factorify/control-plane/testing";
 import { makeControlPlaneClient } from "./client";
+import { machineFolder } from "./machine-share";
 import { makeQueueKeeper } from "./queue-keeper";
+import { makeOwedSpendStore } from "./owed-spend";
+import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
 import { askAgent as askAgentOf } from "./step-work";
-import { type FakeAnswer, fakeControlPlanes, fakeProgram } from "./test-support";
+import { claimedRun, type FakeAnswer, fakeControlPlane, fakeCredential, fakeProgram, node } from "./testing";
 
-const { boot, tempDir } = testServers();
-const fake = fakeControlPlanes();
 const folders: Array<string> = [];
 afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
   for (const folder of folders.splice(0)) rmSync(dirname(folder), { recursive: true, force: true });
 });
 
@@ -35,27 +37,29 @@ const Enrichments = Schema.Struct({
   enrichments: Schema.Array(Schema.Struct({ enricher_id: Schema.String, artifact_sha256: Schema.String, tags_json: Schema.String, items_json: Schema.String })),
 });
 
+const sha256Hex = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
+
 let runs = 0;
 
 /** A run that worker w1 holds, and its steps' tools. */
-const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string>; readonly queues?: WorkerQueueSettings } = {}) => {
+const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string>; readonly queues?: WorkerQueueSettings; readonly retryBaseMs?: number; readonly onOwed?: Parameters<typeof makeSpendLedger>[0] } = {}) => {
+  const { attempts = 2 } = options;
   const { srv, base, dir } = await boot();
   const runId = `run_host_${process.pid}_${(runs += 1)}`;
   await Effect.runPromise(srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId, title: "Tea", payloadJson: "{}" }] }));
   srv.db.raw
-    .prepare(`UPDATE factory_runs SET status = 'running', attempts = 2, leased_by_worker = 'w1', lease_expires_at = '2099-01-01T00:00:00.000Z' WHERE id = ?`)
-    .run(runId);
+    .prepare(`UPDATE factory_runs SET status = 'running', attempts = ?, leased_by_worker = 'w1', lease_expires_at = '2099-01-01T00:00:00.000Z' WHERE id = ?`)
+    .run(attempts, runId);
   const artifactsRoot = join(dir, "artifacts");
   const client = makeControlPlaneClient({ baseUrl: base, bearerToken: "", workerId: "w1" });
-  const { attempts = 2 } = options;
   const read = readWorkerQueues(options.queues ?? { agent: 2 });
   if (!read.ok) throw new Error(read.message);
   const clock = { atMs: 0 };
   const queues = makeQueueKeeper(read.queues, { unlimited: options.agents ?? ["agent:claude", "agent:claude-b", "agent:openai-compat"], clock: () => clock.atMs });
-  const ledger = makeSpendLedger();
+  const ledger = makeSpendLedger(options.onOwed);
   const abort = new AbortController();
   const host = makeStepHost({
-    run: { id: runId, factory_id: "example-editorial", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts },
+    run: { ...claimedRun(runId), factory_id: "example-editorial", attempts },
     client,
     runtime: { ...(options.artifactsRoot ? { artifactsRoot } : {}), ...(options.r2 ? { r2: fakeR2Config } : {}) },
     queues,
@@ -63,16 +67,19 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
     spendLimits: options.spendLimits,
     ledger,
     onPlaced: () => undefined,
+    retryBaseMs: options.retryBaseMs ?? 1000,
   });
   const open: OpenRun = { workflow: { name: "tea", version: 1 }, title: "Tea", input: {}, arm: options.arm ?? {}, passMark: 80, finished: [] };
   const costs: Array<readonly [string, number, string | undefined]> = [];
   const sessions = new Map<string, string>();
-  const step = async (name: string, runSpentMillicents = 0): Promise<HostTools> => {
+  const step = async (name: string, runSpentMillicents = 0, needs: ReadonlyArray<string> = [], spendLimit?: RunSpendLimit): Promise<HostTools> => {
     const tools = await Effect.runPromise(
       host.tools({
         name,
+        needs,
         run: open,
         runSpentMillicents,
+        spendLimit,
         feedback: undefined,
         notes: memoryNotes(),
         report: {
@@ -87,8 +94,6 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   return { srv, base, dir, runId, client, ledger, abort, host, queues, clock, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
 };
 
-const node = (body: string) => [process.execPath, "-e", `const fs=require("node:fs");${body}`] as const;
-
 /** A `claude` that takes a while, then answers with the question it was given, in a conversation of its own. */
 const fakeClaude = (script = `printf '{"type":"result","session_id":"native-%s","result":"Answer to: %s"}\\n' "$$" "$q"`, models?: Parameters<typeof putClaude>[2]): string => {
   const bin = tempDir();
@@ -96,6 +101,23 @@ const fakeClaude = (script = `printf '{"type":"result","session_id":"native-%s",
   vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
   return join(bin, "calls");
 };
+
+// @spec INV-DISPATCH-017
+it("keeps the folder of a run whose next step has begun, however long the run waited before it", async () => {
+  const { step } = await claimed();
+  const { folder } = await step("draft");
+  const sweep = () => sweepStaleScratch([dirname(dirname(folder))], SCRATCH_MAX_AGE_MS, Date.now());
+  const waited = () => {
+    const eightDaysAgo = Date.now() / 1000 - 8 * 86_400;
+    for (const path of [folder, dirname(folder)]) utimesSync(path, eightDaysAgo, eightDaysAgo);
+  };
+  waited();
+  expect((await step("publish")).folder).toBe(folder);
+  expect(sweep()).toEqual([]);
+  expect(existsSync(folder)).toBe(true);
+  waited();
+  expect(sweep()).toEqual([dirname(folder)]);
+});
 
 describe("asking an agent", { timeout: 30_000 }, () => {
   // Both steps looked for the latest message of the whole run, so each could answer the other's question.
@@ -127,6 +149,7 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect(new Set(answers.map(({ thread }) => thread.sessionId)).size).toBe(2);
   });
 
+  // @spec INV-DISPATCH-018
   it("answers an operator who wrote to the step instead, once, and carries on that conversation", async () => {
     const calls = fakeClaude();
     const { step, client, runId, thread } = await claimed();
@@ -146,6 +169,81 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect((await run(askAgent({ instanceId: "claude", prompt: "Write it again" }))).text).toBe("Answer to: Write it again");
     expect(readFileSync(calls, "utf8").match(/native-before/g)).toHaveLength(1);
     expect((await thread()).agentThread.filter(({ session_id }) => session_id === "ops-draft").map(({ role }) => role)).toEqual(["user", "assistant"]);
+  });
+
+  /** An operator's messages, two of them with a file, that wait in a conversation the agent has as "native-before", or does not have. */
+  const wroteAgain = async ({ client, runId, srv }: Pick<Awaited<ReturnType<typeof claimed>>, "client" | "runId" | "srv">, native: string) => {
+    await run(client.upsertSession({ sessionId: "ops", runId, stageId: "draft", protocol: "claude-agent-rpc", providerId: "claude", nativeSessionId: native, status: "active" }));
+    const say = (role: "user" | "assistant", contentText: string) => run(client.postAgentMessage(runId, { sessionId: "ops", stageId: "draft", role, contentText }));
+    const attach = (turn: number, text: string, filename: string) =>
+      srv.db.raw.prepare("UPDATE agent_messages SET content_text = ?, attachments_json = ? WHERE session_id = 'ops' AND turn_index = ?").run(text, JSON.stringify([{ filename }]), turn);
+    await say("user", "Write about tea");
+    await say("assistant", "Tea is nice");
+    for (const text of ["Use metric units", "A picture", "And make it shorter"]) await say("user", text);
+    attach(2, "Use metric units", "units.png");
+    attach(3, "", "cup.png");
+  };
+
+  // Both show in the conversation, and the first one counted as answered though the agent never saw it.
+  // @spec INV-DISPATCH-062, INV-DISPATCH-018
+  it.each([
+    ["one it still has", "native-before", /--resume=native-before/],
+    ["one it is told of", "ops", /^(?!.*--resume)/],
+  ])("answers everything an operator wrote since the last answer, in order and each once: a conversation the agent has, %s", async (_, native, args) => {
+    const calls = fakeClaude(`printf '%s' "$q" | tr '\n' ' ' > "\${0%/*}/asked"; echo '{"type":"result","session_id":"n","result":"Done"}'`);
+    const claim = await claimed();
+    await wroteAgain(claim, native);
+    const { thread } = await run((await claim.step("draft")).askAgent({ instanceId: "claude", prompt: "Write the draft" }));
+    expect(thread).toMatchObject({ sessionId: "ops", turn: 5 });
+    expect(readFileSync(calls, "utf8")).toMatch(args);
+    const asked = readFileSync(join(dirname(calls), "asked"), "utf8");
+    expect(asked).toMatch(/Use metric units .*units\.png.*cup\.png.*And make it shorter$/);
+    expect(asked.match(/metric/g)).toHaveLength(1);
+    expect(asked.match(/shorter/g)).toHaveLength(1);
+    expect(asked.includes("Tea is nice")).toBe(native === "ops");
+  });
+
+  // The error was stored like an answer, so the step asked its own question when it was tried again.
+  // @spec INV-DISPATCH-062
+  it("answers an operator when the step is tried again after a turn that failed for now", async () => {
+    fakeClaude(`printf '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}\n'`);
+    const claim = await claimed();
+    await run(claim.client.postAgentMessage(claim.runId, { sessionId: "ops", stageId: "draft", role: "user", contentText: "Make it shorter" }));
+    const { askAgent } = await claim.step("draft");
+    const ask = () => askAgent({ instanceId: "claude", prompt: "Write the draft" });
+    expect(await failureOf(ask())).toMatchObject({ signature: "provider_rate_limit_claude", retryable: true });
+    fakeClaude();
+    expect((await run(ask())).text).toBe("Answer to: Make it shorter");
+    expect((await run(ask())).text).toBe("Answer to: Write the draft");
+  });
+
+  // The other question's answer came last, so the operator's message was no longer looked for.
+  // @spec INV-DISPATCH-062
+  it("answers an operator whose agent had no room while the step asked another one", async () => {
+    fakeClaude();
+    const { step, client, runId } = await claimed();
+    const say = (sessionId: string, role: "user" | "assistant", contentText: string, metadataJson?: string) =>
+      run(client.postAgentMessage(runId, { sessionId, stageId: "draft", role, contentText, ...(metadataJson ? { metadataJson } : {}) }));
+    await say("ops", "user", "Make it shorter");
+    await say("other", "user", "Write a title", JSON.stringify({ askedBy: "factory" }));
+    await say("ops", "assistant", "Claude AI usage limit reached", JSON.stringify({ failedForNow: true }));
+    await say("other", "assistant", "A title");
+    const { askAgent } = await step("draft");
+    const answers = await Promise.all(["Write the draft", "Write a title"].map((prompt) => run(askAgent({ instanceId: "claude", prompt }))));
+    expect(answers.filter(({ thread }) => thread.sessionId === "ops").map(({ text }) => text)).toEqual(["Answer to: Make it shorter"]);
+    expect((await run(askAgent({ instanceId: "claude", prompt: "Write it again" }))).text).toBe("Answer to: Write it again");
+  });
+
+  // It was only part of the step's own question, which an operator's message takes the place of.
+  // @spec INV-WF-085
+  it("tells an agent that answers an operator that an earlier try was cut off", async () => {
+    fakeClaude(`printf '{"type":"result","session_id":"n","result":"%s"}\\n' "$(printf '%s' "$q" | tr '\\n' ' ')"`);
+    const { step, client, runId } = await claimed();
+    await run(client.postAgentMessage(runId, { sessionId: "ops", stageId: "draft", role: "user", contentText: "Send it to Ann" }));
+    const { askAgent } = await step("draft");
+    const ask = () => run(askAgent({ instanceId: "claude", prompt: "Write the draft. It was cut off.", cutOff: "It was cut off." }));
+    expect((await ask()).text).toBe("Send it to Ann  It was cut off.");
+    expect((await ask()).text).toBe("Write the draft. It was cut off.");
   });
 
   it("asks anew what an earlier attempt asked and never had answered", async () => {
@@ -206,31 +304,48 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     }
   });
 
+  // @spec INV-WF-103
+  it("tells an agent and a command whether their step has the GPU, and where this machine's workers share it", async () => {
+    // As when the worker was itself started by something that had the GPU.
+    vi.stubEnv("FACTORIFY_HOLDS_GPU", "1");
+    fakeClaude(`printf '{"type":"result","result":"%s"}\\n' "$FACTORIFY_HOLDS_GPU $FACTORIFY_MACHINE_DIR"`);
+    const { step } = await claimed({ queues: { agent: 2, film: { slots: 1, resource: "gpu" }, render: 1 } });
+    const told = async (...needs: ReadonlyArray<string>) => {
+      const { askAgent, runCommand } = await step("draft", 0, needs);
+      const { text } = await run(askAgent({ instanceId: "claude", prompt: "one" }));
+      const printed = await run(runCommand({ command: ["/bin/sh", "-c", 'echo "$FACTORIFY_HOLDS_GPU $FACTORIFY_MACHINE_DIR"'] }));
+      return [text.trim(), printed];
+    };
+    expect(await told("agent:claude", "film")).toEqual([`1 ${machineFolder()}`, `1 ${machineFolder()}`]);
+    expect(await told("agent:claude", "render")).toEqual([machineFolder(), machineFolder()]);
+  });
+
   // An unreadable conversation was once taken for one without a waiting message, so the operator who wrote it got no answer.
   it("does not start an agent when it cannot read what the operator wrote", async () => {
     const calls = fakeClaude();
     const ask = async (answer: FakeAnswer) => {
-      const cp = await fake((operation) => (operation === "hierarchy" ? answer : undefined));
+      const cp = await fakeControlPlane((operation, body) => (operation === "messages" && body === null ? answer : undefined));
       return run(
         askAgentOf(
           {
-            run: { id: "run_a", factory_id: "f", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 1 },
+            run: { ...claimedRun("run_a"), attempts: 1 },
             stageId: "draft",
-            arm: {},
+            holdsGpu: false,
             folder: tempDir(),
             client: makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "", workerId: "w1" }),
             runtime: {},
             signal: new AbortController().signal,
+            retryBaseMs: 1,
           },
-          { prompt: "one", sessionId: "s1", spendLimits: undefined, takeWaiting: () => true },
+          { prompt: "one", provider: "claude", sessionId: "s1", spendLimits: undefined, answering: new Set() },
         ),
       );
     };
     const [busy, refused, misshapen] = await Promise.all([ask({ status: 503 }), ask({ status: 403 }), ask({ body: { sessions: [] } })]);
     expect(busy).toMatchObject({ ok: false, failure: { errorSignature: "agent_session_unavailable", retryable: true } });
     expect(refused).toMatchObject({ ok: false, failure: { errorSignature: "agent_session_unavailable", retryable: false } });
-    expect(misshapen).toMatchObject({ ok: false, failure: { errorSignature: "agent_session_unavailable" } });
-    expect(misshapen.ok ? "" : misshapen.failure.errorMessage).toContain("Invalid response");
+    expect(misshapen).toMatchObject({ ok: false, failure: { errorSignature: "agent_session_unavailable", retryable: true } });
+    expect(misshapen.ok ? "" : misshapen.failure.errorMessage).toContain("the answer is not as declared");
     expect(existsSync(calls)).toBe(false);
   }, 20_000);
 
@@ -238,6 +353,17 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     fakeClaude(`printf '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}\\n'`);
     const { step } = await claimed();
     expect(await failureOf((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }))).toMatchObject({ signature: "provider_rate_limit_claude", retryable: true });
+  });
+
+  it("says whether a failed turn may work later, as the agent's provider does", async () => {
+    fakeClaude("echo 'Out of memory' >&2; exit 3");
+    const { step } = await claimed();
+    const { askAgent } = await step("draft");
+    expect(await failureOf(askAgent({ instanceId: "claude", prompt: "one" }))).toMatchObject({ signature: "agent_exit_3", retryable: true });
+    fakeClaude("echo 'Not logged in. Please run /login' >&2; exit 1");
+    const signedOut = await failureOf(askAgent({ instanceId: "claude", prompt: "two" }));
+    expect(signedOut.signature).toBe("agent_signed_out");
+    expect(signedOut.retryable).toBeUndefined();
   });
 
   // @spec INV-WF-036
@@ -287,6 +413,82 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect((await ask()).signature).toMatch(/^spend_refused:/);
   });
 
+  // @spec INV-DISPATCH-070
+  // The control plane has taken what "voice" cost, and says so when "draft" starts, before the worker reads its answer to "voice".
+  it("counts what a step cost once when another step starts before the worker hears that the cost was taken", async () => {
+    const { step, ledger } = await claimed({ spendLimits: { perRunMaxMillicents: 300, allowedBilledProviders: [], runSpentMillicents: 0 } });
+    const { addCost } = await step("voice");
+    await run(addCost({ millicents: 200 }));
+    const { askAgent } = await step("draft", 200);
+    // It gets as far as its settings.
+    const ask = async () => expect(await failureOf(askAgent({ instanceId: "openai-compat", prompt: "one" }))).toMatchObject({ signature: "agent_not_configured" });
+    await ask();
+    // As workflow-run does once finishStep is answered.
+    ledger.settle("voice", 200);
+    await ask();
+    expect(ledger.total()).toBe(200);
+  });
+
+  // @spec INV-DISPATCH-031
+  it("refuses a paid agent for today once the day's cap leaves the run nothing, by what was said last and also without a cap of its own", async () => {
+    const { step } = await claimed();
+    const ask = async (name: string, spendLimit?: RunSpendLimit) => failureOf((await step(name, 90, [], spendLimit)).askAgent({ instanceId: "openai-compat", prompt: "one" }));
+    // It gets as far as its settings.
+    expect(await ask("one", { cap: "daily", millicents: 91 })).toMatchObject({ signature: "agent_not_configured" });
+    expect(await ask("two", { cap: "daily", millicents: 90 })).toMatchObject({ signature: "spend_refused:daily", retryable: true });
+    expect(await ask("three", { cap: "queue", millicents: 90 })).toMatchObject({ signature: "spend_refused:queue", retryable: true });
+    const own = await ask("four", { cap: "per-run", millicents: 90 });
+    expect(own).toMatchObject({ signature: "spend_refused:per-run" });
+    expect(own.retryable).toBeUndefined();
+    // The cap was raised.
+    expect(await ask("five")).toMatchObject({ signature: "agent_not_configured" });
+  });
+
+  // @spec INV-DISPATCH-073
+  it.each([
+    ["its key pays and a cap is on", { apiKey: "k" }, "daily", 1, "spend_refused:unpriced"],
+    // Nothing is to be kept, or nobody is billed for a service that needs no key.
+    ["no cap is on", { apiKey: "k" }, undefined, 3, undefined],
+    ["it has no key", {}, "daily", 3, undefined],
+  ] as const)("asks a provider that names no price again or not: %s", async (_, key, cap, asked, refusal) => {
+    const elsewhere = globalThis.fetch;
+    let bought = 0;
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input);
+      if (pathname.endsWith("/chat/completions")) {
+        bought += 1;
+        // As OpenAI and most services that speak its protocol answer: tokens, and no price.
+        return Promise.resolve(new Response('data: {"choices":[{"delta":{"content":"Done"},"finish_reason":"stop"}],"usage":{"total_tokens":900000}}\n\ndata: [DONE]\n\n'));
+      }
+      return pathname.endsWith("/credentials/resolve")
+        ? Promise.resolve(Response.json({ providerId: "openai-compat", authMode: "api_key", baseUrl: "http://gateway.test/v1", ...key }))
+        : elsewhere(input, init);
+    });
+    const { step } = await claimed({ spendLimits: { perRunMaxMillicents: null, allowedBilledProviders: ["openai-compat"], runSpentMillicents: 0 } });
+    const limit = cap && { cap, millicents: 100 };
+    const ends = [];
+    // Also when another step asks.
+    for (const name of ["one", "two", "three"]) {
+      const { askAgent } = await step(name, 0, [], limit);
+      ends.push(await Effect.runPromise(Effect.result(askAgent({ instanceId: "openai-compat", prompt: name, model: "m" }))));
+    }
+    expect(bought).toBe(asked);
+    const last = ends.at(-1);
+    expect(last?._tag === "Failure" ? last.failure.signature : undefined).toBe(refusal);
+    if (last?._tag !== "Failure") return;
+    expect(last.failure.message).toContain("openai-compat");
+    expect(last.failure.retryable).toBeUndefined();
+  });
+
+  it("owes less once a step corrects an estimate it had noted", async () => {
+    const { step, ledger, costs } = await claimed();
+    const { addCost } = await step("voice");
+    await run(addCost({ millicents: 100, providerId: "voice" }));
+    await run(addCost({ millicents: -30 }));
+    expect(costs).toEqual([["voice", 100, "voice"], ["voice", -30, undefined]]);
+    expect(ledger.owed()).toEqual([{ step: "voice", costMillicents: 70, providerId: "voice" }]);
+  });
+
   it("refuses a paid agent that the operator's list of providers leaves out, and asks one that costs nothing", async () => {
     fakeClaude();
     const { step } = await claimed({ spendLimits: { perRunMaxMillicents: null, allowedBilledProviders: ["elevenlabs"], runSpentMillicents: 0 } });
@@ -295,26 +497,79 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect(await run(askAgent({ instanceId: "claude", prompt: "two" }))).toMatchObject({ text: "Answer to: two" });
   });
 
-  // @spec INV-DISPATCH-016
+  // @spec INV-DISPATCH-016, INV-DUR-071
   it.each([
-    ["api_key", [{ step: "draft", costMillicents: 2_000, providerId: "claude" }]],
-    // Its own sign-in pays, so nobody is billed.
-    ["oauth", []],
-  ])("still owes what the agent had said it cost when the step is interrupted: %s", async (authMode, owed) => {
+    ["api_key", 2_000],
+    // Its own sign-in pays, so nobody is billed. What the answer is worth is told all the same.
+    ["oauth", 0],
+  ])("still owes what the agent had said it cost, and what it used, when the step is interrupted: %s", async (authMode, costMillicents) => {
     const mark = join(tempDir(), "priced");
     fakeClaude(`printf '{"type":"result","result":"Done","total_cost_usd":0.02}\\n'; touch "${mark}"; sleep 5`);
-    const elsewhere = globalThis.fetch;
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
-      new URL(input instanceof Request ? input.url : input).pathname.endsWith("/credentials/resolve")
-        ? Promise.resolve(Response.json({ providerId: "claude", authMode, apiKey: "a-test-key" }))
-        : elsewhere(input, init),
-    );
+    fakeCredential(() => ({ providerId: "claude", authMode, apiKey: "a-test-key" }));
     const { step, ledger } = await claimed();
     const asking = Effect.runFork((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }));
     await vi.waitFor(() => expect(existsSync(mark)).toBe(true), { timeout: 4_000 });
     await new Promise((resolve) => setTimeout(resolve, 100));
     await run(Fiber.interrupt(asking));
-    expect(ledger.owed()).toEqual(owed);
+    expect(ledger.owed()).toMatchObject([{ step: "draft", costMillicents, providerId: "claude", usage: [{ providerId: "claude", authMode, ok: false, listPriceMillicents: 2_000 }] }]);
+    expect(ledger.total()).toBe(costMillicents);
+  });
+
+  // What a key has paid for is not bought twice, whichever of the two limits ends the question.
+  // @spec INV-WF-080
+  it.each([
+    ["the question's own limit", { timeoutSec: 1 }],
+    ["the step's timeout", { timeout: "1 second" } as const],
+  ])("does not ask an agent that a key pays for again after %s", async (_, limit) => {
+    fakeClaude("sleep 5");
+    const elsewhere = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
+      new URL(input instanceof Request ? input.url : input).pathname.endsWith("/credentials/resolve")
+        ? Promise.resolve(Response.json({ providerId: "claude", authMode: "api_key", apiKey: "a-test-key" }))
+        : elsewhere(input, init),
+    );
+    const { host } = await claimed();
+    const flow = workflow("article", { version: 1, input: Schema.Null }, () => agent("draft", { instanceId: "claude", prompt: "Write", ...limit }));
+    const memory = memoryRun({ workflow: flow, input: null });
+    expect(await run(runWorkflow(flow, { journal: memory.claim(), host }))).toMatchObject({ status: "failed" });
+  });
+
+  /** A `pi` with a key, which prices each message on its own, and leaves the turn open unless it settles. */
+  const pricedPi = (...then: ReadonlyArray<string>) => {
+    const bin = tempDir();
+    const costs = (total: number) => JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Done" }], usage: { totalTokens: 1, cost: { total } } } });
+    fakeProgram(bin, "pi", [`echo '${costs(0.0003)}'`, `echo '${costs(0.00012)}'`, ...then]);
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    fakeCredential(() => ({ providerId: "pi", authMode: "api_key", apiKey: "a-test-key" }));
+  };
+
+  // @spec INV-WF-090
+  it("keeps on disk what an agent says it cost while it works, and reports it once when the step is interrupted", async () => {
+    pricedPi("sleep 30");
+    const kept = () => makeOwedSpendStore("http://cp.test", `host-${process.pid}`).kept().flatMap(({ owed }) => owed);
+    const { step, ledger, costs, runId } = await claimed({
+      agents: ["agent:pi"],
+      onOwed: (owed) => makeOwedSpendStore("http://cp.test", `host-${process.pid}`).keep({ runId: "run_priced", attempt: 2, owed }),
+    });
+    const asking = Effect.runFork((await step("draft")).askAgent({ instanceId: "pi", prompt: "one" }));
+    const priced = { step: "draft", costMillicents: 42, providerId: "pi" };
+    // As a worker finds it that starts after this one was killed.
+    await vi.waitFor(() => expect(kept(), runId).toEqual([priced]), { timeout: 8_000 });
+    expect(costs).toEqual([]);
+    await run(Fiber.interrupt(asking));
+    expect(costs).toEqual([["draft", 42, "pi"]]);
+    expect(ledger.owed()).toMatchObject([{ ...priced, usage: [{ providerId: "pi", authMode: "api_key", ok: false, listPriceMillicents: 42 }] }]);
+    ledger.settle("draft", 42);
+    expect(kept()).toEqual([]);
+  });
+
+  // @spec INV-WF-090
+  it("counts what an agent said while it worked once, also when its turn ends", async () => {
+    pricedPi(`echo '{"type":"agent_settled","aborted":false}'`);
+    const { step, ledger, costs } = await claimed({ agents: ["agent:pi"] });
+    expect((await run((await step("draft")).askAgent({ instanceId: "pi", prompt: "one" }))).text).toBe("Done");
+    expect(costs).toEqual([["draft", 42, "pi"]]);
+    expect(ledger.total()).toBe(42);
   });
 
   // @spec INV-WF-056
@@ -356,7 +611,7 @@ it("gives every step of a run one folder, which no other run shares", async () =
   expect((await other.step("read")).folder).not.toBe(folder);
 });
 
-describe("carrying on a conversation", () => {
+describe("carrying on a conversation", { timeout: 30_000 }, () => {
   const Said = Schema.fromJsonString(Schema.Struct({ args: Schema.String, asked: Schema.String }));
   /** A `claude` that gives each conversation an id of its own. Answers with what it was asked so far, and how it was started. */
   const talking = (script = "") => {
@@ -376,6 +631,23 @@ describe("carrying on a conversation", () => {
     return () => readFileSync(said, "utf8").trim().split("\n").map((line) => Schema.decodeSync(Said)(line));
   };
   const ask = { instanceId: "claude" };
+  const agy = { instanceId: "agy" };
+  /** An `agy`, which cannot copy a conversation. Answers with how each call of it was asked. */
+  const callsOfAgy = () => {
+    const bin = tempDir();
+    fakeProgram(bin, "agy", [
+      `printf '%s' "$*" > "${bin}/call-$$"`,
+      `echo '{"event":"result","result":{"conversation_id":"native-agy","response":"Done"}}'`,
+    ]);
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    const howAsked = (call: string) => (call.includes("--conversation native-agy") ? "goes on" : call.includes("<your-answer>") ? "is told" : "is new");
+    return () => readdirSync(bin).filter((name) => name.startsWith("call-")).map((name) => howAsked(readFileSync(join(bin, name), "utf8"))).sort();
+  };
+  /** An operator writes to the agent after its answer, and the agent answers that too. */
+  const writeAfter = async ({ client, runId }: Awaited<ReturnType<typeof claimed>>, sessionId: string) => {
+    await run(client.postAgentMessage(runId, { sessionId, stageId: "draft", role: "user", contentText: "Make it a poem" }));
+    await run(client.postAgentMessage(runId, { sessionId, stageId: "draft", role: "assistant", contentText: "A poem" }));
+  };
 
   // @spec INV-WF-035
   it("asks a copy of the agent's own conversation, so that two steps can carry on from one answer", async () => {
@@ -401,6 +673,132 @@ describe("carrying on a conversation", () => {
     expect(agentThread.filter(({ session_id }) => session_id === shorter.thread.sessionId).map(({ content_text }) => content_text)[0]).toBe("Shorten it");
   });
 
+  // @spec INV-DISPATCH-060
+  it("still finds the agent's own conversation when the control plane's reply to a message was lost", async () => {
+    const said = talking();
+    const { step, thread: transcript, srv } = await claimed();
+    const elsewhere = globalThis.fetch;
+    const lost: Array<string> = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const response = await elsewhere(input, init);
+      const { pathname } = new URL(input instanceof Request ? input.url : input);
+      if (init?.method !== "POST" || !pathname.endsWith("/messages")) return response;
+      const role = /"role":"(\w+)"/.exec(typeof init.body === "string" ? init.body : "")?.[1] ?? "";
+      // The first reply to the question, and to the answer.
+      if (lost.includes(role)) return response;
+      lost.push(role);
+      throw new Error("socket hang up");
+    });
+    const { thread } = await run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    expect(lost).toEqual(["user", "assistant"]);
+    expect((await transcript()).agentThread.map(({ role, content_text }) => [role, content_text])).toEqual([["user", "Write"], ["assistant", "Answer 1"]]);
+    expect(srv.db.raw.prepare("SELECT COUNT(*) AS n FROM factory_events WHERE event_type = 'agent_message_recorded'").get()).toEqual({ n: 2 });
+    await run((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }));
+    expect(said().at(-1)?.args).toContain("--resume=native-1");
+  });
+
+  /** An agent that a key pays for, and a control plane that gives these answers to the agent's own messages before it takes one. */
+  const answersRefused = (statuses: ReadonlyArray<number>, onAnswer: () => void = () => undefined) => {
+    const left = [...statuses];
+    const sent = { answers: 0 };
+    fakeCredential(() => ({ providerId: "claude", authMode: "api_key", apiKey: "a-test-key" }));
+    interceptFetch((url, init) => {
+      if (init?.method !== "POST" || !url.endsWith("/messages") || !(typeof init.body === "string" && init.body.includes('"role":"assistant"'))) return undefined;
+      sent.answers += 1;
+      onAnswer();
+      const status = left.shift();
+      return status === undefined ? undefined : Response.json({ error: { code: "x", message: "Not taken" } }, { status });
+    });
+    return sent;
+  };
+  const priced = 'console.log(JSON.stringify({type:"result",session_id:"native-"+n,result:"Answer "+n,total_cost_usd:0.02}));process.exit(0);';
+
+  /** Counts as Claude Code does: a conversation that is carried on, or copied, goes on from what it had come to. */
+  const counting = `const kept=(id)=>require("node:path").join(__dirname,"count-"+id),from=/--resume=(\\S+)/.exec(args)?.[1];
+    const turns=1+(from?Number(fs.readFileSync(kept(from),"utf8")):0);
+    fs.writeFileSync(kept("native-"+n),String(turns));
+    const modelUsage={"claude-sonnet-9":{inputTokens:100*turns,outputTokens:20*turns}};
+    console.log(JSON.stringify({type:"result",session_id:"native-"+n,result:"Answer "+n,total_cost_usd:0.02*turns,usage:{input_tokens:100,output_tokens:20},modelUsage}));
+    process.exit(0);`;
+
+  // Each step that carried a conversation on was billed for all the steps before it as well.
+  // @spec INV-DUR-070
+  it("bills a step for what it added to the conversation it carries on, and not for what came before", async () => {
+    const said = talking(counting);
+    const { step, costs } = await claimed();
+    answersRefused([]);
+    const { thread } = await run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    const shorter = await run((await step("shorten")).askAgent({ ...ask, prompt: "Shorten it", thread }));
+    await run((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread: shorter.thread }));
+    expect(said().map(({ args }) => /--resume=(\S+)/.exec(args)?.[1])).toEqual([undefined, "native-1", "native-2"]);
+    expect(costs).toEqual([["draft", 2_000, "claude"], ["shorten", 2_000, "claude"], ["fix", 2_000, "claude"]]);
+  });
+
+  // An older worker did not keep the count with its answer.
+  // @spec INV-DUR-070
+  it("books no cost that it cannot tell from that of the steps before, and buys nothing more under a cap", async () => {
+    talking(counting);
+    const { step, costs, srv } = await claimed({ spendLimits: { perRunMaxMillicents: 100_000, allowedBilledProviders: ["claude"], runSpentMillicents: 0 } });
+    answersRefused([]);
+    const { thread } = await run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    srv.db.raw.exec("UPDATE agent_messages SET metadata_json = json_remove(metadata_json, '$.conversationTotal')");
+    await run((await step("shorten")).askAgent({ ...ask, prompt: "Shorten it", thread }));
+    expect(costs).toEqual([["draft", 2_000, "claude"], ["shorten", 0, "claude"]]);
+    expect(await failureOf((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }))).toMatchObject({ signature: "spend_refused:unpriced" });
+  });
+
+  // The step was saved as finished, with a conversation that no later step could find.
+  // @spec INV-DISPATCH-061
+  it("keeps trying to store an answer for as long as the step's outcome is tried", async () => {
+    const said = talking(priced);
+    const { step } = await claimed({ retryBaseMs: 1 });
+    const sent = answersRefused([503, 503, 503, 503, 503, 503]);
+    const { thread } = await run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    expect(sent.answers).toBe(7);
+    await run((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }));
+    expect(said().at(-1)?.args).toContain("--resume=native-1");
+  });
+
+  // @spec INV-DISPATCH-061
+  it.each([
+    ["cannot be reached, so the step may be tried again", 503, { sent: 7, retryable: true }],
+    ["refuses it for good, so another try would only be paid for too", 413, { sent: 1, retryable: undefined }],
+  ])("does not finish a step whose answer is not stored, and says what it cost: the control plane %s", async (_, status, expected) => {
+    talking(priced);
+    const { step, costs, sessions } = await claimed({ retryBaseMs: 1 });
+    const sent = answersRefused(Array.from({ length: 20 }, () => status));
+    const refused = await failureOf((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    expect(refused.signature).toBe("agent_session_unavailable");
+    expect({ sent: sent.answers, retryable: refused.retryable }).toEqual(expected);
+    expect(costs).toEqual([["draft", 2_000, "claude"]]);
+    expect([...sessions]).toEqual([]);
+  });
+
+  // @spec INV-DISPATCH-061
+  it("reports what a turn cost whose answer came after the lease had moved on, and stores nothing of it", async () => {
+    talking(priced);
+    const { step, costs, srv, runId, thread: transcript } = await claimed({ retryBaseMs: 1 });
+    answersRefused([], () => srv.db.raw.prepare("UPDATE factory_runs SET leased_by_worker = 'w2' WHERE id = ?").run(runId));
+    expect(await failureOf((await step("draft")).askAgent({ ...ask, prompt: "Write" }))).toMatchObject({ signature: "lease_lost" });
+    expect(costs).toEqual([["draft", 2_000, "claude"]]);
+    expect((await transcript()).agentThread.map(({ role }) => role)).toEqual(["user"]);
+  });
+
+  // An operator can write while the agent works, and the answer then comes after that message.
+  // @spec INV-DISPATCH-061
+  it("carries on from the answer itself when an operator wrote while the agent worked", async () => {
+    talking("Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500);");
+    const { step, client, runId, sessions, thread: transcript } = await claimed();
+    const asking = run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    await vi.waitFor(async () => expect((await transcript()).agentThread).toHaveLength(1));
+    const sessionId = must((await transcript()).agentThread[0], "the question").session_id;
+    await run(client.postAgentMessage(runId, { sessionId, stageId: "draft", role: "user", contentText: "Shorter, please" }));
+    const { thread } = await asking;
+    expect(sessions.get("draft")).toBe(sessionId);
+    expect(thread.turn).toBe(2);
+    expect((await run((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }))).text).toBe("Answer 2");
+  });
+
   // @spec INV-WF-035
   it("tells the agent what was said when its folder, and so its conversation, is gone", async () => {
     const said = talking();
@@ -421,34 +819,36 @@ describe("carrying on a conversation", () => {
   // @spec INV-WF-035
   it("leaves out what was said after the thread's answer", async () => {
     const said = talking();
-    const { step, client, runId } = await claimed();
-    const { thread } = await run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
-    await run(client.postAgentMessage(runId, { sessionId: thread.sessionId, stageId: "draft", role: "user", contentText: "Make it a poem" }));
-    await run(client.postAgentMessage(runId, { sessionId: thread.sessionId, stageId: "draft", role: "assistant", contentText: "A poem" }));
-    await run((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }));
+    const held = await claimed();
+    const { thread } = await run((await held.step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    await writeAfter(held, thread.sessionId);
+    await run((await held.step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }));
     const { args = "", asked = "" } = said().at(-1) ?? {};
     expect(args).not.toContain("--resume");
     expect(asked).toContain("Answer 1");
     expect(asked).not.toContain("poem");
   });
 
+  // @spec INV-WF-035
+  it("leaves it out with an agent that cannot copy the conversation, too, which goes on in no other", async () => {
+    const calls = callsOfAgy();
+    const held = await claimed({ agents: ["agent:agy"] });
+    const { thread } = await run((await held.step("draft")).askAgent({ ...agy, prompt: "Write" }));
+    await writeAfter(held, thread.sessionId);
+    await run((await held.step("fix")).askAgent({ ...agy, prompt: "Fix it", thread }));
+    expect(calls()).toEqual(["is new", "is told"]);
+  });
+
+  // @spec INV-WF-035
   it("goes on in the same conversation with an agent that cannot copy it, for one step only", async () => {
-    const bin = tempDir();
-    fakeProgram(bin, "agy", [
-      `printf '%s' "$*" > "${bin}/call-$$"`,
-      `echo '{"event":"result","result":{"conversation_id":"native-agy","response":"Done"}}'`,
-    ]);
-    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    const calls = callsOfAgy();
     const { step } = await claimed({ agents: ["agent:agy"] });
-    const agy = { instanceId: "agy" };
     const { thread } = await run((await step("draft")).askAgent({ ...agy, prompt: "Write" }));
     const branches = await Promise.all(
       ["one", "two"].map(async (name) => (await run((await step(name)).askAgent({ ...agy, prompt: `Make ${name}`, thread }))).thread),
     );
     expect(branches.filter(({ sessionId }) => sessionId === thread.sessionId)).toMatchObject([{ turn: 3 }]);
-    const calls = readdirSync(bin).filter((name) => name.startsWith("call-")).map((name) => readFileSync(join(bin, name), "utf8"));
-    const howAsked = calls.map((call) => (call.includes("--conversation native-agy") ? "goes on" : call.includes("<your-answer>") ? "is told" : "is new"));
-    expect(howAsked.sort()).toEqual(["goes on", "is new", "is told"]);
+    expect(calls()).toEqual(["goes on", "is new", "is told"]);
   });
 
   it("starts anew when the agent has removed the conversation itself", async () => {
@@ -485,6 +885,7 @@ describe("running a command", () => {
     expect(ledger.total()).toBe(250);
   });
 
+  // @spec INV-WF-104
   it("may be tried again after exit 75, and not after any other failure", async () => {
     const { step, costs } = await claimed();
     const { runCommand } = await step("make");
@@ -495,8 +896,68 @@ describe("running a command", () => {
     expect(refused).toMatchObject({ signature: "command_exit_3" });
     expect(refused.message).toContain("no paper");
     expect(refused.retryable).toBeUndefined();
-    expect(await failureOf(runCommand({ command: node(`setInterval(()=>{},1000)`), timeoutSec: 0.3 }))).toMatchObject({ signature: "command_timeout" });
-    expect(await failureOf(runCommand({ command: node(`process.kill(process.pid,"SIGKILL")`) }))).toMatchObject({ signature: "command_exit_137" });
+    // Stopped by the same signal as one that something else ended, it would take as long again.
+    const late = await failureOf(runCommand({ command: node(`setInterval(()=>{},1000)`), timeoutSec: 0.3 }));
+    expect([late.signature, late.retryable]).toEqual(["command_timeout", undefined]);
+    const silent = await failureOf(runCommand({ command: node(`process.exit(3)`) }));
+    expect(silent.message).toMatch(/: it ended with 3 and did not say why$/);
+  });
+
+  // Such as the system, when memory runs out, or systemd, when it stops everything at once.
+  // @spec INV-WF-104
+  it("may be tried again when something else ended it, unless it buys something", async () => {
+    const { step } = await claimed();
+    const { runCommand } = await step("make");
+    const endedBy = (signal: string, spends?: string) => failureOf(runCommand({ command: node(`process.stderr.write("half way");process.kill(process.pid,"${signal}");setInterval(()=>{},1000)`), spends }));
+    const killed = await endedBy("SIGKILL");
+    expect(killed).toMatchObject({ signature: "command_exit_137", retryable: true });
+    expect(killed.message).toMatch(/node was ended by SIGKILL\. half way$/);
+    expect(await endedBy("SIGTERM")).toMatchObject({ signature: "command_exit_143", retryable: true });
+    // A shell says it with its exit code when a program of its script was ended so.
+    expect(await failureOf(runCommand({ command: ["sh", "-c", "exit 137"] }))).toMatchObject({ message: "sh was ended by SIGKILL.", retryable: true });
+    // It broke by itself, and would again.
+    expect((await endedBy("SIGSEGV")).retryable).toBeUndefined();
+    // It may have paid already.
+    expect((await endedBy("SIGKILL", "voice")).retryable).toBeUndefined();
+    const saidItsCost = node(`process.stdout.write('{"costMillicents":250}',()=>process.kill(process.pid,"SIGKILL"));setInterval(()=>{},1000)`);
+    expect((await failureOf(runCommand({ command: saidItsCost }))).retryable).toBeUndefined();
+  });
+
+  // @spec INV-WF-096
+  it("counts what it spent also when it printed too much to keep", async () => {
+    const { step, costs } = await claimed();
+    const { runCommand } = await step("voice");
+    const talkative = runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:250,providerId:"voice",words:"a".repeat(400000)}))`) });
+    expect(await failureOf(talkative)).toMatchObject({ signature: "output_too_long" });
+    expect(costs).toEqual([["voice", 250, "voice"]]);
+  });
+
+  // @spec INV-WF-095
+  it("keeps what it answered when its cost is no number, and counts a part of a millicent as a whole one", async () => {
+    const { step, costs } = await claimed();
+    const { runCommand } = await step("voice");
+    const say = (cost: string) => run(runCommand({ command: node(`process.stdout.write('{"costMillicents":${cost},"providerId":"voice"}')`) }));
+    expect(await say("null")).toContain("null");
+    expect(await say('"250"')).toContain("250");
+    expect(await say("-3")).toContain("-3");
+    await say("12.2");
+    expect(costs.filter(([, millicents]) => millicents !== 0)).toEqual([["voice", 13, "voice"]]);
+  });
+
+  // @spec INV-WF-097
+  it("is not started when it spends and the run may buy nothing more there, and is when it spends nothing", async () => {
+    const { step, costs } = await claimed({ spendLimits: { perRunMaxMillicents: 300, allowedBilledProviders: ["voice"], runSpentMillicents: 0 } });
+    const { runCommand } = await step("buy", 299);
+    const buy = (spends: string | undefined) => runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:250}))`), spends });
+    expect(await failureOf(buy("film"))).toMatchObject({ signature: "spend_refused:provider-blocked" });
+    expect(costs).toEqual([]);
+    await run(buy("voice"));
+    // It named nobody itself.
+    expect(costs).toEqual([["buy", 250, "voice"]]);
+    expect(await failureOf(buy("voice"))).toMatchObject({ signature: "spend_refused:per-run" });
+    expect(costs).toHaveLength(1);
+    // Such as ffmpeg, which has to go on at the limit.
+    expect(await run(runCommand({ command: node(`console.log("made")`) }))).toBe("made");
   });
 
   it("is stopped with its step, and what it had spent is still owed", async () => {
@@ -512,7 +973,7 @@ describe("running a command", () => {
   });
 });
 
-describe("publishing a file", () => {
+describe("publishing a file", { timeout: 30_000 }, () => {
   // @spec INV-WF-033
   it("sends it through the control plane when the worker has nowhere of its own, and it is served at once", async () => {
     const { step, base, runId } = await claimed();
@@ -537,9 +998,73 @@ describe("publishing a file", () => {
     const { step } = await claimed({ artifactsRoot: true });
     const { publishFile, folder } = await step("page");
     writeFileSync(join(folder, "page.md"), "# Tea");
-    const { uri } = await run(publishFile("page.md"));
+    const { uri, ...facts } = await run(publishFile("page.md"));
     expect(uri).toMatch(/\/attempt-2\/page-page-[0-9a-f]{12}\.md$/);
     expect(readFileSync(uri.replace("file://", ""), "utf8")).toBe("# Tea");
+    expect(facts).toEqual({ sha256: sha256Hex("# Tea"), mimeType: "text/markdown", bytes: 5 });
+  });
+
+  // A film's tool may still have been writing when the step published it.
+  // @spec INV-WF-033
+  it("says the hash and the size of the copy, whatever becomes of the step's own file", async () => {
+    const { step } = await claimed({ artifactsRoot: true });
+    const { publishFile, folder } = await step("film");
+    const own = join(folder, "film.bin");
+    writeFileSync(own, "a".repeat(4 * 1024 * 1024));
+    const publishing = Effect.runFork(publishFile("film.bin"));
+    writeFileSync(own, "rewritten");
+    const { uri, sha256, bytes } = await run(Fiber.join(publishing));
+    const kept = readFileSync(uri.replace("file://", ""));
+    expect({ sha256, bytes }).toEqual({ sha256: sha256Hex(kept), bytes: kept.byteLength });
+    expect(uri).toContain(sha256.slice(0, 12));
+    expect(readdirSync(dirname(uri.replace("file://", "")))).toEqual([uri.split("/").at(-1)]);
+  });
+
+  /** Refuses these paths with this status, and hands everything else on. */
+  const refusing = (path: RegExp, status: number) => {
+    const asked = { times: 0 };
+    interceptFetch((url, init) => {
+      if (init?.method !== "POST" || !path.test(new URL(url).pathname)) return undefined;
+      asked.times += 1;
+      return Response.json({ error: { code: "x", message: "Not taken" } }, { status });
+    });
+    return asked;
+  };
+
+  // Only the file a step returned was recorded. The others were found by their labels, which are extra.
+  // @spec INV-WF-043
+  it.each(["the shared folder", "R2"])("records every file it stores in %s, also when a file has no labels", async (where) => {
+    if (where === "R2") vi.stubGlobal("fetch", (await openFakeR2()).fetch);
+    refusing(/\/enrichments$/, 503);
+    const { step, srv, runId, base } = await claimed(where === "R2" ? { r2: true } : { artifactsRoot: true });
+    const { publishFile, folder } = await step("page");
+    const files = [["one.png", "same"], ["two.png", "same"], ["voice.flac", "sound"]] as const;
+    for (const [name, content] of files) writeFileSync(join(folder, name), content);
+    const published = await Promise.all(files.map(([name]) => run(publishFile(name))));
+    const recorded = await run(srv.runArtifacts.listForRun(runId));
+    expect(recorded.map(({ uri }) => uri).sort()).toEqual(published.map(({ uri }) => uri).sort());
+    if (where === "R2") return;
+    for (const [index, { uri }] of published.entries()) {
+      expect(await (await fetch(`${base}/v1/artifacts/${runId}/${uri.split("/").at(-1)}`)).text()).toBe(files[index]?.[1]);
+    }
+  });
+
+  // @spec INV-WF-043
+  it("may be tried again when the control plane cannot be told of the file", async () => {
+    const { step } = await claimed({ artifactsRoot: true, retryBaseMs: 1 });
+    const { publishFile, folder } = await step("page");
+    writeFileSync(join(folder, "page.md"), "# Tea");
+    const asked = refusing(/\/record-file$/, 503);
+    expect(await failureOf(publishFile("page.md"))).toMatchObject({ signature: "artifact_not_recorded", retryable: true });
+    expect(asked.times).toBe(7);
+  });
+
+  it("goes on with a control plane that has no records of files to add to", async () => {
+    const { step } = await claimed({ artifactsRoot: true });
+    const { publishFile, folder } = await step("page");
+    writeFileSync(join(folder, "page.md"), "# Tea");
+    refusing(/\/record-file$/, 404);
+    expect((await run(publishFile("page.md"))).bytes).toBe(5);
   });
 
   // @spec INV-WF-034
@@ -592,6 +1117,25 @@ describe("publishing a file", () => {
     }
   });
 
+  // @spec INV-WF-034
+  it("fails for good when the file cannot be read, wherever it would go", async () => {
+    for (const options of [{}, { artifactsRoot: true }] as const) {
+      const { step } = await claimed(options);
+      const { publishFile, folder } = await step("page");
+      writeFileSync(join(folder, "page.md"), "# Tea");
+      chmodSync(join(folder, "page.md"), 0);
+      // The administrator can read every file.
+      if (process.getuid?.() === 0) {
+        expect((await run(publishFile("page.md"))).bytes).toBe(5);
+        continue;
+      }
+      const refused = await failureOf(publishFile("page.md"));
+      expect(refused).toMatchObject({ signature: "artifact_unreadable" });
+      expect(refused.retryable).toBeUndefined();
+    }
+  });
+
+  // @spec INV-WF-034
   it("fails for good when the control plane refuses the file", async () => {
     const { step, srv, runId } = await claimed();
     const { publishFile, folder } = await step("page");

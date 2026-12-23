@@ -17,11 +17,11 @@ const rule = {
     schema: [],
     docs: {
       description:
-        "Prefer @effect/platform-node FileSystem and Command over raw node:fs and node:child_process in the CLI.",
+        "Files through Effect's FileSystem and programs through runProcess in the CLI, not through node:fs and node:child_process.",
     },
     messages: {
       platformIo:
-        "Avoid raw '{{specifier}}' in CLI code. Use @effect/platform-node (FileSystem, Command, Path) instead.",
+        "Avoid raw '{{specifier}}' in CLI code. Use Effect's FileSystem for files, and runProcess from @factorify/worker for programs.",
     },
   },
   create(context) {

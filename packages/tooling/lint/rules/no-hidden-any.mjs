@@ -1,5 +1,5 @@
 // @ts-check
-import { memberName, staticString } from "../context.mjs";
+import { effectNames, memberName, staticString } from "../context.mjs";
 
 const DECODE = "decode the text with a schema: Schema.decodeEffect(Schema.fromJsonString(TheSchema))(text).";
 
@@ -25,8 +25,8 @@ const UNCHECKED_BUILT_INS = new Map([
   ["Reflect.setPrototypeOf", "Reflect.setPrototypeOf changes what an object is behind its type. Use a class."],
 ]);
 
-/** Effect's own casts. */
-const EFFECT_CASTS = new Set(["cast", "hole"]);
+/** Effect's own casts, which "effect" itself exports as well. */
+const EFFECT_CASTS = new Set(["Function.cast", "Function.hole", "effect.cast", "effect.hole"]);
 
 /** Library calls whose type argument is believed, not checked: `sql<number>`...`` and the like. */
 const BELIEVED_TYPE_ARGUMENTS = new Map([
@@ -55,23 +55,11 @@ export default {
     },
   },
   create(context) {
-    const casts = new Set();
-    const modules = new Set(["Function"]);
-    for (const node of context.sourceCode.ast.body) {
-      if (node.type !== "ImportDeclaration") continue;
-      const source = staticString(node.source);
-      if (source !== "effect" && source !== "effect/Function") continue;
-      for (const binding of node.specifiers) {
-        if (binding.type === "ImportNamespaceSpecifier" && source === "effect/Function") modules.add(binding.local.name);
-        if (binding.type !== "ImportSpecifier" || binding.imported.type !== "Identifier") continue;
-        if (binding.imported.name === "Function") modules.add(binding.local.name);
-        if (EFFECT_CASTS.has(binding.imported.name)) {
-          casts.add(binding.local.name);
-          context.report({ node: binding, messageId: "cast" });
-        }
-      }
-    }
-
+    const fullNameOf = effectNames(context);
+    /** @param {import('../types.ts').AstNode} node */
+    const checkCast = (node) => {
+      if (EFFECT_CASTS.has(fullNameOf(node))) context.report({ node, messageId: "cast" });
+    };
     /** @param {import('../types.ts').AstNode | null | undefined} node @returns {string | undefined} */
     const nameOf = (node) => {
       if (node?.type === "Identifier") return node.name;
@@ -85,21 +73,19 @@ export default {
 
     return {
       MemberExpression(node) {
-        // `globalThis.JSON.parse` is `JSON.parse`.
-        const owner = nameOf(node.object);
-        const name = memberName(node);
-        if (owner === undefined || name === undefined) return;
-        if (owner === "JSON" && name === "parse") {
+        const name = fullNameOf(node);
+        if (name === "JSON.parse") {
           const call = node.parent;
           // On its own line it only checks that the text is JSON, and hands out nothing.
           const onlyChecks = call.type === "CallExpression" && call.callee === node && call.parent.type === "ExpressionStatement";
           if (!onlyChecks) context.report({ node, messageId: "parse" });
           return;
         }
-        if (modules.has(owner) && EFFECT_CASTS.has(name)) context.report({ node, messageId: "cast" });
-        const message = UNCHECKED_BUILT_INS.get(`${owner}.${name}`);
+        checkCast(node);
+        const message = UNCHECKED_BUILT_INS.get(name);
         if (message !== undefined) context.report({ node, messageId: "builtIn", data: { message } });
       },
+      ImportSpecifier: checkCast,
       VariableDeclarator(node) {
         // `const { parse } = JSON` would hide the name from the check above.
         if (node.id.type !== "ObjectPattern") return;

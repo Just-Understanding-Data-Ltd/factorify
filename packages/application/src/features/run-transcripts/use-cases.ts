@@ -1,0 +1,66 @@
+/**
+ * Run transcripts: the agent messages and live stream items of a run's sessions. Only the worker
+ * writes transcript items; an operator's message to the agent goes through `runs.resume`.
+ */
+import { Effect } from "effect";
+import { useCase } from "../../platform/use-case";
+import * as contract from "./contract";
+
+export const listRunMessages = useCase({
+  ...contract.listRunMessages,
+  deps: ["agentTranscripts"],
+  run: (deps, { runId, ...filter }) =>
+    deps.agentTranscripts.listMessages(runId, filter).pipe(Effect.map((messages) => ({ runId, messages }))),
+});
+
+export const recordRunMessage = useCase({
+  ...contract.recordRunMessage,
+  deps: ["dispatch", "agentTranscripts", "instrumentation", "bus"],
+  run: (deps, { runId, ...input }) =>
+    Effect.gen(function* () {
+      const run = yield* deps.dispatch.requireRun(runId);
+      const message = yield* deps.agentTranscripts.recordMessage(runId, input);
+      yield* deps.instrumentation.emit({
+        // One event, however often the worker sends the message.
+        eventId: `evt_${message.id}`,
+        eventType: "agent_message_recorded",
+        actor: input.role === "user" ? "operator" : "agent",
+        runId,
+        factoryId: run.factory_id,
+        stageId: input.stageId,
+        sessionId: input.sessionId,
+        payload: { messageId: message.id, role: message.role, mode: message.mode, turnIndex: message.turn_index },
+      });
+      deps.bus.emit("run.message", { runId, sessionId: input.sessionId, messageId: message.id });
+      return { ok: true as const, message };
+    }),
+});
+
+export const listRunStreamItems = useCase({
+  ...contract.listRunStreamItems,
+  deps: ["agentTranscripts"],
+  run: (deps, { runId, ...filter }) =>
+    deps.agentTranscripts.listStreamItems(runId, filter).pipe(Effect.map((items) => ({ runId, items }))),
+});
+
+export const recordRunStreamItem = useCase({
+  ...contract.recordRunStreamItem,
+  deps: ["dispatch", "agentTranscripts", "bus"],
+  run: (deps, { runId, ...input }) =>
+    Effect.gen(function* () {
+      yield* deps.dispatch.requireRun(runId);
+      const item = yield* deps.agentTranscripts.upsertStreamItem(runId, input);
+      deps.bus.emit("agent.stream", {
+        runId,
+        sessionId: item.session_id,
+        stageId: item.stage_id,
+        itemId: item.id,
+        itemType: item.item_type,
+        status: item.status,
+        title: item.title,
+      });
+      return { ok: true as const, item };
+    }),
+});
+
+export const runTranscriptUseCases = [listRunMessages, recordRunMessage, listRunStreamItems, recordRunStreamItem] as const;

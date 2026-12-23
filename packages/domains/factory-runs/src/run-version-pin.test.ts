@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { insertQueuedRootRun } from "./control-plane-runs";
-import { factoryRefusal, pinnedWorkflow, pinRunManifest } from "./run-version-pin";
+import { factoryRefusal, madeWith, pinnedWorkflow, pinRunManifest } from "./run-version-pin";
 import { openDurableWorkflowDb } from "./testing";
 
 const openDb = () => {
@@ -35,7 +35,7 @@ describe("run version pin", () => {
       manifestJson: JSON.stringify({ scheduleId: "sch_1", factoryVersion: "0", workflow: { name: "forged", version: 9 } }),
       createdAt: "then",
     });
-    const pinned = { scheduleId: "sch_1", factoryVersion: "2.1.0", workflow: { name: "article", version: 1 } };
+    const pinned = { scheduleId: "sch_1", factoryVersion: "2.1.0", workflow: { name: "article", version: 1 }, rubric: { id: null, version: null, passMark: 85, criteriaJson: null } };
     expect(Schema.decodeUnknownSync(Manifest)(manifestOf(raw, "run_sched_1"))).toEqual(pinned);
 
     raw.exec(`UPDATE factories SET version = '3.0.0', workflow_version = 2 WHERE id = 'f1'`);
@@ -43,18 +43,32 @@ describe("run version pin", () => {
     expect(pinnedWorkflow(pinRunManifest(db, "f1", "{}"))).toEqual({ name: "article", version: 2 });
     raw.exec(`DELETE FROM factories WHERE id = 'f1'`);
     expect(pinnedWorkflow(manifestOf(raw, "run_sched_1"))).toEqual(pinned.workflow);
-    raw.close();
+  });
+
+  // @spec INV-DUR-006
+  it("keeps the rubric it was created with, 85 and no criteria when its factory has none, over any the creator supplies", () => {
+    const { raw, db } = openDb();
+    raw.exec(`INSERT INTO rubrics (id, version, pass_threshold, criteria_json) VALUES ('rb72', '3', 72.5, '["clear"]');
+      INSERT INTO factories (id, default_rubric_id) VALUES ('judged', 'rb72'), ('unjudged', 'gone')`);
+    const rubricOf = (factoryId: string) => Schema.decodeUnknownSync(Manifest)(pinRunManifest(db, factoryId, '{"rubric":{"passMark":1}}'))["rubric"];
+    expect(rubricOf("judged")).toEqual({ id: "rb72", version: "3", passMark: 72.5, criteriaJson: '["clear"]' });
+    expect(rubricOf("unjudged")).toEqual({ id: null, version: null, passMark: 85, criteriaJson: null });
+    expect(rubricOf("nowhere")).toBeUndefined();
   });
 
   // @spec INV-DUR-006
   it("says why a factory cannot run, naming it, and pins no workflow a creator made up for one", () => {
-    const { db, raw } = openDb();
+    const { db } = openDb();
     expect(factoryRefusal(db, "f1")).toBeUndefined();
     expect(factoryRefusal(db, "old")).toContain('"old" has no workflow');
     expect(factoryRefusal(db, "gone")).toContain('no factory "gone"');
     const forged = JSON.stringify({ workflow: { name: "forged", version: 9 } });
     expect(pinnedWorkflow(pinRunManifest(db, "old", forged))).toBeUndefined();
     expect(pinnedWorkflow(pinRunManifest(db, "gone", forged))).toBeUndefined();
-    raw.close();
+  });
+
+  it("reads the arm's settings and the factory's version, and none where a manifest has none or cannot be read", () => {
+    expect(madeWith('{"config":{"tone":"dry"},"factoryVersion":"2"}')).toEqual({ settings: { tone: "dry" }, version: "2" });
+    for (const manifest of ['{"title":"x"}', "", "not json"]) expect(madeWith(manifest), manifest).toEqual({ settings: {}, version: null });
   });
 });

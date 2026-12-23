@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { Agent, agent, type AgentAnswer, type AgentOptions, type AgentThread, askAgent, judge, step, type StepContext, type StepError, workflow } from "./index";
+import { Agent, agent, type AgentAnswer, type AgentOptions, type AgentThread, askAgent, judge, step, StepContext, StepError, workflow } from "./index";
 import { testWorkflow } from "./testing";
 import type { Whom } from "./settings";
 
@@ -50,6 +50,25 @@ describe("agent", () => {
       }),
     ));
 
+  // @spec INV-WF-085
+  it("is told, and so is a handler, when an earlier attempt started the step and did not finish it", () =>
+    run(
+      Effect.gen(function* () {
+        const busy = new StepError({ signature: "busy", message: "It is busy", retryable: true });
+        const seen: Array<boolean> = [];
+        const send = step("send", StepContext.use(({ startedBefore }) => (seen.push(startedBefore) === 1 ? busy : Effect.succeed("sent"))));
+        const answers = [busy, "A draft"];
+        const test = yield* testWorkflow(workflow("w", options, () => Effect.andThen(send, agent("draft", { prompt: "Write." }))), {
+          input: null,
+          agent: () => answers.shift() ?? "",
+        });
+        expect(seen).toEqual([false, true]);
+        const cutOff = "An earlier try at this did not finish. Files it made and things it did may remain: check before you do them again.";
+        expect(test.asked()).toMatchObject([{ prompt: "Write." }, { prompt: `Write.\n\n${cutOff}`, cutOff }]);
+        expect(test.asked()[0]).not.toHaveProperty("cutOff");
+      }),
+    ));
+
   it("finds the data in an answer that wraps it, and asks again when it does not fit", () =>
     run(
       Effect.gen(function* () {
@@ -60,6 +79,27 @@ describe("agent", () => {
         });
         expect(test.state()).toEqual({ status: "finished", value: { facts: ["long"], sources: 1 } });
         expect(test.asked()).toHaveLength(3);
+      }),
+    ));
+
+  it("is not misled by a bracket before or after the data, and takes no part of an answer for the whole", () =>
+    run(
+      Effect.gen(function* () {
+        const asked = (text: string) =>
+          testWorkflow(workflow("w", options, () => Effect.map(research("rivers"), ({ value }) => value)), { input: null, maxAttempts: 1, agent: () => text });
+        for (const text of ['See [1]: {"facts":["long"],"sources":1}', '{"facts":["long"],"sources":1}\n\nFrom [a page](http://x).']) {
+          expect((yield* asked(text)).state(), text).toEqual({ status: "finished", value: { facts: ["long"], sources: 1 } });
+        }
+        const refused = yield* asked('{"facts":"long","sources":1} [1]');
+        expect(refused.state()).toMatchObject({ status: "failed", error: { signature: "answer_does_not_fit" } });
+        expect(JSON.stringify(refused.state())).toContain("facts");
+        const names = agent("names", { prompt: "Names?", returns: Schema.Array(Schema.String) });
+        const part = yield* testWorkflow(workflow("w", options, () => Effect.map(names, ({ value }) => value)), {
+          input: null,
+          maxAttempts: 1,
+          agent: () => '{"error":"no","partial":["a"]}',
+        });
+        expect(part.state()).toMatchObject({ status: "failed", error: { signature: "answer_does_not_fit" } });
       }),
     ));
 

@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { Schema } from "effect";
 import { expect, it } from "vitest";
 import { exceptionsOf } from "./loopholes";
-import { ALLOWED_EFFECT_APIS, EXCEPTIONS, OFF_EFFECT_DIAGNOSTICS, OFF_LINT_RULES } from "./pinned";
+import { ALLOWED_EFFECT_APIS, EXCEPTIONS, OFF_LINT_RULES } from "./pinned";
 import { SQL_STATEMENT } from "./rules/no-raw-sql.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -39,12 +39,11 @@ const stillNeeded = (rule: string): ReadonlySet<string> => {
 // Each list may only shrink. These numbers and pinned.ts go down with it, never up.
 it("allows no more exceptions than were reviewed", () => {
   expect([...EXCEPTIONS]).toEqual([
-    ["factorify/no-raw-sql", 7],
+    ["factorify/no-raw-sql", 2],
     ["factorify/no-overloads", 2],
     ["factorify/no-type-predicate", 2],
   ]);
   expect(OFF_LINT_RULES).toHaveLength(4);
-  expect(OFF_EFFECT_DIAGNOSTICS).toHaveLength(5);
   expect(ALLOWED_EFFECT_APIS.allowedExperimentalApis).toHaveLength(4);
   expect(ALLOWED_EFFECT_APIS.allowedUnstableApis).toHaveLength(8);
   for (const [rule, most] of EXCEPTIONS) {

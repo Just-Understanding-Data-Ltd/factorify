@@ -3,7 +3,7 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 /**
  * Tables of the control plane's SQLite database. Property keys equal the column names, so a selected row is the
  * snake_case record the control-plane HTTP API already serves. The columns, defaults and indexes
- * match the hand-written DDL in packages/application/src/control-plane/db/migrations.ts, which
+ * match the hand-written DDL in packages/application/src/platform/db/migrations.ts, which
  * drizzle-parity.test.ts checks until Drizzle migrations own this database.
  */
 
@@ -28,4 +28,19 @@ export const alerts = sqliteTable(
   (t) => [index("idx_alerts_dedupe").on(t.dedupe_key, t.created_at)],
 );
 
-export const controlPlaneTables = { alerts };
+/** What operators did. Triggers in the DDL reject UPDATE and DELETE. */
+export const auditLog = sqliteTable(
+  "audit_log",
+  {
+    id: text("id").primaryKey(),
+    actor: text("actor").notNull(),
+    action: text("action").notNull(),
+    resource_type: text("resource_type").notNull(),
+    resource_id: text("resource_id").notNull(),
+    detail_json: text("detail_json").notNull().default("{}"),
+    created_at: text("created_at").notNull(),
+  },
+  (t) => [index("idx_audit_keyset").on(t.created_at, t.id)],
+);
+
+export const controlPlaneTables = { auditLog, alerts };

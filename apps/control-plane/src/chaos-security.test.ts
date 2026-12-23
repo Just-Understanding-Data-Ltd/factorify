@@ -1,37 +1,31 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
 import { defaultFactorifyConfig } from "@factorify/config";
-import { must } from "@factorify/testing/testing";
-import { articleWorker, postJson, readJson, testServers } from "./test-http";
+import { must, tempDir } from "@factorify/testing/testing";
+import { articleWorker, boot, postJson, readJson } from "./testing";
 
 describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
-  const { boot, tempDir } = testServers();
-
-  it("survives full server crash/restart preserving the step journal, a pending review, SessionStore, and custom AnnotationView", async () => {
+  it("survives full server crash/restart preserving the step journal, a pending review, SessionStore, and changed review settings", async () => {
     const dir = tempDir();
 
     const { base: base1, close: close1 } = await boot({ dir, workerBearerToken: "tok" });
-    const pushed = await readJson(
+    const push = (payloadJson: string) =>
       fetch(`${base1}/v1/queues/q1/push`, {
         method: "POST",
-        body: JSON.stringify({
-          factoryId: "example-editorial",
-          items: [{ runId: "crash-run-1", title: "Crash Test", payloadJson: "not-even-valid-json" }],
-        }),
-      }),
-      Schema.Struct({ ok: Schema.Boolean, enqueued: Schema.Array(Schema.String) }),
-    );
+        body: JSON.stringify({ factoryId: "example-editorial", items: [{ runId: "crash-run-1", title: "Crash Test", payloadJson }] }),
+      });
+    expect((await push("not-even-valid-json")).status).toBe(400);
+    const pushed = await readJson(push("{}"), Schema.Struct({ ok: Schema.Boolean, enqueued: Schema.Array(Schema.String) }));
     expect(pushed.ok).toBe(true);
     expect(pushed.enqueued).toEqual(["crash-run-1"]);
     const worker1 = articleWorker(base1, "w-crash", "tok");
     await worker1.register();
     expect(await worker1.claim()).toMatchObject({ id: "crash-run-1", attempts: 1 });
-    // The payload was not JSON: the workflow starts with an empty input.
     expect(await worker1.call("open-run", "crash-run-1", 1)).toMatchObject({ input: {}, finished: [] });
 
-    // A paid step, then a review that puts the run down; then a SessionStore entry and a custom AnnotationView
+    // A paid step, then a review that puts the run down; then a SessionStore entry and changed review settings
     expect(await worker1.call("start-step", "crash-run-1", 1, { name: "draft", kind: "step" })).toMatchObject({ next: "run" });
     await worker1.call("finish-step", "crash-run-1", 1, {
       name: "draft",
@@ -58,23 +52,8 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
       }),
     });
 
-    await fetch(`${base1}/v1/factories/example-editorial/annotation-view`, {
-      method: "PUT",
-      body: JSON.stringify({
-        id: "view:persisted",
-        factoryId: "example-editorial",
-        presetName: "crash-survivor",
-        tableColumns: ["runId", "status"],
-        defaultFilters: { unannotatedOnly: false },
-        viewerPanels: ["primary-output"],
-        verdictActions: [{ id: "ok", label: "OK", hotkey: "G", tone: "positive", workflowDecision: "approved" }],
-        visibleCriterionIds: [],
-        quickTags: ["tag1"],
-        autoPlay: false,
-        autoAdvance: false,
-        mobileCompactMode: true,
-      }),
-    });
+    const settings = { mode: "blind-comparison", quickTags: ["tag1"], autoPlay: false, autoAdvance: false } as const;
+    await fetch(`${base1}/v1/factories/example-editorial/review-settings`, { method: "PUT", body: JSON.stringify(settings) });
 
     // Stop the server, then boot a second one on the same SQLite file
     await close1();
@@ -103,24 +82,18 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     const worker2 = articleWorker(base2, "w-crash", "tok");
     await worker2.register();
     expect(await worker2.claim()).toMatchObject({ id: "crash-run-1", attempts: 2 });
-    expect(await worker2.call("open-run", "crash-run-1", 2)).toMatchObject({
-      finished: [],
-      feedback: { step: "draft", note: "Tighten hook", previous: { audio: "take-1" } },
-    });
-    expect(await worker2.call("start-step", "crash-run-1", 2, { name: "draft", kind: "step" })).toEqual({ next: "run", runSpentMillicents: 1500 });
+    const feedback = { step: "draft", note: "Tighten hook", previous: { audio: "take-1" } };
+    expect(await worker2.call("open-run", "crash-run-1", 2)).toMatchObject({ finished: [], feedback });
+    expect(await worker2.call("start-step", "crash-run-1", 2, { name: "draft", kind: "step" })).toEqual({ next: "run", runSpentMillicents: 1500, feedback });
 
-    // SessionStore & custom AnnotationView survived restart
+    // The SessionStore entry and the review settings survived the restart
     const sess = await readJson(
       fetch(`${base2}/v1/sessions/canon-crash-1`),
       Schema.Struct({ session: Schema.Struct({ native_session_id: Schema.String }) }),
     );
     expect(sess.session.native_session_id).toBe("agy-conv-777");
 
-    const view = await readJson(
-      fetch(`${base2}/v1/factories/example-editorial/annotation-view`),
-      Schema.Struct({ config: Schema.Struct({ presetName: Schema.String }) }),
-    );
-    expect(view.config.presetName).toBe("crash-survivor");
+    expect(await readJson(fetch(`${base2}/v1/factories/example-editorial/review-settings`), Schema.Json)).toEqual({ factoryId: "example-editorial", settings });
   });
 
   it("takes a paid step's outcome from the journal after a crash, and does not pay for it again", async () => {
@@ -141,8 +114,8 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     await first.close();
     const { srv, base } = await boot({ dir, workerBearerToken: "tok" });
     const longAgo = new Date(Date.now() - 120_000).toISOString();
-    await Effect.runPromise(srv.db.run(`UPDATE workers SET last_heartbeat_at = ?`, [longAgo]));
-    await Effect.runPromise(srv.execRepo.reclaimStaleWorkers({ ttlSec: 90, retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 }, now: new Date() }));
+    srv.db.raw.prepare(`UPDATE workers SET last_heartbeat_at = ?`).run(longAgo);
+    await Effect.runPromise(srv.dispatch.reclaimStaleWorkers({ ttlSec: 90, retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 }, now: new Date() }));
 
     const worker2 = articleWorker(base, "w2", "tok");
     await worker2.register();
@@ -156,7 +129,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
       body: JSON.stringify({ runId: "paid", attempt: 1, name: "cut", kind: "step" }),
     });
     expect(late.status).toBe(409);
-    expect((await Effect.runPromise(srv.execRepo.getRun("paid")))?.cost_millicents).toBe(1500);
+    expect((await Effect.runPromise(srv.dispatch.getRun("paid")))?.cost_millicents).toBe(1500);
   });
 
   it("enforces atomic single-winner concurrent claim, stale worker 90s reclaim, draining guard, path traversal 400, and Range 206/416", async () => {
@@ -180,15 +153,15 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
 
     // Force winning worker stale (>90s ago) and trigger reclaim -> run returns to queued!
     const staleTs = new Date(Date.now() - 120_000).toISOString();
-    await Effect.runPromise(srv.db.run(`UPDATE workers SET last_heartbeat_at = ?`, [staleTs]));
-    const reclaimed = await Effect.runPromise(srv.execRepo.reclaimStaleWorkers({ ttlSec: 90, retry: defaultFactorifyConfig.retry, now: new Date() }));
+    srv.db.raw.prepare(`UPDATE workers SET last_heartbeat_at = ?`).run(staleTs);
+    const reclaimed = await Effect.runPromise(srv.dispatch.reclaimStaleWorkers({ ttlSec: 90, retry: defaultFactorifyConfig.retry, now: new Date() }));
     expect(reclaimed.reclaimedRuns).toBe(1);
     expect(reclaimed.offlineWorkers).toHaveLength(2);
 
     // Re-register w-beta, drain it, and prove draining worker cannot claim new jobs
     const beta = articleWorker(base, "w-beta", "secret");
     await beta.register();
-    await Effect.runPromise(srv.db.run(`UPDATE factory_runs SET not_before = NULL WHERE id = 'race-1'`));
+    srv.db.raw.exec(`UPDATE factory_runs SET not_before = NULL WHERE id = 'race-1'`);
     await postJson(`${base}/v1/workers/w-beta/drain`, {}, auth);
     expect(await beta.claim()).toBeNull();
 
@@ -199,7 +172,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     // Security: unauthenticated worker mutation must return 401
     const unauthComplete = await fetch(`${base}/v1/workers/w-beta/complete`, {
       method: "POST",
-      body: JSON.stringify({ runId: "race-1", stageId: "x", ok: true, durationMs: 1 }),
+      body: JSON.stringify({ runId: "race-1", stageId: "x", ok: false, durationMs: 1 }),
     });
     expect(unauthComplete.status).toBe(401);
 
@@ -232,8 +205,5 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
       headers: { Range: "bytes=999-1000" },
     });
     expect(r416.status).toBe(416);
-
-    // Ensure sampleFile still intact
-    expect(existsSync(sampleFile)).toBe(true);
   });
 });

@@ -1,8 +1,8 @@
 export * from "./api";
 export * from "./run-config";
-export * from "./approval-gate";
 export * from "./schedule";
 export * from "./payload-schema";
+export * from "./input-fields";
 export * from "./json-path";
 export * from "./webhook-trigger";
 export * from "./benchmark";
@@ -10,3 +10,4 @@ export * from "./workflow-schedules";
 export * from "./webhook-triggers";
 export * from "./benchmark-suites";
 export * from "./workflow-views";
+export * from "./factory-definitions";

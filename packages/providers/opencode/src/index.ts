@@ -25,7 +25,6 @@ export const openCodeAgent: AcpAgent = {
   info: openCodeInfo,
   bin: "opencode",
   args: ["acp"],
-  images: true,
   tools: true,
   homeVariable: undefined,
   safeguards: [],
@@ -34,7 +33,7 @@ export const openCodeAgent: AcpAgent = {
     hosts: [],
     command: "opencode auth login",
     // Listing its accounts could start its background service.
-    status: installedStatus("opencode"),
+    status: installedStatus,
   },
   isolateHome: (realHome, isolatedHome, hasTools) => {
     // Turns with and without tools may run at the same time.

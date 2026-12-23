@@ -14,75 +14,23 @@
  * `requestRunCancel` and `terminateRun` are their own BEGIN IMMEDIATE transaction. Announcing the
  * returned events is the caller's job, after commit.
  */
-import { Data, Effect } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
-import type { WorkflowSignal } from "./durable-workflow";
+import type { Effect } from "effect";
+import { type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
-import { closeRunScope, pendingCancelRequest, type RunControlRequest } from "./run-scope";
-import {
-  cancelRun,
-  CLEAR_RUN_LEASE,
-  OPEN_RUN_STATUSES,
-  transitionEvents,
-  transitionRun,
-  type RunStatus,
-} from "./run-state-machine";
+import { closeRunScope, type RunControlRequest } from "./run-scope";
+import { cancelRun, CLEAR_RUN_LEASE, type RunCancelOutcome, transitionEvents, transitionRun } from "./run-state-machine";
+import { OPEN_RUN_STATUSES, type RunStatus } from "./run-status";
 
-export class RunCancellationError extends Data.TaggedError("RunCancellationError")<{
-  readonly code: "not_found" | "conflict" | "db_error";
-  readonly message: string;
-}> {}
-
-export type RunCancelOutcome =
-  | {
-      readonly status: "cancelled";
-      readonly fromStatus: RunStatus;
-      /** Every event the cancel recorded, in append order: the run's descendants' first, its own last. */
-      readonly events: ReadonlyArray<FactoryEventEnvelope>;
-    }
-  | {
-      readonly status: "cancel_requested";
-      readonly fromStatus: "running";
-      readonly signal: WorkflowSignal;
-      /** True when the run already held a cancel request: it is returned and nothing is written. */
-      readonly duplicate: boolean;
-      readonly events: ReadonlyArray<FactoryEventEnvelope>;
-    };
-
-export interface RunTerminateOutcome {
+interface RunTerminateOutcome {
   readonly fromStatus: RunStatus;
   /** Every event the termination recorded, in append order: the run's descendants' first, its own last. */
   readonly events: ReadonlyArray<FactoryEventEnvelope>;
 }
 
-/**
- * Close the scope of a running run that a completion has just ended cancelled because it held a
- * cancel request (INV-DUR-007), in the completion's transaction: consume the request and cancel its
- * open activities. Returns the request (who asked and why).
- */
-export const finishCancelRequest = (db: ControlPlaneSqlite, runId: string, at: string): WorkflowSignal | undefined => {
-  const request = pendingCancelRequest(db, runId);
-  closeRunScope(db, runId, at);
-  return request;
-};
-
-const refusal = (runId: string, currentStatus: string | null, action: string): RunCancellationError =>
+const refusal = (runId: string, currentStatus: string | null, action: string): ControlPlaneError =>
   currentStatus === null
-    ? new RunCancellationError({ code: "not_found", message: `Run "${runId}" not found` })
-    : new RunCancellationError({
-        code: "conflict",
-        message: `Run "${runId}" is ${currentStatus} and cannot be ${action}`,
-      });
-
-const IMMEDIATE = { behavior: "immediate" } as const;
-
-const attempt = sqliteAttempt((failure) => new RunCancellationError(failure));
-
-/** Run a transaction; a refusal it returns fails the effect, as does a SQLite error. */
-const runTransaction = <A>(transaction: () => A | RunCancellationError): Effect.Effect<A, RunCancellationError> =>
-  attempt("tx", transaction).pipe(
-    Effect.flatMap((result) => (result instanceof RunCancellationError ? Effect.fail(result) : Effect.succeed(result))),
-  );
+    ? refuse("not_found", `Run "${runId}" not found`)
+    : refuse("conflict", `Run "${runId}" is ${currentStatus} and cannot be ${action}`);
 
 /**
  * Cancel a run inside the caller's transaction (INV-DUR-007, INV-DUR-008). A run no worker holds
@@ -93,30 +41,17 @@ const runTransaction = <A>(transaction: () => A | RunCancellationError): Effect.
 export const cancelRunInTransaction = (
   db: ControlPlaneSqlite,
   request: RunControlRequest,
-): RunCancelOutcome | RunCancellationError => {
-  const result = cancelRun(db, request, () => closeRunScope(db, request.runId, request.at));
-  switch (result.kind) {
-    case "cancelled":
-      return { status: "cancelled", fromStatus: result.fromStatus, events: result.events };
-    case "requested":
-      return {
-        status: "cancel_requested",
-        fromStatus: "running",
-        signal: result.signal,
-        duplicate: result.duplicate,
-        events: result.events,
-      };
-    case "refused":
-      return refusal(request.runId, result.currentStatus, "cancelled");
-  }
+): RunCancelOutcome | ControlPlaneError => {
+  const result = cancelRun(db, request);
+  return result.status === "refused" ? refusal(request.runId, result.currentStatus, "cancelled") : result;
 };
 
 /** Cancel a run in its own BEGIN IMMEDIATE transaction; see cancelRunInTransaction. */
 export const requestRunCancel = (
   db: ControlPlaneSqlite,
   request: RunControlRequest,
-): Effect.Effect<RunCancelOutcome, RunCancellationError> =>
-  runTransaction(() => db.transaction((tx) => cancelRunInTransaction(tx, request), IMMEDIATE));
+): Effect.Effect<RunCancelOutcome, ControlPlaneError> =>
+  inTransaction(db, (tx) => cancelRunInTransaction(tx, request));
 
 /**
  * Terminate a run (INV-DUR-009, INV-DUR-008): any open run ends terminated at once, off its worker,
@@ -127,22 +62,20 @@ export const requestRunCancel = (
 export const terminateRun = (
   db: ControlPlaneSqlite,
   request: RunControlRequest,
-): Effect.Effect<RunTerminateOutcome, RunCancellationError> =>
-  runTransaction(() =>
-    db.transaction((tx): RunTerminateOutcome | RunCancellationError => {
-      const result = transitionRun(tx, {
-        runId: request.runId,
-        from: OPEN_RUN_STATUSES,
-        to: "terminated",
-        kind: "terminate",
-        actor: request.actor,
-        reason: request.reason,
-        set: CLEAR_RUN_LEASE,
-        at: request.at,
-        sideWrites: () => closeRunScope(tx, request.runId, request.at, "terminated"),
-      });
-      return result.ok
-        ? { fromStatus: result.fromStatus, events: transitionEvents(result) }
-        : refusal(request.runId, result.currentStatus, "terminated");
-    }, IMMEDIATE),
-  );
+): Effect.Effect<RunTerminateOutcome, ControlPlaneError> =>
+  inTransaction(db, (tx) => {
+    const result = transitionRun(tx, {
+      runId: request.runId,
+      from: OPEN_RUN_STATUSES,
+      to: "terminated",
+      kind: "terminate",
+      actor: request.actor,
+      reason: request.reason,
+      set: CLEAR_RUN_LEASE,
+      at: request.at,
+      sideWrites: () => closeRunScope(tx, request.runId, request.at, "terminated"),
+    });
+    return result.ok
+      ? { fromStatus: result.fromStatus, events: transitionEvents(result) }
+      : refusal(request.runId, result.currentStatus, "terminated");
+  });

@@ -4,26 +4,20 @@
  * terminal status), forgets what is to be done again, supersedes pending approval gates and records
  * one run_reset event, all in one transaction.
  */
-import { sql } from "drizzle-orm";
-import { Schema } from "effect";
-import type { ControlPlaneSqlite } from "@factorify/runtime";
-import { isNote } from "@factorify/sdk/protocol";
-import { cancelRunInTransaction, RunCancellationError } from "./run-cancellation";
-import { entriesFrom, forgetEntries, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
-import { supersedeRefsForSteps } from "./run-external-refs";
-import { supersedePendingApprovals } from "./stale-run-work";
-import {
-  CLEAR_RUN_LEASE,
-  isLegalRunTransition,
-  isRunStatus,
-  isTerminalRunStatus,
-  transitionRun,
-  type RunColumnPatch,
-  type RunStatus,
-} from "./run-state-machine";
+import { and, eq, gte, isNotNull, lt, or } from "drizzle-orm";
+import { ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
+import { isNote, VALUE_UNREADABLE, type Wait } from "@factorify/sdk/protocol";
+import { endedAttempts } from "./run-attempts";
+import { cancelRunInTransaction } from "./run-cancellation";
+import { approvedByPerson, asEntryRow, entriesFrom, entryOutcome, forgetEntries, lastForgotten, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
+import { supersedeExternalRefs } from "./run-external-refs";
+import { supersedePendingApprovals } from "./run-scope";
+import { CLEAR_RUN_LEASE, isLegalRunTransition, transitionRun, type RunColumnPatch } from "./run-state-machine";
+import { isRunStatus, isTerminalRunStatus, type RunStatus } from "./run-status";
 import { pinnedWorkflow } from "./run-version-pin";
 import { recordDecidedGate, recordRunScore } from "./run-progress";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
+import { approvalGates, factoryRuns, workflowJournal } from "./schema";
 
 export interface RunResetPlan {
   readonly runId: string;
@@ -41,28 +35,24 @@ export interface RunResetPlan {
   readonly sentBackTo: string | undefined;
 }
 
-export interface RunResetRefusal {
+interface RunResetRefusal {
   readonly ok: false;
   readonly code: "not_found" | "conflict" | "bad_request";
   readonly message: string;
 }
 
-const RunRows = Schema.Array(
-  Schema.Struct({
-    status: Schema.String,
-    current_stage: Schema.String,
-    queue_id: Schema.String,
-    factory_id: Schema.String,
-    arm_id: Schema.String,
-    arm_reward: Schema.NullOr(Schema.Number),
-    manifest_json: Schema.String,
-  }),
-);
+/** The signal that a run failed with because its value could not be read, if that is how its last attempt ended. */
+export const unreadSignal = (db: ControlPlaneSqlite, runId: string, live: ReadonlyArray<RunEntryRow>): RunEntryRow | undefined => {
+  const failure = endedAttempts(db, runId).at(-1)?.failure;
+  return failure?.errorSignature === VALUE_UNREADABLE
+    ? live.find(({ kind, activity_name }) => kind === "signal" && activity_name === failure.errorStep)
+    : undefined;
+};
 
 /**
  * What a run does again. Going back to an entry forgets it and every entry that started
- * after it finished. A run that ended without passing also forgets the entries that failed, so
- * resuming it with no target tries those again and keeps everything else.
+ * after it finished. A run that ended without passing also forgets the entries that failed, and a signal that
+ * failed it because it could not be read, so resuming it with no target tries those again and keeps everything else.
  */
 const planAgain = (
   db: ControlPlaneSqlite,
@@ -76,26 +66,42 @@ const planAgain = (
   const target = live.find((entry) => entry.activity_name === toStage);
   // A step the run was already sent back past, and has not done again yet, may be named once more.
   if (toStage !== undefined && !target && !listRunEntries(db, run.runId).some((entry) => entry.name === toStage)) return undefined;
-  const failed = isTerminalRunStatus(run.status) && run.status !== "passed" ? live.filter((entry) => entry.status === "failed") : [];
+  const unread = run.status === "failed" ? unreadSignal(db, run.runId, live) : undefined;
+  const failed = isTerminalRunStatus(run.status) && run.status !== "passed" ? live.filter((entry) => entry.status === "failed" || entry === unread) : [];
   const again = new Set([...failed, ...(target ? (params.invalidateDownstream ? entriesFrom(live, target) : [target]) : [])]);
-  const sentBackTo = toStage ?? failed[0]?.activity_name;
+  // The run may have got over the failures before the last one.
+  const sentBackTo = toStage ?? failed.at(-1)?.activity_name;
   return { toStage: sentBackTo ?? run.currentStage, entries: live.filter((entry) => again.has(entry)), sentBackTo };
 };
 
 /**
- * Check a reset without writing anything: the run exists, may be reset from its status (any but
- * running), carries out a workflow, and has `toStage` in its journal. A reset that names no step
- * tries again what failed.
+ * Check a reset without writing anything: the run exists, still has its history (INV-DUR-050), may be reset from its
+ * status (any but running), carries out a workflow, and has `toStage` in its journal. A reset that names no step tries
+ * again what failed.
  */
 export const planRunReset = (
   db: ControlPlaneSqlite,
   params: { readonly runId: string; readonly toStage?: string | undefined; readonly invalidateDownstream: boolean },
 ): { readonly ok: true; readonly plan: RunResetPlan } | RunResetRefusal => {
   const { runId, toStage } = params;
-  const [run] = Schema.decodeUnknownSync(RunRows)(
-    db.all(sql`SELECT status, current_stage, queue_id, factory_id, arm_id, arm_reward, manifest_json FROM factory_runs WHERE id = ${runId}`),
-  );
+  const run = db
+    .select({
+      status: factoryRuns.status,
+      current_stage: factoryRuns.current_stage,
+      queue_id: factoryRuns.queue_id,
+      factory_id: factoryRuns.factory_id,
+      arm_id: factoryRuns.arm_id,
+      arm_reward: factoryRuns.arm_reward,
+      manifest_json: factoryRuns.manifest_json,
+      history_pruned_at: factoryRuns.history_pruned_at,
+    })
+    .from(factoryRuns)
+    .where(eq(factoryRuns.id, runId))
+    .get();
   if (!run) return { ok: false, code: "not_found", message: `Run "${runId}" not found` };
+  if (run.history_pruned_at !== null) {
+    return { ok: false, code: "conflict", message: `The history of run "${runId}" was deleted, so it cannot go on from where it was. Queue its input again as a new run` };
+  }
   const fromStatus = run.status;
   if (!isRunStatus(fromStatus) || !isLegalRunTransition(fromStatus, "queued", "reset")) {
     return {
@@ -135,8 +141,9 @@ export const planRunReset = (
 /**
  * Forget what a plan runs again, in the caller's transaction. A child run that a forgotten entry
  * still waited on is cancelled, because the workflow starts a new one when it gets there. The run's
- * score becomes that of the last verdict that stands. Returns what the event of it records, which says
- * whether finished work is done again and not only what failed, and the other events recorded.
+ * score becomes that of the last verdict that stands. Returns the other events recorded, and what the event
+ * of it says: `replacedWork` is true when finished work is done again and not only what failed, unless all
+ * that the run had published stands.
  */
 export const forgetPlanned = (
   db: ControlPlaneSqlite,
@@ -155,21 +162,17 @@ export const forgetPlanned = (
   const events = entries.flatMap((entry) => {
     if (entry.child_run_id === null || entry.finished_seq !== null) return [];
     const cancelled = cancelRunInTransaction(db, { runId: entry.child_run_id, ...by, reason: "parent_sent_back" });
-    return cancelled instanceof RunCancellationError ? [] : cancelled.events;
+    return cancelled instanceof ControlPlaneError ? [] : cancelled.events;
   });
-  const replacedWork = entries.some(({ status }) => status === "completed");
-  supersedeRefsForSteps(db, {
-    runId: plan.runId,
-    stepNames: entries.map(({ activity_name }) => activity_name),
-    replacedWork,
-    at: by.at,
-  });
-  return { detail: { invalidatedJournalKeys: JSON.stringify(keys), replacedWork }, events };
+  // A signal is no work, and a run that failed made nothing of it.
+  const replacedWork = entries.some(({ kind, status }) => status === "completed" && !(kind === "signal" && plan.fromStatus === "failed"));
+  const stillPublished = supersedeExternalRefs(db, { runId: plan.runId, stepNames: entries.map(({ activity_name }) => activity_name), replacedWork, at: by.at });
+  return { detail: { invalidatedJournalKeys: JSON.stringify(keys), replacedWork: replacedWork && !stillPublished }, events };
 };
 
 /**
  * Apply a planned reset: re-queue the run at the target step (with `set`, for example a new queue
- * or priority), forget the planned entries, supersede pending gates and record
+ * or priority), forget the planned entries and what people said of the result, supersede pending gates and record
  * run_reset with the journal keys it forgot. `note` is what the operator asked for: the step a
  * workflow was sent back to is given it. A conflict, writing nothing, when the run's status
  * changed since the plan.
@@ -183,13 +186,24 @@ export const applyRunReset = (
   | RunResetRefusal => {
   const { runId, toStage } = plan;
   const cancelledChildren: Array<FactoryEventEnvelope> = [];
+  // What was said of the result is about what the run was until now. What a review approved, it still is.
+  const kept = liveEntries(db, runId).filter(({ activity_name }) => !plan.entries.some((entry) => entry.activity_name === activity_name));
   const result = transitionRun(db, {
     runId,
     from: [plan.fromStatus],
     to: "queued",
     kind: "reset",
     actor: params.actor,
-    set: { ...CLEAR_RUN_LEASE, last_error: null, not_before: null, required_capabilities: null, arm_reward: null, ...params.set, current_stage: toStage },
+    set: {
+      ...CLEAR_RUN_LEASE,
+      last_error: null,
+      not_before: null,
+      required_capabilities: null,
+      arm_reward: null,
+      human_verdict: approvedByPerson(kept) ? "good" : null,
+      ...params.set,
+      current_stage: toStage,
+    },
     at: params.at,
     sideWrites: () => {
       const { detail, events } = forgetPlanned(db, plan, { actor: params.actor, at: params.at });
@@ -222,4 +236,37 @@ export const applyRunReset = (
         code: "conflict",
         message: `Run "${runId}" changed status to "${result.currentStatus ?? "deleted"}" before it could be reset`,
       };
+};
+
+/**
+ * The child run that a parent goes on with when it asks for a child again after a resume: the one it asked for last
+ * with the same wait, when that did not pass, or was stopped with the parent. None when the run was sent back to that
+ * wait while it was open, or to something that had finished before it started, because that work is to be done anew.
+ */
+export const childLeftOff = (db: ControlPlaneSqlite, runId: string, wait: Wait): string | undefined => {
+  const last = asEntryRow(lastForgotten(db, runId, wait.name));
+  if (!last || last.child_run_id === null || last.wait_json !== JSON.stringify(wait) || entryOutcome(last)?.ok) return undefined;
+  const doneAnew = db
+    .select({ id: approvalGates.id })
+    .from(approvalGates)
+    .leftJoin(
+      workflowJournal,
+      and(
+        eq(workflowJournal.run_id, approvalGates.run_id),
+        eq(workflowJournal.activity_name, approvalGates.rewind_to_stage),
+        eq(workflowJournal.status, "invalidated"),
+        eq(workflowJournal.updated_at, approvalGates.resolved_at),
+        lt(workflowJournal.finished_seq, last.started_seq),
+      ),
+    )
+    .where(
+      and(
+        eq(approvalGates.run_id, runId),
+        eq(approvalGates.decision, "rewind"),
+        gte(approvalGates.resolved_at, last.updated_at),
+        or(isNotNull(workflowJournal.id), last.finished_seq === null ? eq(approvalGates.resolved_at, last.updated_at) : undefined),
+      ),
+    )
+    .get();
+  return doneAnew ? undefined : last.child_run_id;
 };

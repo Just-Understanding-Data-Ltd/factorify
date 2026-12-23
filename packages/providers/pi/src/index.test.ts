@@ -100,7 +100,7 @@ const talks = {
   answers: talk(...streamed, ...answer, settled),
   "uses a tool": talk(
     { type: "tool_execution_start", ...lookUp, args: { sku: "A1" } },
-    { type: "tool_execution_end", ...lookUp, result: {}, isError: false },
+    { type: "tool_execution_end", ...lookUp, result: { content: [{ type: "text", text: ANSWER }], details: {} }, isError: false },
     ...said(ANSWER),
     settled,
   ),
@@ -153,6 +153,7 @@ describe("Pi's command", () => {
     expect(piAgent.listModels?.start.args.join(" ")).toBe(bare.replace("rpc", "rpc --no-session"));
   });
 
+  // @spec INV-WF-057
   it("is allowed the turn's tools and nothing more, and no argument or file holds their token", () => {
     const server = { url: "http://127.0.0.1:4321/mcp", token: "the-token", names: ["look_up", "note"], within: (env: Readonly<Record<string, string>>) => env, wasAsked: () => true };
     const { args } = turnProcess(piAgent, turnRequest(), {}, server);
@@ -176,6 +177,12 @@ describe("Pi's command", () => {
   it("takes a key as an argument, and only one that is not blank", () => {
     expect(start({ setup: { apiKey: " user-key " } })).toContain("--api-key user-key");
     expect(start({ setup: { apiKey: "  " } })).not.toContain("--api-key");
+  });
+
+  it("does not take its key to an address other than its own", () => {
+    expect(piProvider.missingSetup({ apiKey: "k", baseUrl: "https://gateway.test" })).toMatch(/remove the base URL/);
+    expect(piProvider.missingSetup({ apiKey: "k" })).toBeUndefined();
+    expect(piProvider.missingSetup({ baseUrl: "https://gateway.test" })).toBeUndefined();
   });
 });
 

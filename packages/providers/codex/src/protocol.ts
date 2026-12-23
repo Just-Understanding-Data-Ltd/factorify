@@ -4,11 +4,16 @@
  * cannot do without must be there: an odd or a new field never fails one.
  */
 import { lenient } from "@factorify/provider-core";
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import type { ServerNotification } from "./generated/ServerNotification";
+import type { GetAccountRateLimitsResponse } from "./generated/v2/GetAccountRateLimitsResponse";
+import type { McpToolCallError } from "./generated/v2/McpToolCallError";
+import type { McpToolCallResult } from "./generated/v2/McpToolCallResult";
 import type { Model } from "./generated/v2/Model";
 import type { ModelListResponse } from "./generated/v2/ModelListResponse";
 import type { ModelServiceTier } from "./generated/v2/ModelServiceTier";
+import type { RateLimitSnapshot } from "./generated/v2/RateLimitSnapshot";
+import type { RateLimitWindow } from "./generated/v2/RateLimitWindow";
 import type { ReasoningEffortOption } from "./generated/v2/ReasoningEffortOption";
 import type { SandboxPolicy } from "./generated/v2/SandboxPolicy";
 import type { Thread } from "./generated/v2/Thread";
@@ -67,10 +72,22 @@ const decodeModel = Schema.decodeUnknownOption(
 /** The models in an answer; one that cannot be read does not hide the rest. */
 export const modelsIn = (answer: Schema.Json) => Option.map(decodeModelList(answer), ({ data }) => data.flatMap((model) => Option.toArray(decodeModel(model))));
 
+const Window = orNull(reading<RateLimitWindow>()({ usedPercent: Schema.Number, windowDurationMins: orNull(Schema.Number), resetsAt: orNull(Schema.Number) }));
+const Snapshot = reading<RateLimitSnapshot>()({ limitId: orNull(Schema.String), primary: Window, secondary: Window });
+export const decodeRateLimits = Schema.decodeUnknownOption(
+  reading<GetAccountRateLimitsResponse>()({ rateLimits: orNull(Snapshot), rateLimitsByLimitId: orNull(Schema.Record(Schema.String, Snapshot)) }),
+);
+
 const TurnErrorRead = reading<TurnError>()({ message: text, additionalDetails: orNull(Schema.String), codexErrorInfo: orNull(Schema.Json) });
 export type TurnErrorRead = typeof TurnErrorRead.Type;
 
-const TokenCounts = reading<TokenUsageBreakdown>()({ inputTokens: Schema.Number, cachedInputTokens: Schema.Number, outputTokens: Schema.Number });
+const TokenCounts = reading<TokenUsageBreakdown>()({
+  inputTokens: Schema.Number,
+  cachedInputTokens: Schema.Number,
+  /** Missing from an older Codex. */
+  cacheWriteInputTokens: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+  outputTokens: Schema.Number,
+});
 export type TokenCounts = typeof TokenCounts.Type;
 
 type ItemOf<Type extends ThreadItem["type"]> = Extract<ThreadItem, { readonly type: Type }>;
@@ -81,10 +98,19 @@ const Item = Schema.Union([
     type: Schema.Literal("commandExecution"),
     id: Schema.String,
     command: text,
+    status: text,
     aggregatedOutput: orNull(Schema.String),
     exitCode: orNull(Schema.Number),
   }),
-  reading<ItemOf<"mcpToolCall">>()({ type: Schema.Literal("mcpToolCall"), id: Schema.String, tool: text, status: text, arguments: lenient(Schema.Json) }),
+  reading<ItemOf<"mcpToolCall">>()({
+    type: Schema.Literal("mcpToolCall"),
+    id: Schema.String,
+    tool: text,
+    status: text,
+    arguments: lenient(Schema.Json),
+    result: orNull(reading<McpToolCallResult>()({ content: lenient(Schema.Array(Schema.Json)) })),
+    error: orNull(reading<McpToolCallError>()({ message: text })),
+  }),
   // Any other kind, which is not shown.
   reading<ThreadItem>()({}),
 ]);
@@ -101,7 +127,7 @@ const Notice = Schema.Union([
   notice("item/reasoning/summaryTextDelta", reading<ParamsOf<"item/reasoning/summaryTextDelta">>()(Delta)),
   notice("item/started", reading<ParamsOf<"item/started">>()(OfItem)),
   notice("item/completed", reading<ParamsOf<"item/completed">>()(OfItem)),
-  notice("thread/tokenUsage/updated", reading<ParamsOf<"thread/tokenUsage/updated">>()({ ...OfTurn, tokenUsage: reading<ThreadTokenUsage>()({ total: TokenCounts }) })),
+  notice("thread/tokenUsage/updated", reading<ParamsOf<"thread/tokenUsage/updated">>()({ ...OfTurn, tokenUsage: reading<ThreadTokenUsage>()({ total: TokenCounts, last: TokenCounts }) })),
   notice("error", reading<ParamsOf<"error">>()({ ...OfTurn, error: TurnErrorRead })),
   notice(
     "turn/completed",

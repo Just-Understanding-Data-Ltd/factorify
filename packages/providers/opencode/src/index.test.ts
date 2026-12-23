@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { openCodeAgent, openCodeProvider } from "./index";
 
 const standIn = acpStandIn({
-  capabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { resume: {} } },
+  capabilities: { loadSession: true, sessionCapabilities: { resume: {} } },
 });
 
 describeProvider(openCodeProvider, standIn, acpSetting);
@@ -20,6 +20,7 @@ describe("OpenCode", { timeout: 30_000 }, () => {
     expect(existsSync(join(home, ".config"))).toBe(false);
   });
 
+  // @spec INV-WF-057
   it("is allowed the turn's tools and nothing more, and no file holds their token", () => {
     const { home, isolatedHome } = turnRequest().host;
     const settings = (hasTools: boolean) => {

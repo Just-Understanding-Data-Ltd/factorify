@@ -5,7 +5,7 @@ import { PLACE_SQL } from "./published-file";
 /**
  * Tables of the control plane's SQLite database. Property keys equal the column names, so a selected row is the
  * snake_case record the control-plane HTTP API already serves. The columns, defaults and indexes
- * match the hand-written DDL in packages/application/src/control-plane/db/migrations.ts, which
+ * match the hand-written DDL in packages/application/src/platform/db/migrations.ts, which
  * drizzle-parity.test.ts checks until Drizzle migrations own this database. The DDL sorts some
  * index columns DESC (idx_events_keyset, idx_events_type, idx_events_factory, both enrichment
  * indexes, idx_approvals_status and idx_workflow_signals_run); SQLite scans an index in either
@@ -54,6 +54,7 @@ export const runEnrichments = sqliteTable(
     tags_json: text("tags_json").notNull().default("[]"),
     items_json: text("items_json").notNull().default("[]"),
     features_json: text("features_json").notNull().default("{}"),
+    /** Old rows may hold an embedding. Nothing reads or writes it. */
     embedding_model: text("embedding_model"),
     embedding_json: text("embedding_json"),
     created_at: text("created_at").notNull(),
@@ -62,7 +63,6 @@ export const runEnrichments = sqliteTable(
   (t) => [
     unique().on(t.run_id, t.enricher_id, t.artifact_sha256, t.schema_version),
     index("idx_enrichments_run").on(t.run_id, t.updated_at),
-    index("idx_enrichments_factory").on(t.factory_id, t.updated_at),
   ],
 );
 
@@ -127,11 +127,12 @@ export const approvalGates = sqliteTable(
     rewind_to_stage: text("rewind_to_stage"),
     created_at: text("created_at").notNull(),
     resolved_at: text("resolved_at"),
+    /** What the reviewer said with the decision, in the annotations domain's table. */
+    annotation_id: text("annotation_id"),
   },
   (t) => [
     index("idx_approvals_status").on(t.status, t.created_at),
     uniqueIndex("idx_approvals_pending_unique").on(t.run_id, t.gate_id).where(sql`status = 'pending'`),
-    index("idx_approvals_pending_run").on(t.run_id).where(sql`status = 'pending'`),
   ],
 );
 
@@ -144,7 +145,8 @@ export const workflowSignals = sqliteTable(
     stage_id: text("stage_id"),
     signal_name: text("signal_name").notNull(),
     deferred_token: text("deferred_token").notNull(),
-    status: text("status", { enum: ["waiting", "delivered", "consumed", "timed_out"] }).notNull().default("waiting"),
+    /** `refused`: it was sent before the workflow asked, and is not what the workflow then asked for. */
+    status: text("status", { enum: ["waiting", "delivered", "consumed", "refused", "timed_out"] }).notNull().default("waiting"),
     payload_json: text("payload_json").notNull().default("{}"),
     sender: text("sender").notNull().default("operator"),
     note: text("note"),
@@ -265,19 +267,122 @@ export const runSpans = sqliteTable(
   (t) => [index("idx_spans_run").on(t.run_id, t.started_at)],
 );
 
-/** External items created by a run in other systems. Unique on (system, kind, external_id); outlives journal pruning. */
+/** Two results of a factory that a person compares. Which run is on which side was drawn when it was opened. */
+export const runComparisons = sqliteTable(
+  "run_comparisons",
+  {
+    id: text("id").primaryKey(),
+    factory_id: text("factory_id").notNull(),
+    a_run_id: text("a_run_id").notNull(),
+    b_run_id: text("b_run_id").notNull(),
+    /** Null, like the two below, until it has been answered. */
+    better: text("better", { enum: ["a", "b", "same"] }),
+    reviewer: text("reviewer"),
+    answered_at: text("answered_at"),
+    created_at: text("created_at").notNull(),
+  },
+  (t) => [index("idx_comparisons_b").on(t.b_run_id), index("idx_comparisons_factory").on(t.factory_id)],
+);
+
+/** What was so each time a run ended. A run that was reopened has a row for each end. Triggers in the DDL reject UPDATE and DELETE. */
+export const runClosings = sqliteTable(
+  "run_closings",
+  {
+    id: text("id").primaryKey(),
+    run_id: text("run_id").notNull(),
+    /** 1 for the first end of the run that was kept. */
+    closing: integer("closing").notNull(),
+    closed_at: text("closed_at").notNull(),
+    status: text("status").notNull(),
+    /** Who approved the work of a run that passed, `nobody_yet` where a person is to judge it afterwards. Null for any other. */
+    approved_by: text("approved_by", { enum: ["person", "rule", "nobody_yet", "no_review"] }),
+    /** The rubric that the run was created with. Null for one from before runs kept that. */
+    rubric_id: text("rubric_id"),
+    rubric_version: text("rubric_version"),
+    pass_mark: real("pass_mark").notNull(),
+    /** What one good run makes, and how many of those this one made. Null while its factory does not say. */
+    unit_name: text("unit_name"),
+    units: integer("units"),
+  },
+  (t) => [index("idx_run_closings_run").on(t.run_id)],
+);
+
+/** One piece of work. Only the run state machine writes `status`. */
+export const factoryRuns = sqliteTable(
+  "factory_runs",
+  {
+    id: text("id").primaryKey(),
+    factory_id: text("factory_id").notNull(),
+    queue_id: text("queue_id").notNull(),
+    arm_id: text("arm_id").notNull().default("default"),
+    title: text("title").notNull(),
+    status: text("status").notNull().default("queued"),
+    current_stage: text("current_stage").notNull().default(""),
+    priority: text("priority").notNull().default("normal"),
+    input_sha256: text("input_sha256").notNull(),
+    manifest_json: text("manifest_json").notNull(),
+    timeline_ast_json: text("timeline_ast_json"),
+    leased_by_worker: text("leased_by_worker"),
+    lease_expires_at: text("lease_expires_at"),
+    rubric_score: real("rubric_score"),
+    blocker_count: integer("blocker_count").default(0),
+    human_verdict: text("human_verdict"),
+    final_artifact_uri: text("final_artifact_uri"),
+    final_artifact_sha256: text("final_artifact_sha256"),
+    cost_millicents: integer("cost_millicents").notNull().default(0),
+    attempts: integer("attempts").notNull().default(0),
+    last_error: text("last_error"),
+    created_at: text("created_at").notNull(),
+    updated_at: text("updated_at").notNull(),
+    published_at: text("published_at"),
+    parent_run_id: text("parent_run_id"),
+    parent_stage_id: text("parent_stage_id"),
+    root_run_id: text("root_run_id"),
+    depth: integer("depth").notNull().default(0),
+    /** A queued run is not claimed before this; null when it may be at once. */
+    not_before: text("not_before"),
+    parent_close_policy: text("parent_close_policy"),
+    execution_timeout_sec: integer("execution_timeout_sec"),
+    /** JSON list of the capabilities a typed workflow's next step needs; null when it asks for none. */
+    required_capabilities: text("required_capabilities"),
+    /** What the run counts for its arm, from 0 to 1; null while it is no trial of it. */
+    arm_reward: real("arm_reward"),
+    /** When retention deleted what the run had finished; such a run cannot go on from where it was. */
+    history_pruned_at: text("history_pruned_at"),
+  },
+  (t) => [
+    index("idx_runs_queue_status").on(t.queue_id, t.status),
+    index("idx_runs_input_sha").on(t.factory_id, t.input_sha256),
+    index("idx_runs_keyset").on(t.created_at, t.id),
+    index("idx_runs_fac_status_keyset").on(t.factory_id, t.status, t.created_at, t.id),
+    index("idx_runs_stage_keyset").on(t.current_stage, t.created_at, t.id),
+    index("idx_runs_lease").on(t.status, t.lease_expires_at),
+    index("idx_runs_status_keyset").on(t.status, t.created_at, t.id),
+    index("idx_runs_fac_keyset").on(t.factory_id, t.created_at, t.id),
+    index("idx_runs_parent").on(t.parent_run_id, t.created_at),
+    index("idx_runs_root").on(t.root_run_id, t.depth, t.created_at),
+    // The DDL has COLLATE NOCASE here, which a Drizzle baseline migration would have to add.
+    index("idx_runs_id_nocase").on(t.id),
+    index("idx_runs_claimable").on(t.status, t.not_before),
+    index("idx_runs_title").on(t.factory_id, t.title),
+  ],
+);
+
+/** What runs made in other systems. Each belongs to one run, and outlives the journal of it. */
 export const runExternalRefs = sqliteTable(
   "run_external_refs",
   {
     id: text("id").primaryKey(),
     run_id: text("run_id").notNull(),
     factory_id: text("factory_id").notNull(),
+    /** The step that made it. Null when a person did. */
     step_name: text("step_name"),
     system: text("system").notNull(),
     kind: text("kind").notNull(),
     external_id: text("external_id").notNull(),
     url: text("url"),
     published_at: text("published_at").notNull(),
+    /** When a rewind set it aside. Null while it stands. */
     superseded_at: text("superseded_at"),
     created_at: text("created_at").notNull(),
   },
@@ -290,6 +395,7 @@ export const runExternalRefs = sqliteTable(
 );
 
 export const controlPlaneTables = {
+  factoryRuns,
   factoryEvents,
   runEnrichments,
   runActivities,
@@ -300,4 +406,6 @@ export const controlPlaneTables = {
   runExternalRefs,
   artifacts,
   runSpans,
+  runComparisons,
+  runClosings,
 };

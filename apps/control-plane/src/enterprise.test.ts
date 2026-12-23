@@ -1,7 +1,7 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { Claimed, postJson, readJson, testServers } from "./test-http";
+import { articleWorker, boot, postJson, readJson } from "./testing";
 
 const ProposedTopics = Schema.Struct({
   accepted: Schema.Array(Schema.JsonObject),
@@ -16,8 +16,6 @@ const RunsPage = Schema.Struct({
 });
 
 describe("Enterprise Backend: keyset cursor pagination, audit immutability, W3C spans, lease renewal, topic dedupe & R2 retention", () => {
-  const { boot } = testServers();
-
   it("paginates factory_runs via composite keyset cursor with zero skips or duplicates and enforces audit immutability", async () => {
     const { srv, base } = await boot({ workerBearerToken: "ent-secret" });
 
@@ -66,38 +64,13 @@ describe("Enterprise Backend: keyset cursor pagination, audit immutability, W3C 
     expect(seenIds.length).toBe(6);
     expect(new Set(seenIds).size).toBe(6);
 
-    // Worker register -> heartbeat -> claim -> renew-lease -> complete (writes W3C span + analytics)
-    const auth = { Authorization: "Bearer ent-secret" };
-    await postJson(`${base}/v1/workers/register`, {
-      workerId: "w-ent",
-      hostSlug: "studio",
-      name: "Studio Ent",
-      capabilities: ["render"],
-      workflows: ["article@1"],
-    }, auth);
-    await postJson(`${base}/v1/workers/w-ent/heartbeat`, { inFlight: 1, cwnd: 3, ramFreeGb: 58.5, swapUsedMb: 0, diskFreeGb: 220 }, auth);
-    const claimed = await readJson(
-      postJson(`${base}/v1/workers/w-ent/claim`, { capabilities: ["render"] }, auth),
-      Claimed,
-    );
-    const runId = must(claimed.job, "a claimed job").id;
-
-    const renew = await readJson(
-      postJson(`${base}/v1/workers/w-ent/renew-lease`, { runId, attempt: must(claimed.job, "a claimed job").attempts, leaseTtlSec: 120 }, auth),
-      Schema.Struct({ ok: Schema.Boolean, renewed: Schema.Boolean }),
-    );
-    expect(renew.ok).toBe(true);
-    expect(renew.renewed).toBe(true);
-
-    await postJson(`${base}/v1/workers/w-ent/complete`, {
-      runId,
-      attempt: must(claimed.job, "a claimed job").attempts,
-      stageId: "render",
-      ok: true,
-      durationMs: 4200,
-      costMillicents: 900,
-      rubricScore0to100: 93,
-    }, auth);
+    // Worker register -> heartbeat -> claim -> renew-lease -> finish (writes W3C span + analytics)
+    const worker = articleWorker(base, "w-ent", "ent-secret");
+    await worker.register(["render"]);
+    await postJson(`${base}/v1/workers/w-ent/heartbeat`, { inFlight: 1, cwnd: 3, ramFreeGb: 58.5, swapUsedMb: 0, diskFreeGb: 220 }, { Authorization: "Bearer ent-secret" });
+    const { id: runId, attempts } = must(await worker.claim(), "a claimed job");
+    expect(await worker.call("renew-lease", runId, attempts, { leaseTtlSec: 120 })).toMatchObject({ ok: true, renewed: true });
+    expect(await worker.finish(runId, attempts, { score: 93, costMillicents: 900 })).toEqual({ status: "passed" });
 
     const spansRes = await readJson(
       fetch(`${base}/v1/runs/${runId}/spans`),
@@ -113,17 +86,13 @@ describe("Enterprise Backend: keyset cursor pagination, audit immutability, W3C 
     );
     expect(otlpRes.resourceSpans.length).toBe(1);
 
-    const analytics = await readJson(
-      fetch(`${base}/v1/analytics`),
-      Schema.Struct({
-        statusCounts: Schema.Array(Schema.JsonObject),
-        scoreBuckets: Schema.Array(Schema.JsonObject),
-        workerHistory: Schema.Array(Schema.JsonObject),
-      }),
+    const analytics = await readJson(fetch(`${base}/v1/analytics`), Schema.Struct({ bucketCounts: Schema.Struct({ all: Schema.Number }) }));
+    expect(analytics.bucketCounts.all).toBe(6);
+    const outcomes = await readJson(
+      fetch(`${base}/v1/analytics/outcomes?to=${new Date().toISOString().slice(0, 10)}&timeZone=UTC`),
+      Schema.Struct({ range: Schema.Struct({ passed: Schema.Number, failed: Schema.Number, scores: Schema.Struct({ count: Schema.Number, average: Schema.Number }) }) }),
     );
-    expect(analytics.statusCounts.length).toBeGreaterThan(0);
-    expect(analytics.scoreBuckets.length).toBe(1);
-    expect(analytics.workerHistory.length).toBe(1);
+    expect(outcomes.range).toEqual({ passed: 1, failed: 0, scores: { count: 1, average: 93 } });
 
     // Immutable audit_log trigger blocks DELETE/UPDATE
     const auditPage = await readJson(
@@ -131,10 +100,8 @@ describe("Enterprise Backend: keyset cursor pagination, audit immutability, W3C 
       Schema.Struct({ items: Schema.Array(Schema.Struct({ id: Schema.String })) }),
     );
     expect(auditPage.items.length).toBeGreaterThan(0);
-    const deleteAttempt = await Effect.runPromise(
-      srv.db.run("DELETE FROM audit_log WHERE id = ?", [must(auditPage.items[0], "an audit entry").id]).pipe(Effect.result),
-    );
-    expect(deleteAttempt._tag).toBe("Failure");
+    const { id } = must(auditPage.items[0], "an audit entry");
+    expect(() => srv.db.raw.prepare("DELETE FROM audit_log WHERE id = ?").run(id)).toThrow("audit_log");
 
     // Live OpenAPI + HTML Docs endpoints respond 200
     const oapi = await readJson(fetch(`${base}/v1/openapi.json`), Schema.Struct({ openapi: Schema.String }));

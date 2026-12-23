@@ -9,20 +9,30 @@ export class StepFailed extends Schema.TaggedError<StepFailed>()("StepFailed", {
   message: Schema.String,
 }) {}
 
-/** The workflow's own code is wrong, for example two steps share a name. Raised as a defect: catching it would hide the mistake. */
+/** The workflow's own code is wrong, for example two steps share a name. The run ends with it, also when that code catches it. */
 export class WorkflowMistake extends Schema.TaggedError<WorkflowMistake>()("WorkflowMistake", {
   signature: Schema.tag("workflow_mistake"),
   message: Schema.String,
 }) {}
 
-const MAX_MESSAGE_CHARS = 10_000;
+/** The workflow waits for something that will not come. Trying again would end the same way. */
+export class WorkflowStuck extends Schema.TaggedError<WorkflowStuck>()("WorkflowStuck", {
+  signature: Schema.tag("workflow_stuck"),
+  message: Schema.String,
+}) {}
+
+/** The most characters of a failure that are kept. */
+export const MAX_MESSAGE_CHARS = 10_000;
 const isSigned = Schema.is(Schema.Struct({ signature: Schema.String, message: Schema.String }));
+const isStepFailed = Schema.is(StepFailed);
 
 export const describeFailure = <E>(cause: Cause.Cause<E>): EntryError => {
   const reason = cause.reasons.find((each) => !Cause.isInterruptReason(each));
   if (reason === undefined) return { signature: "interrupted", message: "It was interrupted, and not by the engine" };
   const error = Cause.isFailReason(reason) ? reason.error : Cause.isDieReason(reason) ? reason.defect : undefined;
-  if (isSigned(error)) return { signature: error.signature, message: error.message.slice(0, MAX_MESSAGE_CHARS) };
+  if (isSigned(error)) {
+    return { signature: error.signature, message: error.message.slice(0, MAX_MESSAGE_CHARS), ...(isStepFailed(error) ? { step: error.step } : {}) };
+  }
   const { name, message } = Cause.prettyErrors(Cause.fromReasons([reason]))[0] ?? { name: "Error", message: "" };
   return {
     signature: Cause.isDieReason(reason) ? "defect" : name === "Error" ? "failed" : name,

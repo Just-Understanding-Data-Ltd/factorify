@@ -4,79 +4,44 @@
  * was seen before is recognised, filters decide whether the event counts, and the payload map shapes
  * the run's input. The delivery id comes in a header the signature need not cover, so a body counts
  * once however it is labelled; a sender that means one body several times signs
- * "<delivery id>.<body>". The queue, the arm and the run are written through their owning domains
+ * "<delivery id>.<body>". A delivery id counts once too, whatever its body, so a sender that changes a
+ * body to send it again makes no second run. The queue, the arm and the run are written through their owning domains
  * inside the same BEGIN IMMEDIATE transaction.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { and, desc, eq, or, sql } from "drizzle-orm";
-import { Data, Effect, Option, Schema } from "effect";
-import { resolveRunArm, seedFromKey } from "@factorify/bandit-arms";
-import { factoryRefusal, insertQueuedRootRun } from "@factorify/factory-runs";
-import { ensureIntakeQueue } from "@factorify/queues";
-import { type ControlPlaneSqlite, newHexId, parseJsonObject, type SecretsCipher, sqliteAttempt } from "@factorify/runtime";
+import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { Effect, Option, Schema } from "effect";
+import { currentPacing, type PacingSettings, resolveRunArm, seedFromKey } from "@domains/bandit-arms";
+import { factoryRefusal, inputMisfit, insertQueuedRootRun } from "@domains/factory-runs";
+import { ensureIntakeQueue } from "@domains/queues";
+import {
+  attempt,
+  type ControlPlaneError,
+  type ControlPlaneSqlite,
+  inTransaction,
+  newHexId,
+  parseJsonObject,
+  refuse,
+  type SecretsCipher,
+} from "@factorify/runtime";
 import { webhookDeliveries, webhookTriggers } from "./schema";
+import type { CreateWebhookTriggerInput, UpdateWebhookTriggerInput } from "./trigger-inputs";
+import { payloadMapMisfit } from "./trigger-fit";
+import { targetAfter } from "./trigger-target";
+import { matchesWebhookFilters } from "./webhook-filter";
+import { mapWebhookToFactoryPayload, verifyWebhookHmacSha256 } from "./webhook-trigger";
 import {
-  mapWebhookToFactoryPayload,
-  matchesWebhookFilters,
-  verifyWebhookHmacSha256,
-} from "./webhook-trigger";
-import {
-  type WebhookDeliveryStatus,
+  isHeaderName,
+  type WebhookDeliveryOutcome,
   type WebhookFilterRule,
   WebhookFilterRuleSchema,
   type WebhookPayloadMapEntry,
   WebhookPayloadMapEntrySchema,
+  type WebhookTriggerView,
 } from "./webhook-trigger-schema";
 
 export type WebhookTrigger = typeof webhookTriggers.$inferSelect;
 export type WebhookDelivery = typeof webhookDeliveries.$inferSelect;
-
-/** A trigger as operators see it: the signing secret appears only as a hint. */
-export interface WebhookTriggerView {
-  readonly id: string;
-  readonly name: string;
-  readonly factoryId: string;
-  readonly queueId: string;
-  readonly armId: string;
-  readonly secretHint: string;
-  readonly signatureHeader: string;
-  readonly idempotencyHeader: string;
-  readonly filterRules: ReadonlyArray<WebhookFilterRule>;
-  readonly payloadMap: ReadonlyArray<WebhookPayloadMapEntry>;
-  readonly enabled: boolean;
-  readonly totalDeliveries: number;
-  readonly matchedDeliveries: number;
-  readonly lastDeliveryAt: string | null;
-  readonly ingestPath: string;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
-
-export interface CreateWebhookTriggerInput {
-  readonly name: string;
-  readonly factoryId: string;
-  readonly queueId?: string;
-  readonly armId?: string;
-  readonly signingSecret?: string;
-  readonly signatureHeader?: string;
-  readonly idempotencyHeader?: string;
-  readonly filterRules?: ReadonlyArray<WebhookFilterRule>;
-  readonly payloadMap?: ReadonlyArray<WebhookPayloadMapEntry>;
-}
-
-export interface UpdateWebhookTriggerInput {
-  readonly enabled?: boolean;
-  readonly name?: string;
-  readonly queueId?: string;
-  readonly armId?: string;
-  readonly filterRules?: ReadonlyArray<WebhookFilterRule>;
-}
-
-export interface WebhookDeliveryOutcome {
-  readonly status: WebhookDeliveryStatus;
-  readonly runId?: string;
-  readonly detail: string;
-}
 
 export interface IngestDeliveryInput {
   readonly triggerId: string;
@@ -85,15 +50,6 @@ export interface IngestDeliveryInput {
   /** An operator's test: the key it is logged under. Nothing is signed, and its body may still come for real. */
   readonly testKey?: string;
 }
-
-export class WebhookTriggerError extends Data.TaggedError("WebhookTriggerError")<{
-  readonly code: "bad_request" | "conflict" | "db_error";
-  readonly message: string;
-}> {}
-
-/** Webhook-created intake queues start with these AIMD bounds. */
-const WEBHOOK_QUEUE = { maxConcurrency: 3, cwnd: 1, ssthresh: 3 } as const;
-const DELIVERY_LIST_MAX = 100;
 
 const decodeFilterRules = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(WebhookFilterRuleSchema)));
 const decodePayloadMap = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(WebhookPayloadMapEntrySchema)));
@@ -104,7 +60,11 @@ const filterRulesOf = (row: WebhookTrigger): ReadonlyArray<WebhookFilterRule> =>
 const payloadMapOf = (row: WebhookTrigger): ReadonlyArray<WebhookPayloadMapEntry> =>
   Option.getOrElse(decodePayloadMap(row.payload_map_json), () => []);
 
-const toView = (row: WebhookTrigger): WebhookTriggerView => ({
+/** Why nothing that a trigger is sent could run in this factory. */
+const obstacleOf = (db: ControlPlaneSqlite, factoryId: string, map: ReadonlyArray<WebhookPayloadMapEntry>): string | undefined =>
+  factoryRefusal(db, factoryId) ?? payloadMapMisfit(db, factoryId, map);
+
+const toView = (db: ControlPlaneSqlite, row: WebhookTrigger): WebhookTriggerView => ({
   id: row.id,
   name: row.name,
   factoryId: row.factory_id,
@@ -122,14 +82,8 @@ const toView = (row: WebhookTrigger): WebhookTriggerView => ({
   ingestPath: `/v1/webhooks/${encodeURIComponent(row.id)}/ingest`,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
+  obstacle: obstacleOf(db, row.factory_id, payloadMapOf(row)) ?? null,
 });
-
-/** Run a synchronous Drizzle body, reporting driver failures (a duplicate id is a conflict). */
-const attempt = sqliteAttempt((failure) => new WebhookTriggerError(failure));
-
-/** Fails with the rule a transaction body reported, or succeeds with its value. */
-const orFail = <A>(result: A | WebhookTriggerError): Effect.Effect<A, WebhookTriggerError> =>
-  result instanceof WebhookTriggerError ? Effect.fail(result) : Effect.succeed(result);
 
 const selectTrigger = (db: ControlPlaneSqlite, id: string): WebhookTrigger | undefined =>
   db.select().from(webhookTriggers).where(eq(webhookTriggers.id, id)).get();
@@ -139,7 +93,8 @@ const ingestInTx = (
   tx: ControlPlaneSqlite,
   cipher: SecretsCipher,
   params: IngestDeliveryInput,
-): WebhookDeliveryOutcome | WebhookTriggerError => {
+  pacingSettings: PacingSettings,
+): WebhookDeliveryOutcome | ControlPlaneError => {
   const now = new Date().toISOString();
   const trigger = selectTrigger(tx, params.triggerId);
   if (!trigger) return { status: "not_found", detail: "Webhook trigger not found" };
@@ -162,16 +117,16 @@ const ingestInTx = (
   const deliveryKey = deliveryId || `sha_${sha256(params.rawBody).slice(0, 24)}`;
   const signedSha256 = signedText === undefined ? null : sha256(signedText);
 
-  const earlier = tx
-    .select({ enqueued_run_id: webhookDeliveries.enqueued_run_id })
-    .from(webhookDeliveries)
-    .where(
-      and(
-        eq(webhookDeliveries.trigger_id, trigger.id),
-        or(eq(webhookDeliveries.delivery_key, deliveryKey), signedSha256 === null ? undefined : eq(webhookDeliveries.signed_sha256, signedSha256)),
-      ),
-    )
-    .get();
+  // Two lookups, each with its own index: SQLite reads every delivery of the trigger for one that asks for either.
+  const deliveryWith = (condition: SQL) =>
+    tx
+      .select({ enqueued_run_id: webhookDeliveries.enqueued_run_id })
+      .from(webhookDeliveries)
+      .where(and(eq(webhookDeliveries.trigger_id, trigger.id), condition))
+      .get();
+  const earlier =
+    deliveryWith(eq(webhookDeliveries.delivery_key, deliveryKey)) ??
+    (signedSha256 === null ? undefined : deliveryWith(eq(webhookDeliveries.signed_sha256, signedSha256)));
   if (earlier) {
     return {
       status: "duplicate",
@@ -180,13 +135,16 @@ const ingestInTx = (
     };
   }
 
-  // Refused before anything is recorded, so the sender's next try is not taken for a duplicate.
-  const refusal = factoryRefusal(tx, trigger.factory_id);
-  if (refusal !== undefined) return new WebhookTriggerError({ code: "bad_request", message: refusal });
-
   // Filters and payload mapping read fields, so anything but a JSON object counts as {}.
   const payload = parseJsonObject(params.rawBody);
   const filterCheck = matchesWebhookFilters(payload, filterRulesOf(trigger));
+  const mapped = mapWebhookToFactoryPayload(payload, payloadMapOf(trigger));
+
+  // Refused before anything is recorded, so the sender's next try is not taken for a duplicate.
+  const refusal = factoryRefusal(tx, trigger.factory_id);
+  if (refusal !== undefined) return refuse("bad_request", refusal);
+  const misfit = filterCheck.matched ? inputMisfit(tx, trigger.factory_id)(mapped) : undefined;
+  if (misfit !== undefined) return refuse("bad_request", `This delivery ${misfit}`);
 
   tx.update(webhookTriggers)
     .set({ total_deliveries: sql`${webhookTriggers.total_deliveries} + 1`, last_delivery_at: now, updated_at: now })
@@ -208,16 +166,14 @@ const ingestInTx = (
       })
       .run();
   if (!filterCheck.matched) {
-    const detail = `Filtered out (failed rule: ${filterCheck.failedRule ?? "filter"})`;
+    const detail = `Left out by the filter: ${filterCheck.because ?? "a rule"}`;
     log("filtered", null, detail);
     return { status: "filtered", detail };
   }
 
-  const mapped = mapWebhookToFactoryPayload(payload, payloadMapOf(trigger));
-
   // 'auto' samples the factory's active arms the way schedules do, seeded by the delivery.
   // The arm's config travels with the run so the worker applies the arm's treatment.
-  const arm = resolveRunArm(tx, trigger.factory_id, trigger.arm_id, seedFromKey(`${trigger.id}:${deliveryKey}`));
+  const arm = resolveRunArm(tx, trigger.factory_id, trigger.arm_id, currentPacing(tx, pacingSettings), seedFromKey(`${trigger.id}:${deliveryKey}`));
 
   const runId = newHexId("whrun", 10);
   const title =
@@ -227,7 +183,7 @@ const ingestInTx = (
   const inputSha256 = sha256(JSON.stringify(mapped));
 
   // Claim only takes runs whose queue row exists, so make sure the trigger's queue does.
-  ensureIntakeQueue(tx, { id: trigger.queue_id, ...WEBHOOK_QUEUE, updatedAt: now });
+  ensureIntakeQueue(tx, { id: trigger.queue_id, updatedAt: now });
   insertQueuedRootRun(tx, {
     id: runId,
     factoryId: trigger.factory_id,
@@ -240,6 +196,7 @@ const ingestInTx = (
       runId,
       factoryId: trigger.factory_id,
       armId: arm.armId,
+      ...arm.why,
       inputSha256,
       trigger: { kind: "webhook", triggerId: trigger.id, deliveryKey },
       config: arm.config,
@@ -259,102 +216,102 @@ const ingestInTx = (
   return { status: "enqueued", runId, detail: `Enqueued run ${runId}` };
 };
 
-/** The webhook triggers service on the control-plane database. */
-export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCipher) => ({
-  listTriggers: (): Effect.Effect<ReadonlyArray<WebhookTriggerView>, WebhookTriggerError> =>
-    attempt("all", () => db.select().from(webhookTriggers).orderBy(desc(webhookTriggers.created_at)).all()).pipe(
-      Effect.map((rows) => rows.map(toView)),
+/** The webhook triggers service on the control-plane database. The settings of pacing are read for each delivery. */
+export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCipher, pacingSettings: () => PacingSettings) => ({
+  listTriggers: (): Effect.Effect<ReadonlyArray<WebhookTriggerView>, ControlPlaneError> =>
+    attempt("all", () =>
+      db
+        .select()
+        .from(webhookTriggers)
+        .orderBy(desc(webhookTriggers.created_at))
+        .all()
+        .map((row) => toView(db, row)),
     ),
 
   /** Create a trigger. Its plaintext signing secret is returned this once; only a hint is kept readable. */
   createTrigger: (
     input: CreateWebhookTriggerInput,
-  ): Effect.Effect<{ readonly trigger: WebhookTriggerView; readonly signingSecretOnce: string }, WebhookTriggerError> => {
+  ): Effect.Effect<{ readonly trigger: WebhookTriggerView; readonly signingSecretOnce: string }, ControlPlaneError> => {
+    const name = input.name.trim();
     const factoryId = input.factoryId.trim();
-    return attempt("tx", () =>
-      db.transaction(
-        (tx) => {
-          // A trigger for a factory that cannot run would accept deliveries for nothing.
-          const refusal = factoryRefusal(tx, factoryId);
-          if (refusal !== undefined) return new WebhookTriggerError({ code: "bad_request", message: refusal });
-          const now = new Date().toISOString();
-          const id = newHexId("wh", 10);
-          const signingSecret =
-            input.signingSecret?.trim() ||
-            `whsec_${randomBytes(20).toString("hex")}`;
-          tx.insert(webhookTriggers)
-            .values({
-              id,
-              name: input.name.trim(),
-              factory_id: factoryId,
-              queue_id: input.queueId?.trim() || "default",
-              arm_id: input.armId?.trim() || "auto",
-              encrypted_secret: cipher.encrypt(signingSecret),
-              secret_hint: cipher.maskKey(signingSecret),
-              signature_header: (input.signatureHeader?.trim() || "x-factorify-signature").toLowerCase(),
-              idempotency_header: (input.idempotencyHeader?.trim() || "x-delivery-id").toLowerCase(),
-              filter_rules_json: JSON.stringify(input.filterRules ?? []),
-              payload_map_json: JSON.stringify(input.payloadMap ?? []),
-              enabled: true,
-              created_at: now,
-              updated_at: now,
-            })
-            .run();
-          const row = selectTrigger(tx, id);
-          return row
-            ? { trigger: toView(row), signingSecretOnce: signingSecret }
-            : new WebhookTriggerError({ code: "db_error", message: `Webhook trigger "${id}" was not kept` });
-        },
-        { behavior: "immediate" },
-      ),
-    ).pipe(Effect.flatMap(orFail));
+    const signatureHeader = (input.signatureHeader?.trim() || "x-factorify-signature").toLowerCase();
+    const idempotencyHeader = (input.idempotencyHeader?.trim() || "x-delivery-id").toLowerCase();
+    return inTransaction(db, (tx) => {
+      if (name === "") return refuse("bad_request", "A webhook needs a name");
+      const unusable = [signatureHeader, idempotencyHeader].find((header) => !isHeaderName(header));
+      if (unusable !== undefined) return refuse("bad_request", `"${unusable}" cannot be the name of a header`);
+      // A trigger for a factory that cannot run would accept deliveries for nothing.
+      const refusal = obstacleOf(tx, factoryId, input.payloadMap ?? []);
+      if (refusal !== undefined) return refuse("bad_request", refusal);
+      const now = new Date().toISOString();
+      const signingSecret =
+        input.signingSecret?.trim() ||
+        `whsec_${randomBytes(20).toString("hex")}`;
+      const row = tx
+        .insert(webhookTriggers)
+        .values({
+          id: newHexId("wh", 10),
+          name,
+          factory_id: factoryId,
+          queue_id: input.queueId?.trim() || "default",
+          arm_id: input.armId?.trim() || "auto",
+          encrypted_secret: cipher.encrypt(signingSecret),
+          secret_hint: cipher.maskKey(signingSecret),
+          signature_header: signatureHeader,
+          idempotency_header: idempotencyHeader,
+          filter_rules_json: JSON.stringify(input.filterRules ?? []),
+          payload_map_json: JSON.stringify(input.payloadMap ?? []),
+          enabled: true,
+          created_at: now,
+          updated_at: now,
+        })
+        .returning()
+        .get();
+      return { trigger: toView(tx, row), signingSecretOnce: signingSecret };
+    });
   },
 
   /** Apply the given changes; an absent field keeps its value. Null when the trigger does not exist. */
-  updateTrigger: (id: string, patch: UpdateWebhookTriggerInput): Effect.Effect<WebhookTriggerView | null, WebhookTriggerError> =>
-    attempt("tx", () =>
-      db.transaction(
-        (tx) => {
-          const existing = selectTrigger(tx, id);
-          if (!existing) return undefined;
-          tx.update(webhookTriggers)
-            .set({
-              name: patch.name?.trim() || existing.name,
-              queue_id: patch.queueId?.trim() || existing.queue_id,
-              arm_id: patch.armId?.trim() || existing.arm_id,
-              filter_rules_json: patch.filterRules ? JSON.stringify(patch.filterRules) : existing.filter_rules_json,
-              enabled: patch.enabled ?? existing.enabled,
-              updated_at: new Date().toISOString(),
-            })
-            .where(eq(webhookTriggers.id, id))
-            .run();
-          return selectTrigger(tx, id);
-        },
-        { behavior: "immediate" },
-      ),
-    ).pipe(Effect.map((row) => (row ? toView(row) : null))),
+  updateTrigger: (id: string, patch: UpdateWebhookTriggerInput): Effect.Effect<WebhookTriggerView | null, ControlPlaneError> =>
+    inTransaction(db, (tx) => {
+      const existing = selectTrigger(tx, id);
+      if (!existing) return undefined;
+      const target = targetAfter(existing, patch);
+      // One whose factory is gone can still be renamed, paused or moved, only not to what cannot run.
+      const isAsBefore = target.factory_id === existing.factory_id && patch.payloadMap === undefined;
+      const refusal = isAsBefore ? undefined : obstacleOf(tx, target.factory_id, patch.payloadMap ?? payloadMapOf(existing));
+      if (refusal !== undefined) return refuse("bad_request", refusal);
+      tx.update(webhookTriggers)
+        .set({
+          name: patch.name?.trim() || existing.name,
+          ...target,
+          filter_rules_json: patch.filterRules ? JSON.stringify(patch.filterRules) : existing.filter_rules_json,
+          payload_map_json: patch.payloadMap ? JSON.stringify(patch.payloadMap) : existing.payload_map_json,
+          enabled: patch.enabled ?? existing.enabled,
+          updated_at: new Date().toISOString(),
+        })
+        .where(eq(webhookTriggers.id, id))
+        .run();
+      const changed = selectTrigger(tx, id);
+      return changed && toView(tx, changed);
+    }).pipe(Effect.map((view) => view ?? null)),
 
   /** Delete a trigger and its delivery log. Runs it already created are kept. */
-  deleteTrigger: (id: string): Effect.Effect<boolean, WebhookTriggerError> =>
-    attempt("tx", () =>
-      db.transaction(
-        (tx) => {
-          tx.delete(webhookDeliveries).where(eq(webhookDeliveries.trigger_id, id)).run();
-          return Number(tx.delete(webhookTriggers).where(eq(webhookTriggers.id, id)).run().changes) > 0;
-        },
-        { behavior: "immediate" },
-      ),
-    ),
+  deleteTrigger: (id: string): Effect.Effect<boolean, ControlPlaneError> =>
+    inTransaction(db, (tx) => {
+      tx.delete(webhookDeliveries).where(eq(webhookDeliveries.trigger_id, id)).run();
+      return Number(tx.delete(webhookTriggers).where(eq(webhookTriggers.id, id)).run().changes) > 0;
+    }),
 
-  /** A trigger's most recent deliveries, newest first (1 to 100, 25 by default). */
-  listDeliveries: (triggerId: string, limit = 25): Effect.Effect<ReadonlyArray<WebhookDelivery>, WebhookTriggerError> =>
+  /** A trigger's 25 most recent deliveries, newest first. */
+  listDeliveries: (triggerId: string): Effect.Effect<ReadonlyArray<WebhookDelivery>, ControlPlaneError> =>
     attempt("all", () =>
       db
         .select()
         .from(webhookDeliveries)
         .where(eq(webhookDeliveries.trigger_id, triggerId))
         .orderBy(desc(webhookDeliveries.created_at))
-        .limit(Math.max(1, Math.min(DELIVERY_LIST_MAX, limit)))
+        .limit(25)
         .all(),
     ),
 
@@ -363,10 +320,8 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
    * taken before, apply the filters, map the payload into the factory's input and enqueue a run,
    * atomically.
    */
-  ingestDelivery: (params: IngestDeliveryInput): Effect.Effect<WebhookDeliveryOutcome, WebhookTriggerError> =>
-    attempt("tx", () => db.transaction((tx) => ingestInTx(tx, cipher, params), { behavior: "immediate" })).pipe(
-      Effect.flatMap(orFail),
-    ),
+  ingestDelivery: (params: IngestDeliveryInput): Effect.Effect<WebhookDeliveryOutcome, ControlPlaneError> =>
+    inTransaction(db, (tx) => ingestInTx(tx, cipher, params, pacingSettings())),
 });
 
 export type WebhookTriggers = ReturnType<typeof makeWebhookTriggers>;

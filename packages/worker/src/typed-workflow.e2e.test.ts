@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { readJson } from "@factorify/control-plane/testing";
 import { Agent, agent, ArtifactSchema, command, humanReview, judge, publishFile, step, Tool, workflow } from "@factorify/sdk";
 import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { e2e, linesOf, node } from "./testing";
-
-const { tempDir, pluginOf, openLab, fakeClaude } = e2e();
+import { tempDir } from "@factorify/testing/testing";
+import { fakeClaude, linesOf, node, openLab, pluginOf } from "./testing";
 
 const Topic = Schema.Struct({ topic: Schema.String });
 
@@ -30,7 +30,7 @@ describe("a typed workflow, end to end", () => {
         return clip;
       }),
     );
-    const lab = await openLab(pluginOf({ id: "films", workflow: film }));
+    const lab = await openLab(pluginOf({ id: "films", workflow: film, unit: { name: "approved film" } }));
     await lab.push("films", "run_film", { topic: "tides" });
     await lab.work("desk", { workflows: [film], queues: { agent: 1 } });
     await vi.waitFor(async () => expect(await lab.journal("run_film")).toContain("check: completed"), { timeout: 20_000 });
@@ -47,8 +47,15 @@ describe("a typed workflow, end to end", () => {
 
     expect(linesOf(asked)[0]).toContain("Write with: Facts on tides");
     expect(linesOf(asked)[1]).toMatch(/First draft.*sent back.*More salt/);
-    // Both shoots were paid for.
+    // Both shoots were paid for, and one of them was done again. The agent never says what an answer would cost by use.
     expect((await lab.view("run_film")).cost_millicents).toBe(50);
+    expect(await readJson(fetch(`${lab.base}/v1/factories/films/economics`), Schema.Json)).toMatchObject({
+      unit: "approved film",
+      units: { made: 1, approvedByPerson: 1 },
+      making: { billed: 25, unpriced: { billed: 0, listPrice: 1 } },
+      rework: { billed: 25, unpriced: { billed: 0, listPrice: 1 } },
+      perUnit: { total: { billed: 50 } },
+    });
     expect(await lab.download("run_film", createHash("sha256").update("Second draft").digest("hex"))).toBe("Second draft");
   }, 60_000);
 

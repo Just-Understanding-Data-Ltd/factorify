@@ -8,6 +8,7 @@ export const LINT_RULES = [
   "typescript/consistent-type-assertions",
   "typescript/no-non-null-assertion",
   "typescript/no-explicit-any",
+  "typescript/method-signature-style",
   "typescript/no-unsafe-argument",
   "typescript/no-unsafe-assignment",
   "typescript/no-unsafe-call",
@@ -38,7 +39,7 @@ export const OFF_LINT_RULES = [
 /** The most exceptions a rule may list in .oxlintrc.json. exceptions.test.ts checks that each is still needed. */
 export const EXCEPTIONS: ReadonlyMap<string, number> = new Map([
   // Hand-written SQL from before Drizzle.
-  ["factorify/no-raw-sql", 7],
+  ["factorify/no-raw-sql", 2],
   // `step` and `workflow`: whether a schema is given decides the type of the answer.
   ["factorify/no-overloads", 2],
   // `isWorkflow` finds the SDK's brand, which only `workflow` can put there. `isAnswered` checks an agent's
@@ -46,17 +47,57 @@ export const EXCEPTIONS: ReadonlyMap<string, number> = new Map([
   ["factorify/no-type-predicate", 2],
 ]);
 
-/** Effect's diagnostics that are about version 3, or about style. */
-export const OFF_EFFECT_DIAGNOSTICS = [
-  "nonObjectEffectServiceType",
+/** Effect's diagnostics, each an error. effect-diagnostics.test.ts checks that tsconfig.json has the same ones. */
+export const EFFECT_ERRORS = [
+  "anyUnknownInErrorContext",
+  "classSelfMismatch",
+  "deterministicKeys",
+  "duplicatePackage",
+  "effectFnImplicitAny",
+  "extendsNativeError",
+  "floatingEffect",
+  "globalConsoleInEffect",
+  "instanceOfSchema",
+  "missingEffectContext",
+  "missingEffectError",
+  "missingLayerContext",
+  "missingReturnYieldStar",
+  "missingStarInYieldEffectGen",
+  "nestedEffectGenYield",
+  "outdatedApi",
+  "overriddenSchemaConstructor",
+  "redundantSchemaTagIdentifier",
+  "schemaStructWithTag",
   "schemaSyncInEffect",
-  "scopeInLayerEffect",
-  "missingEffectServiceDependency",
-  "schemaUnionOfLiterals",
+  "strictEffectProvide",
+  "unnecessaryFailYieldableError",
+  "catchUnfailableEffect",
+  "effectFnIife",
+  "effectGenUsesAdapter",
+  "effectInFailure",
+  "effectInVoidSuccess",
+  "globalErrorInEffectCatch",
+  "globalErrorInEffectFailure",
+  "layerMergeAllWithDependencies",
+  "lazyPromiseInEffectSync",
+  "leakingRequirements",
+  "multipleEffectProvide",
+  "returnEffectInGen",
+  "runEffectInsideEffect",
+  "tryCatchInEffectGen",
+  "unknownInEffectCatch",
+  "unsafeEffectTypeAssertion",
+  "serviceNotAsClass",
+  "experimentalApiUsage",
+  "floatingEffectInVitest",
+  "obsoleteMatchImport",
+  "obsoleteSchemaImport",
+  "promiseInEffectSuccess",
+  "schemaClassObjectLiteral",
+  "schemaLiteralNonFinite",
+  "schemaOpaqueInstanceMember",
+  "unstableApiUsage",
 ] as const;
-
-/** How many of Effect's diagnostics are errors. */
-export const EFFECT_ERRORS = 47;
 
 /**
  * The parts of Effect we use although their own authors say they may still change. An upgrade of Effect

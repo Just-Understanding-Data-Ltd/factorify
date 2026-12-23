@@ -1,304 +1,193 @@
+import { randomUUID } from "node:crypto";
 import { openAsBlob } from "node:fs";
+import { isPassingStatus } from "@factorify/media-core";
 import {
   type Artifact,
   ArtifactSchema,
   type AskWaitInput,
-  type AskWaitReply,
-  AskWaitReplySchema,
   type FinishRunInput,
-  type FinishRunReply,
-  FinishRunReplySchema,
   type FinishStepInput,
-  type FinishStepReply,
-  FinishStepReplySchema,
   type StopStepInput,
-  type StopStepReply,
-  StopStepReplySchema,
   type LeaveRunInput,
-  type LeaveRunReply,
-  LeaveRunReplySchema,
-  type OpenRun,
   type OpenRunInput,
-  OpenRunSchema,
   type StartStepInput,
-  type StartStepReply,
-  StartStepReplySchema,
 } from "@factorify/sdk/protocol";
-import { Data, Effect, Option, Schedule, Schema } from "effect";
+import { Data, Effect, Option, Schedule, Schema, Struct } from "effect";
+import {
+  type AnswerOf,
+  type ControlPlaneClientError,
+  controlPlaneContracts,
+  makeControlPlaneClient as makeCatalogClient,
+  pathSegment,
+  type UseCaseContract,
+} from "@factorify/application/control-plane/catalog";
 import {
   type AgentMessageCreateInput,
   type AgentStreamItemUpsertInput,
   makeFactoryEventEnvelope,
   type FactoryEventPayloadValue,
   type FactoryEventType,
-  isRetryableStatus,
   type SessionUpsertInput,
+  transferTimeoutMs,
   type WorkerOAuthReport,
-  type WorkerLoad,
 } from "@factorify/application/control-plane/worker";
 
+const { enrichments, events, providers, runTranscripts, sessions, workers } = controlPlaneContracts;
+
 export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
+  /** The use case that was called, or what was done with a file. */
   readonly endpoint: string;
   /** Absent when no answer came. */
   readonly status?: number;
   readonly message: string;
-  /** The control plane answered with something this worker does not understand. */
-  readonly undecodable?: true;
+  /** The control plane could not read the question, so it was not sent, or this worker cannot read the answer. The same worker need not try again. */
+  readonly undecodable?: "question" | "answer";
+  /** The answer that this worker cannot read. Absent when it is not JSON, so not from a control plane. */
+  readonly answer?: Schema.Json;
 }> {}
 
-/** Whether the same call may succeed later. */
-export const isTransient = ({ status, undecodable }: WorkerClientError): boolean => !undecodable && isRetryableStatus(status);
+/** Whether the same call may succeed later: a newer worker may be able to read the answer that this one cannot. */
+export const isTransient = ({ status, undecodable }: WorkerClientError): boolean =>
+  undecodable === undefined ? status === undefined || isPassingStatus(status) : undecodable === "answer";
 
-/** Repeat a call that is safe to repeat through a short outage of the control plane. */
-export const patiently = <A>(call: Effect.Effect<A, WorkerClientError>): Effect.Effect<A, WorkerClientError> =>
-  call.pipe(
-    Effect.retry({ schedule: Schedule.exponential("500 millis"), times: 4, while: isTransient }),
-  );
+/** Repeat a call that is safe to repeat through a short outage of the control plane. The first wait is `baseMs`, and each one after it is twice as long. */
+export const patiently = <A>(
+  call: Effect.Effect<A, WorkerClientError>,
+  { baseMs = 500, times = 4 }: { readonly baseMs?: number; readonly times?: number } = {},
+): Effect.Effect<A, WorkerClientError> => Effect.retry(call, { schedule: Schedule.exponential(baseMs), times, while: (error) => !error.undecodable && isTransient(error) });
 
-const ClaimedRunSchema = Schema.Struct({
-  id: Schema.String,
-  factory_id: Schema.String,
-  queue_id: Schema.String,
-  arm_id: Schema.String,
-  title: Schema.String,
-  current_stage: Schema.String,
-  manifest_json: Schema.String,
-  /** Attempt number from claim; renew and complete send it back so a stale attempt is refused. */
-  attempts: Schema.Number,
-});
-export type ClaimedRun = typeof ClaimedRunSchema.Type;
+/** How the outcome of paid work is repeated: about a minute at the 1 s default, so a short outage costs nothing. */
+export const outcomeRetries = (baseMs = 1000) => ({ baseMs, times: 6 });
 
-/** spendLimits is present only while the control plane enforces spend (absent from older servers). */
-const ClaimResponseSchema = Schema.Struct({
-  job: Schema.NullOr(ClaimedRunSchema),
-  /** What the first run in line needs, when this worker has it but no room for it now (absent from older servers). */
-  passedOver: Schema.optionalKey(Schema.Array(Schema.String)),
-  spendLimits: Schema.optionalKey(
-    Schema.Struct({
-      perRunMaxMillicents: Schema.NullOr(Schema.Number),
-      allowedBilledProviders: Schema.Array(Schema.String),
-      runSpentMillicents: Schema.Number,
-    }),
-  ),
-});
-/**
- * leaseTtlSec is the TTL the control plane granted; the worker renews within a third of it.
- * cancelRequested is true while the run holds a pending cancel request (absent from older servers).
- * The answer's leaseExpiresAt is not read: the worker times renewals from the TTL.
- */
-const RenewLeaseResponseSchema = Schema.Struct({
-  renewed: Schema.Boolean,
-  leaseTtlSec: Schema.optionalKey(Schema.Number),
-  cancelRequested: Schema.optionalKey(Schema.Boolean),
-});
+/** `attempts` numbers this attempt: renew and complete send it back, so a stale attempt is refused. */
+export type ClaimedRun = NonNullable<AnswerOf<typeof workers.claimRun>["job"]>;
 
 /** Finishing a run also publishes its result, which can upload text. */
 const JOURNAL_TIMEOUT_MS = 60_000;
 const READ_FILE_TIMEOUT_MS = 5 * 60_000;
-/** The slowest upload worth waiting for, on top of the usual timeout. */
-const MIN_UPLOAD_BYTES_PER_MS = 500;
 
-/** The parts of GET /v1/runs/:id/hierarchy the agent bridge reads. */
-const RunHierarchySchema = Schema.Struct({
-  sessions: Schema.Array(
-    Schema.Struct({
-      session_id: Schema.String,
-      protocol: Schema.String,
-      provider_id: Schema.String,
-      native_session_id: Schema.NullOr(Schema.String),
-      parent_session_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
-      forked_from_turn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
-    }),
-  ),
-  agentThread: Schema.Array(
-    Schema.Struct({
-      session_id: Schema.String,
-      stage_id: Schema.String,
-      turn_index: Schema.Number,
-      role: Schema.String,
-      mode: Schema.String,
-      content_text: Schema.String,
-      attachments_json: Schema.String,
-      metadata_json: Schema.optionalKey(Schema.String),
-    }),
-  ),
-});
+/** A run's conversations: every message, and the session each belongs to. */
+export type Conversations = Pick<AnswerOf<typeof sessions.listSessions>, "sessions"> & Pick<AnswerOf<typeof runTranscripts.listRunMessages>, "messages">;
+export type AgentMessage = Conversations["messages"][number];
+export type AgentSession = Conversations["sessions"][number];
 
-export type RunHierarchy = typeof RunHierarchySchema.Type;
-export type AgentThread = RunHierarchy["agentThread"];
-export type AgentSession = RunHierarchy["sessions"][number];
-
-const ProviderCredentialSchema = Schema.Struct({
-  providerId: Schema.String,
-  protocol: Schema.optionalKey(Schema.String),
-  authMode: Schema.Literals(["oauth", "api_key"]),
-  apiKey: Schema.optionalKey(Schema.String),
-  baseUrl: Schema.optionalKey(Schema.String),
-  defaultModel: Schema.optionalKey(Schema.String),
-  homePath: Schema.optionalKey(Schema.String),
-  binaryPath: Schema.optionalKey(Schema.String),
-});
-export type ProviderCredential = typeof ProviderCredentialSchema.Type;
-
-/** The parts of GET /v1/providers a worker reads. */
-const ProvidersSchema = Schema.Struct({
-  providers: Schema.Array(
-    Schema.Struct({
-      providerId: Schema.String,
-      protocol: Schema.String,
-      enabled: Schema.Boolean,
-      binaryPath: Schema.NullOr(Schema.String),
-      updatedAt: Schema.String,
-    }),
-  ),
-});
-export type ProviderInstance = (typeof ProvidersSchema.Type)["providers"][number];
-
-const OAuthPollSchema = Schema.Struct({
-  pendingFlows: Schema.Array(
-    Schema.Struct({
-      flowId: Schema.String,
-      providerId: Schema.String,
-      protocol: Schema.String,
-      authMethod: Schema.String,
-      binaryPath: Schema.NullOr(Schema.String),
-      homePath: Schema.NullOr(Schema.String),
-    }),
-  ),
-  submittedCodes: Schema.Array(Schema.Struct({ flowId: Schema.String, code: Schema.String })),
-  cancelledFlowIds: Schema.Array(Schema.String),
-  /** Absent from a control plane older than this. */
-  instances: Schema.optionalKey(Schema.Array(Schema.Struct({ providerId: Schema.String, protocol: Schema.String, revision: Schema.String }))),
-});
-export type ProviderInstanceRef = NonNullable<(typeof OAuthPollSchema.Type)["instances"]>[number];
+export type ProviderCredential = AnswerOf<typeof providers.resolveWorkerCredentials>;
+/** Only the parts of a provider that a worker reads, so a newer control plane may describe the rest in ways that this worker does not know. */
+const listInstances = {
+  ...providers.listProviders,
+  output: Schema.Struct({
+    providers: Schema.Array(
+      providers.listProviders.output.fields.providers.value.mapFields(Struct.pick(["providerId", "protocol", "enabled", "binaryPath", "updatedAt"])),
+    ),
+  }),
+};
+/** Only when each worker was last heard of, for the same reason. */
+const listLastHeard = {
+  ...workers.listWorkers,
+  output: Schema.Struct({ workers: Schema.Array(workers.listWorkers.output.fields.workers.value.mapFields(Struct.pick(["worker_id", "last_heartbeat_at"]))) }),
+};
+export type ProviderInstance = AnswerOf<typeof listInstances>["providers"][number];
+export type ProviderInstanceRef = NonNullable<AnswerOf<typeof providers.pollOAuthFlows>["instances"]>[number];
 
 const RefusalSchema = Schema.fromJsonString(Schema.Struct({ error: Schema.String }));
 
-/** Why the control plane refused a request, as ": reason", or nothing when it did not say. */
-const refusalOf = (response: Response): Promise<string> =>
-  response.text().then(
-    (body) => Option.match(Schema.decodeUnknownOption(RefusalSchema)(body), { onNone: () => "", onSome: ({ error }) => `: ${error.slice(0, 500)}` }),
-    () => "",
-  );
+/** A status that is not a success, with why the control plane refused when it said so. */
+const refused = (endpoint: string, status: number, body: string): WorkerClientError => {
+  const reason = Option.match(Schema.decodeUnknownOption(RefusalSchema)(body), { onNone: () => "", onSome: ({ error }) => `: ${error.slice(0, 500)}` });
+  return new WorkerClientError({ endpoint, status, message: `HTTP ${status}${reason}` });
+};
+
+const asWorkerError = ({ reason, useCaseId: endpoint, status, text, body, message }: ControlPlaneClientError): WorkerClientError => {
+  if (reason === "status") return refused(endpoint, status, text);
+  if (reason === "decode") return new WorkerClientError({ endpoint, message, undecodable: "answer", ...(body === undefined ? {} : { answer: body }) });
+  return new WorkerClientError({ endpoint, message, ...(reason === "input" ? { undecodable: "question" } : {}) });
+};
+
+/** The answer's body: the boundary for everything the worker reads. */
+const decoded =
+  <A>(schema: Schema.Decoder<A>, endpoint: string) =>
+  (body: Schema.Json): Effect.Effect<A, WorkerClientError> =>
+    Schema.decodeUnknownEffect(schema)(body).pipe(
+      Effect.mapError((error) => new WorkerClientError({ endpoint, message: `Invalid response: ${error.message}`, undecodable: "answer" })),
+    );
+
+/** What a call takes besides what the client fills in. */
+type InputOf<C extends UseCaseContract, Filled extends string = "workerId" | "instanceId"> = Omit<C["input"]["Encoded"], Filled>;
 
 export const makeControlPlaneClient = (cfg: {
   readonly baseUrl: string;
   readonly bearerToken: string;
   readonly workerId: string;
 }) => {
-  const root = cfg.baseUrl.replace(/\/$/, "");
+  const { workerId } = cfg;
+  /** With it the control plane tells this process from another one that was given the same name. */
+  const instanceId = randomUUID();
+  const headers: Readonly<Record<string, string>> = cfg.bearerToken ? { authorization: `Bearer ${cfg.bearerToken}` } : {};
+  // Looked up at each call: tests replace the global fetch.
+  const catalog = makeCatalogClient({ baseUrl: cfg.baseUrl, headers, fetch: (url, init) => fetch(url, init) });
 
-  const own = (path: string): string => `/v1/workers/${encodeURIComponent(cfg.workerId)}/${path}`;
-  const ofRun = (runId: string, path: string): string => `/v1/runs/${encodeURIComponent(runId)}/${path}`;
+  /** The clock of the timeout starts anew when the call is tried again. */
+  const within = <A>(timeoutMs = 15_000, attempt: (options: { readonly signal: AbortSignal }) => Effect.Effect<A, ControlPlaneClientError>) =>
+    Effect.suspend(() => attempt({ signal: AbortSignal.timeout(timeoutMs) })).pipe(Effect.mapError(asWorkerError));
 
-  /** Fails when no answer comes, or it breaks off. */
-  const heard = <A>(endpoint: string, answer: (interrupted: AbortSignal) => Promise<A>): Effect.Effect<A, WorkerClientError> =>
-    Effect.tryPromise({
-      try: answer,
+  const call = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], timeoutMs?: number) =>
+    within(timeoutMs, (options) => catalog.call(entry, input, options));
+
+  /** The answer, as its contract declares it. */
+  const ask = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], timeoutMs?: number) =>
+    Effect.map(within(timeoutMs, (options) => catalog.ask(entry, input, options)), ({ value }) => value);
+
+  /** For an answer that the worker does not read. */
+  const send = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], timeoutMs?: number): Effect.Effect<void, WorkerClientError> =>
+    Effect.asVoid(call(entry, input, timeoutMs));
+
+  /** A file's bytes, sent or read under one of this worker's runs, which is no use case of the catalog. */
+  const transfer = <A>(
+    { endpoint, place, query, timeoutMs }: { readonly endpoint: string; readonly place: ReadonlyArray<string>; readonly query: Readonly<Record<string, string>>; readonly timeoutMs: number },
+    init: () => Promise<{ readonly method: string; readonly headers: Readonly<Record<string, string>>; readonly body?: Blob }>,
+    answer: (response: Response) => Promise<A>,
+  ): Effect.Effect<A, WorkerClientError> => {
+    const parts = ["v1", "workers", workerId, "runs", ...place].map(pathSegment);
+    if (parts.includes(undefined)) return Effect.fail(new WorkerClientError({ endpoint, message: `Not a path: ${place.join("/")}`, undecodable: "question" }));
+    const url = `${cfg.baseUrl.replace(/\/+$/, "")}/${parts.join("/")}?${new URLSearchParams(query)}`;
+    const heard = (response: Response): Promise<Effect.Effect<A, WorkerClientError>> =>
+      response.ok ? answer(response).then((body) => Effect.succeed(body)) : response.text().then((text) => Effect.fail(refused(endpoint, response.status, text)));
+    return Effect.tryPromise({
+      try: (interrupted) =>
+        init()
+          .then((request) =>
+            fetch(url, { ...request, headers: { ...headers, ...request.headers }, signal: AbortSignal.any([interrupted, AbortSignal.timeout(timeoutMs)]) }),
+          )
+          .then(heard),
       catch: (cause) => new WorkerClientError({ endpoint, message: cause instanceof Error ? cause.message : String(cause) }),
-    });
-
-  /** Makes one request and fails with the HTTP status when the control plane refuses it. */
-  const request = (
-    path: string,
-    timeoutMs: number,
-    init: () => Promise<{ readonly method: string; readonly headers: Readonly<Record<string, string>>; readonly body?: string | Blob }>,
-  ): Effect.Effect<Response, WorkerClientError> =>
-    heard(path, (interrupted) =>
-      init().then(({ headers, ...rest }) =>
-        fetch(`${root}${path}`, {
-          ...rest,
-          headers: { ...(cfg.bearerToken ? { authorization: `Bearer ${cfg.bearerToken}` } : {}), ...headers },
-          signal: AbortSignal.any([interrupted, AbortSignal.timeout(timeoutMs)]),
-        }),
-      ),
-    ).pipe(
-      Effect.flatMap((response) =>
-        response.ok
-          ? Effect.succeed(response)
-          : Effect.promise(() => refusalOf(response)).pipe(
-              Effect.flatMap((reason) =>
-                Effect.fail(new WorkerClientError({ endpoint: path, status: response.status, message: `HTTP ${response.status}${reason}` })),
-              ),
-            ),
-      ),
-    );
-
-  const send = (path: string, body?: object, timeoutMs = 15_000): Effect.Effect<Response, WorkerClientError> =>
-    request(path, timeoutMs, () =>
-      Promise.resolve(
-        body === undefined
-          ? { method: "GET", headers: {} }
-          : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
-      ),
-    );
-
-  /** Decodes a JSON response: the boundary for everything the worker reads. */
-  const decoded = <A>(schema: Schema.Decoder<A>, path: string, response: Effect.Effect<Response, WorkerClientError>): Effect.Effect<A, WorkerClientError> =>
-    response.pipe(
-      Effect.flatMap((response) => heard(path, () => response.text())),
-      Effect.flatMap((text) =>
-        Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(text).pipe(
-          Effect.mapError((error) => new WorkerClientError({ endpoint: path, message: `Invalid response: ${error.message}`, undecodable: true })),
-        ),
-      ),
-    );
-
-  const read = <A>(schema: Schema.Decoder<A>, path: string, body?: object, timeoutMs?: number): Effect.Effect<A, WorkerClientError> =>
-    decoded(schema, path, send(path, body, timeoutMs));
-
-  /** One of the operations a typed workflow's journal is made of. */
-  const journal =
-    <A, I extends object>(path: string, answer: Schema.Decoder<A>) =>
-    (input: I): Effect.Effect<A, WorkerClientError> =>
-      read(answer, own(path), input, JOURNAL_TIMEOUT_MS);
-
-  /** For calls whose response body the worker never reads. */
-  const post = (path: string, body: object, timeoutMs?: number): Effect.Effect<void, WorkerClientError> =>
-    Effect.asVoid(send(path, body, timeoutMs));
+    }).pipe(Effect.flatten);
+  };
 
   return {
-    register: (params: {
-      readonly hostSlug: string;
-      readonly name: string;
-      readonly capabilities: ReadonlyArray<string>;
-      readonly maxConcurrency: number;
-      readonly version: string;
-      /** The typed workflows it can carry out, as `name@version`. */
-      readonly workflows?: ReadonlyArray<string>;
-      /** It was already running, and only changed what it offers: when it was drained, it stays drained. */
-      readonly refresh?: boolean;
-    }) => post("/v1/workers/register", { workerId: cfg.workerId, ...params }),
+    /** The control plane this asks. */
+    baseUrl: cfg.baseUrl,
 
-    heartbeat: (params: {
-      readonly inFlight: number;
-      readonly cwnd: number;
-      readonly rttEwmaMs?: number;
-      readonly ramFreeGb: number;
-      readonly swapUsedMb: number;
-      readonly diskFreeGb: number;
-      readonly load: WorkerLoad;
-    }) => post(own("heartbeat"), params),
+    register: (worker: InputOf<typeof workers.registerWorker>) => send(workers.registerWorker, { workerId, instanceId, ...worker }),
 
-    /** Without leaseTtlSec the control plane renews for its configured [workers] lease TTL. */
-    renewLease: (runId: string, attempt: number, leaseTtlSec?: number) =>
-      read(
-        RenewLeaseResponseSchema,
-        own("renew-lease"),
-        { runId, attempt, ...(leaseTtlSec !== undefined ? { leaseTtlSec } : {}) },
-      ),
+    /** When the control plane last heard of a worker of this name; undefined when it knows none. */
+    lastHeard: () =>
+      Effect.map(ask(listLastHeard, {}), (listed) => listed.workers.find(({ worker_id }) => worker_id === workerId)?.last_heartbeat_at),
+
+    heartbeat: (beat: InputOf<typeof workers.heartbeatWorker>) => send(workers.heartbeatWorker, { workerId, instanceId, ...beat }),
+
+    renewLease: (runId: string, attempt: number) => ask(workers.renewWorkerLease, { workerId, runId, attempt }),
 
     /** The control plane leases by the capabilities this worker registered; `available` narrows them to those with room. */
-    claim: (params: { readonly available: ReadonlyArray<string> }) =>
-      read(ClaimResponseSchema, own("claim"), params),
+    claim: (room: { readonly available: ReadonlyArray<string>; readonly noRoomFor?: ReadonlyArray<ReadonlyArray<string>> }) =>
+      ask(workers.claimRun, { workerId, instanceId, ...room }),
 
-    openRun: journal<OpenRun, OpenRunInput>("open-run", OpenRunSchema),
-    startStep: journal<StartStepReply, StartStepInput>("start-step", StartStepReplySchema),
-    finishStep: journal<FinishStepReply, FinishStepInput>("finish-step", FinishStepReplySchema),
-    stopStep: journal<StopStepReply, StopStepInput>("stop-step", StopStepReplySchema),
-    askWait: journal<AskWaitReply, AskWaitInput>("ask-wait", AskWaitReplySchema),
-    leaveRun: journal<LeaveRunReply, LeaveRunInput>("leave-run", LeaveRunReplySchema),
-    finishRun: journal<FinishRunReply, FinishRunInput>("finish-run", FinishRunReplySchema),
+    openRun: (run: OpenRunInput) => ask(workers.openRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
+    startStep: (step: StartStepInput) => ask(workers.startStep, { workerId, ...step }, JOURNAL_TIMEOUT_MS),
+    finishStep: (step: FinishStepInput) => ask(workers.finishStep, { workerId, ...step }, JOURNAL_TIMEOUT_MS),
+    stopStep: (step: StopStepInput) => ask(workers.stopStep, { workerId, ...step }, JOURNAL_TIMEOUT_MS),
+    askWait: (wait: AskWaitInput) => ask(workers.askWait, { workerId, ...wait }, JOURNAL_TIMEOUT_MS),
+    leaveRun: (run: LeaveRunInput) => ask(workers.leaveRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
+    finishRun: (run: FinishRunInput) => ask(workers.finishRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
 
     /** Send a finished file through the control plane, for a worker with nowhere of its own to publish it. */
     uploadFile: (file: {
@@ -309,100 +198,68 @@ export const makeControlPlaneClient = (cfg: {
       readonly sha256: string;
       readonly bytes: number;
       readonly mimeType: string;
-    }): Effect.Effect<Artifact, WorkerClientError> => {
-      const path = own(`runs/${encodeURIComponent(file.runId)}/files/${encodeURIComponent(file.name)}?attempt=${file.attempt}`);
-      return decoded(
-        ArtifactSchema,
-        path,
+    }): Effect.Effect<Artifact, WorkerClientError> =>
+      transfer(
+        {
+          endpoint: "upload-file",
+          place: [file.runId, "files", file.name],
+          query: { attempt: String(file.attempt) },
+          timeoutMs: transferTimeoutMs(file.bytes),
+        },
         // A blob of a file is read as it is sent, so a large video never sits in memory.
-        request(path, JOURNAL_TIMEOUT_MS + Math.ceil(file.bytes / MIN_UPLOAD_BYTES_PER_MS), () =>
-          openAsBlob(file.path).then((body) => ({
-            method: "PUT",
-            headers: { "content-type": file.mimeType, "x-artifact-sha256": file.sha256 },
-            body,
-          })),
-        ),
-      );
-    },
+        () => openAsBlob(file.path).then((body) => ({ method: "PUT", headers: { "content-type": file.mimeType, "x-artifact-sha256": file.sha256 }, body })),
+        (response) => response.text(),
+      ).pipe(Effect.flatMap(decoded(Schema.fromJsonString(ArtifactSchema), "upload-file"))),
+
+    /** Tell of a file that this worker put into the artifacts folder or R2 itself. */
+    recordFile: (file: InputOf<typeof workers.recordFile>) => send(workers.recordFile, { workerId, ...file }),
 
     /** The bytes of a published file, by the `file://` address a step was given, wherever the file is now. */
-    readPublishedFile: (file: { readonly runId: string; readonly attempt: number; readonly uri: string }): Effect.Effect<Uint8Array, WorkerClientError> => {
-      const path = own(`runs/${encodeURIComponent(file.runId)}/published-file`);
-      return send(`${path}?${new URLSearchParams({ attempt: String(file.attempt), uri: file.uri })}`, undefined, READ_FILE_TIMEOUT_MS).pipe(
-        Effect.flatMap((response) => heard(path, () => response.bytes())),
-      );
-    },
+    readPublishedFile: ({ runId, attempt, uri }: { readonly runId: string; readonly attempt: number; readonly uri: string }): Effect.Effect<Uint8Array, WorkerClientError> =>
+      transfer(
+        { endpoint: "published-file", place: [runId, "published-file"], query: { attempt: String(attempt), uri }, timeoutMs: READ_FILE_TIMEOUT_MS },
+        () => Promise.resolve({ method: "GET", headers: {} }),
+        (response) => response.bytes(),
+      ),
 
     /** Report how an attempt ended that the journal could not end, or what a stopped step had spent. */
-    complete: (payload: {
-      readonly runId: string;
-      readonly attempt: number;
-      readonly stageId: string;
-      readonly ok: boolean;
-      readonly durationMs: number;
-      readonly errorSignature?: string;
-      readonly errorMessage?: string;
-      readonly retryable?: boolean;
-      readonly costMillicents?: number;
-      readonly providerId?: string;
-    }) => post(own("complete"), payload),
+    complete: (attempt: InputOf<typeof workers.completeStage>) => send(workers.completeStage, { workerId, ...attempt }),
 
-    drain: (timeoutMs: number) => post(own("drain"), {}, timeoutMs),
+    drain: (timeoutMs: number) => send(workers.drainWorker, { workerId, instanceId }, timeoutMs),
 
-    deregister: (timeoutMs: number) => post(own("deregister"), {}, timeoutMs),
+    deregister: (timeoutMs: number) => send(workers.deregisterWorker, { workerId, instanceId }, timeoutMs),
 
-    upsertSession: (payload: SessionUpsertInput) => post("/v1/sessions", payload),
+    /** This and the two below are refused once another attempt holds the run, for a caller that names its own attempt. */
+    upsertSession: (session: SessionUpsertInput) => send(sessions.upsertSession, { workerId, ...session }),
 
-    getRunHierarchy: (runId: string) =>
-      read(RunHierarchySchema, ofRun(runId, "hierarchy")),
-
-    postStreamEvent: (runId: string, payload: AgentStreamItemUpsertInput) =>
-      post(ofRun(runId, "stream-events"), payload),
-
-    postAgentMessage: (runId: string, payload: AgentMessageCreateInput) =>
-      post(ofRun(runId, "messages"), payload),
-
-    upsertEnrichment: (
-      runId: string,
-      payload: {
-        readonly enricherId: string;
-        readonly artifactSha256?: string;
-        readonly tags?: ReadonlyArray<string>;
-        readonly itemsJson?: string;
-        readonly featuresJson?: string;
-      },
-    ) => post(ofRun(runId, "enrichments"), payload),
-
-    resolveProviderCredential: (providerId: string) =>
-      read(ProviderCredentialSchema, "/v1/workers/credentials/resolve", { providerId }),
-
-    listProviders: () => Effect.map(read(ProvidersSchema, "/v1/providers"), ({ providers }) => providers),
-
-    pollOAuthFlows: (workerId: string) =>
-      read(OAuthPollSchema, "/v1/workers/oauth/poll", { workerId }),
-
-    updateOAuthFlow: (payload: WorkerOAuthReport) => post("/v1/workers/oauth/update", payload),
-
-    emitEvent: (input: {
-      readonly eventType: FactoryEventType;
-      readonly runId?: string;
-      readonly factoryId?: string;
-      readonly stageId?: string;
-      readonly payload?: Readonly<Record<string, FactoryEventPayloadValue>>;
-    }) =>
-      post(
-        "/v1/events/ingest",
-        makeFactoryEventEnvelope({
-          eventType: input.eventType,
-          source: "studio-worker",
-          actor: `worker:${cfg.workerId}`,
-          workerId: cfg.workerId,
-          ...(input.runId ? { runId: input.runId } : {}),
-          ...(input.factoryId ? { factoryId: input.factoryId } : {}),
-          ...(input.stageId ? { stageId: input.stageId } : {}),
-          ...(input.payload ? { payload: input.payload } : {}),
-        }),
+    /** The messages first: the session of each is then among those read after them. */
+    getConversations: (runId: string): Effect.Effect<Conversations, WorkerClientError> =>
+      ask(runTranscripts.listRunMessages, { runId }).pipe(
+        Effect.flatMap(({ messages }) => Effect.map(ask(sessions.listSessions, { runId }), (listed) => ({ ...listed, messages }))),
       ),
+
+    postStreamEvent: (runId: string, item: AgentStreamItemUpsertInput) => send(runTranscripts.recordRunStreamItem, { workerId, ...item, runId }),
+
+    /** The message gets its id here and not when it is sent, so whoever repeats this effect sends the same message. */
+    postAgentMessage: (runId: string, message: AgentMessageCreateInput) =>
+      Effect.map(
+        ask(runTranscripts.recordRunMessage, { messageId: `msg_${randomUUID()}`, workerId, ...message, runId }),
+        ({ message: { turn_index } }) => turn_index,
+      ),
+
+    upsertEnrichment: (runId: string, enrichment: InputOf<typeof enrichments.upsertRunEnrichment, "runId">) =>
+      send(enrichments.upsertRunEnrichment, { ...enrichment, runId }),
+
+    resolveProviderCredential: (providerId: string) => ask(providers.resolveWorkerCredentials, { providerId }),
+
+    listProviders: () => Effect.map(ask(listInstances, {}), (answer) => answer.providers),
+
+    pollOAuthFlows: () => ask(providers.pollOAuthFlows, { workerId }),
+
+    updateOAuthFlow: (report: WorkerOAuthReport) => send(providers.reportOAuthProgress, report),
+
+    emitEvent: ({ eventType, payload }: { readonly eventType: FactoryEventType; readonly payload: Readonly<Record<string, FactoryEventPayloadValue>> }) =>
+      send(events.ingestEvent, makeFactoryEventEnvelope({ eventType, source: "studio-worker", actor: `worker:${workerId}`, workerId, payload })),
   };
 };
 

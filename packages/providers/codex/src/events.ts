@@ -1,5 +1,18 @@
 /** What Codex tells of a turn while it runs, as the output every provider hands on. */
-import { type LineEvents, failureLine, messageEvent, reasonOf, type TurnFailure, turnFailure, type TurnFailureReason, usageEvents } from "@factorify/provider-core";
+import {
+  callEvent,
+  failureLine,
+  type LineEvents,
+  messageEvent,
+  reasonOf,
+  thoughtEvent,
+  type TokensByKind,
+  toldText,
+  type TurnFailure,
+  turnFailure,
+  type TurnFailureReason,
+  usageEvents,
+} from "@factorify/provider-core";
 import { Option, Schema } from "effect";
 import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";
 import { decodeNotice, type Item, type Notice, type TokenCounts, type TurnErrorRead } from "./protocol";
@@ -50,35 +63,17 @@ const readItem = (item: Item, itemId: (id: string) => string, turnId: string, st
   }
   if (item.type === "reasoning") {
     const thought = item.summary.join("\n");
-    return thought === ""
-      ? undefined
-      : { events: [{ itemId: itemId(item.id), itemType: "reasoning", status, title: thought.slice(0, 80).replace(/\s+/g, " "), detailText: thought }] };
+    return thought === "" ? undefined : { events: [thoughtEvent(itemId(item.id), thought, { done: status === "completed" })] };
   }
+  const ended = item.status === "failed" || item.status === "declined" ? "failed" : status;
   if (item.type === "mcpToolCall") {
-    return {
-      events: [
-        {
-          itemId: itemId(item.id),
-          itemType: "mcp_tool_call",
-          status: item.status === "failed" ? "failed" : status,
-          title: item.tool || "Tool",
-          detailText: JSON.stringify(item.arguments ?? {}, null, 2),
-        },
-      ],
-    };
+    const { tool = "Tool", arguments: input } = item;
+    const call = { itemId: itemId(item.id), itemType: "mcp_tool_call" as const, title: tool, tool, input };
+    return { events: [callEvent(call, ended, item.error?.message ?? toldText(item.result?.content))] };
   }
-  return {
-    events: [
-      {
-        itemId: itemId(item.id),
-        itemType: "command_execution",
-        status,
-        title: item.command || "command",
-        detailText: item.aggregatedOutput ?? "",
-        payloadJson: JSON.stringify({ command: item.command ?? "", exitCode: item.exitCode ?? 0 }),
-      },
-    ],
-  };
+  const { command = "command", exitCode, aggregatedOutput } = item;
+  const call = { itemId: itemId(item.id), itemType: "command_execution" as const, title: command, command, exitCode: exitCode ?? undefined };
+  return { events: [callEvent(call, ended, aggregatedOutput ?? "")] };
 };
 
 /** How a turn ended: `completed`, or another of Codex's words for it, with the error if there was one. */
@@ -86,6 +81,16 @@ export interface TurnEnd {
   readonly status: string;
   readonly error: TurnErrorRead | undefined;
 }
+
+const countEach = (of: (name: keyof TokenCounts) => number): TokenCounts => ({
+  inputTokens: of("inputTokens"),
+  cachedInputTokens: of("cachedInputTokens"),
+  cacheWriteInputTokens: of("cacheWriteInputTokens"),
+  outputTokens: of("outputTokens"),
+});
+/** Codex counts what its cache gave and was given among the input tokens. */
+const kindsOf = ({ inputTokens, cachedInputTokens: cacheRead, cacheWriteInputTokens: cacheWrite, outputTokens: output }: TokenCounts): TokensByKind =>
+  ({ input: Math.max(0, inputTokens - cacheRead - cacheWrite), cacheRead, cacheWrite, output });
 
 /**
  * Reads the notices of one turn. Those that arrive before `begin` says which turn it is are kept until
@@ -100,8 +105,9 @@ export const makeTurnReader = (
   const early: Array<Notice> = [];
   let errors = 0;
   let lastError = "";
-  let counted: TokenCounts = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
-  let used = counted;
+  /** What the conversation had come to when it was last counted. */
+  let counted: TokenCounts | undefined;
+  let used = countEach(() => 0);
 
   const fail = (error: TurnErrorRead) => {
     const message = textOf(error);
@@ -112,34 +118,39 @@ export const makeTurnReader = (
     onOutput(failureLine(turnId, errors, message));
   };
 
-  /** The counts are of the conversation, and start over when it is compacted. */
-  const count = (total: TokenCounts) => {
-    const added = (name: keyof TokenCounts) => used[name] + Math.max(0, total[name] - counted[name]);
-    used = { inputTokens: added("inputTokens"), cachedInputTokens: added("cachedInputTokens"), outputTokens: added("outputTokens") };
+  /**
+   * The counts are of the whole conversation, and start over when it is compacted. What it had used before this turn is
+   * what Codex told of the turn before, or else all but the first answer.
+   */
+  const count = ({ total, last }: { readonly total: TokenCounts; readonly last: TokenCounts }) => {
+    const before = counted ?? countEach((name) => total[name] - last[name]);
+    used = countEach((name) => used[name] + Math.max(0, total[name] - before[name]));
     counted = total;
+    onOutput({ events: [], tokens: kindsOf(used) });
   };
 
   const read = (told: Notice) => {
     if (turn === undefined) return void early.push(told);
     const { method, params } = told;
     const about = method === "turn/completed" ? params.turn.id : params.turnId;
-    if (params.threadId !== turn.threadId || about !== turn.codexTurnId) return;
+    if (params.threadId !== turn.threadId) return;
+    if (about !== turn.codexTurnId) {
+      if (method === "thread/tokenUsage/updated") counted ??= params.tokenUsage.total;
+      return;
+    }
     if (method === "item/agentMessage/delta") {
       onOutput({ assistantDelta: params.delta, events: [messageEvent(turnId, params.delta, { append: true, itemId: itemId(params.itemId) })] });
     } else if (method === "item/reasoning/summaryTextDelta") {
-      onOutput({
-        events: [{ itemId: itemId(params.itemId), itemType: "reasoning", status: "inProgress", title: "Reasoning", detailText: params.delta, appendDelta: true }],
-      });
+      onOutput({ events: [thoughtEvent(itemId(params.itemId), params.delta, { append: true })] });
     } else if (method === "item/started" || method === "item/completed") {
       const output = readItem(params.item, itemId, turnId, method === "item/completed" ? "completed" : "inProgress");
       if (output) onOutput(output);
-    } else if (method === "thread/tokenUsage/updated") count(params.tokenUsage.total);
+    } else if (method === "thread/tokenUsage/updated") count(params.tokenUsage);
     else if (method === "error") fail(params.error);
     else {
       const { status = "", error } = params.turn;
       if (error) fail(error);
-      // Codex's cached tokens are among its input tokens.
-      onOutput({ events: usageEvents(turnId, { total_tokens: used.inputTokens + used.outputTokens, cache_read_tokens: used.cachedInputTokens }) });
+      onOutput({ events: usageEvents(turnId, { usedTokens: used.inputTokens + used.outputTokens, cachedTokens: used.cachedInputTokens }) });
       onEnd({ status, error: error ?? undefined });
     }
   };

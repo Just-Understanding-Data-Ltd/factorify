@@ -1,13 +1,15 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ANSWER, describeProvider, failureOf, GIVEN_TOOL, type RequestChanges, tryTurn, turnRequest } from "@factorify/provider-testing";
+import { ANSWER, describeProvider, failureOf, GIVEN_TOOL, limitsOf, type RequestChanges, tryTurn, turnRequest } from "@factorify/provider-testing";
+import type { LineEvents } from "@factorify/provider-core";
 import { Effect, Fiber, Result, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";
 import { modelSettings } from "./home";
+import { makeTurnReader } from "./events";
 import { codexProvider } from "./index";
-import type { CodexPlan } from "./fake-app-server/plan";
-import { ANSWERING, codexStandIn, command, completed, errorOf, message, started, tokens } from "./testing";
+import { type CodexPlan, USED_BEFORE } from "./fake-app-server/plan";
+import { ANSWERING, calling, codexStandIn, command, completed, errorOf, limitsAnswer, message, resultOf, started, tokens, tokensSoFar, usedOf } from "./testing";
 
 describeProvider(codexProvider, codexStandIn(), (id, value) => `"${id === "reasoning_effort" ? "effort" : "serviceTier"}":"${String(value)}"`);
 
@@ -42,6 +44,7 @@ describe("Codex's conversation", { timeout: 30_000 }, () => {
     }
   });
 
+  // @spec INV-WF-057
   it("is lent the turn's tools and nothing more, without their token in an argument", async () => {
     const call = () => Effect.succeed({ text: "It costs 12 euros", isError: false });
     const tool = { ...GIVEN_TOOL, description: "The price of a product", inputSchema: { type: "object" }, call };
@@ -207,8 +210,8 @@ describe("Codex's sign-in", () => {
       writeFileSync(inHome(host.home, "auth.json"), JSON.stringify(auth));
       return codexProvider.signIn ? Effect.runPromise(codexProvider.signIn.status(host)) : undefined;
     };
-    expect(await statusWith({ OPENAI_API_KEY: null, tokens: { access_token: "a" } })).toEqual({ oauthStatus: "authenticated", oauthAccount: "ChatGPT OAuth" });
-    expect(await statusWith({ auth_mode: "apikey", OPENAI_API_KEY: "sk-1", tokens: null })).toEqual({ oauthStatus: "authenticated", oauthAccount: "An API key, which is billed" });
+    expect(await statusWith({ OPENAI_API_KEY: null, tokens: { access_token: "a" } })).toEqual({ oauthStatus: "authenticated", oauthAccount: "ChatGPT" });
+    expect(await statusWith({ auth_mode: "apikey", OPENAI_API_KEY: "sk-1", tokens: null })).toEqual({ oauthStatus: "authenticated", oauthAccount: "API key, which is billed" });
     expect(await statusWith({ OPENAI_API_KEY: null, tokens: null })).toEqual({ oauthStatus: "unauthenticated", oauthAccount: null });
   });
 });
@@ -230,6 +233,38 @@ describe("Codex's models", () => {
       },
       { id: "gpt-b", label: "gpt-b", options: [{ ...effort, options: levels("low", "xhigh") }] },
     ]);
+  });
+});
+
+describe("Codex's limits", { timeout: 30_000 }, () => {
+  const asked = async (plan: Partial<CodexPlan>) => {
+    const trial = await attempt(plan);
+    return { trial, limits: await limitsOf(codexProvider, trial) };
+  };
+  const RESTART = Date.UTC(2027, 2, 1) / 1000;
+  const used = (usedPercent: number, windowDurationMins: number | null, resetsAt: number | null = RESTART) => ({ usedPercent, windowDurationMins, resetsAt });
+  const weekly = { name: "Weekly", periodMinutes: 10_080, resetsAt: "2027-03-01T00:00:00.000Z" };
+
+  it("are those of the plan, whichever comes first, without a conversation", async () => {
+    const { trial, limits } = await asked({ limits: limitsAnswer(usedOf(null, { primary: used(12, 300, null), secondary: used(55, 10_080) })) });
+    expect(limits).toEqual(Result.succeed([{ name: "5 hours", periodMinutes: 300, remainingPct: 88 }, { ...weekly, remainingPct: 45 }]));
+    // An older Codex refuses parameters here.
+    expect(requests(trial.seen()).slice(2)).toEqual([expect.stringMatching(/^\{"id":\d+,"method":"account\/rateLimits\/read"\}$/)]);
+    const { limits: alone } = await asked({ limits: limitsAnswer(usedOf("codex", { primary: used(1, 10_080) })) });
+    expect(alone).toEqual(Result.succeed([{ ...weekly, remainingPct: 99 }]));
+  });
+
+  it("are not those that one model has to itself", async () => {
+    const ofOneModel = usedOf("codex_other", { primary: used(100, 10_080) });
+    const { limits } = await asked({ limits: limitsAnswer(ofOneModel, { codex_other: ofOneModel, codex: usedOf("codex", { secondary: used(20, 10_080) }) }) });
+    expect(limits).toEqual(Result.succeed([{ ...weekly, remainingPct: 80 }]));
+  });
+
+  it("are unknown, not absent, when Codex does not say", async () => {
+    const byKey = await asked({ refuses: { "account/rateLimits/read": "chatgpt authentication required to read rate limits" } });
+    expect(byKey.limits).toMatchObject({ failure: { message: "Codex (OpenAI) refused account/rateLimits/read: chatgpt authentication required to read rate limits" } });
+    const silent = [usedOf(null, {}), usedOf(null, { primary: used(10, null) }), usedOf("codex_other", { primary: used(10, 300) })];
+    for (const { limits } of await Promise.all(silent.map((said) => asked({ limits: limitsAnswer(said) })))) expect(limits).toMatchObject({ failure: { reason: "failed" } });
   });
 });
 
@@ -261,8 +296,19 @@ describe("Codex's output", { timeout: 30_000 }, () => {
   it("shows a command with what it printed and how it ended", async () => {
     const events = await eventsOf([started(command(null, null)), completed(command(2, "no such file")), completed(message(ANSWER))]);
     expect(events.filter(({ itemType }) => itemType === "command_execution")).toEqual([
-      { itemId: "turn_1_call_1", itemType: "command_execution", status: "inProgress", title: "ls", detailText: "", payloadJson: '{"command":"ls","exitCode":0}' },
-      { itemId: "turn_1_call_1", itemType: "command_execution", status: "completed", title: "ls", detailText: "no such file", payloadJson: '{"command":"ls","exitCode":2}' },
+      { itemId: "turn_1_call_1", itemType: "command_execution", status: "inProgress", title: "ls", detailText: "", payloadJson: '{"command":"ls"}' },
+      { itemId: "turn_1_call_1", itemType: "command_execution", status: "failed", title: "ls", detailText: "no such file", payloadJson: '{"command":"ls","exitCode":2}' },
+    ]);
+  });
+
+  it("shows a call of a tool with what it was given and what came of it", async () => {
+    const ends = [calling("completed", { result: resultOf("It costs 12 euros") }), calling("failed", { error: { message: "No such product" } })];
+    const events = await eventsOf([started(calling("inProgress")), ...ends.map(completed), completed(message(ANSWER))]);
+    const asked = JSON.stringify({ tool: GIVEN_TOOL.name, input: GIVEN_TOOL.input });
+    expect(events.filter(({ itemType }) => itemType === "mcp_tool_call")).toMatchObject([
+      { status: "inProgress", title: GIVEN_TOOL.name, detailText: "", payloadJson: asked },
+      { status: "completed", title: GIVEN_TOOL.name, detailText: "It costs 12 euros", payloadJson: asked },
+      { status: "failed", title: GIVEN_TOOL.name, detailText: "No such product", payloadJson: asked },
     ]);
   });
 
@@ -280,6 +326,32 @@ describe("Codex's output", { timeout: 30_000 }, () => {
     expect(await usage(tokens(100, 90, 5), tokens(24_763, 24_448, 122))).toMatchObject({ usedTokens: 24_763 + 122, cachedTokens: 24_448 });
     expect(await usage(tokens(100, 90, 5), tokens(40, 0, 1), tokens(60, 10, 3))).toMatchObject({ usedTokens: 100 + 5 + 20 + 2, cachedTokens: 100 });
     expect(await usage()).toBeUndefined();
+  });
+
+  // @spec INV-DUR-071
+  it("tells each kind of token apart, and none that the conversation had used before, whether or not Codex says how many", async () => {
+    const first = [400, 200, 20, 50] as const;
+    const facts = async (conversation: { readonly nativeSessionId: string; readonly fork?: boolean } | undefined, last: typeof first | readonly [0, 0, 0]) => {
+      const before = conversation ? USED_BEFORE : 0;
+      const notices = [completed(message(ANSWER)), tokensSoFar([before + 400, 200, 20, 50], last), tokensSoFar([before + 1000, 600, 50, 100], [600, 400, 30, 50])];
+      const { tokens: kinds, usage } = Result.getOrThrow(await (await attempt({ notices }, { conversation })).run());
+      return { kinds, usage };
+    };
+    const own = { kinds: { input: 300, cacheRead: 600, cacheWrite: 100, output: 50 }, usage: { usedTokens: 1050, cachedTokens: 600 } };
+    expect(await facts(undefined, first)).toMatchObject(own);
+    // The last answer says nothing here, as when the conversation was compacted first.
+    expect(await facts({ nativeSessionId: "th_1" }, [0, 0, 0])).toMatchObject(own);
+    expect(await facts({ nativeSessionId: "th_1", fork: true }, first)).toMatchObject(own);
+  });
+
+  // @spec INV-DUR-071
+  it("tells what was used before the turn is over, also when an older Codex does not say what its cache was given", () => {
+    const told: Array<LineEvents["tokens"]> = [];
+    const reader = makeTurnReader("turn_a", { onOutput: ({ tokens: kinds }) => void told.push(kinds), onEnd: () => undefined });
+    reader.begin("th_1", "turn_1");
+    const total = { totalTokens: 12, inputTokens: 10, cachedInputTokens: 4, outputTokens: 2 };
+    reader.receive("thread/tokenUsage/updated", { threadId: "th_1", turnId: "turn_1", tokenUsage: { total, last: total, modelContextWindow: null } });
+    expect(told).toEqual([{ input: 6, cacheRead: 4, cacheWrite: 0, output: 2 }]);
   });
 });
 
@@ -313,13 +385,13 @@ describe("a turn of Codex that fails", { timeout: 30_000 }, () => {
     ]);
   });
 
-  it("keeps its conversation and what was said, and shows its error once", async () => {
+  it("keeps its conversation, what was said and what it used, and shows its error once", async () => {
     const error = errorOf("The stream broke", null, "after 5 tries");
     const trial = await attempt({
-      notices: [completed(message("Half an answer")), { method: "error", params: { error, willRetry: false } }],
+      notices: [completed(message("Half an answer")), tokens(10, 4, 2), { method: "error", params: { error, willRetry: false } }],
       ends: { status: "failed", error },
     });
-    expect(failureOf(await trial.run())).toMatchObject({ message: "The stream broke (after 5 tries)", said: "Half an answer", nativeSessionId: "conv-new" });
+    expect(failureOf(await trial.run())).toMatchObject({ message: "The stream broke (after 5 tries)", said: "Half an answer", nativeSessionId: "conv-new", tokens: { input: 6, cacheRead: 4, cacheWrite: 0, output: 2 } });
     expect(trial.outputs.flatMap(({ events }) => events).filter(({ status }) => status === "failed")).toHaveLength(1);
   });
 

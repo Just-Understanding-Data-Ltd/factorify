@@ -1,6 +1,7 @@
+import { join } from "node:path";
 import { Effect } from "effect";
 import type { AgentProcess, ProviderHost, ProviderSetup, ProviderSignIn, SignInStatus } from "./contract";
-import { quickCommand } from "./process";
+import { type QuickAnswer, quickCommand } from "./process";
 
 /** Variables an agent or login CLI must never inherit. */
 const HOST_VARIABLES_TO_STRIP = new Set([
@@ -55,8 +56,16 @@ export interface AgentVariables {
 /** The key the operator configured, or undefined when it is blank. */
 export const configuredKey = ({ apiKey }: ProviderSetup): string | undefined => apiKey?.trim() || undefined;
 
-const settingsFolder = ({ homeVariable }: Pick<AgentVariables, "homeVariable">, { homePath }: ProviderSetup) =>
-  homePath && homeVariable ? { [homeVariable]: homePath } : {};
+/** For a provider whose agent has no setting for another address: without this, a key meant for a gateway would go to the vendor. */
+export const noOtherAddress = (displayName: string, setup: ProviderSetup): string | undefined =>
+  configuredKey(setup) !== undefined && setup.baseUrl?.trim() ? `${displayName} uses its key at its vendor's own address only: remove the base URL` : undefined;
+
+/** A folder as a person wrote it. "~" is the home of whoever runs the worker: nobody at the workbench can know where that is. */
+export const folderAt = (path: string, home: string | undefined): string =>
+  home !== undefined && (path === "~" || path.startsWith("~/")) ? join(home, path.slice(1)) : path;
+
+const settingsFolder = ({ homeVariable }: Pick<AgentVariables, "homeVariable">, { homePath }: ProviderSetup, home: string | undefined) =>
+  homePath && homeVariable ? { [homeVariable]: folderAt(homePath, home) } : {};
 
 /**
  * The environment one turn runs in. A provider's key is passed only when the operator configured one:
@@ -73,13 +82,13 @@ export const agentEnvironment = (
   return {
     ...buildSanitizedOAuthEnv({ ...hostEnv, ...unasked }),
     ...isolated?.env,
-    ...settingsFolder(variables, setup),
+    ...settingsFolder(variables, setup, hostEnv["HOME"]),
     ...(apiKey ? variables.apiKeyEnv(apiKey, setup.baseUrl) : {}),
   };
 };
 
 /** Run one of the agent's own commands briefly and return its exit code and output. */
-export type QuickCommand = (args: ReadonlyArray<string>) => Effect.Effect<{ readonly code: number; readonly stdout: string }>;
+export type QuickCommand = (args: ReadonlyArray<string>) => Effect.Effect<QuickAnswer>;
 
 /** How an agent's own program signs in. */
 export interface ProgramSignIn {
@@ -107,7 +116,7 @@ export const programSignIn = (bin: string, homeVariable: string | undefined, sig
               // The sign-in page is opened by the operator's browser, not on the worker.
               BROWSER: "echo",
               NO_OPEN_BROWSER: "1",
-              ...settingsFolder({ homeVariable }, setup),
+              ...settingsFolder({ homeVariable }, setup, host.home),
             },
           }),
         }),
@@ -115,14 +124,12 @@ export const programSignIn = (bin: string, homeVariable: string | undefined, sig
 };
 
 /** For a program with no harmless way to ask whether it is signed in: a working one is installed, no more. */
-export const installedStatus =
-  (bin: string): ProgramSignIn["status"] =>
-  (_host, run) =>
-    run(["--version"]).pipe(
-      Effect.map(
-        ({ code, stdout }): SignInStatus =>
-          code === 0
-            ? { oauthStatus: "unknown", oauthAccount: `${bin} ${stdout.trim()} installed (sign-in not checked)` }
-            : { oauthStatus: "unauthenticated", oauthAccount: null },
-      ),
-    );
+export const installedStatus: ProgramSignIn["status"] = (_host, run) =>
+  run(["--version"]).pipe(
+    Effect.map(
+      ({ code, stdout }): SignInStatus =>
+        code === 0
+          ? { oauthStatus: "unknown", oauthAccount: `version ${stdout.trim()}, sign-in not checked` }
+          : { oauthStatus: "unauthenticated", oauthAccount: null },
+    ),
+  );

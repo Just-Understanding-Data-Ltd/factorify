@@ -8,7 +8,6 @@ export const FactoryEventTypeSchema = Schema.Literals([
   "run_claimed",
   "run_stage_started",
   "run_stage_completed",
-  "run_resumed",
   "run_passed",
   "run_failed",
   "run_rejected",
@@ -16,6 +15,7 @@ export const FactoryEventTypeSchema = Schema.Literals([
   "run_transitioned",
   "run_reset",
   "run_cancel_requested",
+  "signals_unused",
   "run_cancelled",
   "run_terminated",
   "run_timed_out",
@@ -23,23 +23,21 @@ export const FactoryEventTypeSchema = Schema.Literals([
   "approval_requested",
   "approval_resolved",
   "annotation_recorded",
+  "review_settings_updated",
+  "approval_rule_updated",
+  // Written before review settings had this name.
   "annotation_view_updated",
   "metric_recorded",
   "external_ref_recorded",
   "worker_booted",
   "worker_registered",
-  "worker_heartbeat",
+  // Written at every renewal, before only a lost lease was an event.
   "worker_lease_renewed",
   "worker_lease_lost",
   "worker_drained",
+  "worker_resumed",
   "worker_deregistered",
   "worker_reclaimed",
-  "worker_complete_retried",
-  "stage_assets_verified",
-  "stage_assets_failed",
-  "media_generated",
-  "artifact_uploaded_r2",
-  "intermediate_evicted",
   "queue_batch_pushed",
   "queue_paused",
   "queue_resumed",
@@ -55,48 +53,43 @@ export const FactoryEventTypeSchema = Schema.Literals([
   "bandit_drift_decayed",
   "bandit_arm_status_changed",
   "backup_completed",
-  "ui_page_viewed",
-  "ui_verdict_clicked",
-  "ui_dag_node_selected",
-  "ui_layout_customized",
   "queue_created",
   "child_workflow_started",
   "child_workflow_completed",
   "child_workflow_failed",
-  "activity_scheduled",
-  "activity_started",
-  "activity_completed",
-  "activity_failed",
   "attachment_uploaded",
   "agent_message_recorded",
   "session_forked",
+  // Written before compacting was removed.
   "session_compacted",
-  "workflow_signal_waiting",
   "workflow_signal_sent",
-  "workflow_signal_consumed",
+  "workflow_signal_refused",
   "schedule_created",
   "schedule_updated",
   "schedule_triggered",
   "schedule_skipped",
   "schedule_missed",
   "schedule_deleted",
+  // Written for every piece of an agent's answer, before they were left out of the log.
   "agent_stream_item",
   "run_history_pruned",
   "local_files_moved",
   "run_attempt_closed",
+  "replay_diverged",
+  // A step was stopped before it ended.
+  "run_stage_stopped",
 ]);
 export type FactoryEventType = typeof FactoryEventTypeSchema.Type;
 
-export const FactoryEventSourceSchema = Schema.Literals([
+const FactoryEventSourceSchema = Schema.Literals([
   "control-plane",
   // Any worker. Stored with every event and sent by older workers, so the name stays.
   "studio-worker",
   "cli",
-  "workbench",
 ]);
 export type FactoryEventSource = typeof FactoryEventSourceSchema.Type;
 
-export const FactoryEventPayloadValueSchema = Schema.Union([
+const FactoryEventPayloadValueSchema = Schema.Union([
   Schema.String,
   Schema.Number,
   Schema.Boolean,

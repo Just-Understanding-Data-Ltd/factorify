@@ -3,14 +3,12 @@ import { failureOf } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { makeRunJournal } from "./run-journal";
-import { type FakeAnswer, fakeControlPlanes } from "./test-support";
-
-const fake = fakeControlPlanes();
+import { type FakeAnswer, fakeControlPlane } from "./testing";
 
 /** Asks to start a step while the control plane gives these answers in turn, the last one over and over. */
 const starting = async (...answers: ReadonlyArray<FakeAnswer>) => {
   let asked = 0;
-  const cp = await fake(() => answers[Math.min(asked++, answers.length - 1)]);
+  const cp = await fakeControlPlane(() => answers[Math.min(asked++, answers.length - 1)]);
   const client = makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "secret", workerId: "w 1" });
   const journal = makeRunJournal(client, { runId: "run_a", attempt: 3 }, 1);
   const result = await Effect.runPromise(journal.startStep({ name: "draft", kind: "step" }).pipe(Effect.result));
@@ -44,15 +42,23 @@ describe("the run's journal over HTTP", () => {
     ["the lease has moved on", { status: 409 }, "lease_lost"],
     ["the control plane refuses", { status: 400, body: { error: "no such step" } }, "refused"],
     ["the token is wrong", { status: 401 }, "refused"],
-    ["the answer makes no sense", { body: { next: "dance" } }, "refused"],
+    // A newer worker may be able to read it.
+    ["the answer makes no sense", { body: { next: "dance" } }, "unavailable"],
   ] as const)("asks once when %s", async (_, answer, reason) => {
     const { cp, result } = await starting(answer);
     expect(result).toBe(reason);
     expect(cp.calls).toHaveLength(1);
   });
 
+  it("sends nothing the control plane could never take, and says that it was refused", async () => {
+    const cp = await fakeControlPlane();
+    const journal = makeRunJournal(makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "", workerId: "w1" }), { runId: "run_a", attempt: 1 }, 1);
+    expect(await failureOf(journal.stopStep({ name: "draft", costMillicents: Number.NaN }))).toMatchObject({ reason: "refused" });
+    expect(cp.calls).toEqual([]);
+  });
+
   it("tries once to say what a stopped step had cost, because the attempt's end waits for it", async () => {
-    const cp = await fake(() => ({ status: 503 }));
+    const cp = await fakeControlPlane(() => ({ status: 503 }));
     const journal = makeRunJournal(makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "", workerId: "w1" }), { runId: "run_a", attempt: 1 }, 1);
     const stopped = { name: "draft", costMillicents: 9, providerId: "p" };
     expect(await failureOf(journal.stopStep(stopped))).toMatchObject({ reason: "unavailable" });
@@ -61,7 +67,7 @@ describe("the run's journal over HTTP", () => {
 
   it("sends the other operations as the protocol has them", async () => {
     const outcome = { ok: true, value: "hello" } as const;
-    const cp = await fake((operation) => ({
+    const cp = await fakeControlPlane((operation) => ({
       body:
         operation === "finish-step"
           ? { next: "continue", outcome }
@@ -72,12 +78,14 @@ describe("the run's journal over HTTP", () => {
     const journal = makeRunJournal(makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "", workerId: "w1" }), { runId: "run_a", attempt: 1 }, 1);
     await Effect.runPromise(journal.finishStep({ name: "draft", kind: "step", outcome, durationMs: 5 }));
     await Effect.runPromise(journal.askWait({ kind: "timer", name: "nap", durationMs: 1000 }));
+    await Effect.runPromise(journal.askWait({ kind: "signal", name: "go" }, "draft"));
     await Effect.runPromise(journal.leave({ reason: "waiting", names: ["nap"] }));
     await Effect.runPromise(journal.finish({ outcome }));
     const lease = { runId: "run_a", attempt: 1 };
     expect(cp.calls.map(({ path, body }) => [path.split("/").at(-1), body])).toEqual([
       ["finish-step", { ...lease, name: "draft", kind: "step", outcome, durationMs: 5 }],
       ["ask-wait", { ...lease, wait: { kind: "timer", name: "nap", durationMs: 1000 } }],
+      ["ask-wait", { ...lease, wait: { kind: "signal", name: "go" }, insteadOf: "draft" }],
       ["leave-run", { ...lease, because: { reason: "waiting", names: ["nap"] } }],
       ["finish-run", { ...lease, outcome }],
     ]);

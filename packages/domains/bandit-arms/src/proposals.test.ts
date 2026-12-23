@@ -1,14 +1,11 @@
-import { RUN_STATUSES, type RunStatus } from "@factorify/factory-runs";
+import { RUN_STATUSES, type RunStatus } from "@domains/factory-runs";
+import type { ArmStatus } from "@factorify/sdk/factory-settings";
 import { describe, expect, it } from "vitest";
-import { deriveProposalStatus, PROPOSAL_STATUSES, type ProposalStatus } from "./proposals";
+import { PROPOSAL_STATUSES, type ProposalStatus } from "./arm-schema";
+import { deriveProposalStatus } from "./proposals";
 
-describe("deriveProposalStatus", () => {
-  const cases: ReadonlyArray<{
-    readonly runStatus: RunStatus;
-    readonly armStatus: "candidate" | "active" | "retired" | null;
-    readonly refused: boolean;
-    readonly expected: ProposalStatus;
-  }> = [
+describe("the status of a proposal", () => {
+  const cases: ReadonlyArray<{ readonly runStatus: RunStatus; readonly armStatus: ArmStatus | null; readonly refused: boolean; readonly expected: ProposalStatus }> = [
     { runStatus: "queued", armStatus: null, refused: false, expected: "queued" },
     { runStatus: "sleeping", armStatus: null, refused: false, expected: "queued" },
     { runStatus: "paused", armStatus: null, refused: false, expected: "queued" },
@@ -27,20 +24,17 @@ describe("deriveProposalStatus", () => {
   ];
 
   // @spec INV-GEPA-015
-  it.each(cases)(
-    "maps runStatus=$runStatus armStatus=$armStatus refused=$refused to $expected",
-    ({ runStatus, armStatus, refused, expected }) => {
-      const status = deriveProposalStatus({ runStatus, armStatus, refused });
-      expect(status).toBe(expected);
-      expect(PROPOSAL_STATUSES).toContain(status);
-    },
-  );
+  it.each(cases)("is $expected when its run is $runStatus, its arm $armStatus and refused $refused", ({ expected, ...of }) => {
+    expect(deriveProposalStatus(of)).toBe(expected);
+  });
 
   // @spec INV-GEPA-015
-  it("covers every RunStatus and produces every ProposalStatus", () => {
-    const seenRunStatuses = new Set(cases.map((c) => c.runStatus));
-    for (const runStatus of RUN_STATUSES) expect(seenRunStatuses.has(runStatus)).toBe(true);
-    const seenProposalStatuses = new Set(cases.map((c) => c.expected));
-    for (const proposalStatus of PROPOSAL_STATUSES) expect(seenProposalStatuses.has(proposalStatus)).toBe(true);
+  it("is known for every status of a run, and comes to each of its own", () => {
+    expect(new Set(cases.map(({ runStatus }) => runStatus))).toEqual(new Set(RUN_STATUSES));
+    expect(new Set(cases.map(({ expected }) => expected))).toEqual(new Set(PROPOSAL_STATUSES));
+  });
+
+  it("is failed when a newer version gave its run a status that this one does not know", () => {
+    expect(deriveProposalStatus({ runStatus: "evaporated", armStatus: null, refused: false })).toBe("failed");
   });
 });

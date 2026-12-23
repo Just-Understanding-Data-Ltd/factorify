@@ -1,13 +1,11 @@
 import { Effect, Schema } from "effect";
 import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { postJson, readJson, ScheduleCreated, testServers } from "./test-http";
+import { addFactories, boot, postJson, readJson, ScheduleCreated } from "./testing";
 
 const ScheduleTriggered = Schema.Struct({ outcome: Schema.String, createdRunIds: Schema.Array(Schema.String) });
 
 describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
-  const { boot } = testServers();
-
   it("supports full HTTP CRUD, pause/resume, and Trigger Now via control plane", async () => {
     const { base } = await boot();
     const created = await postJson(`${base}/v1/schedules`, {
@@ -49,14 +47,13 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
     // 1. Create a new arm from typed payload inputs
     const armRes = await postJson(`${base}/v1/bandits/arms`, {
       factoryId: "example-editorial",
-      slug: "claude-bold-claim-v1",
+      slug: "claude-bold-v1",
       role: "explore",
       status: "active",
       configJson: JSON.stringify({
-        codingProvider: "claude",
-        temperature: 0.3,
-        hookStyle: "bold-claim",
-        wordCount: 450,
+        provider: "claude",
+        tone: "bold",
+        maxWords: 450,
       }),
     });
     expect(armRes.status).toBe(201);
@@ -64,7 +61,7 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
       armRes,
       Schema.Struct({ arm: Schema.Struct({ id: Schema.String, slug: Schema.String }), configHash: Schema.String }),
     );
-    expect(armJson.arm.slug).toBe("claude-bold-claim-v1");
+    expect(armJson.arm.slug).toBe("claude-bold-v1");
     expect(armJson.configHash.length).toBe(16);
 
     // 2. Schedule with armId: "auto" automatically samples the active arm and imprints its typed config
@@ -81,22 +78,22 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
     const trigAuto = await fetch(`${base}/v1/schedules/${schedAuto.schedule.id}/trigger`, { method: "POST" });
     expect(trigAuto.status).toBe(200);
     const trigAutoJson = await readJson(trigAuto, ScheduleTriggered);
-    const runRow = await Effect.runPromise(srv.execRepo.getRun(must(trigAutoJson.createdRunIds[0], "a triggered run")));
+    const runRow = await Effect.runPromise(srv.dispatch.getRun(must(trigAutoJson.createdRunIds[0], "a triggered run")));
     expect(runRow?.arm_id).toBe(armJson.arm.id);
     const manifest = Schema.decodeUnknownSync(
       Schema.fromJsonString(
         Schema.Struct({
           armSelectionMode: Schema.String,
-          config: Schema.Struct({ codingProvider: Schema.String, hookStyle: Schema.String, wordCount: Schema.Number }),
+          config: Schema.Struct({ provider: Schema.String, tone: Schema.String, maxWords: Schema.Number }),
         }),
       ),
     )(runRow?.manifest_json || "{}");
     expect(manifest.armSelectionMode).toBe("bandit-auto");
-    expect(manifest.config.codingProvider).toBe("claude");
-    expect(manifest.config.hookStyle).toBe("bold-claim");
-    expect(manifest.config.wordCount).toBe(450);
+    expect(manifest.config.provider).toBe("claude");
+    expect(manifest.config.tone).toBe("bold");
+    expect(manifest.config.maxWords).toBe(450);
 
-    // 3. GET /v1/factories exposes typed payloadFields
+    // 3. GET /v1/factories answers each factory with its payloadFields
     const facRes = await fetch(`${base}/v1/factories`);
     expect(facRes.status).toBe(200);
     const facJson = await readJson(
@@ -107,18 +104,13 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
         ),
       }),
     );
-    expect(Array.isArray(facJson.factories)).toBe(true);
+    expect(facJson.factories.find(({ id }) => id === "example-editorial")?.payloadFields.map(({ key }) => key)).toEqual(["provider", "model", "reasoning", "maxWords", "tone"]);
   });
 
   // An arm's stats change only when a run completes, so they are the same for the whole batch.
   it("spreads an auto batch across the factory's active arms", async () => {
     const { srv, base } = await boot();
-    srv.db.raw
-      .prepare(
-        `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
-         VALUES ('batch-fac', 'Batch Factory', '1.0.0', 'video/mp4', 'article', 1, 'rubric-default', datetime('now'))`,
-      )
-      .run();
+    await addFactories(srv.db, "batch-fac");
     srv.db.raw
       .prepare(
         `INSERT INTO bandit_arms (id, factory_id, slug, status, trials, reward_sum, config_json, updated_at)
@@ -143,7 +135,7 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
     expect(createdRunIds.length).toBe(6);
     const arms = new Map<string, number>();
     for (const id of createdRunIds) {
-      const { arm_id } = must(await Effect.runPromise(srv.execRepo.getRun(id)), `run ${id}`);
+      const { arm_id } = must(await Effect.runPromise(srv.dispatch.getRun(id)), `run ${id}`);
       arms.set(arm_id, (arms.get(arm_id) ?? 0) + 1);
     }
     // The share floor gives every fresh arm a run before sampling takes over.

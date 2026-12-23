@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Effect, Schema } from "effect";
+import { annotations } from "@domains/annotations/schema";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { rowBuilder } from "@factorify/testing";
 import { openTestDb, run } from "@factorify/testing/testing";
@@ -7,69 +8,64 @@ import { openReviewGate } from "./approval-gates";
 import { holdRunForReview } from "./control-plane-runs";
 import type { SignalLimits } from "./durable-workflow";
 import { findEntry, startEntry } from "./run-entries";
-import { approvalGates, factoryEvents, runActivities, runEnrichments, runExternalRefs, runSpans, workflowJournal, workflowSignals } from "./schema";
+import {
+  approvalGates,
+  artifacts,
+  factoryEvents,
+  factoryRuns,
+  runActivities,
+  runClosings,
+  runComparisons,
+  runEnrichments,
+  runExternalRefs,
+  runMetrics,
+  runSpans,
+  workflowJournal,
+  workflowSignals,
+} from "./schema";
 
+export const createFactoryRunsFactory = rowBuilder(factoryRuns);
 export const createFactoryEventsFactory = rowBuilder(factoryEvents);
-export const createRunEnrichmentsFactory = rowBuilder(runEnrichments);
 export const createWorkflowJournalFactory = rowBuilder(workflowJournal);
+export const createRunEnrichmentsFactory = rowBuilder(runEnrichments);
 export const createRunSpansFactory = rowBuilder(runSpans);
+export const createApprovalGatesFactory = rowBuilder(approvalGates);
+export const createWorkflowSignalsFactory = rowBuilder(workflowSignals);
+export const createRunActivitiesFactory = rowBuilder(runActivities);
+export const createRunMetricsFactory = rowBuilder(runMetrics);
+export const createRunExternalRefsFactory = rowBuilder(runExternalRefs);
+export const createArtifactsFactory = rowBuilder(artifacts);
+export const createRunComparisonsFactory = rowBuilder(runComparisons);
+export const createRunClosingsFactory = rowBuilder(runClosings);
 
-/**
- * The control-plane factory_runs table exactly as the migrations leave it (the CREATE TABLE plus
- * the ensureColumns extras), for domain tests: the table has no control-plane Drizzle declaration
- * yet. drizzle-parity.test.ts in the application package holds this DDL equal to the migrated table.
- */
-export const CONTROL_PLANE_RUNS_DDL = `CREATE TABLE factory_runs (
-  id TEXT PRIMARY KEY,
-  factory_id TEXT NOT NULL,
-  queue_id TEXT NOT NULL,
-  arm_id TEXT NOT NULL DEFAULT 'default',
-  title TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'queued',
-  current_stage TEXT NOT NULL DEFAULT '',
-  priority TEXT NOT NULL DEFAULT 'normal',
-  input_sha256 TEXT NOT NULL,
-  manifest_json TEXT NOT NULL,
-  timeline_ast_json TEXT,
-  leased_by_worker TEXT,
-  lease_expires_at TEXT,
-  rubric_score REAL,
-  blocker_count INTEGER DEFAULT 0,
-  human_verdict TEXT,
-  final_artifact_uri TEXT,
-  final_artifact_sha256 TEXT,
-  cost_millicents INTEGER NOT NULL DEFAULT 0,
-  attempts INTEGER NOT NULL DEFAULT 0,
-  last_error TEXT,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  published_at TEXT,
-  parent_run_id TEXT,
-  parent_stage_id TEXT,
-  root_run_id TEXT,
-  depth INTEGER NOT NULL DEFAULT 0,
-  not_before TEXT,
-  parent_close_policy TEXT,
-  execution_timeout_sec INTEGER,
-  required_capabilities TEXT,
-  arm_reward REAL
-)`;
+export type RunRow = Partial<typeof factoryRuns.$inferInsert>;
 
-export const createControlPlaneRunsTable = (raw: DatabaseSync): void => {
-  raw.exec(CONTROL_PLANE_RUNS_DDL);
+/** Runs of factory `f1` in the default queue with these columns, unless a row says otherwise. */
+export const insertRuns = (db: ControlPlaneSqlite, ...rows: ReadonlyArray<RunRow>): void => {
+  for (const row of rows) db.insert(factoryRuns).values(createFactoryRunsFactory({ factory_id: "f1", queue_id: "default", manifest_json: "{}", ...row })).run();
 };
 
 /**
- * An in-memory control-plane database for the durable workflow tests. The signal, gate, journal,
- * event and activity tables are created from their Drizzle definitions and factory_runs from the migrated DDL
- * (drizzle-parity.test.ts in the application package proves both match the live tables).
- * annotations, factories and rubrics have no control-plane Drizzle definition yet, so they get the
- * columns these functions use.
+ * An in-memory control-plane database for the durable workflow tests. Its own tables are created from their
+ * Drizzle definitions, which drizzle-parity.test.ts in the application package holds equal to the live tables. The domains
+ * of factories and rubrics build on this one, so their tables only get the columns that these functions read.
  */
 export const openDurableWorkflowDb = () => {
-  const opened = openTestDb(workflowSignals, approvalGates, workflowJournal, factoryEvents, runActivities, runExternalRefs);
+  const opened = openTestDb(
+    factoryRuns,
+    workflowSignals,
+    approvalGates,
+    workflowJournal,
+    factoryEvents,
+    runActivities,
+    annotations,
+    artifacts,
+    runEnrichments,
+    runComparisons,
+    runExternalRefs,
+    runClosings,
+  );
   const { raw } = opened;
-  createControlPlaneRunsTable(raw);
   // The live DDL keeps this index newest first, which Drizzle's index builder cannot declare; SQLite
   // walks it for signal queries, so the order of equal timestamps depends on it.
   raw.exec(`
@@ -77,16 +73,12 @@ export const openDurableWorkflowDb = () => {
     CREATE INDEX idx_workflow_signals_run ON workflow_signals(run_id, created_at DESC);
   `);
   raw.exec(`
-    CREATE TABLE annotations (
-      id TEXT PRIMARY KEY, run_id TEXT NOT NULL, factory_id TEXT NOT NULL, verdict TEXT NOT NULL,
-      reviewer TEXT NOT NULL, note TEXT, tags_json TEXT NOT NULL DEFAULT '[]',
-      criterion_overrides_json TEXT NOT NULL DEFAULT '{}', ai_passed INTEGER, created_at TEXT NOT NULL
-    );
     CREATE TABLE factories (
       id TEXT PRIMARY KEY, default_rubric_id TEXT NOT NULL DEFAULT 'default', version TEXT NOT NULL DEFAULT '1',
-      workflow_name TEXT, workflow_version INTEGER
+      workflow_name TEXT, workflow_version INTEGER, payload_schema_json TEXT NOT NULL DEFAULT '[]',
+      approval_mode TEXT NOT NULL DEFAULT 'needs_human_approve', chosen_approval_mode TEXT, unit_name TEXT
     );
-    CREATE TABLE rubrics (id TEXT PRIMARY KEY, pass_threshold REAL NOT NULL DEFAULT 85);
+    CREATE TABLE rubrics (id TEXT PRIMARY KEY, version TEXT NOT NULL DEFAULT '1', pass_threshold REAL NOT NULL DEFAULT 85, criteria_json TEXT NOT NULL DEFAULT '[]');
   `);
   return opened;
 };
@@ -143,9 +135,6 @@ export const holdAtReview = (
   }
   return openReviewGate(db, { runId, factoryId, gateId, reason: "Gate requires explicit human approval", at }).approvalId;
 };
-
-/** The worker a running run from `seedRun` is leased to, and the attempt it holds. */
-export const seededHolder = { workerId: "w1", attempt: 0 } as const;
 
 export const runState = (raw: DatabaseSync, runId: string) =>
   Schema.decodeUnknownSync(RunState)(

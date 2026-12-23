@@ -15,14 +15,13 @@ export type FakeFile =
   | "exitCode"
   /** There when it prints its lines and then never ends. */
   | "hangs"
-  /** Printed instead when it is started with the argument in `listingArgument`, to say which models it has. */
-  | "listing"
-  | "listingArgument"
   /** What a test wrote for a fake that speaks a protocol. */
   | "plan"
   // What a test wrote for fake-claude.ts, which also takes the lines of fake-cli.ts.
   /** Its answer to the first thing it is asked: what it has. Without one it never answers. */
   | "introduction"
+  /** Its answer when it is asked what is left of its limits. Without one it does not know the question. */
+  | "usage"
   /** Lines of sh that answer a prompt, instead of recorded lines. */
   | "script"
   /** The tool that the agent calls, with its input. */

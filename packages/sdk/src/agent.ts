@@ -1,12 +1,13 @@
 /** Agents: who answers a question, what is asked, and how the answer comes back as a typed value. */
-import { Effect, Option, Result, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { StepFailed } from "./failure";
 import { StepError } from "./journal";
-import { type AgentThread, AgentThreadSchema } from "./protocol";
+import { type AgentThread, answerIn, type Feedback, SavedAnswerSchema, VALUE_UNREADABLE } from "./protocol";
 import { StepContext, WorkflowRun } from "./runtime";
 import { agentCapability, choose, type NamedAgent, settled, type Whom, type WrittenSettings } from "./settings";
 import type { StepOptions } from "./step";
 import { lendTools, type Tool } from "./tool";
+import { jsonIn } from "./values";
 
 /** An agent with a name, which any step can ask and an arm can set differently. */
 export interface Agent<Name extends string = string> extends NamedAgent<Name> {
@@ -51,11 +52,6 @@ export const capabilitiesFor = (arm: Schema.JsonObject, needs: ReadonlyArray<str
 
 // What comes back.
 
-/** The JSON in an answer that may wrap it in a sentence or a code fence. */
-const jsonIn = (answer: string): string => {
-  const start = answer.search(/[{[]/);
-  return start < 0 ? answer.replaceAll(/^\s*```\w*|```\s*$/g, "") : answer.slice(start, Math.max(answer.lastIndexOf("}"), answer.lastIndexOf("]")) + 1);
-};
 const parseJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Json));
 
 /** Checks the value itself, because TypeScript cannot tell from `returns` which of its two types an answer has. */
@@ -69,35 +65,55 @@ const read = <S extends AnswerSchema>(returns: S | undefined, json: Schema.Json)
     Effect.flatMap((value) => (isAnswered(returns, value) ? Effect.succeed(value) : Effect.fail("It is of another type"))),
   );
 
-const SavedAnswer = Schema.Struct({ value: Schema.Json, thread: AgentThreadSchema });
-const savedAnswer = Schema.decodeUnknownOption(SavedAnswer);
+/** The JSON in an answer that fits, as it is and as its schema describes it. */
+const readIn = <S extends AnswerSchema>(returns: S, answer: string) => {
+  const fitting = (text: string) =>
+    Effect.gen(function* () {
+      const json = yield* Effect.mapError(parseJson(text), ({ message }) => message);
+      return { json, value: yield* read<S>(returns, json) };
+    });
+  const [first, ...others] = jsonIn(answer);
+  // The first once more at the end, because the last one tried says what is wrong.
+  return Effect.firstSuccessOf([first, ...others, first].map(fitting));
+};
 
 const asText = (value: Schema.Json): string => (typeof value === "string" ? value : JSON.stringify(value));
 
+/** What the reviewer said when the run was sent back, for the end of a prompt. */
+const sentBackWith = ({ note, tags = [], data = {} }: Feedback): ReadonlyArray<string> => [
+  note === "" ? "It was sent back." : `It was sent back with this note:\n${note}`,
+  ...(tags.length > 0 ? [`The reviewer marked it: ${tags.join(", ")}`] : []),
+  ...(Object.keys(data).length > 0 ? [`The reviewer's own fields:\n${JSON.stringify(data)}`] : []),
+];
+
+const CUT_OFF = "An earlier try at this did not finish. Files it made and things it did may remain: check before you do them again.";
+
 const ask = <S extends AnswerSchema>(options: AgentOptions<S>) =>
-  StepContext.use(({ arm, feedback, tools }) =>
+  StepContext.use(({ arm, feedback, startedBefore, tools }) =>
     Effect.gen(function* () {
       const { returns, prompt, thread, timeoutSec } = options;
       const { choice, instructions } = yield* Effect.fromResult(Result.mapError(choose(arm, options), (message) => new StepError({ signature: "arm_malformed", message })));
       const lent = yield* lendTools([...(options.agent?.tools ?? []), ...(options.tools ?? [])]);
-      const previous = feedback?.previous == null ? undefined : Option.match(savedAnswer(feedback.previous), { onNone: () => feedback.previous, onSome: ({ value }) => value });
+      const previous = feedback?.previous == null ? undefined : answerIn(feedback.previous);
       const reply = yield* tools.askAgent({
         ...choice,
         prompt: [
           ...(instructions ? [instructions] : []),
           prompt,
           ...(previous ? [`Your previous version:\n${asText(previous)}`] : []),
-          ...(feedback ? [`It was sent back with this note:\n${feedback.note}`] : []),
+          ...(feedback ? sentBackWith(feedback) : []),
+          ...(startedBefore ? [CUT_OFF] : []),
           ...(returns ? [`Answer only with JSON that fits this JSON Schema:\n${JSON.stringify(Schema.toJsonSchemaDocument(returns))}`] : []),
         ].join("\n\n"),
+        ...(startedBefore ? { cutOff: CUT_OFF } : {}),
         ...(thread ? { thread } : {}),
         ...(timeoutSec === undefined ? {} : { timeoutSec }),
         ...(lent.length > 0 ? { tools: lent } : {}),
       });
-      const misfit = (why: string) =>
-        new StepError({ signature: "answer_does_not_fit", message: `The agent's answer does not fit its schema: ${why}`, retryable: true });
-      const json = returns ? yield* Effect.mapError(parseJson(jsonIn(reply.text)), ({ message }) => misfit(message)) : reply.text;
-      const value: Answered<S> = yield* Effect.mapError(read<S>(returns, json), misfit);
+      const { json, value } = yield* Effect.mapError(
+        returns ? readIn(returns, reply.text) : Effect.map(read<S>(returns, reply.text), (value) => ({ json: reply.text, value })),
+        (why) => new StepError({ signature: "answer_does_not_fit", message: `The agent's answer does not fit its schema: ${why}`, retryable: true }),
+      );
       return { value, json, thread: reply.thread };
     }),
   );
@@ -125,14 +141,15 @@ export const agent = <S extends AnswerSchema = never>(
       name,
       kind: "step",
       needs: capabilitiesFor(run.info.arm, options.needs ?? [], options),
+      timeout: options.timeout,
       perform: Effect.map(ask(options), ({ json, thread }) => ({ value: { value: json, thread } })),
     }),
   ).pipe(
     Effect.flatMap((saved) =>
-      Schema.decodeUnknownEffect(SavedAnswer)(saved).pipe(
+      Schema.decodeUnknownEffect(SavedAnswerSchema)(saved).pipe(
         Effect.mapError(({ message }) => message),
         Effect.flatMap(({ value, thread }) => Effect.map(read<S>(options.returns, value), (read) => ({ value: read, thread }))),
-        Effect.mapError((why) => new StepFailed({ step: name, signature: "value_unreadable", message: `"${name}" holds an answer that does not fit its schema: ${why}` })),
+        Effect.mapError((why) => new StepFailed({ step: name, signature: VALUE_UNREADABLE, message: `"${name}" holds an answer that does not fit its schema: ${why}` })),
       ),
     ),
   );

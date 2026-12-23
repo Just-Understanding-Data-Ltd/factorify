@@ -3,8 +3,9 @@
  * program for each turn, talks to one over a protocol or calls an HTTP API is its own business.
  */
 import { Data, type Effect, type Schema } from "effect";
-import type { OptionDescriptor, ProviderModel, WantedSettings } from "./model";
+import type { OptionDescriptor, ProviderLimit, ProviderModel, WantedSettings } from "./model";
 import type { TurnOutput } from "./stream-line";
+import type { ConversationTotal, TokensByKind } from "./usage";
 
 /** What a provider is called. Plain data: the control plane and a browser may load it. */
 export interface ProviderInfo {
@@ -16,6 +17,8 @@ export interface ProviderInfo {
   readonly defaultModel: string;
   /** What to tell a person who wants to sign in, when that cannot be started from the workbench. */
   readonly signInElsewhere?: string;
+  /** Set when its key may go to another address than its vendor's. Only then is a person asked for a base URL. */
+  readonly takesBaseUrl?: true;
 }
 
 /** What a provider can do. A caller checks these, never the provider's id. */
@@ -24,10 +27,6 @@ export interface ProviderCapabilities {
   readonly resume: boolean;
   /** Continues a copy and leaves the original alone. One that cannot starts a new conversation instead. */
   readonly fork: boolean;
-  /** Takes images with the prompt. One that cannot fails a turn that has some. */
-  readonly images: boolean;
-  /** Runs the model a turn names. */
-  readonly models: boolean;
   /** Lets the agent call the tools a turn brings, and nothing more than before. One that cannot fails a turn that has some. */
   readonly tools: boolean;
 }
@@ -62,11 +61,6 @@ export interface ChatMessage {
   readonly content: string;
 }
 
-export interface TurnImage {
-  readonly path: string;
-  readonly mimeType: string;
-}
-
 /** What a tool made of a call. An error is for the agent to read, and does not end its turn. */
 export interface ToolAnswer {
   readonly text: string;
@@ -90,11 +84,10 @@ export interface TurnRequest extends ProviderInstance, WantedSettings {
   readonly turnId: string;
   readonly model: string;
   readonly prompt: string;
-  /** The conversation to carry on; absent to start one. */
-  readonly conversation?: { readonly nativeSessionId: string; readonly fork?: boolean | undefined } | undefined;
+  /** The conversation to carry on; absent to start one. `total` is what its last answer said it had come to, if it did. */
+  readonly conversation?: { readonly nativeSessionId: string; readonly fork?: boolean | undefined; readonly total?: ConversationTotal | undefined } | undefined;
   /** What was said before, oldest first, for a provider that keeps no conversation itself. */
   readonly history?: ReadonlyArray<ChatMessage> | undefined;
-  readonly images?: ReadonlyArray<TurnImage> | undefined;
   readonly tools?: ReadonlyArray<TurnTool> | undefined;
   /** The folder the agent works in. It must exist. */
   readonly workspacePath: string;
@@ -117,6 +110,12 @@ export interface TurnResult {
   readonly usage?: TokenUsage | undefined;
   /** What the agent says the turn cost at list price. Owed only when a key paid for it. */
   readonly costMillicents?: number | undefined;
+  /** What the turn used, from an agent that tells the kinds apart. */
+  readonly tokens?: TokensByKind | undefined;
+  /** The model that answered, by its full name, when the agent says it. */
+  readonly model?: string | undefined;
+  /** From an agent that counts the conversation and not the turn. It has to be given back when the conversation is carried on. */
+  readonly conversationTotal?: ConversationTotal | undefined;
 }
 
 export type TurnFailureReason =
@@ -154,7 +153,7 @@ export interface SignInStatus {
 export interface AgentProcess {
   readonly bin: string;
   readonly args: ReadonlyArray<string>;
-  readonly env: Readonly<Record<string, string>>;
+  readonly env: Readonly<Record<string, string | undefined>>;
   readonly stdinText?: string;
 }
 
@@ -183,6 +182,12 @@ export interface AgentProvider {
    * turn. Empty when it cannot say. Kept for ten minutes.
    */
   readonly models: (instance: ProviderInstance) => Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure>;
+  /**
+   * What is left now of the limits of its subscription, as the program itself says. Never a turn, and
+   * never paid for. Empty when nothing limits it, as when a key pays; it fails when the program cannot
+   * say. Absent: it never can.
+   */
+  readonly limits?: ((instance: ProviderInstance) => Effect.Effect<ReadonlyArray<ProviderLimit>, TurnFailure>) | undefined;
   /** For a model that is not listed, or whose settings are not known. Absent: such a model takes no settings. */
   readonly fallbackOptions?: ReadonlyArray<OptionDescriptor> | undefined;
   /**

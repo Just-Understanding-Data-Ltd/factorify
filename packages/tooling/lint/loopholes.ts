@@ -4,14 +4,14 @@
  */
 import { basename } from "node:path";
 import { Schema } from "effect";
-import { ALLOWED_EFFECT_APIS, COMPILER_OPTIONS, EFFECT_ERRORS, EXCEPTIONS, LINT_RULES, OFF_EFFECT_DIAGNOSTICS, OFF_LINT_RULES, SCRIPTS } from "./pinned";
+import { ALLOWED_EFFECT_APIS, COMPILER_OPTIONS, EFFECT_ERRORS, EXCEPTIONS, LINT_RULES, OFF_LINT_RULES, SCRIPTS } from "./pinned";
 
 /** Written so that none of them matches this file. */
 const SUPPRESSIONS = [
   { pattern: /\b(?:ox|es|ts)lint-(?:dis|en)able/, what: "a comment that turns a lint rule off" },
   { pattern: /\/\*\s*(?:ox|es)lint\s/, what: "a comment that configures the linter" },
   { pattern: /@ts-(?:ignore|nocheck|expect-error)/, what: "a comment that hides a type error" },
-  { pattern: /@effect-diagnostic[s]/, what: "a comment that changes Effect's diagnostics" },
+  { pattern: /@effect-(?:diagnostic[s]|expect-leakin[g]|leakable-servic[e])/, what: "a comment that changes Effect's diagnostics" },
 ] as const;
 
 export const isCode = (path: string): boolean => /\.[cm]?[jt]sx?$/.test(path);
@@ -42,19 +42,18 @@ export const checkFileNames = (paths: ReadonlyArray<string>): ReadonlyArray<stri
     return [];
   });
 
-/** Code that the type checker or the linter would not look at. */
+/** Code that the type checker or the linter does not look at. */
 export const checkCovered = (
   paths: ReadonlyArray<string>,
   typeChecked: ReadonlySet<string>,
-): ReadonlyArray<string> => {
-  const linted = SCRIPTS["lint:oxlint"].split(" ").filter((word) => word !== "oxlint" && !word.startsWith("--"));
-  return paths.filter(isCode).flatMap((path) => [
+  linted: ReadonlySet<string>,
+): ReadonlyArray<string> =>
+  paths.filter(isCode).flatMap((path) => [
     ...(typeChecked.has(path) ? [] : [`${path}: tsconfig.json does not include this file. Move it to a folder that is type-checked.`]),
-    ...(linted.some((root) => path === root || path.startsWith(`${root}/`))
+    ...(linted.has(path)
       ? []
-      : [`${path}: \`pnpm lint:oxlint\` does not read this file. Move it to a folder that is linted.`]),
+      : [`${path}: \`pnpm lint:oxlint\` does not read this file. It passes over what git ignores and over names that end in "min", as minified files do. Rename it, or move it to a folder that is linted.`]),
   ]);
-};
 
 const decodeOxlint = Schema.decodeSync(
   Schema.fromJsonString(
@@ -102,7 +101,7 @@ export const checkOxlintConfig = (text: string, ownRules: ReadonlyArray<string>)
 };
 
 const decodeOptions = Schema.decodeSync(
-  Schema.fromJsonString(Schema.Struct({ compilerOptions: Schema.Record(Schema.String, Schema.Json) })),
+  Schema.fromJsonString(Schema.Struct({ extends: Schema.optionalKey(Schema.Json), compilerOptions: Schema.Record(Schema.String, Schema.Json) })),
 );
 const decodeEffectPlugin = Schema.decodeUnknownSync(
   Schema.Tuple([
@@ -133,7 +132,7 @@ const PARTS_OF_STRICT = [
 
 /** A tsconfig keeps TypeScript as strict as it is, and the one at the root keeps Effect's diagnostics on. */
 export const checkTsconfig = (path: string, text: string): ReadonlyArray<string> => {
-  const { compilerOptions } = decodeOptions(text);
+  const { extends: base, compilerOptions } = decodeOptions(text);
   const isRoot = path === "tsconfig.json";
   const failures = Object.entries(COMPILER_OPTIONS)
     .filter(([name, value]) => (isRoot || name in compilerOptions) && compilerOptions[name] !== value)
@@ -141,12 +140,12 @@ export const checkTsconfig = (path: string, text: string): ReadonlyArray<string>
   for (const name of PARTS_OF_STRICT) {
     if (compilerOptions[name] === false) failures.push(`${path}: ${name} is part of strict. Remove it and fix the code.`);
   }
+  if (compilerOptions["noCheck"] === true) failures.push(`${path}: with noCheck no type is checked. Remove it and fix the code.`);
   if (!isRoot) return failures;
+  if (base !== undefined) failures.push(`${path}: nothing looks at what it extends. Write those settings in the file itself.`);
   const plugin = decodeEffectPlugin(compilerOptions["plugins"])[0];
-  const severities = Object.entries(plugin.diagnosticSeverity);
-  for (const [name, severity] of severities) {
-    if (severity === "error" || OFF_EFFECT_DIAGNOSTICS.some((off) => off === name)) continue;
-    failures.push(`${path}: Effect's ${name} diagnostic must be "error". Fix what it reports instead.`);
+  for (const name of new Set([...EFFECT_ERRORS, ...Object.keys(plugin.diagnosticSeverity)])) {
+    if (plugin.diagnosticSeverity[name] !== "error") failures.push(`${path}: Effect's ${name} diagnostic must be "error". Fix what it reports instead.`);
   }
   for (const [name, reviewed] of [
     ["allowedExperimentalApis", ALLOWED_EFFECT_APIS.allowedExperimentalApis],
@@ -156,8 +155,6 @@ export const checkTsconfig = (path: string, text: string): ReadonlyArray<string>
       if (!reviewed.some((known) => known === api)) failures.push(`${path}: ${name} may not list ${api}, which may still change. A person decides that, in pinned.ts.`);
     }
   }
-  const errors = severities.filter(([, severity]) => severity === "error").length;
-  if (errors < EFFECT_ERRORS) failures.push(`${path}: ${EFFECT_ERRORS - errors} of Effect's diagnostics are missing. Put them back as "error".`);
   return failures;
 };
 
@@ -171,4 +168,16 @@ export const checkScripts = (text: string): ReadonlyArray<string> => {
   return Object.entries(SCRIPTS)
     .filter(([name, command]) => scripts[name] !== command)
     .map(([name, command]) => `package.json: "${name}" must be \`${command}\`, so that CI checks everything.`);
+};
+
+/** CI runs each part of `pnpm check`, as a step that nothing else is said about. */
+export const checkCi = (path: string, text: string): ReadonlyArray<string> => {
+  const steps = text.split(/^ *- /m).map((step) => step.trim());
+  return [
+    ...SCRIPTS.check
+      .split(" && ")
+      .filter((command) => !steps.includes(`run: ${command}`))
+      .map((command) => `${path}: one of its steps must be \`${command}\`, with nothing beside it.`),
+    ...(text.includes("continue-on-error") ? [`${path}: with continue-on-error a failure goes unseen. Remove it.`] : []),
+  ];
 };

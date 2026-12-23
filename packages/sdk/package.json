@@ -8,7 +8,10 @@
     ".": "./src/index.ts",
     "./engine": "./src/engine.ts",
     "./factory-settings": "./src/factory-settings.ts",
+    "./journal-rules/histories/testing": "./src/journal-rules/histories/testing.ts",
+    "./journal-rules/testing": "./src/journal-rules/testing.ts",
     "./protocol": "./src/protocol.ts",
+    "./review": "./src/review/index.ts",
     "./settings": "./src/settings.ts",
     "./testing": "./src/testing.ts"
   },

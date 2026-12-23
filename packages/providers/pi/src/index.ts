@@ -84,7 +84,7 @@ const withOnly = (names: ReadonlyArray<string>, extension: string): ReadonlyArra
 
 export const piAgent: TalkingAgent = {
   info: piInfo,
-  capabilities: { resume: true, fork: true, models: true, tools: true },
+  capabilities: { resume: true, fork: true, tools: true },
   bin: "pi",
   homeVariable: "PI_CODING_AGENT_DIR",
   chosenModel: (model) => chosenModel(model, /^pi:/, "pi-default"),
@@ -126,9 +126,8 @@ export const piAgent: TalkingAgent = {
     return { env: { HOME: isolatedHome, PI_CODING_AGENT_DIR: agentDir }, sessionDir: join(isolatedHome, ".pi", "sessions"), toolConfig };
   },
   signIn: {
-    loginArgs: ["auth", "login"],
-    // pi signs in to whichever model vendor the operator picks.
-    hosts: ["claude.ai", "claude.com", "anthropic.com", "chatgpt.com", "openai.com", "google.com"],
+    // `pi auth login` wants the name of a model vendor, and a terminal: without one it ends at once.
+    hosts: [],
     command: "pi auth login",
     status: ({ home }) =>
       statusFromFile(join(home, ".pi", "agent", "auth.json"), (text): SignInStatus => {

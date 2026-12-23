@@ -1,13 +1,25 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import type { ModelInfo, SDKAssistantMessage, SDKMessage, SDKPartialAssistantMessage, SDKResultError, SDKResultSuccess, SDKSystemMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { ReasoningLevel, TurnOutput } from "@factorify/provider-core";
+import type {
+  ModelInfo,
+  ModelUsage,
+  SDKAssistantMessage,
+  SDKControlGetUsageResponse,
+  SDKMessage,
+  SDKPartialAssistantMessage,
+  SDKResultError,
+  SDKResultSuccess,
+  SDKSystemMessage,
+  SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
+import type { ReasoningLevel, TokensByKind, TurnOutput, TurnRequest } from "@factorify/provider-core";
 import {
   ANSWER,
   claudeStandIn,
   describeProvider,
   failureOf,
   fakeClaude,
+  limitsOf,
   type RequestChanges,
   type Scene,
   SOMETHING_BROKE,
@@ -15,15 +27,11 @@ import {
   tryTurn,
   turnRequest,
 } from "@factorify/provider-testing";
-import { Effect, Fiber, Schema } from "effect";
+import { Effect, Fiber, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { claudeProvider } from "./index";
 import { messageReader } from "./messages";
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 type Message = SDKAssistantMessage["message"];
 type Block = Message["content"][number];
@@ -85,6 +93,15 @@ const ls: Block = { type: "tool_use", id: "tool_1", name: "Bash", input: { comma
 
 const lookUp: Block = { type: "tool_use", id: "tool_2", name: "mcp__factorify__look_up_price", input: { sku: "A1" } };
 
+type ToolResult = Extract<Exclude<SDKUserMessage["message"]["content"], string>[number], { type: "tool_result" }>;
+/** What came of a call. The program says it in the place of the user, as the model is told it. */
+const told = (tool_use_id: string, content: ToolResult["content"], more: Pick<ToolResult, "is_error"> = {}, parent: string | null = null): SDKUserMessage => ({
+  ...place,
+  type: "user",
+  parent_tool_use_id: parent,
+  message: { role: "user", content: [{ type: "tool_result", tool_use_id, ...(content === undefined ? {} : { content }), ...more }] },
+});
+
 const spent = { duration_ms: 1, duration_api_ms: 1, num_turns: 1, stop_reason: null, total_cost_usd: 0, usage, modelUsage: {}, permission_denials: [] };
 const result = (fields: Partial<SDKResultSuccess>): SDKResultSuccess => ({ ...place, ...spent, type: "result", subtype: "success", is_error: false, result: "", ...fields });
 const brokeOff = (errors: ReadonlyArray<string>): SDKResultError => ({ ...place, ...spent, type: "result", subtype: "error_max_turns", is_error: true, errors: [...errors] });
@@ -99,16 +116,14 @@ const MODELS: ReadonlyArray<ModelInfo> = [
   { value: "opus", resolvedModel: "claude-opus-9", displayName: "Opus", description: "", supportsEffort: true, supportedEffortLevels: ["high", "xhigh", "max"] },
   { value: "haiku", displayName: "Haiku", description: "" },
 ];
-const standIn = claudeStandIn(
-  {
-    answers: { lines: [init, writes("Hello "), writes("there"), assistant([text(ANSWER)]), result({ result: ANSWER, total_cost_usd: 0.0123 })] },
-    "uses a tool": { lines: [init, assistant([lookUp]), assistant([text(ANSWER)]), result({ result: ANSWER })] },
-    fails: { lines: [init, brokeOff([SOMETHING_BROKE])], exitCode: 1 },
-    "is rate limited": { lines: [init, result({ is_error: true, result: "Claude AI usage limit reached|1766300000" })] },
-    "is signed out": { lines: [init, result({ is_error: true, result: "Not logged in \u00b7 Please run /login" })], exitCode: 1 },
-  },
-  MODELS,
-);
+const RECORDINGS: Parameters<typeof claudeStandIn>[0] = {
+  answers: { lines: [init, writes("Hello "), writes("there"), assistant([text(ANSWER)]), result({ result: ANSWER, total_cost_usd: 0.0123 })] },
+  "uses a tool": { lines: [init, assistant([lookUp]), told("tool_2", [{ type: "text", text: ANSWER }]), assistant([text(ANSWER)]), result({ result: ANSWER })] },
+  fails: { lines: [init, brokeOff([SOMETHING_BROKE])], exitCode: 1 },
+  "is rate limited": { lines: [init, result({ is_error: true, result: "Claude AI usage limit reached|1766300000" })] },
+  "is signed out": { lines: [init, result({ is_error: true, result: "Not logged in \u00b7 Please run /login" })], exitCode: 1 },
+};
+const standIn = claudeStandIn(RECORDINGS, MODELS);
 
 describeProvider(claudeProvider, standIn, (_id, value) => `"--effort","${String(value)}"`);
 
@@ -138,6 +153,7 @@ describe("Claude Code's program", { timeout: 30_000 }, () => {
     expect(sent[1]).toContain('"text":"Go"');
   });
 
+  // @spec INV-WF-057
   it("is allowed the turn's tools and nothing more, and no argument holds their token", async () => {
     const tool = (name: string) => ({ name, description: "", inputSchema: {}, call: () => Effect.succeed({ text: "", isError: false }) });
     const { args, env } = await start({ tools: [tool("look_up"), tool("note")] });
@@ -237,9 +253,69 @@ describe("Claude Code's program", { timeout: 30_000 }, () => {
   });
 });
 
+describe("Claude Code's limits", { timeout: 30_000 }, () => {
+  const asked = async (usage?: object) => {
+    const trial = await tryTurn(claudeProvider, claudeStandIn(RECORDINGS, MODELS, usage), "answers");
+    return { trial, limits: await limitsOf(claudeProvider, trial) };
+  };
+  const answer = (rate_limits: SDKControlGetUsageResponse["rate_limits"], rate_limits_available = true): SDKControlGetUsageResponse => ({
+    session: { total_cost_usd: 0, total_api_duration_ms: 0, total_duration_ms: 0, total_lines_added: 0, total_lines_removed: 0, model_usage: {} },
+    subscription_type: "max",
+    rate_limits_available,
+    rate_limits,
+    behaviors: null,
+  });
+  const RESTART = "2027-03-01T12:00:00.000Z";
+  const used = (utilization: number | null) => ({ utilization, resets_at: RESTART });
+
+  it("are read for all models together and for each that has its own, without a turn", async () => {
+    const { trial, limits } = await asked(
+      answer({
+        five_hour: { utilization: 0, resets_at: null },
+        seven_day: used(61),
+        seven_day_oauth_apps: used(1),
+        seven_day_opus: used(2),
+        seven_day_sonnet: used(3),
+        model_scoped: [{ display_name: "Opus", ...used(80) }],
+        extra_usage: { is_enabled: false, monthly_limit: null, used_credits: null, utilization: 4 },
+      }),
+    );
+    const weekly = { name: "Weekly", periodMinutes: 10_080, resetsAt: RESTART };
+    expect(limits).toEqual(
+      Result.succeed([
+        { name: "5 hours", periodMinutes: 300, remainingPct: 100 },
+        { ...weekly, remainingPct: 39 },
+        // The older name for the same limit says less.
+        { ...weekly, models: { label: "Opus", words: ["Opus"] }, remainingPct: 20 },
+        { ...weekly, models: { label: "Sonnet", words: ["Sonnet"] }, remainingPct: 97 },
+      ]),
+    );
+    expect(trial.seen()).toContain('"request":{"subtype":"get_usage","skip_behaviors":true}');
+    expect(trial.seen()).not.toContain('"type":"user"');
+    expect(trial.starts()).toBe(1);
+    expect(trial.isRunning()).toBe(false);
+  });
+
+  it("are none for a sign-in that has none", async () => {
+    expect((await asked(answer(null, false))).limits).toEqual(Result.succeed([]));
+  });
+
+  it("are read past what this version does not know", async () => {
+    const odd = { rate_limits_available: true, rate_limits: { five_hour: "soon", seven_day: { utilization: 10, resets_at: 7 }, model_scoped: [{ name: "Opus" }, 7], seven_day_opus: { utilization: "all" } } };
+    expect((await asked(odd)).limits).toEqual(Result.succeed([{ name: "Weekly", periodMinutes: 10_080, remainingPct: 90 }]));
+  });
+
+  it("are unknown, not absent, when it does not say", async () => {
+    const older = Result.getOrThrow(Result.flip((await asked()).limits));
+    expect(older.message).toMatch(/^Claude Code did not say what is left of its limits: .*get_usage/);
+    const silent = [answer(null), answer({ five_hour: null, seven_day: used(null) }), { rate_limits_available: "yes" }, { rate_limits: {} }];
+    for (const { limits } of await Promise.all(silent.map(asked))) expect(limits).toMatchObject({ failure: { message: "Claude Code did not say what is left of its limits" } });
+  });
+});
+
 /** What a turn's messages come to, one output each. */
 const readAll = (...messages: ReadonlyArray<SDKMessage>): ReadonlyArray<TurnOutput> => messages.map(messageReader("turn_1"));
-const readOne = (message: SDKMessage): TurnOutput => messageReader("turn_1")(message);
+const readOne = (message: SDKMessage, conversation?: TurnRequest["conversation"]): TurnOutput => messageReader("turn_1", conversation)(message);
 /** The thoughts and text a turn's events leave, as the transcript puts them together. */
 const shown = (outputs: ReadonlyArray<TurnOutput>) => {
   const items = new Map<string, string>();
@@ -282,11 +358,33 @@ describe("Claude Code's messages", () => {
     expect(outputs.flatMap(({ events }) => events.map(({ itemId }) => itemId))).toEqual(["tool_1"]);
   });
 
+  // Only the start of a call was read, so every command of a turn that was long over was shown as still running.
+  it("say how each call ended and what came of it, also in an agent that this one started", () => {
+    const below: Block = { type: "tool_use", id: "tool_3", name: "Read", input: { file_path: "/work/notes.md" } };
+    const picture = { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } } as const;
+    const outputs = readAll(
+      assistant([ls, lookUp]),
+      assistant([below], {}, "tool_0"),
+      told("tool_2", "No such product", { is_error: true }),
+      told("tool_1", [{ type: "text", text: "notes.md" }, picture]),
+      told("tool_3", undefined, {}, "tool_0"),
+      told("tool_of_another_turn", "Late"),
+      { ...told("tool_1", ""), message: { role: "user", content: "Not about a call" } },
+    );
+    const ended = outputs.slice(2).flatMap(({ events }) => events);
+    expect(ended).toMatchObject([
+      { itemId: "tool_2", status: "failed", title: "mcp__factorify__look_up_price", detailText: "No such product" },
+      { itemId: "tool_1", itemType: "command_execution", status: "completed", title: "ls -la", detailText: "notes.md\n[image]" },
+      { itemId: "tool_3", status: "completed", title: "/work/notes.md", detailText: "" },
+    ]);
+  });
+
   it("tell thinking, tool calls, text and cached usage", () => {
     const out = readOne(assistant([thinking("Inspecting stage output first."), ls, text("Stage looks healthy.")], { cache_creation_input_tokens: 500, cache_read_input_tokens: 400 }));
     expect(out).toMatchObject({ nativeSessionId: "claude-uuid-1", finalAssistantText: "Stage looks healthy." });
     expect(out.events.map((e) => e.itemType)).toEqual(["reasoning", "command_execution", "message_delta", "token_usage"]);
-    expect(out.events[1]).toMatchObject({ title: "ls -la", detailText: JSON.stringify({ command: "ls -la", opts: { all: [true] } }, null, 2) });
+    const input = { command: "ls -la", opts: { all: [true] } };
+    expect(out.events[1]).toMatchObject({ title: "ls -la", detailText: "", payloadJson: JSON.stringify({ tool: "Bash", input, command: "ls -la" }) });
     expect(out.events[3]).toMatchObject({ usedTokens: 1020, cachedTokens: 400 });
   });
 
@@ -324,5 +422,71 @@ describe("Claude Code's messages", () => {
     const trial = await tryTurn(claudeProvider, standIn, "answers");
     expect(await trial.run()).toMatchObject({ success: { costMillicents: 1230, nativeSessionId: "claude-uuid-1" } });
     expect(readOne(result({ is_error: true, result: "x", total_cost_usd: 0.000001 })).costMillicents).toBe(1);
+  });
+
+  const tokens = (input: number, cacheRead: number, cacheWrite: number, output: number): TokensByKind => ({ input, cacheRead, cacheWrite, output });
+  const modelUsage = ({ input, cacheRead, cacheWrite, output }: TokensByKind, costUSD: number): ModelUsage => ({
+    inputTokens: input,
+    cacheReadInputTokens: cacheRead,
+    cacheCreationInputTokens: cacheWrite,
+    outputTokens: output,
+    costUSD,
+    webSearchRequests: 0,
+    contextWindow: 1_000_000,
+    maxOutputTokens: 128_000,
+  });
+  /** The end of a turn that used `own` itself, from a program whose count of the conversation stands at `total`. */
+  const ending = (own: TokensByKind, total: TokensByKind, usd: number, more: Partial<SDKResultSuccess> = {}): SDKResultSuccess =>
+    result({
+      result: ANSWER,
+      usage: { ...usage, input_tokens: own.input, cache_read_input_tokens: own.cacheRead, cache_creation_input_tokens: own.cacheWrite, output_tokens: own.output },
+      total_cost_usd: usd,
+      modelUsage: { "claude-sonnet-9": modelUsage(total, usd) },
+      ...more,
+    });
+  const before = { costUsd: 0.02, tokens: tokens(2, 649, 3794, 4) };
+  const own = tokens(3, 4442, 43, 5);
+  const both = tokens(5, 5091, 3837, 9);
+
+  // The program goes on counting from what a conversation had come to, so each turn that carried one on
+  // was billed for all the turns before it as well.
+  // @spec INV-DUR-070
+  it.each([
+    ["one that starts a conversation", ending(own, own, 0.05), undefined, { costMillicents: 5_000, tokens: own }],
+    ["one that carries a conversation on", ending(own, both, 0.05), { nativeSessionId: "n-1", total: before }, { costMillicents: 3_000, tokens: own }],
+    ["one that carries on a copy", ending(own, both, 0.05), { nativeSessionId: "n-1", fork: true, total: before }, { costMillicents: 3_000, tokens: own }],
+    ["one whose program started agents of its own", ending(own, tokens(105, 5091, 3837, 109), 0.09), { nativeSessionId: "n-1", total: before }, { costMillicents: 7_000, tokens: tokens(103, 4442, 43, 105) }],
+    ["one that was refused before it used anything", ending(tokens(0, 0, 0, 0), before.tokens, 0.02, { is_error: true }), { nativeSessionId: "n-1", total: before }, { costMillicents: 0 }],
+    // Versions before 2.1.277, and any after a turn that was killed before it saved its count.
+    ["one whose program counts from nothing each time", ending(own, own, 0.03), { nativeSessionId: "n-1", total: before }, { costMillicents: 3_000, tokens: own }],
+    ["one whose program does not say what it counts", result({ result: ANSWER, total_cost_usd: 0.03 }), { nativeSessionId: "n-1" }, { costMillicents: 3_000 }],
+  ])("cost only what they added to it: %s", (_, message, conversation, expected) => {
+    expect(readOne(message, conversation)).toMatchObject(expected);
+  });
+
+  // @spec INV-DUR-070
+  it.each([
+    ["nobody kept what it had come to", ending(own, both, 0.05), { nativeSessionId: "n-1" }],
+    ["the program went on from another count than the one that was kept", ending(own, tokens(5, 5091, 100, 9), 0.05), { nativeSessionId: "n-1", total: before }],
+    ["its count is lower than the one that was kept", ending(own, both, 0.01), { nativeSessionId: "n-1", total: before }],
+  ])("have no known cost, rather than that of the turns before them, when %s", (_, message, conversation) => {
+    const { costMillicents, tokens: used, conversationTotal } = readOne(message, conversation);
+    expect(costMillicents).toBeUndefined();
+    // What the program counts for the turn itself is known all the same, and the next turn has a count to go by.
+    expect(used).toEqual(own);
+    expect(conversationTotal?.costUsd).toBe(message.total_cost_usd);
+  });
+
+  it("say what a conversation has come to over every model, and which model answers", () => {
+    const small = modelUsage(tokens(1, 1, 1, 1), 0.01);
+    const out = readOne(ending(own, both, 0.05, { total_cost_usd: 0.06, modelUsage: { "claude-sonnet-9": modelUsage(both, 0.05), "claude-haiku-9": small } }));
+    expect(out).toMatchObject({ costMillicents: 6_000, conversationTotal: { costUsd: 0.06, tokens: tokens(6, 5092, 3838, 10) } });
+    expect(readOne(init).model).toBe("claude-sonnet-9");
+  });
+
+  it("have no tokens when the program tells of none, rather than having used nothing", async () => {
+    const line = JSON.stringify({ type: "result", result: ANSWER, total_cost_usd: 0.03 });
+    const trial = await tryTurn(claudeProvider, (_scene, dir) => fakeClaude(dir, ["cat > /dev/null", `echo '${line}'`]), "answers");
+    expect(await trial.run()).toMatchObject({ success: { costMillicents: 3_000, tokens: undefined } });
   });
 });

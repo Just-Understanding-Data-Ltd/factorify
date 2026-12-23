@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { openTestDb, run } from "@factorify/testing/testing";
 import { makeFactoryEventLog } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
-import { isEmbeddingVector, makeRunEnrichments } from "./run-enrichments";
+import { makeRunEnrichments } from "./run-enrichments";
 import { factoryEvents, runEnrichments } from "./schema";
 import { createFactoryEventsFactory, createRunEnrichmentsFactory } from "./testing";
 
@@ -17,7 +17,7 @@ describe("run enrichments", () => {
       enrichments.upsertForRun({
         runId: "r1",
         factoryId: "f1",
-        input: { enricherId: "e1", artifactSha256: "abc", transcriptText: "hello", tags: ["a"], embeddingVector: [1, 0] },
+        input: { enricherId: "e1", artifactSha256: "abc", transcriptText: "hello", tags: ["a"] },
       }),
     );
     expect(first.cached).toBe(false);
@@ -37,8 +37,6 @@ describe("run enrichments", () => {
       tags_json: '["a"]',
       items_json: '[{"x":1}]',
       features_json: "{}",
-      embedding_model: null,
-      embedding_json: "[1,0]",
     });
 
     const otherVersion = await run(
@@ -58,54 +56,6 @@ describe("run enrichments", () => {
         createRunEnrichmentsFactory({ id: "other", run_id: "r2", updated_at: "2026-03-01T00:00:00.000Z" }),
       ]);
     expect((await run(makeRunEnrichments(db).listForRun("r1"))).map((row) => row.id)).toEqual(["new", "old"]);
-  });
-
-  it("searches only the factory's valid stored embeddings, of the query's model when it names one", async () => {
-    const db = openDb();
-    const stored = (id: string, embedding_json: string | null, overrides: { factory_id?: string; embedding_model?: string } = {}) =>
-      createRunEnrichmentsFactory({
-        id,
-        run_id: id,
-        enricher_id: "e1",
-        factory_id: overrides.factory_id ?? "f1",
-        embedding_model: overrides.embedding_model ?? "m1",
-        embedding_json,
-      });
-    await db
-      .insert(runEnrichments)
-      .values([
-        stored("close", "[1,0]"),
-        stored("closeOtherModel", "[0.99,0.01]", { embedding_model: "m2" }),
-        stored("far", "[0,1]"),
-        stored("otherFactory", "[1,0]", { factory_id: "f2" }),
-        stored("badJson", "[1,"),
-        stored("notNumbers", '["1","0"]'),
-        stored("empty", "[]"),
-        stored("object", '{"0":1}'),
-        stored("overflow", "[1e999,0]"),
-        stored("noEmbedding", null),
-      ]);
-    const enrichments = makeRunEnrichments(db);
-
-    const anyModel = await run(enrichments.findSimilarInFactory("f1", { embeddingVector: [1, 0], threshold: 0.5 }));
-    expect(anyModel.map((match) => match.runId)).toEqual(["close", "closeOtherModel"]);
-
-    const oneModel = await run(enrichments.findSimilarInFactory("f1", { embeddingVector: [1, 0], embeddingModel: "m1", threshold: 0.5 }));
-    expect(oneModel).toEqual([{ runId: "close", enricherId: "e1", similarity: 1 }]);
-
-    const excluded = await run(
-      enrichments.findSimilarInFactory("f1", { embeddingVector: [1, 0], threshold: 0.5, excludeRunId: "close" }),
-    );
-    expect(excluded.map((match) => match.runId)).toEqual(["closeOtherModel"]);
-  });
-
-  it("accepts 1 to 4096 finite numbers as an embedding", () => {
-    expect(isEmbeddingVector([0.5])).toBe(true);
-    expect(isEmbeddingVector(Array.from({ length: 4096 }, () => 1))).toBe(true);
-    expect(isEmbeddingVector([])).toBe(false);
-    expect(isEmbeddingVector(Array.from({ length: 4097 }, () => 1))).toBe(false);
-    expect(isEmbeddingVector([1, Number.NaN])).toBe(false);
-    expect(isEmbeddingVector([Number.POSITIVE_INFINITY])).toBe(false);
   });
 });
 
@@ -178,28 +128,16 @@ describe("factory event log", () => {
     expect(ids(second)).toEqual(["b", "a"]);
     expect(second.hasMore).toBe(false);
 
-    expect(ids(await run(log.list({ eventType: "run_claimed" })))).toEqual(["c", "b"]);
+    expect(ids(await run(log.list({ eventTypes: ["run_claimed"] })))).toEqual(["c", "b"]);
+    expect(ids(await run(log.list({ eventTypes: ["run_created", "run_passed"] })))).toEqual(["d", "a"]);
     expect(ids(await run(log.list({ runId: "r1" })))).toEqual(["b", "a"]);
     expect(ids(await run(log.list({ factoryId: "f1" })))).toEqual(["d"]);
     expect(ids(await run(log.list({ workerId: "w1" })))).toEqual(["c"]);
     expect(ids(await run(log.list({ limit: 0 })))).toEqual(["d"]);
   });
 
-  it("counts events per type, most frequent first", async () => {
-    const db = openDb();
-    await db.insert(factoryEvents).values([
-      createFactoryEventsFactory({ event_type: "run_created" }),
-      createFactoryEventsFactory({ event_type: "run_claimed" }),
-      createFactoryEventsFactory({ event_type: "run_claimed" }),
-    ]);
-    expect(await run(makeFactoryEventLog(db).countsByType())).toEqual([
-      { event_type: "run_claimed", cnt: 2 },
-      { event_type: "run_created", cnt: 1 },
-    ]);
-  });
-
   it("reports a database failure as a db_error", async () => {
-    const exit = await Effect.runPromiseExit(makeFactoryEventLog(openTestDb().db).countsByType());
+    const exit = await Effect.runPromiseExit(makeFactoryEventLog(openTestDb().db).list({}));
     expect(Exit.isFailure(exit)).toBe(true);
     expect(JSON.stringify(exit)).toContain('"code":"db_error"');
   });

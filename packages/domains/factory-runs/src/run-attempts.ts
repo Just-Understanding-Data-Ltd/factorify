@@ -4,26 +4,33 @@
  * completes or loses its lease, together with one run_attempt_closed event that names the attempt,
  * the worker that held it and the outcome. Both join the caller's transaction.
  */
-import { and, eq, sql } from "drizzle-orm";
-import { type ControlPlaneSqlite, idsOf } from "@factorify/runtime";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { Option, Schema } from "effect";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { runActivities } from "./schema";
+
+/** How long an activity that ends at `at` took. Never less than no time: the clock may have been put back while it ran. */
+export const tookMs = (at: string) =>
+  sql`MAX(0, CAST(ROUND((julianday(${at}) - julianday(COALESCE(${runActivities.started_at}, ${runActivities.scheduled_at}))) * 86400000) AS INTEGER))`;
 
 /** run_activities.activity_kind of an attempt record. */
 export const ATTEMPT_ACTIVITY_KIND = "attempt";
 
 /**
  * How an attempt ended. A lost lease requeues or dead-letters the run; a completion passes or fails
- * it, or reports a retryable failure that requeues it (retried). An attempt that reached a review
- * (suspended) or a stage for another worker (handed_on) did its part.
+ * it, or reports a retryable failure that requeues it (retried). A worker that is stopped hands it back
+ * (released). An attempt that reached a review (suspended) or a stage for another worker (handed_on) did
+ * its part.
  */
-export type AttemptOutcome = "requeued" | "dead_lettered" | "retried" | "cancelled" | "passed" | "failed" | "suspended" | "handed_on";
+type AttemptOutcome = "requeued" | "dead_lettered" | "released" | "retried" | "cancelled" | "passed" | "failed" | "suspended" | "handed_on";
 
 const ATTEMPT_STATUS: { readonly [Outcome in AttemptOutcome]: "timed_out" | "cancelled" | "completed" | "failed" } = {
   requeued: "timed_out",
   dead_lettered: "timed_out",
+  released: "cancelled",
   retried: "failed",
   cancelled: "cancelled",
   passed: "completed",
@@ -34,7 +41,7 @@ const ATTEMPT_STATUS: { readonly [Outcome in AttemptOutcome]: "timed_out" | "can
 
 const attemptKey = (runId: string, attempt: number): string => `${runId}:attempt:${attempt}`;
 
-export interface OpenedAttempt {
+interface OpenedAttempt {
   readonly runId: string;
   readonly attempt: number;
   readonly workerId: string;
@@ -72,7 +79,46 @@ export const attemptStartedAt = (db: ControlPlaneSqlite, runId: string, attempt:
     .where(and(eq(runActivities.run_id, runId), eq(runActivities.idempotency_key, attemptKey(runId, attempt))))
     .get()?.startedAt ?? undefined;
 
-export interface ClosedAttempt {
+/** The failure a worker reported. */
+const FailureSchema = Schema.Struct({
+  errorSignature: Schema.optional(Schema.String),
+  errorMessage: Schema.optional(Schema.String),
+  /** What failed the workflow, by its name. */
+  errorStep: Schema.optional(Schema.String),
+  /** The step that failed had a cost by then. */
+  paid: Schema.optional(Schema.Boolean),
+});
+export type AttemptFailure = typeof FailureSchema.Type;
+
+/** The failure that an attempt recorded, if any. */
+export const decodeFailure = Schema.decodeUnknownOption(Schema.fromJsonString(FailureSchema));
+const decodeOutcome = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ outcome: Schema.String })));
+
+/** An attempt that is over, as its record says. */
+interface EndedAttempt {
+  readonly attempt: number;
+  readonly workerId: string | null;
+  /** An `AttemptOutcome`, or how the run closed over it. */
+  readonly outcome: string;
+  readonly failure: AttemptFailure | undefined;
+}
+
+/** How a run's attempts ended, the first one first. The one under way is not among them. */
+export const endedAttempts = (db: ControlPlaneSqlite, runId: string): ReadonlyArray<EndedAttempt> =>
+  db
+    .select()
+    .from(runActivities)
+    .where(and(eq(runActivities.run_id, runId), eq(runActivities.activity_kind, ATTEMPT_ACTIVITY_KIND), ne(runActivities.status, "running")))
+    .orderBy(asc(runActivities.attempt))
+    .all()
+    .map((row) => ({
+      attempt: row.attempt,
+      workerId: row.worker_id,
+      outcome: Option.match(decodeOutcome(row.output_json), { onNone: () => row.status, onSome: ({ outcome }) => outcome }),
+      failure: Option.getOrUndefined(decodeFailure(row.failure_json)),
+    }));
+
+interface ClosedAttempt {
   readonly runId: string;
   readonly factoryId: string;
   readonly queueId: string;
@@ -82,7 +128,7 @@ export interface ClosedAttempt {
   readonly workerId: string;
   readonly outcome: AttemptOutcome;
   /** The failure the worker reported, recorded on a failed or retried attempt (INV-DISPATCH-010). */
-  readonly failure?: { readonly errorSignature?: string | undefined; readonly errorMessage?: string | undefined } | undefined;
+  readonly failure?: AttemptFailure | undefined;
   readonly actor: string;
   readonly at: string;
 }
@@ -97,7 +143,7 @@ export const closeAttempt = (db: ControlPlaneSqlite, closed: ClosedAttempt): Fac
     .set({
       status: ATTEMPT_STATUS[closed.outcome],
       completed_at: closed.at,
-      duration_ms: sql`MAX(0, CAST(ROUND((julianday(${closed.at}) - julianday(${runActivities.started_at})) * 86400000) AS INTEGER))`,
+      duration_ms: tookMs(closed.at),
       output_json: JSON.stringify({ outcome: closed.outcome }),
       failure_json: closed.failure === undefined ? null : JSON.stringify(closed.failure),
       updated_at: closed.at,
@@ -125,19 +171,3 @@ export const closeAttempt = (db: ControlPlaneSqlite, closed: ClosedAttempt): Fac
     }),
   ).event;
 };
-
-/**
- * Whether `workerId` holds the lease of a running run for its current attempt `attempt` at `at`. A
- * lease that has expired is no longer held, even before the reaper releases the run, as renewal and
- * completion already treat it (INV-DISPATCH-002).
- */
-export const holdsRunLease = (
-  db: ControlPlaneSqlite,
-  lease: { readonly runId: string; readonly workerId: string; readonly attempt: number; readonly at: string },
-): boolean =>
-  idsOf(
-    db,
-    sql`SELECT id FROM factory_runs
-      WHERE id = ${lease.runId} AND status = 'running' AND leased_by_worker = ${lease.workerId}
-        AND attempts = ${lease.attempt} AND lease_expires_at > ${lease.at}`,
-  ).length > 0;

@@ -10,8 +10,6 @@ import type { HostLoad } from "@factorify/application/control-plane/worker";
 
 type GpuLoad = Pick<HostLoad, "gpuBusy" | "gpuMemoryFull" | "gpuMemoryTotalGb">;
 
-const SHARED_MEMORY_BELOW_BYTES = 4 * 1024 ** 3;
-
 /** The busiest GPU speaks for the host, and the smallest memory: nothing here decides which GPU a program picks. */
 const busiest = (gpus: ReadonlyArray<GpuLoad>): GpuLoad => {
   const known = (key: keyof GpuLoad, pick: (...values: ReadonlyArray<number>) => number) => {
@@ -40,35 +38,49 @@ export const parseNvidiaSmi = (csv: string): GpuLoad =>
     }),
   );
 
-const numberIn = (path: string): number | undefined => {
+const textIn = (path: string): string | undefined => {
   try {
-    const text = readFileSync(path, "utf8").trim();
-    return /^\d+$/.test(text) ? Number(text) : undefined;
+    return readFileSync(path, "utf8").trim();
   } catch {
     return undefined;
   }
 };
 
-/** AMD GPUs, from the files the amdgpu driver keeps up to date under /sys/class/drm. */
-export const readAmdGpus = (drm = "/sys/class/drm"): GpuLoad => {
-  let cards: ReadonlyArray<string> = [];
+const numberIn = (path: string): number | undefined => {
+  const text = textIn(path) ?? "";
+  return /^\d+$/.test(text) ? Number(text) : undefined;
+};
+
+const namesIn = (folder: string): ReadonlyArray<string> => {
   try {
-    cards = readdirSync(drm).filter((name) => /^card\d+$/.test(name));
+    return readdirSync(folder);
   } catch {
-    // No GPU driver is loaded.
+    return [];
   }
+};
+
+/** Whether an AMD GPU sits inside the processor: only there does its driver tell the voltage of the memory controller, "vddnb". */
+const isInProcessor = (device: string): boolean => {
+  const sensors = join(device, "hwmon");
+  return namesIn(sensors).some((sensor) => textIn(join(sensors, sensor, "in1_label")) === "vddnb");
+};
+
+/** AMD GPUs, from the files the amdgpu driver keeps up to date under /sys/class/drm. Without that driver there are none. */
+export const readAmdGpus = (drm = "/sys/class/drm"): GpuLoad => {
+  const cards = namesIn(drm).filter((name) => /^card\d+$/.test(name));
   return busiest(
     cards.map((card) => {
       const device = join(drm, card, "device");
       const busy = numberIn(join(device, "gpu_busy_percent"));
       const used = numberIn(join(device, "mem_info_vram_used"));
       const vram = numberIn(join(device, "mem_info_vram_total"));
-      // A GPU inside the processor is given a small piece of the host's memory and borrows the rest.
-      const total = vram === undefined || vram < SHARED_MEMORY_BELOW_BYTES ? undefined : vram;
+      const borrowable = numberIn(join(device, "mem_info_gtt_total")) ?? Number.POSITIVE_INFINITY;
+      // A GPU inside the processor is given a piece of the host's memory. Unless that is more than it may borrow, its driver has programs borrow.
+      const total = vram !== undefined && vram < borrowable && isInProcessor(device) ? undefined : vram;
       return {
         gpuBusy: busy === undefined ? undefined : busy / 100,
-        gpuMemoryFull: used === undefined || total === undefined ? undefined : used / total,
-        gpuMemoryTotalGb: total === undefined ? undefined : total / 1024 ** 3,
+        gpuMemoryFull: used === undefined || !total ? undefined : used / total,
+        gpuMemoryTotalGb: total ? total / 1024 ** 3 : undefined,
       };
     }),
   );
@@ -82,11 +94,11 @@ const output = (bin: string, args: ReadonlyArray<string>): string | undefined =>
   }
 };
 
-export const makeGpuLoadReader = (platform: NodeJS.Platform = process.platform): (() => GpuLoad) => {
-  if (platform === "darwin") {
+export const makeGpuLoadReader = (): (() => GpuLoad) => {
+  if (process.platform === "darwin") {
     return () => ({ gpuBusy: parseGpuBusy(output("ioreg", ["-r", "-d", "1", "-c", "IOAccelerator"]) ?? "") });
   }
-  if (platform !== "linux") return () => ({});
+  if (process.platform !== "linux") return () => ({});
   // Asked once: a host does not gain a GPU while the worker runs.
   const nvidia = output("nvidia-smi", ["-L"]) !== undefined;
   return () =>

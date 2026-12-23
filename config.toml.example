@@ -40,13 +40,19 @@ dedupe_cooldown_minutes = 30
 andon_consecutive_failures = 3
 
 [workers]
+# How often the control plane looks for workers that went away, sleeps that are over and runs that take too long.
 heartbeat_interval_sec = 15
+# A worker that was not heard from for this long loses its runs, which another one then takes over.
 lease_reclaim_ttl_sec = 90
 
 [provider_pacing]
-# Opt-in multi-provider weekly quota pacing when using multiple coding models as bandit arms.
+# Opt-in: a run whose arm the control plane chooses goes more often to arms whose agents have plenty left of their
+# limits, and less often to arms whose agents would run out before their limits start again. Workers ask Claude Code,
+# Codex and Antigravity what is left. The switch on the Bandits page writes `enabled` here, and counts at once.
 enabled = false
+# Once this percentage is left of a limit, the arms that use it up are left out while another can be chosen.
 reserve_floor_pct = 5
+# The most and the least that the chance of an arm is multiplied by.
 max_boost_multiplier = 1.8
 min_throttle_multiplier = 0.25
 
@@ -92,22 +98,29 @@ parent_close_policy = "request_cancel"
 catch_up_window_sec = 3600
 
 [retention]
-# Journal, signals, activities and spans of a closed run are pruned after this many days.
+# Journal, signals, activities and spans of a closed run are pruned after this many days, and it cannot be resumed after that.
 # factory_events and audit_log are kept forever.
 closed_run_history_days = 90
 
 [retry]
 # A retryable failure or a lost lease waits min(max_interval_sec, initial_interval_sec x backoff_coefficient^(n - 1))
-# before attempt n + 1; after max_attempts claims the run fails or is dead-lettered instead. 0 s retries at once.
+# before attempt n + 1; after max_attempts tries the run fails or is dead-lettered instead. 0 s retries at once.
 initial_interval_sec = 30
 backoff_coefficient = 2
 max_interval_sec = 600
 max_attempts = 5
+
+# Your other machines, for `factorify update --all`. ssh is what you type after ssh, and folder is the checkout there.
+# verticals are folders in verticals/ that git ignores: they are copied there before each update.
+# [[machines]]
+# name = "builder"
+# ssh = "me@builder"
+# folder = "~/factorify"
+# verticals = ["my-work"]
 
 # Queues: new queues created via API/CLI/UI are added here automatically without a spend cap.
 [[queues]]
 id = "default"
 kind = "intake"
 max_concurrency = 3
-priority_policy = "priority"
 # spend_cap_millicents = 2500000  # no spend cap unless set: billed spend per UTC day ($25.00) after which its runs wait

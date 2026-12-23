@@ -2,9 +2,11 @@ import { DatabaseSync } from "node:sqlite";
 import { getTableColumns, getTableName, type AnyColumn } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { getTableConfig, SQLiteDialect, type SQLiteTable } from "drizzle-orm/sqlite-core";
+import { onTestFinished } from "vitest";
 
 export { fakeR2Config, openFakeR2 } from "./fake-r2";
-export { failureOf, must, parseJson, run, tempDir } from "./run";
+export { type Files, git, GIT_ALONE, makeRemote, writeFiles } from "./git";
+export { failureOf, guardsOf, interceptFetch, isAlive, must, parseJson, run, serve, tempDir } from "./run";
 
 const defaultClause = ({ default: value }: AnyColumn): string => {
   if (typeof value === "string") return ` DEFAULT '${value}'`;
@@ -35,9 +37,17 @@ const createTable = (database: DatabaseSync, table: SQLiteTable): void => {
   }
 };
 
-/** A control-plane database in memory with these tables. */
+/** The database, closed when the test that asks for it is done, unless the test closes it itself. */
+export const closeWithTest = (database: DatabaseSync): DatabaseSync => {
+  onTestFinished(() => {
+    if (database.isOpen) database.close();
+  });
+  return database;
+};
+
+/** A control-plane database in memory with these tables, for the test under way. */
 export const openTestDb = (...tables: ReadonlyArray<SQLiteTable>) => {
-  const raw = new DatabaseSync(":memory:");
+  const raw = closeWithTest(new DatabaseSync(":memory:"));
   for (const table of tables) createTable(raw, table);
   return { raw, db: drizzle({ client: raw }) };
 };

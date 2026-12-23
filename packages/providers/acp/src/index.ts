@@ -3,12 +3,9 @@
  * reopen a conversation, given the prompt, and ended once it has answered. A new agent of this kind
  * needs only the facts in AcpAgent.
  */
-import { readFileSync } from "node:fs";
-import type { ContentBlock } from "@agentclientprotocol/sdk";
 import {
   type AgentProvider,
   checkSettings,
-  imagesRefused,
   makeTurnLog,
   modelsPerInstance,
   type ProviderInfo,
@@ -17,7 +14,6 @@ import {
   toolsRefused,
   type TurnFailure,
   turnFailure,
-  type TurnImage,
   type TurnLog,
   type TurnRequest,
   type TurnResult,
@@ -26,16 +22,17 @@ import {
 import {
   agentEnvironment,
   configuredKey,
-  crashOf,
-  isInstalled,
+  GOODBYE,
+  gettingReady,
+  isProgramHere,
   type IsolatedHome,
   modelsFolder,
+  noOtherAddress,
   prepared,
-  type ProcessEnd,
   type ProgramSignIn,
   programSignIn,
-  runProcess,
   type ToolServer,
+  withConnection,
   withTools,
 } from "@factorify/provider-core/node";
 import { Clock, Effect, Fiber, Option } from "effect";
@@ -53,7 +50,6 @@ export interface AcpAgent {
   readonly bin: string;
   /** What starts it as an Agent Client Protocol server. */
   readonly args: ReadonlyArray<string>;
-  readonly images: boolean;
   /**
    * Whether it can be lent tools. The protocol has a way to, but a request for permission names a tool only
    * in words for a person, so an agent that asks before each call cannot be allowed ours and nothing more.
@@ -77,16 +73,9 @@ export interface AcpAgent {
   readonly isolateHome?: (realHome: string, isolatedHome: string, hasTools: boolean) => IsolatedHome;
 }
 
-/** Getting ready takes seconds. The turn's own time is for the prompt. */
-const SETUP_TIMEOUT = "60 seconds";
-/** Do no more than get ready within that time. */
-const gettingReady = <A>(displayName: string, work: Effect.Effect<A, TurnFailure>): Effect.Effect<A, TurnFailure> =>
-  Effect.timeoutOrElse(work, { duration: SETUP_TIMEOUT, orElse: () => Effect.fail(turnFailure("crashed", `${displayName} did not answer while it was starting`)) });
 /** Reading every model's settings takes a request each, and a turn may be waiting for them. */
 const LISTING_TIME_MS = 30_000;
 const MAX_MODELS = 60;
-/** For an agent to stop by itself, and save its conversation, before its program is ended. */
-const GOODBYE = "2 seconds";
 
 /** Why a turn that ended without an answer in full did. */
 const stoppedShort = (stopReason: string, log: TurnLog): TurnFailure | undefined => {
@@ -97,12 +86,6 @@ const stoppedShort = (stopReason: string, log: TurnLog): TurnFailure | undefined
   return turnFailure("failed", `The agent stopped before it was done (${stopReason})`, { ...log.facts(), said });
 };
 
-const imageBlocks = (images: ReadonlyArray<TurnImage>): Effect.Effect<ReadonlyArray<ContentBlock>, TurnFailure> =>
-  Effect.try({
-    try: () => images.map(({ path, mimeType }): ContentBlock => ({ type: "image", mimeType, data: readFileSync(path).toString("base64") })),
-    catch: (err) => turnFailure("failed", `Could not read an image for the prompt: ${String(err)}`),
-  });
-
 /** Open the conversation, set it up and put the prompt to it. */
 const converse = (agent: AcpAgent, request: TurnRequest, link: Connection, updates: UpdateReader, log: TurnLog): Effect.Effect<TurnResult, TurnFailure> => {
   const { displayName } = agent.info;
@@ -110,10 +93,6 @@ const converse = (agent: AcpAgent, request: TurnRequest, link: Connection, updat
 
   const prepare = gettingReady(displayName, Effect.gen(function* () {
     const can = yield* greet;
-    const images = request.images ?? [];
-    const refused = can.promptCapabilities?.image ? undefined : imagesRefused(displayName, images);
-    if (refused) return yield* refused;
-
     // The protocol's stable version has no fork, so a fork starts a new conversation.
     const continued = request.conversation?.fork ? undefined : request.conversation?.nativeSessionId;
     const method = can.sessionCapabilities?.resume ? "session/resume" : "session/load";
@@ -131,15 +110,14 @@ const converse = (agent: AcpAgent, request: TurnRequest, link: Connection, updat
         )
       : {};
     yield* applySafeguards(yield* applySettings(session, settings));
-    const words: ContentBlock = { type: "text", text: request.prompt };
-    return { id: session.id, isNew: continued === undefined, prompt: [words, ...(yield* imageBlocks(images))] };
+    return { id: session.id, isNew: continued === undefined };
   }));
 
   return Effect.gen(function* () {
-    const { id, isNew, prompt } = yield* prepare;
+    const { id, isNew } = yield* prepare;
     updates.begin({ id, isNew });
     log.add({ nativeSessionId: id, events: [] });
-    const answering = yield* Effect.forkChild(ask("session/prompt", { sessionId: id, prompt }));
+    const answering = yield* Effect.forkChild(ask("session/prompt", { sessionId: id, prompt: [{ type: "text", text: request.prompt }] }));
     const answered = yield* Fiber.join(answering).pipe(
       Effect.onInterrupt(() => {
         link.notify("session/cancel", { sessionId: id });
@@ -176,22 +154,7 @@ const withProgram = <A>(
     );
     const process = { bin: setup.binaryPath || agent.bin, args: agent.args, env: place.tools ? place.tools.within(env) : env };
     const link = makeConnection(listener);
-    const crashed = (end: ProcessEnd | null) => crashOf(info.displayName, process.bin, end, place.log);
-    return yield* Effect.acquireUseRelease(
-      Effect.forkChild(
-        runProcess({ process, cwd, onStart: link.open, onStdout: link.receive }).pipe(
-          Effect.tap((end) => Effect.sync(() => link.lost(crashed(end)))),
-        ),
-      ),
-      (program) =>
-        use(link, cwd).pipe(
-          Effect.tap(() => {
-            link.end();
-            return Fiber.await(program).pipe(Effect.timeoutOption(GOODBYE));
-          }),
-        ),
-      (program) => Fiber.interrupt(program),
-    );
+    return yield* withConnection({ displayName: info.displayName, process, cwd, log: place.log, link }, use(link, cwd));
   });
 
 const answerTurn = (agent: AcpAgent, request: TurnRequest, tools: ToolServer | undefined): Effect.Effect<TurnResult, TurnFailure> =>
@@ -266,14 +229,14 @@ const listModels = (agent: AcpAgent, instance: ProviderInstance): Effect.Effect<
   });
 
 export const acpProvider = (agent: AcpAgent): AgentProvider => ({
-  isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || agent.bin, host.env)),
+  isPresent: isProgramHere(agent.bin),
   models: modelsPerInstance((instance) => listModels(agent, instance)),
   info: agent.info,
-  capabilities: { resume: true, fork: false, images: agent.images, models: true, tools: agent.tools },
+  capabilities: { resume: true, fork: false, tools: agent.tools },
   signIn: programSignIn(agent.bin, agent.homeVariable, agent.signIn),
   missingSetup: (setup) =>
     agent.keyVariable === undefined && configuredKey(setup) !== undefined
       ? `${agent.info.displayName} keeps its own keys: remove this one and run "${agent.signIn.command}" on the worker`
-      : undefined,
+      : noOtherAddress(agent.info.displayName, setup),
   runTurn: (request) => runTurn(agent, request),
 });

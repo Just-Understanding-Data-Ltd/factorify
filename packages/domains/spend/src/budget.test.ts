@@ -1,45 +1,41 @@
-import { describe, expect, it } from "vitest";
-import { checkAiSpendPreflight } from "./budget";
+import { expect, it } from "vitest";
+import { checkPaidCall } from "./budget";
 
-describe("spend caps", () => {
-  it("enforces the caps and blocks unapproved paid providers", () => {
-    const capCfg = {
-      perRunMaxMillicents: 25_000,    // $0.25
-      perQueueMaxMillicents: 2_500_000, // $25
-      dailyUtcMaxMillicents: 5_000_000, // $50
-      allowedBilledProviders: ["elevenlabs"],
-    };
-    expect(
-      checkAiSpendPreflight(capCfg, {
-        providerId: "fal",
-        costKind: "billed",
-        estimatedMillicents: 50_000,
-        runSpentMillicents: 0,
-        queueSpentMillicents: 0,
-        dailyUtcSpentMillicents: 0,
-      }).trippedCap,
-    ).toBe("provider-blocked");
+const limits = { perRunMaxMillicents: 25_000, allowedBilledProviders: ["elevenlabs"], runSpentMillicents: 20_000 };
 
-    expect(
-      checkAiSpendPreflight(capCfg, {
-        providerId: "elevenlabs",
-        costKind: "billed",
-        estimatedMillicents: 8_000,
-        runSpentMillicents: 20_000,
-        queueSpentMillicents: 100_000,
-        dailyUtcSpentMillicents: 200_000,
-      }).trippedCap,
-    ).toBe("per-run");
-
-    expect(
-      checkAiSpendPreflight(capCfg, {
-        providerId: "elevenlabs",
-        costKind: "billed",
-        estimatedMillicents: 8_000,
-        runSpentMillicents: 0,
-        queueSpentMillicents: 100_000,
-        dailyUtcSpentMillicents: 200_000,
-      }).allowed,
-    ).toBe(true);
+it("stops a paid call to a provider that is not allowed, and one that would pass the cap of the run", () => {
+  expect(checkPaidCall(limits, { providerId: "fal", estimatedMillicents: 50_000 })).toEqual({
+    trippedCap: "provider-blocked",
+    reason: 'Paid provider "fal" is not in allowedBilledProviders [elevenlabs]',
   });
+  expect(checkPaidCall(limits, { providerId: "elevenlabs", estimatedMillicents: 5_001 })).toEqual({
+    trippedCap: "per-run",
+    reason: "Run AI spend cap exceeded (25001 > 25000 millicents)",
+  });
+  expect(checkPaidCall(limits, { providerId: "elevenlabs", estimatedMillicents: 5_000 })).toBeUndefined();
+});
+
+// @spec INV-DISPATCH-031
+it("stops one that would pass what is left of the day, and names the run's own cap when that is passed too", () => {
+  const today = (cap: "per-run" | "daily" | "queue", estimatedMillicents: number) =>
+    checkPaidCall({ ...limits, spendLimit: { cap, millicents: 21_000 } }, { providerId: "elevenlabs", estimatedMillicents })?.trippedCap;
+  expect(today("daily", 1_000)).toBeUndefined();
+  expect((["daily", "queue", "per-run"] as const).map((cap) => today(cap, 1_001))).toEqual(["daily", "queue", "per-run"]);
+  expect(today("daily", 5_001)).toBe("per-run");
+});
+
+// @spec INV-DISPATCH-073
+it("stops one to a provider that named no price, for as long as there is a cap to keep", () => {
+  const next = (over: Partial<Parameters<typeof checkPaidCall>[0]>, providerId = "codex") =>
+    checkPaidCall({ perRunMaxMillicents: null, allowedBilledProviders: [], runSpentMillicents: 0, unpriced: new Set(["codex"]), ...over }, { providerId, estimatedMillicents: 1 })?.trippedCap;
+  expect(next({})).toBeUndefined();
+  expect(next({ perRunMaxMillicents: 100 })).toBe("unpriced");
+  expect(next({ perRunMaxMillicents: 100 }, "claude")).toBeUndefined();
+  // Tomorrow does not help, so it is not told to wait for it.
+  expect(next({ spendLimit: { cap: "daily", millicents: 0 } })).toBe("unpriced");
+});
+
+it("lets a free call through, any provider when none are listed, and any cost without a cap", () => {
+  expect(checkPaidCall(limits, { providerId: "fal", estimatedMillicents: 0 })).toBeUndefined();
+  expect(checkPaidCall({ ...limits, perRunMaxMillicents: null, allowedBilledProviders: [] }, { providerId: "fal", estimatedMillicents: 1e9 })).toBeUndefined();
 });

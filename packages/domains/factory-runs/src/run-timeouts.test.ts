@@ -107,9 +107,16 @@ describe("run timeouts", () => {
          VALUES ('att', 'parent', 'render', 'attempt', 'attempt', 1, 'running', 0, ?, ?, ?)`,
       )
       .run(hoursAgo(2), hoursAgo(2), hoursAgo(2));
+    raw
+      .prepare(
+        `INSERT INTO approval_gates (id, run_id, factory_id, gate_id, mode, status, deferred_token, created_at)
+         VALUES ('apr', 'parent', 'f1', 'look', 'needs_human_approve', 'pending', 'deferred:apr', ?)`,
+      )
+      .run(hoursAgo(2));
 
     const out = await sweep(db);
 
+    expect(raw.prepare(`SELECT status FROM approval_gates WHERE id = 'apr'`).get()).toMatchObject({ status: "superseded" });
     // The attempt under way records that it was the timeout that ended it.
     expect(raw.prepare(`SELECT status, output_json FROM run_activities WHERE id = 'att'`).get()).toEqual({
       status: "timed_out",
@@ -118,6 +125,7 @@ describe("run timeouts", () => {
     expect(out.timedOutRunIds).toEqual(["parent"]);
     expect(raw.prepare(`SELECT status FROM run_activities WHERE id = 'a1'`).get()).toMatchObject({ status: "cancelled" });
     expect(runState(raw, "child").status).toBe("cancelled");
+    expect(eventsOf(raw, "child")).toMatchObject([{ type: "run_cancelled", reason: "parent_closed" }]);
     expect(runState(raw, "busy")).toMatchObject({ status: "running", leased_by_worker: "w1" });
     expect(raw.prepare(`SELECT signal_name, status FROM workflow_signals WHERE run_id = 'busy'`).all()).toEqual([
       { signal_name: "__cancel", status: "delivered" },
@@ -133,17 +141,17 @@ describe("run timeouts", () => {
   it("times out at most a batch per call, earliest deadline first", async () => {
     const { raw, db } = openDurableWorkflowDb();
     for (const [id, hours] of [
-      ["c", 80],
-      ["a", 100],
+      ["a", 80],
+      ["c", 100],
       ["b", 90],
     ] as const) {
       seed(raw, { id, status: "queued", createdAt: hoursAgo(hours) });
     }
     const first = await sweep(db, 2);
-    expect(first.timedOutRunIds).toEqual(["a", "b"]);
-    expect(runState(raw, "c").status).toBe("queued");
+    expect(first.timedOutRunIds).toEqual(["c", "b"]);
+    expect(runState(raw, "a").status).toBe("queued");
     // A run cancelled meanwhile is never timed out afterwards.
-    await run(requestRunCancel(db, { runId: "c", actor: "alice", at: NOW.toISOString() }));
+    await run(requestRunCancel(db, { runId: "a", actor: "alice", at: NOW.toISOString() }));
     expect((await sweep(db)).timedOutRunIds).toEqual([]);
   });
 });

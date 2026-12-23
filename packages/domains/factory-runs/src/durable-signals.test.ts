@@ -6,14 +6,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { requestRunCancel, terminateRun } from "./run-cancellation";
-import { TERMINAL_RUN_STATUSES, transitionRun } from "./run-state-machine";
+import { findEntry, forgetEntries, startEntry } from "./run-entries";
+import { transitionRun } from "./run-state-machine";
+import { TERMINAL_RUN_STATUSES } from "./run-status";
 import { timeOutExpiredRuns } from "./run-timeouts";
+import { registerSignalWaiter, takeBufferedSignal } from "./run-waits";
 import {
+  eventsOf,
   failureCode,
   holdAtReview,
   openDurableWorkflowDb,
   runState,
-  seededHolder,
   seedRun,
   signalLimits,
 } from "./testing";
@@ -22,11 +25,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const AT = "2026-12-21T10:00:00.000Z";
 const payloadOf = (n: number) => JSON.stringify({ n });
+
+/** The entry a workflow starts when it waits for a signal. */
+const waitFor = (db: ControlPlaneSqlite, name: string) =>
+  startEntry(db, { runId: "r1", name, kind: "signal", attempt: 1, workerId: "w1", at: AT, wait: { kind: "signal", name } });
 
 describe("durable signal order", () => {
   // @spec INV-DUR-012
-  it("consumes signals of one name in send order, even when they were sent in the same millisecond", async () => {
+  it("gives a workflow's waits the signals of one name in send order, even when they were sent in the same millisecond", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-21T09:00:00.000Z"));
     const { raw, db } = openDurableWorkflowDb();
@@ -35,16 +43,33 @@ describe("durable signal order", () => {
     for (const n of [1, 2, 3, 4, 5]) {
       await run(workflow.sendSignal({ runId: "r1", signalName: "step", payloadJson: payloadOf(n), limits: signalLimits }));
     }
-    const consumed: Array<string> = [];
+    const taken: Array<string | null | undefined> = [];
     for (let i = 0; i < 5; i += 1) {
-      const out = await run(workflow.awaitSignal({ runId: "r1", signalName: "step", awaiter: seededHolder }));
-      expect(out.status).toBe("resolved");
-      consumed.push(out.signal.payload_json);
+      expect(takeBufferedSignal(db, waitFor(db, "step"), AT).taken).toBe(true);
+      const entry = findEntry(db, "r1", "step");
+      taken.push(entry?.result_json);
+      // The run is sent back, so its workflow waits for the signal again.
+      forgetEntries(db, entry ? [entry] : [], AT);
     }
-    expect(consumed).toEqual([1, 2, 3, 4, 5].map(payloadOf));
+    expect(taken).toEqual([1, 2, 3, 4, 5].map((n) => JSON.stringify({ ok: true, value: { n } })));
+    expect(takeBufferedSignal(db, waitFor(db, "step"), AT).taken).toBe(false);
     expect((await run(workflow.listSignalsForRun("r1"))).map((signal) => signal.payload_json)).toEqual(
       [5, 4, 3, 2, 1].map(payloadOf),
     );
+  });
+
+  // @spec INV-DUR-012
+  it("takes the signal that was stored first, also when the clock went back before the second", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { raw, db } = openDurableWorkflowDb();
+    seedRun(raw, { id: "r1" });
+    const workflow = makeDurableWorkflow(db);
+    for (const [n, at] of ["2026-12-21T09:00:01.000Z", "2026-12-21T09:00:00.000Z"].entries()) {
+      vi.setSystemTime(new Date(at));
+      await run(workflow.sendSignal({ runId: "r1", signalName: "step", payloadJson: payloadOf(n), limits: signalLimits }));
+    }
+    takeBufferedSignal(db, waitFor(db, "step"), AT);
+    expect(findEntry(db, "r1", "step")?.result_json).toBe(JSON.stringify({ ok: true, value: { n: 0 } }));
   });
 });
 
@@ -61,8 +86,7 @@ describe("durable signal request ids", () => {
     expect(first.duplicate).toBe(false);
     expect(first.signal.request_id).toBe("req-1");
 
-    const consumed = await run(workflow.awaitSignal({ runId: "r1", signalName: "tweak", awaiter: seededHolder }));
-    expect(consumed).toMatchObject({ status: "resolved", signal: { id: first.signal.id } });
+    expect(takeBufferedSignal(db, waitFor(db, "tweak"), AT).taken).toBe(true);
 
     for (const payload of ['{"v":1}', '{"v":2}', '{"v":3}']) {
       const again = await send(payload);
@@ -74,7 +98,6 @@ describe("durable signal request ids", () => {
       });
     }
     expect(await run(workflow.listSignalsForRun("r1"))).toHaveLength(1);
-    expect((await run(workflow.awaitSignal({ runId: "r1", signalName: "tweak", awaiter: seededHolder }))).status).toBe("waiting");
 
     // The same request id on another run is a different request.
     const other = await run(
@@ -98,12 +121,13 @@ describe("durable signal request ids", () => {
     const { raw, db } = openDurableWorkflowDb();
     seedRun(raw, { id: "r1" });
     const workflow = makeDurableWorkflow(db);
-    const waiter = await run(workflow.awaitSignal({ runId: "r1", signalName: "go", awaiter: seededHolder }));
+    registerSignalWaiter(db, waitFor(db, "go"), AT);
+    const [waiter] = await run(workflow.listSignalsForRun("r1"));
     const send = () => run(workflow.sendSignal({ runId: "r1", signalName: "go", requestId: " req-9 ", limits: signalLimits }));
     const first = await send();
-    expect(first).toMatchObject({ matchedWaiter: true, duplicate: false, signal: { id: waiter.signal.id, request_id: "req-9" } });
+    expect(first).toMatchObject({ matchedWaiter: true, duplicate: false, signal: { id: waiter?.id, request_id: "req-9" } });
     const retry = await send();
-    expect(retry).toMatchObject({ duplicate: true, signal: { id: waiter.signal.id, status: "delivered" } });
+    expect(retry).toMatchObject({ duplicate: true, signal: { id: waiter?.id, status: "consumed" } });
     expect(await run(workflow.listSignalsForRun("r1"))).toHaveLength(1);
   });
 });
@@ -133,23 +157,23 @@ describe("durable signal bounds", () => {
     const limits = { ...signalLimits, maxOpenSignalsPerRun: 2 };
     const send = (signalName: string) => workflow.sendSignal({ runId: "r1", signalName, limits });
 
-    await run(workflow.awaitSignal({ runId: "r1", signalName: "answer", awaiter: seededHolder }));
+    registerSignalWaiter(db, waitFor(db, "answer"), AT);
     expect(await failureCode(send("note"))).toBe("succeeded");
     expect(await failureCode(send("note"))).toBe("payload_too_large");
     expect(await run(workflow.listSignalsForRun("r1"))).toHaveLength(2);
 
     // Fulfilling a waiter opens nothing new, so it is still accepted at the cap.
     expect(await failureCode(send("answer"))).toBe("succeeded");
-    // A consumed signal is no longer open, which makes room again.
-    await run(workflow.awaitSignal({ runId: "r1", signalName: "note", awaiter: seededHolder }));
+    // The workflow took it, so it is no longer open, which makes room again.
     expect(await failureCode(send("note"))).toBe("succeeded");
+    expect(await failureCode(send("note"))).toBe("payload_too_large");
     // Other runs have their own allowance.
     expect(await failureCode(workflow.sendSignal({ runId: "r2", signalName: "note", limits }))).toBe("succeeded");
     expect(await run(workflow.listSignalsForRun("r1"))).toHaveLength(3);
+    // A person can always stop the run.
+    expect(await run(requestRunCancel(db, { runId: "r1", actor: "ann", at: AT }))).toMatchObject({ status: "cancel_requested", duplicate: false });
   });
 });
-
-const AT = "2026-12-21T10:00:00.000Z";
 
 const SignalRows = Schema.Array(Schema.Struct({ run_id: Schema.String, signal_name: Schema.String, status: Schema.String }));
 const signalsOf = (raw: DatabaseSync) =>
@@ -157,8 +181,8 @@ const signalsOf = (raw: DatabaseSync) =>
     raw.prepare(`SELECT run_id, signal_name, status FROM workflow_signals ORDER BY run_id, rowid`).all(),
   );
 
-/** A signal row as a worker's earlier await (waiting) or an operator's earlier send (delivered) left it. */
-const seedSignal = (raw: DatabaseSync, runId: string, signalName: string, status: "waiting" | "delivered") => {
+/** A signal row as a workflow's earlier wait (waiting) or an operator's earlier send (delivered) left it. */
+const seedSignal = (raw: DatabaseSync, runId: string, signalName: string, status: "waiting" | "delivered" | "consumed") => {
   raw
     .prepare(
       `INSERT INTO workflow_signals (id, run_id, signal_name, deferred_token, status, payload_json, sender, created_at)
@@ -169,7 +193,7 @@ const seedSignal = (raw: DatabaseSync, runId: string, signalName: string, status
 
 describe("signals on a finished run", () => {
   // @spec INV-DUR-011
-  it("refuses a send to or an await on a run in any terminal status with conflict, writing no signal", async () => {
+  it("refuses a send to a run in any terminal status with conflict, writing no signal", async () => {
     const { raw, db } = openDurableWorkflowDb();
     const workflow = makeDurableWorkflow(db);
     for (const status of TERMINAL_RUN_STATUSES) {
@@ -180,10 +204,6 @@ describe("signals on a finished run", () => {
       ).toBe("conflict");
       expect(
         await failureCode(workflow.sendSignal({ runId: `run_${status}`, signalName: "human_approval", limits: signalLimits })),
-        status,
-      ).toBe("conflict");
-      expect(
-        await failureCode(workflow.awaitSignal({ runId: `run_${status}`, signalName: "go", awaiter: seededHolder })),
         status,
       ).toBe("conflict");
     }
@@ -278,6 +298,33 @@ describe("signals on a finished run", () => {
         { run_id: "r2", signal_name: "go", status: "waiting" },
       ]);
     }
+  });
+
+  // @spec INV-DUR-051
+  it("names the signals a run never used in one event with its end, on every terminal path", async () => {
+    for (const { path, from, end } of TERMINAL_PATHS) {
+      const { raw, db } = openDurableWorkflowDb();
+      const named = () => eventsOf(raw, "r1").filter(({ type }) => type === "signals_unused");
+      seedRun(raw, { id: "r1", status: from });
+      seedRun(raw, { id: "r2", status: from });
+      raw.exec(`UPDATE factory_runs SET created_at = '${AT}', updated_at = '${AT}'`);
+      for (const [name, status] of [["note", "delivered"], ["go", "waiting"], ["title", "delivered"], ["used", "consumed"], ["__cancel", "delivered"]] as const) seedSignal(raw, "r1", name, status);
+
+      await end(db, "r1");
+      expect(named(), path).toMatchObject([{ signals: '["note","title"]' }]);
+      await end(db, "r2");
+      expect(eventsOf(raw, "r2").map(({ type }) => type), path).not.toContain("signals_unused");
+    }
+  });
+
+  // @spec INV-DUR-051
+  it("does not end a run without saying which signals it never used", () => {
+    const { raw, db } = openDurableWorkflowDb();
+    seedRun(raw, { id: "r1", status: "running" });
+    seedSignal(raw, "r1", "note", "delivered");
+    raw.exec(`CREATE TRIGGER refuse BEFORE INSERT ON factory_events WHEN NEW.event_type = 'signals_unused' BEGIN SELECT RAISE(ABORT, 'no'); END`);
+    expect(() => transitionRun(db, { runId: "r1", from: ["running"], to: "passed", kind: "complete", actor: "worker:w1", at: AT })).toThrow();
+    expect(runState(raw, "r1").status).toBe("running");
   });
 
   // @spec INV-DUR-011

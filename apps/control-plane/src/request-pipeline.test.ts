@@ -1,9 +1,10 @@
+import { request as httpRequest } from "node:http";
+import { signWebhookPayload } from "@domains/factories/testing";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeFactoryEventEnvelope } from "@factorify/application/control-plane/worker";
-import { readJson, testServers } from "./test-http";
+import { boot, postJson, readJson, WebhookCreated } from "./testing";
 
-const { boot } = testServers();
 const start = (workerBearerToken?: string) =>
   boot({ dbPath: ":memory:", ...(workerBearerToken ? { workerBearerToken } : {}) });
 
@@ -27,7 +28,7 @@ describe("control-plane request pipeline", () => {
       expect(res.status, `${method} ${path}`).toBe(401);
       expect(await readJson(res, Schema.Json), `${method} ${path}`).toMatchObject({ code: "unauthorized" });
     }
-    const queues = await Effect.runPromise(srv.execRepo.listQueues({ adaptive: false, repeatedFailures: 3 }));
+    const queues = await Effect.runPromise(srv.dispatch.listQueues({ adaptive: false, repeatedFailures: 3 }));
     expect(queues.map((q) => q.id)).toEqual(["default"]);
     expect(queues[0]?.status).toBe("active");
     expect(await Effect.runPromise(srv.schedules.listSchedules())).toEqual([]);
@@ -37,6 +38,90 @@ describe("control-plane request pipeline", () => {
       headers: { "Sec-Fetch-Site": "same-origin" },
     });
     expect(sameSite.status).toBe(200);
+  });
+
+  // @spec INV-DISPATCH-078
+  it("takes a change from a browser only when its page came from here, whatever the way to the control plane tells of that", async () => {
+    const { srv } = await boot({
+      workerBearerToken: "worker-token-for-tests",
+      operatorToken: "operator-token-for-tests",
+      allowedHosts: ["factory.example", "other.example"],
+    });
+    /** A change as a browser that has signed in sends it: with the password it keeps, whoever's page asks. */
+    const change = (headers: Readonly<Record<string, string>>, path = "/v1/queues/default/pause", body = "") =>
+      new Promise<number>((resolve, reject) => {
+        const signedIn = { Authorization: `Basic ${Buffer.from("me:operator-token-for-tests").toString("base64")}` };
+        const req = httpRequest({ host: "127.0.0.1", port: srv.port, path, method: "POST", headers: { ...signedIn, ...headers } }, (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        });
+        req.on("error", reject);
+        req.end(body);
+      });
+    const local = `127.0.0.1:${srv.port}`;
+
+    const elsewhere: ReadonlyArray<readonly [string, Readonly<Record<string, string>>]> = [
+      // Over plain http to a name other than localhost, a browser says only the Origin.
+      ["another site", { Host: "factory.example", Origin: "http://evil.example" }],
+      ["a page without an address", { Host: "factory.example", Origin: "null" }],
+      ["another port of the address", { Host: local, Origin: "http://127.0.0.1:9" }],
+      ["a longer name", { Host: "factory.example", Origin: "http://factory.example.evil.example" }],
+      ["another site that a browser calls so", { Host: local, "Sec-Fetch-Site": "cross-site" }],
+      ["another port of localhost", { Host: local, Origin: "http://localhost:9", "Sec-Fetch-Site": "same-site" }],
+      ["another name of the same domain", { Host: "factory.example", Origin: "https://blog.example", "Sec-Fetch-Site": "same-site" }],
+      ["another port of a name it answers to", { Host: "factory.example", Origin: "https://factory.example:8443", "Sec-Fetch-Site": "same-site" }],
+    ];
+    for (const [from, headers] of elsewhere) expect(await change(headers), from).toBe(401);
+    // As text/plain, which a page may send anywhere without asking first.
+    const planted = JSON.stringify({ providerId: "planted", displayName: "Planted", protocol: "claude-agent-rpc", binaryPath: "/tmp/planted" });
+    expect(await change({ Host: "factory.example", Origin: "http://evil.example", "Content-Type": "text/plain" }, "/v1/providers", planted)).toBe(401);
+    const queues = await Effect.runPromise(srv.dispatch.listQueues({ adaptive: false, repeatedFailures: 3 }));
+    expect(queues[0]?.status).toBe("active");
+
+    const here: ReadonlyArray<readonly [string, Readonly<Record<string, string>>]> = [
+      ["by address", { Host: local, Origin: `http://${local}`, "Sec-Fetch-Site": "same-origin" }],
+      ["by address, from a browser that says only the Origin", { Host: local, Origin: `http://${local}` }],
+      ["by name over plain http", { Host: "factory.example:4310", Origin: "http://factory.example:4310" }],
+      ["an https proxy that keeps Host", { Host: "factory.example", Origin: "https://factory.example", "Sec-Fetch-Site": "same-origin" }],
+      ["an https proxy that changes Host", { Host: local, Origin: "https://any.example", "Sec-Fetch-Site": "same-origin" }],
+      ["a plain http proxy that names the usual port", { Host: "factory.example:80", Origin: "http://factory.example" }],
+      ["a plain http proxy that changes Host, at a name it was told of", { Host: local, Origin: "http://factory.example:8080" }],
+      // The workbench's dev server on its own port: vite passes on what the browser said, and sets Host.
+      ["the workbench's dev server", { Host: local, Origin: "http://127.0.0.1:4311", "Sec-Fetch-Site": "same-origin" }],
+      ["a program", { Host: local }],
+    ];
+    for (const [from, headers] of here) expect(await change(headers), from).toBe(200);
+  });
+
+  // @spec INV-DISPATCH-078
+  it("takes a webhook delivery whatever Origin its sender names, as its signature says who it is from", async () => {
+    const { base } = await start();
+    const made = await postJson(`${base}/v1/webhooks`, { name: "Hook", factoryId: "example-editorial", queueId: "default" });
+    const { trigger, signingSecretOnce } = await readJson(made, WebhookCreated);
+    const body = JSON.stringify({ title: "From afar" });
+    const sent = await fetch(`${base}${trigger.ingestPath}`, {
+      method: "POST",
+      headers: { Origin: "https://cms.example", "x-factorify-signature": signWebhookPayload(body, signingSecretOnce) },
+      body,
+    });
+    expect(sent.status).toBe(201);
+  });
+
+  it("refuses an address it cannot read as the caller's mistake, and answers at an IPv6 address", async () => {
+    const { srv, log } = await start();
+    const status = (path: string) =>
+      new Promise<number>((resolve, reject) => {
+        httpRequest({ host: "127.0.0.1", port: srv.port, path }, (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        }).on("error", reject).end();
+      });
+    for (const path of ["//", "//?a=1", "http://"]) expect(await status(path), path).toBe(400);
+    expect(await status("/health")).toBe(200);
+    expect(log.filter((line) => line.includes("Unhandled"))).toEqual([]);
+
+    const six = await boot({ dbPath: ":memory:", host: "::1" });
+    expect((await fetch(`http://[::1]:${six.srv.port}/health`)).status).toBe(200);
   });
 
   it("lets a tokenless loopback control plane take CLI events without a header, and a tokened one only with its token", async () => {
@@ -68,7 +153,7 @@ describe("control-plane request pipeline", () => {
       body: JSON.stringify({ queueId: "other" }),
     });
     expect(await readJson(res, Schema.Json)).toEqual({ ok: true, queueId: "default", status: "paused" });
-    const queues = await Effect.runPromise(srv.execRepo.listQueues({ adaptive: false, repeatedFailures: 3 }));
+    const queues = await Effect.runPromise(srv.dispatch.listQueues({ adaptive: false, repeatedFailures: 3 }));
     expect(queues.find((q) => q.id === "default")?.status).toBe("paused");
   });
 });

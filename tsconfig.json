@@ -46,6 +46,7 @@
           "overriddenSchemaConstructor": "error",
           "redundantSchemaTagIdentifier": "error",
           "schemaStructWithTag": "error",
+          "schemaSyncInEffect": "error",
           "strictEffectProvide": "error",
           "unnecessaryFailYieldableError": "error",
           "catchUnfailableEffect": "error",
@@ -73,12 +74,7 @@
           "schemaClassObjectLiteral": "error",
           "schemaLiteralNonFinite": "error",
           "schemaOpaqueInstanceMember": "error",
-          "unstableApiUsage": "error",
-          "nonObjectEffectServiceType": "off",
-          "schemaSyncInEffect": "off",
-          "scopeInLayerEffect": "off",
-          "missingEffectServiceDependency": "off",
-          "schemaUnionOfLiterals": "off"
+          "unstableApiUsage": "error"
         },
         "allowedExperimentalApis": [
           "effect/Effect#withSupervisor",

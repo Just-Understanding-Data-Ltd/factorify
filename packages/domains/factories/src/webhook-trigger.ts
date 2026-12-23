@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Schema } from "effect";
 import { readJsonPath } from "./json-path";
-import type { WebhookFilterRule, WebhookPayloadMapEntry } from "./webhook-trigger-schema";
+import type { WebhookPayloadMapEntry } from "./webhook-trigger-schema";
 
 const hmacHex = (text: string, secret: string): string => createHmac("sha256", secret).update(text, "utf8").digest("hex");
 
@@ -19,46 +19,6 @@ export const verifyWebhookHmacSha256 = (
 
 export const signWebhookPayload = (rawBody: string, secret: string): string =>
   `sha256=${hmacHex(rawBody, secret)}`;
-
-export const matchesWebhookFilters = (
-  payload: Readonly<Record<string, Schema.Json>>,
-  rules: ReadonlyArray<WebhookFilterRule>,
-): { readonly matched: boolean; readonly failedRule?: string } => {
-  for (const rule of rules) {
-    const actual = readJsonPath(payload, rule.path);
-    if (rule.op === "exists") {
-      if (actual === undefined || actual === null) {
-        return { matched: false, failedRule: `${rule.path} exists` };
-      }
-      continue;
-    }
-    if (rule.op === "eq") {
-      if (actual !== rule.value) {
-        return { matched: false, failedRule: `${rule.path} == ${String(rule.value)}` };
-      }
-      continue;
-    }
-    if (rule.op === "neq") {
-      if (actual === rule.value) {
-        return { matched: false, failedRule: `${rule.path} != ${String(rule.value)}` };
-      }
-      continue;
-    }
-    if (rule.op === "in") {
-      const list = Array.isArray(rule.value) ? rule.value : [];
-      if (!list.includes(String(actual ?? ""))) {
-        return { matched: false, failedRule: `${rule.path} in [${list.join(",")}]` };
-      }
-      continue;
-    }
-    if (rule.op === "contains") {
-      if (!String(actual ?? "").includes(String(rule.value ?? ""))) {
-        return { matched: false, failedRule: `${rule.path} contains ${String(rule.value)}` };
-      }
-    }
-  }
-  return { matched: true };
-};
 
 export const mapWebhookToFactoryPayload = (
   rawPayload: Readonly<Record<string, Schema.Json>>,

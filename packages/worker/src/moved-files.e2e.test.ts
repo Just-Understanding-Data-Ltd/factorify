@@ -4,22 +4,16 @@ import { join } from "node:path";
 import type { MediaProvider } from "@factorify/media-core";
 import { fakeImage, fakeMedia, fakeVideo, tinyFile } from "@factorify/media-core/testing";
 import { generate, step, workflow } from "@factorify/sdk";
-import { fakeR2Config, openFakeR2 } from "@factorify/testing/testing";
+import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
-import { afterEach, expect, it, vi } from "vitest";
-import { e2e } from "./testing";
+import { expect, it, vi } from "vitest";
+import { openLab, pluginOf } from "./testing";
 
-const { tempDir, pluginOf, openLab } = e2e();
-afterEach(() => vi.unstubAllGlobals());
+const { content } = tinyFile("image");
+const PICTURE = "bytes" in content ? Buffer.from(content.bytes) : undefined;
 
-// @spec INV-WF-052
-it.each(["sends its files", "shares the folder"])("does a step again with a picture that has moved, on a worker that %s", async (how) => {
-  const film = workflow("film", { version: 1, input: Schema.Struct({}) }, () =>
-    Effect.gen(function* () {
-      const still = yield* generate("still", { kind: "image", model: fakeImage, prompt: "A crab" });
-      return yield* generate("clip", { kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4, references: [{ kind: "image", role: "first-frame", artifact: still }] });
-    }),
-  );
+/** A provider that costs nothing, and what it has read of the files it was given. */
+const reader = () => {
   const read: Array<Uint8Array> = [];
   const provider: MediaProvider = {
     id: "fake",
@@ -31,6 +25,18 @@ it.each(["sends its files", "shares the folder"])("does a step again with a pict
         return tinyFile(request.kind);
       }),
   };
+  return { provider, read };
+};
+
+// @spec INV-WF-052
+it.each(["sends its files", "shares the folder"])("does a step again with a picture that has moved, on a worker that %s", async (how) => {
+  const film = workflow("film", { version: 1, input: Schema.Struct({}) }, () =>
+    Effect.gen(function* () {
+      const still = yield* generate("still", { kind: "image", model: fakeImage, prompt: "A crab" });
+      return yield* generate("clip", { kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4, references: [{ kind: "image", role: "first-frame", artifact: still }] });
+    }),
+  );
+  const { provider, read } = reader();
   const dir = tempDir();
   const artifactsRoot = join(dir, "artifacts");
   const worker = { workflows: [film], media: [provider], queues: { agent: 1 }, ...(how === "shares the folder" ? { artifactsRoot } : {}) };
@@ -51,17 +57,33 @@ it.each(["sends its files", "shares the folder"])("does a step again with a pict
   await after.moveFiles(new Date(Date.now() + 31 * 86_400_000));
   expect(readdirSync(artifactsRoot)).toEqual([]);
   expect(r2.objects.size).toBe(2);
-  const { content } = tinyFile("image");
-  const picture = "bytes" in content ? Buffer.from(content.bytes) : undefined;
   const served = await fetch(`${after.base}/v1/artifacts/run_film/${still?.uri.split("/").at(-1)}`);
-  expect(Buffer.from(await served.arrayBuffer())).toEqual(picture);
+  expect(Buffer.from(await served.arrayBuffer())).toEqual(PICTURE);
 
   await after.post("/v1/runs/run_film/resume", { fromStage: "clip" });
   await after.work("two", worker);
   await after.until("run_film", "passed");
-  expect(read.map((bytes) => Buffer.from(bytes))).toEqual([picture, picture]);
+  expect(read.map((bytes) => Buffer.from(bytes))).toEqual([PICTURE, PICTURE]);
   expect((await after.entry("run_film", "still")).artifact?.uri).toBe(still?.uri);
   expect(existsSync(join(artifactsRoot, "run_film", "attempt-1"))).toBe(false);
+}, 60_000);
+
+it("reads back what the control plane keeps in R2, on a worker that has no R2 settings", async () => {
+  const film = workflow("film", { version: 1, input: Schema.Struct({}) }, () =>
+    Effect.gen(function* () {
+      const still = yield* generate("still", { kind: "image", model: fakeImage, prompt: "A crab" });
+      return yield* generate("clip", { kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4, references: [{ kind: "image", role: "first-frame", artifact: still }] });
+    }),
+  );
+  const { provider, read } = reader();
+  const r2 = await openFakeR2();
+  vi.stubGlobal("fetch", r2.fetch);
+  const lab = await openLab(pluginOf({ id: "films", workflow: film }), { r2Config: fakeR2Config });
+  await lab.push("films", "run_film");
+  await lab.work("one", { workflows: [film], media: [provider], queues: { agent: 1 } });
+  await lab.until("run_film", "passed");
+  expect((await lab.entry("run_film", "still")).artifact?.uri).toMatch(/^r2:/);
+  expect(read.map((bytes) => Buffer.from(bytes))).toEqual([PICTURE]);
 }, 60_000);
 
 const Finished = Schema.fromJsonString(

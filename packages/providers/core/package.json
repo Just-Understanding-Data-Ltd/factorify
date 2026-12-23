@@ -6,11 +6,15 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./guard": "./src/guard.ts",
     "./model": "./src/model.ts",
     "./node": "./src/node.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@factorify/testing": "workspace:*"
   }
 }

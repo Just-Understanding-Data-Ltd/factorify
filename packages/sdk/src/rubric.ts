@@ -1,7 +1,28 @@
 /** Judging by criterion: what a rubric's criteria are, and the verdict that a result for each comes to. */
 import { Effect, Schema } from "effect";
 import { StepError } from "./journal";
-import type { CriterionResult } from "./protocol";
+import { type CriterionResult, passes } from "./protocol";
+
+/** What a criterion says, under the id it has in `criteria`. */
+export interface Criterion {
+  /** What must be true of the work. The judge and people read it. */
+  readonly label: string;
+  /** How much its score counts beside the others. 1 by default. */
+  readonly weight?: number;
+  /** Failing it fails the work, whatever the score. False by default. */
+  readonly blocker?: boolean;
+}
+/** Criteria by their ids, for a factory's rubric and for a judge that checks them in code. */
+export type Criteria = { readonly [id: string]: Criterion };
+
+/** What code found of one criterion. */
+export interface Checked {
+  readonly passed: boolean;
+  /** 0 to 100. Everything when it passed and nothing when it did not, by default. */
+  readonly score?: number;
+  /** What in the work decided it and, if it failed, what to change. */
+  readonly evidence?: string;
+}
 
 const RubricCriterionSchema = Schema.Struct({
   id: Schema.NonEmptyString,
@@ -54,6 +75,11 @@ export const GivenCriteria = Schema.Struct({
 });
 export type GivenCriteria = typeof GivenCriteria.Type;
 
+/** Results by the ids of their criteria, as a list. */
+export const listed = (results: { readonly [id: string]: Checked }): GivenCriteria => ({
+  criteria: Object.entries(results).map(([id, { passed, score = passed ? 100 : 0, evidence = "" }]) => ({ id, score, passed, evidence })),
+});
+
 /** What to ask an agent for, after what the workflow wants judged. */
 export const criteriaPrompt = (criteria: ReadonlyArray<RubricCriterion>): string =>
   ["Judge the work on each of these criteria by itself. Give one result for each, under its id:", ...criteria.map(({ id, label }) => `- ${id.trim()}: ${label}`)].join("\n");
@@ -88,7 +114,7 @@ export const verdictOf = (criteria: ReadonlyArray<RubricCriterion>, results: Rea
   const score = weightedScore(judged);
   const failed = judged.filter(({ passed }) => !passed);
   const blockers = failed.filter(({ hardBlocker }) => hardBlocker).length;
-  const passed = score >= passMark && blockers === 0;
+  const passed = passes({ score, blockers }, passMark);
   // Work can be turned down without failing a criterion. The next draft must still hear why.
   const toChange = passed || failed.length > 0 ? failed : judged.filter((each) => each.score < passMark);
   return {

@@ -1,16 +1,17 @@
 {
-  "name": "@factorify/annotations",
+  "name": "@domains/annotations",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./api": "./src/api.ts",
-    "./schema": "./src/schema.ts"
+    "./schema": "./src/schema.ts",
+    "./testing": "./src/testing.ts"
   },
   "dependencies": {
     "@factorify/runtime": "workspace:*",
+    "@factorify/sdk": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },

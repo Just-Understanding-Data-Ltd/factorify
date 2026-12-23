@@ -3,7 +3,6 @@ import {
   abortable,
   type AgentProvider,
   eventData,
-  imagesRefused,
   makeTurnLog,
   messageEvent,
   millicentsOf,
@@ -173,6 +172,8 @@ const askOnce = (request: TurnRequest, settings: TurnSettings, signal: AbortSign
       });
       return yield* refusedBy(response.status, `HTTP ${response.status}: ${withoutKey(setup, complaint) || "no answer"}`);
     }
+    // It has taken the question, which is what a key pays for, also when it stops before it says a word.
+    log.add({ events: [messageEvent(turnId, "", { append: true })] });
     yield* Stream.fromReadableStream({ evaluate: () => body, onError: requestError }).pipe(
       Stream.decodeText(),
       Stream.splitLines,
@@ -188,8 +189,8 @@ const askOnce = (request: TurnRequest, settings: TurnSettings, signal: AbortSign
           if (delta) said += delta;
           if (delta) log.add({ assistantDelta: delta, events: [messageEvent(turnId, delta, { append: true })] });
           if (!chunk?.usage) return;
-          const { cost, ...usage } = chunk.usage;
-          log.add({ events: usageEvents(turnId, usage), ...(typeof cost === "number" ? { costMillicents: paidBefore + millicentsOf(cost) } : {}) });
+          const { cost, total_tokens: usedTokens = 0 } = chunk.usage;
+          log.add({ events: usageEvents(turnId, { usedTokens }), ...(typeof cost === "number" ? { costMillicents: paidBefore + millicentsOf(cost) } : {}) });
         });
       }),
     );
@@ -219,7 +220,7 @@ const fallbackOptions = [effortOption(REASONING_LEVELS)];
 
 export const openAiCompatProvider: AgentProvider = {
   info: openAiCompatInfo,
-  capabilities: { resume: false, fork: false, images: false, models: true, tools: true },
+  capabilities: { resume: false, fork: false, tools: true },
   // Without an address or a key there is nowhere this conversation was meant to go.
   missingSetup: ({ baseUrl, apiKey }) => (baseUrl || apiKey ? undefined : "it has no base URL or API key"),
   // There is no program to look for: a service can be called from any machine.
@@ -227,7 +228,6 @@ export const openAiCompatProvider: AgentProvider = {
   models,
   fallbackOptions,
   runTurn: (request) =>
-    imagesRefused(openAiCompatInfo.displayName, request.images) ??
     settingsFor({ displayName: openAiCompatInfo.displayName, models: models(request), fallbackOptions }, request.model, request).pipe(
       Effect.flatMap((settings) => abortable((signal) => ask(request, settings, signal))),
     ),

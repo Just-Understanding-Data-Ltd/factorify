@@ -1,127 +1,164 @@
-export interface FactorifyQueueConfig {
-  readonly id: string;
-  readonly kind: "intake" | "resource";
-  readonly maxConcurrency: number;
-  readonly priorityPolicy: "fifo" | "priority" | "deadline";
-  /** Null means no spend cap on this queue (default). */
-  readonly spendCapMillicents: number | null;
-}
+/** The settings of config.toml, and what they are when it does not say. Safe in a browser. */
+import { Schema } from "effect";
 
-export interface FactorifyConfig {
-  readonly controlPlane: {
+/** The longest a worker's lease may last. */
+export const LEASE_TTL_MAX_SEC = 3600;
+
+const FactorifyQueueConfigSchema = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(["intake", "resource"]),
+  maxConcurrency: Schema.Finite,
+  /** Null means no spend cap on this queue (default). */
+  spendCapMillicents: Schema.NullOr(Schema.Finite),
+});
+export type FactorifyQueueConfig = typeof FactorifyQueueConfigSchema.Type;
+
+/** Another machine that `factorify update --all` keeps up to date. */
+const FactorifyMachineSchema = Schema.Struct({
+  /** What it is called here. */
+  name: Schema.String,
+  /** What to type after `ssh` to reach it. */
+  ssh: Schema.String,
+  /** The Factorify checkout on it. */
+  folder: Schema.String,
+  /** Git-ignored folders in verticals/ that are copied there first. */
+  verticals: Schema.Array(Schema.String),
+});
+export type FactorifyMachine = typeof FactorifyMachineSchema.Type;
+
+export const FactorifyConfigSchema = Schema.Struct({
+  controlPlane: Schema.Struct({
     /** A file of environment variables where the CLI looks for the worker token. */
-    readonly secretsEnvPath: string;
-  };
-  readonly storage: {
+    secretsEnvPath: Schema.String,
+  }),
+  storage: Schema.Struct({
     /** The largest finished file a worker may send through the control plane. */
-    readonly workerUploadMaxMb: number;
+    workerUploadMaxMb: Schema.Finite,
     /** Opt-in: move the finished files of closed runs from the artifacts folder to R2. Needs R2. */
-    readonly moveLocalFilesToR2: boolean;
+    moveLocalFilesToR2: Schema.Boolean,
     /** A file moves once its run has been closed this long. */
-    readonly localFilesMaxAgeDays: number;
+    localFilesMaxAgeDays: Schema.Finite,
     /** Below this much free disk, files of closed runs move whatever their age. 0 looks at age alone. */
-    readonly localFilesMinFreeGb: number;
-  };
+    localFilesMinFreeGb: Schema.Finite,
+  }),
   /** Copies of the database in R2. Needs R2. */
-  readonly backups: {
+  backups: Schema.Struct({
     /** Hours from one copy to the next. 0 makes none by itself. */
-    readonly everyHours: number;
+    everyHours: Schema.Finite,
     /** How many copies stay in the bucket. */
-    readonly keepLatest: number;
-  };
-  readonly spend: {
+    keepLatest: Schema.Finite,
+  }),
+  spend: Schema.Struct({
     /** Spend caps are OFF by default; set enforced = true in config.toml to activate hard caps. */
-    readonly enforced: boolean;
-    readonly perRunMaxMillicents: number | null;
-    readonly dailyUtcMaxMillicents: number | null;
-    readonly allowedBilledProviders: ReadonlyArray<string>;
-  };
-  readonly alerts: {
-    readonly fromAddress: string;
-    readonly toAddress: string;
-    readonly dedupeCooldownMinutes: number;
-    readonly andonConsecutiveFailures: number;
-  };
-  readonly workers: {
-    readonly heartbeatIntervalSec: number;
-    readonly leaseReclaimTtlSec: number;
-  };
-  readonly providerPacing: {
-    /** Opt-in weekly quota pacing across multiple coding-model bandit arms. */
-    readonly enabled: boolean;
-    readonly reserveFloorPct: number;
-    readonly maxBoostMultiplier: number;
-    readonly minThrottleMultiplier: number;
-  };
+    enforced: Schema.Boolean,
+    perRunMaxMillicents: Schema.NullOr(Schema.Finite),
+    dailyUtcMaxMillicents: Schema.NullOr(Schema.Finite),
+    allowedBilledProviders: Schema.Array(Schema.String),
+  }),
+  alerts: Schema.Struct({
+    fromAddress: Schema.String,
+    toAddress: Schema.String,
+    dedupeCooldownMinutes: Schema.Finite,
+    andonConsecutiveFailures: Schema.Finite,
+  }),
+  workers: Schema.Struct({
+    heartbeatIntervalSec: Schema.Finite,
+    leaseReclaimTtlSec: Schema.Finite,
+  }),
+  /**
+   * Opt-in: a run whose arm the control plane chooses goes more often to arms whose agents have plenty left of
+   * their limits, and less often to arms whose agents would run out before their limits start again.
+   */
+  providerPacing: Schema.Struct({
+    enabled: Schema.Boolean,
+    /** An arm is left out, while another can be chosen, once this much or less is left of a limit it uses up. */
+    reserveFloorPct: Schema.Finite,
+    /** The most and the least that an arm's draw is multiplied by. */
+    maxBoostMultiplier: Schema.Finite,
+    minThrottleMultiplier: Schema.Finite,
+  }),
   /**
    * Opt-in: each queue finds how many runs at once it can take, between its minimum and its maximum,
    * as TCP finds how fast it can send. Off, a queue always takes up to its maximum.
    */
-  readonly adaptiveQueues: {
-    readonly enabled: boolean;
+  adaptiveQueues: Schema.Struct({
+    enabled: Schema.Boolean,
     /** One more run at once after this many good runs in a row while the queue was full. */
-    readonly growAfterRuns: number;
+    growAfterRuns: Schema.Finite,
     /** What the limit is multiplied by when a run meets a rate limit, an overload or a lack of memory. */
-    readonly shrinkFactor: number;
+    shrinkFactor: Schema.Finite,
     /** How long the limit then stays where it is. */
-    readonly cooldownSec: number;
+    cooldownSec: Schema.Finite,
     /**
      * Steps this many times slower than they usually are count as an overload. 0 ignores how long they take:
      * where work may be short or long, long work would keep the limit low.
      */
-    readonly slowStepFactor: number;
-  };
+    slowStepFactor: Schema.Finite,
+  }),
   /** Opt-in: an agent reads what went wrong in a factory's runs and proposes better instructions, as a candidate arm. */
-  readonly gepa: {
-    readonly enabled: boolean;
+  gepa: Schema.Struct({
+    enabled: Schema.Boolean,
     /** Propose by itself after this many more finished runs of a factory. 0 waits to be asked. */
-    readonly everyRuns: number;
+    everyRuns: Schema.Finite,
     /** The most proposals for all factories in one UTC day, asked for or not. */
-    readonly maxPerDay: number;
+    maxPerDay: Schema.Finite,
     /** A factory with this many candidates nobody has decided on gets no more by itself. */
-    readonly maxOpenCandidates: number;
+    maxOpenCandidates: Schema.Finite,
     /** The most runs one proposal learns from. */
-    readonly maxTraces: number;
+    maxTraces: Schema.Finite,
     /** The provider instance that proposes, and its model and reasoning; empty for its own default. */
-    readonly provider: string;
-    readonly model: string;
-    readonly reasoning: string;
-  };
-  readonly runs: {
+    provider: Schema.String,
+    model: Schema.String,
+    reasoning: Schema.String,
+  }),
+  runs: Schema.Struct({
     /** A run holding this many waiting or delivered signals refuses new ones. */
-    readonly maxOpenSignalsPerRun: number;
+    maxOpenSignalsPerRun: Schema.Finite,
     /** The largest signal payload a run accepts, in UTF-8 bytes. */
-    readonly signalPayloadMaxBytes: number;
+    signalPayloadMaxBytes: Schema.Finite,
     /** A run with this many child runs refuses to spawn another. */
-    readonly maxChildrenPerRun: number;
+    maxChildrenPerRun: Schema.Finite,
     /**
      * What a child run spawned without a policy does when its parent closes first: `terminate`
      * ends it, `request_cancel` cancels it (at once, or when its running attempt completes) and
      * `abandon` leaves it running.
      */
-    readonly parentClosePolicy: "terminate" | "request_cancel" | "abandon";
-  };
-  readonly queues: ReadonlyArray<FactorifyQueueConfig>;
-  readonly schedules: {
+    parentClosePolicy: Schema.Literals(["terminate", "request_cancel", "abandon"]),
+  }),
+  queues: Schema.Array(FactorifyQueueConfigSchema),
+  schedules: Schema.Struct({
     /** A due slot older than this when the scheduler sees it is skipped as missed, not fired. */
-    readonly catchUpWindowSec: number;
-  };
-  readonly retention: {
+    catchUpWindowSec: Schema.Finite,
+  }),
+  retention: Schema.Struct({
     /** Closed-run history (journal, signals, activities, spans) is pruned this long after the run closed. */
-    readonly closedRunHistoryDays: number;
-  };
+    closedRunHistoryDays: Schema.Finite,
+  }),
   /**
    * How a run is retried after a retryable failure or a lost lease: the wait before attempt
    * n + 1 is min(maxIntervalSec, initialIntervalSec x backoffCoefficient^(n - 1)), and a run that has
-   * been claimed maxAttempts times is failed or dead-lettered instead.
+   * used up maxAttempts tries is failed or dead-lettered instead.
    */
-  readonly retry: {
-    readonly initialIntervalSec: number;
-    readonly backoffCoefficient: number;
-    readonly maxIntervalSec: number;
-    readonly maxAttempts: number;
-  };
-}
+  retry: Schema.Struct({
+    initialIntervalSec: Schema.Finite,
+    backoffCoefficient: Schema.Finite,
+    maxIntervalSec: Schema.Finite,
+    maxAttempts: Schema.Finite,
+  }),
+  machines: Schema.Array(FactorifyMachineSchema),
+});
+export type FactorifyConfig = typeof FactorifyConfigSchema.Type;
+
+/** A setting in config.toml that does not count as it is written, and what does. */
+export const ConfigWarningSchema = Schema.Struct({
+  /** The line of config.toml it is about, from 1. */
+  line: Schema.Finite,
+  /** As in "storage.r2_bucket", or only the name of a table. */
+  setting: Schema.String,
+  /** What does nothing, or what is used instead of what is written. */
+  message: Schema.String,
+});
+export type ConfigWarning = typeof ConfigWarningSchema.Type;
 
 /** Where the control plane listens and keeps things when its environment variables do not say. */
 export const CONTROL_PLANE_DEFAULTS = {
@@ -129,8 +166,10 @@ export const CONTROL_PLANE_DEFAULTS = {
   port: 4310,
   sqlitePath: "~/.local/state/factorify/factorify.db",
   configPath: "~/.config/factorify/config.toml",
-  r2Bucket: "factorify-artifacts",
 } as const;
+
+/** How long launchd gives a service of ours to stop, before it ends it with force. A worker plans its stop by this. */
+export const STOP_TIMEOUT_SEC = 20;
 
 export const defaultFactorifyConfig: FactorifyConfig = {
   controlPlane: {
@@ -196,7 +235,6 @@ export const defaultFactorifyConfig: FactorifyConfig = {
       id: "default",
       kind: "intake",
       maxConcurrency: 3,
-      priorityPolicy: "priority",
       spendCapMillicents: null,
     },
   ],
@@ -212,6 +250,7 @@ export const defaultFactorifyConfig: FactorifyConfig = {
     maxIntervalSec: 600,
     maxAttempts: 5,
   },
+  machines: [],
 };
 
 export const mergeFactorifyConfig = (
@@ -230,6 +269,7 @@ export const mergeFactorifyConfig = (
     readonly schedules: Partial<FactorifyConfig["schedules"]>;
     readonly retention: Partial<FactorifyConfig["retention"]>;
     readonly retry: Partial<FactorifyConfig["retry"]>;
+    readonly machines: ReadonlyArray<FactorifyMachine>;
   }>,
 ): FactorifyConfig => ({
   controlPlane: { ...defaultFactorifyConfig.controlPlane, ...overrides.controlPlane },
@@ -246,4 +286,5 @@ export const mergeFactorifyConfig = (
   schedules: { ...defaultFactorifyConfig.schedules, ...overrides.schedules },
   retention: { ...defaultFactorifyConfig.retention, ...overrides.retention },
   retry: { ...defaultFactorifyConfig.retry, ...overrides.retry },
+  machines: overrides.machines ?? defaultFactorifyConfig.machines,
 });

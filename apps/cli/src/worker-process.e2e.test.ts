@@ -1,13 +1,13 @@
 /** `factorify worker start` as a process of its own, against a real control plane. */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { e2e, linesOf, WORKER_TOKEN } from "@factorify/worker/testing";
+import { fakeClaude, linesOf, openLab, WORKER_TOKEN } from "@factorify/worker/testing";
+import { tempDir } from "@factorify/testing/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const { tempDir, openLab, fakeClaude } = e2e();
 const CLI = fileURLToPath(new URL("./factorify-cli.ts", import.meta.url));
 
 const killing: Array<() => Promise<object>> = [];
@@ -80,6 +80,56 @@ describe("factorify worker start, as a process", () => {
     expect([...linesOf(did)].sort()).toEqual(["last", "quick", "slow-1", "slow-1", "slow-2", "slow-2"]);
     expect((await lab.entry("run_crash", "quick")).attempt).toBe(1);
     expect((await lab.entry("run_crash", "last")).attempt).toBe(2);
+  }, 90_000);
+
+  // @spec INV-DISPATCH-084
+  it("killed, leaves none of its programs running beside those of the next worker", async () => {
+    const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));
+    const dir = tempDir();
+    const did = join(dir, "did");
+    const lab = await openLab(verticals);
+    await lab.push("crashes", "run_orphans", { did, go: join(dir, "go") });
+    const worker = await startWorker(lab.base, verticals, "first");
+    await vi.waitFor(() => expect(linesOf(did)).toHaveLength(3), { timeout: 20_000 });
+    const programs = () => spawnSync("pgrep", ["-f", did], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+    // For a moment there is one more: the step that is just ending, or a shell that is about to become its `sleep`.
+    await vi.waitFor(() => expect(programs()).toHaveLength(2), { timeout: 10_000 });
+    await worker.kill("SIGKILL");
+    await vi.waitFor(() => expect(programs()).toEqual([]), { timeout: 10_000 });
+  }, 90_000);
+
+  // @spec INV-DISPATCH-059
+  it("blocked by the code of one workflow, loses all its runs to other workers, until the run that blocks is given up", async () => {
+    const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));
+    const dir = tempDir();
+    const [did, go, blocked] = [join(dir, "did"), join(dir, "go"), join(dir, "blocked")];
+    const lab = await openLab(verticals, { config: "[retry]\ninitial_interval_sec = 0\nmax_attempts = 2\n" });
+    await lab.post("/v1/queues", { id: "calm" });
+    await lab.post("/v1/queues/calm/push", { factoryId: "crashes", items: [{ runId: "run_calm", title: "Calm", payloadJson: JSON.stringify({ did, go }) }] });
+    await startWorker(lab.base, verticals, "first");
+    await vi.waitFor(() => expect(linesOf(did)).toHaveLength(3), { timeout: 20_000 });
+    await lab.push("crashes", "run_blocks", { did: blocked, go, blocks: true });
+    const blocks = (times: number) =>
+      vi.waitFor(async () => {
+        expect(linesOf(blocked)).toEqual(["blocks"]);
+        expect(await lab.journal("run_blocks")).toEqual(["blocks: completed"]);
+        expect(await lab.view("run_blocks")).toMatchObject({ status: "running", attempts: times });
+      }, { timeout: 20_000 });
+    await blocks(1);
+    await lab.post("/v1/queues/calm/pause", {});
+    await lab.lapse("run_calm");
+    await lab.lapse("run_blocks");
+    expect([await lab.view("run_calm"), await lab.view("run_blocks")]).toMatchObject([{ status: "queued" }, { status: "queued" }]);
+
+    await startWorker(lab.base, verticals, "second");
+    await blocks(2);
+    await lab.lapse("run_blocks");
+    expect(await lab.view("run_blocks")).toMatchObject({ status: "failed", last_error: "max_attempts_exceeded" });
+
+    writeFileSync(go, "");
+    await lab.post("/v1/queues/calm/resume", {});
+    await startWorker(lab.base, verticals, "third");
+    await lab.until("run_calm", "passed");
   }, 90_000);
 
   it("told to stop by its service manager, hands back its run and ends well", async () => {

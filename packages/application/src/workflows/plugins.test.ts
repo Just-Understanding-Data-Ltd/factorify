@@ -1,0 +1,425 @@
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Effect, Schema } from "effect";
+import { describe, expect, it } from "vitest";
+import { makeReviewSettings } from "@domains/annotations";
+import { acceptedBy } from "@factorify/sdk/protocol";
+import { DEFAULT_REVIEW_SETTINGS } from "@factorify/sdk/protocol";
+import { tempDir } from "@factorify/testing/testing";
+import { importPluginFiles } from "./plugin-files";
+import { checkVerticalPlugin, loadVerticalPluginsFromDir, registerVerticalPlugin } from "./plugins";
+import { factory } from "./run-workflow/testing";
+import { openTestDb } from "../platform/testing";
+
+/** A vertical with one factory whose review settings hold a mistake, one that is fine, and a broken arm. */
+const VERTICAL = `export const plugin = {
+  id: "broken-vertical",
+  name: "Broken",
+  version: "1.0.0",
+  rubrics: [{ id: "rb", name: "Rubric", version: "1", passThreshold: 80, criteriaJson: "[]" }],
+  factories: [
+    {
+      id: "fac-ok",
+      name: "Factory",
+      version: "1",
+      outputType: "video/mp4",
+      workflow: { name: "film", version: 1 },
+      defaultRubricId: "rb",
+      approvalMode: "needs_human_approve",
+      review: { quickTags: "hands" },
+    },
+    {
+      id: "fac-tagged",
+      name: "Tagged",
+      version: "1",
+      outputType: "video/mp4",
+      workflow: { name: "film", version: 1 },
+      defaultRubricId: "rb",
+      approvalMode: "needs_human_approve",
+      review: { quickTags: ["hands"], autoPlay: false },
+    },
+  ],
+  arms: [
+    { id: "arm-ok", factoryId: "fac-ok", slug: "ok", status: "active", configJson: "{}" },
+    { id: "arm-bad", factoryId: "fac-ok", slug: "bad", status: "sometimes", configJson: "{}" },
+  ],
+};
+`;
+
+const writeVertical = (root: string, folder: string, source: string): void => {
+  mkdirSync(join(root, folder));
+  writeFileSync(join(root, folder, "index.mjs"), source);
+};
+
+describe("vertical plugin loading", () => {
+  it("skips an arm that sets an agent its factory does not declare", async () => {
+    const root = tempDir();
+    const arm = (slug: string, agent: string) => ({ id: slug, factoryId: "f", slug, status: "active", configJson: JSON.stringify({ agents: { [agent]: { reasoning: "low" } } }) });
+    const plugin = {
+      id: "v",
+      name: "V",
+      version: "1",
+      rubrics: [],
+      factories: [{ id: "f", name: "F", version: "1", outputType: "text/markdown", workflow: { name: "w", version: 1 }, agents: [{ name: "writer" }], defaultRubricId: "rb", approvalMode: "auto_approve" }],
+      arms: [arm("good", "writer"), arm("typo", "writter")],
+    };
+    writeVertical(root, "v", `export default ${JSON.stringify(plugin)}`);
+    const db = await Effect.runPromise(openTestDb());
+    const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+    expect(loaded?.warnings).toEqual([expect.stringMatching(/arm typo was skipped: .*"writter"/)]);
+    expect(db.raw.prepare(`SELECT id FROM bandit_arms`).all()).toMatchObject([{ id: "good" }]);
+  });
+
+  it("keeps a factory whose `improve` cannot be used, without it, and says why", () => {
+    const factory = (id: string, improve: object) => ({ id, name: id, version: "1", outputType: "text/markdown", workflow: { name: "w", version: 1 }, agents: [{ name: "writer" }], defaultRubricId: "rb", approvalMode: "auto_approve", improve });
+    const factories = [factory("good", { agents: ["writer"] }), factory("typo", { agents: ["writer", "writter"] }), factory("broken", { agents: "writer" })];
+    const { plugin, warnings } = checkVerticalPlugin("v/index.ts", { id: "v", name: "V", version: "1", rubrics: [], arms: [], factories });
+    expect(plugin?.factories.map(({ id, improve }) => [id, improve])).toEqual([["good", { agents: ["writer"] }], ["typo", undefined], ["broken", undefined]]);
+    expect(warnings).toEqual([
+      expect.stringMatching(/factory typo .*improve.*"writter".*Its agents: writer/),
+      expect.stringMatching(/factory broken .*improve/),
+    ]);
+  });
+
+  it("validates improve.learnFrom and refuses it when reward has no metrics", () => {
+    const base = (id: string, extra: object) => ({
+      id,
+      name: id,
+      version: "1",
+      outputType: "text/markdown",
+      workflow: { name: "w", version: 1 },
+      agents: [{ name: "writer" }],
+      defaultRubricId: "rb",
+      approvalMode: "auto_approve",
+      ...extra,
+    });
+    const rewardWithMetric = { scoreWeight: 0, metrics: [{ metric: "stayed_pct", weight: 1, fullMarkAt: 100 }] };
+    const rewardNoMetrics = { scoreWeight: 1, metrics: [] };
+
+    const ok = checkVerticalPlugin("v/index.ts", {
+      id: "v",
+      name: "V",
+      version: "1",
+      rubrics: [],
+      arms: [],
+      factories: [
+        base("defaults", { reward: rewardWithMetric, improve: { agents: ["writer"], learnFrom: { by: "reward" } } }),
+        base("custom", { reward: rewardWithMetric, improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4, worst: 0.5, best: 0.5 } } }),
+      ],
+    });
+    expect(ok.warnings).toEqual([]);
+    expect(ok.plugin?.factories.map(({ id, improve }) => [id, improve?.learnFrom])).toEqual([
+      ["defaults", { by: "reward" }],
+      ["custom", { by: "reward", minRuns: 4, worst: 0.5, best: 0.5 }],
+    ]);
+
+    const bad = checkVerticalPlugin("v/index.ts", {
+      id: "v",
+      name: "V",
+      version: "1",
+      rubrics: [],
+      arms: [],
+      factories: [
+        base("no-reward", { improve: { agents: ["writer"], learnFrom: { by: "reward" } } }),
+        base("score-only", { reward: rewardNoMetrics, improve: { agents: ["writer"], learnFrom: { by: "reward" } } }),
+        base("too-few", { reward: rewardWithMetric, improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 3 } } }),
+        base("non-int", { reward: rewardWithMetric, improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4.5 } } }),
+        base("zero-worst", { reward: rewardWithMetric, improve: { agents: ["writer"], learnFrom: { by: "reward", worst: 0 } } }),
+        base("sum-over-one", { reward: rewardWithMetric, improve: { agents: ["writer"], learnFrom: { by: "reward", worst: 0.6, best: 0.5 } } }),
+        base("default-sum-over-one", { reward: rewardWithMetric, improve: { agents: ["writer"], learnFrom: { by: "reward", worst: 0.8 } } }),
+      ],
+    });
+    expect(bad.plugin?.factories.map(({ id, improve }) => [id, improve])).toEqual([
+      ["no-reward", undefined],
+      ["score-only", undefined],
+      ["too-few", undefined],
+      ["non-int", undefined],
+      ["zero-worst", undefined],
+      ["sum-over-one", undefined],
+      ["default-sum-over-one", undefined],
+    ]);
+    expect(bad.warnings).toHaveLength(7);
+    expect(bad.warnings[0]).toMatch(/no-reward.*reward.*metrics/i);
+    expect(bad.warnings[1]).toMatch(/score-only.*reward.*metrics/i);
+  });
+
+  it("loads a vertical through a link, as a linked worktree has them", async () => {
+    const [root, elsewhere] = [tempDir(), tempDir()];
+    writeFileSync(join(elsewhere, "index.ts"), VERTICAL);
+    symlinkSync(elsewhere, join(root, "linked"), "dir");
+    const db = await Effect.runPromise(openTestDb());
+    expect((await Effect.runPromise(loadVerticalPluginsFromDir(db, root))).map((entry) => entry.pluginId)).toEqual(["broken-vertical"]);
+  });
+
+  it("loads the valid parts of a vertical and warns about the broken ones", async () => {
+    const root = tempDir();
+    writeVertical(root, "broken", VERTICAL);
+    const db = await Effect.runPromise(openTestDb());
+
+    const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]?.factoriesCount).toBe(2);
+    expect(loaded[0]?.warnings).toEqual([expect.stringMatching(/fac-ok has an invalid review .*quickTags/s), expect.stringContaining("arm-bad")]);
+
+    const settings = makeReviewSettings(db.orm);
+    expect(await Effect.runPromise(settings.get("fac-ok"))).toEqual(DEFAULT_REVIEW_SETTINGS);
+    expect(await Effect.runPromise(settings.get("fac-tagged"))).toEqual({ mode: "single", quickTags: ["hands"], autoPlay: false, autoAdvance: true });
+    const arms = db.raw.prepare(`SELECT id FROM bandit_arms WHERE factory_id = 'fac-ok' ORDER BY id`).all();
+    expect(arms.map((a) => String(a["id"]))).toEqual(["arm-ok"]);
+  });
+
+  it("changes a factory that is loaded again, but not an arm that is there", async () => {
+    const plugin = {
+      id: "v",
+      name: "V",
+      version: "1",
+      rubrics: [{ id: "rb", name: "Rubric", version: "1", passThreshold: 80, criteriaJson: "[]" }],
+      factories: [factory("f", { autoApproveMinScore: 90, unit: { name: "article" } })],
+      arms: [{ id: "a", factoryId: "f", slug: "a", status: "active", configJson: "{}" }],
+    } as const;
+    const db = await Effect.runPromise(openTestDb());
+    const row = (table: string) => db.raw.prepare(`SELECT * FROM ${table}`).get();
+    await Effect.runPromise(registerVerticalPlugin(db, plugin));
+    expect(row("factories")).toMatchObject({ version: "1.0.0", auto_approve_min_score: 90, reward_json: null, improve_json: null, unit_name: "article", agents_json: "[]" });
+
+    db.raw.exec(`UPDATE bandit_arms SET status = 'retired', config_json = '{"tone":"dry"}', trials = 7`);
+    const arm = row("bandit_arms");
+    await Effect.runPromise(registerVerticalPlugin(db, {
+      ...plugin,
+      rubrics: [{ ...plugin.rubrics[0], passThreshold: 60 }],
+      factories: [factory("f", { version: "2", improve: { agents: ["writer"] }, agents: [{ name: "writer" }] })],
+      arms: [{ ...plugin.arms[0], configJson: '{"tone":"warm"}' }],
+    }));
+    expect(row("bandit_arms")).toEqual(arm);
+    expect(row("rubrics")).toMatchObject({ pass_threshold: 60 });
+    // A setting that the vertical takes back is gone: the column's own default (88) is for old rows only.
+    expect(row("factories")).toMatchObject({
+      version: "2",
+      auto_approve_min_score: null,
+      improve_json: '{"agents":["writer"]}',
+      unit_name: null,
+      agents_json: '[{"name":"writer"}]',
+    });
+  });
+
+  /** What the workflow of a factory says of its arms. */
+  const settings = acceptedBy(Schema.Struct({ tone: Schema.Literals(["direct", "dry"]), words: Schema.optionalKey(Schema.Int) }));
+  const armOf = (slug: string, config: object) => ({ id: `f-${slug}`, factoryId: "f", slug, status: "active", configJson: JSON.stringify(config) }) as const;
+
+  // @spec INV-WF-124
+  it("stores what a workflow says of its runs and arms, as the vertical said it last", async () => {
+    const db = await Effect.runPromise(openTestDb());
+    const load = (over: object) => Effect.runPromise(registerVerticalPlugin(db, { id: "v", name: "V", version: "1", rubrics: [], arms: [], factories: [factory("f", over)] }));
+    const stored = () => db.raw.prepare(`SELECT payload_schema_json FROM factories`).get();
+    const schemas = { input: acceptedBy(Schema.Struct({ topic: Schema.String })), settings };
+    await load({ schemas });
+    expect(stored()).toEqual({ payload_schema_json: JSON.stringify(schemas) });
+    // Its next version says less.
+    await load({});
+    expect(stored()).toEqual({ payload_schema_json: "{}" });
+  });
+
+  it("keeps a factory whose schemas make no sense, without them, and says why", () => {
+    const checked = (schemas: object) => checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [{ ...factory("f"), schemas }] });
+    expect(checked({ settings }).plugin?.factories[0]?.schemas).toEqual({ settings });
+    const { plugin, warnings } = checked({ input: "a topic" });
+    expect(plugin?.factories).toEqual([factory("f")]);
+    expect(warnings).toEqual([expect.stringMatching(/^news: factory f has schemas that cannot be read \(.* at \["input"\]\); what its runs and arms are given is not checked$/)]);
+  });
+
+  // @spec INV-WF-125
+  it("leaves out an arm that its workflow cannot read, and hints at a setting that the workflow does not have", () => {
+    const arms = [armOf("direct", { tone: "direct", model: "sonnet", agents: {} }), armOf("bold", { tone: "bold" }), armOf("bare", {}), armOf("dry", { tone: "dry", tonne: "dry", wrods: 3 })];
+    const checked = (schemas: object) => checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms, factories: [{ ...factory("f"), schemas }] });
+    const { plugin, warnings, hints } = checked({ settings });
+    expect(plugin?.arms.map(({ slug }) => slug)).toEqual(["direct", "dry"]);
+    expect(warnings).toEqual([
+      'news: arm f-bold was skipped: its settings do not fit its workflow: Expected "direct" | "dry" at ["tone"]',
+      'news: arm f-bare was skipped: its settings do not fit its workflow: Missing key at ["tone"]',
+    ]);
+    expect(hints).toEqual(['news: arm f-dry sets "tonne" and "wrods", which its workflow does not have. It has: tone, words']);
+    // While nobody knows what the workflow takes, an arm may say anything.
+    expect(checked({})).toMatchObject({ plugin: { arms: arms.map(({ id }) => ({ id })) }, warnings: [], hints: [] });
+  });
+
+  it("warns of a setting whose name means something else in an arm", () => {
+    const schemas = { settings: acceptedBy(Schema.Struct({ model: Schema.optionalKey(Schema.String), tone: Schema.optionalKey(Schema.String) })) };
+    const { plugin, warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [armOf("a", { model: "small" })], factories: [{ ...factory("f"), schemas }] });
+    expect(plugin?.arms).toHaveLength(1);
+    expect(warnings).toEqual(['news: the workflow of factory f has the setting "model", which means something else in an arm: give this setting another name']);
+  });
+
+  // @spec INV-WF-125
+  it("says which stored arms a new version of the workflow can no longer read", async () => {
+    const db = await Effect.runPromise(openTestDb());
+    const load = async (name: string, schemas: object, arms: ReadonlyArray<ReturnType<typeof armOf>>) => {
+      const root = tempDir();
+      writeVertical(root, name, `export default ${JSON.stringify({ id: "v", name: "V", version: "1", rubrics: [], arms, factories: [{ ...factory("f"), schemas }] })}`);
+      const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+      return loaded?.warnings;
+    };
+    expect(await load("before", {}, [armOf("direct", { tone: "direct" }), armOf("warm", { tone: "warm" }), armOf("old", { tone: "warm" })])).toEqual([]);
+    db.raw.exec(`UPDATE bandit_arms SET status = 'retired' WHERE slug = 'old'`);
+    // The code has a tone that fits by now, but the stored arm keeps the one that its results were counted for.
+    expect(await load("after", { settings }, [armOf("direct", { tone: "direct" }), armOf("warm", { tone: "dry" })])).toEqual([
+      'verticals/after: the stored arm f-warm no longer fits the workflow of f, so its runs will fail: Expected "direct" | "dry" at ["tone"]. An arm keeps its settings, because results were counted for them: retire this one, and give an arm with another name those that fit',
+    ]);
+  });
+
+  // Earlier versions are code that only workers use, and code need not fit into JSON.
+  it("takes no notice of a factory's earlier workflows", () => {
+    const earlier: { name: string; version: number; self?: object } = { name: "article", version: 1 };
+    earlier.self = earlier;
+    const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 2 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const { plugin, warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [{ ...factory, previousWorkflows: [earlier] }] });
+    expect(warnings).toEqual([]);
+    expect(plugin?.factories).toEqual([factory]);
+  });
+
+  it("skips a factory without a workflow, says why, and keeps the others", () => {
+    const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const { workflow: _, ...old } = { ...factory, id: "old" };
+    const { plugin, warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [old, factory] });
+    expect(plugin?.factories.map(({ id }) => id)).toEqual(["news"]);
+    expect(warnings).toEqual([expect.stringContaining("factory old has no workflow, so nothing could carry out its runs, and was skipped")]);
+  });
+
+  it("keeps a factory whatever kind of file it makes", () => {
+    const factory = { id: "parts", name: "Parts", version: "1", outputType: "model/of-your-own", workflow: { name: "part", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const { plugin, warnings } = checkVerticalPlugin("parts", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [factory] });
+    expect(plugin?.factories.map(({ outputType }) => outputType)).toEqual(["model/of-your-own"]);
+    expect(warnings).toEqual([]);
+  });
+
+  // The control plane could not list it: JSON has no such number.
+  it("skips a factory whose score is no number that can be sent", () => {
+    const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "rb", approvalMode: "auto_approve", autoApproveMinScore: Infinity };
+    const { plugin, warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [factory] });
+    expect(plugin?.factories).toEqual([]);
+    expect(warnings).toEqual([expect.stringContaining('factory news is not a valid factory and was skipped')]);
+  });
+
+  it("says what is wrong with a factory, a rubric or an arm that it skips", () => {
+    const factory = { id: "films", name: "Films", version: "1", outputType: "film", workflow: { name: "film", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const { warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [{ id: "rb", name: "Rubric" }], arms: [{ id: 7 }], factories: [factory] });
+    expect(warnings).toEqual([
+      expect.stringMatching(/^news: factory films is not a valid factory and was skipped: Expected a media type such as text\/markdown or video\/mp4 at \["outputType"\]$/),
+      expect.stringMatching(/^news: rubric rb is not a valid rubric and was skipped: Missing key at \["\w+"\]$/),
+      expect.stringMatching(/^news: arm #0 is not a valid arm and was skipped: .+ at \["\w+"\]$/),
+    ]);
+  });
+
+  // @spec INV-WF-045
+  it("keeps a factory whose reward makes no sense, without it, and says why", () => {
+    const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const checked = (reward: object) => checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [{ ...factory, reward }] });
+    const term = { metric: "views", weight: 1 };
+    const sound = { scoreWeight: 0, metrics: [{ ...term, hitAt: 100, afterHours: { from: 24, to: 24 } }] };
+    expect(checked(sound).plugin?.factories).toEqual([{ ...factory, reward: sound }]);
+    expect(checked(sound).warnings).toEqual([]);
+    for (const [reward, why] of [
+      [{ scoreWeight: 0, metrics: [] }, "Nothing counts"],
+      [{ scoreWeight: -1, metrics: [term] }, "scoreWeight"],
+      [{ scoreWeight: 1, metrics: [{ ...term, weight: 0 }] }, "weight"],
+      [{ scoreWeight: 1, metrics: [{ ...term, hitAt: Infinity }] }, "hitAt"],
+      [{ scoreWeight: 1, metrics: [{ ...term, hitAt: 5, fullMarkAt: 5 }] }, "both hitAt and fullMarkAt"],
+      [{ scoreWeight: 1, metrics: [{ ...term, afterHours: { from: 48, to: 24 } }] }, "from 48 to 24"],
+      [{ scoreWeight: 1, metrics: [{ ...term, metric: "score" }] }, "scoreWeight, not as a metric"],
+    ] as const) {
+      const { plugin, warnings } = checked(reward);
+      expect(plugin?.factories).toEqual([factory]);
+      expect(warnings).toEqual([expect.stringMatching(/^news: factory news has an invalid reward \(.*; its arms earn by score alone$/s)]);
+      expect(warnings[0]).toContain(why);
+    }
+  });
+
+  it("keeps what a factory calls one piece of its work, and leaves out a name that makes no sense, with the reason", () => {
+    const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const checked = (unit: object) => checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [{ ...factory, unit }] });
+    expect(checked({ name: "article" })).toMatchObject({ plugin: { factories: [{ ...factory, unit: { name: "article" } }] }, warnings: [] });
+    for (const [unit, why] of [
+      [{ name: "" }, "name"],
+      [{ name: "article", each: 3 }, "each"],
+    ] as const) {
+      const { plugin, warnings } = checked(unit);
+      expect(plugin?.factories).toEqual([factory]);
+      expect(warnings).toEqual([expect.stringMatching(/^news: factory news has an invalid unit \(.*; its costs are not told for each piece of work$/s)]);
+      expect(warnings[0]).toContain(why);
+    }
+  });
+
+  // @spec INV-WF-121
+  it("names two factories that have one id, says what to write, and takes the last one as before", async () => {
+    const vertical = (id: string, names: ReadonlyArray<string>) => ({ id, name: id, version: "1", rubrics: [], arms: [], factories: names.map((name) => factory("article", { name })) });
+    const root = tempDir();
+    writeVertical(root, "a-news", `export default ${JSON.stringify(vertical("news", ["Article", "Short notes"]))}`);
+    writeVertical(root, "b-notes", `export default ${JSON.stringify(vertical("notes", ["Long notes"]))}`);
+    const db = await Effect.runPromise(openTestDb());
+    const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+    const and = 'has too. They become one factory, with the arms of both and all else from the last one. Give one an id of its own: defineFactory({ id: "article-2", ... })';
+    expect(loaded.map(({ hints }) => hints)).toEqual([
+      [`verticals/a-news: "Short notes" has the id "article", which "Article" in verticals/a-news ${and}`],
+      [`verticals/b-notes: "Long notes" has the id "article", which "Short notes" in verticals/a-news ${and}`],
+    ]);
+    expect(loaded.flatMap(({ warnings }) => warnings)).toEqual([]);
+    expect(db.raw.prepare(`SELECT id, name FROM factories WHERE id = 'article'`).all()).toMatchObject([{ id: "article", name: "Long notes" }]);
+  });
+
+  // Otherwise a syntax error in one vertical would keep the whole control plane from starting.
+  it("a vertical that fails to import is skipped, and the others still load", async () => {
+    const root = tempDir();
+    writeVertical(root, "a-typo", "export const plugin = { id: 'typo', factories: [ };\n");
+    writeVertical(root, "b-good", VERTICAL);
+    const db = await Effect.runPromise(openTestDb());
+
+    const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+
+    expect(loaded.map((l) => l.pluginId)).toEqual(["broken-vertical"]);
+  });
+});
+
+describe("a vertical's review settings", () => {
+  const checked = (review: object) => {
+    const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve", review };
+    const { plugin, warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [factory] });
+    return { review: plugin?.factories[0]?.review, warnings };
+  };
+
+  it("may give some of them, and are left out with the reason when they make no sense", () => {
+    expect(checked({ quickTags: ["hands", "pacing"] })).toEqual({ review: { quickTags: ["hands", "pacing"] }, warnings: [] });
+    expect(checked({ mode: "blind-comparison" })).toEqual({ review: { mode: "blind-comparison" }, warnings: [] });
+    for (const [wrong, why] of [
+      [{ mode: "blind" }, "blind-comparison"],
+      [{ quickTags: "hands" }, "quickTags"],
+      [{ quicktags: ["hands"] }, "quicktags"],
+    ] as const) {
+      const { review, warnings } = checked(wrong);
+      expect(review).toBeUndefined();
+      expect(warnings).toEqual([expect.stringMatching(/^news: factory news has an invalid review \(.*; its review page has the default settings$/s)]);
+      expect(warnings[0]).toContain(why);
+    }
+  });
+});
+
+describe("importPluginFiles", () => {
+  it("answers each plugin with its problem beside it, and skips folders that hold none", async () => {
+    const dir = tempDir();
+    for (const [name, text] of [
+      ["empty", undefined],
+      ["broken", "export const plugin = {"],
+      ["good", `export default { id: "good" };`],
+      ["nothing", "export const other = 1;"],
+    ] as const) {
+      mkdirSync(join(dir, name));
+      if (text !== undefined) writeFileSync(join(dir, name, "index.mjs"), text);
+    }
+    const files = await Effect.runPromise(importPluginFiles(dir));
+    expect(files.map(({ source, exported, problem }) => [source, exported, problem !== undefined])).toEqual([
+      ["verticals/broken", undefined, true],
+      ["verticals/good", { id: "good" }, false],
+      ["verticals/nothing", undefined, false],
+    ]);
+    expect(await Effect.runPromise(importPluginFiles(join(dir, "absent")))).toEqual([]);
+  });
+});

@@ -1,16 +1,53 @@
 /** What a run waits for, end to end: people, the factory's rule, time, signals and other runs. */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { command, humanReview, judge, runChild, sleep, step, waitForSignal, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { e2e, linesOf, node } from "./testing";
-
-const { tempDir, pluginOf, openLab } = e2e();
+import { tempDir } from "@factorify/testing/testing";
+import { linesOf, node, openLab, pluginOf } from "./testing";
 
 const Nothing = Schema.Struct({});
 const queues = { agent: 1 };
 
+/** The same verticals, deployed again with another pass mark than the 80 of `pluginOf`. */
+const withPassMark = (verticals: string, passMark: number): string => {
+  const next = tempDir();
+  mkdirSync(join(next, "lab"));
+  writeFileSync(join(next, "lab", "index.mjs"), readFileSync(join(verticals, "lab", "index.mjs"), "utf8").replace('"passThreshold":80', `"passThreshold":${passMark}`));
+  return next;
+};
+
 describe("a run that waits", () => {
+  // @spec INV-DUR-006
+  it("keeps its pass mark when another is deployed: it takes the same path again and ends as it was judged", async () => {
+    const made: Array<string> = [];
+    const paid = (name: string) => step(name, Effect.sync(() => (made.push(name), name)));
+    const post = workflow("post", { version: 1, input: Nothing }, (_, run) =>
+      Effect.gen(function* () {
+        const { score } = yield* judge("check", { handler: Effect.succeed({ score: 85 }) });
+        yield* paid(score >= run.passMark ? "publish" : "write-again");
+        yield* waitForSignal("seen", Schema.Json);
+        return "done";
+      }),
+    );
+    const dir = tempDir();
+    const verticals = pluginOf({ id: "posts", workflow: post });
+    const before = await openLab(verticals, { dir });
+    await before.push("posts", "run_judged");
+    await before.work("one", { workflows: [post], queues });
+    await before.until("run_judged", "sleeping");
+    await before.close();
+
+    const after = await openLab(withPassMark(verticals, 90), { dir });
+    await after.push("posts", "run_later");
+    await after.work("two", { workflows: [post], queues });
+    await after.signal("run_judged", "seen", {});
+    await after.until("run_judged", "passed");
+    await after.until("run_later", "sleeping");
+    expect(made).toEqual(["publish", "write-again"]);
+  }, 60_000);
+
   // @spec INV-WF-015
   it("ends when a person rejects the work, and never goes on", async () => {
     const pitch = workflow("pitch", { version: 1, input: Nothing }, () =>
@@ -118,6 +155,62 @@ describe("a run that waits", () => {
     expect((await lab.entry("run_cafe", "total")).outcome).toEqual({ ok: true, value: 5 });
   }, 60_000);
 
+  // @spec INV-WF-098
+  it("stops a program that is under way when a signal wins the race against it", async () => {
+    const film = workflow("film", { version: 1, input: Nothing }, () =>
+      Effect.raceFirst(waitForSignal("stop", Schema.String), step("render", command(node("setTimeout(() => {}, 50_000)")))),
+    );
+    const lab = await openLab(pluginOf({ id: "films", workflow: film }));
+    await lab.push("films", "run_film");
+    await lab.work("one", { workflows: [film], queues });
+    await vi.waitFor(async () => expect(await lab.journal("run_film")).toEqual(expect.arrayContaining(["stop: waiting", "render: running"])), { timeout: 20_000 });
+    await lab.signal("run_film", "stop", "enough");
+    await lab.until("run_film", "passed");
+    // Nothing came of the program, which would have taken much longer.
+    expect((await lab.entries("run_film")).map(({ name, outcome }) => [name, outcome])).toEqual([
+      ["stop", { ok: true, value: "enough" }],
+      ["render", null],
+    ]);
+  }, 60_000);
+
+  // @spec INV-DUR-052, INV-DUR-053
+  it("is not given a signal that does not fit, and after one it could not read it waits for another", async () => {
+    // Only the workflow knows of a check that is code.
+    const Pairs = Schema.Struct({ cups: Schema.Number.pipe(Schema.check(Schema.makeFilter((cups: number) => cups % 2 === 0))) });
+    const cafe = workflow("cafe", { version: 1, input: Nothing }, () => Effect.map(waitForSignal("order", Pairs), ({ cups }) => cups));
+    const lab = await openLab(pluginOf({ id: "cafes", workflow: cafe }));
+    await lab.push("cafes", "run_cafe");
+    await lab.work("one", { workflows: [cafe], queues });
+    await lab.until("run_cafe", "sleeping");
+    await expect(lab.signal("run_cafe", "order", { cups: "two" })).rejects.toThrow(/400 .*does not fit/);
+    expect(await lab.view("run_cafe")).toMatchObject({ status: "sleeping" });
+    await lab.signal("run_cafe", "order", { cups: 3 });
+    await lab.until("run_cafe", "failed");
+    await lab.post("/v1/runs/run_cafe/resume", {});
+    await lab.signal("run_cafe", "order", { cups: 4 });
+    await lab.until("run_cafe", "passed");
+    expect(await lab.journal("run_cafe")).toEqual(["order: forgotten", "order: completed"]);
+  }, 60_000);
+
+  // @spec INV-DUR-051
+  it("names a signal that came when the workflow had stopped waiting for it, once the run ends", async () => {
+    const note = workflow("note", { version: 1, input: Nothing }, () =>
+      Effect.gen(function* () {
+        yield* Effect.raceFirst(waitForSignal("stop", Schema.String), step("publish", Effect.succeed("published")));
+        return yield* waitForSignal("send", Schema.String);
+      }),
+    );
+    const lab = await openLab(pluginOf({ id: "notes", workflow: note }));
+    await lab.push("notes", "run_note");
+    await lab.work("one", { workflows: [note], queues });
+    await lab.until("run_note", "sleeping");
+    await lab.signal("run_note", "stop", "too late");
+    await lab.signal("run_note", "send", "now");
+    await lab.until("run_note", "passed");
+    const events = await (await fetch(`${lab.base}/v1/events/log?runId=run_note&eventType=signals_unused`)).text();
+    expect(events).toContain("stop");
+  }, 60_000);
+
   // @spec INV-WF-030
   it("holds no room while it waits, and never has more of a kind of step under way than its worker queue allows", async () => {
     const log = join(tempDir(), "log");
@@ -135,6 +228,28 @@ describe("a run that waits", () => {
     await lab.work("camera", { workflows: [film], queues: { gpu: 1 } });
     for (const runId of ["run_a", "run_b", "run_c"]) await lab.until(runId, "waiting-human-review");
     expect(linesOf(log)).toEqual(Array.from({ length: 6 }, () => ["+", "-"]).flat());
+  }, 60_000);
+
+  // @spec INV-WF-070
+  it("lets the run that came first go from clip to clip, and takes the GPU when that one has its film", async () => {
+    const log = join(tempDir(), "log");
+    const film = workflow("film", { version: 1, input: Nothing }, (_, { runId }) =>
+      Effect.gen(function* () {
+        const shoot = Effect.tap(command(node("fs.appendFileSync(...process.argv.slice(1))", log, `${runId}\n`)), Effect.sleep("100 millis"));
+        const shots = Effect.forEach([1, 2, 3], (n) => step(`clip-${n}`, { needs: ["gpu"] }, shoot));
+        // With this under way first, a run waits for the GPU on the worker, right behind the other one.
+        const title = step("title", { needs: ["agent"] }, Effect.as(Effect.repeat(Effect.sleep("20 millis"), { until: () => linesOf(log).length >= 6 }), "A title"));
+        yield* Effect.all([title, shots], { concurrency: "unbounded" });
+        return "done";
+      }),
+    );
+    const lab = await openLab(pluginOf({ id: "films", workflow: film }));
+    for (const runId of ["run_a", "run_b"]) await lab.push("films", runId);
+    // So many that a busy machine, on which a queue may run half as many, still has room for both.
+    await lab.work("camera", { workflows: [film], queues: { gpu: 1, agent: 8 } });
+    for (const runId of ["run_a", "run_b"]) await lab.until(runId, "passed");
+    const [first, second] = ["run_a", "run_b"].sort((a) => (linesOf(log)[0] === a ? -1 : 1));
+    expect(linesOf(log)).toEqual([first, first, first, second, second, second]);
   }, 60_000);
 
   // @spec INV-WF-018

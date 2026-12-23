@@ -1,22 +1,45 @@
-/** What a factory may opt in to: a reward made of metrics, and agents whose instructions may be improved. */
-import { Schema } from "effect";
+/** What a vertical says about its factories, rubrics and arms, and what a factory may opt in to: a reward made of metrics, and agents whose instructions may be improved. */
+import { Result, Schema } from "effect";
+import type { WorkflowSchemas } from "./accepted-value";
+import { MEDIA_TYPE } from "./file-types";
+import { type ReviewSettings, WorkflowRefSchema } from "./protocol";
+import { AgentSchema } from "./settings";
 
-const Share = Schema.Number.pipe(Schema.check(Schema.isGreaterThan(0)));
+export { resultTypes } from "./output";
+
+/** An id or a key as people read it: `short-article` is "Short article". */
+export const inWords = (id: string): string =>
+  id
+    .replace(/([A-Z])/g, " $1")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .replace(/^./, (letter) => letter.toUpperCase());
+
+/** What to say of two factories that have one id. */
+export const sharedId = (id: string, first: string, second: string): string =>
+  `${second} has the id "${id}", which ${first} has too. They become one factory, with the arms of both and all else from the last one. Give one an id of its own: defineFactory({ id: "${id}-2", ... })`;
+
+/** What an arm says of itself rather than of how its runs are done: Factorify notes it there. */
+export const ARM_MARKS = ["role", "configHash", "createdBy"] as const;
+/** Words that mean something in every arm, so that no setting can have them: what it changes of the agents, and its marks. */
+export const ARM_WORDS = ["provider", "model", "reasoning", "agents", ...ARM_MARKS] as const;
+
+const Share = Schema.Finite.pipe(Schema.check(Schema.isGreaterThan(0)));
 
 /** The metric that is the run's own score, 0 to 100: recording it scores the run, whether or not a step did. */
 export const SCORE_METRIC = "score";
 
 /** How one metric counts: a part of `fullMarkAt`, or everything from `hitAt` on and nothing below it. */
-export const RewardTermSchema = Schema.Struct({
+const RewardTermSchema = Schema.Struct({
   /** The `metricKey` it is recorded under. */
   metric: Schema.NonEmptyString,
   weight: Share,
   /** The value that earns everything; half of it earns half. 1 by default, 100 for a metric in percent. */
   fullMarkAt: Schema.optionalKey(Share),
   /** Everything from this value on, and nothing below it. Used instead of `fullMarkAt`. */
-  hitAt: Schema.optionalKey(Schema.Number),
+  hitAt: Schema.optionalKey(Schema.Finite),
   /** Only measurements taken this many hours after the run, so that young and old runs compare. */
-  afterHours: Schema.optionalKey(Schema.Struct({ from: Schema.Number, to: Schema.Number })),
+  afterHours: Schema.optionalKey(Schema.Struct({ from: Schema.Finite, to: Schema.Finite })),
 }).pipe(
   Schema.check(
     Schema.makeFilter(({ metric, hitAt, fullMarkAt, afterHours }) => {
@@ -35,7 +58,7 @@ export type RewardTerm = typeof RewardTermSchema.Type;
  */
 export const RewardFormulaSchema = Schema.Struct({
   /** How much the run's own score counts. 0 leaves it out. */
-  scoreWeight: Schema.Number.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
+  scoreWeight: Schema.Finite.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
   metrics: Schema.Array(RewardTermSchema),
 }).pipe(
   Schema.check(
@@ -44,16 +67,16 @@ export const RewardFormulaSchema = Schema.Struct({
 );
 export type RewardFormula = typeof RewardFormulaSchema.Type;
 
-export const DEFAULT_LEARN_FROM = { minRuns: 20, worst: 0.25, best: 0.25 } as const;
+const DEFAULT_LEARN_FROM = { minRuns: 20, worst: 0.25, best: 0.25 } as const;
 
-/** Learn from measured reward outcomes instead of judge scores and human verdicts. */
-export const LearnFromSchema = Schema.Struct({
+/** Learn from what runs earned, in place of what a judge or a person said of them. */
+const LearnFromSchema = Schema.Struct({
   by: Schema.Literal("reward"),
-  /** Minimum fully measured runs of the parent arm required before proposing. Default 20. */
+  /** How many runs of the arm must have been measured in full. 20 by default. */
   minRuns: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(4)))),
-  /** Share of the ranked cohort taken as worst runs (traces). Default 0.25. */
+  /** Which part of them, those that earned least, is what went wrong. A quarter by default. */
   worst: Schema.optionalKey(Share),
-  /** Share of the ranked cohort taken as best runs (good examples). Default 0.25. */
+  /** Which part of them, those that earned most, is what went well. A quarter by default. */
   best: Schema.optionalKey(Share),
 }).pipe(
   Schema.check(
@@ -65,26 +88,91 @@ export const LearnFromSchema = Schema.Struct({
 );
 export type LearnFrom = typeof LearnFromSchema.Type;
 
-export interface ResolvedLearnFrom {
-  readonly by: "reward";
-  readonly minRuns: number;
-  readonly worst: number;
-  readonly best: number;
-}
-
-export const resolveLearnFrom = (learnFrom: LearnFrom): ResolvedLearnFrom => ({
-  by: learnFrom.by,
-  minRuns: learnFrom.minRuns ?? DEFAULT_LEARN_FROM.minRuns,
-  worst: learnFrom.worst ?? DEFAULT_LEARN_FROM.worst,
-  best: learnFrom.best ?? DEFAULT_LEARN_FROM.best,
-});
-
 export const ImproveSchema = Schema.Struct({
   /** Names of the factory's agents. */
   agents: Schema.Array(Schema.NonEmptyString),
   /** What a proposal must leave as it is, one rule each. The rubric's criteria always count among them. */
   keep: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
-  /** Optional outcome-based learning mode; omitted keeps judge-score and human-verdict mode. */
+  /** What proposals learn from. Without it, from what judges and people said of the runs. */
   learnFrom: Schema.optionalKey(LearnFromSchema),
 });
 export type Improve = typeof ImproveSchema.Type;
+
+/** How proposals learn from what runs earned, with nothing left out. */
+export interface MeasuredLearning extends Required<Omit<LearnFrom, "by">> {
+  /** It counts one metric or more. */
+  readonly formula: RewardFormula;
+}
+
+/** How a factory's proposals learn from its reward: undefined when they do not, or why they cannot. */
+export const measuredLearning = ({ learnFrom }: Improve, reward: RewardFormula | undefined): Result.Result<MeasuredLearning | undefined, string> => {
+  if (!learnFrom) return Result.succeed(undefined);
+  if (!reward || reward.metrics.length === 0) return Result.fail("sets improve.learnFrom, but its reward has no metrics");
+  const { minRuns, worst, best } = { ...DEFAULT_LEARN_FROM, ...learnFrom };
+  return Result.succeed({ formula: reward, minRuns, worst, best });
+};
+
+/** What one good run of a factory makes. Its costs are told for each. */
+export const UnitSchema = Schema.Struct({ name: Schema.NonEmptyString });
+export type Unit = typeof UnitSchema.Type;
+
+/** Whether reviews wait for a person, pass by themselves when the work is good enough, or never hold a run, whose work a person then judges once it is done. */
+export const ApprovalModeSchema = Schema.Literals(["needs_human_approve", "auto_approve", "review_after"]);
+export type ApprovalMode = typeof ApprovalModeSchema.Type;
+
+export const ArmStatusSchema = Schema.Literals(["active", "candidate", "retired"]);
+export type ArmStatus = typeof ArmStatusSchema.Type;
+
+/** A vertical factory without its schemas, review settings, reward, improve and unit, which are checked on their own. */
+export const VerticalFactoryCoreSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  version: Schema.String,
+  /** What it makes, as a media type. */
+  outputType: Schema.String.pipe(Schema.check(Schema.isPattern(MEDIA_TYPE, { expected: "a media type such as text/markdown or video/mp4" }))),
+  /** The typed workflow its runs carry out. */
+  workflow: WorkflowRefSchema,
+  /** The workflow's named agents, which arms may set differently. */
+  agents: Schema.optional(Schema.Array(AgentSchema)),
+  defaultRubricId: Schema.String,
+  approvalMode: ApprovalModeSchema,
+  autoApproveMinScore: Schema.optional(Schema.Finite),
+});
+
+export type VerticalFactorySpec = typeof VerticalFactoryCoreSchema.Type & {
+  /** What its workflow says of runs and arms. Absent from a vertical that was made with an older SDK. */
+  readonly schemas?: WorkflowSchemas;
+  readonly review?: Partial<ReviewSettings>;
+  /** Opt-in: what a run earns its arm, from its score and from metrics. */
+  readonly reward?: RewardFormula;
+  readonly improve?: Improve;
+  readonly unit?: Unit;
+};
+
+export const VerticalRubricSpecSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  version: Schema.String,
+  passThreshold: Schema.Finite,
+  criteriaJson: Schema.String,
+});
+type VerticalRubricSpec = typeof VerticalRubricSpecSchema.Type;
+
+export const VerticalArmSpecSchema = Schema.Struct({
+  id: Schema.String,
+  factoryId: Schema.String,
+  slug: Schema.String,
+  status: ArmStatusSchema,
+  configJson: Schema.String,
+});
+type VerticalArmSpec = typeof VerticalArmSpecSchema.Type;
+
+/** A vertical as the control plane reads it. `definePlugin` answers with one that also holds the workflows themselves. */
+export interface FactorifyVerticalPlugin {
+  readonly id: string;
+  readonly name: string;
+  readonly version: string;
+  readonly factories: ReadonlyArray<VerticalFactorySpec>;
+  readonly rubrics: ReadonlyArray<VerticalRubricSpec>;
+  readonly arms: ReadonlyArray<VerticalArmSpec>;
+}

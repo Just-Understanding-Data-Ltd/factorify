@@ -9,7 +9,7 @@ import {
   type UseCaseOutcome,
 } from "@factorify/application/control-plane";
 import type { HttpCtx } from "./http-ctx";
-import { type ControlPlaneTokens, isOperatorRequest, operatorRequired, safeDecodePathSegment, sendJson, verifyWorker } from "./http-security";
+import { type ControlPlaneTokens, safeDecodePathSegment, sendJson, verifyOperator, verifyOperatorOrWorker, verifyWorker } from "./http-security";
 
 interface CompiledRoute {
   readonly useCase: RegisteredUseCase;
@@ -17,9 +17,9 @@ interface CompiledRoute {
   readonly params: ReadonlyArray<string>;
 }
 
-const compile = (useCase: RegisteredUseCase): CompiledRoute => {
+const compile = (useCase: RegisteredUseCase, path: string): CompiledRoute => {
   const params: Array<string> = [];
-  const source = useCase.http.path
+  const source = path
     .split("/")
     .map((segment) => {
       if (!segment.startsWith(":")) return segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -50,10 +50,10 @@ const queryFields = (query: URLSearchParams): Record<string, string> => {
 };
 
 /** Who is calling, for use cases whose rules depend on it (see `CallerSchema`). */
-const identifyCaller = (authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<ControlPlaneCaller> =>
+const identifyCaller = (authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<ControlPlaneCaller, ControlPlaneError> =>
   verifyWorker(authHeader, tokens).pipe(
-    Effect.as<ControlPlaneCaller>(authHeader ? "worker" : "local"),
-    Effect.catch(() => Effect.succeed<ControlPlaneCaller>("operator")),
+    Effect.as<ControlPlaneCaller>(authHeader ? "worker" : "operator"),
+    Effect.catchIf((err) => err.code === "unauthorized", () => Effect.succeed<ControlPlaneCaller>("operator")),
   );
 
 /** Request headers by lower-cased name, the first value of a repeated one. */
@@ -73,11 +73,8 @@ const authorize = (
   authHeader: string | undefined,
 ): Effect.Effect<void, ControlPlaneError> => {
   if (useCase.auth === "worker-bearer") return verifyWorker(authHeader, tokens);
-  if (useCase.auth === "signed-webhook" || useCase.alsoFor === "anyone" || tokens.operator === undefined) return Effect.void;
-  if (isOperatorRequest(authHeader, tokens)) return Effect.void;
-  return useCase.alsoFor === "workers" && tokens.worker !== undefined
-    ? verifyWorker(authHeader, tokens).pipe(Effect.mapError(operatorRequired))
-    : Effect.fail(operatorRequired());
+  if (useCase.auth === "signed-webhook" || useCase.alsoFor === "anyone") return Effect.void;
+  return useCase.alsoFor === "workers" ? verifyOperatorOrWorker(authHeader, tokens) : verifyOperator(authHeader, tokens);
 };
 
 /**
@@ -111,7 +108,7 @@ export const makeUseCaseRouter = (
   deps: ControlPlaneDeps,
   tokens: ControlPlaneTokens,
 ) => {
-  const routes = useCases.map(compile);
+  const routes = useCases.flatMap((useCase) => [useCase.http.path, useCase.http.alsoAt].flatMap((path) => (path === undefined ? [] : [compile(useCase, path)])));
   return (ctx: HttpCtx): Effect.Effect<boolean, ControlPlaneError> =>
     Effect.gen(function* () {
       for (const route of routes) {

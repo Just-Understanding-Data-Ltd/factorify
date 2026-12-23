@@ -62,7 +62,7 @@ describe("run artifacts", () => {
 
     await run(runArtifacts.record(input({ id: "art_fixed", retentionClass: "attachment" })));
     const error = await failureOf(runArtifacts.record(input({ id: "art_fixed" })));
-    expect(error._tag).toBe("RunArtifactError");
+    expect(error._tag).toBe("ControlPlaneError");
     expect(error.code).toBe("conflict");
   });
 
@@ -72,8 +72,11 @@ describe("run artifacts", () => {
     const at = "2026-01-01T00:00:00.000Z";
     const old = "file:///artifacts/run_a/attempt-1/final.mp4";
     const moved = recordArtifact(db, input({ backend: "cloudflare-r2", storageKey: "runs/run_a/attempt-1/final.mp4", uri: "r2://media/runs/run_a/attempt-1/final.mp4" }), at);
-    expect(recordStepOutput(db, { runId: "run_a", uri: old, sha256: "sha" }, at)).toEqual(moved);
-    expect(recordStepOutput(db, { runId: "run_parent", uri: old, sha256: "sha" }, at)).toMatchObject({ backend: "cloudflare-r2", storage_key: moved.storage_key, uri: moved.uri });
+    const returned = { uri: old, sha256: "sha", mimeType: "video/mp4", bytes: 1 };
+    expect(recordStepOutput(db, { runId: "run_a", ...returned }, at)).toEqual(moved);
+    // The run was brought in from a control plane that kept its files in a bucket of its own.
+    expect(recordStepOutput(db, { runId: "run_a", ...returned, uri: "r2://theirs/runs/run_a/attempt-1/final.mp4" }, at)).toEqual(moved);
+    expect(recordStepOutput(db, { runId: "run_parent", ...returned }, at)).toMatchObject({ backend: "cloudflare-r2", storage_key: moved.storage_key, uri: moved.uri });
     expect(currentAddress(db, { uri: old, sha256: "other" })).toBe(old);
     expect(currentAddress(db, { uri: old.replace("attempt-1", "attempt-2"), sha256: "sha" })).toBe(old.replace("attempt-1", "attempt-2"));
     expect(db.select().from(artifacts).all()).toHaveLength(2);
@@ -97,14 +100,14 @@ describe("run artifacts", () => {
       created_at: at,
     });
 
-    const local = recordStepOutput(db, { runId: "run_a", uri: "file:///out/run_a/clip.webm", sha256: "s2" }, at);
+    const local = recordStepOutput(db, { runId: "run_a", uri: "file:///out/run_a/clip.webm", sha256: "s2", mimeType: "video/webm", bytes: 7 }, at);
     expect(local).toMatchObject({
       filename: "clip.webm",
       backend: "local-fs",
       storage_key: "clip.webm",
       uri: "file:///out/run_a/clip.webm",
-      mime_type: "application/octet-stream",
-      bytes: 0,
+      mime_type: "video/webm",
+      bytes: 7,
     });
   });
 

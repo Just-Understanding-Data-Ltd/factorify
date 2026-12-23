@@ -9,15 +9,17 @@
  * transaction, whichever path ended it: the parent's child_workflow activity settles
  * (INV-DUR-025) and each open child follows its parent-close policy (INV-DUR-026). A typed workflow
  * that waits on the run is given its outcome and wakes, and what the run's own workflow left
- * unfinished is forgotten.
+ * unfinished is forgotten. How the run ended is kept for good (INV-DUR-074).
  *
  * Announcing the returned events on a live bus is the caller's job, after its transaction commits.
  */
-import { sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { Schema } from "effect";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { PARENT_CLOSE_POLICIES, type ParentClosePolicy } from "@factorify/sdk/protocol";
 import type { WorkflowSignal } from "./durable-workflow";
 import { appendFactoryEvent } from "./factory-event-log";
+import { recordClosing } from "./run-closings";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope, FactoryEventPayloadValue, FactoryEventType } from "./instrumentation-schema";
 import {
@@ -25,57 +27,19 @@ import {
   closeRunScope,
   MAX_WORKFLOW_DEPTH,
   recordCancelRequest,
+  recordUnusedSignals,
   settleChildActivity,
+  supersedePendingApprovals,
   timeOutWaitingSignals,
   type ChildRunResult,
   type RunControlRequest,
 } from "./run-scope";
 import { forgetUnfinishedEntries, settleChildEntry } from "./run-entries";
-import { supersedePendingApprovals } from "./stale-run-work";
-
-export const RUN_STATUSES = [
-  "queued",
-  "running",
-  "sleeping",
-  "paused",
-  "waiting-human-review",
-  "passed",
-  "failed",
-  "rejected",
-  "cancelled",
-  "terminated",
-  "timed_out",
-] as const;
-export type RunStatus = (typeof RUN_STATUSES)[number];
-
-export const TERMINAL_RUN_STATUSES = [
-  "passed",
-  "failed",
-  "rejected",
-  "cancelled",
-  "terminated",
-  "timed_out",
-] as const satisfies ReadonlyArray<RunStatus>;
-export type TerminalRunStatus = (typeof TERMINAL_RUN_STATUSES)[number];
-
-export const isTerminalRunStatus = Schema.is(Schema.Literals(TERMINAL_RUN_STATUSES));
-
-/** Every status that is not terminal: a run in one of these is still open. */
-export const OPEN_RUN_STATUSES: ReadonlyArray<RunStatus> = RUN_STATUSES.filter((status) => !isTerminalRunStatus(status));
-
-/** A run in one of these ended with nothing to show, so its input may be run again. */
-export const UNSUCCESSFUL_RUN_STATUSES = ["failed", "cancelled", "terminated", "timed_out"] as const satisfies ReadonlyArray<TerminalRunStatus>;
+import { isRunStatus, isTerminalRunStatus, OPEN_RUN_STATUSES, type RunStatus } from "./run-status";
+import { factoryRuns } from "./schema";
 
 /** A run asked to cancel while no worker holds it ends cancelled at once. */
 const CANCEL_AT_ONCE: ReadonlyArray<RunStatus> = OPEN_RUN_STATUSES.filter((status) => status !== "running");
-
-/**
- * What a child run does when its parent reaches a terminal status (INV-DUR-026): `terminate` ends
- * it terminated, `request_cancel` cancels it as an operator's cancel would (INV-DUR-007), and
- * `abandon` leaves it, and everything below it, running.
- */
-const PARENT_CLOSE_POLICIES = ["terminate", "request_cancel", "abandon"] as const;
-export type ParentClosePolicy = (typeof PARENT_CLOSE_POLICIES)[number];
 
 const isParentClosePolicy = Schema.is(Schema.Literals(PARENT_CLOSE_POLICIES));
 
@@ -105,7 +69,7 @@ const RUN_TRANSITIONS: { readonly [From in RunStatus]: ReadonlyArray<RunStatus> 
  * running, terminal ones included, and is the only way out of a terminal status. `retire` ends an
  * open run that nothing can carry out any more, whatever it was doing.
  */
-export type RunTransitionKind =
+type RunTransitionKind =
   | "claim"
   | "complete"
   | "release"
@@ -121,8 +85,6 @@ export type RunTransitionKind =
   | "retire"
   | "reset";
 
-export const isRunStatus = Schema.is(Schema.Literals(RUN_STATUSES));
-
 /** Whether the table allows `from` to `to` for this kind of transition. */
 export const isLegalRunTransition = (from: RunStatus, to: RunStatus, kind: RunTransitionKind): boolean =>
   kind === "reset"
@@ -132,28 +94,26 @@ export const isLegalRunTransition = (from: RunStatus, to: RunStatus, kind: RunTr
       : RUN_TRANSITIONS[from].includes(to);
 
 /** factory_runs columns a transition may set beside status and updated_at. */
-interface RunColumns {
-  readonly current_stage: string;
-  readonly queue_id: string;
-  readonly priority: string;
-  readonly leased_by_worker: string | null;
-  readonly lease_expires_at: string | null;
-  readonly attempts: number;
-  readonly last_error: string | null;
-  readonly human_verdict: string | null;
-  readonly rubric_score: number | null;
-  readonly blocker_count: number | null;
-  readonly final_artifact_uri: string | null;
-  readonly final_artifact_sha256: string | null;
-  readonly cost_millicents: number;
-  readonly published_at: string | null;
-  /** A queued run is claimable only at or after this instant (ISO-8601 UTC); null means now. */
-  readonly not_before: string | null;
-  /** JSON list of capabilities the next step of a typed workflow needs; null when it asks for none. */
-  readonly required_capabilities: string | null;
-  /** What the run counts for its arm, from 0 to 1; null while it is no trial of it. */
-  readonly arm_reward: number | null;
-}
+type RunColumns = Pick<
+  typeof factoryRuns.$inferSelect,
+  | "current_stage"
+  | "queue_id"
+  | "priority"
+  | "leased_by_worker"
+  | "lease_expires_at"
+  | "attempts"
+  | "last_error"
+  | "human_verdict"
+  | "rubric_score"
+  | "blocker_count"
+  | "final_artifact_uri"
+  | "final_artifact_sha256"
+  | "cost_millicents"
+  | "published_at"
+  | "not_before"
+  | "required_capabilities"
+  | "arm_reward"
+>;
 
 /** Column values a transition writes: a value, or an expression such as sql`attempts + 1`. */
 export type RunColumnPatch = { readonly [Column in keyof RunColumns]?: RunColumns[Column] | SQL };
@@ -161,7 +121,7 @@ export type RunColumnPatch = { readonly [Column in keyof RunColumns]?: RunColumn
 /** The patch that takes a run off its worker. */
 export const CLEAR_RUN_LEASE = { leased_by_worker: null, lease_expires_at: null } as const satisfies RunColumnPatch;
 
-export interface RunTransition {
+interface RunTransition {
   readonly runId: string;
   /** The statuses the caller expects the run to be in; the table filters out illegal ones. */
   readonly from: ReadonlyArray<RunStatus>;
@@ -189,6 +149,8 @@ export interface RunTransition {
     | undefined;
   /** What the run produced, for its parent's activity when this transition ends a child run. */
   readonly childResult?: ChildRunResult | undefined;
+  /** The signals that the run's workflow had stopped waiting for when it ended by itself. */
+  readonly signalsGivenUp?: ReadonlyArray<string> | undefined;
 }
 
 export type RunTransitionResult =
@@ -197,8 +159,8 @@ export type RunTransitionResult =
       readonly fromStatus: RunStatus;
       readonly event: FactoryEventEnvelope;
       /**
-       * The events a terminal transition recorded for other runs, in append order, all before
-       * `event`: its parent's child settlement and its children's parent-close.
+       * The other events a terminal transition recorded, in append order, all before `event`: the
+       * signals the run never used, its parent's child settlement and its children's parent-close.
        */
       readonly relatedEvents: ReadonlyArray<FactoryEventEnvelope>;
     }
@@ -211,16 +173,6 @@ export type RunTransitionResult =
  */
 export const transitionEvents = (result: RunTransitionResult): ReadonlyArray<FactoryEventEnvelope> =>
   result.ok ? [...result.relatedEvents, result.event] : [];
-
-const RunHead = Schema.Struct({
-  status: Schema.String,
-  factory_id: Schema.String,
-  queue_id: Schema.String,
-  parent_run_id: Schema.NullOr(Schema.String),
-});
-const RunHeadRows = Schema.Array(RunHead);
-const AttemptRows = Schema.Array(Schema.Struct({ attempts: Schema.Number }));
-const OpenChildRows = Schema.Array(Schema.Struct({ id: Schema.String, parent_close_policy: Schema.NullOr(Schema.String) }));
 
 const eventTypeOf = (to: RunStatus, kind: RunTransitionKind): FactoryEventType => {
   if (kind === "reset") return "run_reset";
@@ -242,14 +194,6 @@ const eventTypeOf = (to: RunStatus, kind: RunTransitionKind): FactoryEventType =
     default:
       return "run_transitioned";
   }
-};
-
-/** The patch as further SET assignments, each led by a comma; empty for no patch. */
-const patchAssignments = (patch: RunColumnPatch): SQL => {
-  const assignments = Object.entries(patch).flatMap(([column, value]) =>
-    value === undefined ? [] : [sql`${sql.identifier(column)} = ${value}`],
-  );
-  return assignments.length > 0 ? sql`, ${sql.join(assignments, sql`, `)}` : sql``;
 };
 
 /** Run `body` in a savepoint: it joins the caller's transaction, or is its own when there is none. */
@@ -275,42 +219,35 @@ const inSavepoint = <A>(db: ControlPlaneSqlite, body: () => A): A => {
  */
 type ChildClosing = "close_children" | "within_parent_close";
 
-/** One open child of a closing run, with the policy it was spawned with. */
-type OpenChild = (typeof OpenChildRows)["Type"][number];
-
-const openChildrenOf = (db: ControlPlaneSqlite, parentIds: ReadonlyArray<string>): ReadonlyArray<OpenChild> =>
-  Schema.decodeUnknownSync(OpenChildRows)(
-    db.all(sql`SELECT id, parent_close_policy FROM factory_runs
-      WHERE parent_run_id IN ${parentIds} AND status IN ${OPEN_RUN_STATUSES}
-      ORDER BY created_at, id`),
-  );
+const openChildrenOf = (db: ControlPlaneSqlite, parentIds: ReadonlyArray<string>) =>
+  db
+    .select({ id: factoryRuns.id, parent_close_policy: factoryRuns.parent_close_policy })
+    .from(factoryRuns)
+    .where(and(inArray(factoryRuns.parent_run_id, [...parentIds]), inArray(factoryRuns.status, [...OPEN_RUN_STATUSES])))
+    .orderBy(factoryRuns.created_at, factoryRuns.id)
+    .all();
 
 /**
  * A child's policy. A child spawned before policies were stored has none: it is cancelled, as every
  * child was before (spawns since store the configured default).
  */
-const policyOf = (child: OpenChild): ParentClosePolicy =>
-  child.parent_close_policy !== null && isParentClosePolicy(child.parent_close_policy)
-    ? child.parent_close_policy
-    : "request_cancel";
+const policyOf = (stored: string | null): ParentClosePolicy => (isParentClosePolicy(stored) ? stored : "request_cancel");
 
-export type RunCancelStep =
-  | { readonly kind: "cancelled"; readonly fromStatus: RunStatus; readonly events: ReadonlyArray<FactoryEventEnvelope> }
+/** What a cancel did. Its events are in append order: the run's descendants' first, its own last. */
+export type RunCancelOutcome =
+  | { readonly status: "cancelled"; readonly fromStatus: RunStatus; readonly events: ReadonlyArray<FactoryEventEnvelope> }
   | {
-      readonly kind: "requested";
+      readonly status: "cancel_requested";
+      readonly fromStatus: "running";
       readonly signal: WorkflowSignal;
       /** True when the run already held a cancel request: it is returned and nothing is written. */
       readonly duplicate: boolean;
       readonly events: ReadonlyArray<FactoryEventEnvelope>;
-    }
-  | { readonly kind: "refused"; readonly currentStatus: string | null };
+    };
 
-const cancelWithin = (
-  db: ControlPlaneSqlite,
-  request: RunControlRequest,
-  close: () => Readonly<Record<string, FactoryEventPayloadValue>>,
-  closing: ChildClosing,
-): RunCancelStep => {
+type RunCancelRefusal = { readonly status: "refused"; readonly currentStatus: string | null };
+
+const cancelWithin = (db: ControlPlaneSqlite, request: RunControlRequest, closing: ChildClosing): RunCancelOutcome | RunCancelRefusal => {
   const result = applyTransition(
     db,
     {
@@ -322,26 +259,22 @@ const cancelWithin = (
       reason: request.reason,
       set: CLEAR_RUN_LEASE,
       at: request.at,
-      sideWrites: close,
+      sideWrites: () => closeRunScope(db, request.runId, request.at),
     },
     closing,
   );
-  if (result.ok) return { kind: "cancelled", fromStatus: result.fromStatus, events: transitionEvents(result) };
-  if (result.currentStatus !== "running") return { kind: "refused", currentStatus: result.currentStatus };
+  if (result.ok) return { status: "cancelled", fromStatus: result.fromStatus, events: transitionEvents(result) };
+  if (result.currentStatus !== "running") return { status: "refused", currentStatus: result.currentStatus };
   const { signal, duplicate, event } = recordCancelRequest(db, request);
-  return { kind: "requested", signal, duplicate, events: event ? [event] : [] };
+  return { status: "cancel_requested", fromStatus: "running", signal, duplicate, events: event ? [event] : [] };
 };
 
 /**
  * Cancel one run (INV-DUR-007): at once when no worker holds it, by a durable request when one
- * does. `close` runs in the transition's transaction and returns the detail its event records.
- * The events are in append order, the run's own last.
+ * does.
  */
-export const cancelRun = (
-  db: ControlPlaneSqlite,
-  request: RunControlRequest,
-  close: () => Readonly<Record<string, FactoryEventPayloadValue>>,
-): RunCancelStep => cancelWithin(db, request, close, "close_children");
+export const cancelRun = (db: ControlPlaneSqlite, request: RunControlRequest): RunCancelOutcome | RunCancelRefusal =>
+  cancelWithin(db, request, "close_children");
 
 /**
  * Apply each open child's parent-close policy once `parent` has reached a terminal status
@@ -368,8 +301,7 @@ const closeChildren = (
       if (visited.has(child.id)) continue;
       visited.add(child.id);
       reached += 1;
-      const closeOwnScope = () => closeRunScope(db, child.id, parent.at);
-      switch (policyOf(child)) {
+      switch (policyOf(child.parent_close_policy)) {
         case "abandon":
           counts.abandonedRuns += 1;
           continue;
@@ -385,7 +317,7 @@ const closeChildren = (
               reason: PARENT_CLOSED,
               set: CLEAR_RUN_LEASE,
               at: parent.at,
-              sideWrites: closeOwnScope,
+              sideWrites: () => closeRunScope(db, child.id, parent.at, "terminated"),
             },
             "within_parent_close",
           );
@@ -395,15 +327,10 @@ const closeChildren = (
           break;
         }
         case "request_cancel": {
-          const step = cancelWithin(
-            db,
-            { runId: child.id, actor: parent.actor, reason: PARENT_CLOSED, at: parent.at },
-            closeOwnScope,
-            "within_parent_close",
-          );
-          if (step.kind === "refused") continue;
+          const step = cancelWithin(db, { runId: child.id, actor: parent.actor, reason: PARENT_CLOSED, at: parent.at }, "within_parent_close");
+          if (step.status === "refused") continue;
           events.push(...step.events);
-          if (step.kind === "cancelled") counts.cancelledRuns += 1;
+          if (step.status === "cancelled") counts.cancelledRuns += 1;
           else if (!step.duplicate) counts.cancelRequestedRuns += 1;
           break;
         }
@@ -422,20 +349,23 @@ const applyTransition = (
 ): RunTransitionResult =>
   inSavepoint(db, (): RunTransitionResult => {
     const { runId, to, kind, at } = transition;
-    const [run] = Schema.decodeUnknownSync(RunHeadRows)(
-      db.all(sql`SELECT status, factory_id, queue_id, parent_run_id FROM factory_runs WHERE id = ${runId}`),
-    );
+    const run = db
+      .select({ status: factoryRuns.status, factory_id: factoryRuns.factory_id, queue_id: factoryRuns.queue_id, parent_run_id: factoryRuns.parent_run_id })
+      .from(factoryRuns)
+      .where(eq(factoryRuns.id, runId))
+      .get();
     if (!run) return { ok: false, currentStatus: null };
     const fromStatus = run.status;
     if (!isRunStatus(fromStatus) || !transition.from.includes(fromStatus) || !isLegalRunTransition(fromStatus, to, kind)) {
       return { ok: false, currentStatus: fromStatus };
     }
 
-    const [updated] = Schema.decodeUnknownSync(AttemptRows)(
-      db.all(sql`UPDATE factory_runs SET status = ${to}, updated_at = ${at}${patchAssignments(transition.set ?? {})}
-        WHERE id = ${runId} AND status = ${fromStatus}${transition.where ? sql` AND (${transition.where})` : sql``}
-        RETURNING attempts`),
-    );
+    const [updated] = db
+      .update(factoryRuns)
+      .set({ ...transition.set, status: to, updated_at: at })
+      .where(and(eq(factoryRuns.id, runId), eq(factoryRuns.status, fromStatus), transition.where))
+      .returning({ attempts: factoryRuns.attempts })
+      .all();
     if (!updated) return { ok: false, currentStatus: fromStatus };
     const sideDetail = transition.sideWrites?.(fromStatus);
 
@@ -445,6 +375,13 @@ const applyTransition = (
       // A finished run awaits nothing more (INV-DUR-011): the side writes have delivered what they answer.
       timeOutWaitingSignals(db, runId);
       forgetUnfinishedEntries(db, runId, at);
+      recordClosing(db, { runId, status: to, at });
+      const unused = recordUnusedSignals(
+        db,
+        { runId, factoryId: run.factory_id, queueId: run.queue_id, actor: transition.actor, at },
+        transition.signalsGivenUp,
+      );
+      if (unused) relatedEvents.push(unused);
       if (run.parent_run_id !== null) {
         const settled = settleChildActivity(db, {
           runId,
@@ -510,12 +447,12 @@ export const transitionRun = (db: ControlPlaneSqlite, transition: RunTransition)
  */
 export const wakeForAnswer = (
   db: ControlPlaneSqlite,
-  wake: { readonly runId: string; readonly actor: string; readonly reason: string; readonly at: string },
+  wake: Pick<RunTransition, "runId" | "actor" | "reason" | "at"> & { readonly from?: RunTransition["from"] },
 ): ReadonlyArray<FactoryEventEnvelope> =>
   transitionEvents(
     transitionRun(db, {
-      ...wake,
       from: ["sleeping", "waiting-human-review"],
+      ...wake,
       to: "queued",
       kind: "wake",
       set: CLEAR_RUN_LEASE,

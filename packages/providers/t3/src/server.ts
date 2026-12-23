@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { abortable, type ProviderInstance, reasonOf, requestError, textOf, type TurnFailure, turnFailure } from "@factorify/provider-core";
+import { folderAt } from "@factorify/provider-core/node";
 import { Data, Effect, Option, Schema } from "effect";
 
 /** What went wrong between Factorify and T3 Code. */
@@ -30,7 +31,8 @@ export interface T3Server {
 
 export const programOf = ({ setup }: ProviderInstance): string => setup.binaryPath || "t3";
 
-const homeOf = ({ setup, host }: ProviderInstance): string => setup.homePath || host.env["T3CODE_HOME"] || join(host.home, ".t3");
+const homeOf = ({ setup, host }: ProviderInstance): string =>
+  setup.homePath ? folderAt(setup.homePath, host.home) : host.env["T3CODE_HOME"] || join(host.home, ".t3");
 
 /** T3 Code writes this file when it starts and removes it when it stops. */
 const stateFile = (instance: ProviderInstance): string => join(homeOf(instance), "userdata", "server-runtime.json");

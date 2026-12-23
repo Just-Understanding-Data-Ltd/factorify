@@ -23,7 +23,6 @@ export const decodeInitialized = Schema.decodeUnknownOption(
     agentCapabilities: lenient(
       Schema.Struct({
         loadSession: lenient(Schema.Boolean),
-        promptCapabilities: lenient(Schema.Struct({ image: lenient(Schema.Boolean) } satisfies Reads<acp.PromptCapabilities>)),
         sessionCapabilities: lenient(Schema.Struct({ resume: lenient(Schema.JsonObject) } satisfies Reads<acp.SessionCapabilities>)),
       } satisfies Reads<acp.AgentCapabilities>),
     ),
@@ -78,6 +77,7 @@ const toolCall = {
   content: lenient(Schema.Array(Schema.Struct({ type: text, content: lenient(TextContent), path: text } satisfies Reads<acp.ToolCallContent>))),
   locations: lenient(Schema.Array(Schema.Struct({ path: Schema.String } satisfies Reads<acp.ToolCallLocation>))),
   rawInput: lenient(Schema.Json),
+  rawOutput: lenient(Schema.Json),
 } satisfies Reads<acp.ToolCallUpdate>;
 const ToolCall = Schema.Struct(toolCall);
 export type ToolCall = typeof ToolCall.Type;

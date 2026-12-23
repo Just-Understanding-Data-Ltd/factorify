@@ -1,7 +1,7 @@
 // @ts-check
-import { importedName, memberName, staticString } from "../context.mjs";
+import { effectNames } from "../context.mjs";
 
-const BANNED_SCHEMA_PROPS = new Set(["Unknown", "Any"]);
+const UNCHECKED = new Set(["Schema.Unknown", "Schema.Any"]);
 
 /** @type {import('../types.ts').Rule} */
 export default {
@@ -20,33 +20,15 @@ export default {
     },
   },
   create(context) {
-    const schemaNames = new Set(["Schema"]);
-    for (const node of context.sourceCode.ast.body) {
-      if (node.type !== "ImportDeclaration") continue;
-      const source = staticString(node.source);
-      for (const specifier of node.specifiers) {
-        const name = importedName(specifier) ?? "";
-        if (source === "effect" && name === "Schema")
-          schemaNames.add(specifier.local.name);
-        if (
-          source === "effect/Schema" &&
-          specifier.type === "ImportNamespaceSpecifier"
-        )
-          schemaNames.add(specifier.local.name);
-        if (source === "effect/Schema" && BANNED_SCHEMA_PROPS.has(name))
-          context.report({ node: specifier, messageId: "schema" });
-      }
-    }
+    const nameOf = effectNames(context);
+    /** @param {import('../types.ts').AstNode} node */
+    const checkSchema = (node) => {
+      if (UNCHECKED.has(nameOf(node))) context.report({ node, messageId: "schema" });
+    };
     return {
       TSUnknownKeyword: (node) => context.report({ node, messageId: "unknown" }),
-      MemberExpression(node) {
-        if (
-          node.object.type === "Identifier" &&
-          schemaNames.has(node.object.name) &&
-          BANNED_SCHEMA_PROPS.has(memberName(node) ?? "")
-        )
-          context.report({ node, messageId: "schema" });
-      },
+      MemberExpression: checkSchema,
+      ImportSpecifier: checkSchema,
     };
   },
 };

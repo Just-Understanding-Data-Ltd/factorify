@@ -56,6 +56,16 @@ describe("alerts", () => {
     expect(listed.at(-1)?.id).toBe("alt_2");
   });
 
+  it("lists an open alert before the acknowledged ones, however many are newer", async () => {
+    const { db, service } = setup();
+    db.insert(alerts).values(createAlertsFactory({ id: "alt_open", created_at: minutesAgo(500) })).run();
+    for (let i = 0; i < 100; i += 1) {
+      db.insert(alerts).values(createAlertsFactory({ id: `alt_${i}`, acknowledged: 1, created_at: minutesAgo(200 - i) })).run();
+    }
+    const listed = await run(service.list());
+    expect(listed.slice(0, 2).map(({ id }) => id)).toEqual(["alt_open", "alt_99"]);
+  });
+
   it("acknowledges an alert, and reports an unknown id", async () => {
     const { db, service } = setup();
     db.insert(alerts).values(createAlertsFactory({ id: "alt_a", acknowledged: 0 })).run();

@@ -4,6 +4,7 @@ import { type Measurement, rewardOf, strictRewardOf } from "./metrics";
 
 const ENDED = "2026-06-01T12:00:00.000Z";
 const measured = (metric_key: string, value: number, over: Partial<Measurement> = {}): Measurement => ({
+  id: `met_${metric_key}`,
   metric_key,
   value,
   unit: "ratio",
@@ -87,42 +88,34 @@ describe("what a run that passed earns its arm", () => {
   });
 });
 
-describe("strict reward (all formula inputs required)", () => {
-  const strict = (formula: RewardFormula | undefined, score: number | null, ...metrics: ReadonlyArray<Measurement>) =>
-    strictRewardOf(formula, { score, metrics, endedAt: ENDED, replacedAt: null });
+describe("what a run earned, once everything is known that counts", () => {
+  const formula: RewardFormula = { scoreWeight: 1, metrics: [{ metric: "hold", weight: 2 }, { metric: "signups", weight: 1, fullMarkAt: 10 }] };
+  const strict = (of: RewardFormula, score: number | null, ...metrics: ReadonlyArray<Measurement>) => strictRewardOf(of, { score, metrics, endedAt: ENDED, replacedAt: null });
 
-  it("returns undefined without a formula or when any metric is missing", () => {
-    const formula: RewardFormula = { scoreWeight: 1, metrics: [{ metric: "hold", weight: 2 }, { metric: "signups", weight: 1, fullMarkAt: 10 }] };
-    expect(strict(undefined, 80, measured("hold", 0.5))).toBeUndefined();
+  it("is what its arm earns, and says which measurement each metric goes by", () => {
+    const [early, hold, signups] = [measured("hold", 0.1, { observed_at: "2026-06-01T11:00:00.000Z" }), measured("hold", 0.5), measured("signups", 4)];
+    const found = strict(formula, 80, early, hold, signups, measured("other", 1));
+    expect(found?.reward).toBeCloseTo((0.8 + 2 * 0.5 + 0.4) / 4);
+    expect(found?.reward).toBe(reward(formula, 80, early, hold, signups));
+    expect(found?.metrics).toEqual([{ term: formula.metrics[0], measurement: hold }, { term: formula.metrics[1], measurement: signups }]);
+  });
+
+  // @spec INV-GEPA-011
+  it("is not known while a metric is missing, or a score that counts", () => {
+    const all = [measured("hold", 0.5), measured("signups", 4)];
     expect(strict(formula, 80)).toBeUndefined();
     expect(strict(formula, 80, measured("hold", 0.5))).toBeUndefined();
-    expect(strict(formula, 80, measured("hold", 0.5), measured("signups", 4))).toBeCloseTo((0.8 + 1 + 0.4) / 4);
+    for (const score of [null, Number.NaN, Infinity]) expect(strict(formula, score, ...all)).toBeUndefined();
+    expect(strict({ ...formula, scoreWeight: 0 }, null, ...all)?.reward).toBeCloseTo((2 * 0.5 + 0.4) / 3);
   });
 
-  it("requires a finite score when scoreWeight > 0, and ignores a missing score when scoreWeight is 0", () => {
-    const withScore: RewardFormula = { scoreWeight: 1, metrics: [{ metric: "hold", weight: 1 }] };
-    const metricsOnly: RewardFormula = { scoreWeight: 0, metrics: [{ metric: "hold", weight: 1 }] };
-    expect(strict(withScore, null, measured("hold", 0.5))).toBeUndefined();
-    expect(strict(withScore, Number.NaN, measured("hold", 0.5))).toBeUndefined();
-    expect(strict(withScore, Infinity, measured("hold", 0.5))).toBeUndefined();
-    expect(strict(metricsOnly, null, measured("hold", 0.5))).toBeCloseTo(0.5);
-  });
-
-  it("respects afterHours, lagHours, replaced work, and finite checks", () => {
-    const windowed: RewardFormula = {
-      scoreWeight: 0,
-      metrics: [{ metric: "m", weight: 1, afterHours: { from: 24, to: 48 } }],
-    };
-    expect(strict(windowed, null, measured("m", 0.8, { lag_hours: 12 }))).toBeUndefined();
-    expect(strict(windowed, null, measured("m", 0.8, { lag_hours: 36 }))).toBeCloseTo(0.8);
-    expect(strict(windowed, null, measured("m", Number.NaN, { lag_hours: 36 }))).toBeUndefined();
-    expect(
-      strictRewardOf(windowed, {
-        score: 90,
-        metrics: [measured("m", 0.8, { observed_at: "2026-06-01T09:00:00.000Z", lag_hours: 36 })],
-        endedAt: ENDED,
-        replacedAt: "2026-06-01T10:00:00.000Z",
-      }),
-    ).toBeUndefined();
+  // @spec INV-GEPA-011
+  it("takes no measurement that the reward would leave out", () => {
+    const windowed: RewardFormula = { scoreWeight: 0, metrics: [{ metric: "m", weight: 1, afterHours: { from: 24, to: 48 } }] };
+    const day = measured("m", 0.8, { lag_hours: 36 });
+    expect(strict(windowed, null, day)?.reward).toBeCloseTo(0.8);
+    expect(strict(windowed, null, { ...day, lag_hours: 12 })).toBeUndefined();
+    expect(strict(windowed, null, { ...day, value: Number.NaN })).toBeUndefined();
+    expect(strictRewardOf(windowed, { score: 90, metrics: [day], endedAt: ENDED, replacedAt: "2026-06-01T13:00:00.000Z" })).toBeUndefined();
   });
 });

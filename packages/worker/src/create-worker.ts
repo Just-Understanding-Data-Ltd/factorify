@@ -1,6 +1,7 @@
 /** A worker as a value: what a script and `factorify worker start` both start. */
 import { hostname } from "node:os";
 import { type R2S3Config, readWorkerQueues, type WorkerQueueSettings, workerQueueText } from "@factorify/application/control-plane/worker";
+import { codeVersion } from "@factorify/config";
 import type { MediaProvider } from "@factorify/media-core";
 import { improveInstructions } from "@factorify/optimizer";
 import type { AnyWorkflow } from "@factorify/sdk";
@@ -14,14 +15,14 @@ import { mediaCapabilities } from "./media";
 import { thisHost } from "./oauth-driver";
 import { startWorker } from "./worker-loop";
 
-/** Why a worker could not start; `message` says what to do about it. */
+/** Why a worker could not start, or ended by itself (`outdated`); `message` says what to do about it. */
 export class WorkerStartError extends Schema.TaggedError<WorkerStartError>()("WorkerStartError", {
-  reason: Schema.Literals(["unreachable", "token_refused", "refused", "duplicate_workflow", "invalid_queues"]),
+  reason: Schema.Literals(["unreachable", "token_refused", "refused", "duplicate_workflow", "invalid_queues", "outdated"]),
   message: Schema.String,
 }) {}
 
 /** Every worker can do these without being told to. The control plane has runs of them only when it is set to. */
-const BUILT_IN_WORKFLOWS: ReadonlyArray<AnyWorkflow> = [improveInstructions];
+export const BUILT_IN_WORKFLOWS: ReadonlyArray<AnyWorkflow> = [improveInstructions];
 
 /** What a worker takes when nobody says: steps ask for these by name in `needs`. */
 const DEFAULT_QUEUES: WorkerQueueSettings = { "gpu:heavy": 1, "gpu:light": 2, render: 3, "agent-bridge": 4 };
@@ -48,7 +49,10 @@ export interface WorkerOptions {
   /** Replaces the id made from the host and the name. It must stay the same across restarts. */
   readonly id?: string | undefined;
   readonly hostSlug?: string | undefined;
+  /** Which code it runs, shown beside it; read from Factorify's checkout by default. */
+  readonly version?: string | undefined;
   readonly pollIntervalMs?: number | undefined;
+  /** How often it says that it is alive; 15 seconds by default. One that is quiet for longer than `[workers] lease_reclaim_ttl_sec`, 90 seconds by default, loses its runs. */
   readonly heartbeatIntervalMs?: number | undefined;
   /** How often a held run's lease is renewed, which is also how soon a cancellation is noticed; 30 seconds by default. */
   readonly leaseRenewIntervalMs?: number | undefined;
@@ -71,16 +75,23 @@ export interface StartedWorker {
 }
 
 export interface Worker {
-  /** Works until interrupted, then finishes or hands back what it holds before the interruption ends. */
+  /**
+   * Works until interrupted, then finishes or hands back what it holds before the interruption ends. It ends by itself,
+   * with the runs it holds done, when the control plane is newer than it and gives answers it cannot read.
+   */
   readonly run: () => Effect.Effect<never, WorkerStartError>;
 }
 
 const slug = (text: string): string => text.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-+|-+$/g, "").slice(0, 40);
 
+/** The id of a worker that was given none: its machine's name, and its own. */
+export const workerIdOf = (host: string, name: string | undefined): string =>
+  `worker-${[slug(host.split(".")[0] ?? host), slug(name ?? "")].filter(Boolean).join("-")}`;
+
 const startError =
   (url: string) =>
-  ({ status, message }: WorkerClientError): WorkerStartError =>
-    status === undefined
+  ({ status, undecodable, message }: WorkerClientError): WorkerStartError =>
+    status === undefined && !undecodable
       ? new WorkerStartError({ reason: "unreachable", message: `No control plane answers at ${url} (${message})` })
       : status === 401
         ? new WorkerStartError({ reason: "token_refused", message: `The control plane at ${url} refused the worker token` })
@@ -103,41 +114,44 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
       const read = readWorkerQueues(options.queues ?? DEFAULT_QUEUES);
       if (!read.ok) return yield* new WorkerStartError({ reason: "invalid_queues", message: `Worker queues: ${read.message}` });
       const { queues } = read;
-      const extra = [...new Set([...capabilities, ...mediaCapabilities(options.media)])].filter((capability) => !queues.some((queue) => queue.name === capability));
       const host = options.hostSlug ?? hostname();
-      const workerId = options.id ?? `worker-${[slug(host.split(".")[0] ?? host), slug(name ?? "")].filter(Boolean).join("-")}`;
+      const workerId = options.id ?? workerIdOf(host, name);
+      const version = options.version ?? codeVersion();
       const runtime = runtimeOf(options);
       const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 15_000;
 
       const client = makeControlPlaneClient({ baseUrl: url, bearerToken: options.token ?? "", workerId });
+      /** `refresh`: it was already running, and only changed what it offers. When it was drained, it stays drained. */
+      const register = (offered: ReadonlyArray<string>, refresh?: true) =>
+        client.register({
+          hostSlug: host,
+          name: name ?? "Worker",
+          capabilities: offered,
+          maxConcurrency: queues.reduce((sum, { slots }) => sum + slots, 0),
+          version,
+          workflows: registry.keys,
+          refresh,
+        });
       const offer = makeOffer({
         client,
         host: thisHost(),
         queues,
-        others: extra,
-        registerAgain: (capabilities) =>
-          client.register({
-            hostSlug: host,
-            name: name ?? "Worker",
-            capabilities: [...queues.map(({ name }) => name), ...capabilities],
-            maxConcurrency: queues.reduce((sum, { slots }) => sum + slots, 0),
-            version: "1.0.0",
-            workflows: registry.keys,
-            refresh: true,
-          }),
+        others: [...new Set([...capabilities, ...mediaCapabilities(options.media)])],
+        registerAgain: (offered) => register(offered, true),
       });
       yield* offer.look;
       return yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* Effect.acquireRelease(
+          const { over } = yield* Effect.acquireRelease(
             startWorker({
+              client,
+              register: Effect.suspend(() => register(offer.registered())),
               controlPlaneUrl: url,
-              bearerToken: options.token ?? "",
               workerId,
               hostSlug: host,
-              name: name ?? "Worker",
               queues,
               capabilities: offer.capabilities,
+              missing: offer.missing,
               workflows: registry,
               pollIntervalMs: options.pollIntervalMs ?? 3000,
               heartbeatIntervalMs,
@@ -155,7 +169,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
           const own = [...new Set(workflows.map(workflowKey))];
           if (options.onStarted) options.onStarted({ workerId, workflows: own, queues: queues.map(workerQueueText), capabilities: [...offer.capabilities] });
           else yield* Effect.log(`Worker ${workerId} takes ${own.join(", ")} from ${url}`);
-          return yield* Effect.never;
+          return yield* new WorkerStartError({ reason: "outdated", message: yield* over });
         }),
       );
     }),

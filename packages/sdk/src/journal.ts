@@ -18,6 +18,7 @@ import type {
   LeaveRunInput,
   LeaveRunReply,
   OpenRun,
+  RunSpendLimit,
   StartStepInput,
   StartStepReply,
   StopStepInput,
@@ -43,13 +44,15 @@ export interface RunJournal {
   readonly open: Effect.Effect<OpenRun, JournalError>;
   readonly startStep: (step: Unleased<StartStepInput>) => Effect.Effect<StartStepReply, JournalError>;
   readonly finishStep: (step: Unleased<FinishStepInput>) => Effect.Effect<FinishStepReply, JournalError>;
-  /** Say what a step had cost when it was stopped before it ended. Tried once: whoever stopped it is waiting. */
+  /** Say what a step had cost, and how long it had run, when it was stopped before it ended. Tried once: whoever stopped it is waiting. */
   readonly stopStep: (step: Unleased<StopStepInput>) => Effect.Effect<StopStepReply, JournalError>;
-  readonly askWait: (wait: Wait) => Effect.Effect<AskWaitReply, JournalError>;
+  /** `insteadOf` as in `AskWaitInput`. */
+  readonly askWait: (wait: Wait, insteadOf?: string) => Effect.Effect<AskWaitReply, JournalError>;
   readonly leave: (because: LeaveRunInput["because"]) => Effect.Effect<LeaveRunReply, JournalError>;
   readonly finish: (result: {
     readonly outcome: EntryOutcome;
     readonly artifact?: Artifact | undefined;
+    readonly signalsGivenUp?: ReadonlyArray<string> | undefined;
   }) => Effect.Effect<FinishRunReply, JournalError>;
 }
 
@@ -70,6 +73,8 @@ export class StepError extends Schema.TaggedError<StepError>()("StepError", {
  */
 export interface AgentAsk extends AgentChoice {
   readonly prompt: string;
+  /** What the prompt says of an earlier try that was cut off, to be told as well when an operator is answered in its place. */
+  readonly cutOff?: string;
   /**
    * The conversation to carry on; a new one starts when absent. When its session has gone on since `turn`,
    * the question must go to a copy that ends there.
@@ -91,6 +96,11 @@ export interface CommandRun {
   /** Text the command reads on stdin. */
   readonly stdin?: string | undefined;
   readonly timeoutSec?: number | undefined;
+  /**
+   * The provider the program buys from. It is then not started when the run may spend nothing more, or may
+   * not pay that provider. What it says it cost counts for this provider, unless it names another.
+   */
+  readonly spends?: string | undefined;
 }
 
 /** What a machine can do for the step it is running. Costs are recorded as they are incurred. */
@@ -138,8 +148,13 @@ export interface StepHost {
   ) => Effect.Effect<"taken" | "elsewhere", never, Scope.Scope>;
   readonly tools: (step: {
     readonly name: string;
+    /** What it was given room for. */
+    readonly needs: ReadonlyArray<string>;
     readonly run: OpenRun;
     readonly runSpentMillicents: number;
+    readonly spendLimit?: RunSpendLimit | undefined;
+    /** The providers that a cap cannot be kept with: a key has paid them, and they never named a price. */
+    readonly unpriced?: ReadonlyArray<string> | undefined;
     readonly feedback: Feedback | undefined;
     readonly report: StepReport;
     readonly notes: StepNotes;

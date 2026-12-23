@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { Agent, type ArmConfig, defineFactory, definePlugin, workflow } from "./index";
+import { Agent, type ArmConfig, defineFactory, definePlugin, type OutputType, workflow } from "./index";
 
 const article = workflow("article", { version: 1, input: Schema.Null }, () => Effect.succeed("done"));
 const Writer = Agent("writer", { instanceId: "codex-main" });
@@ -30,6 +30,7 @@ describe("definePlugin", () => {
           defaultRubricId: "essay-rubric",
           approvalMode: "needs_human_approve",
           workflow: article,
+          schemas: { input: { schema: { type: "null" }, definitions: {} } },
           agents: [{ name: "writer", instanceId: "codex-main" }],
         },
       ],
@@ -38,11 +39,18 @@ describe("definePlugin", () => {
     });
   });
 
-  it("passes on what a factory opts in to: a reward made of metrics, and agents that may be improved", () => {
+  it("takes any media type for what a factory makes", () => {
+    expectTypeOf<"application/pdf" | "image/carousel" | "model/of-your-own">().toExtend<OutputType>();
+    expectTypeOf<"film">().not.toExtend<OutputType>();
+  });
+
+  it("passes on what a factory opts in to: a reward made of metrics, agents that may be improved, how its work is reviewed, and what one piece of it is called", () => {
     const reward = { scoreWeight: 1, metrics: [{ metric: "signups", weight: 2, fullMarkAt: 50 }] };
     const improve = { agents: ["writer"], keep: ["Never name a competitor"] } as const;
-    const factory = defineFactory({ id: "a", name: "A", outputType: "text/markdown", workflow: article, agents: [Writer], rubric, reward, improve, arms: [] });
-    expect(definePlugin({ id: "example", name: "Example", factories: [factory] }).factories[0]).toMatchObject({ reward, improve });
+    const review = { mode: "blind-comparison", quickTags: ["too long"], autoPlay: false } as const;
+    const unit = { name: "article" };
+    const factory = defineFactory({ id: "a", name: "A", outputType: "text/markdown", workflow: article, agents: [Writer], rubric, reward, improve, review, unit, arms: [] });
+    expect(definePlugin({ id: "example", name: "Example", factories: [factory] }).factories[0]).toMatchObject({ reward, improve, review, unit });
   });
 
   it("keeps the workflows that earlier runs were made with", () => {

@@ -4,21 +4,21 @@ import {
   defaultFactorifyConfig,
   parseFactorifyConfigToml,
   renderDocumentedConfigToml,
+  setProviderPacingInConfigToml,
   upsertQueueInConfigToml,
 } from "./index";
 
 describe("Factorify config.toml defaults & queue syncing", () => {
-  it("defaults spend caps and provider pacing to OFF", () => {
+  it("defaults spend caps to OFF", () => {
     expect(defaultFactorifyConfig.spend.enforced).toBe(false);
     expect(defaultFactorifyConfig.spend.perRunMaxMillicents).toBeNull();
     expect(defaultFactorifyConfig.spend.dailyUtcMaxMillicents).toBeNull();
-    expect(defaultFactorifyConfig.providerPacing.enabled).toBe(false);
   });
 
-  it("leaves adaptive queues, GEPA and moving local files off, by default and in files from before they existed", () => {
-    for (const { adaptiveQueues, gepa, storage } of [defaultFactorifyConfig, parseFactorifyConfigToml("[spend]\nenforced = false\n")]) {
+  it("leaves provider pacing, adaptive queues, GEPA and moving local files off, by default and in files from before they existed", () => {
+    for (const { providerPacing, adaptiveQueues, gepa, storage } of [defaultFactorifyConfig, parseFactorifyConfigToml("[spend]\nenforced = false\n")]) {
       expect(adaptiveQueues.slowStepFactor).toBe(0);
-      expect([adaptiveQueues.enabled, gepa.enabled, gepa.everyRuns, storage.moveLocalFilesToR2]).toEqual([false, false, 0, false]);
+      expect([providerPacing.enabled, adaptiveQueues.enabled, gepa.enabled, gepa.everyRuns, storage.moveLocalFilesToR2]).toEqual([false, false, false, 0, false]);
     }
   });
 
@@ -47,6 +47,28 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     expect(parseFactorifyConfigToml(renderDocumentedConfigToml(read))).toEqual(read);
   });
 
+  it("paces providers by [provider_pacing], with a reserve that leaves something to use and multipliers on their own side of 1", () => {
+    const read = (...lines: ReadonlyArray<string>) => parseFactorifyConfigToml(["[provider_pacing]", ...lines].join("\n")).providerPacing;
+    const usual = { enabled: false, reserveFloorPct: 5, maxBoostMultiplier: 1.8, minThrottleMultiplier: 0.25 };
+    expect([defaultFactorifyConfig.providerPacing, read()]).toEqual([usual, usual]);
+    const tuned = read("enabled = true", "reserve_floor_pct = 60", "max_boost_multiplier = 3", "min_throttle_multiplier = 0.5");
+    expect(tuned).toEqual({ enabled: true, reserveFloorPct: 60, maxBoostMultiplier: 3, minThrottleMultiplier: 0.5 });
+    expect(read("reserve_floor_pct = 100", "max_boost_multiplier = 0.5", "min_throttle_multiplier = 0")).toEqual({
+      enabled: false,
+      reserveFloorPct: 95,
+      maxBoostMultiplier: 1,
+      minThrottleMultiplier: 0.01,
+    });
+    expect(read("reserve_floor_pct = -1", "max_boost_multiplier = 100", "min_throttle_multiplier = 2")).toEqual({
+      enabled: false,
+      reserveFloorPct: 0,
+      maxBoostMultiplier: 10,
+      minThrottleMultiplier: 1,
+    });
+    const config = { ...defaultFactorifyConfig, providerPacing: tuned };
+    expect(parseFactorifyConfigToml(renderDocumentedConfigToml(config))).toEqual(config);
+  });
+
   it("backs the database up once a day and keeps the latest 3, unless [backups] says otherwise", () => {
     const daily = { everyHours: 24, keepLatest: 3 };
     const read = (...lines: ReadonlyArray<string>) => parseFactorifyConfigToml(["[backups]", ...lines].join("\n")).backups;
@@ -65,12 +87,10 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     expect(toml).toContain("enabled = false");
     expect(toml).toContain("[spend]");
     expect(toml).toContain("enforced = false");
-    expect(toml).toContain("[provider_pacing]");
     expect(toml).toContain("[[queues]]");
 
     const parsed = parseFactorifyConfigToml(toml);
     expect(parsed.spend.enforced).toBe(false);
-    expect(parsed.providerPacing.enabled).toBe(false);
     expect(parsed.queues[0]?.id).toBe("default");
     expect(parsed.queues[0]?.spendCapMillicents).toBeNull();
   });
@@ -83,16 +103,15 @@ describe("Factorify config.toml defaults & queue syncing", () => {
   it("appends newly created queues without a spend cap and preserves existing settings", () => {
     const base = renderDocumentedConfigToml({
       ...defaultFactorifyConfig,
-      providerPacing: { ...defaultFactorifyConfig.providerPacing, enabled: true },
+      adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, enabled: true },
     });
     const { toml, config } = upsertQueueInConfigToml(base, {
       id: "gpu-heavy",
       kind: "resource",
       maxConcurrency: 2,
-      priorityPolicy: "priority",
       spendCapMillicents: null,
     });
-    expect(config.providerPacing.enabled).toBe(true);
+    expect(config.adaptiveQueues.enabled).toBe(true);
     expect(config.queues.map((q) => q.id)).toEqual(["default", "gpu-heavy"]);
     expect(config.queues[1]?.spendCapMillicents).toBeNull();
     expect(toml).toContain('id = "gpu-heavy"');
@@ -132,7 +151,6 @@ describe("Factorify config.toml defaults & queue syncing", () => {
         id: "night",
         kind: "intake",
         maxConcurrency: 3,
-        priorityPolicy: "priority",
         spendCapMillicents: null,
       }).toml,
     );
@@ -166,7 +184,6 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     const queue = {
       kind: "intake",
       maxConcurrency: 1,
-      priorityPolicy: "fifo",
       spendCapMillicents: null,
     } as const;
     const added = upsertQueueInConfigToml(toml, { ...queue, id: "night" });
@@ -187,17 +204,59 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     expect(replaced.toml).not.toContain("max_concurrency = 5");
     expect(replaced.config.queues).toEqual([
       { ...queue, id: "morning" },
-      { id: "evening", kind: "intake", maxConcurrency: 3, priorityPolicy: "priority", spendCapMillicents: null },
+      { id: "evening", kind: "intake", maxConcurrency: 3, spendCapMillicents: null },
       { ...queue, id: "night" },
     ]);
     expect(replaced.config).toEqual(parseFactorifyConfigToml(replaced.toml));
   });
+
+  it("writes the same file again when a queue without a cap is saved again, and takes its comment away with the cap", () => {
+    const queue = { id: "night", kind: "intake", maxConcurrency: 1, spendCapMillicents: null } as const;
+    const once = upsertQueueInConfigToml("# my notes\n", queue).toml;
+    expect(upsertQueueInConfigToml(once, queue).toml).toBe(once);
+    // As an earlier version left it, which wrote one more each time.
+    const comment = once.trimEnd().split("\n").at(-1) ?? "";
+    expect(comment).toContain("# spend_cap_millicents");
+    expect(upsertQueueInConfigToml(`${once}${comment}\n${comment}\n`, queue).toml).toBe(once);
+    expect(upsertQueueInConfigToml(once, { ...queue, spendCapMillicents: 5 }).toml).toMatch(/max_concurrency = 1\nspend_cap_millicents = 5\n$/);
+  });
+  it("turns provider pacing on and off on its own line, and keeps the rest of the file", () => {
+    const toml = ["# my notes", "[ provider_pacing ] # try this", "reserve_floor_pct = 20", "  enabled = false   # until January", "", "[[queues]]", 'id = "default"', ""].join("\n");
+    const on = setProviderPacingInConfigToml(toml, true);
+    expect(on.toml).toBe(toml.replace("enabled = false", "enabled = true"));
+    expect(on.config.providerPacing).toMatchObject({ enabled: true, reserveFloorPct: 20 });
+    expect(setProviderPacingInConfigToml(on.toml, false).toml).toBe(toml);
+    // Saying what it says already changes nothing.
+    expect(setProviderPacingInConfigToml(on.toml, true).toml).toBe(on.toml);
+    const windows = setProviderPacingInConfigToml(toml.replaceAll("\n", "\r\n"), true);
+    expect(windows.toml).toBe(on.toml.replaceAll("\n", "\r\n"));
+  });
+
+  it("turns provider pacing on by the line that counts when the setting is written twice or cannot be read", () => {
+    const twice = ["[provider_pacing]", "enabled = false", "enabled = false"];
+    expect(setProviderPacingInConfigToml(twice.join("\n"), true).toml.split("\n")).toEqual(["[provider_pacing]", "enabled = false", "enabled = true"]);
+    expect(setProviderPacingInConfigToml('[provider_pacing]\nenabled = "#1 yes" # hm', true).toml).toBe("[provider_pacing]\nenabled = true # hm");
+  });
+
+  it("adds the setting to a [provider_pacing] without it, and the whole table to a file from before it", () => {
+    const bare = setProviderPacingInConfigToml("[provider_pacing]\n# mine\nreserve_floor_pct = 20\n[storage]\n", true);
+    expect(bare.toml).toBe("[provider_pacing]\nenabled = true\n# mine\nreserve_floor_pct = 20\n[storage]\n");
+    expect(bare.config.providerPacing).toMatchObject({ enabled: true, reserveFloorPct: 20 });
+
+    const older = "# my notes\r\n[spend]\r\nenforced = false\r\n";
+    const { toml, config, warnings } = setProviderPacingInConfigToml(older, true);
+    expect(toml.startsWith(`${older}\r\n[provider_pacing]\r\n# `)).toBe(true);
+    expect(toml.replaceAll("\r\n", "")).not.toMatch(/[\r\n]/);
+    expect(config).toEqual({ ...defaultFactorifyConfig, providerPacing: { ...defaultFactorifyConfig.providerPacing, enabled: true } });
+    expect(warnings).toEqual([]);
+    expect(setProviderPacingInConfigToml("", true).config.providerPacing.enabled).toBe(true);
+  });
+
   it("writes out the implicit default queue when the file had no [[queues]] block", () => {
     const { toml, config } = upsertQueueInConfigToml("[spend]\nenforced = false\n", {
       id: "gpu",
       kind: "resource",
       maxConcurrency: 2,
-      priorityPolicy: "priority",
       spendCapMillicents: null,
     });
     expect(toml.startsWith("[spend]\nenforced = false\n")).toBe(true);

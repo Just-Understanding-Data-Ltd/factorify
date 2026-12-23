@@ -4,58 +4,9 @@
  * created. It changes nothing itself: the control plane makes a candidate arm of an answer that was accepted.
  */
 import { Agent, agent, defineFactory, definePlugin, step, StepError, workflow } from "@factorify/sdk";
-import { type AgentChoice, AgentChoiceSchema } from "@factorify/sdk/protocol";
-import { Effect, Schema } from "effect";
-
-/** The factory whose runs are proposals, and the queue they wait in, apart from everybody else's work. */
-export const PROPOSAL_FACTORY_ID = "factorify-gepa";
-export const PROPOSAL_QUEUE_ID = "factorify-gepa";
-
-const Example = Schema.Struct({
-  runId: Schema.String,
-  title: Schema.String,
-  output: Schema.String,
-  /** Generated metric feedback for reward-based comparisons. */
-  feedback: Schema.optionalKey(Schema.String),
-});
-
-const Trace = Schema.Struct({
-  runId: Schema.String,
-  title: Schema.String,
-  /** Such as "below the pass mark" or "sent back by a reviewer". */
-  problem: Schema.String,
-  score: Schema.optionalKey(Schema.Number),
-  /** What the judge found, criterion by criterion or in its own words. */
-  findings: Schema.Array(Schema.String),
-  /** What people wrote about it. */
-  notes: Schema.Array(Schema.String),
-  /** What the agent had answered. */
-  output: Schema.optionalKey(Schema.String),
-});
-
-export const ProposalInput = Schema.Struct({
-  targetFactoryId: Schema.NonEmptyString,
-  parentArmId: Schema.NonEmptyString,
-  /** The agent whose instructions are to improve. */
-  agent: Schema.NonEmptyString,
-  /** What it is told now; empty when it has no instructions. */
-  instructions: Schema.String,
-  /** What the new instructions must leave as it is. */
-  keep: Schema.Array(Schema.String),
-  traces: Schema.Array(Trace),
-  goodExamples: Schema.Array(Example),
-  /** When "reward", traces and goodExamples are the worst and best measured runs of the same instructions. */
-  learnFrom: Schema.optionalKey(Schema.Literal("reward")),
-  /** Who proposes, from the settings as they were when the run was created. */
-  proposer: AgentChoiceSchema,
-});
-export type ProposalInput = typeof ProposalInput.Type;
-
-export const Proposal = Schema.Struct({
-  diagnosis: Schema.String.annotate({ description: "What these runs have in common that went wrong, in a few plain sentences" }),
-  instructions: Schema.String.annotate({ description: "The complete new instructions for the agent" }),
-});
-export type Proposal = typeof Proposal.Type;
+import type { AgentChoice } from "@factorify/sdk/protocol";
+import { Effect, type Schema } from "effect";
+import { asSent, Proposal, PROPOSAL_FACTORY_ID, ProposalInput } from "./proposal";
 
 /** The step whose value is the answer once it was accepted. */
 export const ACCEPTED_STEP = "accept";
@@ -75,12 +26,7 @@ const proposalProblem = (current: string, proposed: Proposal): string | undefine
   return undefined;
 };
 
-/** Text from outside, as JSON that cannot close the tag it stands in. */
-const encoded = (value: Schema.Json): string => JSON.stringify(value).replaceAll("<", "\\u003c");
-const asData = (tag: string, value: Schema.Json): string => `<${tag}>\n${encoded(value)}\n</${tag}>`;
-
-/** How many characters of the question a value takes, for whoever collects what is to be read. */
-export const promptChars = (value: Schema.Json): number => encoded(value).length;
+const asData = (tag: string, value: Schema.Json): string => `<${tag}>\n${asSent(value)}\n</${tag}>`;
 
 export const reflectionPrompt = ({ agent: name, targetFactoryId, instructions, keep, traces, goodExamples, learnFrom }: ProposalInput): string => {
   const header = [
@@ -92,7 +38,7 @@ export const reflectionPrompt = ({ agent: name, targetFactoryId, instructions, k
   if (learnFrom === "reward") {
     return [
       ...header,
-      "The two groups below are the worst and best measured runs of the same instructions.",
+      "The two groups below are the worst and best measured runs of the same settings. The instructions themselves may have been changed since the older ones were made.",
       "Worst measured runs:",
       asData("worst-measured-runs", traces),
       "Best measured runs:",

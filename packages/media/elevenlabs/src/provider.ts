@@ -18,6 +18,7 @@ import {
   elevenSoundV3,
   musicOptions,
   soundOptions,
+  speechOptions,
 } from "./models";
 
 export interface ElevenLabsOptions {
@@ -28,22 +29,6 @@ export interface ElevenLabsOptions {
 
 const API = "https://api.elevenlabs.io/v1";
 const DEFAULT_FORMAT = "mp3_44100_128";
-
-/** All the settings of the speech models. The model's own schema has refused those it does not take. */
-const speechOptions = Schema.Struct({
-  voiceId: Schema.String,
-  stability: Schema.optionalKey(Schema.Number),
-  similarity: Schema.optionalKey(Schema.Number),
-  outputFormat: Schema.optionalKey(Schema.String),
-  languageCode: Schema.optionalKey(Schema.String),
-  cloneStrength: Schema.optionalKey(Schema.Number),
-  style: Schema.optionalKey(Schema.Number),
-  speed: Schema.optionalKey(Schema.Number),
-  speakerBoost: Schema.optionalKey(Schema.Boolean),
-  previousText: Schema.optionalKey(Schema.String),
-  nextText: Schema.optionalKey(Schema.String),
-  nextRequestIds: Schema.optionalKey(Schema.Array(Schema.String)),
-});
 
 /** Leaves out what was not given: the API then uses the voice's own setting. */
 const given = (fields: Readonly<Record<string, Schema.Json | undefined>>): Schema.JsonObject =>

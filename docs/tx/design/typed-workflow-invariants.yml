@@ -23,13 +23,19 @@ architecture: |
 
   - packages/sdk/src/protocol.ts: what a worker and the control plane say to each other.
   - packages/sdk/src/journal.ts: what the engine needs from whoever runs it.
+  - packages/sdk/src/memory-run.ts: a journal in memory, for tests of workflows.
+  - packages/sdk/src/journal-rules/testing.ts: what every journal must do, as cases that are run against the one in
+    memory and against the control plane's.
   - packages/sdk (`/engine`): calls the workflow from the top, answers finished entries from the
     journal, runs the others and decides when to let go of the run.
-  - packages/application/src/control-plane/run-workflow: the only writer of the journal. Each call
+  - packages/application/src/workflows/run-workflow: the only writer of the journal. Each call
     from a worker is one transaction.
   - packages/domains/hosts/src/worker-queues.ts: worker queues, and what each uses up.
   - packages/domains/hosts/src/resource-plan.ts: when a task may start, decided for each resource.
   - packages/worker/src/queue-keeper.ts: what a worker's queues hold, and who waits for them in which order.
+  - packages/worker/src/machine-share.ts: what the workers of one machine tell each other of its GPU and
+    memory, through files.
+  - packages/worker/src/gpu-turn.ts and apps/cli/src/with-gpu.ts: a turn on the GPU for work outside a run.
   - packages/worker/src: claims runs, speaks to the control plane, and does the steps.
 
   ## One attempt
@@ -47,8 +53,9 @@ architecture: |
   A run queue is where runs wait on the control plane. A worker queue is how much of one kind of work a
   worker does at once, and names the resource its tasks use up: the GPU, the machine's processor and
   memory (`general`), or a provider's rate limit. The queues of one worker that use the GPU share it, as
-  those that use the processor do. A provider's rate limit is one queue's own. A task is a step that holds,
-  or waits for, a slot in each of its worker queues.
+  those that use the processor do. The workers of one machine share its GPU and its memory. A provider's
+  rate limit is one queue's own. A task is a step that holds, or waits for, a slot in each of its worker
+  queues.
 
 data_model: |
   - factories.workflow_name and workflow_version: the workflow new runs of the factory carry out.
@@ -60,57 +67,57 @@ data_model: |
 
 invariants:
   - id: INV-WF-001
-    rule: "The control plane shall save at most one outcome for each live entry of a run: when an entry that has finished is finished again, it shall keep the first outcome, change nothing, and answer with the first."
+    rule: "The control plane shall save at most one outcome for each live entry of a run: when an entry that has finished is finished again, by the same attempt or another, it shall keep the first outcome, answer with it, and change nothing but the cost ledger (INV-WF-007)."
     enforcement: integration_test
     subsystem: journal
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-002
     rule: "When a workflow reaches an entry the journal holds as finished, the engine shall answer with the saved outcome, a failure included, and shall not run its handler or ask for it again."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/sdk/src/engine.test.ts
   - id: INV-WF-003
-    rule: "When an attempt ends without reporting (a crash or a lost lease), the next attempt shall repeat only the steps that had started and not finished, and shall give each the idempotency key it had before, `<runId>/<step>`."
+    rule: "When an attempt ends without reporting (a crash or a lost lease), the next attempt shall repeat only the steps that had started and not finished, and shall give each the idempotency key it had before, `<runId>/<step>`. A step shall have that key also when it is done again because the run was sent back, and only the step the run was sent back to shall be given the reviewer's feedback, so that its handler can tell new work from a repeat."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/sdk/src/engine.test.ts
   - id: INV-WF-004
-    rule: "If a workflow uses one name for two entries in the same attempt, then the engine shall end the run as failed with a message that gives the name, and shall not run the second."
+    rule: "If the code of a workflow, its compensations aside, makes a mistake (it uses one name for two entries in the same attempt, a name that cannot be used, or a step inside a step), then the engine shall end the run as failed with a message that gives the name, also when the workflow's code catches that failure or it was the loser of a race. It shall not run what was asked for, shall start nothing after it but compensations, and shall run those."
     enforcement: integration_test
     subsystem: journal
-    test_ref: packages/sdk/src/engine.test.ts
+    test_ref: packages/sdk/src/mistakes.test.ts
   - id: INV-WF-005
     rule: "When a step finishes, the control plane shall save its outcome, cost, score, blockers and file in one transaction, and shall refuse a value of more than 262,144 characters of JSON."
     enforcement: integration_test
     subsystem: journal
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-006
-    rule: "The control plane shall accept open, start, finish, ask, leave and finish-run only from the worker holding the run's unexpired lease for the attempt it names, and shall answer any other caller with conflict, changing nothing but the cost ledger; on a conflict the engine shall start nothing more in that attempt."
+    rule: "The control plane shall accept open, start, finish, stop, ask, leave and finish-run only from the worker holding the run's unexpired lease for the attempt it names, also before the lease has been swept, and shall answer any other caller with conflict, changing nothing but the cost ledger; on a conflict the engine shall start nothing more in that attempt."
     enforcement: integration_test
     subsystem: leases
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-007
     rule: "The control plane shall record what a step cost exactly once for each run, attempt and step, however often it is reported, and also when the step failed, will be retried, was stopped before it ended, or was reported after the lease was lost."
     enforcement: integration_test
     subsystem: leases
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-008
     rule: "When a step fails with a retryable failure and the run has attempts left, the control plane shall save no outcome for it and queue the run again after the retry backoff; the next attempt shall do that step again and keep every finished entry."
     enforcement: integration_test
     subsystem: retries
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-009
     rule: "When a step fails and its failure is not retryable, or no attempts are left, the control plane shall save the failure as the step's outcome, and the engine shall give the workflow a StepFailed with the step's name, signature and message, which the workflow may catch."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/sdk/src/engine.test.ts
   - id: INV-WF-010
-    rule: "The retry limit shall count only failed and timed-out attempts since the run last finished an entry (a step's note is not one); an attempt that ended by waiting or by moving to another worker shall not count."
+    rule: "The retry limit shall count only failed and timed-out attempts since the run last finished a step or an eval, or was last resumed by an operator, whichever came later. A step's note shall not count as a finished step, and neither shall a review, a timer, a signal or a child run. An attempt that ended in any other way, such as by waiting, by moving to another worker or because its worker was stopped (INV-DISPATCH-009), shall not count. One that found no room at a provider shall not count for a day (INV-DISPATCH-086)."
     enforcement: integration_test
     subsystem: retries
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-011
-    rule: "The engine shall leave a run only when every branch waits, needs another worker or must retry, and every step it started has ended and been reported; it shall leave at most once in an attempt and make no other call for the run after it."
+    rule: "The engine shall leave a run only when every branch waits, needs another worker or must retry, and every step it started has ended, with the result of each that finished and the cost of each that was stopped already reported; it shall leave at most once in an attempt and make no other call for the run after it. A step that was stopped at no cost and took nothing of its worker, or that must start again on another worker, has nothing to report."
     enforcement: integration_test
     subsystem: leaving
     test_ref: packages/sdk/src/engine.test.ts
@@ -123,64 +130,59 @@ invariants:
     rule: "When a worker leaves a run to wait, the control plane shall check the waits it names in the transaction that takes the run off the worker, and shall queue the run at once if any is ready; an answer that comes later shall queue the run once. No order of answer and leave may leave the run waiting for something it already has."
     enforcement: integration_test
     subsystem: leaving
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-014
-    rule: "When a wait is asked for the first time, the control plane shall start it: set the timer, open the review, listen for the signal or create the child run. Asking again, in any attempt, shall start nothing and shall not move a timer's end."
+    rule: "When a wait is asked for the first time, the control plane shall start it: set the timer, record the review, which the factory's rule may approve at once, listen for the signal or create the child run. Asking again, in any attempt, shall start nothing and shall not move a timer's end. A review shall be put to people when the run is put down to wait for it, not before, and a run shall have at most one pending gate for each review."
     enforcement: integration_test
     subsystem: waits
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-015
-    rule: "A review shall finish only by an approval, of a person or of the factory's rule, and its value shall say which; when a person rejects the work, the control plane shall end the run as rejected and never call the workflow again."
+    rule: "A review shall finish only by an approval, of a person or of the factory's rule, and its value shall say which; when a person rejects the work, the control plane shall end the run as rejected, and shall not call the workflow again unless a person resumes the run, which asks for the review again."
     enforcement: integration_test
     subsystem: waits
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-016
     rule: "A timer shall be ready once its duration has passed since it was first asked for, never earlier, whatever restarts in between."
     enforcement: integration_test
     subsystem: waits
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-017
     rule: "When a workflow waits for a signal, the control plane shall give it the oldest signal of that name the run has not used, one sent before the workflow asked included, and shall give each signal to one entry only."
     enforcement: integration_test
     subsystem: waits
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-018
-    rule: "A child entry shall have exactly one child run, which carries on without its parent's worker. When the child ends, the entry shall finish with the child's value if it passed and with a failure if it did not, whichever way it ended."
+    rule: "A child entry shall have exactly one child run, which carries on without its parent's worker, or none when it may not be started, and then the entry shall finish at once as failed (child_refused). When the child ends, however it ends, the entry shall finish with the child's value if it passed and with a failure if it did not. A child run may have a second entry when the first did not pass and its parent was resumed (INV-DUR-059), but never two that wait at once."
     enforcement: integration_test
     subsystem: waits
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-019
-    rule: "When a person sends a run back to a finished entry X, the control plane shall forget X and every entry whose started_seq is greater than X's finished_seq, and keep every other finished entry; if X is not a finished entry of the run, it shall refuse with bad_request and change nothing."
+    rule: "When a reviewer sends a run back to a finished entry X, the control plane shall forget X and every entry whose started_seq is greater than X's finished_seq, and keep every other finished entry; if X is not a finished entry of the run that still stands, or is a step's note, it shall refuse with bad_request and change nothing."
     enforcement: integration_test
     subsystem: rewind
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-020
-    rule: "When a failed run is run again, the control plane shall also forget its failed entries. Forgotten rows shall be kept for history under another key, and shall not be answers to a replay."
+    rule: "When a run that ended without passing is run again, the control plane shall also forget its failed entries, whether or not a step is named; those of a run that passed or had not ended shall stay, unless they come after the step it goes back to. INV-DUR-020 says how entries are forgotten."
     enforcement: integration_test
     subsystem: rewind
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-021
-    rule: "When a run is sent back to a step, the control plane shall give that step alone the note and the value it had before, on every attempt until it finishes."
+    rule: "When a run is sent back to a step, the control plane shall give that step alone the note and the value it had before, on every attempt until it finishes well, also when the run is sent back to another step meanwhile."
     enforcement: integration_test
     subsystem: rewind
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-022
     rule: "When a reviewer sends a run back without naming a step, the control plane shall use the review's `rewindTo`, and otherwise the step that finished last before the review began."
     enforcement: integration_test
     subsystem: rewind
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
-  - id: INV-WF-023
-    rule: "When a run is created, the control plane shall pin its factory's workflow name and version in the run's manifest, and a later change to the factory shall not change which workflow the run carries out, a retry, a rewind or a rerun included."
-    enforcement: integration_test
-    subsystem: versions
-    test_ref: packages/application/src/control-plane/run-workflow/creation.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-024
     rule: "When a worker claims, the control plane shall never lease it a run whose pinned workflow is not in the worker's list, and shall go on to the next run it can take."
     enforcement: integration_test
     subsystem: versions
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-025
-    rule: "If two different workflows a worker is given have the same name and version, then the registry shall refuse them, naming both, before the worker claims anything."
+    rule: "If two different workflows a worker is given have the same name and version, then the registry shall refuse them, naming the name and version they share, before the worker claims anything."
     enforcement: integration_test
     subsystem: versions
     test_ref: packages/sdk/src/engine.test.ts
@@ -188,24 +190,24 @@ invariants:
     rule: "When a run leaves because its next step needs other capabilities, the control plane shall record them on the run and queue it without a backoff, shall lease it only to a worker that registered all of them and has room in each, and shall clear them when it is claimed."
     enforcement: integration_test
     subsystem: capabilities
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-027
-    rule: "When the workflow returns a value, the control plane shall end the run as passed, unless the last eval that finished turned the work down (a score below the pass mark, or a blocker) and no review was approved after it: then it shall end the run as failed, naming that eval, its score and the pass mark."
+    rule: "When the workflow returns a value, the control plane shall end the run as passed, unless the last eval that finished with a score turned the work down (a score below the pass mark the run was created with, or a blocker) and no review was approved after it: then it shall end the run as failed, naming that eval, its score and the pass mark. An eval that failed gives no verdict, so the one before it still counts. Only where a person judges the work afterwards (INV-WF-105) does no verdict fail a run."
     enforcement: integration_test
     subsystem: ending
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-028
     rule: "When the workflow fails, the control plane shall end the run as failed with the error's signature and message and shall not retry it."
     enforcement: integration_test
     subsystem: ending
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-029
-    rule: "When a run's cancellation was requested, the engine shall start no other step and shall stop the ones under way, and the control plane shall end the run as cancelled whatever the attempt reports."
+    rule: "When a run's cancellation was requested, the control plane shall start no other step or wait of it and create no child run, the engine shall stop the steps under way, and the control plane shall end the run as cancelled whatever the attempt reports."
     enforcement: integration_test
     subsystem: ending
     test_ref: packages/worker/src/create-worker.test.ts
   - id: INV-WF-030
-    rule: "A worker shall never run more steps of one capability at once than its worker queue has slots. A step shall hold room in its queues only while its handler runs, so a run that waits holds none."
+    rule: "A worker shall never run more steps of one capability at once than its worker queue has slots. A step shall hold room in its queues from just before it is started until its result is saved or the attempt is given up, and its run for a second after that at most (INV-WF-070), so a run that waits holds none."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
@@ -215,27 +217,27 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
   - id: INV-WF-032
-    rule: "A resource's limit on tasks at once shall stay between one and the slots of its queues. It shall halve for all of them together, and then not rise for a minute, when the resource is full: the host's memory for every resource, then the GPU's memory, the processor or the provider's rate limit. It shall rise by one at a time, and only while a reading shows room and every place is taken."
+    rule: "A resource's limit on tasks at once shall stay between one and the slots of its worker's queues; on the GPU it counts the tasks of all the machine's workers, and those of the others come on top of these slots. When the resource is full (the host's memory for every resource, then the GPU's memory, the processor or the provider's rate limit), the limit shall halve for all its queues together, never below one, and then not rise for a minute. After that, the limit of the processor and of a provider shall rise by one for each reading that shows room while every place is taken. The GPU's shall follow what runs there: one more than that when a reading shows room, and no more than that when it does not (INV-WF-060). Within the minute it shall only fall."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-033
-    rule: "A published file shall be stored under its run, attempt and step, so neither an attempt that has lost its lease nor another step can overwrite it, and the hash and size recorded shall be those of the bytes that were stored."
+    rule: "A published file shall be stored under its run, attempt and step, so that neither an attempt that has lost its lease nor another step can overwrite it, and the hash and size recorded shall be those of the copy that is kept, whatever becomes of the step's own file."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/worker/src/step-host.test.ts
   - id: INV-WF-034
-    rule: "A step shall publish only a regular file that is really inside the run's folder: a path or a link that leads outside it, a folder or a missing file shall fail the step. A step whose file could not be stored shall not finish; that failure is retryable."
+    rule: "A step shall publish only a regular file that is really inside the run's folder: a path or a link that leads outside it, a folder or a missing file shall fail the step. A step whose file could not be stored shall not finish. That failure shall be retryable, unless the control plane refused the file or the file could not be read, which another try would not change."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/worker/src/step-host.test.ts
   - id: INV-WF-035
-    rule: "A question that carries on a thread shall reach an agent that knows what was said up to the thread's answer and nothing said later, in the agent's own conversation when that ends there and is on this machine, and otherwise by being told of it. The thread that was carried on shall not change."
+    rule: "A question that carries on a thread shall reach an agent that knows what was said up to the thread's answer and nothing said later, in the agent's own conversation when that ends there and is on this machine, and otherwise by being told of it. What the thread holds up to its answer shall not change. An agent that cannot copy a conversation may go on in the thread's own, for one step only; any other step that carries the thread on shall be told of it instead."
     enforcement: integration_test
     subsystem: agents
     test_ref: packages/worker/src/step-host.test.ts
   - id: INV-WF-036
-    rule: "A worker shall register `agent:<instanceId>` for an instance only while it has a worker queue for agents and the instance is on, set up and has its program on that machine; every such step shall count against that one queue, unless the instance has its own."
+    rule: "A worker shall register `agent:<instanceId>` for an instance only while it has a worker queue for agents, or one of that very name, and the instance is on, set up and has its program on that machine. Every such step shall count against the queue for agents, unless the instance has its own. What an operator lists in the worker's `capabilities` shall be registered as it is."
     enforcement: integration_test
     subsystem: agents
     test_ref: packages/worker/src/agent-instances.test.ts
@@ -243,57 +245,57 @@ invariants:
     rule: "A score shall be optional: a run whose workflow finishes without a verdict passes, and a review of an `auto_approve` factory approves it, unless the factory sets `autoApproveMinScore`. When the metric `score` is recorded later, the control plane shall make it the run's score and correct the arm's reward for a passed run, without changing the run's status."
     enforcement: integration_test
     subsystem: checks
-    test_ref: packages/application/src/control-plane/use-cases/run-telemetry.test.ts
+    test_ref: packages/application/src/features/run-telemetry/use-cases.test.ts
   - id: INV-WF-038
-    rule: "A replay shall hand out finished entries one at a time in the order they finished, and an attempt shall be told of a wait that ended before any step that finished after it, so a race has the same winner every time."
+    rule: "A replay shall hand out finished entries one at a time in the order they finished, and an attempt shall be told of a wait that ended before any step that finished after it, so a race has the same winner every time. When the answer to a save is lost, that attempt shall hand the workflow nothing more: only a replay knows what was kept first."
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/order.test.ts
   - id: INV-WF-039
-    rule: "When a worker cannot renew a run's lease, it shall stop the run once the time it was last granted has passed, with every program the run started."
+    rule: "When a worker cannot renew a run's lease, it shall stop the run, with every program the run started, once the time it was last granted has passed: by the claim, which says how long the lease is, or by a renewal, and counted from when the worker asked."
     enforcement: integration_test
     subsystem: leases
     test_ref: packages/worker/src/worker-loop.test.ts
   - id: INV-WF-040
-    rule: "A worker shall keep on its disk what its steps have spent and not yet reported, and shall report it when it starts again after it was killed. The control plane shall count it once."
+    rule: "A worker shall keep on its disk, in the user's own folder for state, what its steps have spent and not yet reported. When it starts again after it was killed, it shall report that, at each start until the control plane has answered, and the control plane shall count it once."
     enforcement: integration_test
     subsystem: spend
-    test_ref: packages/worker/src/owed-spend.test.ts
+    test_ref: packages/worker/src/create-worker.test.ts
   - id: INV-WF-041
     rule: "A run shall count as at most one trial of its arm, by how it last ended: when a person resumes a run that passed or failed, the control plane shall take back the trial, the success and the reward it had counted, and count it again when it ends again. It shall never take back more than decay has left."
     enforcement: integration_test
     subsystem: checks
-    test_ref: packages/application/src/control-plane/run-workflow/arm-reward.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/arm-reward.test.ts
   - id: INV-WF-042
     rule: "When entries of a run are forgotten, the run's score and blockers shall become those of the last verdict that still stands, or none, so that a later end is not judged or rewarded by a score of work that was thrown away. A run that ends keeps the score it has, also one a person gave it after its last verdict."
     enforcement: integration_test
     subsystem: checks
-    test_ref: packages/application/src/control-plane/run-workflow/arm-reward.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/arm-reward.test.ts
   - id: INV-WF-043
-    rule: "Every picture, video or sound that a step published shall be served while the run's history is kept: also one the step did not return, a file published before the last, and one of an earlier attempt."
+    rule: "When a step publishes a file, the control plane shall have it on record before the step goes on, with its hash and size, whether or not the step returns it. A file on record shall be served for good, also when the run's history was deleted. A picture, video or sound that only an older worker's labels name shall be served while that history is kept."
     enforcement: integration_test
     subsystem: files
-    test_ref: packages/application/src/control-plane/artifacts.test.ts
+    test_ref: packages/worker/src/step-host.test.ts
   - id: INV-WF-044
     rule: "When a judge goes by criterion, the engine, not the judge, shall calculate the score, as the mean of the criteria's scores by weight, rounded exactly to one decimal, and count the failed hard blockers. A space around an id shall make no difference. An answer that leaves a criterion out, makes one up or gives one twice shall be tried again and never counted as 0, and a rubric whose criteria cannot be read shall fail the step for good before anything is asked. A judge that gives one score shall be as it is without this."
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/sdk/src/rubric.test.ts
   - id: INV-WF-045
-    rule: "An arm's reward shall equal the sum of what its runs have earned, but for decay. When a run passes, and when the metric `score` or one its factory's reward formula names is recorded for a passed run, the control plane shall calculate the run's reward from everything known and change the arm by the difference in the same transaction, whatever the order the metrics come in, how often one comes, and whether the formula changed since. What was measured before the run last went back to do finished work again shall not count. A number that is not finite shall never reach the arm, and a factory without a formula shall earn by its score alone."
+    rule: "An arm's reward shall equal the sum of what its runs have earned, but for decay. When a run passes, and when the metric `score` or one its factory's reward formula names is recorded for a passed run, the control plane shall calculate the run's reward from everything known and change the arm by the difference in the same transaction, whatever the order the metrics come in, how often one comes, and whether the formula changed since. What was measured before the run last went back to do finished work again shall not count, unless all that the run had published then (INV-WF-068) stood through it. A number that is not finite shall never reach the arm, and a factory without a formula shall earn by its score alone."
     enforcement: integration_test
     subsystem: checks
-    test_ref: packages/application/src/control-plane/run-workflow/reward-formula.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/reward-formula.test.ts
   - id: INV-WF-050
     rule: "The control plane shall delete a local file only after R2 has returned the same bytes as the file and every record of it, in one transaction, names the copy in R2; a file that no record of its run names shall be recorded then. A file that differs from its recorded hash, that changes meanwhile, or whose name in R2 is taken by other bytes shall stay as it is, and a move that stopped at any point shall be finished by a later pass."
     enforcement: integration_test
     subsystem: files
-    test_ref: packages/application/src/control-plane/local-files.test.ts
+    test_ref: packages/application/src/workflows/local-files.test.ts
   - id: INV-WF-051
     rule: "The control plane shall move only regular files that it finds, without following a link, in the attempt and attachment folders of a run that is closed and has no open run in its tree, and never a file that another run or record names but for its case or the way its letters are composed. It shall check this before it reads the file and again in the transaction that updates the records."
     enforcement: integration_test
     subsystem: files
-    test_ref: packages/application/src/control-plane/local-files.test.ts
+    test_ref: packages/application/src/workflows/local-files.test.ts
   - id: INV-WF-052
     rule: "A published file that moved to R2 shall be served at the address it had, and a step that is given its journalled `file://` address as a reference shall still read it, also when the run was sent back after it closed. When the run ends with that file again, it shall not be recorded a second time. A control plane without the settings that reach the file shall say where it is, as an error of the server."
     enforcement: integration_test
@@ -303,7 +305,7 @@ invariants:
     rule: "While move_local_files_to_r2 is off, or R2 is not set up, the control plane shall leave every local file and its records as they are."
     enforcement: integration_test
     subsystem: files
-    test_ref: packages/application/src/control-plane/local-files.test.ts
+    test_ref: packages/application/src/workflows/local-files.test.ts
   - id: INV-WF-054
     rule: "An agent that a step gives tools shall be able to call them while it answers, with input that was checked against the tool's schema first. When the input does not fit, or the tool fails or crashes, the agent shall be told why and the step shall go on. A replay of a finished step shall call none of them again."
     enforcement: integration_test
@@ -315,7 +317,7 @@ invariants:
     subsystem: agents
     test_ref: packages/sdk/src/tool.test.ts
   - id: INV-WF-056
-    rule: "When an agent cannot be given tools, a step that gives it some shall fail before the agent is started, naming the agent and the tools. An agent's program that answered without having looked at its tools shall fail the step too."
+    rule: "When an agent cannot be given tools, a step that gives it some shall fail before the agent is started, naming the agent and the tools. An agent's program that answered without having looked at its tools shall fail the step too, and that failure may be tried again."
     enforcement: integration_test
     subsystem: agents
     test_ref: packages/worker/src/step-host.test.ts
@@ -325,7 +327,7 @@ invariants:
     subsystem: agents
     test_ref: packages/providers/testing/src/contract.ts
   - id: INV-WF-060
-    rule: "Whether a task may start shall be decided for its resource as a whole. For each reading that shows room on the GPU at most one task more than ran then shall start, whichever queue it is of, so that the next reading shows what it did. Of those that wait and may start, the one that has waited longest shall go first, and one behind it may go when that one does not fit."
+    rule: "Whether a task may start shall be decided for its resource as a whole. After a reading that shows room on the GPU, at most one task more shall run there than ran when it was taken, whichever queue it is of, so that the next reading shows what that one did (INV-WF-099). Of those that wait and may start, the one that has waited longest shall go first, unless a run goes on with the room it has (INV-WF-070), and one behind it may go when that one does not fit."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
@@ -335,60 +337,275 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-062
-    rule: "When a task has waited five minutes, no other shall take the room it needs until it has started, also when its run waits on the control plane as the first in line. Of several queues it needs, the room shall be kept in one after the other, the GPU last. A task that is larger than the memory there is shall run alone."
+    rule: "When a task has waited five minutes, no other shall take the room it needs until it has started, unless a run goes on with the room it has (INV-WF-070). This holds also when its run waits on the control plane as the first in line, and when it needs several queues that each have room but not for all of them together. A run that the control plane hands over before that one shall go before it here too. Of several queues it needs, the room shall be kept in one after the other, the GPU last. A task that is larger than the memory there is shall run alone."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-063
-    rule: "A worker queue shall never stop: while its resource runs nothing else, one task of it may start whatever was read, also when nothing could be read, unless the place is kept for one that has waited too long."
+    rule: "A worker queue shall never stop: while its resource runs nothing else, one task of it may start whatever was read, also when nothing could be read, unless the place is kept for one that has waited too long, or for one of another worker of the machine that comes first and can start."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-064
-    rule: "A worker shall name to the control plane, as `available`, only the capabilities whose next task may start at once, so a queue with a free slot on a resource without room is left out. Until the control plane has answered, no step shall take room."
+    rule: "A worker shall name to the control plane, as `available`, only the capabilities whose next task may start at once, so a queue with a free slot on a resource without room is left out. When it has refused a step several of them together, it shall name these too, as one of the sets in `noRoomFor`, until it has room for all of the set at once, and the control plane shall hand it no run whose next step needs all of such a set. Until the control plane has answered, no step shall take room that was free: a run may go on with the room it has (INV-WF-070), which was not offered."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
   - id: INV-WF-065
-    rule: "An external ref shall have a unique `(system, kind, external_id)` identity while a run may hold many refs. Recording the same ref again for the same run shall change nothing; recording it for another run shall fail with conflict naming the first run."
+    rule: "An external ref shall have a unique `(system, kind, external_id)` identity, while a run may have many. Recording one again for the same run shall change nothing but name the step that made it, if none was named yet, unless a rewind had set it aside (INV-WF-068). Recording it for another run shall fail with conflict naming the first run, and one said to be made by a step that the run does not have shall be refused."
     enforcement: integration_test
     subsystem: files
-    test_ref: packages/application/src/control-plane/use-cases/refs.test.ts
+    test_ref: packages/application/src/features/refs/use-cases.test.ts
   - id: INV-WF-066
-    rule: "`publishRef` inside a step shall save its external refs in the same transaction as the step's outcome. If any ref conflicts with another run, neither the step outcome nor any ref in that step shall be committed."
+    rule: "What a step publishes with `publishRef` shall be saved in the same transaction as the step's outcome, and nothing of a step that failed. When another run has one of its refs, none of them shall be saved, and the step shall end as failed with `external_ref_conflict`, naming that run. It shall not be done again by itself, since it would publish everything once more, and the diagnosis of the run shall say so before it names the way to go on."
     enforcement: integration_test
     subsystem: files
-    test_ref: packages/application/src/control-plane/use-cases/refs.test.ts
+    test_ref: packages/application/src/features/refs/use-cases.test.ts
   - id: INV-WF-067
-    rule: "`runs.recordMetric` shall accept an external `ref` instead of `runId`, resolve the owning run, and derive `lagHours` from `publishedAt` and `observedAt` unless `lagHours` is given."
+    rule: "`runs.recordMetric` shall take a run by its `runId` or by an external `ref`, and refuse both and neither. For a ref it shall resolve the owning run, and derive `lagHours` from `publishedAt` and `observedAt` unless `lagHours` is given. What was measured before the ref was published, or at a time that has yet to come, shall be refused, but for the 5 minutes that clocks may differ: a reward goes by the latest measurement, so one dated ahead would count for good."
     enforcement: integration_test
     subsystem: checks
-    test_ref: packages/application/src/control-plane/use-cases/refs.test.ts
+    test_ref: packages/application/src/features/refs/use-cases.test.ts
   - id: INV-WF-068
-    rule: "Rewinding a run past a publishing step shall keep the old external ref marked superseded and shall refuse to credit metrics recorded via that ref to the new work; rewinding after the publishing step shall leave the ref active."
+    rule: "Rewinding a run past a publishing step shall keep the old external ref marked superseded, and shall refuse metrics recorded via that ref, since they are not of the new work. When the run then publishes the same ref again, it shall be active again, with the address and the time given then. Rewinding after the publishing step shall leave the ref active."
     enforcement: integration_test
     subsystem: rewind
-    test_ref: packages/application/src/control-plane/use-cases/refs.test.ts
+    test_ref: packages/application/src/features/refs/use-cases.test.ts
   - id: INV-WF-069
     rule: "External refs shall outlive closed-run journal pruning and remain queryable and usable for late metrics."
     enforcement: integration_test
     subsystem: retention
-    test_ref: packages/application/src/control-plane/use-cases/refs.test.ts
+    test_ref: packages/application/src/features/refs/use-cases.test.ts
+  - id: INV-WF-099
+    rule: "The GPU shall be counted for the machine and not for each worker, whatever control planes its workers work for: a task shall start there only while none of theirs runs on it, in the place of one that has ended since the last reading, or while a reading leaves room for one more that was taken at least ten seconds after the last of the tasks there started, the worker's own included. A run that goes on with the room it has (INV-WF-070) does not add a task. A GPU queue shall have its slots once for all workers that have one of that name, whatever a reading shows. Where their numbers differ, each worker shall go by the largest of its own number and those of the workers whose tasks run in it, and shall run no more of its own tasks than its own number."
+    enforcement: integration_test
+    subsystem: worker-queues
+    test_ref: packages/worker/src/machine-share.e2e.test.ts
+  - id: INV-WF-100
+    rule: "The memory that tasks say they take shall be counted over all workers of the machine, for the GPU and for `general` queues. How many `general` tasks run at once shall stay each worker's own, and so shall its provider queues."
+    enforcement: integration_test
+    subsystem: worker-queues
+    test_ref: packages/domains/hosts/src/resource-plan.test.ts
+  - id: INV-WF-101
+    rule: "The workers of one machine shall have one line for what they share. Unless a run goes on with the room it has (INV-WF-070), none shall start a task there while one of another worker has waited longer and could start, and the room that is kept for a task that has waited five minutes shall be kept by them all. A task that waits for something its own worker's tasks have, such as a slot, shall hold up no other worker."
+    enforcement: integration_test
+    subsystem: worker-queues
+    test_ref: packages/domains/hosts/src/resource-plan.test.ts
+  - id: INV-WF-102
+    rule: "A worker that was killed or hangs shall hold up the machine's other workers for a minute at most: what it runs, waits for or decides shall count only while its process lives and renews it. When the place they share cannot be read or written, a worker shall say so once and go on with its own tasks alone."
+    enforcement: integration_test
+    subsystem: worker-queues
+    test_ref: packages/worker/src/machine-share.test.ts
+  - id: INV-WF-103
+    rule: "A command that `factorify with-gpu` runs shall wait for the GPU in the same line as the steps, take a slot of the queue it names or else of `gpu:heavy`, and count for every worker of the machine until it has ended. It shall get the signals and give its exit code. When it ends or is stopped, or `with-gpu` itself is killed, what is left of its process group shall be asked once to end, and killed after ten seconds. The agents and commands of a step that has the GPU shall be told so. There, and inside another `with-gpu`, such a command shall start at once and be killed after four seconds, so that it has gone before what is around it lets the GPU go."
+    enforcement: integration_test
+    subsystem: worker-queues
+    test_ref: apps/cli/src/with-gpu.test.ts
+  - id: INV-WF-070
+    rule: "When a step ends and its run goes straight on to one that needs the same worker queues, that one shall have the room, however long others have waited, so that a run is finished before others are begun. Once a run has gone on like this for an hour, its next step shall wait in line like any other. The room shall be free at once when the run starts a step that needs something else, when another of its steps waits for the same already, when its resource has to do less, and when the attempt ends. It shall be free after a second when the run starts nothing."
+    enforcement: integration_test
+    subsystem: worker-queues
+    test_ref: packages/worker/src/queue-keeper.test.ts
+  - id: INV-WF-071
+    rule: "The run in memory that tests of workflows use shall answer every journal call as the control plane does in the same state: both shall pass one shared suite of journal rules, which says what the steps, costs, retries, waits, reviews, signals, rewinds, cancellations and ends of a run come to, and that a worker may die at any call."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/application/src/workflows/run-workflow/conformance.test.ts
+  - id: INV-WF-091
+    rule: "While a worker holds a run, it shall keep its machine from falling asleep by itself, with one program of the system for all its runs: `caffeinate` on macOS and `systemd-inhibit` on Linux. It shall stop that program when its last run has ended, and tell it to end with the worker's process. Where there is no such program the worker shall go on without it."
+    enforcement: integration_test
+    subsystem: leases
+    test_ref: packages/worker/src/machine-awake.test.ts
+  - id: INV-WF-080
+    rule: "When a step, a judge or a generated file names a `timeout`, the engine shall let each agent, command and media job that its handler calls take what is left of that time, or the call's own timeoutSec when that is shorter, and shall start none when nothing is left. What an agent, a media job or a command that names a provider reports when its time is up decides whether the step is tried again, so that what a key pays for is not bought twice. When the handler has not ended within the `timeout`, or 24 hours when it names none, the engine shall stop it, with any other command in it, keep what it had cost, and report a failure step_timeout that is tried again like any other that may pass. For a call that decides this and is still under way it shall wait 5 minutes more, as an answer is kept for some of them while the control plane is away. Without a `timeout`, a command and a media job may take 1 hour and an agent 15 minutes, or the timeoutSec they name, up to what is left of the 24 hours. The time the step waited for room shall not count."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/sdk/src/limits.test.ts
+  - id: INV-WF-081
+    rule: "When a replay asks for a name that the run's journal holds as a finished entry of another kind, the engine shall not use the saved value, and shall end the run as failed with a mistake of the workflow that gives the name and both kinds. The result that a workflow gave a deferred of its own is kept as a step and is not another kind."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/sdk/src/mistakes.test.ts
+  - id: INV-WF-082
+    rule: "When a replay starts an entry that the run's journal has never held while a finished entry of the run has not been asked for, the control plane shall record one replay_diverged event for that attempt that names the new entry and the earliest finished one left out, the run's page and its diagnosis shall say so, and the run shall go on. Nothing shall be recorded when an entry that was forgotten, as by a rewind or to try a failed step again, had started before the one left out had finished, nor where a replay of unchanged code can leave something out: the branches of a race that is decided, a step that a sibling's failure stopped, and a deferred that was answered twice."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/sdk/src/diverged.test.ts
+  - id: INV-WF-083
+    rule: "When a workflow has no step under way or waiting for room, the engine shall end its run as failed with workflow_stuck, which is not tried again and names the last finished entry it came to: after a minute when all of its code is blocked and it waits for no review, signal, timer or child run, and after an hour when a call or a clock of its own is out, whatever else it waits for. That time shall start again after each step, and in a replay after each saved answer. Its compensations shall run."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/sdk/src/limits.test.ts
+  - id: INV-WF-084
+    rule: "When a run has 5,000 entries that were not forgotten, notes included, or their outcomes take 50 MiB together, the journal shall refuse to start another, naming the limit, and shall still start, finish and answer the ones it has. From 1,000 entries or 10 MiB on, the run's diagnosis shall say how many there are."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/application/src/workflows/run-workflow/conformance.test.ts
+  - id: INV-WF-092
+    rule: "When a test replays a run's history through a workflow with `replayRun`, no step shall be carried out, and the answer shall name the earliest finished entry that was left out, what the workflow asks for next, and what the run would fail with."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/sdk/src/replay-run.test.ts
+  - id: INV-WF-093
+    rule: "When a run is cancelled, terminated or timed out, no step of a compensation of its workflow shall be carried out, also when a step that was under way then fails."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/sdk/src/effect-workflow.test.ts
+  - id: INV-WF-085
+    rule: "When a step starts that an earlier attempt started and did not finish, also when the run ended or was sent back meanwhile or the step was failed with worker_lost and the run resumed, the control plane shall say so, a handler shall be able to see it, and an agent that does the step, or answers an operator in it, shall be told that an earlier try may have left work behind."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/application/src/workflows/run-workflow/conformance.test.ts
+  - id: INV-WF-086
+    rule: "When several timers of one run are due and not finished yet, the control plane shall finish them in the order of their time, whether the clock sweep, a wait that is asked for, a signal that is sent or a worker that leaves the run is the first to look at one. A timer that is due when a signal comes shall finish before the wait which that signal answers. A decision on a review that is still open shall be taken all the same."
+    enforcement: integration_test
+    subsystem: waits
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
+  - id: INV-WF-087
+    rule: "The events and the span of a step shall hold ids, states, times, costs, scores, error signatures and the address and hash of a file it made, and never a prompt, an answer or an input. If one of them cannot be written, then the control plane shall log that, and the step shall start or keep its outcome as if it had been."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
+  - id: INV-WF-088
+    rule: "When a worker sends the same start, finish, stop, ask, leave or finish-run of an attempt again, the control plane shall change and announce nothing more than the first call did. A finished step shall answer with its first outcome, a wait with how it stands now, and a call whose attempt has ended with conflict."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
+  - id: INV-WF-089
+    rule: "When a step has noted something under a key, the control plane shall keep the note through a crash, a retry, a rerun and a send-back to that step, and the engine shall give it to every later attempt at the step and shall not do the noted work again under that key. What was not saved is no note."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/application/src/workflows/run-workflow/conformance.test.ts
+  - id: INV-WF-090
+    rule: "While a turn runs that an agent's key pays for, the worker shall keep on its disk what the agent has said it cost so far, whether the agent names a running total or the cost of each part, and when the turn ends or is cut short the step shall report that cost once."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-WF-098
+    rule: "While a step is under way or waits for room and a wait of the same run has no answer yet, the engine shall ask the journal every 5 seconds whether that wait was answered, and shall give the workflow the answer at once, so that a timer, a signal or a child run that wins a race stops the step. The asking shall change nothing in the journal and shall not keep the attempt going. A journal that cannot be reached shall be asked again, and one that says the lease is lost shall end the attempt."
+    enforcement: integration_test
+    subsystem: waits
+    test_ref: packages/sdk/src/order.test.ts
+  - id: INV-WF-095
+    rule: "When a step says that it cost an amount that is no finite number, the engine shall leave that amount out, log a warning that names the step, and save the step's result and what else it cost, also when a command of the step prints it. A media job whose provider names such a price shall count for its estimate, and a request whose estimate is no number shall be refused before it is sent."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/sdk/src/engine.test.ts
+  - id: INV-WF-096
+    rule: "When a command prints more than a step may keep, the worker shall fail the step and still count what the command says it cost, as long as it prints less than 16 times that much."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-WF-097
+    rule: "When a command names the provider it buys from, the worker shall check the run's spend limits and the allowed providers before it starts the command, as for any paid call, and shall count its cost for that provider unless the command names another. A command that names none shall start whatever the run has spent."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-WF-104
+    rule: "When something else ends a command with SIGHUP, SIGINT, SIGTERM or SIGKILL, as the system does when memory runs out, the worker shall name the signal and report a failure that is tried again. A command that names the provider it buys from, or has said what it cost, shall fail for good, as another try could pay twice."
+    enforcement: integration_test
+    subsystem: retries
+    test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-WF-105
+    rule: "Where a person judges the work afterwards (`review_after`), a review shall be finished the moment it is asked for, its value saying that nobody was asked, and a run shall end as its workflow does, whatever its verdicts say. The run shall keep the score and the blockers of its last verdict, for the person who then approves or rejects the result."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/workflows/run-workflow/journal.test.ts
+  - id: INV-WF-106
+    rule: "What a person says of a run that passed shall count for its arm in the same transaction: while the last verdict is bad, the run earns nothing, whatever its score and its metrics say then or later, and once it is good again, it earns what they say. A run that goes back to work shall be judged anew: a verdict shall not outlast a resume, unless it approved a review that still stands, and a run that passes after it was sent back shall be among those that nobody has judged."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/workflows/run-workflow/reward-formula.test.ts
+  - id: INV-WF-107
+    rule: "Who approves a factory's work shall be what a person chose last, or what its vertical says while they chose nothing. The choice shall outlast restarts and new versions of the vertical, and going back shall bring what the vertical says by then. A run shall go by the rule as it stands each time it asks for a review, and when it ends."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/features/factories/approval.test.ts
+  - id: INV-WF-108
+    rule: "A run that waits for a person already shall go on waiting when its factory's rule changes. Only when a person asks for it shall the open reviews of the factory's runs be looked at by the rule as it stands: where it passes the work, each open review of the run shall be finished as if it had been asked for then, and the run shall go on; any other run shall wait as before, and its review can still be decided. Such a run was approved by nobody, so it shall be among those that nobody has judged once it has passed."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/features/factories/approval.test.ts
+  - id: INV-WF-120
+    rule: "A run shall read its arm's settings by the schemas of the workflow version it was created with, from what the arm was set to at that time, and with the default of each setting that the arm leaves out and that has one. When they do not fit, the run shall fail before it does or asks for anything, and name the arm, each setting that does not fit and what that one allows."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/sdk/src/factory.test.ts
+  - id: INV-WF-121
+    rule: "When two factories have one id, within a vertical or in two of them, loading shall name both and say what to write. It shall refuse neither for that: the last one takes the place of the first, as it did before."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/workflows/plugins.test.ts
+  - id: INV-WF-122
+    rule: "A run whose workflow says of which types its file may be shall fail when it ends with a file of another type."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/sdk/src/factory.test.ts
+  - id: INV-WF-123
+    rule: "After the runs that a test file made of a factory's workflow, `neverUsed` shall name each criterion of the factory's rubric that no judge gave a result for, and each setting of its arms, or with a default in its workflow, that the workflow's code read in none of them. It shall name nothing that one of those runs used, nor a setting that it could not follow."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/sdk/src/testing.test.ts
+  - id: INV-WF-124
+    rule: "The control plane shall keep with each factory what its workflow says of a run's input, of its output and of an arm's settings, as the vertical said it when it was last loaded: with what is written of each field, and with what a setting is when an arm leaves it out, unless that is only known as a run begins. What a workflow does not say, or no JSON Schema can, is not known, and nothing shall be refused or warned of for its sake."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/workflows/plugins.test.ts
+  - id: INV-WF-125
+    rule: "An arm whose settings its workflow cannot read shall not be stored when its vertical is loaded, and the reason shall name the arm, the setting and what is allowed. An arm that was stored before and no longer fits shall be named each time, and keep its settings. A setting that the workflow does not have shall be hinted at, and the arm works as before."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/workflows/plugins.test.ts
+  - id: INV-WF-126
+    rule: "A run that its factory's workflow could only fail to read shall be refused when it is asked for: by a push, a topic, a schedule, a webhook or a parent run. The refusal shall say all that is wrong with the input, and nothing shall be written. A schedule or a webhook of which no run could ever be read shall be refused when it is saved, and shall say so when a new version of the workflow makes it so. No input that the workflow can read shall be refused, none that makes no new run, and none while it is not known what the workflow takes."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/workflows/run-workflow/creation.test.ts
+  - id: INV-WF-127
+    rule: "An arm that a person or a proposal makes shall not be saved when the factory's workflow cannot read its settings, and the refusal shall say which, and what is allowed. One that a person makes shall also be refused for a setting that neither the workflow nor another arm of the factory has. No proposal shall be asked for on the ground of an arm that its workflow cannot read."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/features/bandits/use-cases.test.ts
+  - id: INV-WF-128
+    rule: "What a new arm of a factory is offered to set (`payloadFields`) shall be the settings that its workflow declares, each with its choices, with what the workflow says of it, and with what it is when an arm leaves it out, or else with a value that an arm has. Only while the workflow declares none shall it be guessed from what the factory's arms set already."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/domains/factories/src/payload-schema.test.ts
+  - id: INV-WF-129
+    rule: "`factories.get` shall answer with one factory whole: its workflow, the JSON Schemas of a run's input and result and of an arm's settings, what one good run makes, its agents, its rubric with each criterion, its arms with their settings and status, who approves its work, its reward, what may be improved, and how it is reviewed. Nothing of it shall be JSON as text. What the factory's code does not say shall be null, or absent, and never a guess."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/features/factories/use-cases.test.ts
+  - id: INV-WF-072
+    rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/application/src/workflows/run-workflow/histories.test.ts
 
 failure_modes:
-  - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."
+  - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."
+  - "A workflow waits between its steps for something that never comes: it would hold its worker for ever, so its run is ended (INV-WF-083). That is so while another branch waits for a review, a signal, a timer or a child run as well: nobody is asked for that review before the attempt has ended."
+  - "A run that is cancelled still ends the step under way. When that step fails, the workflow has failed, so the code of its compensations begins, but no step of them is carried out (INV-WF-093). What undoes something therefore belongs in a step."
+  - "A run has 5,000 entries, or 50 MiB of outcomes, and asks for another: it fails, and a compensation can start no step either (INV-WF-084)."
+  - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key and is told that it was started before (INV-WF-085)."
   - "A review is answered while the worker is putting the run down: the run is queued again at once (INV-WF-013)."
-  - "A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-WF-023, INV-WF-024)."
+  - "A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-DUR-006, INV-WF-024)."
   - "A step that must not be retried failed: the run fails, and a person can run it again from that step (INV-WF-020)."
-  - "Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. Nothing detects this, so docs/WORKFLOWS.md forbids it."
+  - "A worker hangs while it has the GPU, and goes on after the others stopped counting it (INV-WF-102): its task then runs beside theirs until it ends. They count it again from its next renewal."
+  - "A machine sleeps all the same, as when its lid is closed (INV-WF-091): the lease runs out, the run goes back to the queue, and when the machine wakes, its worker stops the step that was under way (INV-WF-039). That step is done and paid for again."
+  - "`factorify with-gpu` is killed with SIGKILL: its command is told to end (INV-WF-103) but no longer counts, so another task may start beside it on the GPU for the ten seconds it has at most."
+  - "Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. When it leaves out something finished, that is recorded and shown, but the run goes on and may do paid work again (INV-WF-082). When nothing is left out, or while code of the workflow's own is under way, it is not seen, so docs/WORKFLOWS.md forbids it."
+  - "A worker is killed while an agent works that names its price only at the end of a turn, as Claude Code does: nothing is known of what that turn cost, so nothing is reported (INV-WF-090)."
+  - "A step publishes three files and returns the last: the others were found by labels that a worker adds only when it can, and only under names of a certain kind. Prevented by INV-WF-043."
 
 edge_cases:
   - "A passed run that nothing scored gives its arm the whole reward, as passing is all that is known of it."
   - "An entry that started before X finished cannot have used X's value, so going back to X keeps it, even if it finished later."
-  - "A timer, signal or child run that was forgotten starts again: the timer runs from the beginning, the signal has to be sent again, and a new child run is created."
+  - "A timer, signal or child run that was forgotten starts again: the timer runs from the beginning, the signal has to be sent again, and a new child run is created, unless the run goes on with the one it had (INV-DUR-059)."
   - "A verdict a workflow ignores still counts at the end: a later passing eval or an approval has to answer it."
   - "An approval by the factory's rule answers an earlier verdict just as a person's does."
   - "A step without needs takes no room in a worker queue."
+  - "Workers of different users, or in different containers, do not see each other, so a GPU they share is counted for each apart."
   - "A step may keep notes, named `<step>##<key>`, while it is under way, such as the id of a job it paid for. They survive a crash, but are no progress for the retry limit, and a run cannot be sent back to one."
 
 retention: |
@@ -399,9 +616,14 @@ testing_strategy: |
   Every test that proves an invariant carries a `// @spec INV-WF-NNN` comment on the line above its
   `it(...)`.
 
-  The engine is tested against the in-memory journal, with no server. The control plane's half is tested
+  The engine is tested against the in-memory journal, with no server. That journal and the control plane's
+  pass one suite of rules (INV-WF-071), so what a test of a workflow says holds in production. Both also carry out
+  random workflows while workers die, leases run out, calls get lost and answers come at any time (INV-WF-072): the two
+  `histories.test.ts` files try some seeds in every test run, and `FIRST_SEED=1 HISTORIES=20000 pnpm exec vitest run <file>`
+  searches further. A failure prints the shortest history found and the command that repeats it. The control plane's half is tested
   through its use cases on a real SQLite database. The worker's tests run its real loop against the real
   control plane over HTTP, with commands that are small Node programs and an agent CLI replaced by a
   script. The plan for a resource is pure and tested alone. The `*.e2e.test.ts` files of packages/worker and apps/cli
   carry whole runs from the queue to their end, the latter with `factorify worker start` as a process that is
-  killed.
+  killed. In `machine-share.e2e.test.ts` several processes share the GPU of one machine instead, and one of
+  them is killed or hangs.

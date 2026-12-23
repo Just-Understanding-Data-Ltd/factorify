@@ -1,4 +1,4 @@
-import { Effect, Exit, Schema } from "effect";
+import { Cause, Effect, Exit, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { agent, ArtifactSchema, askAgent, command, humanReview, isWorkflow, judge, publishFile, runChild, sleep, step, StepContext, StepError, StepFailed, waitForSignal, workflow, type WorkflowRun } from "./index";
 import { testWorkflow } from "./testing";
@@ -81,6 +81,31 @@ describe("an author's workflow", () => {
       }),
     ));
 
+  it("gives what the review page asked for to the workflow, and to the step the run goes back to", () =>
+    run(
+      Effect.gen(function* () {
+        const asked: Array<string> = [];
+        const film = workflow("film", { version: 1, input: Topic }, () =>
+          Effect.gen(function* () {
+            yield* agent("cut", { prompt: "Cut it" });
+            const { by, note, tags, data } = yield* humanReview("look", { rewindTo: "cut", page: "film" });
+            return { by, note: note ?? null, tags: tags ?? null, data: data ?? null };
+          }),
+        );
+        const test = yield* testWorkflow(film, { input, agent: ({ prompt }) => (asked.push(prompt), "a cut") });
+        yield* test.sendBack("cut", "Fix the hands", { tags: ["hands", "sound"], data: { likeness: 2 } });
+        expect(asked[1]).toBe(
+          'Cut it\n\nYour previous version:\na cut\n\nIt was sent back with this note:\nFix the hands\n\nThe reviewer marked it: hands, sound\n\nThe reviewer\'s own fields:\n{"likeness":2}',
+        );
+        yield* test.sendBack("cut", "", { data: { likeness: 3 } });
+        expect(asked[2]).toMatch(/It was sent back\.\n\nThe reviewer's own fields:\n{"likeness":3}$/);
+        expect(yield* test.approve("look", { note: "Yes", tags: ["ready"], data: { likeness: 5 } })).toEqual({
+          status: "finished",
+          value: { by: "tester", note: "Yes", tags: ["ready"], data: { likeness: 5 } },
+        });
+      }),
+    ));
+
   it("lets a workflow rework with a loop and numbered names", () =>
     run(
       Effect.gen(function* () {
@@ -108,6 +133,7 @@ describe("an author's workflow", () => {
         const judged = workflow("judged", { version: 1, input: Topic }, () => judge("judge", { handler: Effect.map(askAgent({ prompt: "Judge" }), ({ value }) => value) }));
         const test = yield* testWorkflow(judged, {
           input,
+          maxAttempts: 3,
           agent: () => {
             asked += 1;
             return "It is lovely";
@@ -115,6 +141,28 @@ describe("an author's workflow", () => {
         });
         expect(asked).toBe(3);
         expect(test.state()).toMatchObject({ status: "failed", error: { signature: "no_verdict" } });
+      }),
+    ));
+
+  // @spec INV-WF-027
+  it("ends failed when its last verdict turns the work down, until a review or the factory's rule passes it", () =>
+    run(
+      Effect.gen(function* () {
+        const reviewed = workflow("reviewed", { version: 1, input: Topic }, () =>
+          Effect.gen(function* () {
+            const { passed } = yield* judge("judge", { prompt: "Judge" });
+            if (!passed) return "as it is";
+            const { by } = yield* humanReview("approve");
+            return by;
+          }),
+        );
+        const judged = (score: number) => testWorkflow(reviewed, { input, agent: () => ({ score }), passMark: 80, approvalMode: "auto_approve", autoApproveMinScore: 90 });
+        expect((yield* judged(79)).state()).toEqual({
+          status: "failed",
+          error: { signature: "below_pass_mark", message: '"judge" scored 79 with 0 blockers; the pass mark is 80 with none' },
+        });
+        expect((yield* judged(89)).state()).toEqual({ status: "waiting", waitingFor: ["approve"] });
+        expect((yield* judged(90)).state()).toEqual({ status: "finished", value: "system:auto_approve" });
       }),
     ));
 
@@ -128,7 +176,7 @@ describe("an author's workflow", () => {
           Effect.gen(function* () {
             yield* sleep("cooldown", "3 hours");
             const reply = yield* waitForSignal("reply", Schema.Struct({ on: Schema.Date }));
-            const child = yield* runChild("clip", clip, { factoryId: "clips", title: "A clip", input: { at: reply.on } });
+            const child = yield* runChild("clip", clip, { factoryId: "clips", title: "A clip", input: { at: reply.on }, parentClosePolicy: "abandon" });
             return child.made;
           }),
         );
@@ -138,7 +186,7 @@ describe("an author's workflow", () => {
         expect(yield* test.passTime("1 hour")).toEqual({ status: "waiting", waitingFor: ["reply"] });
         const day = "2026-02-03T00:00:00.000Z";
         expect(yield* test.signal("reply", { on: day })).toEqual({ status: "waiting", waitingFor: ["clip"] });
-        expect(test.entries().at(-1)?.wait).toEqual({ kind: "child", name: "clip", factoryId: "clips", title: "A clip", input: { at: day } });
+        expect(test.entries().at(-1)?.wait).toEqual({ kind: "child", name: "clip", factoryId: "clips", title: "A clip", input: { at: day }, parentClosePolicy: "abandon" });
         expect(yield* test.finishChild("clip", { made: day })).toEqual({ status: "finished", value: new Date(day) });
       }),
     ));
@@ -155,8 +203,27 @@ describe("an author's workflow", () => {
         const failed = yield* testWorkflow(parent, { input });
         expect(yield* failed.failChild("child", { signature: "x", message: "no luck" })).toEqual({ status: "finished", value: "child: no luck" });
 
-        const signalled = yield* testWorkflow(workflow("signalled", { version: 1, input: Topic }, () => waitForSignal("reply", Schema.Number)), { input });
-        expect(yield* signalled.signal("reply", "seven")).toMatchObject({ status: "failed", error: { signature: "value_unreadable" } });
+        // What a workflow checks besides cannot be said to whoever sends the signal.
+        const even = Schema.Number.pipe(Schema.check(Schema.makeFilter((n: number) => n % 2 === 0)));
+        const signalled = yield* testWorkflow(workflow("signalled", { version: 1, input: Topic }, () => waitForSignal("reply", even)), { input });
+        expect(yield* signalled.signal("reply", 7)).toMatchObject({ status: "failed", error: { signature: "value_unreadable", step: "reply" } });
+        // Run again, it waits for another one.
+        expect(yield* signalled.rerun).toEqual({ status: "waiting", waitingFor: ["reply"] });
+        expect(yield* signalled.signal("reply", 8)).toEqual({ status: "finished", value: 8 });
+      }),
+    ));
+
+  // @spec INV-DUR-052
+  it("says what value a signal takes, and ends a test that sends another", () =>
+    run(
+      Effect.gen(function* () {
+        const counted = workflow("counted", { version: 1, input: Topic }, () => waitForSignal("reply", Schema.Struct({ pages: Schema.Int })));
+        const test = yield* testWorkflow(counted, { input });
+        expect(test.entries()).toMatchObject([{ wait: { accepts: { schema: { type: "object", properties: { pages: { type: "integer" } } } } } }]);
+        const refused = yield* Effect.flip(Effect.sandbox(test.signal("reply", { pages: "ten" })));
+        expect(Cause.pretty(refused)).toContain('The signal "reply" was refused');
+        expect(test.state()).toEqual({ status: "waiting", waitingFor: ["reply"] });
+        expect(yield* test.signal("reply", { pages: 10 })).toEqual({ status: "finished", value: { pages: 10 } });
       }),
     ));
 
@@ -192,7 +259,7 @@ describe("an author's workflow", () => {
           },
         });
         expect(ran).toEqual(["render Tides < scene"]);
-        expect(test.state()).toMatchObject({ status: "finished", value: { uri: "memory://out.mp4" } });
+        expect(test.state()).toMatchObject({ status: "finished", value: { uri: "memory://out.mp4", mimeType: "video/mp4" } });
       }),
     ));
 
@@ -288,7 +355,7 @@ describe("types", () => {
     expectTypeOf<Takes<Workflow, [string, Input & { output: typeof Schema.Date }, () => Effect.Effect<Date>]>>().toEqualTypeOf<true>();
     expectTypeOf<Takes<Workflow, [string, Input, () => Effect.Effect<Date>]>>().toEqualTypeOf<false>();
     expectTypeOf<Takes<Workflow, [string, Input, () => Effect.Effect<{ run: () => number }>]>>().toEqualTypeOf<false>();
-    type WorkflowToDate = typeof workflow<typeof input, typeof input, Date, Date, never>;
+    type WorkflowToDate = typeof workflow<typeof input, typeof input, never, Date, Date>;
     expectTypeOf<Takes<WorkflowToDate, [string, Input & { output: typeof Schema.Date }, () => Effect.Effect<Date>]>>().toEqualTypeOf<true>();
     expectTypeOf<Takes<WorkflowToDate, [string, Input & { output: typeof Schema.Date }, () => Effect.Effect<string>]>>().toEqualTypeOf<false>();
   });

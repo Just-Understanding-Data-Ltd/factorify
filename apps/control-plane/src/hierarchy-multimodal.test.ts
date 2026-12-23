@@ -1,15 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig } from "@factorify/config";
-import {
-  makeSqliteWorkflowOrchestrator,
-  openSqliteDb,
-  runMigrations,
-} from "@factorify/application/control-plane";
-import { must } from "@factorify/testing/testing";
-import { articleWorker, Claimed, postJson, readJson, testServers } from "./test-http";
+import { articleWorker, boot, postJson, readJson } from "./testing";
 
 const PNG_1X1 = Buffer.from(
   "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000000020001e221bc330000000049454e44ae426082",
@@ -17,9 +10,7 @@ const PNG_1X1 = Buffer.from(
 );
 const FAKE_MP4 = Buffer.from("000000186674797069736f6d0000020069736f6d69736f32", "hex");
 
-describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.toml & Provider Pacing", () => {
-  const { boot } = testServers();
-
+describe("Sub-Workflows, Multimodal Agent Resume & config.toml", () => {
   it("bootstraps documented config.toml (spend caps OFF) and syncs newly created queues without spend cap", async () => {
     const { base, dir } = await boot();
     const cfgRes = await fetch(`${base}/v1/config`);
@@ -29,13 +20,11 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
       Schema.Struct({
         config: Schema.Struct({
           spend: Schema.Struct({ enforced: Schema.Boolean, perRunMaxMillicents: Schema.NullOr(Schema.Number) }),
-          providerPacing: Schema.Struct({ enabled: Schema.Boolean }),
         }),
       }),
     );
     expect(cfgJson.config.spend.enforced).toBe(false);
     expect(cfgJson.config.spend.perRunMaxMillicents).toBeNull();
-    expect(cfgJson.config.providerPacing.enabled).toBe(false);
 
     // Create a new queue -> no spend cap by default, persisted to SQLite & synced to config.toml
     const qRes = await postJson(`${base}/v1/queues`, { id: "video-render", kind: "resource", maxConcurrency: 2 });
@@ -57,7 +46,7 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     expect(tomlText).toContain("no spend cap");
   });
 
-  it("supports nested sub-workflows, Temporal activities, multimodal uploads, security checks, and T3 resume vs fork", async () => {
+  it("supports nested sub-workflows, multimodal uploads, security checks, and T3 resume vs fork", async () => {
     const { base } = await boot({ workerBearerToken: "test-worker-secret" });
 
     // Push two root runs
@@ -70,11 +59,10 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     });
     expect(pushRes.status).toBe(200);
 
-    // worker-1 claims the root, so it holds the lease its activity writes name.
-    const workerAuth = { Authorization: "Bearer test-worker-secret" };
-    await postJson(`${base}/v1/workers/register`, { workerId: "worker-1", hostSlug: "studio", name: "Studio", capabilities: [], workflows: ["article@1"] }, workerAuth);
-    const claimed = await readJson(postJson(`${base}/v1/workers/worker-1/claim`, {}, workerAuth), Claimed);
-    expect(claimed.job).toMatchObject({ id: "run_root_1", attempts: 1 });
+    // worker-1 claims the root, so it can finish it below.
+    const worker = articleWorker(base, "worker-1", "test-worker-secret");
+    await worker.register();
+    expect(await worker.claim()).toMatchObject({ id: "run_root_1", attempts: 1 });
 
     // Spawn child & grandchild sub-workflows
     const childRes = await postJson(`${base}/v1/runs/run_root_1/children`, {
@@ -98,31 +86,8 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     });
     expect(grandRes.status).toBe(201);
 
-    // Record Temporal-style activities for the claimed attempt (one failed, then one completed)
-    const act1 = await postJson(`${base}/v1/runs/run_root_1/activities`, {
-      stageId: "generate",
-      activityName: "generate-script",
-      activityKind: "agent",
-      status: "failed",
-      workerId: "worker-1",
-      attempt: 1,
-      failureJson: '{"message":"timeout"}',
-    }, { Authorization: "Bearer test-worker-secret" });
-    expect(act1.status).toBe(200);
-    const act2 = await postJson(`${base}/v1/runs/run_root_1/activities`, {
-      stageId: "generate",
-      activityName: "generate-script",
-      activityKind: "agent",
-      status: "completed",
-      workerId: "worker-1",
-      attempt: 1,
-      durationMs: 1240,
-      outputJson: '{"ok":true}',
-    }, { Authorization: "Bearer test-worker-secret" });
-    expect(act2.status).toBe(200);
-    // The attempt finishes, so the operator can resume the run below.
-    const done = await postJson(`${base}/v1/workers/worker-1/complete`, { runId: "run_root_1", attempt: 1, stageId: "generate", ok: true, durationMs: 1300 }, workerAuth);
-    expect(done.status).toBe(200);
+    // The run ends, so the operator can resume it below.
+    expect(await worker.finish("run_root_1", 1)).toEqual({ status: "passed" });
 
     // Upload valid PNG & MP4 attachments
     const pngUp = await fetch(`${base}/v1/runs/run_root_1/attachments?filename=ref.png`, {
@@ -240,14 +205,14 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     );
     expect(hrJson.childrenTree[0]?.id).toBe("run_child_1");
     expect(hrJson.childrenTree[0]?.children[0]?.id).toBe("run_grand_1");
-    expect(hrJson.activities.length).toBeGreaterThanOrEqual(4);
+    expect(hrJson.activities.length).toBeGreaterThanOrEqual(2);
 
     const hierGrand = await fetch(`${base}/v1/runs/run_grand_1/hierarchy`);
     expect(hierGrand.status).toBe(200);
     const hgJson = await readJson(hierGrand, Schema.Struct({ breadcrumb: Schema.Array(Schema.Struct({ id: Schema.String })) }));
     expect(hgJson.breadcrumb.map((b) => b.id)).toEqual(["run_root_1", "run_child_1", "run_grand_1"]);
 
-    // T3-style live streaming items (delta append + tool call + context compaction)
+    // T3-style live streaming items (delta append)
     const st1 = await postJson(`${base}/v1/runs/run_root_1/stream-events`, {
       itemId: "itm_msg_1",
       sessionId: "ses_canon_1",
@@ -272,108 +237,5 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     expect(st2.status).toBe(200);
     const st2Json = await readJson(st2, Schema.Struct({ item: Schema.Struct({ detail_text: Schema.String }) }));
     expect(st2Json.item.detail_text).toBe("Analyzing hook pacing.");
-
-    const cmpRes = await postJson(`${base}/v1/runs/run_root_1/compact`, { sessionId: "ses_canon_1", stageId: "generate" });
-    expect(cmpRes.status).toBe(200);
-    const cmpJson = await readJson(cmpRes, Schema.Struct({ beforeTokens: Schema.Number, afterTokens: Schema.Number }));
-    expect(cmpJson.beforeTokens).toBe(64000);
-    expect(cmpJson.afterTokens).toBeLessThan(64000);
-
-    // Provider quota pacing endpoints
-    const pqPost = await postJson(`${base}/v1/bandits/provider-quotas`, {
-      providerId: "claude",
-      weeklyRemainingPct: 80,
-      weeklyResetAt: "2026-12-28T00:00:00Z",
-    });
-    expect(pqPost.status).toBe(200);
-    const pqGet = await fetch(`${base}/v1/bandits/provider-quotas`);
-    expect(pqGet.status).toBe(200);
-    const pqJson = await readJson(pqGet, Schema.Struct({ quotas: Schema.Array(Schema.Struct({ provider_id: Schema.String })) }));
-    expect(pqJson.quotas[0]?.provider_id).toBe("claude");
-  });
-
-  it("unifies generic workflow signals (await/deliver and buffer-before-await)", async () => {
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
-    const workflow = makeSqliteWorkflowOrchestrator(db, () => defaultFactorifyConfig.runs);
-    const ts = new Date().toISOString();
-
-    db.raw
-      .prepare(
-        `INSERT INTO factory_runs (id, factory_id, queue_id, arm_id, title, input_sha256, status, current_stage, priority, manifest_json, cost_millicents, attempts, leased_by_worker, lease_expires_at, created_at, updated_at)
-         VALUES ('run_sig_1', 'example-editorial', 'q_sig', 'default', 'Signal Test Run', 'sha_sig_1', 'running', 'build', 'normal', '{}', 0, 1, 'w1', '2099-01-01T00:00:00.000Z', ?, ?)`,
-      )
-      .run(ts, ts);
-
-    // 1. Await-before-signal -> waiting -> deliver fulfills waiter
-    const wait1 = await Effect.runPromise(
-      workflow.awaitSignal({ runId: "run_sig_1", signalName: "override_params", stageId: "build", awaiter: { workerId: "w1", attempt: 1 } }),
-    );
-    expect(wait1.status).toBe("waiting");
-
-    const sent1 = await Effect.runPromise(
-      workflow.sendSignal({
-        runId: "run_sig_1",
-        signalName: "override_params",
-        payloadJson: JSON.stringify({ temperature: 0.35 }),
-        sender: "operator",
-        note: "Tighten tone",
-      }),
-    );
-    expect(sent1.matchedWaiter).toBe(true);
-    expect(sent1.signal.id).toBe(wait1.signal.id);
-    expect(sent1.signal.status).toBe("delivered");
-
-    // 2. Signal-before-await -> buffered as delivered -> await consumes immediately
-    const sent2 = await Effect.runPromise(
-      workflow.sendSignal({
-        runId: "run_sig_1",
-        signalName: "inject_feedback",
-        payloadJson: JSON.stringify({ feedback: "Keep hook under 2.5s" }),
-      }),
-    );
-    expect(sent2.matchedWaiter).toBe(false);
-    expect(sent2.signal.status).toBe("delivered");
-
-    const consumed = await Effect.runPromise(
-      workflow.awaitSignal({ runId: "run_sig_1", signalName: "inject_feedback", awaiter: { workerId: "w1", attempt: 1 } }),
-    );
-    expect(consumed.status).toBe("resolved");
-    expect(consumed.signal.status).toBe("consumed");
-    expect(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(consumed.signal.payload_json)).toEqual({ feedback: "Keep hook under 2.5s" });
-
-    await Effect.runPromise(db.close());
-  });
-
-  it("answers a workflow's review with a human_approval signal: the waiter, the gate and the run move together", async () => {
-    const { srv, base } = await boot();
-    const post = (path: string, body: object) => fetch(`${base}${path}`, { method: "POST", body: JSON.stringify(body) });
-    await post("/v1/queues/q/push", { factoryId: "example-editorial", items: [{ runId: "r1", title: "Review me", payloadJson: "{}" }] });
-    const worker = articleWorker(base, "w1");
-    await worker.register();
-    await worker.claim();
-    await worker.call("ask-wait", "r1", 1, { wait: { kind: "review", name: "final-review" } });
-    await worker.call("leave-run", "r1", 1, { because: { reason: "waiting", names: ["final-review"] } });
-
-    const [gate] = await Effect.runPromise(srv.workflow.listPendingApprovals());
-    const approvalId = must(gate, "a pending approval").id;
-    const waiter = (await Effect.runPromise(srv.workflow.listSignalsForRun("r1"))).find((s) => s.signal_name === "human_approval:final-review");
-    expect(waiter).toMatchObject({ status: "waiting", approval_id: approvalId });
-
-    const sent = await Effect.runPromise(
-      srv.workflow.sendSignal({
-        runId: "r1",
-        signalName: "human_approval",
-        payloadJson: JSON.stringify({ decision: "approved", reviewer: "reviewer-1", note: "Looks crisp" }),
-      }),
-    );
-    // The review is answered, and the workflow carries on from there.
-    expect(sent).toMatchObject({ matchedWaiter: true, resolvedApprovalId: approvalId, nextRunStatus: "queued" });
-    expect(await Effect.runPromise(srv.execRepo.getRun("r1"))).toMatchObject({ status: "queued", human_verdict: "good" });
-    expect(await Effect.runPromise(srv.workflow.listPendingApprovals())).toEqual([]);
-    expect(await worker.claim()).toMatchObject({ id: "r1", attempts: 2 });
-    expect(await worker.call("open-run", "r1", 2)).toMatchObject({
-      finished: [{ name: "final-review", outcome: { ok: true, value: { by: "reviewer-1", note: "Looks crisp", automatic: false } } }],
-    });
   });
 });

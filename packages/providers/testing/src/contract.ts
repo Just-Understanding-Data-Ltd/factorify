@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -6,6 +6,7 @@ import {
   boundedTurn,
   type OptionDescriptor,
   type ProviderInstance,
+  type ProviderLimit,
   type ProviderModel,
   REASONING_LEVELS,
   type TurnFailure,
@@ -85,7 +86,18 @@ export const tryTurn = async (provider: AgentProvider, standIn: MakeStandIn, sce
   return { ...agent, instance: request, home: request.host.home, workspacePath: request.workspacePath, outputs, turn, run: () => Effect.runPromise(Effect.result(turn)) };
 };
 
+/** What a provider that can tell its limits says of them. */
+export const limitsOf = (provider: AgentProvider, { instance }: TurnTrial): Promise<Result.Result<ReadonlyArray<ProviderLimit>, TurnFailure>> =>
+  Effect.runPromise(Effect.result(provider.limits?.(instance) ?? Effect.die(`${provider.info.displayName} cannot tell its limits`)));
+
 const filesIn = (folder: string): ReadonlyArray<string> => readdirSync(folder, { recursive: true, encoding: "utf8" }).sort();
+
+/** All that the files of a folder say. */
+const textIn = (folder: string): string =>
+  filesIn(folder)
+    .map((name) => join(folder, name))
+    .flatMap((path) => (lstatSync(path).isFile() ? [readFileSync(path, "utf8")] : []))
+    .join("\n");
 
 /** Every value a setting takes, each asked for the way a caller would. */
 const valuesOf = (option: OptionDescriptor): ReadonlyArray<{ readonly value: string | boolean; readonly wanted: WantedSettings }> => {
@@ -128,6 +140,11 @@ export const describeProvider = (
   const goneBy = async (trial: TurnTrial) => vi.waitFor(() => expect(trial.isRunning()).toBe(false), { timeout: 500 });
 
   describe(`${info.displayName} as a provider`, { timeout: 30_000 }, () => {
+    it("refuses a key for another address, unless it says that it takes one", () => {
+      const refusal = provider.missingSetup({ apiKey: OPERATOR_KEY, baseUrl: "https://gateway.test" });
+      expect(refusal === undefined).toBe(info.takesBaseUrl === true);
+    });
+
     it("answers a first turn, handing on what it says as it says it", async () => {
       const trial = await attempt("answers");
       const ended = await trial.run();
@@ -240,16 +257,6 @@ export const describeProvider = (
       expect(trial.seen()).toContain(OPERATOR_KEY);
     });
 
-    it("takes images only when it says so", async () => {
-      const path = join(temporaryFolder(), "photo.png");
-      writeFileSync(path, "pixels");
-      const trial = await attempt("answers", { images: [{ path, mimeType: "image/png" }] });
-      const ended = await trial.run();
-      expect(ended._tag).toBe(capabilities.images ? "Success" : "Failure");
-      expect(trial.seen().includes(Buffer.from("pixels").toString("base64"))).toBe(capabilities.images);
-      if (!capabilities.images) expect(trial.seen()).toBe("");
-    });
-
     const toolThat = (call: TurnTool["call"]): TurnTool => ({
       name: GIVEN_TOOL.name,
       description: "The price of a product",
@@ -271,15 +278,28 @@ export const describeProvider = (
     // @spec INV-WF-057
     it.runIf(capabilities.tools)("lends the agent the turn's tools, for as long as the turn lasts, and shows its calls", async () => {
       const given: Array<string> = [];
-      const tool = toolThat((input) => Effect.sync(() => (given.push(JSON.stringify(input)), { text: "It costs 12 euros", isError: false })));
+      /** What the agent's files say while it works: some go when the turn ends. */
+      let files = "";
+      const tool = toolThat((input) =>
+        Effect.sync(() => {
+          given.push(JSON.stringify(input));
+          files = [trial.home, trial.instance.host.isolatedHome, trial.workspacePath].map(textIn).join("");
+          return { text: "It costs 12 euros", isError: false };
+        }),
+      );
       const trial = await attempt("uses a tool", { tools: [tool] });
       expect(await trial.run()).toMatchObject({ _tag: "Success", success: { text: "It costs 12 euros" } });
       expect(given).toEqual([JSON.stringify(GIVEN_TOOL.input)]);
-      const events = trial.outputs.flatMap((output) => output.events);
-      expect(events.some(({ itemType, title, status }) => itemType === "mcp_tool_call" && title?.includes(tool.name) && status !== "failed")).toBe(true);
+      const shown = trial.outputs.flatMap((output) => output.events).filter(({ itemType, title }) => itemType === "mcp_tool_call" && title.includes(tool.name));
+      expect(shown[0]?.status).toBe("inProgress");
+      // What the transcript has of it in the end: what was asked, what came of it, and that it is over.
+      const kept = shown.reduce((before, event) => ({ ...before, ...event }));
+      expect(kept).toMatchObject({ status: "completed", detailText: "It costs 12 euros" });
+      expect(kept.payloadJson).toContain(`"input":${JSON.stringify(GIVEN_TOOL.input)}`);
       // Others on the machine can read a program's arguments, but not its environment.
       const token = serverOf(trial)?.token;
       if (token !== undefined) expect(trial.seen().split(token)).toHaveLength(2);
+      if (token !== undefined) expect(files).not.toContain(token);
       await goneBy(trial);
       await isGone(trial);
     });
@@ -297,6 +317,7 @@ export const describeProvider = (
       await isGone(trial);
     });
 
+    // @spec INV-WF-056
     it.runIf(capabilities.tools && provider.signIn !== undefined)("fails a turn whose agent never saw its tools", async () => {
       const { failure } = await failureIn("answers", { tools: [toolThat(() => Effect.die("never called"))] });
       expect(failure).toMatchObject({ reason: "failed", retryable: true });
@@ -348,6 +369,12 @@ export const describeProvider = (
       const offered = [...models.flatMap(({ options = [] }) => options), ...(provider.fallbackOptions ?? [])];
       expect(offered.filter(({ id }) => FORBIDDEN_SETTINGS.some((setting) => setting.id === id))).toEqual([]);
       await goneBy(trial);
+    });
+
+    it.runIf(provider.limits !== undefined)("has no limits when a key pays, which it knows without starting its program", async () => {
+      const trial = await attempt("answers", { setup: { apiKey: OPERATOR_KEY } });
+      expect(await limitsOf(provider, trial)).toEqual(Result.succeed([]));
+      expect(trial.starts()).toBe(0);
     });
 
     it("hands its program each setting that a model takes", async () => {
@@ -408,7 +435,7 @@ export const describeProvider = (
     });
 
     it("knows whether its program is there without starting it", async () => {
-      const { trial } = { trial: await attempt("answers") };
+      const trial = await attempt("answers");
       const isPresent = (binaryPath: string | undefined) =>
         Effect.runPromise(provider.isPresent({ ...trial.instance, setup: { ...trial.instance.setup, binaryPath }, host: { ...trial.instance.host, env: { PATH: trial.home } } }));
       expect(await isPresent(trial.setup.binaryPath)).toBe(true);

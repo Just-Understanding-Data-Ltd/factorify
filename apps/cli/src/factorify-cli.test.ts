@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
 import { Schema } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseJson, tempDir } from "@factorify/testing/testing";
 import { runFactorifyCli } from "./factorify-cli";
 
@@ -17,15 +18,6 @@ const recorder = (statusFor: (path: string) => number = () => 200) => {
 };
 
 describe("Factorify Operator CLI", () => {
-  it("installs the bundled durable-run-config .agents skill into a target project", async () => {
-    const dir = tempDir();
-    const res = await runFactorifyCli(["skills", "install", "--dir", join(dir, ".agents/skills")]);
-    expect(res.exitCode).toBe(0);
-    const installed = join(dir, ".agents/skills/durable-run-config/SKILL.md");
-    expect(existsSync(installed)).toBe(true);
-    expect(readFileSync(installed, "utf8")).toContain("runConfigSha256");
-  });
-
   it("routes queues push (CSV & JSON), runs list, and bandits decay cleanly to control plane HTTP", async () => {
     const dir = tempDir();
     const csvPath = join(dir, "batch.csv");
@@ -52,8 +44,6 @@ describe("Factorify Operator CLI", () => {
 });
 
 describe("pnpm factorify", () => {
-  afterEach(() => void vi.unstubAllEnvs());
-
   it("runs the operator CLI", () => {
     const pkg = Schema.decodeUnknownSync(
       Schema.fromJsonString(Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })),
@@ -63,7 +53,7 @@ describe("pnpm factorify", () => {
 
   it("keeps the older commands: status, backup-db, bare groups and push-csv", async () => {
     const r = recorder();
-    expect((await runFactorifyCli(["status"], r)).exitCode).toBe(0);
+    expect((await runFactorifyCli(["status", "--json"], r)).exitCode).toBe(0);
     expect(r.sent.map((c) => c.path)).toEqual(["/health", "/v1/workers", "/v1/queues"]);
 
     expect((await runFactorifyCli(["backup-db"], r)).exitCode).toBe(0);
@@ -87,24 +77,25 @@ describe("pnpm factorify", () => {
     expect(r.sent.at(-1)).toMatchObject({ method: "POST", path: "/v1/queues/default/push-csv" });
   });
 
+  it("drains a worker, and lets it take runs again", async () => {
+    const r = recorder();
+    for (const verb of ["drain", "resume"]) expect((await runFactorifyCli(["workers", verb, "w1"], r)).exitCode).toBe(0);
+    expect(r.sent.map(({ method, path }) => `${method} ${path}`)).toEqual(["POST /v1/workers/w1/drain", "POST /v1/workers/w1/resume"]);
+  });
+
+  it("names every command for a person in its help, and each says more of itself", async () => {
+    const { stdout } = await runFactorifyCli(["help"]);
+    for (const name of ["status", "diagnose", "watch", "review", "approve", "reject", "send-back", "cancel", "install", "update", "uninstall", "verticals", "import"]) {
+      expect(stdout).toContain(`\n  factorify ${name}`);
+      expect((await runFactorifyCli([name, "--help"])).stdout).toMatch(new RegExp(`^Usage: factorify ${name}\\b`));
+    }
+  });
+
   it("exits 1 when the control plane refuses, and 2 for an unknown command", async () => {
     const r = recorder((path) => (path === "/v1/admin/backup-db" ? 409 : path === "/health" ? 500 : 200));
     expect((await runFactorifyCli(["backup-db"], r)).exitCode).toBe(1);
     expect((await runFactorifyCli(["status"], r)).exitCode).toBe(1);
     expect((await runFactorifyCli(["runs", "resum", "run_1"], r)).exitCode).toBe(2);
-  });
-
-  it("lists and shows bundled skills", async () => {
-    const dir = tempDir();
-    mkdirSync(join(dir, "zeta"));
-    mkdirSync(join(dir, "alpha"));
-    writeFileSync(join(dir, "alpha", "SKILL.md"), "# Alpha skill\n");
-    const list = await runFactorifyCli(["skills", "--dir", dir]);
-    expect(list.exitCode).toBe(0);
-    expect(list.stdout).toContain("alpha, zeta");
-    const show = await runFactorifyCli(["skills", "show", "alpha", "--dir", dir]);
-    expect(show.stdout).toContain("# Alpha skill");
-    expect((await runFactorifyCli(["skills", "show", "missing", "--dir", dir])).exitCode).toBe(1);
   });
 
   it("reads FACTORIFY_CONTROL_PLANE_URL, as the older CLI and the worker do", async () => {
@@ -127,6 +118,9 @@ describe("pnpm factorify", () => {
       expect(res.exitCode).toBe(2);
     }
     expect(r.sent).toHaveLength(1);
+    // How much is then up to the control plane.
+    await runFactorifyCli(["bandits", "decay"], r);
+    expect(parseJson(r.sent[1]?.body ?? "")).toEqual({});
   });
 
   it("queues push sends the --factory flag even when the JSON file names another factory", async () => {
@@ -177,10 +171,18 @@ describe("queues push-csv arguments", () => {
   it("fills the slots no flag covered, in order", async () => {
     const a = await run(["queues", "push-csv", "{dir}/b.csv", "--queue", "morning", "example-short"]);
     expect(a.urls).toEqual(["http://cp.local/v1/queues/morning/push-csv?factoryId=example-short"]);
-    const b = await run(["queues", "push-csv", "--file", "{dir}/b.csv", "morning"]);
-    expect(b.urls).toEqual(["http://cp.local/v1/queues/morning/push-csv?factoryId=example-editorial"]);
+    const b = await run(["queues", "push-csv", "--file", "{dir}/b.csv", "morning", "example-short"]);
+    expect(b.urls).toEqual(["http://cp.local/v1/queues/morning/push-csv?factoryId=example-short"]);
     const c = await run(["queues", "push-csv", "{dir}/b.csv", "morning", "example-short"]);
     expect(c.urls).toEqual(["http://cp.local/v1/queues/morning/push-csv?factoryId=example-short"]);
+  });
+
+  // They once became runs of the example factory.
+  it("asks for the factory when none is named", async () => {
+    const r = await run(["queues", "push-csv", "--file", "{dir}/b.csv", "morning"]);
+    expect(r.res.exitCode).toBe(2);
+    expect(r.res.stderr).toContain("push-csv <file.csv> <queueId> <factoryId>");
+    expect(r.urls).toEqual([]);
   });
 
   it("refuses leftover positionals instead of ignoring them", async () => {
@@ -193,6 +195,52 @@ describe("queues push-csv arguments", () => {
     const r = await run(["queues", "push-csv", "{dir}/b.txt", "morning", "example-short"]);
     expect(r.res.exitCode).toBe(0);
     expect(r.urls).toEqual(["http://cp.local/v1/queues/morning/push-csv?factoryId=example-short"]);
+  });
+});
+
+// What is misspelled or left out decides what a command does it to: one factory or all of them, this queue or another.
+describe("a command line that is wrong", () => {
+  it.each([
+    ["queues push --queu morning --factory f --file items.json", "Unknown option: --queu"],
+    ["queues push --factory f --file items.json --queue", "--queue needs a value"],
+    ["queues push --queue morning --factory f", "Something is missing"],
+    ["queues list --json", "Unknown option: --json"],
+    ["queues drain -all", "Unknown option: -all"],
+    ["runs list --factoryId films", "Unknown option: --factoryId"],
+    ["runs list --status", "--status needs a value"],
+    ["runs show", "Something is missing"],
+    ["bandits decay --factoryId films", "Unknown option: --factoryId"],
+    ["bandits select", "Something is missing"],
+    ["workers drain w1 w2", "Unexpected argument: w2"],
+    ["events list --typ run.failed", "Unknown option: --typ"],
+    ["backup-db now", "Unexpected argument: now"],
+    // An empty variable of a shell, as in "$FACTORY".
+    ["queues push-csv items.csv morning ", "An argument is empty"],
+    ["workers drain ", "An argument is empty"],
+  ])("%s sends nothing and says why", async (line, why) => {
+    const r = recorder();
+    const { exitCode, stderr } = await runFactorifyCli(line.split(" "), r);
+    expect([exitCode, stderr.split("\n")[0], r.sent]).toEqual([2, why, []]);
+    expect(stderr).toContain("\nUsage: factorify ");
+  });
+
+  it("asks for help without doing it", async () => {
+    const r = recorder();
+    expect(await runFactorifyCli(["bandits", "decay", "--help"], r)).toEqual({ exitCode: 0, stdout: "Usage: factorify bandits decay [--factory <id>] [--factor 0.95]\n", stderr: "" });
+    expect(r.sent).toEqual([]);
+  });
+
+  it("lists the commands that begin with a word, when asked for help on it or when the next word is none of them", async () => {
+    const commands = [
+      "Usage: factorify workers list",
+      "Usage: factorify workers drain <workerId>",
+      "Usage: factorify workers resume <workerId>",
+      "",
+    ].join("\n");
+    const r = recorder();
+    expect(await runFactorifyCli(["workers", "--help"], r)).toEqual({ exitCode: 0, stdout: commands, stderr: "" });
+    expect(await runFactorifyCli(["workers", "stop", "w1"], r)).toEqual({ exitCode: 2, stdout: "", stderr: `Unknown factorify command: workers stop w1\n${commands}` });
+    expect(r.sent).toEqual([]);
   });
 });
 
@@ -216,7 +264,7 @@ describe("list paging flags", () => {
 
 // The backup, its check and its upload run inside the request.
 describe("backup-db timeout", () => {
-  it("waits longer than the 30 s used for ordinary calls", async () => {
+  it.each([[["backup-db"]], [["cp", "admin.backupDb"]]])("%j waits longer than the 30 s used for ordinary calls", async (argv) => {
     let timeoutMs = 0;
     const realTimeout = AbortSignal.timeout.bind(AbortSignal);
     const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => {
@@ -224,31 +272,11 @@ describe("backup-db timeout", () => {
       return realTimeout(ms);
     });
     try {
-      await runFactorifyCli(["backup-db"], recorder());
+      await runFactorifyCli(argv, recorder());
       expect(timeoutMs).toBeGreaterThanOrEqual(10 * 60_000);
     } finally {
       spy.mockRestore();
     }
-  });
-});
-
-describe("skills install over an edited copy", () => {
-  it("keeps local edits unless --force is given", async () => {
-    const dir = tempDir();
-    const skillsDir = join(dir, ".agents/skills");
-    const installed = join(skillsDir, "durable-run-config/SKILL.md");
-    expect((await runFactorifyCli(["skills", "install", "--dir", skillsDir])).exitCode).toBe(0);
-    expect((await runFactorifyCli(["skills", "install", "--dir", skillsDir])).exitCode).toBe(0);
-
-    writeFileSync(installed, "my local notes\n");
-    const refused = await runFactorifyCli(["skills", "install", "--dir", skillsDir]);
-    expect(refused.exitCode).toBe(2);
-    expect(refused.stderr).toContain("--force");
-    expect(readFileSync(installed, "utf8")).toBe("my local notes\n");
-
-    const forced = await runFactorifyCli(["skills", "install", "--dir", skillsDir, "--force"]);
-    expect(forced.exitCode).toBe(0);
-    expect(readFileSync(installed, "utf8")).toContain("runConfigSha256");
   });
 });
 
@@ -257,6 +285,7 @@ describe("factorify cp", () => {
     const res = await runFactorifyCli(["cp", "list"]);
     expect(res.exitCode).toBe(0);
     expect(res.stdout).toMatch(/^schedules\.list +GET \/v1\/schedules +/m);
+    expect(res.stdout).toMatch(/^queues\.push +.* Can start work that costs money\.$/m);
     expect(res.stdout).toMatch(/^webhooks\.ingest +POST \/v1\/webhooks\/:triggerId\/ingest +/m);
     const json = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String }))))(
       (await runFactorifyCli(["cp", "list", "--json"])).stdout,
@@ -265,7 +294,7 @@ describe("factorify cp", () => {
   });
 
   it("calls any use case from flags and --json, with the worker token", async () => {
-    const r = { ...recorder(), bearerToken: "tok" };
+    const r = { ...recorder(), env: { FACTORIFY_WORKER_TOKEN: "tok" } };
     expect((await runFactorifyCli(["cp", "schedules.get", "--scheduleId", "sch 1"], r)).exitCode).toBe(0);
     expect(r.sent[0]).toMatchObject({ method: "GET", url: "http://cp.local/v1/schedules/sch%201", body: "" });
     expect(r.sent[0]?.headers.get("authorization")).toBe("Bearer tok");
@@ -280,13 +309,32 @@ describe("factorify cp", () => {
     expect(parseJson(r.sent[2]?.body ?? "")).toEqual({ decayFactor: 0.9, factoryId: "f1" });
   });
 
+  it("reads a flag as the use case takes it: as text, or as a number, a flag or a list", async () => {
+    const r = recorder();
+    expect((await runFactorifyCli(["cp", "queues.create", "--id", "7", "--maxConcurrency", "4"], r)).exitCode).toBe(0);
+    expect(parseJson(r.sent[0]?.body ?? "")).toEqual({ id: "7", maxConcurrency: 4 });
+    expect((await runFactorifyCli(["cp", "queues.push", "--queueId", "q", "--factoryId", "f", "--items", '[{"title":"One","payloadJson":"{}"}]'], r)).exitCode).toBe(0);
+    expect(parseJson(r.sent[1]?.body ?? "")).toEqual({ factoryId: "f", items: [{ title: "One", payloadJson: "{}" }] });
+  });
+
   it("answers input the control plane would refuse as it would, without sending it", async () => {
     const r = recorder();
-    const res = await runFactorifyCli(["cp", "bandits.decay", "--decayFactor", "0.9"], r);
+    const res = await runFactorifyCli(["cp", "bandits.decay", "--decayFactor", "much"], r);
     expect(res.exitCode).toBe(1);
     expect(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ error: Schema.String, code: Schema.String })))(res.stdout))
       .toMatchObject({ code: "bad_request" });
     expect(res.stdout).toContain("bandits.decay: ");
+    expect(r.sent).toEqual([]);
+  });
+
+  it("refuses a field that the use case does not have, and names those that it has", async () => {
+    const r = recorder();
+    const { exitCode, stderr } = await runFactorifyCli(["cp", "bandits.decay", "--factory", "films", "--decayFactor", "0.9"], r);
+    expect([exitCode, stderr.split("\n")[0]]).toEqual([2, 'bandits.decay has no field "factory". It takes: factoryId and decayFactor']);
+    for (const { id } of controlPlaneCatalog) {
+      const refused = await runFactorifyCli(["cp", id, "--json", '{"nothing":1}'], r);
+      expect([refused.exitCode, refused.stderr.split(".").slice(0, 2).join(".")]).toEqual([2, `${id} has no field "nothing"`]);
+    }
     expect(r.sent).toEqual([]);
   });
 

@@ -2,7 +2,7 @@ import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core
 
 /**
  * Tables of the control plane's SQLite database. Property keys equal the column names. The columns, defaults and indexes
- * match the hand-written DDL in packages/application/src/control-plane/db/migrations.ts, which
+ * match the hand-written DDL in packages/application/src/platform/db/migrations.ts, which
  * drizzle-parity.test.ts checks until Drizzle migrations own this database.
  */
 export const providerCredentials = sqliteTable("provider_credentials", {
@@ -26,10 +26,13 @@ export const providerCredentials = sqliteTable("provider_credentials", {
     .default("unknown"),
   oauth_account: text("oauth_account"),
   updated_at: text("updated_at").notNull(),
-  /** The models a worker that has the agent last found, with their settings (ReportedModels). */
+  /** The models a worker that has the agent last found, with their settings (ReportedModelsSchema). */
   models_json: text("models_json"),
   models_reported_at: text("models_reported_at"),
   models_worker_id: text("models_worker_id"),
+  /** What a worker whose agent can tell last found to be left of its limits (an array of ProviderLimitSchema). */
+  limits_json: text("limits_json"),
+  limits_reported_at: text("limits_reported_at"),
 });
 
 export const providerOAuthFlows = sqliteTable(
@@ -108,16 +111,6 @@ export const agentStreamItems = sqliteTable(
   ],
 );
 
-/** How much of a subscription provider's weekly allowance is left, as last reported. */
-export const providerQuotas = sqliteTable("provider_quotas", {
-  provider_id: text("provider_id").primaryKey(),
-  weekly_remaining_pct: real("weekly_remaining_pct").notNull(),
-  window_remaining_pct: real("window_remaining_pct"),
-  weekly_reset_at: text("weekly_reset_at").notNull(),
-  reserve_floor_pct: real("reserve_floor_pct").notNull().default(5),
-  updated_at: text("updated_at").notNull(),
-});
-
 /** A native agent session (Claude, Codex, pi, ACP, OpenAI-compatible) a worker opened for a run's stage. */
 export const agentSessions = sqliteTable(
   "agent_sessions",
@@ -139,32 +132,26 @@ export const agentSessions = sqliteTable(
   },
   (t) => [
     index("idx_sessions_run").on(t.run_id),
-    index("idx_sessions_native").on(t.protocol, t.native_session_id),
   ],
 );
 
-/** The events of an agent session, in turn order. */
-export const agentThreads = sqliteTable(
-  "agent_threads",
-  {
-    id: text("id").primaryKey(),
-    session_id: text("session_id").notNull(),
-    run_id: text("run_id"),
-    stage_id: text("stage_id"),
-    turn_index: integer("turn_index").notNull(),
-    event_tag: text("event_tag").notNull(),
-    payload_json: text("payload_json").notNull(),
-    created_at: text("created_at").notNull(),
-  },
-  (t) => [index("idx_threads_session").on(t.session_id, t.turn_index)],
-);
+export const agents = sqliteTable("agents", {
+  id: text("id").primaryKey(),
+  protocol: text("protocol").notNull(),
+  account_email: text("account_email").notNull(),
+  host_slug: text("host_slug").notNull(),
+  default_model: text("default_model").notNull(),
+  five_hour_remaining_pct: real("five_hour_remaining_pct"),
+  weekly_remaining_pct: real("weekly_remaining_pct"),
+  resets_at: text("resets_at"),
+  updated_at: text("updated_at").notNull(),
+});
 
 export const controlPlaneTables = {
+  agents,
   providerCredentials,
   providerOAuthFlows,
   agentMessages,
   agentStreamItems,
-  providerQuotas,
   agentSessions,
-  agentThreads,
 };

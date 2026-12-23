@@ -1,16 +1,14 @@
 /** Stands in for an agent that is started once per turn: it prints recorded lines and exits. */
 import { withToolAnswer } from "./fake-tools.ts";
-import { args, note, noteStart, startStubbornHelper, written } from "./fake-record.ts";
+import { note, noteStart, startStubbornHelper, written } from "./fake-record.ts";
 
 noteStart();
-const listing = args.includes(written("listingArgument") ?? "") ? written("listing") : undefined;
-const hangs = listing === undefined && written("hangs") !== undefined;
+const hangs = written("hangs") !== undefined;
 process.stdin.on("data", (text) => note("seen", String(text)));
 if (hangs) startStubbornHelper();
 process.stdin.on("end", async () => {
-  process.stdout.write(listing ?? (await withToolAnswer(written("lines") ?? "")));
-  if (hangs) setInterval(() => undefined, 1_000);
-  if (listing !== undefined || hangs) return;
+  process.stdout.write(await withToolAnswer(written("lines") ?? ""));
+  if (hangs) return void setInterval(() => undefined, 1_000);
   process.stderr.write(written("stderr") ?? "");
   process.exitCode = Number(written("exitCode"));
 });

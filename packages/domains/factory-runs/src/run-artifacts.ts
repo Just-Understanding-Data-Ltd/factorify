@@ -4,9 +4,12 @@
  * so they join its transaction.
  */
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { Data, Effect } from "effect";
-import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
-import { foldName, PLACE_SQL, placeOf, type PublishedFile, publishedFileAt, publishedPath } from "./published-file";
+import { Effect } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId } from "@factorify/runtime";
+import type { Artifact } from "@factorify/sdk/protocol";
+import { artifactUrl, foldName, PLACE_SQL, placeOf, type PublishedFile, publishedFileAt, publishedPath } from "./published-file";
+import { ATTACHMENT_ENDINGS } from "./run-requests";
+import type { AttachmentRef } from "./run-row-schemas";
 import { artifacts } from "./schema";
 
 export type RunArtifact = typeof artifacts.$inferSelect;
@@ -26,40 +29,12 @@ export interface RunArtifactInput {
 }
 
 /** A file a step made, as a worker reports it: where it was stored, and what it holds. */
-export interface StepOutput {
+interface StepOutput extends Artifact {
   readonly runId: string;
-  readonly uri: string;
-  readonly sha256: string;
-  readonly mimeType?: string | undefined;
-  readonly bytes?: number | undefined;
 }
-
-/** An artifact attached to a resume or an agent turn, as its message's attachments_json stores it. */
-export interface RunAttachment {
-  readonly artifactId: string;
-  readonly mimeType: string;
-  readonly filename: string;
-  readonly mediaUrl: string;
-  readonly bytes: number;
-  readonly sha256: string;
-}
-
-export class RunArtifactError extends Data.TaggedError("RunArtifactError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
 
 /** How many attachments one resume or agent turn may carry. */
 export const MAX_RUN_ATTACHMENTS = 20;
-
-const ATTACHMENT_MIME_TYPES: ReadonlySet<string> = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "video/mp4",
-  "video/webm",
-]);
-
 
 /** Record an artifact against a run at `at`, in the caller's transaction. */
 export const recordArtifact = (db: ControlPlaneSqlite, input: RunArtifactInput, at: string): RunArtifact =>
@@ -110,9 +85,12 @@ export const recordsOfPublished = (
 const recordInR2 = (db: ControlPlaneSqlite, file: PublishedFile, sha256?: string): RunArtifact | undefined =>
   recordsOfPublished(db, file).named.find((record) => record.uri.startsWith("r2://") && (sha256 === undefined || record.sha256 === sha256));
 
-/** Where a file that a step returned is now. A run's journal keeps its `file://` address after it has moved to R2. */
-export const currentAddress = (db: ControlPlaneSqlite, { uri, sha256 }: Pick<StepOutput, "uri" | "sha256">): string => {
-  const file = uri.startsWith("file://") ? publishedFileAt(uri) : undefined;
+/**
+ * Where a file that a step returned is now. A run's journal keeps the address that the file had then: after it has
+ * moved to R2, and after the run was brought in from a control plane that kept its files in another bucket.
+ */
+export const currentAddress = (db: ControlPlaneSqlite, { uri, sha256 }: Pick<Artifact, "uri" | "sha256">): string => {
+  const file = /^(?:file|r2):\/\//.test(uri) ? publishedFileAt(uri) : undefined;
   return (file && recordInR2(db, file, sha256)?.uri) ?? uri;
 };
 
@@ -136,12 +114,12 @@ export const recordStepOutput = (db: ControlPlaneSqlite, output: StepOutput, at:
     {
       runId: output.runId,
       filename,
-      mimeType: output.mimeType ?? "application/octet-stream",
+      mimeType: output.mimeType,
       backend: inR2 ? "cloudflare-r2" : "local-fs",
       storageKey: inR2 ? uri.replace(/^r2:\/\/[^/]+\//, "") : filename,
       uri,
       sha256: output.sha256,
-      bytes: output.bytes ?? 0,
+      bytes: output.bytes,
       retentionClass: "final",
     },
     at,
@@ -174,22 +152,22 @@ export const resolveRunAttachments = (
   runId: string,
   artifactIds: ReadonlyArray<string>,
   per: "resume" | "turn",
-): { readonly ok: true; readonly attachments: ReadonlyArray<RunAttachment> } | { readonly ok: false; readonly message: string } => {
+): { readonly ok: true; readonly attachments: ReadonlyArray<AttachmentRef> } | { readonly ok: false; readonly message: string } => {
   if (artifactIds.length > MAX_RUN_ATTACHMENTS) {
     return { ok: false, message: `At most ${MAX_RUN_ATTACHMENTS} attachments are allowed per ${per}` };
   }
-  const attachments: Array<RunAttachment> = [];
+  const attachments: Array<AttachmentRef> = [];
   for (const artifactId of artifactIds) {
     const artifact = findRunArtifact(db, runId, artifactId);
     if (!artifact) return { ok: false, message: `Attachment "${artifactId}" not found for run "${runId}"` };
-    if (!ATTACHMENT_MIME_TYPES.has(artifact.mime_type)) {
+    if (!ATTACHMENT_ENDINGS.has(artifact.mime_type)) {
       return { ok: false, message: `Attachment "${artifactId}" has unsupported MIME type "${artifact.mime_type}"` };
     }
     attachments.push({
       artifactId: artifact.id,
       mimeType: artifact.mime_type,
       filename: artifact.filename,
-      mediaUrl: `/v1/artifacts/${encodeURIComponent(runId)}/${encodeURIComponent(artifact.filename)}`,
+      mediaUrl: artifactUrl(runId, artifact.filename),
       bytes: artifact.bytes,
       sha256: artifact.sha256,
     });
@@ -197,16 +175,14 @@ export const resolveRunAttachments = (
   return { ok: true, attachments };
 };
 
-const attempt = sqliteAttempt((failure) => new RunArtifactError(failure));
-
 /** The run artifacts service on the control-plane database. */
 export const makeRunArtifacts = (db: ControlPlaneSqlite) => ({
   /** Record an artifact against a run, created now. */
-  record: (input: RunArtifactInput): Effect.Effect<RunArtifact, RunArtifactError> =>
+  record: (input: RunArtifactInput): Effect.Effect<RunArtifact, ControlPlaneError> =>
     attempt("run", () => recordArtifact(db, input, new Date().toISOString())),
 
   /** The run's most recent artifact with that filename. */
-  latestByFilename: (runId: string, filename: string): Effect.Effect<RunArtifact | undefined, RunArtifactError> =>
+  latestByFilename: (runId: string, filename: string): Effect.Effect<RunArtifact | undefined, ControlPlaneError> =>
     attempt("get", () =>
       db
         .select()
@@ -218,10 +194,10 @@ export const makeRunArtifacts = (db: ControlPlaneSqlite) => ({
     ),
 
   /** The newest record that says a published file is in R2. */
-  inR2: (file: PublishedFile): Effect.Effect<RunArtifact | undefined, RunArtifactError> => attempt("all", () => recordInR2(db, file)),
+  inR2: (file: PublishedFile): Effect.Effect<RunArtifact | undefined, ControlPlaneError> => attempt("all", () => recordInR2(db, file)),
 
   /** A run's artifacts, newest first. */
-  listForRun: (runId: string): Effect.Effect<ReadonlyArray<RunArtifact>, RunArtifactError> =>
+  listForRun: (runId: string): Effect.Effect<ReadonlyArray<RunArtifact>, ControlPlaneError> =>
     attempt("all", () =>
       db.select().from(artifacts).where(eq(artifacts.run_id, runId)).orderBy(desc(artifacts.created_at)).all(),
     ),

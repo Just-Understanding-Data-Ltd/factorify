@@ -1,0 +1,79 @@
+/** What the top of a run's page says of the run, in words. */
+import { counted, isTerminalRunStatus, readJsonPath, type WorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
+import { isNote, passes } from "@factorify/sdk/protocol";
+import { Schema } from "effect";
+import { fmtDateTime, fmtDuration, fmtUsd, parseJsonSafe } from "../../lib/format";
+import { currentEntries } from "../../lib/run-entries";
+import { RUN_WAITING_FOR_HUMAN, stepWords, workedMs } from "../../lib/run-status";
+import type { WorkflowHierarchyData } from "../../lib/types";
+
+/** One thing to know of a run. */
+export interface RunFact {
+  readonly label: string;
+  readonly value: string;
+  /** What else there is to say of it. */
+  readonly more?: string;
+  /** What the figure means, for who points at it. */
+  readonly hint?: string;
+  readonly isGood?: boolean;
+}
+
+/** What there is to say beside a run's status: why it ended without a result, or the step it is at. */
+export const besideStatus = ({ run, workflowRun }: Pick<WorkflowHierarchyData, "run" | "workflowRun">): string | null => {
+  if (run.status === "passed" || run.status === RUN_WAITING_FOR_HUMAN) return null;
+  if (isTerminalRunStatus(run.status)) return run.last_error;
+  const begun = currentEntries(workflowRun?.entries ?? []).filter(({ name }) => !isNote(name));
+  return stepWords({ current_stage: run.current_stage, step_count: begun.length });
+};
+
+/** When a worker first took a run up, how long workers had it in the attempts that are over, and since when one has it now. */
+const workOn = (activities: WorkflowHierarchyData["activities"]) => {
+  const attempts = activities.filter(({ activity_kind: kind }) => kind === "attempt");
+  const took = attempts.flatMap(({ duration_ms: ms }) => (ms === null ? [] : [ms]));
+  return {
+    began: attempts[0]?.started_at ?? null,
+    worked_ms: took.length === 0 ? null : took.reduce((sum, ms) => sum + ms, 0),
+    working_since: attempts.filter(({ completed_at: ended }) => ended === null).at(-1)?.started_at ?? null,
+  };
+};
+
+/** What a run scored, with what it lacks to pass. */
+const scoreOf = ({ rubric_score: score, blocker_count, pass_threshold: mark }: WorkflowHierarchyData["run"]): RunFact | null => {
+  if (score === null) return null;
+  const blockers = blocker_count ?? 0;
+  const lacks = [...(score < mark ? [`${mark} to pass`] : []), ...(blockers > 0 ? [counted(blockers, "blocker")] : [])];
+  return {
+    label: "Score",
+    value: `${Math.round(score * 10) / 10} out of 100`,
+    isGood: passes({ score, blockers }, mark),
+    ...(lacks.length === 0 ? {} : { more: lacks.join(", ") }),
+  };
+};
+
+/** What a person wants to know of a run, the first things first, and then the fields of its input that its factory's page names. */
+export const runFacts = (
+  { run, activities, factoryName, armSlug }: Pick<WorkflowHierarchyData, "run" | "activities" | "factoryName" | "armSlug">,
+  fields: WorkflowDetailViewConfig["customMetadataFields"],
+): ReadonlyArray<RunFact> => {
+  const work = workOn(activities);
+  // The worker that has a run says so again and again, and the last time that it did is all that is known here.
+  const worked = workedMs(work, Date.parse(run.updated_at));
+  const began = work.began ?? (run.attempts > 0 ? run.created_at : null);
+  const arm = armSlug ?? (run.arm_id === "default" ? null : run.arm_id);
+  const manifest = parseJsonSafe(Schema.Json, run.manifest_json, null);
+  const facts: ReadonlyArray<RunFact | null> = [
+    worked === null
+      ? null
+      : { label: "Time taken", value: `${fmtDuration(worked)}${work.working_since === null ? "" : " so far"}`, hint: "How long it was worked on, without its waits" },
+    { label: "Cost", value: fmtUsd(run.cost_millicents) },
+    scoreOf(run),
+    arm === null ? null : { label: "Arm", value: arm, ...(run.arm_reward == null ? {} : { more: `Earned it ${run.arm_reward.toFixed(2)} of 1` }) },
+    { label: "Factory", value: factoryName ?? run.factory_id },
+    began === null ? { label: "Queued", value: fmtDateTime(run.created_at) } : { label: "Started", value: fmtDateTime(began) },
+    ...fields.map(({ label, jsonPath }): RunFact | null => {
+      const value = readJsonPath(manifest, jsonPath) ?? null;
+      return value === null ? null : { label, value: typeof value === "object" ? JSON.stringify(value) : String(value) };
+    }),
+  ];
+  return facts.flatMap((fact) => fact ?? []);
+};

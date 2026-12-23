@@ -2,31 +2,14 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
-import { NodeFileSystem } from "@effect/platform-node";
 import { controlPlaneContracts as cp, makeControlPlaneClient } from "@factorify/application/control-plane/catalog";
-import { CONTROL_PLANE_DEFAULTS, defaultFactorifyConfig, parseFactorifyConfigToml, r2FromEnv } from "@factorify/config";
+import { atHome, codeVersion, CONTROL_PLANE_DEFAULTS, defaultFactorifyConfig, parseFactorifyConfigToml, r2FromEnv } from "@factorify/config";
 import { createWorker, findAgents, loadWorkflows, mediaFromEnv, parseWorkerQueues, type WorkerStartError } from "@factorify/worker";
 import { Cause, Effect, FileSystem } from "effect";
-import { readFlags } from "./flags";
-
-export interface WorkerCommandContext {
-  readonly env: Readonly<Record<string, string | undefined>>;
-  /** The control plane the other commands talk to. */
-  readonly baseUrl: string;
-  readonly print: (line: string) => void;
-  /** Without it the worker runs until its process ends. */
-  readonly stop?: AbortSignal;
-}
-
-export interface CommandResult {
-  readonly exitCode: number;
-  readonly stdout: string;
-  readonly stderr: string;
-}
+import { type Command, type CommandContext, misuse, printed, refuse } from "./commands/command";
+import { isThere } from "./machine/files";
 
 const HEALTH_TIMEOUT_MS = 5_000;
-
-const OPTIONS = ["url", "token", "verticals", "queues", "name", "artifacts-root"] as const;
 
 const usage = [
   "Usage: factorify worker start [options]",
@@ -49,7 +32,7 @@ const usage = [
   "FACTORIFY_HEARTBEAT_MS how often it asks for work and says that it is alive.",
   "",
   "It ends with 1 when it cannot start, also when no control plane answers yet, so that a service manager starts it again.",
-].join("\n");
+];
 
 interface WorkerToken {
   readonly value: string;
@@ -58,47 +41,49 @@ interface WorkerToken {
 }
 
 /** The token in the settings file's `secrets_env_path`, for a machine set up once and started without a prepared shell. */
-const tokenFromConfig = Effect.fnUntraced(function* (env: WorkerCommandContext["env"]) {
+const tokenFromConfig = Effect.fnUntraced(function* (env: CommandContext["env"], home: string) {
   const fs = yield* FileSystem.FileSystem;
-  const atHome = (path: string) => path.replace(/^~(?=\/)/, homedir());
-  const configPath = atHome(env["FACTORIFY_CONFIG_PATH"] || CONTROL_PLANE_DEFAULTS.configPath);
+  const configPath = atHome(env["FACTORIFY_CONFIG_PATH"] || CONTROL_PLANE_DEFAULTS.configPath, home);
   const config = (yield* fs.exists(configPath)) ? parseFactorifyConfigToml(yield* fs.readFileString(configPath)) : defaultFactorifyConfig;
-  const secretsPath = atHome(config.controlPlane.secretsEnvPath);
+  const secretsPath = atHome(config.controlPlane.secretsEnvPath, home);
   if (!(yield* fs.exists(secretsPath))) return undefined;
   const value = parseEnv(yield* fs.readFileString(secretsPath))["FACTORIFY_WORKER_TOKEN"];
   return value ? { value, source: secretsPath } : undefined;
 });
 
-const findToken = (flag: string | undefined, env: WorkerCommandContext["env"], print: (line: string) => void) => {
+/** The token of a worker with these settings. */
+export const findToken = (env: CommandContext["env"], print: (line: string) => void, home = homedir()) => {
   const given = env["FACTORIFY_WORKER_TOKEN"];
-  if (flag) return Effect.succeed<WorkerToken>({ value: flag, source: "--token" });
   if (given) return Effect.succeed<WorkerToken>({ value: given, source: "FACTORIFY_WORKER_TOKEN" });
-  return tokenFromConfig(env).pipe(
+  return tokenFromConfig(env, home).pipe(
     // A control plane on this machine may ask for no token, so a broken settings file does not stop the worker.
     Effect.catchCause((cause) => Effect.as(Effect.sync(() => print(`Warning: no worker token from the settings: ${Cause.pretty(cause).split("\n")[0]}`)), undefined)),
   );
 };
 
-/** An interval from the environment. Blank leaves it to the worker; a typo must not make it ask without a pause. */
-const intervalFrom = (env: WorkerCommandContext["env"], name: string, least: number) => {
+/** Half of the shortest `lease_reclaim_ttl_sec`: a worker that is quiet for longer than that setting loses its runs. */
+const LONGEST_HEARTBEAT_MS = 30_000;
+
+/** An interval from the environment. Blank leaves it to the worker; a typo must not make it ask without a pause, or be quiet for so long that it counts as gone. */
+const intervalFrom = (env: CommandContext["env"], name: string, least: number, most = Number.MAX_SAFE_INTEGER) => {
   const text = env[name]?.trim();
   if (!text) return Effect.succeed(undefined);
   const ms = /^\d+$/.test(text) ? Number(text) : 0;
-  return ms >= least && Number.isSafeInteger(ms) ? Effect.succeed(ms) : Effect.fail(`${name} must be a whole number of milliseconds, ${least} or more`);
+  const allowed = most === Number.MAX_SAFE_INTEGER ? `${least} or more` : `from ${least} to ${most}`;
+  return ms >= least && ms <= most ? Effect.succeed(ms) : Effect.fail(`${name} must be a whole number of milliseconds, ${allowed}`);
 };
 
 const refusal = (error: WorkerStartError, url: string, token: WorkerToken | undefined): string =>
   error.reason === "token_refused"
-    ? `${token ? `${error.message} from ${token.source}` : `The control plane at ${url} asks for a worker token, and none is set`}. Set FACTORIFY_WORKER_TOKEN to the token it was started with, or to one from 'factorify cp serviceAccounts.create --name <name> --role worker'.`
+    ? `${token ? `${error.message} from ${token.source}` : `The control plane at ${url} asks for a worker token, and none is set`}. Set FACTORIFY_WORKER_TOKEN to the token it was started with, or to one from 'pnpm factorify cp serviceAccounts.create --name <name> --role worker'.`
     : error.message;
 
-const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, { env, baseUrl, print }: WorkerCommandContext) {
-  const fs = yield* FileSystem.FileSystem;
-  const url = (flags.get("url") ?? baseUrl).replace(/\/$/, "");
+const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, { env, plane, machine, print }: CommandContext) {
+  const url = (flags.get("url") ?? plane.baseUrl).replace(/\/$/, "");
   if (!URL.canParse(url)) return yield* Effect.fail(`Not a URL: ${url}. The control plane's address looks like http://127.0.0.1:4310`);
 
   const pollIntervalMs = yield* intervalFrom(env, "FACTORIFY_POLL_MS", 250);
-  const heartbeatIntervalMs = yield* intervalFrom(env, "FACTORIFY_HEARTBEAT_MS", 1000);
+  const heartbeatIntervalMs = yield* intervalFrom(env, "FACTORIFY_HEARTBEAT_MS", 1000, LONGEST_HEARTBEAT_MS);
 
   if (env["FACTORIFY_LANES"]?.trim()) return yield* Effect.fail("FACTORIFY_LANES is now FACTORIFY_QUEUES. Rename it where you set it.");
   const queuesText = flags.get("queues") ?? (env["FACTORIFY_QUEUES"]?.trim() || undefined);
@@ -106,7 +91,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
   if (queues?.ok === false) return yield* Effect.fail(`Worker queues: ${queues.message}`);
 
   const folder = resolve(flags.get("verticals") ?? env["FACTORIFY_VERTICALS_DIR"] ?? "verticals");
-  if (!(yield* fs.exists(folder).pipe(Effect.orElseSucceed(() => false)))) {
+  if (!(yield* isThere(folder))) {
     return yield* Effect.fail(`No folder ${folder}. Start in your project, or say where your workflows are with --verticals.`);
   }
   const { workflows, problems } = yield* loadWorkflows(folder);
@@ -131,7 +116,8 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
   if (agents.length === 0) print(`Warning: no agent program found on PATH (${missing.join(", ")}). Steps that ask an agent will fail here.`);
   else if (missing.length > 0) print(`Not on PATH, so steps that ask for them will fail here: ${missing.join(", ")}`);
 
-  const token = yield* findToken(flags.get("token"), env, print);
+  const typed = flags.get("token");
+  const token = typed ? { value: typed, source: "--token" } : yield* findToken(env, print);
   const artifactsRoot = flags.get("artifacts-root") ?? env["FACTORIFY_ARTIFACTS_ROOT"];
   return yield* createWorker({
     url,
@@ -141,43 +127,27 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     id: env["FACTORIFY_WORKER_ID"] || undefined,
     name: flags.get("name") ?? (env["FACTORIFY_WORKER_NAME"] || undefined),
     hostSlug: env["FACTORIFY_HOST_SLUG"] || undefined,
+    version: codeVersion(machine.checkout),
     pollIntervalMs,
     heartbeatIntervalMs,
-    artifactsRoot: artifactsRoot ? resolve(artifactsRoot) : undefined,
+    artifactsRoot: artifactsRoot ? resolve(atHome(artifactsRoot)) : undefined,
     r2: r2FromEnv(env),
     media: mediaFromEnv(env),
     onStarted: (worker) =>
       print(`Worker ${worker.workerId} takes ${worker.workflows.join(", ")} from ${url} (queues: ${worker.queues.join(", ")}; agents: ${agents.join(", ") || "none"}). Ctrl-C stops it.`),
   })
     .run()
-    .pipe(Effect.mapError((error) => refusal(error, url, token)));
+    .pipe(Effect.mapError((error) => (error.reason === "outdated" ? refuse(`Worker stopped: ${error.message}`) : refusal(error, url, token))));
 });
 
-/** Run `factorify worker ...`. Starting a worker answers only when it was stopped or could not start. */
-export const runWorkerCommand = async (args: ReadonlyArray<string>, context: WorkerCommandContext): Promise<CommandResult> => {
-  const [command, ...rest] = args;
-  const mistake = (message: string): CommandResult => ({ exitCode: 2, stdout: "", stderr: `${message}\n${usage}\n` });
-  if (args.length === 0 || args.some((arg) => arg === "--help" || arg === "-h") || command === "help") {
-    return { exitCode: 0, stdout: `${usage}\n`, stderr: "" };
-  }
-  if (command !== "start") return mistake(`Unknown worker command: ${command}`);
-  const flags = readFlags(rest);
-  if (!flags.ok) return mistake(flags.message);
-  const unknown = [...flags.values.keys()].find((name) => !OPTIONS.some((option) => option === name));
-  if (unknown !== undefined) return mistake(`Unknown option: --${unknown}`);
-
-  const { stop } = context;
-  const stopped = Effect.callback<CommandResult>((resume) => {
-    const answer = () => resume(Effect.succeed({ exitCode: 0, stdout: "Worker stopped\n", stderr: "" }));
-    if (stop?.aborted) answer();
-    else stop?.addEventListener("abort", answer, { once: true });
-  });
-  return Effect.runPromise(
-    start(flags.values, context).pipe(
-      Effect.catch((message) => Effect.succeed<CommandResult>({ exitCode: 1, stdout: "", stderr: `Worker not started: ${message}\n` })),
-      // The worker has finished or handed back its runs by the time the race answers.
-      Effect.raceFirst(stopped),
-      Effect.provide(NodeFileSystem.layer),
-    ),
-  );
+export const worker: Command = {
+  usage,
+  takes: { words: [0, 1], values: ["url", "token", "verticals", "queues", "name", "artifacts-root"], switches: [] },
+  // By then it has finished or handed back its runs.
+  stopped: printed("Worker stopped"),
+  run: ({ words: [word], values }, context) => {
+    if (word === "help" || (word === undefined && values.size === 0)) return Effect.succeed(printed(usage.join("\n")));
+    if (word !== "start") return Effect.fail(misuse(word === undefined ? "To start a worker: factorify worker start" : `Unknown worker command: ${word}`));
+    return Effect.mapError(start(values, context), (why) => (typeof why === "string" ? refuse(`Worker not started: ${why}`) : why));
+  },
 };

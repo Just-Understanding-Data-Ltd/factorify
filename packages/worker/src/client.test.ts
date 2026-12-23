@@ -1,0 +1,161 @@
+import { Server as HttpServer } from "node:http";
+import { Server } from "node:net";
+import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
+import { defaultFactorifyConfig } from "@factorify/config";
+import { boot } from "@factorify/control-plane/testing";
+import { failureOf, interceptFetch, must, run } from "@factorify/testing/testing";
+import { Effect } from "effect";
+import { describe, expect, it, vi } from "vitest";
+import { type ControlPlaneClient, isTransient, makeControlPlaneClient, patiently, WorkerClientError } from "./client";
+import { fakeControlPlane } from "./testing";
+
+const clientOf = (baseUrl: string, workerId = "w1") => makeControlPlaneClient({ baseUrl, bearerToken: "t", workerId });
+
+describe("a worker's calls to its control plane", () => {
+  it("are final when the control plane could never take them, and then nothing is sent", async () => {
+    const cp = await fakeControlPlane();
+    const beat = { inFlight: Number.NaN, cwnd: 1, ramFreeGb: 1, swapUsedMb: 0, diskFreeGb: 1, load: { queues: [], cpuBusy: 0 } };
+    expect(isTransient(await failureOf(clientOf(cp.url).heartbeat(beat)))).toBe(false);
+    // A URL leaves ".." out, which would be a request for something else.
+    const lost = clientOf(cp.url, "..");
+    expect(isTransient(await failureOf(lost.claim({ available: [] })))).toBe(false);
+    expect(isTransient(await failureOf(lost.readPublishedFile({ runId: "run_a", attempt: 1, uri: "file:///a.png" })))).toBe(false);
+    expect(cp.calls).toEqual([]);
+  });
+
+  it("say what the control plane answered, and may be made again after an outage", async () => {
+    const cp = await fakeControlPlane((operation) => (operation === "claim" ? { status: 503, body: { error: "The database is busy" } } : { status: 400 }));
+    const busy = await failureOf(clientOf(cp.url).claim({ available: [] }));
+    expect(busy).toMatchObject({ status: 503, message: "HTTP 503: The database is busy" });
+    expect(isTransient(busy)).toBe(true);
+    const refused = await failureOf(clientOf(cp.url).complete({ runId: "run_a", attempt: 1, stageId: "tea", ok: false, durationMs: 1 }));
+    expect(refused).toMatchObject({ status: 400, message: "HTTP 400" });
+    expect(isTransient(refused)).toBe(false);
+  });
+
+  // @spec INV-DISPATCH-012
+  it("may be made again when no answer came, or one of 408, 425, 429 and from 500, and after no other", () => {
+    const failed = (status?: number) => new WorkerClientError({ endpoint: "workers.claimRun", message: "It failed", ...(status === undefined ? {} : { status }) });
+    const passing = [408, 425, 429, 500, 502, 503, 504, 599];
+    expect(isTransient(failed())).toBe(true);
+    expect(passing.filter((status) => !isTransient(failed(status)))).toEqual([]);
+    expect(Array.from({ length: 100 }, (_, n) => 400 + n).filter((status) => isTransient(failed(status)))).toEqual([408, 425, 429]);
+  });
+
+  // @spec INV-DISPATCH-076
+  it("may be made again by a newer worker when this one cannot read the answer, and not by this one", async () => {
+    const cp = await fakeControlPlane(() => ({ body: { job: "run_a" } }));
+    const unreadable = await failureOf(patiently(clientOf(cp.url).claim({ available: [] }), { baseMs: 1 }));
+    expect(unreadable).toMatchObject({ undecodable: "answer", answer: { job: "run_a" } });
+    expect(isTransient(unreadable)).toBe(true);
+    expect(cp.calls).toHaveLength(1);
+  });
+
+  // Read the other way round, a message written between the two would have no session, and another agent would answer it.
+  it("read a run's messages first and its sessions after them, and not the whole run", async () => {
+    const cp = await fakeControlPlane((operation) => ({ body: { runId: "run a", [operation]: [] } }));
+    expect(await run(clientOf(cp.url).getConversations("run a"))).toEqual({ sessions: [], messages: [] });
+    expect(cp.calls.map(({ path }) => path)).toEqual(["/v1/runs/run%20a/messages", "/v1/sessions"]);
+  });
+
+  it("find the agents of a control plane that describes them in a way this worker does not know", async () => {
+    const instance = { providerId: "router", protocol: "openai-compat", enabled: true, binaryPath: null, updatedAt: "1" };
+    const cp = await fakeControlPlane(() => ({ body: { providers: [{ ...instance, oauthStatus: "expired", offered: { models: [{ id: "m", options: [{ type: "slider" }] }] } }] } }));
+    expect(await run(clientOf(cp.url).listProviders())).toEqual([instance]);
+  });
+
+  it("have all their time again on every try", async () => {
+    let tries = 0;
+    const cp = await fakeControlPlane(() => ({ status: (tries += 1) === 1 ? 503 : 200 }));
+    await run(patiently(clientOf(cp.url).drain(1_000), { baseMs: 1_100, times: 1 }));
+    expect(cp.calls).toHaveLength(2);
+  });
+
+  // The control plane cut the largest films off after 30 minutes, and the worker sent them again from the start.
+  it("have as long to send the largest file as the control plane gives it to arrive", async () => {
+    const listen = vi.spyOn(Server.prototype, "listen");
+    await boot();
+    const server = must(listen.mock.contexts.find((one) => one instanceof HttpServer), "the control plane's server");
+    listen.mockRestore();
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    interceptFetch(() => Response.json({ uri: "file:///film.mp4", sha256: "", mimeType: "video/mp4", bytes: 1 }));
+    const bytes = defaultFactorifyConfig.storage.workerUploadMaxMb * 1024 * 1024;
+    await run(clientOf("http://127.0.0.1:9").uploadFile({ runId: "run_a", attempt: 1, name: "film.mp4", mimeType: "video/mp4", path: import.meta.filename, sha256: "0", bytes }));
+    const [[worker] = []] = timeout.mock.calls;
+    timeout.mockRestore();
+    expect(worker).toBeGreaterThan(60 * 60_000);
+    expect(server.requestTimeout).toBe(worker);
+  });
+});
+
+describe("a worker's token, on a control plane that asks everybody for one", () => {
+  const WORKER = "a-token-for-workers";
+  const secured = () => boot({ workerBearerToken: WORKER, operatorToken: "a-token-for-operators" });
+  const held = { runId: "run_a", attempt: 1 };
+  const step = { ...held, name: "draft" };
+  const said = { stageId: "draft", sessionId: "s1" };
+  const page = { sha256: "0".repeat(64), mimeType: "text/plain", bytes: 1 };
+
+  /** Every call of the worker, by its name. A new one has to be put here too: without it this does not compile. */
+  const calls = {
+    lastHeard: (client) => client.lastHeard(),
+    register: (client) => client.register({ hostSlug: "studio", name: "w1", capabilities: [], workflows: ["article@1"], maxConcurrency: 1 }),
+    heartbeat: (client) => client.heartbeat({ inFlight: 0, cwnd: 1, ramFreeGb: 1, swapUsedMb: 0, diskFreeGb: 1, load: { queues: [], cpuBusy: 0 } }),
+    claim: (client) => client.claim({ available: [] }),
+    renewLease: (client) => client.renewLease(held.runId, held.attempt),
+    openRun: (client) => client.openRun(held),
+    startStep: (client) => client.startStep({ ...step, kind: "step" }),
+    finishStep: (client) => client.finishStep({ ...step, kind: "step", outcome: { ok: true, value: 1 }, durationMs: 1 }),
+    stopStep: (client) => client.stopStep({ ...step, costMillicents: 1 }),
+    uploadFile: (client) => client.uploadFile({ ...held, ...page, name: "page.txt", path: import.meta.filename }),
+    recordFile: (client) => client.recordFile({ ...held, ...page, uri: "file:///page.txt" }),
+    readPublishedFile: (client) => client.readPublishedFile({ ...held, uri: "file:///page.txt" }),
+    askWait: (client) => client.askWait({ ...held, wait: { kind: "review", name: "look" } }),
+    leaveRun: (client) => client.leaveRun({ ...held, because: { reason: "waiting", names: ["look"] } }),
+    finishRun: (client) => client.finishRun({ ...held, outcome: { ok: true, value: 1 } }),
+    complete: (client) => client.complete({ ...held, stageId: "draft", ok: false, durationMs: 1 }),
+    upsertSession: (client) => client.upsertSession({ sessionId: "s1", nativeSessionId: "n1", providerId: "claude", protocol: "claude-agent-rpc" }),
+    getConversations: (client) => client.getConversations(held.runId),
+    postStreamEvent: (client) => client.postStreamEvent(held.runId, { ...said, itemType: "reasoning" }),
+    postAgentMessage: (client) => client.postAgentMessage(held.runId, { ...said, role: "assistant", contentText: "Hello" }),
+    upsertEnrichment: (client) => client.upsertEnrichment(held.runId, { enricherId: "tags" }),
+    resolveProviderCredential: (client) => client.resolveProviderCredential("claude"),
+    listProviders: (client) => client.listProviders(),
+    pollOAuthFlows: (client) => client.pollOAuthFlows(),
+    updateOAuthFlow: (client) => client.updateOAuthFlow({ flowId: "missing", workerId: "w1", status: "failed" }),
+    emitEvent: (client) => client.emitEvent({ eventType: "worker_booted", payload: {} }),
+    drain: (client) => client.drain(5_000),
+    deregister: (client) => client.deregister(5_000),
+  } satisfies Readonly<Record<Exclude<keyof ControlPlaneClient, "baseUrl">, (client: ControlPlaneClient) => object>>;
+
+  /** How each call went: `ok`, or the status it was refused with. */
+  const answersTo = (baseUrl: string, bearerToken: string) => {
+    const client = makeControlPlaneClient({ baseUrl, bearerToken, workerId: "w1" });
+    const answer = (call: Effect.Effect<void, WorkerClientError>) => Effect.match(call, { onSuccess: () => "ok", onFailure: ({ status, message }) => status ?? message });
+    return run(Effect.forEach(Object.entries(calls), ([name, call]) => Effect.map(answer(Effect.asVoid(call(client))), (how) => [name, how] as const))).then(Object.fromEntries);
+  };
+
+  it("lets it do all that a worker asks for", async () => {
+    const { srv, base } = await secured();
+    await run(srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId: held.runId, title: "Tea", payloadJson: "{}" }] }));
+    // Those that are refused are refused for what was sent: the token was good.
+    expect(await answersTo(base, WORKER)).toEqual({ ...Object.fromEntries(Object.keys(calls).map((name) => [name, "ok"])), uploadFile: 400, recordFile: 400, readPublishedFile: 400, finishRun: 409, complete: 409 });
+  });
+
+  it("does none of that for anybody without one", async () => {
+    const { base } = await secured();
+    expect(await answersTo(base, "a-token-of-somebody")).toEqual(Object.fromEntries(Object.keys(calls).map((name) => [name, 401])));
+  });
+
+  it("does not open to it what is for operators", async () => {
+    const { base } = await secured();
+    const operations = ["runs.get", "runs.cancel", "approvals.resolve", "signals.send", "queues.push", "config.get", "providers.update", "serviceAccounts.create", "admin.backupDb"];
+    const statuses = await Promise.all(
+      operations.map(async (id) => {
+        const { method, path } = must(controlPlaneCatalog.find((entry) => entry.id === id), id).http;
+        return (await fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${WORKER}` } })).status;
+      }),
+    );
+    expect(statuses).toEqual(operations.map(() => 401));
+  });
+});

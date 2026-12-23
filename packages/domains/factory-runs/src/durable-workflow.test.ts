@@ -5,15 +5,16 @@ import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { finishEntry, startEntry } from "./run-entries";
-import { supersedePendingApprovals } from "./stale-run-work";
+import { registerSignalWaiter, takeBufferedSignal } from "./run-waits";
+import { supersedePendingApprovals } from "./run-scope";
 import {
   failureCode,
   holdAtReview,
   openDurableWorkflowDb as openDb,
   runState,
-  seededHolder,
   seedRun,
   signalLimits,
+  signalsOf,
 } from "./testing";
 
 const AnnotationRows = Schema.Array(
@@ -56,33 +57,33 @@ describe("durable workflow signals", () => {
     expect(runState(raw, "r1")).toMatchObject({ status: "queued", human_verdict: "good" });
   });
 
-  it("fulfils an earlier waiter, keeping its note and stage when the send names none", async () => {
+  /** The entry a workflow starts when it waits for a signal. */
+  const waitFor = (db: ControlPlaneSqlite, name: string) =>
+    startEntry(db, { runId: "r1", name, kind: "signal", attempt: 1, workerId: "w1", at: "2026-12-21T00:00:00.000Z", wait: { kind: "signal", name } });
+
+  it("fulfils the waiter of a workflow, keeping its stage when the send names none", async () => {
     const { raw, db } = openDb();
     seedRun(raw, { id: "r1" });
     const workflow = makeDurableWorkflow(db);
-    const waiter = await run(workflow.awaitSignal({ runId: "r1", signalName: " tweak ", stageId: "build", awaiter: seededHolder }));
-    expect(waiter.status).toBe("waiting");
-    expect(waiter.signal).toMatchObject({ signal_name: "tweak", stage_id: "build", sender: "workflow", payload_json: "{}" });
-    expect(waiter.signal.deferred_token).toBe(`signal:r1:tweak:${waiter.signal.id}`);
+    registerSignalWaiter(db, waitFor(db, "tweak"), "2026-12-21T00:00:00.000Z");
+    const [waiter] = await run(workflow.listSignalsForRun("r1"));
+    expect(waiter).toMatchObject({ signal_name: "tweak", stage_id: "tweak", status: "waiting", sender: "workflow", payload_json: "{}" });
+    expect(waiter?.deferred_token).toBe(`signal:r1:tweak:${waiter?.id}`);
 
-    const again = await run(workflow.awaitSignal({ runId: "r1", signalName: "tweak", awaiter: seededHolder }));
-    expect(again.signal.id).toBe(waiter.signal.id);
-
-    const sent = await run(workflow.sendSignal({ limits: signalLimits, runId: "r1", signalName: "tweak", payloadJson: ' {"t":1} ' }));
+    const sent = await run(workflow.sendSignal({ limits: signalLimits, runId: "r1", signalName: " tweak ", payloadJson: ' {"t":1} ' }));
     expect(sent).toMatchObject({ matchedWaiter: true, resolvedApprovalId: null, nextRunStatus: null });
     expect(sent.signal).toMatchObject({
-      id: waiter.signal.id,
-      status: "delivered",
+      id: waiter?.id,
+      status: "consumed",
       payload_json: '{"t":1}',
       sender: "operator",
       note: null,
-      stage_id: "build",
+      stage_id: "tweak",
     });
-    const [stored] = await run(workflow.listSignalsForRun("r1"));
-    expect(stored).toEqual(sent.signal);
+    expect(await run(workflow.listSignalsForRun("r1"))).toEqual([sent.signal]);
   });
 
-  it("buffers a signal sent before anyone waits and hands it to the next await once", async () => {
+  it("keeps a signal sent before anyone waits, and gives it to the first wait only", async () => {
     const { raw, db } = openDb();
     seedRun(raw, { id: "r1" });
     const workflow = makeDurableWorkflow(db);
@@ -93,15 +94,10 @@ describe("durable workflow signals", () => {
     expect(sent.signal).toMatchObject({ status: "delivered", sender: "ops", note: "hi", consumed_at: null });
     expect(sent.signal.delivered_at).toBe(sent.signal.created_at);
 
-    const consumed = await run(workflow.awaitSignal({ runId: "r1", signalName: "feedback", awaiter: seededHolder }));
-    expect(consumed.status).toBe("resolved");
-    expect(consumed.signal).toMatchObject({ id: sent.signal.id, status: "consumed", payload_json: '{"x":2}' });
-    const [stored] = await run(workflow.listSignalsForRun("r1"));
-    expect(stored).toEqual(consumed.signal);
-
-    const next = await run(workflow.awaitSignal({ runId: "r1", signalName: "feedback", awaiter: seededHolder }));
-    expect(next.status).toBe("waiting");
-    expect(next.signal.id).not.toBe(sent.signal.id);
+    const wait = waitFor(db, "feedback");
+    expect(takeBufferedSignal(db, wait, "2026-12-21T00:00:01.000Z").taken).toBe(true);
+    expect(await run(workflow.listSignalsForRun("r1"))).toEqual([{ ...sent.signal, status: "consumed", consumed_at: "2026-12-21T00:00:01.000Z" }]);
+    expect(takeBufferedSignal(db, wait, "2026-12-21T00:00:02.000Z").taken).toBe(false);
   });
 
   it("refuses a blank signal name and a payload that is not JSON, writing nothing", async () => {
@@ -114,6 +110,7 @@ describe("durable workflow signals", () => {
     expect(await run(workflow.listSignalsForRun("r1"))).toEqual([]);
   });
 
+  // @spec INV-DUR-001
   it("wakes a paused run only when asked and only from a held state", async () => {
     const { raw, db } = openDb();
     const workflow = makeDurableWorkflow(db);
@@ -127,6 +124,21 @@ describe("durable workflow signals", () => {
     expect(runState(raw, "paused")).toMatchObject({ status: "queued", leased_by_worker: null });
     expect((await run(workflow.sendSignal({ limits: signalLimits, runId: "busy", signalName: "go", wakeRun: true }))).nextRunStatus).toBeNull();
     expect(runState(raw, "busy").status).toBe("running");
+  });
+
+  // @spec INV-DUR-017
+  it("takes back the review of a run that it wakes: the run asks again when it gets there", async () => {
+    const { raw, db } = openDb();
+    const workflow = makeDurableWorkflow(db);
+    seedRun(raw, { id: "r1" });
+    holdAtReview(db, { runId: "r1", gateId: "final" });
+    const sent = await run(workflow.sendSignal({ limits: signalLimits, runId: "r1", signalName: "go", sender: "ann", wakeRun: true }));
+    expect(sent).toMatchObject({ nextRunStatus: "queued", events: [{ actor: "ann", payload: { kind: "wake", reason: "signal_received" } }] });
+    expect(await run(workflow.listPendingApprovals())).toEqual([]);
+    expect(signalsOf(raw, "r1")).toMatchObject([
+      { signal_name: "human_approval:final", status: "timed_out" },
+      { signal_name: "go", status: "delivered" },
+    ]);
   });
 });
 
@@ -150,6 +162,20 @@ describe("durable workflow approval gates", () => {
     // The run is off its worker: it cannot be held a second time.
     expect(holdAtReview(db, { runId: "r1", gateId: "final" })).toBe("");
     expect(await run(workflow.listPendingApprovals())).toHaveLength(1);
+    expect(await run(workflow.listPendingApprovals("r1"))).toHaveLength(1);
+    expect(await run(workflow.listPendingApprovals("r2"))).toEqual([]);
+  });
+
+  it("lists the gates of one run when it is named, and of every run when not", async () => {
+    const { raw, db } = openDb();
+    const workflow = makeDurableWorkflow(db);
+    const gates = ["r1", "r2"].map((id) => {
+      seedRun(raw, { id });
+      return holdAtReview(db, { runId: id, gateId: "final" });
+    });
+    const waiting = async (runId?: string) => (await run(workflow.listPendingApprovals(runId))).map((gate) => gate.id);
+    expect(await waiting("r2")).toEqual([gates[1]]);
+    expect(new Set(await waiting())).toEqual(new Set(gates));
   });
 
   it("resolves the gate a plain human_approval signal answers, scoring the AI against the rubric's pass mark", async () => {
@@ -233,13 +259,14 @@ describe("durable workflow approval gates", () => {
     expect(annotationsFor(raw, "r1").map((a) => a.ai_passed)).toEqual([null]);
   });
 
-  it("ignores an approval signal whose payload holds no decision", async () => {
+  // @spec INV-DUR-029
+  it("refuses an approval signal whose payload holds no decision", async () => {
     const { raw, db } = openDb();
     const workflow = makeDurableWorkflow(db);
     seedRun(raw, { id: "r1" });
     holdAtReview(db, { runId: "r1", gateId: "final" });
-    const sent = await run(workflow.sendSignal({ limits: signalLimits, runId: "r1", signalName: "human_approval", payloadJson: '{"decision":"maybe"}' }));
-    expect(sent).toMatchObject({ matchedWaiter: true, resolvedApprovalId: null, nextRunStatus: null });
+    const sent = workflow.sendSignal({ limits: signalLimits, runId: "r1", signalName: "human_approval", payloadJson: '{"decision":"maybe"}' });
+    expect(await failureCode(sent)).toBe("bad_request");
     expect(await run(workflow.listPendingApprovals())).toHaveLength(1);
     expect(annotationsFor(raw, "r1")).toEqual([]);
   });
@@ -250,7 +277,7 @@ describe("durable workflow approval gates", () => {
     seedRun(raw, { id: "r1", score: 95 });
     const entry = holdAtReview(db, { runId: "r1", gateId: "final" });
     const approvalId = entry;
-    const decision = { decision: "approved", reviewer: "reviewer-1", tags: ["tone"], criterionOverridesJson: '{"c":1}' } as const;
+    const decision = { decision: "approved", reviewer: "reviewer-1", tags: ["tone"] } as const;
 
     expect(await run(workflow.resolveApprovalGate(approvalId, decision))).toEqual({
       approvalId,

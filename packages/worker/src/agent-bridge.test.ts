@@ -3,17 +3,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ClaimSpendLimits, pendingOperatorTurn } from "@factorify/application/control-plane/worker";
 import { fakeClaude } from "@factorify/provider-testing";
-import { must, tempDir } from "@factorify/testing/testing";
+import type { StepUsage } from "@factorify/sdk/protocol";
+import { interceptFetch, must, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type AgentTurnOutcome, runAgentTurn } from "./agent-bridge";
 import { makeControlPlaneClient } from "./client";
-import { fakeProgram } from "./test-support";
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
-});
+import { claimedRun, fakeCredential, fakeProgram } from "./testing";
 
 const decodeChat = Schema.decodeSync(
   Schema.fromJsonString(Schema.Struct({ messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.String })) })),
@@ -21,6 +17,7 @@ const decodeChat = Schema.decodeSync(
 const decodeStreamEvent = Schema.decodeSync(
   Schema.fromJsonString(
     Schema.Struct({
+      itemId: Schema.optional(Schema.String),
       itemType: Schema.String,
       status: Schema.String,
       appendDelta: Schema.optional(Schema.Boolean),
@@ -28,29 +25,41 @@ const decodeStreamEvent = Schema.decodeSync(
     }),
   ),
 );
-const requestUrl = (input: string | URL | Request): string => (typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+const ON_A_KEY = { providerId: "claude", authMode: "api_key", apiKey: "a-test-key" };
 
 const message = (session_id: string, turn_index: number, role: string, content_text: string, extra: Readonly<Record<string, string>> = {}) => ({
+  id: `${session_id}-${turn_index}`,
   session_id,
+  run_id: "run_fake",
   stage_id: "build",
   turn_index,
   role,
   mode: "normal",
   content_text,
   attachments_json: "[]",
+  metadata_json: "{}",
+  created_at: "2026-12-21T07:00:00Z",
   ...extra,
 });
 const session = (session_id: string, protocol: string, extra: Readonly<Record<string, string | number | null>> = {}) => ({
   session_id,
   protocol,
   provider_id: protocol === "claude-agent-rpc" ? "claude" : protocol,
-  native_session_id: null,
+  run_id: "run_fake",
+  stage_id: "build",
+  native_session_id: "",
+  workspace_path: null,
+  parent_session_id: null,
+  forked_from_turn: null,
+  status: "active",
+  created_at: "2026-12-21T07:00:00Z",
+  updated_at: "2026-12-21T07:00:00Z",
   ...extra,
 });
 
 interface Conversation {
   readonly sessions?: ReadonlyArray<ReturnType<typeof session>>;
-  readonly agentThread?: ReadonlyArray<ReturnType<typeof message>>;
+  readonly messages?: ReadonlyArray<ReturnType<typeof message>>;
 }
 
 /** A `claude` that carries out these lines, and a control plane that holds this conversation. */
@@ -60,28 +69,29 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
   fakeClaude(bin, script);
   vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
   const posted: Array<{ readonly path: string; readonly body: string }> = [];
-  const { sessions = [], agentThread = [message("s1", 1, "user", "Do it")] } = conversation;
-  vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
-    const { pathname: path } = new URL(requestUrl(input));
-    if (path.endsWith("/hierarchy")) return Promise.resolve(Response.json({ sessions, agentThread }));
+  const { sessions = [], messages = [message("s1", 1, "user", "Do it")] } = conversation;
+  interceptFetch((url, init) => {
+    const { pathname: path } = new URL(url);
+    if (init?.method === "GET") return Response.json(path.endsWith("/sessions") ? { sessions } : { runId: "run_fake", messages });
+    if (path.endsWith("/credentials/resolve")) return Response.json({ providerId: "claude", authMode: "oauth" });
     const body = typeof init?.body === "string" ? init.body : "";
     const record = () => {
       posted.push({ path, body });
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, message: message("s1", 9, "assistant", "") });
     };
     const delay = postDelayMs(path, body);
-    return delay > 0 ? new Promise<Response>((resolve) => setTimeout(() => resolve(record()), delay)) : Promise.resolve(record());
+    return delay > 0 ? new Promise<Response>((resolve) => setTimeout(() => resolve(record()), delay)) : record();
   });
   const client = makeControlPlaneClient({ baseUrl: "http://cp.test", bearerToken: "t", workerId: "w1" });
-  const run = { id: "run_fake", factory_id: "f", queue_id: "default", arm_id: "default", title: "t", current_stage: "build", manifest_json: "{}", attempts: 1 };
+  const run = { ...claimedRun("run_fake"), current_stage: "build", attempts: 1 };
   /** Answer the message that waits in the conversation. */
-  const answer = (options: { readonly signal?: AbortSignal; readonly spendLimits?: ClaimSpendLimits } = {}): Promise<AgentTurnOutcome> =>
+  const answer = ({ timeoutMs = 180_000, ...options }: { readonly signal?: AbortSignal; readonly spendLimits?: ClaimSpendLimits; readonly timeoutMs?: number; readonly onUsed?: (usage: StepUsage) => void } = {}): Promise<AgentTurnOutcome> =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const hierarchy = yield* client.getRunHierarchy(run.id);
-        const waiting = must(pendingOperatorTurn(hierarchy.agentThread), "a message to answer");
-        const its = hierarchy.sessions.find(({ session_id }) => session_id === waiting.session_id);
-        return yield* runAgentTurn({ run, client, hierarchy, message: waiting, session: its, workspacePath, ...options });
+        const conversations = yield* client.getConversations(run.id);
+        const waiting = must(pendingOperatorTurn(conversations.messages), "a message to answer");
+        const its = conversations.sessions.find(({ session_id }) => session_id === waiting.session_id);
+        return yield* runAgentTurn({ run, client, conversations, message: waiting, session: its, workspacePath, signal: new AbortController().signal, retryBaseMs: 1, stage: { timeoutMs, model: undefined }, ...options });
       }),
     );
   return { bin, answer, posted, transcript: () => posted.filter(({ path }) => path.endsWith("/messages") || path.endsWith("/sessions")) };
@@ -102,26 +112,98 @@ describe("an agent's turn", () => {
 
   it("reports a CLI that exits before reading its prompt, instead of crashing with EPIPE", async () => {
     // Far larger than a pipe buffer, so the write is still pending when the CLI exits.
-    const { bin, answer } = fakeClaudeTurn([], { agentThread: [message("s1", 1, "user", "x".repeat(4 * 1024 * 1024))] });
+    const { bin, answer } = fakeClaudeTurn([], { messages: [message("s1", 1, "user", "x".repeat(4 * 1024 * 1024))] });
     fakeProgram(bin, "claude", ["exit 3"]);
     expect(await answer()).toMatchObject({ ok: false, errorSignature: "agent_exit_3" });
   });
 
   it("is refused for a protocol this worker does not know, rather than given to another agent", async () => {
-    const { answer } = fakeClaudeTurn(["echo ran"], { sessions: [session("s1", "future-agent")], agentThread: [message("s1", 1, "user", "Go")] });
+    const { answer } = fakeClaudeTurn(["echo ran"], { sessions: [session("s1", "future-agent")], messages: [message("s1", 1, "user", "Go")] });
     expect(await answer()).toMatchObject({ ok: false, errorSignature: "unknown_agent_protocol" });
   });
 
   // Claude prices every turn, also one its own subscription pays for.
   it("costs what the agent says only when a key paid for it", async () => {
     const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo '{"type":"result","result":"Done","total_cost_usd":0.02}'`]);
-    const controlPlane = globalThis.fetch;
-    let credential: object = { providerId: "claude", authMode: "oauth" };
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
-      requestUrl(input).endsWith("/credentials/resolve") ? Promise.resolve(Response.json(credential)) : controlPlane(input, init),
-    );
     expect(await answer()).toMatchObject({ ok: true, costMillicents: 0 });
-    credential = { providerId: "claude", authMode: "api_key", apiKey: "a-test-key" };
+    fakeCredential(() => ON_A_KEY);
+    expect(await answer()).toMatchObject({ ok: true, costMillicents: 2_000 });
+  });
+
+  // The price of a turn that a subscription pays for was thrown away, and nobody can ask for it again.
+  // @spec INV-DUR-071
+  it("says once what it used, whoever pays and however it ends, and nothing of one that came to nothing", async () => {
+    const used: Array<StepUsage> = [];
+    const onUsed = (usage: StepUsage) => void used.push(usage);
+    const priced = { type: "result", total_cost_usd: 0.02, usage: { input_tokens: 5, output_tokens: 7 }, modelUsage: { "claude-sonnet-9": { inputTokens: 5, cacheReadInputTokens: 60, outputTokens: 7 } } };
+    const says = (...lines: ReadonlyArray<object>) => lines.map((line) => `echo '${JSON.stringify(line)}'`);
+    const init = { type: "system", subtype: "init", model: "claude-sonnet-9", session_id: "native-1" };
+    const reads = "cat > /dev/null";
+    const facts = { providerId: "claude", model: "claude-sonnet-9", listPriceMillicents: 2_000, tokens: { input: 5, cacheRead: 60, cacheWrite: 0, output: 7 } };
+
+    const { answer } = fakeClaudeTurn([reads, ...says(init, { ...priced, result: "Done" })]);
+    expect(await answer({ onUsed })).toMatchObject({ ok: true, costMillicents: 0 });
+    expect(used.splice(0)).toMatchObject([{ ...facts, authMode: "oauth", ok: true }]);
+    fakeCredential(() => ON_A_KEY);
+    expect(await answer({ onUsed })).toMatchObject({ ok: true, costMillicents: 2_000 });
+    expect(used.splice(0)).toMatchObject([{ ...facts, authMode: "api_key", ok: true }]);
+
+    const broken = fakeClaudeTurn([reads, ...says(init, { ...priced, is_error: true, result: "It broke" })]);
+    expect(await broken.answer({ onUsed })).toMatchObject({ ok: false });
+    const slow = fakeClaudeTurn([reads, ...says(init, { ...priced, result: "Done" }), "sleep 30"]);
+    expect(await slow.answer({ onUsed, timeoutMs: 3_000 })).toMatchObject({ ok: false });
+    expect(used.splice(0)).toMatchObject([{ ...facts, ok: false }, { ...facts, ok: false }]);
+
+    expect(await fakeClaudeTurn([reads, "exit 3"]).answer({ onUsed })).toMatchObject({ ok: false, errorSignature: "agent_exit_3" });
+    expect(used).toEqual([]);
+  }, 20_000);
+
+  // @spec INV-DUR-070
+  it("goes by the last count of the conversation it goes on with, also when that turn failed for now", async () => {
+    const counted = (costUsd: number, input: number, more: object = {}) => ({
+      metadata_json: JSON.stringify({ nativeSessionId: "native-1", conversationTotal: { costUsd, tokens: { input, cacheRead: 0, cacheWrite: 0, output: 0 } }, ...more }),
+    });
+    const said = { type: "result", result: "Done", total_cost_usd: 0.09, usage: { input_tokens: 100 }, modelUsage: { "claude-sonnet-9": { inputTokens: 400 } } };
+    const { answer, posted } = fakeClaudeTurn(["cat > /dev/null", `echo '${JSON.stringify(said)}'`], {
+      sessions: [session("s1", "claude-agent-rpc", { native_session_id: "native-1" })],
+      messages: [
+        message("s1", 1, "user", "Go"),
+        message("s1", 2, "assistant", "Ok", counted(0.02, 100)),
+        message("s1", 3, "user", "And then?"),
+        message("s1", 4, "assistant", "No room now", counted(0.05, 300, { failedForNow: true })),
+        message("s1", 5, "user", "Again"),
+      ],
+    });
+    fakeCredential(() => ON_A_KEY);
+    expect(await answer()).toMatchObject({ ok: true, costMillicents: 4_000 });
+    expect(posted.find(({ path }) => path.endsWith("/messages"))?.body).toContain('\\"conversationTotal\\":{\\"costUsd\\":0.09');
+  });
+
+  // @spec INV-WF-090
+  it("says what it had cost when the lease was lost while it ran", async () => {
+    const mark = join(tempDir(), "priced");
+    const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo '{"type":"result","result":"Done","total_cost_usd":0.02}'`, `touch '${mark}'`, "sleep 30"]);
+    fakeCredential(() => ON_A_KEY);
+    const lost = new AbortController();
+    const asking = answer({ signal: lost.signal });
+    await vi.waitFor(() => expect(existsSync(mark)).toBe(true), { timeout: 4_000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    lost.abort();
+    expect(await asking).toMatchObject({ ok: false, errorSignature: "lease_lost", costMillicents: 2_000 });
+  });
+
+  // On the machine's own sign-in it would be another account, address or model than the operator chose.
+  it("starts no agent whose settings it cannot read, and asks for them again through a short outage", async () => {
+    const marker = join(tempDir(), "ran");
+    const { answer } = fakeClaudeTurn(["cat > /dev/null", `touch '${marker}'`, `echo '{"type":"result","result":"Done","total_cost_usd":0.02}'`]);
+    const answers: Array<() => Response> = [() => new Response("", { status: 403 })];
+    interceptFetch((url) => (url.endsWith("/credentials/resolve") ? answers.shift()?.() : undefined));
+    const refused = await answer();
+    expect(refused).toMatchObject({ ok: false, errorSignature: "agent_not_configured" });
+    expect(refused.retryable).toBeUndefined();
+    expect(existsSync(marker)).toBe(false);
+
+    answers.push(() => new Response("", { status: 503 }), () => Response.json(ON_A_KEY));
     expect(await answer()).toMatchObject({ ok: true, costMillicents: 2_000 });
   });
 
@@ -169,32 +251,29 @@ describe("an agent's turn", () => {
     const marker = join(tempDir(), "ran");
     const attachments_json = JSON.stringify([{ artifactId: "art_1", mimeType: "image/png", filename: "att_1-ref.png" }]);
     const { answer } = fakeClaudeTurn([`cat > '${marker}'`, `echo '{"type":"result","result":"looked at it"}'`], {
-      agentThread: [message("s1", 1, "user", "", { mode: "resume", attachments_json })],
+      messages: [message("s1", 1, "user", "", { mode: "resume", attachments_json })],
     });
-    expect(await answer()).toMatchObject({ ok: true, answer: "looked at it" });
+    expect(await answer()).toMatchObject({ ok: true, answer: { text: "looked at it", turn: 9 } });
     expect(readFileSync(marker, "utf8")).toContain("att_1-ref.png");
   }, 20_000);
 
   it("sends an OpenAI-compatible service the whole conversation at its own address, and nothing when it has none", async () => {
     const { answer, posted } = fakeClaudeTurn([], {
       sessions: [session("s0", "openai-compat"), session("s1", "openai-compat", { parent_session_id: "s0", forked_from_turn: 1 })],
-      agentThread: [
+      messages: [
         message("s0", 1, "user", "First question"),
         message("s0", 1, "assistant", "First answer"),
         message("s0", 2, "user", "Asked after the fork"),
         message("s1", 1, "user", "Follow up"),
       ],
     });
-    const controlPlane = globalThis.fetch;
     const chats: Array<{ readonly url: string; readonly body: string }> = [];
     let credential: object = { providerId: "openai-compat", authMode: "oauth" };
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
-      const url = requestUrl(input);
-      if (url.endsWith("/chat/completions")) {
-        chats.push({ url, body: typeof init?.body === "string" ? init.body : "" });
-        return Promise.resolve(new Response('data: {"choices":[{"delta":{"content":"Done"}}]}\n\ndata: [DONE]\n\n'));
-      }
-      return url.endsWith("/credentials/resolve") ? Promise.resolve(Response.json(credential)) : controlPlane(input, init);
+    fakeCredential(() => credential);
+    interceptFetch((url, init) => {
+      if (!url.endsWith("/chat/completions")) return undefined;
+      chats.push({ url, body: typeof init?.body === "string" ? init.body : "" });
+      return new Response('data: {"choices":[{"delta":{"content":"Done"}}]}\n\ndata: [DONE]\n\n');
     });
     expect(await answer()).toMatchObject({ ok: false, errorSignature: "agent_not_configured" });
     expect(chats).toEqual([]);
@@ -215,6 +294,35 @@ describe("an agent's turn", () => {
     expect(messages[2]?.content).toContain("Follow up");
     expect(posted.some(({ path, body }) => path.endsWith("/messages") && body.includes("Done"))).toBe(true);
   });
+
+  // A step that is tried again asks the whole question again, and the key pays for it again.
+  it("is not bought again when a program with a key crashed, whatever it had said by then", async () => {
+    const { answer } = fakeClaudeTurn(["cat > /dev/null", "exit 3"]);
+    expect(await answer()).toMatchObject({ errorSignature: "agent_exit_3", retryable: true });
+    fakeCredential(() => ON_A_KEY);
+    const onKey = await answer();
+    expect(onKey.errorSignature).toBe("agent_exit_3");
+    expect(onKey.retryable).toBeUndefined();
+  });
+
+  it("may be tried again on a key only when nothing had been bought", async () => {
+    const { answer } = fakeClaudeTurn([], { sessions: [session("s1", "openai-compat")] });
+    let service: () => Response | Promise<Response> = () => new Response("", { status: 503 });
+    fakeCredential(() => ({ providerId: "openai-compat", authMode: "api_key", apiKey: "k", baseUrl: "http://gateway.test/v1" }));
+    interceptFetch((url) => (url.endsWith("/chat/completions") ? service() : undefined));
+    expect(await answer()).toMatchObject({ ok: false, retryable: true });
+    service = () => new Response('data: {"choices":[{"delta":{"content":"Half of"}}]}\n\n');
+    const cutShort = await answer();
+    expect(cutShort).toMatchObject({ ok: false, errorMessage: "The service stopped in the middle of its answer" });
+    expect(cutShort.retryable).toBeUndefined();
+    // It was thinking, or about to call a tool: the key pays for that too, though no text came.
+    service = () => new Response('data: {"choices":[{"delta":{"reasoning_content":"Hm"}}]}\n\n');
+    expect((await answer()).retryable).toBeUndefined();
+    service = () => new Promise(() => undefined);
+    const late = await answer({ timeoutMs: 50 });
+    expect(late).toMatchObject({ ok: false, errorSignature: "agent_timed_out" });
+    expect(late.retryable).toBeUndefined();
+  });
 });
 
 describe("a fork of a conversation", () => {
@@ -227,7 +335,7 @@ describe("a fork of a conversation", () => {
     const args = join(tempDir(), "args");
     const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo "$@" > '${args}'`, `echo '{"type":"result","result":"forked"}'`], {
       sessions: [startsWith("claude-parent-native"), session("s_fork", "claude-agent-rpc", { native_session_id: "", parent_session_id: "s_parent" })],
-      agentThread: [
+      messages: [
         message("s_parent", 1, "user", "Start"),
         message("s_parent", 2, "assistant", "Ok", { mode: "resume" }),
         message("s_fork", 3, "user", "Try another way", { mode: "fork" }),
@@ -244,7 +352,7 @@ describe("a fork of a conversation", () => {
     const args = join(tempDir(), "args");
     const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo "$@" > '${args}'`, `echo '{"type":"result","result":"ok"}'`], {
       sessions: [startsWith("claude-parent-native"), session("s_fork", "claude-agent-rpc", { native_session_id: "", parent_session_id: "s_parent", forked_from_turn: 1 })],
-      agentThread: [
+      messages: [
         message("s_parent", 1, "user", "x"),
         message("s_parent", 2, "assistant", "x", { mode: "resume" }),
         message("s_parent", 3, "user", "x", { mode: "resume" }),
@@ -266,6 +374,7 @@ describe("what a turn streams", () => {
   // Each streamed event was posted without waiting for the one before, so a slow request let
   // later deltas land first (garbled text) and a late delta could append to, or reopen, the
   // final "completed" message.
+  // @spec INV-DISPATCH-066
   it("lands in order, with the final message last", async () => {
     const { answer, posted } = fakeClaudeTurn(["cat > /dev/null", ...["", "1 ", "2 ", "3 ", "4 ", "5"].map((n) => writes(`line ${n}`))], {}, (path, body) => {
       const line = path.endsWith("/stream-events") && body.includes('"appendDelta":true') ? /line (\d)/.exec(body) : null;
@@ -279,6 +388,7 @@ describe("what a turn streams", () => {
 
   // The turn waited for slow stream posts and then posted the final message, transcript and
   // session status even if the lease was lost while it waited.
+  // @spec INV-DISPATCH-066
   it("is the last of it when the lease is lost while it drains", async () => {
     const { answer, transcript } = fakeClaudeTurn(["cat > /dev/null", writes("line "), writes("1")], {}, (path, body) =>
       path.endsWith("/stream-events") && body.includes('"appendDelta":true') ? 3000 : 0,
@@ -289,6 +399,52 @@ describe("what a turn streams", () => {
     expect(await answer({ signal: ctrl.signal })).toMatchObject({ ok: false, errorSignature: "lease_lost" });
     expect(Date.now() - started).toBeLessThan(2_500);
     expect(transcript()).toEqual([]);
+  }, 20_000);
+
+  // @spec INV-DISPATCH-066
+  it("is left behind when it does not arrive, and the answer is stored all the same", async () => {
+    const isPiece = (path: string, body: string) => path.endsWith("/stream-events") && body.includes('"appendDelta":true');
+    let hung = 0;
+    const { answer, posted, transcript } = fakeClaudeTurn(["cat > /dev/null", writes("one "), writes("two "), writes("three")], {}, (path, body) =>
+      isPiece(path, body) && (hung += 1) === 1 ? 8_000 : 0,
+    );
+    expect(await answer()).toMatchObject({ ok: true, answer: { text: "one two three" } });
+    expect(transcript().some(({ path, body }) => path.endsWith("/messages") && body.includes("one two three"))).toBe(true);
+    // The one that hung lands late, and none after it was ever sent.
+    await vi.waitFor(() => expect(posted.some(({ path, body }) => isPiece(path, body))).toBe(true), { timeout: 6_000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(hung).toBe(1);
+  }, 20_000);
+});
+
+describe("what an agent does in a turn", () => {
+  const works = `echo '${JSON.stringify({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", id: "tool_1", name: "Bash", input: { command: "ls" } }, { type: "tool_use", id: "tool_2", name: "Read", input: { file_path: "notes.md" } }] },
+  })}'`;
+  const thinks = `echo '${JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Hm" } } })}'`;
+  const oneEnds = `echo '${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tool_2", content: "Notes" }] } })}'`;
+  /** The last that was posted of each thing, but for the answer. */
+  const lastPosted = (posted: ReturnType<typeof fakeClaudeTurn>["posted"]) => {
+    const events = posted.flatMap(({ path, body }) => (path.endsWith("/stream-events") ? [decodeStreamEvent(body)] : []));
+    // Nothing comes after the final message.
+    expect(events.at(-1)).toMatchObject({ itemType: "message_delta", appendDelta: false });
+    return [...new Map(events.filter(({ itemType }) => itemType !== "message_delta").map(({ itemId, status, detailText }) => [itemId, [status, detailText]])).values()];
+  };
+
+  // An agent that never said how a command ended left it running for ever, also in a turn that was long over.
+  // @spec INV-DISPATCH-094
+  it("is over when the turn is, whether the agent says so or not", async () => {
+    const { answer, posted } = fakeClaudeTurn(["cat > /dev/null", works, thinks, oneEnds, `echo '{"type":"result","result":"Done"}'`]);
+    expect(await answer()).toMatchObject({ ok: true });
+    expect(lastPosted(posted)).toEqual([["completed", undefined], ["completed", "Notes"], ["completed", undefined]]);
+  }, 20_000);
+
+  // @spec INV-DISPATCH-094
+  it("is said to be cut short when the turn ends badly", async () => {
+    const { answer, posted } = fakeClaudeTurn(["cat > /dev/null", works, thinks, oneEnds, "exit 3"]);
+    expect(await answer()).toMatchObject({ ok: false });
+    expect(lastPosted(posted)).toEqual([["failed", "Cut short: the turn ended first."], ["completed", "Notes"], ["completed", undefined]]);
   }, 20_000);
 });
 

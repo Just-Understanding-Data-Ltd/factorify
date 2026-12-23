@@ -7,7 +7,7 @@
  * These functions write rows only, never a run's status, so the run state machine may use them.
  * Every one joins the caller's transaction.
  */
-import { and, asc, desc, eq, inArray, isNotNull, isNull, max, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, ne, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { newHexId, type ControlPlaneSqlite } from "@factorify/runtime";
 import {
@@ -19,9 +19,11 @@ import {
   type EntryOutcome,
   EntryOutcomeSchema,
   isNote,
+  type JournalSize,
   type RunEntry,
   type Wait,
   WaitSchema,
+  WORKER_LOST,
 } from "@factorify/sdk/protocol";
 import { workflowJournal, workflowSignals } from "./schema";
 
@@ -36,7 +38,7 @@ export const asEntryRow = (row: JournalRow | undefined): RunEntryRow | undefined
   return kind !== null && started_seq !== null ? { ...row, kind, started_seq } : undefined;
 };
 
-const entryKey = (runId: string, name: string): string => `step:${runId}:${name}`;
+export const entryKey = (runId: string, name: string): string => `step:${runId}:${name}`;
 
 const OutcomeJson = Schema.fromJsonString(EntryOutcomeSchema);
 const decodeOutcome = Schema.decodeUnknownOption(OutcomeJson);
@@ -52,17 +54,32 @@ export const entryOutcome = (row: RunEntryRow): EntryOutcome | undefined =>
 /** What a wait was asked with. */
 export const entryWait = (row: RunEntryRow): Wait | undefined => Option.getOrUndefined(decodeWait(row.wait_json));
 
+const liveOf = (runId: string) =>
+  and(eq(workflowJournal.run_id, runId), isNotNull(workflowJournal.kind), ne(workflowJournal.status, "invalidated"));
+
 const entriesWhere = (db: ControlPlaneSqlite, runId: string, live: boolean): ReadonlyArray<RunEntryRow> =>
   db
     .select()
     .from(workflowJournal)
-    .where(and(eq(workflowJournal.run_id, runId), isNotNull(workflowJournal.kind), live ? ne(workflowJournal.status, "invalidated") : undefined))
+    .where(live ? liveOf(runId) : and(eq(workflowJournal.run_id, runId), isNotNull(workflowJournal.kind)))
     .orderBy(asc(workflowJournal.started_seq), asc(sql`rowid`))
     .all()
     .flatMap((row) => asEntryRow(row) ?? []);
 
 /** A run's entries as they stand now, in the order they started. */
 export const liveEntries = (db: ControlPlaneSqlite, runId: string): ReadonlyArray<RunEntryRow> => entriesWhere(db, runId, true);
+
+/** How many entries a run has as it stands, and what their outcomes take together. SQLite knows that without reading them. */
+export const journalSize = (db: ControlPlaneSqlite, runId: string): JournalSize =>
+  db
+    .select({ entries: count(), bytes: sql`COALESCE(SUM(octet_length(${workflowJournal.result_json})), 0)`.mapWith(Number) })
+    .from(workflowJournal)
+    .where(liveOf(runId))
+    .get() ?? { entries: 0, bytes: 0 };
+
+/** The steps that an attempt has started and not finished. One that an earlier attempt left behind waits until this one gets to it. */
+export const stepsUnderWay = (db: ControlPlaneSqlite, { runId, attempt }: { readonly runId: string; readonly attempt: number }): ReadonlyArray<RunEntryRow> =>
+  liveEntries(db, runId).filter((entry) => entry.status === "running" && entry.attempt === attempt && !isNote(entry.activity_name));
 
 /** The finished entries among `entries`, in the order they finished. */
 export const finishedEntries = (
@@ -89,7 +106,7 @@ const nextSeq = (db: ControlPlaneSqlite, runId: string): number => {
   return Math.max(last?.started ?? 0, last?.finished ?? 0) + 1;
 };
 
-export interface StartedEntry {
+interface StartedEntry {
   readonly runId: string;
   readonly name: string;
   readonly kind: EntryKind;
@@ -149,12 +166,22 @@ export const restartEntry = (
   { attempt, workerId, at }: { readonly attempt: number; readonly workerId: string; readonly at: string },
 ): void => {
   db.update(workflowJournal)
-    .set({ attempt, worker_id: workerId, started_at: at, updated_at: at })
+    .set({ status: "running", attempt, worker_id: workerId, started_at: at, updated_at: at })
     .where(eq(workflowJournal.id, row.id))
     .run();
 };
 
-export interface EntryFinish {
+/** Note that a step's try failed for now. False when that was noted already: a worker reports again when it got no answer. */
+export const noteRetry = (db: ControlPlaneSqlite, row: RunEntryRow, at: string): boolean =>
+  Number(
+    db
+      .update(workflowJournal)
+      .set({ status: "retrying", updated_at: at })
+      .where(and(eq(workflowJournal.id, row.id), ne(workflowJournal.status, "retrying")))
+      .run().changes,
+  ) > 0;
+
+interface EntryFinish {
   readonly outcome: EntryOutcome;
   readonly at: string;
   readonly attempt?: number | undefined;
@@ -256,6 +283,13 @@ export const entryBefore = (entries: ReadonlyArray<RunEntryRow>, review: RunEntr
   return last?.row.activity_name;
 };
 
+/**
+ * The names a run may be sent back to: the steps and child runs it has finished, in that order. Going back to a
+ * judge would only judge the same work again, and a note belongs to its step.
+ */
+export const placesToGoBack = (entries: ReadonlyArray<RunEntryRow>): ReadonlyArray<string> =>
+  finishedEntries(entries).flatMap(({ row: { activity_name: name, kind } }) => ((kind === "step" || kind === "child") && !isNote(name) ? [name] : []));
+
 /** The last value an entry of this name gave before the run was sent back past it. */
 export const forgottenValue = (db: ControlPlaneSqlite, runId: string, name: string): Schema.Json | undefined => {
   const rows = db
@@ -279,6 +313,28 @@ export const forgottenValue = (db: ControlPlaneSqlite, runId: string, name: stri
   return undefined;
 };
 
+/** The last entry of this name that was forgotten. */
+export const lastForgotten = (db: ControlPlaneSqlite, runId: string, name: string) =>
+  db
+    .select()
+    .from(workflowJournal)
+    .where(and(eq(workflowJournal.run_id, runId), eq(workflowJournal.activity_name, name), eq(workflowJournal.status, "invalidated")))
+    .orderBy(desc(workflowJournal.started_seq))
+    .limit(1)
+    .get();
+
+/**
+ * Whether nobody heard how the last try at an entry of this name ended, before the entry was forgotten: its run was
+ * cancelled, or the last attempt was lost with its worker.
+ */
+export const wasCutOff = (db: ControlPlaneSqlite, runId: string, name: string): boolean => {
+  const last = lastForgotten(db, runId, name);
+  if (last?.finished_seq === null) return true;
+  const entry = asEntryRow(last);
+  const outcome = entry && entryOutcome(entry);
+  return outcome?.ok === false && outcome.error.signature === WORKER_LOST;
+};
+
 /** The last verdict on the run's work, and whether anybody, or the factory's rule, approved it since. */
 export const lastVerdict = (
   entries: ReadonlyArray<RunEntryRow>,
@@ -293,6 +349,12 @@ export const lastVerdict = (
     approvedSince: finished.some(({ row, finishedSeq }) => row.kind === "review" && finishedSeq > verdict.finishedSeq),
   };
 };
+
+const isPersonsAnswer = Schema.is(Schema.Struct({ automatic: Schema.Literal(false) }));
+
+/** Whether a person, and not the factory's rule, approved the work at one of these reviews. */
+export const approvedByPerson = (entries: ReadonlyArray<RunEntryRow>): boolean =>
+  finishedEntries(entries).some(({ row, outcome }) => row.kind === "review" && outcome.ok && isPersonsAnswer(outcome.value));
 
 /** Give a parent's entry the outcome of the child run it waits on. Returns the entry as it was, if one still waited. */
 export const settleChildEntry = (
@@ -317,16 +379,21 @@ export const settleChildEntry = (
 };
 
 /**
- * Whether what a run failed with came from a child run it waited for. The last entry that failed this way
- * decides: after a child's failure that the workflow got over, a step of its own may fail the same way.
+ * The entry that a run failed with: the last one that failed this way. After a child's failure that the workflow
+ * got over, a step of its own may fail the same way.
  */
-export const failedByChild = (db: ControlPlaneSqlite, runId: string, signature: string): boolean =>
-  finishedEntries(liveEntries(db, runId))
+export const lastFailure = (entries: ReadonlyArray<RunEntryRow>, signature: string | undefined): RunEntryRow | undefined =>
+  finishedEntries(entries)
     .filter(({ outcome }) => !outcome.ok && outcome.error.signature === signature)
-    .at(-1)?.row.kind === "child";
+    .at(-1)?.row;
+
+/** Whether what a run failed with came from a child run it waited for. */
+export const failedByChild = (db: ControlPlaneSqlite, runId: string, signature: string): boolean =>
+  lastFailure(liveEntries(db, runId), signature)?.kind === "child";
 
 const ENTRY_STATUS: Readonly<Record<string, RunEntry["status"]>> = {
   running: "running",
+  retrying: "running",
   waiting: "waiting",
   sleeping: "waiting",
   completed: "completed",

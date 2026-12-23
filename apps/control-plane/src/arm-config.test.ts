@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { signWebhookPayload } from "@factorify/factories/testing";
+import { signWebhookPayload } from "@domains/factories/testing";
 import { must } from "@factorify/testing/testing";
-import { Enqueued, postJson, readJson, testServers, WebhookCreated } from "./test-http";
+import { addFactories, boot, Enqueued, postJson, readJson, WebhookCreated } from "./testing";
 
 const ManifestConfig = Schema.fromJsonString(
   Schema.Struct({ config: Schema.optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number]))) }),
@@ -10,16 +10,9 @@ const ManifestConfig = Schema.fromJsonString(
 
 // Without it every arm runs the same treatment while the bandit credits them separately.
 describe("arm config reaches the run", () => {
-  const { boot } = testServers();
-
   it("queue push and webhook runs carry the arm's config", async () => {
     const { srv, base } = await boot({ dbPath: ":memory:" });
-    srv.db.raw
-      .prepare(
-        `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
-         VALUES ('arm-fac', 'Arm Factory', '1.0.0', 'image/carousel', 'article', 1, 'rubric-default', datetime('now'))`,
-      )
-      .run();
+    await addFactories(srv.db, "arm-fac");
     srv.db.raw
       .prepare(
         `INSERT INTO bandit_arms (id, factory_id, slug, status, trials, reward_sum, config_json, updated_at)
@@ -27,7 +20,7 @@ describe("arm config reaches the run", () => {
       )
       .run();
     const configOf = async (runId: string) =>
-      Schema.decodeUnknownSync(ManifestConfig)((await Effect.runPromise(srv.execRepo.getRun(runId)))?.manifest_json ?? "{}")
+      Schema.decodeUnknownSync(ManifestConfig)((await Effect.runPromise(srv.dispatch.getRun(runId)))?.manifest_json ?? "{}")
         .config;
 
     const push = await postJson(`${base}/v1/queues/default/push`, { factoryId: "arm-fac", armId: "eight-slides", items: [{ title: "Ratios", payloadJson: "{}" }] });

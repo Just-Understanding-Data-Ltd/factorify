@@ -1,0 +1,93 @@
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { type ControlPlaneError, refuse, type SecretsCipher } from "@factorify/runtime";
+import { Effect } from "effect";
+
+const CIPHER_PREFIX = "v1:";
+
+const KEY_HEX = /^[0-9a-fA-F]{64}$/;
+
+const keyError = (message: string) => refuse("db_error", message);
+
+/**
+ * Load the key, or create it once. Every failure stops startup: a guessed or replaced key
+ * makes every saved provider key undecryptable, so a bad keyfile is never overwritten and an
+ * unwritable location never falls back to a key that dies with the process.
+ */
+const resolveOrCreateKeyBytes = (keyPath?: string): Effect.Effect<Uint8Array, ControlPlaneError> =>
+  Effect.gen(function* () {
+    const envHex = process.env.FACTORIFY_SECRETS_KEY?.trim();
+    if (envHex) {
+      if (!KEY_HEX.test(envHex)) {
+        return yield* keyError("FACTORIFY_SECRETS_KEY must be 64 hex characters");
+      }
+      return Buffer.from(envHex, "hex");
+    }
+    if (keyPath === ":memory:") {
+      return randomBytes(32);
+    }
+    const target = keyPath ?? join(homedir(), ".config", "factorify", "secrets.key");
+    if (existsSync(target)) {
+      const raw = yield* Effect.try({
+        try: () => readFileSync(target, "utf8").trim(),
+        catch: (err) => keyError(`Cannot read the secrets keyfile ${target}: ${String(err)}`),
+      });
+      if (!KEY_HEX.test(raw)) {
+        return yield* keyError(
+          `The secrets keyfile ${target} is not a 64 hex character key. Restore it from backup; it was not replaced, because a new key cannot decrypt saved provider keys.`,
+        );
+      }
+      return Buffer.from(raw, "hex");
+    }
+    const fresh = randomBytes(32);
+    yield* Effect.try({
+      try: () => {
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, `${fresh.toString("hex")}\n`, { mode: 0o600, flag: "wx" });
+      },
+      catch: (err) => keyError(`Cannot create the secrets keyfile ${target}: ${String(err)}`),
+    });
+    // Best effort on filesystems without POSIX modes; the file was created with 0600.
+    yield* Effect.try({ try: () => chmodSync(target, 0o600), catch: () => undefined }).pipe(Effect.ignore);
+    return fresh;
+  });
+
+const maskSecretKey = (plaintext: string): string => {
+  const trimmed = plaintext.trim();
+  // At most 10 characters are shown, so at least half of a secret stays hidden.
+  if (trimmed.length < 20) return "••••";
+  const prefix = trimmed.slice(0, Math.min(6, trimmed.indexOf("-") > 0 ? trimmed.indexOf("-") + 4 : 4));
+  const suffix = trimmed.slice(-4);
+  return `${prefix}••••${suffix}`;
+};
+
+/**
+ * Separate AES-256-GCM encryption key for BYOK provider API keys.
+ * Key material is stored in its own mode-0600 keyfile (~/.config/factorify/secrets.key)
+ * or FACTORIFY_SECRETS_KEY (64 hex chars), strictly isolated from OAuth tokens and RunManifests.
+ */
+export const createSecretsCipher = (keyPath?: string): Effect.Effect<SecretsCipher, ControlPlaneError> =>
+  Effect.map(resolveOrCreateKeyBytes(keyPath), (key): SecretsCipher => ({
+    encrypt: (plaintext: string): string => {
+      const iv = randomBytes(12);
+      const cipher = createCipheriv("aes-256-gcm", key, iv);
+      const data = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+      return `${CIPHER_PREFIX}${[iv, cipher.getAuthTag(), data].map((part) => part.toString("hex")).join(":")}`;
+    },
+    decrypt: (ciphertext: string): string | null => {
+      if (!ciphertext.startsWith(CIPHER_PREFIX)) return null;
+      const parts = ciphertext.slice(CIPHER_PREFIX.length).split(":");
+      const [ivHex, tagHex, dataHex] = parts;
+      if (parts.length !== 3 || ivHex === undefined || tagHex === undefined || dataHex === undefined) return null;
+      try {
+        const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(ivHex, "hex"));
+        decipher.setAuthTag(Buffer.from(tagHex, "hex"));
+        return Buffer.concat([decipher.update(Buffer.from(dataHex, "hex")), decipher.final()]).toString("utf8");
+      } catch {
+        return null;
+      }
+    },
+    maskKey: maskSecretKey,
+  }));

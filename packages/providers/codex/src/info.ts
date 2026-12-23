@@ -5,4 +5,5 @@ export const codexInfo = {
   displayName: "Codex (OpenAI)",
   protocol: "codex-app-server",
   defaultModel: "auto",
+  takesBaseUrl: true,
 } as const satisfies ProviderInfo;

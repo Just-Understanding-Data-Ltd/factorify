@@ -1,14 +1,12 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
-import { buildR2SignedRequest } from "@factorify/application/control-plane";
+import { ReviewSubjectSchema } from "@factorify/sdk/protocol";
 import { must } from "@factorify/testing/testing";
-import { articleWorker, Enqueued, readJson, testServers } from "./test-http";
+import { articleWorker, boot, Enqueued, readJson } from "./testing";
 
-describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, SessionStore, Andon Cord, AnnotationView)", () => {
-  const { boot } = testServers();
-
-  it("runs full worker lifecycle, CSV bulk push, SessionStore mapping, Approval suspend/resume, AnnotationView customization, Andon Cord, and WAL backup", async () => {
+describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, SessionStore, Andon Cord, annotations)", () => {
+  it("runs full worker lifecycle, CSV bulk push, SessionStore mapping, Approval suspend/resume, review settings, Andon Cord, and WAL backup", async () => {
     const { srv, base, dir } = await boot({
       workerBearerToken: "secret-tok",
     });
@@ -83,43 +81,24 @@ describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, Session
     const res = await readJson(
       fetch(`${base}/v1/approvals/${must(approvals[0], "a pending approval").id}/resolve`, {
         method: "POST",
-        body: JSON.stringify({ decision: "approved", reviewer: "reviewer@example.com", note: "Looks sharp" }),
+        body: JSON.stringify({ decision: "approved", reviewer: "reviewer@example.com", note: "Looks sharp", tags: ["great-hook"], data: { clarity: 9 } }),
       }),
       Schema.Struct({ ok: Schema.Boolean, nextStatus: Schema.String }),
     );
     // The workflow carries on from the answer.
     expect(res).toEqual({ ok: true, nextStatus: "queued" });
 
-    // 6. Changeable Annotation Dashboard (GET -> PUT -> GET -> Reset)
-    const putView = await fetch(`${base}/v1/factories/example-editorial/annotation-view`, {
-      method: "PUT",
-      body: JSON.stringify({
-        id: "view:custom",
-        factoryId: "example-editorial",
-        presetName: "mobile-fast",
-        tableColumns: ["runId", "status", "rubricScore"],
-        defaultFilters: { unannotatedOnly: true, onlyDisagreements: true },
-        viewerPanels: ["primary-output", "rubric-ai-evidence"],
-        verdictActions: [
-          { id: "ship", label: "Ship", hotkey: "S", tone: "positive", workflowDecision: "approved" },
-          { id: "fix", label: "Fix Draft", hotkey: "F", tone: "warning", workflowDecision: "rewind", rewindToStage: "draft" },
-        ],
-        visibleCriterionIds: ["fact_accuracy"],
-        quickTags: ["great-hook"],
-        autoPlay: false,
-        autoAdvance: true,
-        mobileCompactMode: true,
-      }),
-    });
-    expect(putView.status).toBe(200);
-    const fetchedView = await readJson(
-      fetch(`${base}/v1/factories/example-editorial/annotation-view`),
-      Schema.Struct({
-        config: Schema.Struct({ presetName: Schema.String, verdictActions: Schema.Array(Schema.Struct({ id: Schema.String })) }),
-      }),
+    // 6. What the reviewer said is in the one list of annotations, and the factory's review settings can be changed
+    const said = await readJson(
+      fetch(`${base}/v1/annotations?factoryId=example-editorial&tag=great-hook`),
+      Schema.Struct({ annotations: Schema.Array(Schema.Struct({ runId: Schema.String, verdict: Schema.String, note: Schema.String, data: Schema.JsonObject })) }),
     );
-    expect(fetchedView.config.presetName).toBe("mobile-fast");
-    expect(fetchedView.config.verdictActions[0]?.id).toBe("ship");
+    expect(said.annotations).toEqual([{ runId: run1, verdict: "good", note: "Looks sharp", data: { clarity: 9 } }]);
+    const settings = { quickTags: ["great-hook"], autoPlay: false, autoAdvance: true };
+    const saved = await fetch(`${base}/v1/factories/example-editorial/review-settings`, { method: "PUT", body: JSON.stringify(settings) });
+    expect(saved.status).toBe(200);
+    const judged = await readJson(fetch(`${base}/v1/runs/${run1}/review`), ReviewSubjectSchema);
+    expect(judged).toMatchObject({ run: { id: run1 }, review: null, steps: [{ name: "draft", value: "The draft" }], annotations: [{ note: "Looks sharp" }], settings });
 
     // 7. SessionStore canonical sessionId <-> native harness ID
     const sessUpsert = await fetch(`${base}/v1/sessions`, {
@@ -178,21 +157,13 @@ describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, Session
         outcome: { ok: false, error: { signature: "chromium_oom", message: "OOM in render" } },
       });
     }
-    const qAfter = await Effect.runPromise(srv.execRepo.getQueue("andon-q"));
+    const qAfter = await Effect.runPromise(srv.dispatch.getQueue("andon-q"));
     expect(qAfter).toMatchObject({ status: "active", consecutive_failures: 3 });
     const { alerts } = await readJson(fetch(`${base}/v1/alerts`), Schema.Struct({ alerts: Schema.Array(Schema.Struct({ title: Schema.String })) }));
     expect(alerts.map(({ title }) => title)).toEqual(['Queue "andon-q" keeps failing the same way']);
 
-    // 10. SQLite VACUUM INTO backup + integrity_check + R2 SigV4 signer
+    // 10. SQLite VACUUM INTO backup + integrity_check
     const backup = await Effect.runPromise(srv.db.vacuumBackup(join(dir, "backup.db")));
     expect(backup.integrityOk).toBe(true);
-    const signed = buildR2SignedRequest({
-      cfg: { accountId: "acct", bucket: "factorify-artifacts", accessKeyId: "AK", secretAccessKey: "SK" },
-      method: "PUT",
-      key: "runs/r1/short.mp4",
-      payload: Buffer.from("abc"),
-      contentType: "video/mp4",
-    });
-    expect(signed.headers.Authorization).toContain("AWS4-HMAC-SHA256");
   });
 });

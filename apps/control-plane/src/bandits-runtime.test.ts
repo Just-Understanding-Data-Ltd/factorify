@@ -2,12 +2,10 @@ import { join } from "node:path";
 import { Schema } from "effect";
 import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { postJson, readJson, testServers } from "./test-http";
+import { boot, postJson, readJson } from "./testing";
 
 describe("Two-level bandit endpoints and runtime telemetry", () => {
-  const { boot } = testServers();
-
-  it("supports /v1/bandits CI95 + Kill-and-Spawn, /v1/bandits/select, /v1/bandits/decay, /v1/bandits/:id/status, and /v1/metrics/runtime", async () => {
+  it("supports /v1/bandits, /v1/bandits/select, /v1/bandits/decay, /v1/bandits/:id/status, and /v1/metrics/runtime", async () => {
     const { base } = await boot({ verticalsDir: join(import.meta.dirname, "../../../verticals") });
 
     // Create candidate arm -> promote to active -> Thompson select -> apply 0.95 decay -> retire
@@ -16,7 +14,7 @@ describe("Two-level bandit endpoints and runtime telemetry", () => {
         factoryId: "example-editorial",
         slug: "live-v2",
         status: "candidate",
-        configJson: "{}",
+        configJson: '{"tone":"dry"}',
       }),
       Schema.Struct({ arm: Schema.Struct({ id: Schema.String }) }),
     );
@@ -55,35 +53,6 @@ describe("Two-level bandit endpoints and runtime telemetry", () => {
     expect(rt.runtime.totalRequests).toBeGreaterThan(0);
     expect(rt.runtime.rssMb).toBeGreaterThan(0);
     expect(rt.runtime.sqliteDbBytes).toBeGreaterThan(0);
-
-    const tplRes = await readJson(
-      fetch(`${base}/v1/bandits/funnel-templates`),
-      Schema.Struct({ templates: Schema.Array(Schema.Struct({ id: Schema.String })) }),
-    );
-    expect(tplRes.templates.length).toBeGreaterThanOrEqual(3);
-
-    const funRes = await readJson(
-      postJson(`${base}/v1/bandits/funnel`, {
-        funnel: {
-          id: "custom-f",
-          name: "Custom Funnel",
-          entryMetricKey: "views",
-          steps: [
-            { stageId: "hook", metricKey: "held", label: "Hold" },
-            { stageId: "cta", metricKey: "clicks", label: "Click | Hold" },
-          ],
-        },
-        metrics: { views: 1000, held: 200, clicks: 100 },
-      }),
-      Schema.Struct({
-        ok: Schema.Boolean,
-        attribution: Schema.Struct({ bottleneckStageId: Schema.String }),
-        gepaFeedback: Schema.String,
-      }),
-    );
-    expect(funRes.ok).toBe(true);
-    expect(funRes.attribution.bottleneckStageId).toBe("hook");
-    expect(funRes.gepaFeedback).toContain("Bottleneck stage: hook");
 
     const bucketPage = await readJson(
       fetch(`${base}/v1/runs?bucket=human-approval&limit=10`),

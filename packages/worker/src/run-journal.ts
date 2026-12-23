@@ -1,16 +1,18 @@
 /** One claimed attempt's journal, kept by the control plane over HTTP. */
 import { JournalError, type RunJournal } from "@factorify/sdk";
-import { Effect, Schedule } from "effect";
-import { type ControlPlaneClient, isTransient, type WorkerClientError } from "./client";
+import { Effect } from "effect";
+import { type ControlPlaneClient, isTransient, outcomeRetries, patiently, type WorkerClientError } from "./client";
 
-/** About a minute of retries at the 1 s default: every operation is safe to repeat, so a short outage costs nothing. */
+/** Every operation is safe to repeat, so a short outage costs nothing. `onUnreadable` is told of an answer that this worker cannot read. */
 export const makeRunJournal = (
   client: Pick<ControlPlaneClient, "openRun" | "startStep" | "finishStep" | "stopStep" | "askWait" | "leaveRun" | "finishRun">,
   lease: { readonly runId: string; readonly attempt: number },
-  retryBaseMs = 1000,
+  retryBaseMs?: number,
+  onUnreadable?: (error: WorkerClientError) => void,
 ): RunJournal => {
   const once = <A>(call: Effect.Effect<A, WorkerClientError>): Effect.Effect<A, JournalError> =>
     call.pipe(
+      Effect.tapError((err) => Effect.sync(() => { if (err.answer !== undefined) onUnreadable?.(err); })),
       Effect.mapError(
         (err) =>
           new JournalError({
@@ -21,14 +23,14 @@ export const makeRunJournal = (
       ),
     );
   const ask = <A>(call: Effect.Effect<A, WorkerClientError>): Effect.Effect<A, JournalError> =>
-    once(Effect.retry(call, { schedule: Schedule.exponential(`${retryBaseMs} millis`), times: 6, while: isTransient }));
+    once(patiently(call, outcomeRetries(retryBaseMs)));
   return {
     ...lease,
     open: ask(client.openRun(lease)),
     startStep: (step) => ask(client.startStep({ ...lease, ...step })),
     finishStep: (step) => ask(client.finishStep({ ...lease, ...step })),
     stopStep: (step) => once(client.stopStep({ ...lease, ...step })),
-    askWait: (wait) => ask(client.askWait({ ...lease, wait })),
+    askWait: (wait, insteadOf) => ask(client.askWait({ ...lease, wait, insteadOf })),
     leave: (because) => ask(client.leaveRun({ ...lease, because })),
     finish: (result) => ask(client.finishRun({ ...lease, ...result })),
   };

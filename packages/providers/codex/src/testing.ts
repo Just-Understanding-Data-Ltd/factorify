@@ -1,8 +1,11 @@
 import { join } from "node:path";
 import { ANSWER, GIVEN_TOOL, program, type Scene, SOMETHING_BROKE, type StandIn } from "@factorify/provider-testing";
 import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";
+import type { GetAccountRateLimitsResponse } from "./generated/v2/GetAccountRateLimitsResponse";
 import type { Model } from "./generated/v2/Model";
+import type { RateLimitSnapshot } from "./generated/v2/RateLimitSnapshot";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
+import type { TokenUsageBreakdown } from "./generated/v2/TokenUsageBreakdown";
 import type { TurnError } from "./generated/v2/TurnError";
 import type { CodexPlan } from "./fake-app-server/plan";
 
@@ -30,6 +33,32 @@ const model = (id: string, changes: Partial<Model>): Model => ({
 });
 const levels = (...efforts: ReadonlyArray<string>) => efforts.map((reasoningEffort) => ({ reasoningEffort, description: `${reasoningEffort} effort` }));
 
+/** What is used of the limits with one id. */
+export const usedOf = (limitId: string | null, windows: Partial<Pick<RateLimitSnapshot, "primary" | "secondary">>): RateLimitSnapshot => ({
+  limitId,
+  limitName: null,
+  normalModelSlug: null,
+  primary: null,
+  secondary: null,
+  credits: null,
+  individualLimit: null,
+  spendControlReached: null,
+  planType: "pro",
+  rateLimitReachedType: null,
+  ...windows,
+});
+export const limitsAnswer = (
+  rateLimits: RateLimitSnapshot,
+  rateLimitsByLimitId: GetAccountRateLimitsResponse["rateLimitsByLimitId"] = null,
+): GetAccountRateLimitsResponse => ({
+  ordinaryUsageAllowed: true,
+  rateLimits,
+  rateLimitsByLimitId,
+  rateLimitResetCredits: null,
+  accountId: null,
+  rateLimitUpsell: null,
+});
+
 export const errorOf = (message: string, codexErrorInfo: CodexErrorInfo | null = null, additionalDetails: string | null = null): TurnError => ({
   message,
   codexErrorInfo,
@@ -50,6 +79,7 @@ export const message = (text: string, id = "msg_1"): ThreadItem => ({
   memoryCitation: null,
   delivery: null,
   questions: null,
+  fileEnvironment: null,
 });
 export const command = (exitCode: number | null, aggregatedOutput: string | null): ThreadItem => ({
   type: "commandExecution",
@@ -60,16 +90,19 @@ export const command = (exitCode: number | null, aggregatedOutput: string | null
   cwd: "/",
   processId: null,
   source: "agent",
-  status: exitCode === null ? "inProgress" : "completed",
+  status: exitCode === null ? "inProgress" : exitCode === 0 ? "completed" : "failed",
   commandActions: [],
   aggregatedOutput,
   exitCode,
   durationMs: null,
 });
-export const tokens = (inputTokens: number, cachedInputTokens: number, outputTokens: number): CodexPlan["notices"][number] => {
-  const total = { totalTokens: inputTokens + outputTokens, inputTokens, cachedInputTokens, cacheWriteInputTokens: 0, outputTokens, reasoningOutputTokens: 0 };
-  return { method: "thread/tokenUsage/updated", params: { tokenUsage: { total, last: total, modelContextWindow: 258_400 } } };
-};
+type Counts = readonly [input: number, cached: number, output: number, written?: number];
+const countsOf = ([inputTokens, cachedInputTokens, outputTokens, cacheWriteInputTokens = 0]: Counts): TokenUsageBreakdown =>
+  ({ totalTokens: inputTokens + outputTokens, inputTokens, cachedInputTokens, cacheWriteInputTokens, outputTokens, reasoningOutputTokens: 0 });
+/** What a conversation has come to by now, of which the last answer of its model used `last`. */
+export const tokensSoFar = (total: Counts, last: Counts): CodexPlan["notices"][number] =>
+  ({ method: "thread/tokenUsage/updated", params: { tokenUsage: { total: countsOf(total), last: countsOf(last), modelContextWindow: 258_400 } } });
+export const tokens = (...total: Counts) => tokensSoFar(total, total);
 export const completed = (item: ThreadItem): CodexPlan["notices"][number] => ({ method: "item/completed", params: { item, completedAtMs: 2 } });
 export const started = (item: ThreadItem): CodexPlan["notices"][number] => ({ method: "item/started", params: { item, startedAtMs: 1 } });
 
@@ -87,7 +120,7 @@ export const ANSWERING: CodexPlan["notices"] = [
   tokens(24_763, 24_448, 122),
 ];
 
-const calling = (status: "inProgress" | "completed" | "failed"): ThreadItem => ({
+export const calling = (status: "inProgress" | "completed" | "failed", told: Partial<Pick<Extract<ThreadItem, { type: "mcpToolCall" }>, "result" | "error">> = {}): ThreadItem => ({
   type: "mcpToolCall",
   id: "call_2",
   server: "factorify",
@@ -102,13 +135,15 @@ const calling = (status: "inProgress" | "completed" | "failed"): ThreadItem => (
   result: null,
   error: null,
   durationMs: null,
+  ...told,
 });
+export const resultOf = (text: string) => ({ content: [{ type: "text", text }], structuredContent: null, _meta: null });
 
 const SCENES: Readonly<Record<Scene, Partial<CodexPlan>>> = {
   answers: {},
   "answers among garbage": { garbled: true },
   // The fake calls the tool, and puts what it is told in the place of ANSWER.
-  "uses a tool": { notices: [started(calling("inProgress")), completed(calling("completed")), completed(message(ANSWER)), tokens(10, 0, 2)] },
+  "uses a tool": { notices: [started(calling("inProgress")), completed(calling("completed", { result: resultOf(ANSWER) })), completed(message(ANSWER)), tokens(10, 0, 2)] },
   fails: failsWith(errorOf(SOMETHING_BROKE)),
   "is rate limited": failsWith(errorOf("You have reached the end of your plan.", "usageLimitExceeded")),
   "is signed out": failsWith(errorOf("Your session has ended.", "unauthorized")),
@@ -133,6 +168,7 @@ export const codexStandIn =
           model("gpt-b", { supportedReasoningEfforts: levels("low", "xhigh") }),
           model("gpt-internal", { hidden: true, supportedReasoningEfforts: levels("low") }),
         ],
+        limits: limitsAnswer(usedOf(null, {})),
         refuses: {},
         sandbox: { type: "readOnly", networkAccess: false },
         notices: ANSWERING,

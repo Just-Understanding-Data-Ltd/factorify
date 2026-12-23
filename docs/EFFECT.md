@@ -4,11 +4,13 @@
 
 An expected failure is a typed error, made with `Schema.TaggedError` and yielded directly: `yield* new RunNotFound({ id })`. Domains and the application layer don't throw, don't use `async` functions and don't make Promises. A vendor library that throws or rejects is wrapped once, where it is called, with `Effect.try` or `Effect.tryPromise`, and its failure becomes one of ours.
 
+What the control plane answers with a status is always a `ControlPlaneError`, in a domain too, so no layer translates it: `yield* refuse("not_found", message)`. `@factorify/runtime` has it, with `attempt` for database work and `inTransaction`, which fails with a refusal that its body returns.
+
 Effects run in apps, at the edge of the process: an HTTP handler, a CLI command, the worker's loop. Never inside another Effect.
 
 ## Services
 
-A domain service is a function that takes what it needs and returns its methods, for example `makeQueueAndonService(...)`. The control plane builds them all once, in `deps.ts`. Rules that only calculate stay ordinary functions.
+A domain service is a function that takes what it needs and returns its methods, for example `makeArms(db)`. The control plane builds them all once, in `packages/application/src/deps.ts`. Rules that only calculate stay ordinary functions.
 
 Use a `Context.Service` where code deep inside needs something only its caller can know, as a workflow's steps need the run under way (`packages/sdk/src/runtime.ts`). Where there are several real implementations, pass them in as values of one interface, like the media providers (`packages/media/core/src/provider.ts`).
 
@@ -29,6 +31,7 @@ An error is solved, not hidden. `pnpm lint` refuses each way of making TypeScrip
 | `Array.isArray` on a union with a readonly array | `typeof x === "string"` for the other case, or `Schema.is(Schema.Array(...))` |
 | `get<T>(sql: string): T` | Take a schema of `T`, and decode with it: `get(NoteRow, sql)` |
 | `sql<number>`, `.$type<T>()`, `querySelector<T>()` | `.mapWith(Number)`, a column's `enum`, `instanceof` |
+| `save(note: Note): void` in a type | `save: (note: Note) => void`. TypeScript lets the other form be implemented by a function that accepts less |
 | Overloads | One signature. A union of argument lists covers optional leading arguments |
 | `let note!: Note`, `declare`, a `.d.ts` file, a namespace | A real value, or a type that includes `undefined`. Import what a library exports |
 | `vi.fn()` | `vi.fn<() => void>()`, or the implementation |
@@ -45,7 +48,7 @@ Rows come out of Drizzle already typed. Their schemas are derived with `drizzle-
 
 ## Tests
 
-Use a real SQLite database, in memory or in a temporary folder, and the real services. Replace only what is outside the process: a provider's API, a CLI, the clock. `rowBuilder(table)` from `@factorify/testing` fills the columns a test doesn't care about, and each domain exports its own from `/testing`.
+Use a real SQLite database, in memory or in a temporary folder, and the real services. Replace only what is outside the process: a provider's API, a CLI, the clock. `rowBuilder(table)` from `@factorify/testing` fills the columns a test doesn't care about, and each domain exports one for every table it owns from `/testing` (`pnpm lint:project` asks for it). Use it rather than an `INSERT` of your own: a new required column is then filled in at one place.
 
 ## Checks
 
@@ -53,10 +56,10 @@ Use a real SQLite database, in memory or in a temporary folder, and the real ser
 | --- | --- |
 | `pnpm type-check` | `tsc --noEmit`, with `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess` and `verbatimModuleSyntax`. This is TypeScript 7, the compiler written in Go, with Effect's diagnostics built in |
 | `pnpm lint:oxlint` | Oxlint with its type-aware rules and ours. A warning fails it |
-| `pnpm lint:project` | Rules about the repository as a whole, such as package cycles and who owns a table |
-| `pnpm lint:effect` | Effect's diagnostics alone. A warning fails it |
+| `pnpm lint:project` | Rules about the repository as a whole, such as package cycles, who owns a table, and whether every table has a row builder |
+| `pnpm lint:effect` | Effect's diagnostics alone. The type check has them too, unless `tsc` is not the one that `pnpm install` puts there |
 
-`pnpm lint` runs the last three. The root `tsconfig.json` lists the Effect diagnostics; the few that are off are for Effect 3. `packages/tooling/lint/effect-diagnostics.test.ts` checks that the installed package knows each of them for Effect 4, and that an editor shows what the command does.
+`pnpm lint` runs the last three. The root `tsconfig.json` lists the Effect diagnostics, each an error. `packages/tooling/lint/effect-diagnostics.test.ts` checks that the installed package knows each of them for Effect 4, and that an editor shows what the command does.
 
 `pnpm install` replaces the workspace's `tsc` with the build from `@effect/tsgo` that adds these diagnostics (the `prepare` script). Each release of `@effect/tsgo` knows certain versions of TypeScript, so raise the two together. A script that reads TypeScript code uses `typescript/sync` and `typescript/ast`: `import ts from "typescript"` only holds the version number now.
 

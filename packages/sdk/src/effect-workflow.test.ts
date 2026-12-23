@@ -2,7 +2,8 @@ import { Effect, Schedule, Schema } from "effect";
 import { Activity, DurableClock, DurableDeferred, Workflow } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { type AnyWorkflow, humanReview, step, StepError, workflow } from "./index";
+import { type AnyWorkflow, humanReview, step, StepError, waitForSignal, workflow } from "./index";
+import { MAX_ENTRY_VALUE_CHARS } from "./protocol";
 import { memoryRun, testHost } from "./testing";
 
 const run = Effect.runPromise;
@@ -132,6 +133,26 @@ describe("effect/workflow inside a workflow", () => {
       }),
     ));
 
+  it("keeps no result of a deferred that is too large, and says so", () =>
+    run(
+      Effect.gen(function* () {
+        const Ready = DurableDeferred.make("ready", { success: Schema.String });
+        const { memory, go } = makeDriver(workflow("w", options, () => DurableDeferred.into(Effect.succeed("x".repeat(MAX_ENTRY_VALUE_CHARS)), Ready)));
+        yield* go;
+        expect(memory.entries()).toMatchObject([{ name: "ready/result", outcome: { ok: false, error: { signature: "value_too_large" } } }]);
+      }),
+    ));
+
+  it("ends the run with the reason when an Activity's typed failure is too large to keep", () =>
+    run(
+      Effect.gen(function* () {
+        const large = Activity.make({ name: "large", error: Schema.String, execute: Effect.fail("x".repeat(20_000)) });
+        const { memory, go } = makeDriver(workflow("w", options, () => Effect.asVoid(large).pipe(Effect.as("done"), Effect.catch(() => Effect.succeed("caught")))));
+        yield* go;
+        expect(memory.outcome()).toMatchObject({ ok: false, error: { signature: "value_too_large" } });
+      }),
+    ));
+
   it("does not take a value meant for another run", () =>
     run(
       Effect.gen(function* () {
@@ -211,7 +232,22 @@ describe("compensation", () => {
         yield* again;
         expect(undone).toEqual(["seat"]);
         expect(memory.entries().at(-1)).toMatchObject({ name: "release", outcome: { ok: true } });
-        expect(memory.outcome()).toEqual({ ok: false, error: { signature: "declined", message: "no" } });
+        expect(memory.outcome()).toEqual({ ok: false, error: { signature: "declined", message: "no", step: "pay" } });
+      }),
+    ));
+
+  // @spec INV-DISPATCH-051
+  it("runs when the last try of a step was lost with its worker", () =>
+    run(
+      Effect.gen(function* () {
+        const undone: Array<string> = [];
+        const { memory, go, again } = makeDriver(makeFlow(undone, Effect.succeed(1)), 1);
+        yield* go;
+        memory.answer("approve", approved);
+        yield* memory.claim().startStep({ name: "pay", kind: "step" });
+        yield* again;
+        expect(undone).toEqual(["seat"]);
+        expect(memory.outcome()).toMatchObject({ ok: false, error: { signature: "worker_lost" } });
       }),
     ));
 
@@ -258,6 +294,22 @@ describe("compensation", () => {
       }),
     ));
 
+  it("puts the run down while it waits for a signal", () =>
+    run(
+      Effect.gen(function* () {
+        const flow = workflow("w", options, () =>
+          Effect.andThen(
+            step("reserve", Effect.succeed("seat")).pipe(Workflow.withCompensation(() => Effect.ignore(waitForSignal("returned", Schema.String)))),
+            step("pay", new StepError({ signature: "declined", message: "no" })),
+          ),
+        );
+        const { memory, go, again } = makeDriver(flow);
+        expect(yield* go).toMatchObject({ end: "released", reason: "waiting" });
+        memory.answer("returned", { ok: true, value: "yes" });
+        expect(yield* again).toEqual({ end: "finished", status: "failed" });
+      }),
+    ));
+
   it("does not run when the attempt is interrupted", () =>
     run(
       Effect.gen(function* () {
@@ -274,4 +326,31 @@ describe("compensation", () => {
         expect(undone).toEqual([]);
       }),
     ));
+
+  // @spec INV-WF-093
+  it.each([
+    ["does not begin when the run is cancelled while a step is under way that ends well", Effect.succeed("paid"), []],
+    // The workflow has then failed, so what is no step of the compensation does run.
+    ["carries out no step when that step fails", new StepError({ signature: "declined", message: "no" }), ["begun"]],
+  ] as const)(
+    "%s",
+    (_, end, expected) =>
+      run(
+        Effect.gen(function* () {
+          const undone: Array<string> = [];
+          const release = (seat: string) => Effect.andThen(Effect.sync(() => undone.push("begun")), step("release", Effect.sync(() => (undone.push(seat), seat)))).pipe(Effect.ignore);
+          const flow = workflow("w", options, () =>
+            Effect.gen(function* () {
+              yield* step("reserve", Effect.succeed("seat")).pipe(Workflow.withCompensation(release));
+              yield* step("pay", Effect.andThen(Effect.sync(memory.requestCancel), end));
+              return yield* step("send", Effect.succeed("sent"));
+            }),
+          );
+          const { memory, go } = makeDriver(flow);
+          expect(yield* go).toEqual({ end: "cancelled" });
+          expect(memory.entries().map(({ name }) => name)).toEqual(["reserve", "pay"]);
+          expect(undone).toEqual(expected);
+        }),
+      ),
+  );
 });

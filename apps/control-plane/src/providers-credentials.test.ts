@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { sweepControlPlane } from "@factorify/application/control-plane";
-import { postJson, readJson, testServers } from "./test-http";
+import { boot as bootPlane, postJson, readJson } from "./testing";
 
 const ProviderStatuses = Schema.Struct({
   providers: Schema.Array(
@@ -20,8 +20,7 @@ const OAuthFlow = Schema.Struct({ flow: Schema.Struct({ flowId: Schema.String, s
 const worker = { authorization: "Bearer test-worker-secret" };
 
 describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () => {
-  const servers = testServers();
-  const boot = () => servers.boot({ dbPath: ":memory:", workerBearerToken: "test-worker-secret" });
+  const boot = () => bootPlane({ dbPath: ":memory:", workerBearerToken: "test-worker-secret" });
 
   it("encrypts BYOK keys separately, never leaks plaintext to browser API, enforces Bearer token for worker resolve, and drives OAuth login flows", async () => {
     const { base } = await boot();
@@ -54,9 +53,10 @@ describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () =
     expect(updData.provider.keyHint).toContain("abcd");
     expect(JSON.stringify(updBody)).not.toContain(fakeKey);
 
-    // 3. Unauthenticated caller cannot resolve decrypted key
-    const unauthResolve = await postJson(`${base}/v1/workers/credentials/resolve`, { providerId: "codex" });
-    expect(unauthResolve.status).toBe(401);
+    // 3. This route returns decrypted keys, so it must stay behind the worker token
+    for (const headers of [{}, { Authorization: "Bearer wrong" }]) {
+      expect((await postJson(`${base}/v1/workers/credentials/resolve`, { providerId: "codex" }, headers)).status).toBe(401);
+    }
 
     // 4. Authenticated worker resolves decrypted BYOK key
     const authResolve = await postJson(`${base}/v1/workers/credentials/resolve`, { providerId: "codex" }, worker);
@@ -153,15 +153,28 @@ describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () =
     );
     expect(cancelled.flow.status).toBe("authenticated");
   });
-  // The login CLI gives up after 5 minutes, so a flow untouched for 10 has ended. The maintenance
-  // sweep expires it: reading it writes nothing (INV-DISPATCH-023).
+  // The workbench puts the address into a link.
+  it("takes only a web address as the page where an operator signs in", async () => {
+    const { base } = await boot();
+    const { flow } = await readJson(postJson(`${base}/v1/providers/claude/oauth/start`, {}), OAuthFlow);
+    const report = async (signInUrl: string | null) =>
+      (await postJson(`${base}/v1/workers/oauth/update`, { flowId: flow.flowId, status: "awaiting_code", signInUrl }, worker)).status;
+    for (const address of ["javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,x", "file:///etc/hosts", "claude.ai/login", ""]) {
+      expect(await report(address), address).toBe(400);
+    }
+    const after = await readJson(fetch(`${base}/v1/providers/claude/oauth/flows/${flow.flowId}`), OAuthFlow);
+    expect(after.flow.status).toBe("pending");
+    for (const address of ["https://claude.ai/oauth/authorize?state=abc", "http://127.0.0.1:1455/login", null]) expect(await report(address)).toBe(200);
+  });
+  // Its worker asks for sign-ins every few seconds, so one of which nobody has said a word for minutes has ended. The
+  // maintenance sweep expires it: reading it writes nothing (INV-DISPATCH-023).
   it("a sign-in flow nobody finished expires", async () => {
     const { srv, base } = await boot();
     const { flow } = await readJson(
       postJson(`${base}/v1/providers/claude/oauth/start`, {}),
       OAuthFlow,
     );
-    const old = new Date(Date.now() - 11 * 60_000).toISOString();
+    const old = new Date(Date.now() - 3 * 60_000).toISOString();
     srv.db.raw
       .prepare("UPDATE provider_oauth_flows SET status = 'awaiting_code', updated_at = ? WHERE flow_id = ?")
       .run(old, flow.flowId);
@@ -171,7 +184,7 @@ describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () =
     const list = await readJson(fetch(`${base}/v1/providers`), ProviderStatuses);
     expect(list.providers.find((p) => p.providerId === "claude")?.oauthStatus).not.toBe("pending");
   });
-  // agy has no sign-in status command, so the worker's probe reports it "unknown" on every start.
+  // OpenCode has no harmless way to ask who is signed in, and any other agent may be too slow to answer.
   it("a probe that could not check sign-in does not undo a completed sign-in", async () => {
     const { base } = await boot();
     const update = (body: object) =>

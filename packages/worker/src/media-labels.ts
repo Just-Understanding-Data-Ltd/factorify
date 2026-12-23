@@ -1,23 +1,24 @@
 /** The size and length of a published picture, video or sound, which the workbench shows beside it. */
 import { resolve } from "node:path";
-import { probeSingleMediaFile, summarizeProbedItems } from "@factorify/application/control-plane/worker";
+import { MEDIA_PROBE_ENRICHER } from "@factorify/application/control-plane/worker";
 import type { Artifact } from "@factorify/sdk/protocol";
 import { Effect } from "effect";
+import { probeSingleMediaFile, summarizeProbedItems } from "./media-probe";
 import type { WorkSite } from "./step-work";
 
 /** Labels are extra: a slow probe or control plane may not hold a step up for longer. */
 const TIMEOUT = "20 seconds";
 
 /** Measure the file and tell the control plane. Whatever goes wrong here, the file is published. */
-export const labelMedia = ({ run, folder, client }: Pick<WorkSite, "run" | "folder" | "client">, file: string, artifact: Artifact): Effect.Effect<void> => {
+export const labelMedia = ({ run, stageId, folder, client }: Pick<WorkSite, "run" | "stageId" | "folder" | "client">, file: string, artifact: Artifact): Effect.Effect<void> => {
   if (!/^(?:image|video|audio)\//.test(artifact.mimeType)) return Effect.void;
   return probeSingleMediaFile(resolve(folder, file), 0).pipe(
     Effect.flatMap((probed) => {
       // The workbench finds the file by the name it was stored under.
-      const items = [{ ...probed, filename: artifact.uri.slice(artifact.uri.lastIndexOf("/") + 1) }];
+      const items = [{ ...probed, filename: artifact.uri.slice(artifact.uri.lastIndexOf("/") + 1), step: stageId }];
       const summary = summarizeProbedItems(items);
       return client.upsertEnrichment(run.id, {
-        enricherId: "core-media-probe",
+        enricherId: MEDIA_PROBE_ENRICHER,
         artifactSha256: artifact.sha256,
         tags: [...summary.mediaKinds, ...summary.aspectRatios],
         itemsJson: JSON.stringify(items),

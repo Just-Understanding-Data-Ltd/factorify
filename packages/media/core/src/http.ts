@@ -1,6 +1,6 @@
 /** Calling a provider over HTTP: with a deadline, and with the key kept out of every message. */
 import { Effect, Redacted, Schema } from "effect";
-import { MediaProviderError } from "./provider";
+import { MediaProviderError, rateLimitSignature } from "./provider";
 
 export type SendRequest = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -70,7 +70,7 @@ export const callProvider = (call: ProviderCall): Effect.Effect<ProviderAnswer, 
       ok
         ? Effect.succeed({ headers: answered, bytes })
         : new MediaProviderError({
-            signature: status === 429 ? `provider_rate_limit_${provider}` : `${provider}_http_${status}`,
+            signature: status === 429 ? rateLimitSignature(provider) : `${provider}_http_${status}`,
             message: withoutKey(`${provider} answered ${status}: ${new TextDecoder().decode(bytes)}`),
             retryable: isPassingStatus(status),
             charged: ANSWER_LOST.has(status) ? maybeCharged : "no",

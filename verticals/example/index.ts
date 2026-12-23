@@ -1,37 +1,38 @@
-import { Agent, agent, ArtifactSchema, command, defineFactory, definePlugin, humanReview, judge, publishFile, type RunInfo, step, workflow } from "@factorify/sdk";
+import { Agent, agent, ArtifactSchema, command, defineFactory, definePlugin, FileOf, humanReview, judge, publishFile, type RunInfo, step, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
+import { Facts } from "./facts";
 
 /** The first draft, and at most two more when the check turns one down. */
 const MAX_DRAFTS = 3;
 
-/**
- * Who does the work. They name no provider, so the arm's `provider` answers for all three. Give one an
- * `instanceId` to use another, or let an arm change its settings: `agents: { critic: { reasoning: "high" } }`.
- */
+/** Who does the work. They name no provider, so the arm's own answers for all three, or else Claude Code. */
 const Researcher = Agent("researcher");
 const Writer = Agent("writer", { instructions: "You write articles in Markdown. Answer with the article alone." });
 const Critic = Agent("critic");
 
-const Facts = Schema.Struct({ facts: Schema.Array(Schema.String) });
-
+interface Brief {
+  readonly title: string;
+  readonly audience?: string | undefined;
+  readonly tone: string;
+}
 /** Judges an article, given with its facts, in a step of this name. */
-type Check = (name: string, work: string, run: RunInfo) => ReturnType<typeof judge>;
+type Check = (name: string, work: string) => ReturnType<typeof judge>;
 
-/** Research, write, have it judged, wait for a person, publish. The title is all it needs, so it asks for no input. */
-const articleWith = (version: number, judged: Check) => workflow("example-article", { version, input: Schema.Struct({}) }, (_input, run) =>
+/** Research, write, have it judged, wait for a person, publish. */
+const written = ({ title, audience, tone }: Brief, judged: Check) =>
   Effect.gen(function* () {
     const found = yield* agent("research", {
       agent: Researcher,
-      prompt: `List the facts a short article titled "${run.title}" needs. Leave out anything you are unsure of.`,
+      prompt: `List the facts a short article titled "${title}" needs. Leave out anything you are unsure of.`,
       returns: Facts,
     });
     const facts = found.value.facts.join("\n");
 
-    const check = (n: number, text: string) => judged(`eval-${n}`, `Facts:\n${facts}\n\nArticle:\n${text}`, run);
+    const check = (n: number, text: string) => judged(`eval-${n}`, `Facts:\n${facts}\n\nArticle:\n${text}`);
 
-    const tone = typeof run.arm["tone"] === "string" ? run.arm["tone"] : "direct";
+    const readers = audience === undefined ? "" : ` for ${audience}`;
     let n = 1;
-    let draft = yield* agent("draft-1", { agent: Writer, prompt: `Write a ${tone} 300-word article titled "${run.title}" from these facts only:\n\n${facts}` });
+    let draft = yield* agent("draft-1", { agent: Writer, prompt: `Write a ${tone} 300-word article${readers} titled "${title}" from these facts only:\n\n${facts}` });
     let verdict = yield* check(n, draft.value);
     while (!verdict.passed && n < MAX_DRAFTS) {
       n += 1;
@@ -50,55 +51,53 @@ const articleWith = (version: number, judged: Check) => workflow("example-articl
       { success: ArtifactSchema },
       command(["tee", "article.md"], { stdin: `${draft.value}\n` }).pipe(Effect.andThen(publishFile("article.md"))),
     );
-  }),
+  });
+
+/** The critic is given the criteria of the factory's rubric and judges each, and the score is calculated from that. */
+const byCriterion: Check = (name, work) => judge(name, { agent: Critic, by: "criterion", prompt: `Judge the article against its facts.\n\n${work}` });
+
+export const article = workflow(
+  "example-article",
+  {
+    version: 3,
+    input: Schema.Struct({ audience: Schema.optionalKey(Schema.String) }),
+    // The article, or the text of the last draft when that was turned down.
+    output: Schema.Union([FileOf("text/markdown"), Schema.String]),
+    agents: [Researcher, Writer, Critic],
+    // What an arm may vary. The code finds it in `run.settings`.
+    settings: { tone: Schema.Literals(["direct", "dry"]) },
+  },
+  ({ audience }, run) => written({ title: run.title, audience, tone: run.settings.tone }, byCriterion),
 );
 
-/** The critic judges each criterion of the rubric below, and the score is calculated from that. */
-export const article = articleWith(2, (name, work) => judge(name, { agent: Critic, by: "criterion", prompt: `Judge the article against its facts.\n\n${work}` }));
-
-/** Runs made before version 2 finish as they began, with one score from the critic. Remove it when they have all ended. */
-export const articleV1 = articleWith(1, (name, work, run) =>
-  judge(name, { agent: Critic, prompt: `Judge the article against these criteria: ${run.rubric ?? ""}\n\n${work}` }),
+/** Runs made with an earlier version finish as they began. Remove these when they have all ended. */
+const before = ({ title, arm }: RunInfo): Brief => ({ title, tone: typeof arm["tone"] === "string" ? arm["tone"] : "direct" });
+export const articleV2 = workflow("example-article", { version: 2, input: Schema.Struct({}) }, (_input, run) => written(before(run), byCriterion));
+/** One score from the critic, who is given the criteria as text. */
+export const articleV1 = workflow("example-article", { version: 1, input: Schema.Struct({}) }, (_input, run) =>
+  written(before(run), (name, work) => judge(name, { agent: Critic, prompt: `Judge the article against these criteria: ${run.rubric ?? ""}\n\n${work}` })),
 );
 
-export const plugin = definePlugin({
-  id: "example",
-  name: "Example Reference Factories",
-  version: "1.0.0",
-  factories: [
-    defineFactory({
-      id: "example-editorial",
-      name: "Editorial Article Factory",
-      version: "1.0.0",
-      outputType: "text/markdown",
-      workflow: article,
-      previousWorkflows: [articleV1],
-      agents: [Researcher, Writer, Critic],
-      // Does nothing until [gepa] is enabled in config.toml.
-      improve: { agents: ["writer"], keep: ["Answer with the article alone, in Markdown"] },
-      approvalMode: "needs_human_approve",
-      autoApproveMinScore: 90,
-      rubric: {
-        id: "example-editorial-v1",
-        name: "Editorial Clarity & Fact Rubric",
-        version: "1.0.0",
-        passMark: 85,
-        criteria: [
-          { id: "fact_accuracy", label: "All facts verified", weight: 3, hardBlocker: true },
-          { id: "reader_clarity", label: "Clear reader-first explanation", weight: 2, hardBlocker: false },
-          { id: "zero_slop", label: "Zero filler or AI slop", weight: 2, hardBlocker: false },
-        ],
-      },
-      arms: [
-        {
-          id: "arm-example-baseline",
-          slug: "concise-baseline",
-          status: "active",
-          config: { provider: "claude", model: "sonnet", tone: "direct" },
-        },
-      ],
-    }),
-  ],
+export const editorial = defineFactory({
+  // The ids here are those that its runs and results had before ids could be left out. A factory of your own needs none.
+  id: "example-editorial",
+  workflow: article,
+  previousWorkflows: [articleV2, articleV1],
+  rubric: {
+    id: "example-editorial-v1",
+    passMark: 85,
+    criteria: {
+      fact_accuracy: { label: "All facts verified", weight: 3, blocker: true },
+      reader_clarity: { label: "Clear reader-first explanation", weight: 2 },
+      zero_slop: { label: "Zero filler or AI slop", weight: 2 },
+    },
+  },
+  arms: {
+    "concise-baseline": { id: "arm-example-baseline", settings: { tone: "direct" }, model: "sonnet" },
+    dry: { settings: { tone: "dry" }, model: "sonnet", agents: { writer: { reasoning: "high" } } },
+  },
+  // Does nothing until [gepa] is enabled in config.toml.
+  improve: { agents: ["writer"], keep: ["Answer with the article alone, in Markdown"] },
 });
 
-export default plugin;
+export default definePlugin({ id: "example", name: "Example Reference Factories", factories: [editorial] });

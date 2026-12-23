@@ -84,9 +84,20 @@ pnpm factorify runs list
 
 It gathers facts, writes a draft, has the draft checked, and waits for your approval in the workbench.
 
+## Keep it running
+
+```sh
+pnpm factorify install control-plane   # a service of launchd or systemd on this machine
+pnpm factorify install worker
+pnpm factorify status                  # the control plane, each machine and the queues
+pnpm factorify update                  # the newest version, and how to go back
+```
+
+`pnpm factorify` lists every command, and `--help` after one says more. [Updating](docs/ARCHITECTURE.md#updating) says what an update does and how to undo it.
+
 ## Make your own factory
 
-A *factory* is a workflow plus what is needed to run it well: a scoring rubric, an approval mode, and *arms*, the variants to compare. Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>/`, rename what is in it, and restart the control plane and the worker.
+A *factory* is a workflow plus what is needed to run it well: a scoring rubric, who approves the work, and *arms*, the variants to compare. Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>/`, rename what is in it, and restart the control plane and the worker.
 
 Every folder in `verticals/` except the example is git-ignored, so your prompts and rules stay private. See [verticals](verticals/README.md).
 
@@ -98,20 +109,23 @@ A worker connects out to the control plane and asks for work, so it can run on a
 
 ```typescript
 import { createWorker } from "@factorify/worker";
+import { Effect } from "effect";
 
-createWorker({ url: "http://127.0.0.1:4310", workflows: [film], queues: { agent: 2, "gpu:heavy": 1 } }).run();
+Effect.runFork(createWorker({ url: "http://127.0.0.1:4310", workflows: [film], queues: { agent: 2, "gpu:heavy": 1 } }).run());
 ```
 
-`run()` is an Effect that works until it is interrupted. [Starting a worker](docs/WORKFLOWS.md#starting-a-worker) shows how to stop it cleanly, and [how to run it as a service](docs/WORKFLOWS.md#run-it-as-a-service).
+`run()` is an Effect that works until it is interrupted, or fails when the worker is too old for its control plane. [Starting a worker](docs/WORKFLOWS.md#starting-a-worker) shows how to stop it cleanly, and [how to run it as a service](docs/WORKFLOWS.md#run-it-as-a-service).
 
 A *worker queue* says how much of one kind of work the worker may do at once, and what it uses up: the GPU, the processor and memory, or a provider's rate limit. Each number is a ceiling. Within it the worker [fills the machine](docs/SETTINGS.md#how-a-worker-fills-the-machine), and does less when something is full.
 
-On another machine, check out the same code and verticals, and set `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`.
+[Several workers on one machine](docs/SETTINGS.md#several-workers-on-one-machine) share its GPU and memory, also when they work for different control planes. `pnpm factorify with-gpu -- <command>` gives [work of your own](docs/SETTINGS.md#your-own-work-on-the-gpu) its turn on the GPU.
+
+On another machine, check out the same code and verticals, and set `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`. If you have run two control planes so far, you can [make them one](docs/ARCHITECTURE.md#two-control-planes-into-one).
 
 ## How it fits together
 
 ```text
- CLI, MCP, web workbench ──▶ control plane (HTTP + SQLite) ◀── workers (claim, renew, complete)
+ CLI, MCP, web workbench ──▶ control plane (HTTP + SQLite) ◀── workers (claim, renew, finish)
                                    │
                     queues, runs, approvals, spend, bandits
 ```
@@ -131,18 +145,23 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 | Agents: Claude Code, Codex, pi and others, with the model, settings and tools chosen per step | Working, through each agent's own login |
 | Agents that T3 Code runs | New, and tried with T3 Code 0.1.16. It reports no tokens or cost, and takes no tools |
 | Images, video and sound | ElevenLabs only so far. Other providers need [an adapter](docs/WORKFLOWS.md#images-video-and-sound) |
-| Judges, rework and human review | Working. A score is optional, and [can be recorded after the run](docs/WORKFLOWS.md#asking-a-person) |
-| Spend limits | A daily cap per queue. An overall daily cap, a cap per run and a list of allowed providers apply once `[spend] enforced = true`. Agent turns are not metered before they run |
-| Worker queues that follow the machine's load | macOS and Linux. An Intel GPU on Linux cannot be read, so its tasks run one after the other |
+| Judges, rework and human review | Working. [When a run waits for you](docs/WORKFLOWS.md#asking-a-person) is your choice for each factory: always, below a score, or never. A score is optional, and [can be recorded after the run](docs/WORKFLOWS.md#rewarding-what-happened-afterwards) |
+| [Review pages of your own](docs/WORKFLOWS.md#a-review-page-of-your-own), one per factory or per review, written with Effect UI | Working. What people say on any of them is kept in one list |
+| [Blind comparison](docs/WORKFLOWS.md#two-results-side-by-side) of two results, with a count of which settings were preferred | New |
+| Spend limits | A daily cap per queue. An overall daily cap, a cap per run and a list of allowed providers apply once `[spend] enforced = true`. Each paid call is checked first. A run that meets a daily cap waits until midnight UTC and goes on with its finished steps, and one that reaches its own cap fails. What an agent's turn will cost is not known before it runs, so a turn can pass a cap. On a key, only Claude Code, Pi and services that send a `cost`, such as OpenRouter, name a price. Codex, Antigravity, Cursor, Kiro and OpenAI do not. While a cap is on, a run's next question to one of them is refused, and the run fails |
+| Worker queues that follow the machine's load, with one GPU limit for all its workers | macOS and Linux. An Intel GPU on Linux cannot be read, so its tasks run one after the other |
 | Benchmarks | Estimates from past results. No arm is run again |
 
 ## Switched off until you want it
 
-These change how your work is run, spend money or remove local files, so each waits for you to turn it on. The first three are in `~/.config/factorify/config.toml`:
+These change how your work is run, spend money or remove local files, so each waits for you to turn it on. The first four are in `~/.config/factorify/config.toml`:
 
 ```toml
 [adaptive_queues]
 enabled = true                 # each queue finds how many runs at once it can take
+
+[provider_pacing]
+enabled = true                 # runs are spread over your agents so that their weekly limits last
 
 [gepa]
 enabled = true                 # an agent proposes better instructions from runs that went wrong
@@ -163,12 +182,12 @@ defineFactory({
 });
 ```
 
-A proposal from GEPA is only a candidate: no run uses it until you activate it. A local file is deleted only after R2 has given back the same bytes. [Settings](docs/SETTINGS.md#run-queues-that-find-their-own-limit) and [Writing workflows](docs/WORKFLOWS.md#by-criterion) explain each one.
+Pacing has a switch on the Bandits page too. A proposal from GEPA is only a candidate: no run uses it until you activate it. A local file is deleted only after R2 has given back the same bytes. [Settings](docs/SETTINGS.md#run-queues-that-find-their-own-limit) and [Writing workflows](docs/WORKFLOWS.md#by-criterion) explain each one.
 
 ## Security
 
 - The control plane listens on `127.0.0.1`, where anyone using the machine is an operator.
-- To reach it from elsewhere, set `FACTORIFY_OPERATOR_TOKEN` and `FACTORIFY_WORKER_TOKEN` to two different long random values. It refuses to start on another address without them.
+- To reach it from elsewhere, set `FACTORIFY_OPERATOR_TOKEN` and `FACTORIFY_WORKER_TOKEN` to two different long random values. It refuses to start on another address without them. `pnpm factorify:local` always listens on `127.0.0.1`. For another address, set `FACTORIFY_BIND_HOST` and both tokens in your shell and run `pnpm factorify install control-plane`, which keeps it running with launchd or systemd.
 - **Guard the operator token like a root password:** an operator chooses programs that workers run. Use a private network such as Tailscale, or HTTPS, because tokens are not encrypted over plain HTTP.
 
 [Settings and access](docs/SETTINGS.md) lists the environment variables, and explains separate tokens for people and scripts, and keeping files in Cloudflare R2.
@@ -176,8 +195,9 @@ A proposal from GEPA is only a candidate: no run uses it until you activate it. 
 ## Working on Factorify
 
 ```sh
+pnpm dev         # the control plane and the workbench, following your changes
 pnpm check       # types, lint, tests and builds, as CI runs them
-pnpm docs:sync   # regenerate the API reference
+pnpm docs:sync   # regenerate the API reference and the pages of the written rules
 ```
 
 [Architecture](docs/ARCHITECTURE.md) · [Effect conventions](docs/EFFECT.md) · [Control plane API](docs/WORKER-API.md) · [Events](docs/INSTRUMENTATION.md) · [Rules for coding agents](AGENTS.md)

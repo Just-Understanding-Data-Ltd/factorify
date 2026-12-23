@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { Agent, judge, type JudgeOptions, type StepHandler, workflow } from "./index";
+import { Agent, type Criteria, judge, type JudgeOptions, type StepHandler, workflow } from "./index";
 import { verdictOf } from "./rubric";
-import { type TestAgent, testWorkflow } from "./testing";
+import { type TestAgent, testWorkflow, type WorkflowTest } from "./testing";
 
 const run = Effect.runPromise;
 const Critic = Agent("critic");
@@ -20,7 +20,12 @@ const byAgent = workflow("judged", options, () => judge("judge", { agent: Critic
 
 /** Judge by criterion with a rubric and a critic that answers the same each time; tells what came of it. */
 const judged = (critic: Schema.Json | TestAgent, rubric: string | undefined = JSON.stringify(criteria), passMark = 80) =>
-  testWorkflow(byAgent, { input: null, passMark, ...(rubric === undefined ? {} : { rubric }), agent: { critic } });
+  testWorkflow(byAgent, { input: null, passMark, maxAttempts: 3, ...(rubric === undefined ? {} : { rubric }), agent: { critic } });
+/** What the judge's step saved, whether or not the run passed with it. */
+const verdictIn = (test: Pick<WorkflowTest<never>, "entries">) => {
+  const outcome = test.entries()[0]?.outcome;
+  return outcome?.ok ? outcome.value : outcome;
+};
 
 describe("a judge that goes by criterion", () => {
   // @spec INV-WF-044
@@ -44,7 +49,7 @@ describe("a judge that goes by criterion", () => {
     run(
       Effect.gen(function* () {
         const test = yield* judged({ criteria: [result("true", 90, false, "The date is wrong"), result("clear", 100, true, "Clear")] });
-        expect(test.state()).toMatchObject({ value: { score: 92.5, blockers: 1, passed: false, note: "Every fact is true: The date is wrong" } });
+        expect(verdictIn(test)).toMatchObject({ score: 92.5, blockers: 1, passed: false, note: "Every fact is true: The date is wrong" });
         const soft = yield* judged({ criteria: [result("true", 100, true, "Fine"), result("clear", 40, false, "Too many terms")] });
         expect(soft.state()).toMatchObject({ value: { score: 85, blockers: 0, passed: true, note: "A newcomer can follow it: Too many terms" } });
       }),
@@ -54,7 +59,7 @@ describe("a judge that goes by criterion", () => {
     run(
       Effect.gen(function* () {
         const test = yield* judged({ criteria: [result("true", 70, true, "Two facts have no source"), result("clear", 90, true, "Clear")] });
-        expect(test.state()).toMatchObject({ value: { score: 75, passed: false, note: "Every fact is true: Two facts have no source" } });
+        expect(verdictIn(test)).toMatchObject({ score: 75, passed: false, note: "Every fact is true: Two facts have no source" });
       }),
     ));
 
@@ -97,7 +102,7 @@ describe("a judge that goes by criterion", () => {
     run(
       Effect.gen(function* () {
         const test = yield* judged({ criteria: [result("true", 100, true), result("clear", 51, true)] }, JSON.stringify(criteria.map((each) => ({ ...each, weight: 0 }))));
-        expect(test.state()).toMatchObject({ value: { score: 75.5, blockers: 0 } });
+        expect(verdictIn(test)).toMatchObject({ score: 75.5, blockers: 0 });
       }),
     ));
 
@@ -164,13 +169,59 @@ describe("a judge that goes by criterion", () => {
   });
 });
 
+describe("a judge that is given the criteria themselves", () => {
+  const rules = { length: { label: "300 words at most", weight: 3, blocker: true }, links: { label: "Every link works" } } satisfies Criteria;
+  const rubric = JSON.stringify([
+    { id: "length", label: "300 words at most", weight: 3, hardBlocker: true },
+    { id: "links", label: "Every link works", weight: 1, hardBlocker: false },
+  ]);
+
+  // @spec INV-WF-044
+  it("takes a result for each under its id: whether it passed, and more where the code knows more", () =>
+    run(
+      Effect.gen(function* () {
+        const checked = workflow("checked", options, () =>
+          judge("check", { by: rules, handler: Effect.succeed({ length: { passed: true }, links: { passed: false, score: 40, evidence: "Two are dead" } }) }),
+        );
+        const test = yield* testWorkflow(checked, { input: null, rubric, passMark: 80 });
+        const each = [result("length", 100, true), result("links", 40, false, "Two are dead")];
+        expect(test.state()).toMatchObject({ value: { score: 85, blockers: 0, passed: true, note: "Every link works: Two are dead", criteria: each } });
+        const failing = workflow("failing", options, () => judge("check", { by: rules, handler: Effect.succeed({ length: { passed: false }, links: { passed: true } }) }));
+        const failed = yield* testWorkflow(failing, { input: null, rubric, passMark: 80 });
+        expect(verdictIn(failed)).toMatchObject({ score: 25, blockers: 1, passed: false, note: "300 words at most" });
+      }),
+    ));
+
+  // @spec INV-WF-044
+  it("goes by the rubric of the run, which may be another one than the code's", () =>
+    run(
+      Effect.gen(function* () {
+        const checked = workflow("checked", options, () => judge("check", { by: rules, handler: Effect.succeed({ length: { passed: true }, links: { passed: true } }) }));
+        const test = yield* testWorkflow(checked, { input: null, rubric: JSON.stringify(criteria) });
+        expect(test.state()).toMatchObject({ status: "failed", error: { signature: "no_verdict", message: '"check" must judge each criterion of the rubric once, but it judged "length", which is not in the rubric' } });
+      }),
+    ));
+
+  it("holds the results to the criteria by type", () => {
+    type Handled<A> = { readonly by: typeof rules; readonly handler: StepHandler<A, never> };
+    type Judging = JudgeOptions<never, keyof typeof rules>;
+    type Passed = { readonly passed: boolean };
+    expectTypeOf<Handled<{ length: Passed; links: Passed }>>().toExtend<Judging>();
+    expectTypeOf<Handled<Record<keyof typeof rules, Passed>>>().toExtend<Judging>();
+    expectTypeOf<Handled<{ length: Passed }>>().not.toExtend<Judging>();
+    // An agent is asked for all of the rubric, so it needs no list.
+    type Asked = { readonly by: typeof rules; readonly agent: Agent; readonly prompt: string };
+    expectTypeOf<Asked>().not.toExtend<Judging>();
+  });
+});
+
 // @spec INV-WF-044
 it("leaves a judge that gives one score as it was, whatever the rubric says", () =>
   run(
     Effect.gen(function* () {
       const plain = workflow("plain", options, () => judge("judge", { agent: Critic, prompt: "Judge the note" }));
       const test = yield* testWorkflow(plain, { input: null, passMark: 80, rubric: "Be clear", agent: { critic: { score: 85, blockers: 1, problems: ["shorter"] } } });
-      expect(test.state()).toEqual({ status: "finished", value: { score: 85, blockers: 1, note: "shorter", passed: false } });
+      expect(verdictIn(test)).toEqual({ score: 85, blockers: 1, note: "shorter", passed: false });
       expect(test.asked()[0]?.prompt).not.toContain('"evidence"');
     }),
   ));

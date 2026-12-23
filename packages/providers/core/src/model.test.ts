@@ -3,7 +3,7 @@ import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import { turnFailure } from "./failure";
 import { modelsPerInstance } from "./instance";
-import { checkSettings, type OptionDescriptor, type ProviderModel, reasoningOption, settingsFor, type WantedSettings } from "./model";
+import { checkSettings, countsTowards, type OptionDescriptor, type ProviderLimit, type ProviderModel, reasoningOption, settingsFor, type WantedSettings } from "./model";
 
 const thinking = reasoningOption("thinking", "Thinking", [{ id: "off" }, { id: "low" }, { id: "high" }]);
 const fast: OptionDescriptor = { id: "fast", label: "Fast", type: "boolean" };
@@ -48,6 +48,43 @@ describe("the settings of a model that is not listed", () => {
     expect(refusal(settingsFor({ displayName: "X", models: broken }, "new", { reasoning: "high" }))).toBe("no list today");
     expect(refusal(settingsFor({ displayName: "X", models: broken, fallbackOptions: [thinking] }, "new", { reasoning: "high" }))).toBe("accepted");
     expect(refusal(settingsFor({ displayName: "X", models: broken }, "new", { options: {} }))).toBe("accepted");
+  });
+});
+
+describe("the limits that a model uses up", () => {
+  const offered: ReadonlyArray<ProviderModel> = [
+    { id: "sonnet", label: "Sonnet", aliases: ["claude-sonnet-9"], isDefault: true },
+    { id: "opus", label: "Opus", aliases: ["claude-opus-9"] },
+  ];
+  const limit = (models?: ProviderLimit["models"]): ProviderLimit => ({ name: "Weekly", periodMinutes: 10_080, remainingPct: 50, ...(models ? { models } : {}) });
+  const countedFor = (words: ReadonlyArray<string>, isUsual?: true) => {
+    const some = limit({ label: "Some", words, ...(isUsual ? { isUsual } : {}) });
+    return (model: string | undefined, models = offered) => countsTowards(some, model, models);
+  };
+
+  it("are all of them when a limit names no models", () => {
+    expect(["opus", undefined, "a-model-from-tomorrow"].map((model) => countsTowards(limit(), model, []))).toEqual([true, true, true]);
+  });
+
+  it("are those whose words begin a word of its id, or of another name it has", () => {
+    const opus = countedFor(["opus"]);
+    expect(["opus", "claude-opus-9", "Opus 9", "claude-cli:opus", "sonnet", "octopus"].map((model) => opus(model))).toEqual([true, true, true, true, false, false]);
+    expect(countedFor(["Opus 9"])("opus")).toBe(true);
+    expect(countedFor(["Opus 8"])("opus")).toBe(false);
+    const others = countedFor(["claude", "gpt"]);
+    expect(["claude-opus-9-high", "gpt5.4", "gemini-9-pro"].map((model) => others(model, []))).toEqual([true, true, false]);
+    // Not a word at all.
+    expect(countedFor(["", "+"])("opus")).toBe(false);
+  });
+
+  it("are those of the usual model for a turn that names none", () => {
+    for (const none of [undefined, "", "auto", "Default", "claude-cli:auto"]) {
+      expect(countedFor(["sonnet"])(none)).toBe(true);
+      expect(countedFor(["opus"])(none)).toBe(false);
+      // An agent that does not say which model that is may still say which limit it uses.
+      expect(countedFor(["gemini"])(none, [])).toBe(false);
+      expect(countedFor(["gemini"], true)(none, [])).toBe(true);
+    }
   });
 });
 

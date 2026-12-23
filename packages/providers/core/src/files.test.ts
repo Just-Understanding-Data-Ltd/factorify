@@ -1,19 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { tempDir } from "@factorify/testing/testing";
+import { describe, expect, it } from "vitest";
 import { safeCopyIfNotDesktop } from "./files";
-
-const dirs: Array<string> = [];
-afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
-});
-
-const tempDir = () => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-harness-files-"));
-  dirs.push(dir);
-  return dir;
-};
 
 const setMtime = (path: string, secondsAgo: number) => {
   const t = new Date(Date.now() - secondsAgo * 1000);

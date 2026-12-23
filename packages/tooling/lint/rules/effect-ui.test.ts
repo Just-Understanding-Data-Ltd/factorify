@@ -7,9 +7,9 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 
 const root = process.cwd();
-const uiPage = resolve(root, "apps/workbench/src/pages/dashboard.ts");
+const uiPage = resolve(root, "apps/workbench/src/features/dashboard/dashboard-page.ts");
 const apiClient = resolve(root, "apps/workbench/src/lib/api-client.ts");
-const uiTest = resolve(root, "apps/workbench/src/pages/dashboard.test.ts");
+const uiTest = resolve(root, "apps/workbench/src/features/dashboard/dashboard-page.test.ts");
 
 new RuleTester({ cwd: root }).run("effect-ui", rule, {
   valid: [

@@ -4,7 +4,7 @@ import { isSafeRunId } from "./run-id";
 /** A file at `<artifacts root>/<runId>/<folder>/<name>`, or at `runs/<runId>/<folder>/<name>` in R2. */
 export interface PublishedFile {
   readonly runId: string;
-  /** `attempt-<n>`, or `attachments` for what an operator uploaded. */
+  /** `attemptFolder`, or `attachments` for what an operator uploaded. */
   readonly folder: string;
   readonly name: string;
 }
@@ -12,6 +12,9 @@ export interface PublishedFile {
 const FOLDER = /^(?:attempt-[1-9]\d*|attachments)$/;
 /** Neither hidden, as an upload that is still arriving is, nor a name that Factorify never gives. */
 const NAME = /^[\w-][\w.-]{0,254}$/;
+
+/** The folder of what an attempt of a run published. */
+export const attemptFolder = (attempt: number): string => `attempt-${attempt}`;
 
 /** Whether Factorify keeps the finished files of a run in a folder of this name. */
 export const isPublishedFolder = (folder: string): boolean => FOLDER.test(folder);
@@ -27,6 +30,9 @@ export const publishedFileAt = (address: string): PublishedFile | undefined => {
 export const publishedPath = ({ runId, folder, name }: PublishedFile): string => `${runId}/${folder}/${name}`;
 
 export const publishedR2Key = (file: PublishedFile): string => `runs/${publishedPath(file)}`;
+
+/** Where the control plane serves a file of a run. */
+export const artifactUrl = (runId: string, filename: string): string => `/v1/artifacts/${encodeURIComponent(runId)}/${encodeURIComponent(filename)}`;
 
 /** The last three parts of an address, which for a published file are its place. */
 export const placeOf = (address: string): string => address.split("/").filter((part) => part !== "").slice(-3).join("/");

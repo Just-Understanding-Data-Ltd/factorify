@@ -3,7 +3,7 @@ import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-or
 /**
  * Tables of the control plane's SQLite database. Property keys equal the column names, so a selected row is the
  * snake_case record the control-plane HTTP API already serves. The columns, defaults and indexes
- * match the hand-written DDL in packages/application/src/control-plane/db/migrations.ts, which
+ * match the hand-written DDL in packages/application/src/platform/db/migrations.ts, which
  * drizzle-parity.test.ts checks until Drizzle migrations own this database.
  */
 export const workflowSchedules = sqliteTable(
@@ -71,7 +71,10 @@ export const webhookDeliveries = sqliteTable(
     /** The hash of the text its signature covers, which counts once; null for an operator's test. */
     signed_sha256: text("signed_sha256"),
   },
-  (t) => [uniqueIndex("idx_webhook_deliveries_dedupe").on(t.trigger_id, t.delivery_key)],
+  (t) => [
+    uniqueIndex("idx_webhook_deliveries_dedupe").on(t.trigger_id, t.delivery_key),
+    index("idx_webhook_deliveries_signed").on(t.trigger_id, t.signed_sha256),
+  ],
 );
 
 /** A named set of frozen past runs of one factory, replayed offline against bandit arms. */
@@ -126,7 +129,34 @@ export const workflowViews = sqliteTable("workflow_views", {
   updated_at: text("updated_at").notNull(),
 });
 
+export const factories = sqliteTable("factories", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  version: text("version").notNull(),
+  output_type: text("output_type").notNull(),
+  default_rubric_id: text("default_rubric_id").notNull(),
+  approval_mode: text("approval_mode").notNull().default("needs_human_approve"),
+  auto_approve_min_score: real("auto_approve_min_score").default(88),
+  /** Who a person wants to approve its work, over what the vertical says; null while they chose nothing. */
+  chosen_approval_mode: text("chosen_approval_mode"),
+  chosen_auto_approve_min_score: real("chosen_auto_approve_min_score"),
+  plugin_id: text("plugin_id").notNull().default("core"),
+  updated_at: text("updated_at").notNull(),
+  /** What its workflow says of its runs and arms, as WorkflowSchemas JSON. "[]" until a vertical was loaded that says it. */
+  payload_schema_json: text("payload_schema_json").notNull().default("[]"),
+  /** Its runs' workflow; both null for a factory whose vertical has yet to be loaded with one. */
+  workflow_name: text("workflow_name"),
+  workflow_version: integer("workflow_version"),
+  /** The workflow's named agents, as JSON. */
+  agents_json: text("agents_json").notNull().default("[]"),
+  reward_json: text("reward_json"),
+  improve_json: text("improve_json"),
+  /** What one good run makes, as its vertical calls it; null while it does not say. */
+  unit_name: text("unit_name"),
+});
+
 export const controlPlaneTables = {
+  factories,
   workflowSchedules,
   webhookTriggers,
   webhookDeliveries,

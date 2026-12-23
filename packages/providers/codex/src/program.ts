@@ -1,15 +1,13 @@
 /** `codex app-server`, started for one turn or one list of models, and ended with it. */
 import type { ProviderInstance, TurnFailure, TurnLog } from "@factorify/provider-core";
-import { agentEnvironment, configuredKey, crashOf, makeRpcConnection, prepared, type RpcListener, runProcess, TOOL_PATIENCE_SEC, TOOL_SERVER, TOOLS_TOKEN, type ToolServer } from "@factorify/provider-core/node";
-import { Effect, Fiber } from "effect";
+import { agentEnvironment, configuredKey, makeRpcConnection, prepared, type RpcListener, TOOL_PATIENCE_SEC, TOOL_SERVER, TOOLS_TOKEN, type ToolServer, withConnection } from "@factorify/provider-core/node";
+import { Effect } from "effect";
 import type { Connection } from "./connection";
 import { codexInfo } from "./info";
 import { isolateHome } from "./home";
 
 export const BIN = "codex";
 export const HOME_VARIABLE = "CODEX_HOME";
-/** For Codex to stop by itself, and save its conversation, before its program is ended. */
-export const GOODBYE = "2 seconds";
 
 type Settings = Readonly<Record<string, string | number | boolean | ReadonlyArray<string>>>;
 
@@ -64,22 +62,5 @@ export const withCodex = <A>(
     });
     // Codex asks for approvals, answers and tools too. Nobody is there to give any, so all are refused.
     const link = makeRpcConnection(listener);
-    return yield* Effect.acquireUseRelease(
-      Effect.forkChild(
-        runProcess({ process, cwd, onStart: link.open, onStdout: link.receive }).pipe(
-          Effect.tap((end) => Effect.sync(() => link.lost(crashOf(codexInfo.displayName, process.bin, end, log)))),
-        ),
-      ),
-      (program) => {
-        const goodbye = Effect.suspend(() => {
-          link.end();
-          return Fiber.await(program).pipe(Effect.timeoutOption(GOODBYE));
-        });
-        return use(link, cwd).pipe(
-          Effect.tap(() => goodbye),
-          Effect.tapError(() => goodbye),
-        );
-      },
-      (program) => Fiber.interrupt(program),
-    );
+    return yield* withConnection({ displayName: codexInfo.displayName, process, cwd, log, link }, use(link, cwd));
   });

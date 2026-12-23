@@ -3,7 +3,7 @@
  * which only the types are used: the program is the one that the user installed.
  */
 import type { JsonAgentSessionEvent, RpcCommand, RpcExtensionUIRequest, RpcExtensionUIResponse, RpcResponse } from "@earendil-works/pi-coding-agent";
-import { failureLine, lenient, type LineEvents, messageEvent, millicentsOf, type NormalizedStreamEvent, usageEvents } from "@factorify/provider-core";
+import { type AgentCall, callEvent, failureLine, lenient, type LineEvents, messageEvent, millicentsOf, thoughtEvent, toldText, usageEvents } from "@factorify/provider-core";
 import type { Heard } from "@factorify/provider-core/node";
 import { Option, Schema } from "effect";
 
@@ -71,6 +71,7 @@ const Record = Schema.Union([
     type: Schema.Literal("tool_execution_end"),
     toolCallId: Schema.String,
     toolName: Schema.String,
+    result: lenient(Schema.Struct({ content: lenient(Schema.Json) })),
     isError: lenient(Schema.Boolean),
   }),
   partOf<RpcExtensionUIRequest>()({ type: Schema.Literal("extension_ui_request"), id: Schema.String }),
@@ -103,18 +104,9 @@ export const readRecord = (line: string): typeof Record.Type | undefined => Opti
 export const commands = (...sent: ReadonlyArray<RpcCommand | RpcExtensionUIResponse>): string => sent.map((command) => `${JSON.stringify(command)}\n`).join("");
 
 const usedIn = (turnId: string, usage: typeof Usage.Type | undefined) =>
-  usageEvents(turnId, { total_tokens: usage?.totalTokens ?? 0, cache_read_tokens: usage?.cacheRead ?? 0, thinking_tokens: usage?.reasoning ?? 0 });
+  usageEvents(turnId, { usedTokens: usage?.totalTokens ?? 0, cachedTokens: usage?.cacheRead, reasoningTokens: usage?.reasoning });
 
 const costOf = (usage: typeof Usage.Type | undefined) => (usage?.cost?.total === undefined ? {} : { addedCostMillicents: millicentsOf(usage.cost.total) });
-
-const thinkingEvent = (turnId: string, text: string, append: boolean): NormalizedStreamEvent => ({
-  itemId: `${turnId}_think`,
-  itemType: "reasoning",
-  status: append ? "inProgress" : "completed",
-  title: append ? "Reasoning" : text.slice(0, 80).replace(/\s+/g, " "),
-  detailText: text,
-  appendDelta: append,
-});
 
 const STOPPED_SHORT: ReadonlyArray<string> = ["error", "aborted", "length"] satisfies ReadonlyArray<AssistantMessage["stopReason"]>;
 
@@ -132,7 +124,7 @@ const readEnd = ({ content = [], usage, stopReason = "stop", errorMessage }: typ
     ...failure,
     ...costOf(usage),
     events: [
-      ...content.flatMap((block) => ("thinking" in block && block.thinking ? [thinkingEvent(turnId, block.thinking, false)] : [])),
+      ...content.flatMap((block) => ("thinking" in block && block.thinking ? [thoughtEvent(`${turnId}_think`, block.thinking, { done: true })] : [])),
       ...(text ? [messageEvent(turnId, text, { done: true })] : []),
       ...(failure?.events ?? []),
       ...usedIn(turnId, usage),
@@ -141,8 +133,10 @@ const readEnd = ({ content = [], usage, stopReason = "stop", errorMessage }: typ
 };
 
 /** Every tool a turn has is one that it was lent. */
-const toolEvent = (turnId: string, toolCallId: string, more: Pick<NormalizedStreamEvent, "status" | "title" | "detailText">): Heard => ({
-  events: [{ itemId: `${turnId}_tool_${toolCallId}`, itemType: "mcp_tool_call", ...more }],
+const callOf = (turnId: string, { toolCallId, toolName }: { readonly toolCallId: string; readonly toolName: string }): AgentCall => ({
+  itemId: `${turnId}_tool_${toolCallId}`,
+  itemType: "mcp_tool_call",
+  title: toolName,
 });
 
 const NOTHING: Heard = { events: [] };
@@ -165,7 +159,7 @@ export const hear = (line: string, turnId: string, seq: number): Heard => {
       const { usage, assistantMessageEvent: { type, delta } = {} } = record;
       const used = usedIn(turnId, usage);
       if (!delta) return { events: used };
-      if (type === "thinking_delta") return { events: [thinkingEvent(turnId, delta, true), ...used] };
+      if (type === "thinking_delta") return { events: [thoughtEvent(`${turnId}_think`, delta, { append: true }), ...used] };
       return { assistantDelta: delta, events: [messageEvent(turnId, delta, { append: true }), ...used] };
     }
     case "message_end":
@@ -173,9 +167,9 @@ export const hear = (line: string, turnId: string, seq: number): Heard => {
     case "compaction_end":
       return { ...NOTHING, ...costOf(record.result?.usage) };
     case "tool_execution_start":
-      return toolEvent(turnId, record.toolCallId, { status: "inProgress", title: record.toolName, detailText: JSON.stringify(record.args ?? {}, null, 2) });
+      return { events: [callEvent({ ...callOf(turnId, record), tool: record.toolName, input: record.args }, "inProgress")] };
     case "tool_execution_end":
-      return toolEvent(turnId, record.toolCallId, { status: record.isError ? "failed" : "completed", title: record.toolName, detailText: "" });
+      return { events: [callEvent(callOf(turnId, record), record.isError ? "failed" : "completed", toldText(record.result?.content))] };
     // Not "agent_end": pi may still try again, or make its conversation shorter and go on.
     case "agent_settled":
       return { ...NOTHING, isOver: true };
