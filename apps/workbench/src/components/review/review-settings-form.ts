@@ -4,7 +4,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
-import { SelectField, TextField } from "@wb/components/ui/form-field";
+import { CheckboxField, SelectField, TextField } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { NullableString } from "@wb/domain/field-schemas";
@@ -65,11 +65,6 @@ export const ReviewSettingsForm = Html.component({
   },
   view: (h, model) => {
     const { factoryId, page } = h.props;
-    const checkbox = (label: string, checked: boolean, message: typeof Message.Type) =>
-      h.label.class("flex cursor-pointer items-center gap-2 text-xs").children(
-        h.input.attr("type", "checkbox").prop("checked", checked).class("accent-sky-500").on("change", message),
-        h.span.children(label),
-      );
     const code = (text: string) => h.code.class("break-all font-mono text-foreground").children(text);
     return h.div.children(
       FormModal(h, {
@@ -89,8 +84,8 @@ export const ReviewSettingsForm = Html.component({
             }),
             h.p.class("text-xs text-muted-foreground").children("Two of the same title are compared when both wait. One without another is still reviewed by itself."),
           ),
-          checkbox("Play films and sounds by themselves", model.autoPlay, Message.ToggledAutoPlay()),
-          checkbox("Go on to the next run after an answer", model.autoAdvance, Message.ToggledAutoAdvance()),
+          CheckboxField(h, { label: "Play films and sounds by themselves", checked: model.autoPlay, onToggle: Message.ToggledAutoPlay() }),
+          CheckboxField(h, { label: "Go on to the next run after an answer", checked: model.autoAdvance, onToggle: Message.ToggledAutoAdvance() }),
           TextField(h, { label: "Tags to add with one click, with commas between them", value: model.tags, placeholder: "too long, great opening", onChange: ({ value }) => Message.UpdatedTags({ value }) }),
           h.p.class("text-xs text-muted-foreground").children(
             ...(page === null

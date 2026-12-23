@@ -503,16 +503,14 @@ export const ProvidersPage = Html.component({
                                   )
                                 : null,
                             ),
-                            h.div.class("space-y-1.5").children(
-                              h.label.class("text-[11px] font-medium text-muted-foreground").children(
-                                selected.hasApiKey ? "Rotate API Key (leave blank to keep stored key)" : "API Key",
-                              ),
-                              Input(h, {
-                                class: "h-8 text-xs font-mono bg-zinc-900",
-                                props: { value: model.apiKeyInput },
-                                onUpdate: ({ value }) => ProvidersMsg.ApiKeyChanged({ value }),
-                                }).attrs({ type: "password", placeholder: "Paste provider API key (never returned in plaintext after save)" }),
-                            ),
+                            TextField(h, {
+                              label: selected.hasApiKey ? "Rotate API Key (leave blank to keep stored key)" : "API Key",
+                              value: model.apiKeyInput,
+                              onChange: ProvidersMsg.ApiKeyChanged,
+                              placeholder: "Paste provider API key (never returned in plaintext after save)",
+                              mono: true,
+                              secret: true,
+                            }),
                           )
                         : null,
 

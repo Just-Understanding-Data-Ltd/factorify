@@ -2,6 +2,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
 import { Input } from "@wb/components/ui/input";
+import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { cn } from "@wb/lib/utils";
 
 /** A form control under its label. */
@@ -29,16 +30,21 @@ export const TextField = <Msg>(
 
 export const SelectField = <Msg>(
   h: Html.H<Msg>,
-  { label, value, onChange, options }: FieldOptions<Msg> & { readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }> },
+  { label, value, onChange, options }: FieldOptions<Msg> & { readonly options: Parameters<typeof nativeSelectOptions>[1] },
 ) =>
   Field(
     h,
     label,
-    h.select
-      .class("h-8 w-full rounded-md border border-input bg-zinc-900 px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring")
-      .prop("value", value)
-      .on("change", onChange)
-      .children(options.map((option) => h.option.key(option.value).attr("value", option.value).children(option.label))),
+    NativeSelect(h, { size: "sm", class: "h-8 w-full text-xs bg-zinc-900", value, onChange }).children(nativeSelectOptions(h, options)),
+  );
+
+export const CheckboxField = <Msg>(
+  h: Html.H<Msg>,
+  opts: { readonly label: string; readonly checked: boolean; readonly onToggle: Msg; readonly class?: string },
+) =>
+  h.label.class(cn("flex cursor-pointer items-center gap-2 text-xs", opts.class)).children(
+    h.input.attr("type", "checkbox").prop("checked", opts.checked).class("accent-sky-500").on("change", () => opts.onToggle),
+    h.span.children(opts.label),
   );
 
 /** The two ways out of a form in a modal. */

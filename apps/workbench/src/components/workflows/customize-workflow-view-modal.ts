@@ -2,6 +2,7 @@ import { defaultWorkflowDetailViewConfig } from "@factorify/application/control-
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
+import { CheckboxField } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
@@ -109,13 +110,7 @@ export const CustomizeWorkflowViewModal = <Msg>(
   const cfg = opts.state.draft ?? opts.currentConfig;
   const redraft = (draft: WorkflowDetailViewConfig) => opts.onChange({ ...opts.state, draft });
   const checkbox = (id: string, label: string, checked: boolean, toggledTo: WorkflowDetailViewConfig) =>
-    h.label
-      .key(id)
-      .class("flex items-center gap-2 rounded-md border border-border/60 bg-zinc-900/70 px-2.5 py-1.5 text-xs cursor-pointer")
-      .children(
-        h.input.attrs({ type: "checkbox" }).prop("checked", checked).class("accent-sky-500").on("change", () => redraft(toggledTo)),
-        h.span.children(label),
-      );
+    CheckboxField(h, { label, checked, onToggle: redraft(toggledTo), class: "rounded-md border border-border/60 bg-zinc-900/70 px-2.5 py-1.5" }).key(id);
 
   return FormModal(h, {
     open: opts.state.open,

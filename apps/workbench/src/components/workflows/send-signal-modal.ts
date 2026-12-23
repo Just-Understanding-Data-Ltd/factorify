@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
+import { CheckboxField, Field } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { Input } from "@wb/components/ui/input";
 import { Textarea } from "@wb/components/ui/textarea";
@@ -126,8 +127,9 @@ export const SendSignalModal = <Msg>(
           ),
 
           h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-            h.div.class("space-y-1").children(
-              h.label.class("text-[11px] text-muted-foreground font-medium").children("Signal Name"),
+            Field(
+              h,
+              "Signal Name",
               Input(h, {
                 class: "h-8 font-mono text-xs bg-zinc-950",
                 props: { value: opts.state.signalName },
@@ -135,8 +137,9 @@ export const SendSignalModal = <Msg>(
               }).attr("placeholder", "The name the workflow waits for"),
             ),
             entrySignals.awaitsReview
-              ? h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] text-muted-foreground font-medium").children("Or rewind to"),
+              ? Field(
+                  h,
+                  "Or rewind to",
                   NativeSelect(h, {
                     size: "sm",
                     class: "w-full font-mono text-xs",
@@ -164,8 +167,9 @@ export const SendSignalModal = <Msg>(
             }).attr("placeholder", '{"decision": "approved", "reviewer": "operator"}'),
           ),
 
-          h.div.class("space-y-1").children(
-            h.label.class("text-[11px] text-muted-foreground font-medium").children("Operator Note (optional)"),
+          Field(
+            h,
+            "Operator Note (optional)",
             Input(h, {
               class: "h-8 text-xs bg-zinc-950",
               props: { value: opts.state.note },
@@ -173,14 +177,12 @@ export const SendSignalModal = <Msg>(
             }).attr("placeholder", "Why this signal was sent..."),
           ),
 
-          h.label.class("inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none").children(
-            h.input
-              .attrs({ type: "checkbox" })
-              .prop("checked", opts.state.wakeRun)
-              .class("accent-sky-500 rounded")
-              .on("change", () => opts.onChange({ ...opts.state, wakeRun: !opts.state.wakeRun })),
-            h.span.children("Wake the run if it is paused or waits for a review"),
-          ),
+          CheckboxField(h, {
+            label: "Wake the run if it is paused or waits for a review",
+            checked: opts.state.wakeRun,
+            onToggle: opts.onChange({ ...opts.state, wakeRun: !opts.state.wakeRun }),
+            class: "inline-flex text-muted-foreground select-none",
+          }),
 
           opts.state.error
             ? h.div.class("rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300").children(

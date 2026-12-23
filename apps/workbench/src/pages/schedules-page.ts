@@ -1,15 +1,15 @@
 import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Field, TextField } from "@wb/components/ui/form-field";
+import { FormActions, SelectField, TextField } from "@wb/components/ui/form-field";
 import { QueryView } from "@wb/components/shell/query-view";
 import { WebhooksSection } from "@wb/pages/webhooks-section";
+import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent } from "@wb/components/ui/card";
 import { FormModal } from "@wb/components/ui/form-modal";
-import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { Textarea } from "@wb/components/ui/textarea";
 import { ArmBuilderStateSchema, ArmPayloadSelector, initialArmBuilderState } from "@wb/components/workflows/arm-payload-selector";
@@ -22,7 +22,6 @@ import {
   ArrowRightIcon,
   CalendarDaysIcon,
   PlusIcon,
-  RefreshCcwIcon,
   SendIcon,
   Trash2Icon,
 } from "@wb/lib/icons";
@@ -216,20 +215,14 @@ export const SchedulesPage = Html.component({
 
         return h.div.class("space-y-5").children(
           h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-            h.div.class("space-y-1").children(
-              h.h1.class("text-xl sm:text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2").children(
-                Icon(h, CalendarDaysIcon, { class: "size-5 text-sky-400" }),
-                "Workflow Schedules",
-              ),
-              h.p.class("text-xs text-muted-foreground").children(
-                "Durable SQLite schedules powered by Effect Cron & Schedule.spaced with timezone awareness and overlap protection.",
-              ),
-            ),
+            PageTitle(h, {
+              title: "Workflow Schedules",
+              text: "Durable SQLite schedules powered by Effect Cron & Schedule.spaced with timezone awareness and overlap protection.",
+              icon: CalendarDaysIcon,
+            }),
             h.div.class("flex items-center gap-2").children(
-              Button(h, { variant: "outline", size: "sm" })
-                .on("click", () => SchedMsg.Refresh())
-                .children(Icon(h, RefreshCcwIcon, { class: "size-3.5" }), "Refresh"),
-              Button(h, { size: "sm" })
+              RefreshButton(h, SchedMsg.Refresh()),
+              Button(h, { size: "xs" })
                 .on("click", () => SchedMsg.ToggleCreateForm())
                 .children(Icon(h, PlusIcon, { class: "size-3.5" }), "New Schedule"),
             ),
@@ -280,32 +273,10 @@ export const SchedulesPage = Html.component({
 
                   h.div.class("grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3").children(
                     TextField(h, { label: "Schedule Name", value: model.name, onChange: SchedMsg.NameChanged, placeholder: "e.g. Daily Morning Batch" }),
-                    Field(
-                      h,
-                      "Factory",
-                      NativeSelect(h, {
-                        size: "sm",
-                        class: "h-8 w-full text-xs font-mono bg-zinc-900",
-                        value: factory?.id ?? "",
-                        onChange: ({ value }) => SchedMsg.FactoryChanged({ value }),
-                      }).children(
-                        nativeSelectOptions(h, factories.map(({ id }) => id)),
-                      ),
-                    ),
+                    SelectField(h, { label: "Factory", value: factory?.id ?? "", onChange: SchedMsg.FactoryChanged, options: factories.map(({ id }) => id) }),
                     TextField(h, { label: "Intake Queue", value: model.queueId, onChange: SchedMsg.QueueChanged, placeholder: "default", mono: true }),
                     TextField(h, { label: "Cron Expression (5-field)", value: model.cronExpr, onChange: SchedMsg.CronChanged, placeholder: "0 7 * * *", mono: true }),
-                    Field(
-                      h,
-                      "Timezone (IANA)",
-                      NativeSelect(h, {
-                        size: "sm",
-                        class: "h-8 w-full text-xs font-mono bg-zinc-900",
-                        value: model.timezone,
-                        onChange: ({ value }) => SchedMsg.TimezoneChanged({ value }),
-                      }).children(
-                        nativeSelectOptions(h, TIMEZONES),
-                      ),
-                    ),
+                    SelectField(h, { label: "Timezone (IANA)", value: model.timezone, onChange: SchedMsg.TimezoneChanged, options: TIMEZONES }),
                     TextField(h, { label: "Batch Size per Fire", value: model.batchSize, onChange: SchedMsg.BatchSizeChanged, placeholder: "1", mono: true }),
                   ),
 
@@ -321,18 +292,12 @@ export const SchedulesPage = Html.component({
                   }),
 
                   h.div.class("grid grid-cols-1 lg:grid-cols-2 gap-3").children(
-                    Field(
-                      h,
-                      "Overlap Policy",
-                      NativeSelect(h, {
-                        size: "sm",
-                        class: "h-8 w-full text-xs bg-zinc-900",
-                        value: model.overlapPolicy,
-                        onChange: ({ value }) => SchedMsg.OverlapChanged({ value: OVERLAP_POLICIES.find((policy) => policy.value === value)?.value ?? "skip" }),
-                      }).children(
-                        nativeSelectOptions(h, OVERLAP_POLICIES),
-                      ),
-                    ),
+                    SelectField(h, {
+                      label: "Overlap Policy",
+                      value: model.overlapPolicy,
+                      onChange: ({ value }) => SchedMsg.OverlapChanged({ value: OVERLAP_POLICIES.find((policy) => policy.value === value)?.value ?? "skip" }),
+                      options: OVERLAP_POLICIES,
+                    }),
                     h.div.class("space-y-1").children(
                       h.div.class("flex items-center justify-between").children(
                         h.label.class("text-[11px] text-muted-foreground font-medium").children("Brief / Template Payload JSON"),
@@ -347,14 +312,12 @@ export const SchedulesPage = Html.component({
                   ),
 
                 ),
-            footer: h.div.class("flex items-center gap-2").children(
-              Button(h, { variant: "outline", size: "sm" })
-                .on("click", () => SchedMsg.ToggleCreateForm())
-                .children("Cancel"),
-              Button(h, { size: "sm", props: { disabled: model.busy || !model.name.trim() || !model.cronExpr.trim() || !payloadValid || !factory } })
-                .on("click", () => SchedMsg.SubmitCreate())
-                .children(model.busy ? "Saving..." : "Create Schedule"),
-            ),
+            footer: FormActions(h, {
+              onCancel: SchedMsg.ToggleCreateForm(),
+              onSubmit: SchedMsg.SubmitCreate(),
+              submit: model.busy ? "Saving..." : "Create Schedule",
+              disabled: model.busy || !model.name.trim() || !model.cronExpr.trim() || !payloadValid || !factory,
+            }),
           }),
 
           data.schedules.length === 0
