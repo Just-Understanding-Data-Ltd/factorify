@@ -82,6 +82,9 @@ export const idsOf = (db: ControlPlaneSqlite, query: SQL): ReadonlyArray<string>
 /** The number that a `SELECT COUNT(*) AS n` answers with. */
 export const countOf = (db: ControlPlaneSqlite, query: SQL): number => decodeCountRows(db.all(query))[0]?.n ?? 0;
 
+/** When the UTC day of `now` began, as every daily limit counts it. */
+export const utcDayStart = (now: Date): string => `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
+
 /** A new row id, such as `sig_1b9d6bcd-bbf`. */
 export const newId = (prefix: string, length = 12): string => `${prefix}_${crypto.randomUUID().slice(0, length)}`;
 

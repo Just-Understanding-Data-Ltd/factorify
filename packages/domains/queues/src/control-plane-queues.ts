@@ -1,28 +1,11 @@
 /**
- * Control-plane queue rows. Claim only takes runs whose queue row exists, so whatever enqueues a
- * run first makes sure its intake queue does. Takes the caller's Drizzle handle to join its
- * transaction. The queues table has no Drizzle definition yet.
+ * How much of a queue may run. These functions take the caller's Drizzle handle, to join its transaction. They
+ * count runs and spend in SQL text, so that this domain does not depend on the two that own those tables.
  */
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
-import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { type ControlPlaneSqlite, countOf } from "@factorify/runtime";
 import { type AdaptiveSettings, applyCompletion, applyCongestion, type CongestionSignal, currentLimit, type LimitState } from "./adaptive";
-
-export interface IntakeQueueDefaults {
-  readonly id: string;
-  readonly maxConcurrency: number;
-  readonly cwnd: number;
-  readonly ssthresh: number;
-  readonly updatedAt: string;
-}
-
-/** Create an active intake queue with these AIMD bounds, unless the queue already exists. */
-export const ensureIntakeQueue = (db: ControlPlaneSqlite, queue: IntakeQueueDefaults): void => {
-  db.run(sql`INSERT OR IGNORE INTO queues
-    (id, kind, status, min_concurrency, max_concurrency, cwnd, ssthresh, consecutive_failures, updated_at)
-    VALUES (${queue.id}, 'intake', 'active', 1, ${queue.maxConcurrency}, ${queue.cwnd}, ${queue.ssthresh}, 0,
-      ${queue.updatedAt})`);
-};
 
 /** What decides how much of a queue may run at once, besides the queue's own numbers. */
 export interface QueueRules {
@@ -97,6 +80,17 @@ export const queueRefusal = (
   if (running >= limit) return { reason: "full", running, limit };
   return capMillicents !== null && spentMillicents >= capMillicents ? { reason: "spent", spentMillicents, capMillicents } : undefined;
 };
+
+/** Billed over all queues since `dayStartIso` (UTC midnight), with what the runs under way may still bill under `perRunCapMillicents`. */
+export const spentToday = (
+  db: ControlPlaneSqlite,
+  { dayStartIso, perRunCapMillicents }: { readonly dayStartIso: string; readonly perRunCapMillicents: number | null },
+): number =>
+  countOf(
+    db,
+    sql`SELECT (SELECT COALESCE(SUM(millicents), 0) FROM spend_entries WHERE cost_kind = 'billed' AND created_at >= ${dayStartIso})
+      + (SELECT COALESCE(SUM(MAX(0, ${perRunCapMillicents} - cost_millicents)), 0) FROM factory_runs WHERE status = 'running') AS n`,
+  );
 
 const LimitRows = Schema.Array(
   Schema.Struct({

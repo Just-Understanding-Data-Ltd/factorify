@@ -6,7 +6,7 @@ import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { failureOf, tempDir } from "@factorify/testing/testing";
-import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "./index";
+import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse, utcDayStart } from "./index";
 
 const jobs = sqliteTable("jobs", { id: text("id").primaryKey(), tries: integer("tries").notNull() });
 
@@ -79,4 +79,10 @@ describe("database work as an Effect", () => {
     expect(await Effect.runPromise(inTransaction(db, triesOf, "deferred"))).toBe(0);
     theirs.exec("ROLLBACK");
   });
+});
+
+it("begins the day at midnight UTC, whatever the time zone of the machine", () => {
+  expect(["2026-06-01T00:00:00.000Z", "2026-06-01T23:59:59.999Z", "2026-06-02T01:30:00+02:00"].map((at) => utcDayStart(new Date(at)))).toEqual(
+    Array(3).fill("2026-06-01T00:00:00.000Z"),
+  );
 });

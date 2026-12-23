@@ -37,8 +37,9 @@ verticals/<name>          Your own factories, git-ignored apart from the example
 | `rubrics` | How work is scored |
 | `annotations` | What people said about runs, and the settings of review pages |
 | `bandit-arms` | Variants of a factory's settings, and which to try next |
-| `spend` | Budgets |
-| `audit`, `auth` | Alerts, and service accounts |
+| `spend` | What was spent, and whether a run may make another paid call |
+| `audit` | Alerts, and the log of what operators did |
+| `auth` | Service accounts |
 
 ## One operation, every surface
 

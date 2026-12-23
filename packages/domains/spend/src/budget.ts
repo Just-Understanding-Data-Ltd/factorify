@@ -1,70 +1,30 @@
-export interface AiSpendCapConfig {
-  /** When explicitly false, spend caps are disabled and all preflight checks pass. */
-  readonly enforced?: boolean;
-  readonly perRunMaxMillicents: number | null;
-  readonly perQueueMaxMillicents: number | null;
-  readonly dailyUtcMaxMillicents: number | null;
-  readonly allowedBilledProviders: ReadonlyArray<string>;
+export interface PaidCallRefusal {
+  readonly trippedCap: "provider-blocked" | "per-run";
+  readonly reason: string;
 }
 
-export interface SpendPreflightInput {
-  readonly providerId: string;
-  readonly costKind: "billed" | "subscription-equivalent";
-  readonly estimatedMillicents: number;
-  readonly runSpentMillicents: number;
-  readonly queueSpentMillicents: number;
-  readonly dailyUtcSpentMillicents: number;
-}
-
-export interface SpendPreflightResult {
-  readonly allowed: boolean;
-  readonly reason: string | null;
-  readonly trippedCap: "provider-blocked" | "per-run" | "per-queue" | "daily-utc" | null;
-}
-
-const ALLOWED: SpendPreflightResult = { allowed: true, reason: null, trippedCap: null };
-
-export const checkAiSpendPreflight = (
-  cfg: AiSpendCapConfig,
-  input: SpendPreflightInput,
-): SpendPreflightResult => {
-  if (cfg.enforced === false || input.costKind === "subscription-equivalent" || input.estimatedMillicents <= 0) return ALLOWED;
-  if (cfg.allowedBilledProviders.length > 0 && !cfg.allowedBilledProviders.includes(input.providerId)) {
+/** What stops a run from making a paid call, or undefined when nothing does. The claim holds the caps of a queue and of a day. */
+export const checkPaidCall = (
+  limits: {
+    /** Null for no cap. */
+    readonly perRunMaxMillicents: number | null;
+    /** Empty allows every provider. */
+    readonly allowedBilledProviders: ReadonlyArray<string>;
+    readonly runSpentMillicents: number;
+  },
+  call: { readonly providerId: string; readonly estimatedMillicents: number },
+): PaidCallRefusal | undefined => {
+  if (call.estimatedMillicents <= 0) return undefined;
+  const { perRunMaxMillicents, allowedBilledProviders } = limits;
+  if (allowedBilledProviders.length > 0 && !allowedBilledProviders.includes(call.providerId)) {
     return {
-      allowed: false,
-      reason: `Paid provider "${input.providerId}" is not in allowedBilledProviders [${cfg.allowedBilledProviders.join(", ")}]`,
       trippedCap: "provider-blocked",
+      reason: `Paid provider "${call.providerId}" is not in allowedBilledProviders [${allowedBilledProviders.join(", ")}]`,
     };
   }
-  if (
-    cfg.perRunMaxMillicents !== null &&
-    input.runSpentMillicents + input.estimatedMillicents > cfg.perRunMaxMillicents
-  ) {
-    return {
-      allowed: false,
-      reason: `Run AI spend cap exceeded (${input.runSpentMillicents + input.estimatedMillicents} > ${cfg.perRunMaxMillicents} millicents)`,
-      trippedCap: "per-run",
-    };
+  const total = limits.runSpentMillicents + call.estimatedMillicents;
+  if (perRunMaxMillicents !== null && total > perRunMaxMillicents) {
+    return { trippedCap: "per-run", reason: `Run AI spend cap exceeded (${total} > ${perRunMaxMillicents} millicents)` };
   }
-  if (
-    cfg.perQueueMaxMillicents !== null &&
-    input.queueSpentMillicents + input.estimatedMillicents > cfg.perQueueMaxMillicents
-  ) {
-    return {
-      allowed: false,
-      reason: `Queue AI spend cap exceeded (${input.queueSpentMillicents + input.estimatedMillicents} > ${cfg.perQueueMaxMillicents} millicents)`,
-      trippedCap: "per-queue",
-    };
-  }
-  if (
-    cfg.dailyUtcMaxMillicents !== null &&
-    input.dailyUtcSpentMillicents + input.estimatedMillicents > cfg.dailyUtcMaxMillicents
-  ) {
-    return {
-      allowed: false,
-      reason: `Daily UTC AI spend cap exceeded (${input.dailyUtcSpentMillicents + input.estimatedMillicents} > ${cfg.dailyUtcMaxMillicents} millicents)`,
-      trippedCap: "daily-utc",
-    };
-  }
-  return ALLOWED;
+  return undefined;
 };
