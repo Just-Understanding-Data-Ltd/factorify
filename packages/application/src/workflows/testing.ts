@@ -5,6 +5,8 @@ import type { VerticalFactorySpec } from "@factorify/sdk/factory-settings";
 import { run } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { expect } from "vitest";
+import { recordRunMetric } from "../features/run-telemetry/use-cases";
+import { cancelRun } from "../features/runs/run-control";
 import { requestProposal, sweepProposals } from "./gepa";
 import { registerVerticalPlugin } from "./plugins";
 import { factory, failed, ok, openWorkflowTest } from "./run-workflow/testing";
@@ -107,6 +109,16 @@ const openNews = (gepa: Partial<FactorifyConfig["gepa"]>, over: Partial<Vertical
         }),
       );
     const sweep = (now = NOW) => run(sweepProposals(test.deps, now));
+    const pause = Effect.sleep(3);
+    /** Sweep now, later than all before it and earlier than all that follows. */
+    const sweepNow = () => run(pause.pipe(Effect.andThen(Effect.suspend(() => sweepProposals(test.deps, new Date()))), Effect.andThen(pause)));
+    /** Record what was measured of a run. */
+    const measure = (runId: string, metricKey: string, value: number, more: { readonly observedAt?: string; readonly lagHours?: number } = {}) =>
+      run(recordRunMetric.run(test.deps, { runId, metricKey, value, unit: "percent", source: "api", ...more }));
+    /** The newest proposal, by the id of its run. */
+    const lastProposal = () => String(raw.prepare(`SELECT id FROM factory_runs WHERE factory_id = ? ORDER BY rowid DESC`).get(PROPOSAL_FACTORY_ID)?.["id"]);
+    /** Cancel it, earlier than all that follows. */
+    const cancelLast = () => run(cancelRun.run(test.deps, { runId: lastProposal() }).pipe(Effect.andThen(pause)));
 
     const decodeInput = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ payload: ProposalInput, runConfigSha256: Schema.String })));
     const inputOf = (runId: string) => decodeInput(test.runRow(runId).manifest_json);
@@ -115,7 +127,7 @@ const openNews = (gepa: Partial<FactorifyConfig["gepa"]>, over: Partial<Vertical
     /** How many factories and queues GEPA has made for itself. */
     const own = () => raw.prepare(`SELECT (SELECT COUNT(*) FROM factories WHERE id = ?1) AS factories, (SELECT COUNT(*) FROM queues WHERE id = ?1) AS queues`).get(PROPOSAL_FACTORY_ID);
     const events = (type: string) => raw.prepare(`SELECT run_id, factory_id, payload_json FROM factory_events WHERE event_type = ? ORDER BY rowid`).all(type);
-    return { ...test, load, article, reviewed, asked, refused, answer, sweep, inputOf, arms, proposals, own, events };
+    return { ...test, load, article, reviewed, asked, refused, answer, sweep, sweepNow, measure, lastProposal, cancelLast, inputOf, arms, proposals, own, events };
   });
 
 export const news = (gepa: Partial<FactorifyConfig["gepa"]> = { enabled: true }, over: Partial<VerticalFactorySpec> = {}, dbPath?: string) => run(openNews(gepa, over, dbPath));

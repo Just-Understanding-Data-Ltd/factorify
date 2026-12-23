@@ -1,12 +1,10 @@
 /** Proposals that learn from what was measured of runs, on a real control plane. */
-import { promptChars, PROPOSAL_FACTORY_ID, reflectionPrompt } from "@factorify/optimizer";
+import { promptChars, reflectionPrompt } from "@factorify/optimizer";
 import type { VerticalFactorySpec } from "@factorify/sdk/factory-settings";
 import { run } from "@factorify/testing/testing";
 import { Effect, Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { createAnnotation } from "../features/annotations/use-cases";
-import { recordRunMetric } from "../features/run-telemetry/use-cases";
-import { cancelRun } from "../features/runs/run-control";
 import { registerVerticalPlugin } from "./plugins";
 import { factory, ok } from "./run-workflow/testing";
 import { agents, news } from "./testing";
@@ -25,25 +23,6 @@ describe("learning from measured reward", () => {
         ...over,
       },
     );
-  const measure = (
-    test: Awaited<ReturnType<typeof news>>,
-    runId: string,
-    metricKey: string,
-    value: number,
-    more: { readonly unit?: "count" | "ratio" | "percent" | "seconds" | "currency" | "score"; readonly observedAt?: string; readonly lagHours?: number } = {},
-  ) =>
-    run(
-      recordRunMetric.run(test.deps, {
-        runId,
-        metricKey,
-        value,
-        unit: more.unit ?? "percent",
-        source: "api",
-        ...(more.observedAt !== undefined ? { observedAt: more.observedAt } : {}),
-        ...(more.lagHours !== undefined ? { lagHours: more.lagHours } : {}),
-      }),
-    );
-
   it("refuses learnFrom at registration when the factory reward has no metrics", async () => {
     const test = await news();
     const res = await run(
@@ -79,10 +58,10 @@ describe("learning from measured reward", () => {
     await test.article("r4", 82, { text: "Punchy opening" });
 
     // Cohort stayed_pct: [41, 56, 60, 82] -> median 58.
-    await measure(test, "r1", "stayed_pct", 41);
-    await measure(test, "r2", "stayed_pct", 56);
-    await measure(test, "r3", "stayed_pct", 60);
-    await measure(test, "r4", "stayed_pct", 82);
+    await test.measure("r1", "stayed_pct", 41);
+    await test.measure("r2", "stayed_pct", 56);
+    await test.measure("r3", "stayed_pct", 60);
+    await test.measure("r4", "stayed_pct", 82);
 
     const { runId } = await test.asked();
     const { payload } = test.inputOf(runId);
@@ -118,14 +97,14 @@ describe("learning from measured reward", () => {
     });
     for (const id of ["r1", "r2", "r3", "r4", "missing-ctr", "out-of-window"]) await test.article(id, 90);
     // Missing second metric: excluded.
-    await measure(test, "missing-ctr", "stayed_pct", 5, { lagHours: 30 });
+    await test.measure("missing-ctr", "stayed_pct", 5, { lagHours: 30 });
     // Outside afterHours (lagHours 10 < 24): excluded.
-    await measure(test, "out-of-window", "stayed_pct", 1, { lagHours: 10 });
-    await measure(test, "out-of-window", "ctr", 0.1);
+    await test.measure("out-of-window", "stayed_pct", 1, { lagHours: 10 });
+    await test.measure("out-of-window", "ctr", 0.1);
     // Four fully measured runs with lagHours inside [24, 48].
     for (const [id, stayed, ctr] of [["r1", 20, 1], ["r2", 40, 4], ["r3", 60, 6], ["r4", 90, 9]] as const) {
-      await measure(test, id, "stayed_pct", stayed, { lagHours: 36 });
-      await measure(test, id, "ctr", ctr);
+      await test.measure(id, "stayed_pct", stayed, { lagHours: 36 });
+      await test.measure(id, "ctr", ctr);
     }
 
     const { payload } = test.inputOf((await test.asked()).runId);
@@ -145,9 +124,9 @@ describe("learning from measured reward", () => {
       },
     );
     for (const id of ["r1", "r2", "r3", "r4"]) await test.article(id, 90);
-    await measure(test, "r1", "stayed_pct", 20);
-    await measure(test, "r2", "stayed_pct", 50);
-    await measure(test, "r3", "stayed_pct", 80);
+    await test.measure("r1", "stayed_pct", 20);
+    await test.measure("r2", "stayed_pct", 50);
+    await test.measure("r3", "stayed_pct", 80);
 
     expect(await test.refused()).toMatch(/3 of 4 runs measured/);
     await test.sweep(new Date());
@@ -156,7 +135,7 @@ describe("learning from measured reward", () => {
     expect(test.events("gepa_proposal_skipped")).toEqual([]);
 
     // The 4th metric completes the batch and triggers the automatic sweep.
-    await measure(test, "r4", "stayed_pct", 90);
+    await test.measure("r4", "stayed_pct", 90);
     await test.sweep(new Date());
     expect(test.proposals()).toBe(1);
   });
@@ -170,29 +149,22 @@ describe("learning from measured reward", () => {
         improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4, worst: 0.25, best: 0.25 } },
       },
     );
-    const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
     for (const id of ["r1", "r2", "r3", "r4", "r5"]) await test.article(id, 90);
-    await measure(test, "r1", "stayed_pct", 20);
-    await measure(test, "r2", "stayed_pct", 50);
-    await measure(test, "r3", "stayed_pct", 60);
-    await measure(test, "r4", "stayed_pct", 90);
-    await pause();
-    await test.sweep(new Date());
+    await test.measure("r1", "stayed_pct", 20);
+    await test.measure("r2", "stayed_pct", 50);
+    await test.measure("r3", "stayed_pct", 60);
+    await test.measure("r4", "stayed_pct", 90);
+    await test.sweepNow();
     expect(test.proposals()).toBe(1);
-
-    const firstId = String(test.db.raw.prepare(`SELECT id FROM factory_runs WHERE factory_id = ? ORDER BY rowid DESC`).get(PROPOSAL_FACTORY_ID)?.["id"]);
-    await run(cancelRun.run(test.deps, { runId: firstId }));
+    await test.cancelLast();
 
     // Second sweep without new metrics proposes nothing.
-    await pause();
-    await test.sweep(new Date());
+    await test.sweepNow();
     expect(test.proposals()).toBe(1);
 
     // Late metric with a heavily backdated observed_at still counts as news because metric_recorded is now.
-    await pause();
-    await measure(test, "r5", "stayed_pct", 10, { observedAt: "2020-01-01T00:00:00.000Z" });
-    await pause();
-    await test.sweep(new Date());
+    await test.measure("r5", "stayed_pct", 10, { observedAt: "2020-01-01T00:00:00.000Z" });
+    await test.sweepNow();
     expect(test.proposals()).toBe(2);
   });
 
@@ -205,23 +177,17 @@ describe("learning from measured reward", () => {
         improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4, worst: 0.25, best: 0.25 } },
       },
     );
-    const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
     for (const [id, val] of [["r1", 20], ["r2", 50], ["r3", 60], ["r4", 90]] as const) {
       await test.article(id, 90);
-      await measure(test, id, "stayed_pct", val, { lagHours: 36 });
+      await test.measure(id, "stayed_pct", val, { lagHours: 36 });
     }
-    await pause();
-    await test.sweep(new Date());
+    await test.sweepNow();
     expect(test.proposals()).toBe(1);
-
-    const firstId = String(test.db.raw.prepare(`SELECT id FROM factory_runs WHERE factory_id = ? ORDER BY rowid DESC`).get(PROPOSAL_FACTORY_ID)?.["id"]);
-    await run(cancelRun.run(test.deps, { runId: firstId }));
+    await test.cancelLast();
 
     // A later snapshot outside afterHours (lagHours 72) does not change any winning measurement and must not pay for a second proposal.
-    await pause();
-    await measure(test, "r1", "stayed_pct", 15, { lagHours: 72 });
-    await pause();
-    await test.sweep(new Date());
+    await test.measure("r1", "stayed_pct", 15, { lagHours: 72 });
+    await test.sweepNow();
     expect(test.proposals()).toBe(1);
     expect(test.events("gepa_proposal_skipped")).toHaveLength(1);
   });
@@ -235,27 +201,23 @@ describe("learning from measured reward", () => {
         improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4 } },
       },
     );
-    const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
     for (const [id, stayed] of [["r1", 20], ["r2", 50], ["r3", 60], ["r4", 90]] as const) {
       await test.article(id, 90);
-      await measure(test, id, "stayed_pct", stayed, { lagHours: 36 });
+      await test.measure(id, "stayed_pct", stayed, { lagHours: 36 });
     }
     await run(test.push("r5", "news"));
     const attempt = await run(test.take("r5"));
-    await measure(test, "r5", "stayed_pct", 55, { lagHours: 36 });
-    await pause();
-    const { runId } = await test.asked({}, new Date());
-    await run(cancelRun.run(test.deps, { runId }));
+    await test.measure("r5", "stayed_pct", 55, { lagHours: 36 });
+    await test.asked({}, new Date());
+    await test.cancelLast();
 
     // What was recorded since counts for no reward, so only the run that has passed can be news.
-    await pause();
-    await measure(test, "r1", "stayed_pct", 15, { lagHours: 72 });
+    await test.measure("r1", "stayed_pct", 15, { lagHours: 72 });
     await test.sweep(new Date());
     expect(test.proposals()).toBe(1);
     await run(attempt.finish());
-    await measure(test, "r1", "stayed_pct", 15, { lagHours: 72 });
-    await pause();
-    await test.sweep(new Date());
+    await test.measure("r1", "stayed_pct", 15, { lagHours: 72 });
+    await test.sweepNow();
     expect(test.proposals()).toBe(2);
   });
 
@@ -265,7 +227,7 @@ describe("learning from measured reward", () => {
     const equal = await rewardFactory();
     for (const id of ["e1", "e2", "e3", "e4"]) {
       await equal.article(id, 90);
-      await measure(equal, id, "stayed_pct", 50);
+      await equal.measure(id, "stayed_pct", 50);
     }
     expect(await equal.refused()).toMatch(/do not differ in reward/i);
 
@@ -275,7 +237,7 @@ describe("learning from measured reward", () => {
     });
     for (const [id, val] of [["t-b", 30], ["t-a", 30], ["t-d", 80], ["t-c", 80]] as const) {
       await tied.article(id, 90);
-      await measure(tied, id, "stayed_pct", val);
+      await tied.measure(id, "stayed_pct", val);
     }
     const tiedPayload = tied.inputOf((await tied.asked()).runId).payload;
     expect(tiedPayload.traces.map(({ runId }) => runId)).toEqual(["t-a", "t-b"]);
@@ -289,7 +251,7 @@ describe("learning from measured reward", () => {
     });
     for (const [id, val] of [["h1", 10], ["h2", 20], ["h3", 80], ["h4", 95]] as const) {
       await overridden.article(id, 90);
-      await measure(overridden, id, "stayed_pct", val);
+      await overridden.measure(id, "stayed_pct", val);
     }
     await run(createAnnotation.run(overridden.deps, { runId: "h1", factoryId: "news", verdict: "good", reviewer: "sam" }));
     await run(createAnnotation.run(overridden.deps, { runId: "h4", factoryId: "news", verdict: "bad", reviewer: "sam", note: "Clickbait" }));
@@ -311,7 +273,7 @@ describe("learning from measured reward", () => {
       await run(attempt.finishStep("draft", ok({ value: `Text of ${runId}`, thread: {} }), { agents: [{ agent: "writer", instanceId: "claude" }] }));
       await run(attempt.judge("check", 90));
       await run(attempt.finish());
-      await measure(test, runId, "stayed_pct", stayed);
+      await test.measure(runId, "stayed_pct", stayed);
     };
     // Of five runs, a tenth is half a run and a quarter is one and a bit.
     for (const [id, val] of [["b1", 10], ["b2", 20], ["b3", 30], ["b4", 40], ["b5", 45]] as const) await runOn("base", id, val);
@@ -323,7 +285,7 @@ describe("learning from measured reward", () => {
     expect(basePayload.goodExamples.map(({ runId }) => runId)).toEqual(["b5"]);
     expect(basePayload.traces[0]?.problem).toContain("median 30");
 
-    await run(cancelRun.run(test.deps, { runId: baseRun.runId }));
+    await test.cancelLast();
     const otherRun = await test.asked({ parentArmId: "other" });
     const otherPayload = test.inputOf(otherRun.runId).payload;
     expect(otherPayload.traces.map(({ runId }) => runId)).toEqual(["o1"]);
@@ -336,13 +298,13 @@ describe("learning from measured reward", () => {
     const test = await news({ enabled: true, maxTraces: 1 }, { reward: rewardFormula, improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4, worst: 0.5, best: 0.5 } } });
     for (const [id, stayed] of [["r1", 10], ["r2", 20], ["r3", 80], ["r4", 90]] as const) {
       await test.article(id, 90);
-      await measure(test, id, "stayed_pct", stayed);
+      await test.measure(id, "stayed_pct", stayed);
     }
     const { runId } = await test.asked();
     const { traces, goodExamples } = test.inputOf(runId).payload;
     expect([traces, goodExamples].map((of) => of.map((shown) => shown.runId))).toEqual([["r1"], ["r4"]]);
 
-    await run(cancelRun.run(test.deps, { runId }));
+    await test.cancelLast();
     for (const id of ["r1", "r2"]) await run(createAnnotation.run(test.deps, { runId: id, factoryId: "news", verdict: "good", reviewer: "sam" }));
     expect(await test.refused()).toMatch(/nothing to learn from.*no usable worst and best measured runs/);
   });
@@ -352,11 +314,11 @@ describe("learning from measured reward", () => {
     const test = await rewardFactory({ approvalMode: "needs_human_approve", improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4, worst: 0.5, best: 0.5 } } });
     for (const [id, stayed] of [["r1", 10], ["r2", 20], ["r3", 80], ["r4", 90]] as const) {
       await test.reviewed(id, ["draft", "approve"]);
-      await measure(test, id, "stayed_pct", stayed);
+      await test.measure(id, "stayed_pct", stayed);
     }
     const shown = async () => {
       const { runId } = await test.asked();
-      await run(cancelRun.run(test.deps, { runId }));
+      await test.cancelLast();
       const { traces, goodExamples } = test.inputOf(runId).payload;
       return [traces, goodExamples].map((of) => of.map((shown) => shown.runId));
     };
@@ -370,8 +332,8 @@ describe("learning from measured reward", () => {
     const test = await rewardFactory({ reward: { scoreWeight: 0, metrics: [at(0, 48), at(160, 200)] } });
     for (const [id, stayed] of [["r1", 10], ["r2", 40], ["r3", 60], ["r4", 90]] as const) {
       await test.article(id, 90);
-      await measure(test, id, "stayed_pct", stayed, { lagHours: 24 });
-      await measure(test, id, "stayed_pct", stayed + 5, { lagHours: 168 });
+      await test.measure(id, "stayed_pct", stayed, { lagHours: 24 });
+      await test.measure(id, "stayed_pct", stayed + 5, { lagHours: 168 });
     }
     expect(test.inputOf((await test.asked()).runId).payload.traces[0]?.problem).toBe("low measured reward (0.125): stayed_pct (0-48h) 10 (median 50); stayed_pct (160-200h) 15 (median 55)");
   });
@@ -391,7 +353,7 @@ describe("learning from measured reward", () => {
       const id = `lr-${String(i).padStart(2, "0")}`;
       await test.article(id, 85, { text: long, evidence: long });
       if (i < 10) await run(createAnnotation.run(test.deps, { runId: id, factoryId: "news", verdict: "bad", reviewer: "sam", note: long }));
-      await measure(test, id, longMetric, i * 5);
+      await test.measure(id, longMetric, i * 5);
     }
     const { payload } = test.inputOf((await test.asked()).runId);
     expect(payload.traces.length).toBeGreaterThan(0);

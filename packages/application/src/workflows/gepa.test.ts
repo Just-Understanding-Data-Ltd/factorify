@@ -18,7 +18,6 @@ import { createAnnotation } from "../features/annotations/use-cases";
 import { resolveApproval } from "../features/approvals/use-cases";
 import { listFactories } from "../features/factories/use-cases";
 import { createProposal } from "../features/proposals/use-cases";
-import { recordRunMetric } from "../features/run-telemetry/use-cases";
 import type { ControlPlaneDeps } from "../platform/use-case";
 import { cancelRun } from "../features/runs/run-control";
 import { getRun, resumeRun, spawnChildRun } from "../features/runs/use-cases";
@@ -185,7 +184,7 @@ describe("what a proposal learns from", () => {
     await test.reviewed("good-in-the-end", ["draft", "approve", 40]);
     await run(createAnnotation.run(test.deps, { runId: "good-in-the-end", factoryId: "news", verdict: "good", reviewer: "sam" }));
     await test.reviewed("scored-since", ["draft", 90, "approve"]);
-    await run(recordRunMetric.run(test.deps, { runId: "scored-since", metricKey: "score", value: 30, unit: "score", source: "api" }));
+    await test.measure("scored-since", "score", 30);
     expect(["judged-later", "approved-later", "good-in-the-end", "scored-since"].map((runId) => test.runRow(runId).status)).toEqual(["failed", "passed", "failed", "passed"]);
     const { payload } = test.inputOf((await test.asked()).runId);
     expect(payload.traces.map(({ runId, problem, score }) => [runId, problem, score])).toEqual([
@@ -403,27 +402,23 @@ describe("what limits proposals", () => {
   // @spec INV-GEPA-009
   it("does not ask by itself about the same runs again, whatever became of the last proposal", async () => {
     const test = await news({ enabled: true, everyRuns: 2, maxPerDay: 100 });
-    const pause = () => new Promise((resolve) => setTimeout(resolve, 3));
     const twoGood = async (n: number) => {
-      await pause();
       await test.article(`g${n}a`, 95);
       await test.article(`g${n}b`, 95);
-      await pause();
-      await test.sweep(new Date());
+      await test.sweepNow();
     };
     await test.article("bad", 40);
     await twoGood(0);
-    const last = () => String(test.db.raw.prepare(`SELECT id FROM factory_runs WHERE factory_id = ? ORDER BY rowid DESC`).get(PROPOSAL_FACTORY_ID)?.["id"]);
-    await run(cancelRun.run(test.deps, { runId: last() }));
+    await test.cancelLast();
     for (const n of [1, 2, 3]) await twoGood(n);
     expect(test.proposals()).toBe(1);
     const skipped = test.events("gepa_proposal_skipped");
     expect(skipped).toHaveLength(3);
     expect(skipped[0]?.["payload_json"]).toContain("nothing new to learn from");
     // A person may ask all the same.
-    await run(cancelRun.run(test.deps, { runId: (await test.asked({}, new Date())).runId }));
+    await test.asked({}, new Date());
+    await test.cancelLast();
     // What a person says now about an old run is new.
-    await pause();
     await run(createAnnotation.run(test.deps, { runId: "g1a", factoryId: "news", verdict: "bad", reviewer: "sam", note: "Dull" }));
     await twoGood(4);
     expect(test.proposals()).toBe(3);
@@ -432,8 +427,7 @@ describe("what limits proposals", () => {
   it("does not count a run again because it was annotated", async () => {
     const test = await news({ enabled: true, everyRuns: 2 });
     for (const runId of ["a", "b"]) await test.article(runId, 95);
-    await test.sweep(new Date());
-    await new Promise((resolve) => setTimeout(resolve, 3));
+    await test.sweepNow();
     for (const runId of ["a", "b"]) await run(createAnnotation.run(test.deps, { runId, factoryId: "news", verdict: "bad", reviewer: "sam" }));
     await test.sweep(new Date());
     expect(test.proposals()).toBe(0);
@@ -458,7 +452,7 @@ describe("what limits proposals", () => {
     await test.sweep(later(0));
     await test.sweep(later(0));
     expect(test.proposals()).toBe(1);
-    const runId = String(test.db.raw.prepare(`SELECT id FROM factory_runs WHERE factory_id = ?`).get(PROPOSAL_FACTORY_ID)?.["id"]);
+    const runId = test.lastProposal();
     await test.answer(runId);
     await test.article("r3", 40);
     await test.article("r4", 40);
@@ -475,12 +469,11 @@ describe("what limits proposals", () => {
     const test = await news({ enabled: true, everyRuns: 2 });
     await test.article("r1", 95);
     await test.article("r2", 95);
-    for (let i = 0; i < 3; i += 1) await test.sweep(new Date());
+    for (let i = 0; i < 3; i += 1) await test.sweepNow();
     const skipped = test.events("gepa_proposal_skipped");
     expect(skipped).toMatchObject([{ factory_id: "news" }]);
     expect(skipped[0]?.["payload_json"]).toContain("nothing to learn from");
     expect(test.proposals()).toBe(0);
-    await new Promise((resolve) => setTimeout(resolve, 5));
     await test.article("r3", 40);
     await test.sweep(new Date());
     expect(test.proposals()).toBe(0);
