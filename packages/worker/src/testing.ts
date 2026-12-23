@@ -166,6 +166,7 @@ interface LabFactory {
   readonly agents?: ReadonlyArray<Agent>;
   readonly improve?: Improve;
   readonly reward?: RewardFormula;
+  readonly unit?: { readonly name: string };
   /** Of the rubric that all the factories of a plugin share. */
   readonly criteria?: ReadonlyArray<RubricCriterion>;
 }
