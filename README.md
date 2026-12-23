@@ -109,8 +109,9 @@ A worker connects out to the control plane and asks for work, so it can run on a
 
 ```typescript
 import { createWorker } from "@factorify/worker";
+import { Effect } from "effect";
 
-createWorker({ url: "http://127.0.0.1:4310", workflows: [film], queues: { agent: 2, "gpu:heavy": 1 } }).run();
+Effect.runFork(createWorker({ url: "http://127.0.0.1:4310", workflows: [film], queues: { agent: 2, "gpu:heavy": 1 } }).run());
 ```
 
 `run()` is an Effect that works until it is interrupted, or fails when the worker is too old for its control plane. [Starting a worker](docs/WORKFLOWS.md#starting-a-worker) shows how to stop it cleanly, and [how to run it as a service](docs/WORKFLOWS.md#run-it-as-a-service).

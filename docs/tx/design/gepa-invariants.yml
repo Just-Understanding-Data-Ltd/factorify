@@ -112,7 +112,7 @@ invariants:
     subsystem: candidates
     test_ref: packages/domains/bandit-arms/src/proposals.test.ts
   - id: INV-GEPA-016
-    rule: "`proposals.preview` shall run the exact same planning logic and limits as `proposals.create` and automatic sweeps, and shall write nothing and spend nothing."
+    rule: "`proposals.preview` shall run the exact same planning logic and limits as `proposals.create`, and shall write nothing and spend nothing. What holds back only automatic sweeps (`every_runs`, `max_open_candidates`, nothing new to learn from) is no part of it."
     enforcement: integration_test
     subsystem: limits
     test_ref: packages/application/src/features/proposals/use-cases.test.ts
