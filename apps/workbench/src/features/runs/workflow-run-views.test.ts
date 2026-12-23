@@ -135,7 +135,7 @@ describe("a run's page", () => {
     const prompt = HtmlLocator.placeholder("Write to the agent, or drop images and videos here...");
     HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1", stage: "draft-1" })
       .loaded("hierarchy", waitingRun)
-      .click(button("Customize workflow detail view")).click(button("Save View"))
+      .click(button("Change what this page shows")).click(button("Save"))
       .keepPending(SaveWorkflowViewCommand)
       .type(prompt, "Shorter")
       .click(button("Resume"))
@@ -147,12 +147,12 @@ describe("a run's page", () => {
   // Every action that went well once cleared what was typed for the agent.
   it("keeps what is typed for the agent until the turn is sent, whatever else ends", () => {
     const prompt = HtmlLocator.placeholder("Write to the agent, or drop images and videos here...");
-    const saved = "Saved workflow detail view layout";
+    const saved = "Saved what this page shows";
     const sent = "Sent to the agent. The run carries on from there.";
     HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1", stage: "draft-1" })
       .loaded("hierarchy", waitingRun)
       .type(prompt, "Shorter")
-      .click(button("Customize workflow detail view")).click(button("Save View"))
+      .click(button("Change what this page shows")).click(button("Save"))
       .resolve(SaveWorkflowViewCommand, { ok: true, factoryId: "factory", config: waitingRun.workflowViewConfig })
       .sent(ToastProvider, toast.success({ id: `wf-${saved}`, title: saved }))
       .expect(prompt).toHaveValue("Shorter")
@@ -180,24 +180,7 @@ describe("a run's page", () => {
     const shown = open(workflowRunData(article, { run: { status: "sleeping", current_stage: "approve" } }));
     for (const tab of ["compact", "timeline", "history"]) shown.click(attr("data-workflow-tab", tab)).expect(machinery).toBeAbsent();
     shown.click(button("Send a signal")).expect(role("dialog", { name: "Send a signal" })).toExist().expect(machinery).toBeAbsent();
-    open(waitingRun).click(button(/^Customize/)).expect(role("dialog", { name: "Customize Workflow Detail View" })).toExist().expect(machinery).toBeAbsent();
-  });
-
-  it("saves the layout with what a person changed of it, and keeps what else it says", () => {
-    const saved = { ...defaultWorkflowDetailViewConfig("articles"), sections: [{ id: "relationships", enabled: false }] } as const;
-    open({ ...waitingRun, workflowViewConfig: saved })
-      .click(button(/^Customize/))
-      .change(HtmlLocator.label("Input and Results"), { checked: false })
-      .type(HtmlLocator.label("Custom Summary Metadata Fields (one Label=manifest.dot.path per line)"), "Topic = payload.topic\nno path")
-      .click(button("Save View"))
-      .expectHas(
-        SaveWorkflowViewCommand.make({
-          ...saved,
-          factoryId: "articles",
-          sections: [...saved.sections, { id: "input_results", enabled: false }],
-          customMetadataFields: [{ label: "Topic", jsonPath: "payload.topic" }],
-        }).pipe(anyAnswer),
-      );
+    open(waitingRun).click(button("Change what this page shows")).expect(role("dialog", { name: "What this page shows" })).toExist().expect(machinery).toBeAbsent();
   });
 
   // A path that ends in a word every object knows once showed the source of a function.

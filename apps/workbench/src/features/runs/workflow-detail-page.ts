@@ -329,14 +329,14 @@ export const WorkflowDetailPage = Html.component({
         const cur = $.model.customizeView.draft ?? hierarchy.workflowViewConfig;
         const config = { ...cur, factoryId, customMetadataFields: parseMetaFieldsDraft($.model.customizeView.metaFieldsText) };
         return customizeView({ saving: true }).run(
-          SaveWorkflowViewCommand.make(config).pipe(ends("view", "Saved workflow detail view layout")),
+          SaveWorkflowViewCommand.make(config).pipe(ends("view", "Saved what this page shows")),
         );
       },
       ResetCustomizeView: () => {
         if (!hierarchy) return $;
         const factoryId = hierarchy.run.factory_id;
         return customizeView({ saving: true }).run(
-          ResetWorkflowViewCommand.make({ factoryId }).pipe(ends("view", "Reset workflow view to default")),
+          ResetWorkflowViewCommand.make({ factoryId }).pipe(ends("view", "This page shows what it did at first")),
         );
       },
       DrawerTurnSent: ({ sessionId, message: text }) =>
@@ -527,7 +527,7 @@ export const WorkflowDetailPage = Html.component({
           }),
 
           CustomizeWorkflowViewModal(h, {
-            factoryId: data.run.factory_id,
+            factoryName: data.factoryName ?? data.run.factory_id,
             state: model.customizeView,
             currentConfig: viewCfg,
             onClose: DetailMsg.CloseCustomizeView(),

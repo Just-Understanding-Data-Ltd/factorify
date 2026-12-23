@@ -69,8 +69,8 @@ export const WorkflowSummaryHeader = <Msg>(
               .children(Icon(h, BadgeCheckIcon, { class: "size-3.5" }), "Review")
           : null,
         Button(h, { variant: "ghost", size: "icon-xs" })
-          .attr("title", "Customize workflow detail view")
-          .attr("aria-label", "Customize workflow detail view")
+          .attr("title", "Change what this page shows")
+          .attr("aria-label", "Change what this page shows")
           .on("click", () => opts.onOpenCustomizeView)
           .children(Icon(h, Settings2Icon, { class: "size-3.5" })),
         Button(h, { variant: "ghost", size: "icon-xs" })
