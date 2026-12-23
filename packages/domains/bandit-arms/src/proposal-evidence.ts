@@ -170,22 +170,29 @@ type MeasuredEvidence =
   /** `newestLessonAt` is when the newest of the cohort passed, or something that it earns by was last recorded. */
   | (Evidence & { readonly kind: "ready"; readonly cohortSize: number; readonly newestLessonAt: string });
 
-/** The runs that earned least and those that earned most, of the latest ones of the arm that were measured in full. */
+/**
+ * The runs that earned least and those that earned most, of the latest ones of the arm that were measured in full.
+ * When many earned the same, both shares can reach into those: they are then the worst only if nothing earned
+ * less, and the best only if nothing earned more.
+ */
 export const collectMeasuredEvidence = (
   db: ControlPlaneSqlite,
   { factoryId, arm, agent, learning, maxTraces }: EvidenceQuery & { readonly learning: MeasuredLearning },
 ): MeasuredEvidence => {
   const { formula, minRuns, worst, best } = learning;
-  const cohort = measuredRuns(db, { factoryId, arm, formula, limit: RECENT_RUNS });
+  const cohort = measuredRuns(db, { factoryId, arm, formula, limit: Math.max(RECENT_RUNS, minRuns) });
   const cohortSize = cohort.length;
   if (cohortSize < minRuns) return { kind: "not_enough_runs", cohortSize };
 
   // Of two that earned the same, the one that passed last comes first.
   const ranked = [...cohort].sort((a, b) => a.reward - b.reward);
   const part = (share: number): number => Math.max(1, Math.floor(cohortSize * share));
+  const [low, high] = [ranked.slice(0, part(worst)), ranked.slice(-part(best)).reverse()];
+  const apart = (runs: ReadonlyArray<MeasuredRun>, others: ReadonlyArray<MeasuredRun>) =>
+    runs.filter(({ reward }) => reward === runs[0]?.reward || !others.some((other) => other.reward === reward));
   // A person overrules what was measured.
-  const least = ranked.slice(0, part(worst)).filter(({ id }) => !calledGood(db, id));
-  const most = ranked.slice(-part(best)).reverse().filter(({ humanVerdict }) => humanVerdict === null || humanVerdict === "good");
+  const least = apart(low, high).filter(({ id }) => !calledGood(db, id));
+  const most = apart(high, low).filter(({ humanVerdict }) => humanVerdict === null || humanVerdict === "good");
   const measured = besideOthers(formula, cohort);
   const { traces, goodExamples } = inTurns(
     shownBy(least, maxTraces, (run) => traceOf(run, { ...workOf(db, run.id, agent), problem: `low ${measured(run)}`, score: run.score, remarks: remarksOn(db, run.id) })),
@@ -194,7 +201,7 @@ export const collectMeasuredEvidence = (
 
   const rewardOf = (shown: { readonly runId: string } | undefined) => cohort.find(({ id }) => id === shown?.runId)?.reward;
   const [lowest, highest] = [rewardOf(traces[0]), rewardOf(goodExamples[0])];
-  const nothing = (why: string): MeasuredEvidence => ({ kind: "nothing_to_learn", cohortSize, reason: `There is nothing to learn from: ${why}` });
+  const nothing = (reason: string): MeasuredEvidence => ({ kind: "nothing_to_learn", cohortSize, reason });
   if (lowest === undefined || highest === undefined) return nothing(`arm "${arm.slug}" has no usable worst and best measured runs to compare`);
   if (lowest === highest) return nothing(`the worst and best measured runs of arm "${arm.slug}" do not differ in reward`);
   const newestLessonAt = newest([lastRecordedFor(db, formula, cohort) ?? "", ...cohort.map(({ passedAt }) => passedAt)]);

@@ -97,7 +97,7 @@ invariants:
     subsystem: evidence
     test_ref: packages/application/src/workflows/gepa-reward.test.ts
   - id: INV-GEPA-013
-    rule: "In reward mode, no run shall appear in both the worst (traces) and best (good examples) groups, ranking ties shall break deterministically, and if the two groups do not differ in reward the proposal shall be refused as having nothing to learn from."
+    rule: "In reward mode, no run shall appear in both the worst (traces) and best (good examples) groups, and ranking ties shall break deterministically. A reward that both groups reach into shall be among the worst only when nothing earned less, and among the best only when nothing earned more. If the two groups do not differ in reward the proposal shall be refused as having nothing to learn from."
     enforcement: integration_test
     subsystem: evidence
     test_ref: packages/application/src/workflows/gepa-reward.test.ts
@@ -126,6 +126,11 @@ invariants:
     enforcement: integration_test
     subsystem: candidates
     test_ref: packages/application/src/features/proposals/use-cases.test.ts
+  - id: INV-GEPA-019
+    rule: "The agents that a factory lets GEPA improve shall take turns, and one with nothing to learn from shall leave its turn to the next. For want of lessons a proposal shall be refused only when none of them has any."
+    enforcement: integration_test
+    subsystem: limits
+    test_ref: packages/application/src/workflows/gepa-reward.test.ts
 
 failure_modes:
   - "The control plane stops between the end of a proposal run and the sweep: the next sweep adds the arm (INV-GEPA-003)."

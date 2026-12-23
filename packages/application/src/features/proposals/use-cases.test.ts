@@ -7,7 +7,6 @@ import { run } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
 import { news } from "../../workflows/testing";
 import { setBanditArmStatus } from "../bandits/use-cases";
-import { recordRunMetric } from "../run-telemetry/use-cases";
 import { cancelProposal, createProposal, decideProposal, getProposal, listProposals, previewProposal } from "./use-cases";
 
 const setup = async (gepa: Partial<FactorifyConfig["gepa"]> = {}, over: Partial<VerticalFactorySpec> = {}) => {
@@ -19,7 +18,6 @@ const setup = async (gepa: Partial<FactorifyConfig["gepa"]> = {}, over: Partial<
       .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
       .all()
       .map(({ name }) => [name, test.db.raw.prepare(`SELECT * FROM "${String(name)}"`).all()]);
-  const measured = (runId: string, value: number) => run(recordRunMetric.run(deps, { runId, metricKey: "stayed_pct", value, unit: "percent", source: "api" }));
   const create = (more: { readonly agent?: string; readonly idempotencyKey?: string } = {}) => run(createProposal.run(deps, { factoryId: "news", ...more }));
   const get = (proposalId: string) => run(getProposal.run(deps, { proposalId }));
   const decide = (proposalId: string, decision: "activate" | "retire") => decideProposal.run(deps, { proposalId, decision });
@@ -31,7 +29,7 @@ const setup = async (gepa: Partial<FactorifyConfig["gepa"]> = {}, over: Partial<
     return proposalId;
   };
   const forget = () => run(pruneClosedRunHistory(test.db.orm, { now: new Date(Date.now() + 100 * 86_400_000), retainDays: 30, batchSize: 50 }));
-  return { ...test, written, measured, create, get, decide, answered, forget };
+  return { ...test, written, create, get, decide, answered, forget };
 };
 
 describe("proposals.preview", () => {
@@ -46,16 +44,16 @@ describe("proposals.preview", () => {
     );
     const preview = () => run(previewProposal.run(test.deps, { factoryId: "news" }));
     for (const id of ["r1", "r2", "r3", "r4"]) await test.article(id, 90);
-    await test.measured("r1", 20);
-    await test.measured("r2", 50);
-    await test.measured("r3", 60);
+    await test.measure("r1", "stayed_pct", 20);
+    await test.measure("r2", "stayed_pct", 50);
+    await test.measure("r3", "stayed_pct", 60);
     const tooFew = test.written();
     const message = '3 of 4 runs measured for arm "base"';
     expect(await preview()).toEqual({ ok: true, canPropose: false, cohortSize: 3, refusal: { code: "conflict", message, later: true } });
     expect(await failureCode(createProposal.run(test.deps, { factoryId: "news" }))).toBe("conflict");
     expect(test.written()).toEqual(tooFew);
 
-    await test.measured("r4", 90);
+    await test.measure("r4", "stayed_pct", 90);
     const enough = test.written();
     const shown = await preview();
     expect(shown).toMatchObject({

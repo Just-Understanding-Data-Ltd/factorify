@@ -9,6 +9,21 @@ import { registerVerticalPlugin } from "./plugins";
 import { factory, ok } from "./run-workflow/testing";
 import { agents, news } from "./testing";
 
+type News = Awaited<ReturnType<typeof news>>;
+
+/** Runs that passed, with how much of each was watched. */
+const watched = async (test: News, stayed: Readonly<Record<string, number>>) => {
+  for (const [runId, percent] of Object.entries(stayed)) {
+    await test.article(runId, 90);
+    await test.measure(runId, "stayed_pct", percent);
+  }
+};
+/** The runs that the newest proposal was shown, the worst ones first. */
+const shownIn = (test: News) => {
+  const { traces, goodExamples } = test.inputOf(test.lastProposal()).payload;
+  return [traces, goodExamples].map((of) => of.map(({ runId }) => runId));
+};
+
 describe("learning from measured reward", () => {
   const rewardFormula = {
     scoreWeight: 0,
@@ -263,9 +278,7 @@ describe("learning from measured reward", () => {
   // @spec INV-GEPA-012
   it("never mixes arms in a reward cohort, and takes whole runs of each part of it, one at least", async () => {
     const test = await rewardFactory({ improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4, worst: 0.1, best: 0.25 } } });
-    test.db.raw
-      .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, trials, successes, reward_sum, updated_at) VALUES ('other', 'news', 'other', 'active', '{}', 0, 0, 0, 'then')`)
-      .run();
+    test.addArm("other");
     const runOn = async (armId: string, runId: string, stayed: number) => {
       await run(test.deps.queueAndon.pushBatch("default", { factoryId: "news", armId, items: [{ runId, title: runId, payloadJson: "{}" }] }));
       const attempt = await run(test.take(runId));
@@ -325,6 +338,74 @@ describe("learning from measured reward", () => {
     expect(await shown()).toEqual([["r1", "r2"], ["r4", "r3"]]);
     await run(createAnnotation.run(test.deps, { runId: "r1", factoryId: "news", verdict: "good", reviewer: "sam" }));
     expect(await shown()).toEqual([["r2"], ["r4", "r3"]]);
+  });
+
+  // @spec INV-GEPA-013
+  it.each([
+    { name: "one hit among many", stayed: { r1: 10, r2: 10, r3: 10, r4: 10, r5: 10, r6: 10, r7: 10, r8: 90 }, shown: [["r7", "r6"], ["r8"]] },
+    { name: "one miss among many", stayed: { r1: 10, r2: 90, r3: 90, r4: 90, r5: 90, r6: 90, r7: 90, r8: 90 }, shown: [["r1"], ["r2", "r3"]] },
+  ])("shows no run beside another that earned the same as better or worse than it: $name", async ({ stayed, shown }) => {
+    const test = await rewardFactory({ reward: { scoreWeight: 0, metrics: [{ metric: "stayed_pct", weight: 1, hitAt: 80 }] } });
+    await watched(test, stayed);
+    await test.asked();
+    expect(shownIn(test)).toEqual(shown);
+  });
+
+  // @spec INV-GEPA-013
+  it("shows neither as good nor as bad what most runs earned, when some earned less and some more", async () => {
+    const test = await rewardFactory();
+    await watched(test, { r1: 10, r2: 50, r3: 50, r4: 50, r5: 50, r6: 50, r7: 50, r8: 90 });
+    await test.asked();
+    expect(shownIn(test)).toEqual([["r1"], ["r8"]]);
+  });
+
+  it("shows as many of the worst runs as worst says, and as many of the best as best says", async () => {
+    const test = await rewardFactory({ improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4, worst: 0.1, best: 0.3 } } });
+    for (let n = 0; n < 20; n += 1) await watched(test, { [`r${n}`]: n * 5 });
+    await test.asked();
+    expect(shownIn(test)).toEqual([["r0", "r1"], ["r19", "r18", "r17", "r16", "r15", "r14"]]);
+  });
+
+  // @spec INV-GEPA-009
+  it("counts a run once towards the next proposal, however many times it is measured", async () => {
+    const test = await news({ enabled: true, everyRuns: 2, maxPerDay: 100 }, { reward: rewardFormula, improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4 } } });
+    await watched(test, { r0: 10, r1: 40, r2: 60, r3: 90 });
+    await test.sweepNow();
+    await test.cancelLast();
+    for (const percent of [11, 12, 13]) await test.measure("r0", "stayed_pct", percent);
+    await test.sweepNow();
+    expect(test.proposals()).toBe(1);
+    await test.measure("r1", "stayed_pct", 41);
+    await test.sweepNow();
+    expect(test.proposals()).toBe(2);
+  });
+
+  it("waits for as many measured runs as minRuns asks for, however many that is", async () => {
+    const test = await rewardFactory({ improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 102 } } });
+    for (let n = 0; n < 101; n += 1) await watched(test, { [`r${n}`]: n % 100 });
+    expect(await test.refused()).toMatch(/101 of 102 runs measured/);
+    await watched(test, { last: 50 });
+    expect(await test.asked()).toMatchObject({ cohortSize: 102 });
+  });
+
+  // @spec INV-GEPA-019
+  it("gives the turn of an agent with nothing to learn from to the next, and says whom it is about when none has anything", async () => {
+    const improve = { learnFrom: { by: "reward", minRuns: 4 } } as const;
+    const test = await news(
+      { enabled: true, everyRuns: 1, maxPerDay: 20, maxOpenCandidates: 20 },
+      // The critic had no part in any of these runs.
+      { reward: rewardFormula, improve: { ...improve, agents: ["critic", "writer"] } },
+    );
+    await watched(test, { r1: 10, r2: 40, r3: 60, r4: 90 });
+    for (const newer of ["r5", "r6", "r7"]) {
+      await test.sweepNow();
+      expect(test.inputOf(test.lastProposal()).payload.agent).toBe("writer");
+      await test.cancelLast();
+      await watched(test, { [newer]: 50 });
+    }
+    expect([test.proposals(), test.events("gepa_proposal_skipped")]).toEqual([3, []]);
+    await test.load({ reward: rewardFormula, improve: { ...improve, agents: ["critic"] } });
+    expect(await test.refused()).toMatch(/^"critic" has nothing to learn from: arm "base" has no usable worst and best measured runs/);
   });
 
   it("tells a metric that counts at two ages apart by its hours", async () => {

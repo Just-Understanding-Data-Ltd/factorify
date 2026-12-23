@@ -30,7 +30,7 @@ import { appendFactoryEvent, entryOutcome, factoryPassMark, findEntry, insertQue
 import { someWorkerOffers } from "@domains/hosts";
 import { ACCEPTED_STEP, improveInstructions, optimizerPlugin, Proposal, PROPOSAL_FACTORY_ID, PROPOSAL_QUEUE_ID, type ProposalInput } from "@factorify/optimizer";
 import { ensureIntakeQueue } from "@domains/queues";
-import { ImproveSchema, measuredLearning, RewardFormulaSchema } from "@factorify/sdk/factory-settings";
+import { ImproveSchema, type MeasuredLearning, measuredLearning, RewardFormulaSchema } from "@factorify/sdk/factory-settings";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { agentCapability, choose, type NamedAgent } from "@factorify/sdk/settings";
 import { Effect, Option, Result, Schema } from "effect";
@@ -129,6 +129,12 @@ interface Prepared {
   readonly proposer: ProposalInput["proposer"];
 }
 
+/** What a proposal asks, and how many runs it was made from. */
+interface Plan {
+  readonly input: ProposalInput;
+  readonly cohortSize: number;
+}
+
 /** Why there is no proposal. It is a conflict when asking again may work without anything having been learnt or changed. */
 interface Refusal {
   readonly code: "bad_request" | "not_found" | "conflict";
@@ -161,12 +167,37 @@ const prepare = (deps: PlanDeps, factoryId: string): Effect.Effect<Prepared | Re
     return { factory, criteriaJson, proposer: chosen.success.choice };
   });
 
+interface Learner {
+  readonly factoryId: string;
+  readonly arm: { readonly id: string; readonly slug: string };
+  readonly agent: string;
+  readonly maxTraces: number;
+  readonly passMark: number;
+  readonly learning: MeasuredLearning | undefined;
+}
+
+/** What an agent can learn from the runs of an arm and when the newest of it came up, or why it has nothing to learn from. */
+const lessonsFor = (orm: Db["orm"], { passMark, learning, ...of }: Learner) => {
+  const nothing = (why: string, cohortSize: number) => no("bad_request", `"${of.agent}" has nothing to learn from: ${why}`, cohortSize);
+  if (!learning) {
+    const { newestLessonAt, ...evidence } = collectProposalEvidence(orm, { ...of, passMark });
+    if (newestLessonAt === undefined) return nothing(`no recent run of arm "${of.arm.slug}" was turned down, sent back or marked bad`, 0);
+    return { evidence, newestLessonAt, cohortSize: evidence.traces.length + evidence.goodExamples.length };
+  }
+  const found = collectMeasuredEvidence(orm, { ...of, learning });
+  const { cohortSize } = found;
+  if (found.kind === "not_enough_runs") return notYet(`${cohortSize} of ${learning.minRuns} runs measured for arm "${of.arm.slug}"`, cohortSize);
+  if (found.kind === "nothing_to_learn") return nothing(found.reason, cohortSize);
+  const { traces, goodExamples, newestLessonAt } = found;
+  return { evidence: { traces, goodExamples, learnFrom: "reward" as const }, newestLessonAt, cohortSize };
+};
+
 /** Everything that decides whether there is a proposal, and its input. It only reads: the one who creates the run holds the write lock. */
 const planProposal = (
   { db, configStore }: Pick<PlanDeps, "db" | "configStore">,
   { factory, criteriaJson, proposer }: Prepared,
   { parentArmId, agent: wanted, now, automatic = false }: Omit<ProposalRequest, "actor">,
-): { readonly input: ProposalInput; readonly cohortSize: number } | Refusal => {
+): Plan | Refusal => {
   const { orm } = db;
   const { everyRuns, maxPerDay, maxOpenCandidates, maxTraces } = configStore.getConfig().gepa;
   const opted = improvementOf(factory);
@@ -188,9 +219,7 @@ const planProposal = (
   if (wanted !== undefined && !improve.agents.includes(wanted)) {
     return no("bad_request", `improve.agents of "${factory.id}" does not list "${wanted}". It lists: ${improve.agents.join(", ") || "none"}`);
   }
-  const candidates = declaredAgents(factory.agents_json).filter(({ name }) => improve.agents.includes(name) && (wanted === undefined || name === wanted));
-  const agent = candidates[countProposalsFor(orm, factory.id) % Math.max(1, candidates.length)];
-  if (!agent) return no("bad_request", `improve.agents of "${factory.id}" names no agent that the factory declares`);
+  const agents = declaredAgents(factory.agents_json).filter(({ name }) => improve.agents.includes(name) && (wanted === undefined || name === wanted));
 
   const passMark = factoryPassMark(orm, factory.id);
   const arms = measureArms(orm, factory.id, passMark);
@@ -204,35 +233,28 @@ const planProposal = (
       : no("not_found", `Factory "${factory.id}" has no arm "${parentArmId}"`);
   }
 
-  const from = { factoryId: factory.id, arm: { id: parent.armId, slug: parent.slug }, agent: agent.name, maxTraces };
-  /** The proposal that learns from these runs, unless they were learnt from before. */
-  const learningFrom = (
-    evidence: Pick<ProposalInput, "traces" | "goodExamples" | "learnFrom">,
-    { newestLessonAt, cohortSize }: { readonly newestLessonAt: string; readonly cohortSize: number },
-  ) => {
+  const planFor = (agent: NamedAgent): Plan | Refusal => {
+    const of = { factoryId: factory.id, arm: { id: parent.armId, slug: parent.slug }, agent: agent.name };
+    const found = lessonsFor(orm, { ...of, maxTraces, passMark, learning });
+    if ("code" in found) return found;
+    const { evidence, newestLessonAt, cohortSize } = found;
     // A person may want another answer to the same question; nobody else pays for one twice.
-    if (automatic && newestLessonAt <= (lastProposedAt(orm, { factoryId: factory.id, armId: parent.armId, agent: agent.name }) ?? "")) {
-      return no("bad_request", `There is nothing new to learn from since the last proposal for "${agent.name}" under arm "${parent.slug}"`, cohortSize);
+    if (automatic && newestLessonAt <= (lastProposedAt(orm, { ...of, armId: parent.armId }) ?? "")) {
+      return no("bad_request", `"${agent.name}" has nothing new to learn from since the last proposal for it under arm "${parent.slug}"`, cohortSize);
     }
     const instructions = instructionsUnder(parseJsonObject(parent.config_json), agent);
     const keep = rulesToKeep(criteriaJson, improve.keep ?? []);
     return { input: { targetFactoryId: factory.id, parentArmId: parent.armId, agent: agent.name, instructions, keep, ...evidence, proposer }, cohortSize };
   };
-
-  if (learning) {
-    const measured = collectMeasuredEvidence(orm, { ...from, learning });
-    if (measured.kind === "not_enough_runs") {
-      return notYet(`${measured.cohortSize} of ${learning.minRuns} runs measured for arm "${parent.slug}"`, measured.cohortSize);
-    }
-    if (measured.kind === "nothing_to_learn") return no("bad_request", measured.reason, measured.cohortSize);
-    const { traces, goodExamples } = measured;
-    return learningFrom({ traces, goodExamples, learnFrom: "reward" }, measured);
+  // The agents take turns. One with nothing to learn from leaves its turn to the next.
+  const turn = countProposalsFor(orm, factory.id) % Math.max(1, agents.length);
+  let refusal: Refusal | undefined;
+  for (const agent of [...agents.slice(turn), ...agents.slice(0, turn)]) {
+    const plan = planFor(agent);
+    if ("input" in plan) return plan;
+    refusal ??= plan;
   }
-  const { newestLessonAt, traces, goodExamples } = collectProposalEvidence(orm, { ...from, passMark });
-  if (newestLessonAt === undefined) {
-    return no("bad_request", `There is nothing to learn from: no recent run of arm "${parent.slug}" was turned down, sent back or marked bad`, 0);
-  }
-  return learningFrom({ traces, goodExamples }, { newestLessonAt, cohortSize: traces.length + goodExamples.length });
+  return refusal ?? no("bad_request", `improve.agents of "${factory.id}" names no agent that the factory declares`);
 };
 
 /** What `propose` would send now, or why it would refuse. */

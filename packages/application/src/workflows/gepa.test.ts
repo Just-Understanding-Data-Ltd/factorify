@@ -17,7 +17,7 @@ import { listBandits, setBanditArmStatus } from "../features/bandits/use-cases";
 import { createAnnotation } from "../features/annotations/use-cases";
 import { resolveApproval } from "../features/approvals/use-cases";
 import { listFactories } from "../features/factories/use-cases";
-import { createProposal } from "../features/proposals/use-cases";
+import { createProposal, getProposal } from "../features/proposals/use-cases";
 import type { ControlPlaneDeps } from "../platform/use-case";
 import { cancelRun } from "../features/runs/run-control";
 import { getRun, resumeRun, spawnChildRun } from "../features/runs/use-cases";
@@ -279,6 +279,17 @@ describe("what a proposal learns from", () => {
   });
 
   // @spec INV-GEPA-008
+  it("gives good examples only the room that the lessons leave", async () => {
+    const test = await news({ enabled: true, maxTraces: 50 });
+    for (let n = 0; n < 20; n += 1) await test.article(`r${n}`, 10, { text: "x".repeat(1_235), evidence: "y".repeat(50) });
+    for (let n = 0; n < 3; n += 1) await test.article(`g${n}`, 95, { text: "z".repeat(5_000) });
+    const { traces, goodExamples } = test.inputOf((await test.asked()).runId).payload;
+    // The third example would fit by itself, and not with the others.
+    expect(goodExamples).toHaveLength(2);
+    expect(promptChars(traces) + promptChars(goodExamples)).toBeLessThanOrEqual(30_000);
+  });
+
+  // @spec INV-GEPA-008
   it.each([
     ["plain text", "x"],
     ["text that is escaped", "<"],
@@ -355,6 +366,18 @@ describe("what limits proposals", () => {
     expect(await late("other")).toContain("max_per_day");
   });
 
+  // @spec INV-GEPA-017
+  it("answers a request that is sent again with the proposal that another control plane made of it a moment earlier", async () => {
+    const path = join(tempDir(), "control-plane.db");
+    const [a, b] = [await news({ enabled: true }, {}, path), await news({ enabled: true }, {}, path)];
+    await a.article("bad", 40);
+    const request = { factoryId: "news", idempotencyKey: "monday" };
+    const byB: Array<string> = [];
+    const deps = heldUp(a.deps, async () => void byB.push((await run(createProposal.run(b.deps, request))).proposalId));
+    expect(await run(createProposal.run(deps, request))).toMatchObject({ proposalId: byB[0], created: false });
+    expect([byB.length, a.proposals()]).toEqual([1, 1]);
+  });
+
   // @spec INV-GEPA-004
   it("is the only one that starts proposal runs: a push, a topic, a schedule, a webhook and a child run cannot", async () => {
     const test = await news({ enabled: true, maxPerDay: 1 });
@@ -424,6 +447,52 @@ describe("what limits proposals", () => {
     expect(test.proposals()).toBe(3);
   });
 
+  // @spec INV-GEPA-009
+  it("waits for as many new runs after a proposal too, and says that nobody asked for it", async () => {
+    const test = await news({ enabled: true, everyRuns: 2, maxPerDay: 100 });
+    const after = async (...runIds: ReadonlyArray<string>) => {
+      for (const runId of runIds) await test.article(runId, 40);
+      await test.sweepNow();
+      return test.proposals();
+    };
+    expect(await after("r1", "r2")).toBe(1);
+    expect(await run(getProposal.run(test.deps, { proposalId: test.lastProposal() }))).toMatchObject({ triggeredBy: "system:gepa" });
+    await test.cancelLast();
+    expect(await after("r3")).toBe(1);
+    expect(await after("r4")).toBe(2);
+  });
+
+  // @spec INV-GEPA-009, INV-GEPA-019
+  it("lets the agents take turns, and takes what one learnt from for new to the next", async () => {
+    const test = await news({ enabled: true, everyRuns: 1, maxPerDay: 100 }, { improve: { agents: ["writer", "critic"] } });
+    const asked: Array<string> = [];
+    for (const [runId, score] of [["bad", 40], ["fine", 95], ["worse", 10]] as const) {
+      await test.article(runId, score);
+      await test.sweepNow();
+      asked.push(test.inputOf(test.lastProposal()).payload.agent);
+      await test.cancelLast();
+    }
+    expect([test.proposals(), asked]).toEqual([3, ["writer", "critic", "writer"]]);
+  });
+
+  // @spec INV-GEPA-009
+  it("takes what was learnt from one arm for no news of another", async () => {
+    const test = await news({ enabled: true, everyRuns: 1, maxPerDay: 100 });
+    await test.article("bad", 40);
+    test.addArm("other", "retired");
+    await run(test.deps.queueAndon.pushBatch("default", { factoryId: "news", armId: "other", items: [{ runId: "o1", title: "o1", payloadJson: "{}" }] }));
+    const attempt = await run(test.take("o1"));
+    await run(attempt.startStep("check", "eval"));
+    await run(attempt.finishStep("check", ok({ score: 10, note: "Dull" }), { kind: "eval", score: 10, blockers: 0 }));
+    await run(attempt.finish());
+    await test.asked({ parentArmId: "other" }, new Date());
+    await test.cancelLast();
+    await test.article("fine", 95);
+    await test.sweepNow();
+    expect(test.proposals()).toBe(2);
+    expect(test.inputOf(test.lastProposal()).payload).toMatchObject({ parentArmId: "base", traces: [{ runId: "bad" }] });
+  });
+
   it("does not count a run again because it was annotated", async () => {
     const test = await news({ enabled: true, everyRuns: 2 });
     for (const runId of ["a", "b"]) await test.article(runId, 95);
@@ -484,6 +553,19 @@ describe("what limits proposals", () => {
 });
 
 describe("from an accepted proposal to its arm", () => {
+  // @spec INV-GEPA-002
+  it("keeps the agent's other settings, such as its model", async () => {
+    const test = await news();
+    const writer = { model: "opus", reasoning: "high", instructions: "Be brief." };
+    test.db.raw.prepare(`UPDATE bandit_arms SET config_json = ? WHERE id = 'base'`).run(JSON.stringify({ tone: "dry", agents: { writer } }));
+    await test.article("bad", 40);
+    const { runId } = await test.asked();
+    await test.answer(runId);
+    await test.sweep();
+    const config = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))(test.arms()[1]?.["config_json"]);
+    expect(config).toMatchObject({ tone: "dry", agents: { writer: { ...writer, instructions: "Write in Markdown. Lead with the point." } } });
+  });
+
   // @spec INV-GEPA-002, INV-GEPA-003
   it("adds one candidate with the parent's settings and the new instructions, and touches no other arm", async () => {
     const test = await news();

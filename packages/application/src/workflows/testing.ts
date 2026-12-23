@@ -122,12 +122,15 @@ const openNews = (gepa: Partial<FactorifyConfig["gepa"]>, over: Partial<Vertical
 
     const decodeInput = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ payload: ProposalInput, runConfigSha256: Schema.String })));
     const inputOf = (runId: string) => decodeInput(test.runRow(runId).manifest_json);
+    /** One more arm, whose settings are empty. */
+    const addArm = (id: string, status = "active") =>
+      raw.prepare(`INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, trials, successes, reward_sum, updated_at) VALUES (?1, 'news', ?1, ?2, '{}', 0, 0, 0, 'then')`).run(id, status);
     const arms = () => raw.prepare(`SELECT * FROM bandit_arms WHERE factory_id = 'news' ORDER BY rowid`).all();
     const proposals = () => Number(raw.prepare(`SELECT COUNT(*) AS n FROM factory_runs WHERE factory_id = ?`).get(PROPOSAL_FACTORY_ID)?.["n"]);
     /** How many factories and queues GEPA has made for itself. */
     const own = () => raw.prepare(`SELECT (SELECT COUNT(*) FROM factories WHERE id = ?1) AS factories, (SELECT COUNT(*) FROM queues WHERE id = ?1) AS queues`).get(PROPOSAL_FACTORY_ID);
     const events = (type: string) => raw.prepare(`SELECT run_id, factory_id, payload_json FROM factory_events WHERE event_type = ? ORDER BY rowid`).all(type);
-    return { ...test, load, article, reviewed, asked, refused, answer, sweep, sweepNow, measure, lastProposal, cancelLast, inputOf, arms, proposals, own, events };
+    return { ...test, load, article, reviewed, asked, refused, answer, sweep, sweepNow, measure, lastProposal, cancelLast, inputOf, addArm, arms, proposals, own, events };
   });
 
 export const news = (gepa: Partial<FactorifyConfig["gepa"]> = { enabled: true }, over: Partial<VerticalFactorySpec> = {}, dbPath?: string) => run(openNews(gepa, over, dbPath));
