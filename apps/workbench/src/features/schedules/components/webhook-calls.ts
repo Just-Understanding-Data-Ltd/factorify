@@ -63,7 +63,7 @@ export const WebhookCalls = Html.component({
               ? h.li.key("more").children(Button(h, { variant: "link", class: "h-auto border-0 p-0 text-xs" }).on("click", () => Message.AskedForAll()).children(`Show ${calls.length - FEW} more`))
               : null,
           ),
-      h.p.class(detailClass).children("Not in this list: calls with a wrong signature, repeats of one that came before, and any that came while the webhook was off."),
+      h.p.class(detailClass).children("Not in this list: repeats of a call that came before, and calls that were refused, with a wrong signature, without what the factory needs or while the webhook was off."),
     );
   },
 });

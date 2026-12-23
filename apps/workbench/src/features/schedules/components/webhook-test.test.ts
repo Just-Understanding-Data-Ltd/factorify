@@ -1,6 +1,7 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
+import type { StartField } from "../../../lib/start-values";
 import type { WebhookTriggerView } from "../../../lib/types";
 import { anyAnswer, button } from "../../../testing";
 import { busy } from "../../../testing/fixtures";
@@ -17,11 +18,11 @@ const site: WebhookTriggerView = {
 const example = '{\n  "event": "post.published",\n  "title": "A test"\n}';
 const body = role("textbox", { name: "What to send" });
 const send = button("Send");
-const open = (over: Partial<WebhookTriggerView> = {}) => HtmlScene.start(WebhookTest, { webhook: { ...site, ...over } });
+const open = (over: Partial<WebhookTriggerView> = {}, fields: ReadonlyArray<StartField> = []) => HtmlScene.start(WebhookTest, { webhook: { ...site, ...over }, fields });
 
 describe("a test of a webhook", () => {
   it("starts from a call that the filter lets through, and leads to the run it started", () => {
-    const sent = open().expect(body).toHaveValue(example).expect(text("Its filter lets this through")).toExist().click(send).expect(send).toBeDisabled()
+    const sent = open().expect(body).toHaveValue(example).expect(text("This should get through")).toExist().click(send).expect(send).toBeDisabled()
       .expectHas(TestWebhookCommand.make({ triggerId: "wh-1", rawBody: example }).pipe(anyAnswer));
     sent.resolve(TestWebhookCommand, { ok: true, status: "enqueued", runId: "run_1", detail: "Enqueued run run_1" })
       .expect(text("It started a run.")).toExist().expect(send).toBeDisabled(false)
@@ -35,7 +36,15 @@ describe("a test of a webhook", () => {
       .resolve(TestWebhookCommand, { ok: true, status: "filtered", detail: `Left out by the filter: ${because}` });
     sent.expect(text("It started nothing.")).toExist().type(body, "{}").expect(text("It started nothing.")).toBeAbsent();
     open().click(send).resolve(TestWebhookCommand, { ok: true, status: "disabled", detail: "Webhook trigger is paused" }).expect(text("It started nothing. The webhook is off.")).toExist();
-    open().click(send).fail(TestWebhookCommand, busy).expect(text("It was not sent. Busy")).toExist().expect(send).toBeDisabled(false);
+    open().click(send).fail(TestWebhookCommand, busy).expect(text("That did not work. Busy")).toExist().expect(send).toBeDisabled(false);
+  });
+
+  it("has what the runs of the factory need, and says what comes of a call without it", () => {
+    const fields: ReadonlyArray<StartField> = [{ key: "topic", label: "Topic", type: "string", isRequired: true, example: "An example" }];
+    const without = '{"event":"post.published"}';
+    open({}, fields).expect(body).toHaveValue('{\n  "topic": "An example",\n  "event": "post.published"\n}').expect(text("This should get through")).toExist()
+      // The control plane has the last word, so it can be sent all the same.
+      .type(body, without).expect(text("It would be refused: topic is missing")).toExist().click(send).expectHas(TestWebhookCommand.make({ triggerId: "wh-1", rawBody: without }).pipe(anyAnswer));
   });
 
   it("does not send what no call can be", () => {

@@ -6,7 +6,7 @@ import { toast, ToastProvider } from "../../components/ui/sonner";
 import { refresh } from "../../lib/queries";
 import type { WebhookTriggerView } from "../../lib/types";
 import { anyAnswer, button } from "../../testing";
-import { busy, factories } from "../../testing/fixtures";
+import { busy, factories, factoryRow } from "../../testing/fixtures";
 import { WebhookForm, WebhookFormEvents } from "./components/webhook-form";
 import { WebhookTest, WebhookTestEvents } from "./components/webhook-test";
 import { DeleteWebhookCommand, UpdateWebhookCommand } from "./queries";
@@ -82,6 +82,12 @@ describe("the webhooks", () => {
     const how = open([site]).childEmit(...picked("wh-1", "how"));
     how.expect(text('How to call "Site"')).toExist().expect(text("whse••••85bb")).toExist();
     how.childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" })).expect(text('How to call "Site"')).toBeAbsent();
+  });
+
+  it("say what a call has to have for the factory that they start", () => {
+    const strict = factoryRow("articles", { name: "Articles", inputFields: [{ key: "topic", label: "Topic", type: "string", isRequired: true, example: "An example" }] });
+    HtmlScene.start(WebhooksSection, { now, origin: "" }).loaded("webhooks", [site]).loaded("factories", [strict]).childEmit(...picked("wh-1", "how"))
+      .expect(text("A JSON object with topic. Without that it is refused. A run starts only when event is post.published.")).toExist();
   });
 
   it("are deleted only once somebody has said so, knowing what stays", () => {

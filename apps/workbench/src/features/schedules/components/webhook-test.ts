@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
+import { FactoryInputFieldSchema } from "@factorify/application/control-plane/schemas";
 import { Button } from "@wb/components/ui/button";
 import { Dialog } from "@wb/components/ui/dialog";
 import { fieldHintClass, LabelledField } from "@wb/components/ui/labelled-field";
@@ -27,7 +28,8 @@ const Message = UiSchema.TaggedEnum({
   Heard: { outcome: OutcomeSchema },
   Closed: {},
 });
-const ends = answeredBy((why) => Message.Heard({ outcome: { text: `It was not sent. ${why}`, runId: null } }));
+// A call that does not fit is answered so as well, and that one was sent.
+const ends = answeredBy((why) => Message.Heard({ outcome: { text: `That did not work. ${why}`, runId: null } }));
 
 export const WebhookTestEvents = UiSchema.TaggedEnum({ Closed: {} });
 
@@ -46,27 +48,31 @@ const TONES = { good: "text-emerald-300", waits: "text-amber-300", bad: "text-re
 
 export const WebhookTest = Html.component({
   name: "WebhookTest",
-  props: Schema.Struct({ webhook: cp.webhooks.listWebhooks.output.fields.triggers.value }),
+  props: Schema.Struct({
+    webhook: cp.webhooks.listWebhooks.output.fields.triggers.value,
+    /** What the workflow of its factory reads, as far as it says. */
+    fields: Schema.Array(FactoryInputFieldSchema),
+  }),
   model: Schema.Struct({ body: Schema.String, busy: Schema.Boolean, outcome: Schema.NullOr(OutcomeSchema) }),
   message: Message,
   events: WebhookTestEvents,
 }).make({
-  init: ({ props: { webhook } }) => ({ body: prettyJson(exampleBody(webhook)), busy: false, outcome: null }),
+  init: ({ props: { webhook, fields } }) => ({ body: prettyJson(exampleBody(webhook, fields)), busy: false, outcome: null }),
   update: {
     Typed: ($, { body }) => $.evolve({ body, outcome: null }),
     Sent: ($) => {
-      const { webhook } = $.props;
+      const { webhook, fields } = $.props;
       const { body, busy } = $.model;
-      if (busy || whyNot(webhook) !== undefined || verdictOn(body, webhook.filterRules).tone === "bad") return $;
+      if (busy || whyNot(webhook) !== undefined || verdictOn(body, webhook, fields).tone === "bad") return $;
       return $.evolve({ busy: true, outcome: null }).run(TestWebhookCommand.make({ triggerId: webhook.id, rawBody: body }).pipe(ends((answer) => Message.Heard({ outcome: outcomeOf(answer) }))));
     },
     Heard: ($, { outcome }) => $.evolve({ busy: false, outcome }),
     Closed: ($) => $.emit(WebhookTestEvents.Closed()),
   },
   view: (h, { body, busy, outcome }) => {
-    const { webhook } = h.props;
+    const { webhook, fields } = h.props;
     const refused = whyNot(webhook);
-    const verdict = verdictOn(body, webhook.filterRules);
+    const verdict = verdictOn(body, webhook, fields);
     return h.div.class("contents").children(
       Dialog(
         h,

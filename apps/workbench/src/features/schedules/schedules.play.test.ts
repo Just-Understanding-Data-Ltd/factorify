@@ -160,11 +160,11 @@ it("a webhook is made with a condition, shows its secret this once, is tried, sa
       yield* play.expect(text("SECRET='paste the secret here'")).toExist();
       yield* play.click(button("Done"));
       yield* play.expect(text(SECRET)).toBeAbsent();
-      for (const said of ["Site", "Only when event is post.published", "Not called yet"]) yield* play.expect(inList(said)).toExist();
+      for (const said of ["Site", "Only when event is post.published", "No call got through yet"]) yield* play.expect(inList(said)).toExist();
 
       yield* play.click(button("Actions for Site"));
       yield* play.click(inMenu("Send a test"));
-      yield* play.expect(text("Its filter lets this through")).toExist();
+      yield* play.expect(text("This should get through")).toExist();
       yield* play.click(button("Send"));
       yield* play.expect(role("link", { name: "Open the run" })).toHaveAttribute("href", "/workflows/run_2");
       yield* play.click(button("Done"));

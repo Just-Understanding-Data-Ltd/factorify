@@ -107,6 +107,8 @@ export const WebhooksSection = Html.component({
   view: (h, { opened, menu, calls, busy }) => {
     const { now, origin } = h.props;
     const factories = lastLoaded(h.queries.factories) ?? [];
+    const factoryOf = ({ factoryId }: WebhookTriggerView) => factories.find(({ id }) => id === factoryId);
+    const readBy = (webhook: WebhookTriggerView) => factoryOf(webhook)?.inputFields ?? [];
     return h.div.class("contents").children(
       SettingsSection(
         h,
@@ -132,7 +134,7 @@ export const WebhooksSection = Html.component({
                       webhook,
                       now,
                       origin,
-                      factoryName: factories.find((factory) => factory.id === webhook.factoryId)?.name,
+                      factoryName: factoryOf(webhook)?.name,
                       calls: callsOpen ? WebhookCalls(h, { key: `calls of ${id}`, props: { triggerId: id, now } }) : null,
                       callsOpen,
                       onCalls: Message.ToggledCalls({ triggerId: id }),
@@ -165,10 +167,11 @@ export const WebhooksSection = Html.component({
                 props: { saved },
                 onEmit: { Closed: () => Message.Closed(), Created: (created) => Message.Opens({ opened: Opened.Access(created) }) },
               }),
-            Test: ({ webhook }) => WebhookTest(h, { key: "webhook test", props: { webhook }, onEmit: () => Message.Closed() }),
+            Test: ({ webhook }) => WebhookTest(h, { key: "webhook test", props: { webhook, fields: readBy(webhook) }, onEmit: () => Message.Closed() }),
             Access: ({ webhook, secret }) =>
               WebhookAccess(h, {
                 webhook,
+                fields: readBy(webhook),
                 origin,
                 secret,
                 // The list does not show a new one yet when this opens.

@@ -1,8 +1,9 @@
 import { matchesWebhookFilters } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import type { StartField } from "../../lib/start-values";
 import type { WebhookTriggerView } from "../../lib/types";
-import { addressAt, callInWords, callsInWords, exampleBody, exampleRequest, filterInWords, isOnlyHere, lastCallInWords, verdictOn, type Words } from "./webhook-words";
+import { addressAt, callInWords, callsInWords, exampleBody, exampleRequest, filterInWords, isOnlyHere, lastCallInWords, verdictOn, whatToSend, type Words } from "./webhook-words";
 
 type Rule = WebhookTriggerView["filterRules"][number];
 
@@ -17,6 +18,11 @@ const webhook = (over: Partial<WebhookTriggerView> = {}): WebhookTriggerView => 
 const read = (words: Words): string => words.map((word) => (typeof word === "string" ? word : `\`${word.code}\``)).join("");
 
 const published: Rule = { path: "event", op: "eq", value: "post.published" };
+
+/** What the workflow of a factory reads. */
+const topic: StartField = { key: "topic", label: "Topic", type: "string", isRequired: true, example: "An example" };
+const sources: StartField = { key: "sources", label: "Sources", type: "json", isRequired: true, example: [{ url: "An example" }] };
+const tone: StartField = { key: "tone", label: "Tone", type: "enum", options: ["direct", "dry"], isRequired: false, example: "direct" };
 
 describe("a filter in words", () => {
   it.each<[words: string, rules: ReadonlyArray<Rule>]>([
@@ -59,7 +65,8 @@ describe("the calls of a webhook in words", () => {
   it("say when it was called last, and what becomes of a call while it is off", () => {
     const words = (over: Partial<WebhookTriggerView>) => lastCallInWords(webhook(over), now);
     const lastDeliveryAt = "2026-12-21T13:30:00Z";
-    expect(words({})).toEqual({ text: "Not called yet" });
+    // One that was refused is not counted, so nobody can say that it was never called.
+    expect(words({})).toEqual({ text: "No call got through yet" });
     expect(words({ lastDeliveryAt })).toEqual({ text: "Last called 2 hours ago", detail: "Today at 13:30" });
     // It came in since the clock of the page moved on last.
     expect(words({ lastDeliveryAt: new Date(now + 20_000).toISOString() }).text).toBe("Last called just now");
@@ -89,24 +96,54 @@ describe("an example of what to send", () => {
     ['{"labels":[{"name":"bug","by":"me"}],"title":"A test"}', [{ path: "labels.0.name", op: "eq", value: "bug" }, { path: "labels.0.by", op: "eq", value: "me" }]],
     ['{"0":"first","labels":["bug"],"title":"A test"}', [{ path: "0", op: "eq", value: "first" }, { path: "labels.0", op: "eq", value: "bug" }]],
   ])("passes the filter that it is for: %s", (body, filterRules) => {
-    expect(exampleBody(webhook({ filterRules }))).toBe(body);
+    expect(exampleBody(webhook({ filterRules }), [])).toBe(body);
     expect(matchesWebhookFilters(decode(body), filterRules)).toEqual({ matched: true });
   });
 
   it("has what the webhook reads from a call, unless it can do without", () => {
     const payloadMap = [{ targetField: "topic", sourcePath: "data.title" }, { targetField: "source", sourcePath: "data.source", fallback: "site" }];
-    expect(exampleBody(webhook({ payloadMap, filterRules: [published] }))).toBe('{"event":"post.published","data":{"title":"A test"}}');
+    expect(exampleBody(webhook({ payloadMap, filterRules: [published] }), [])).toBe('{"event":"post.published","data":{"title":"A test"}}');
+  });
+
+  it("has what the runs of its factory cannot do without, where the webhook looks for it", () => {
+    expect(exampleBody(webhook(), [topic, sources, tone])).toBe('{"topic":"An example","sources":[{"url":"An example"}]}');
+    expect(exampleBody(webhook(), [{ key: "topic", label: "Topic", type: "string", isRequired: true }])).toBe('{"topic":"A test"}');
+    // The filter has the last word on what a value is.
+    const tea: Rule = { path: "topic", op: "contains", value: "tea" };
+    expect(exampleBody(webhook({ filterRules: [published, tea, { path: "sources", op: "exists" }] }), [topic, sources])).toBe('{"topic":"tea","sources":[{"url":"An example"}],"event":"post.published"}');
+    const payloadMap = [{ targetField: "topic", sourcePath: "data.title" }, { targetField: "sources", sourcePath: "data.links", fallback: "none" }, { targetField: "tone", sourcePath: "data.tone" }];
+    expect(exampleBody(webhook({ payloadMap }), [topic, sources, tone])).toBe('{"data":{"title":"An example"}}');
+  });
+
+  it("goes with words that say what a call has to have", () => {
+    const words = (over: Partial<WebhookTriggerView>, fields: ReadonlyArray<StartField>) => read(whatToSend(webhook(over), fields));
+    expect(words({}, [])).toBe("A JSON object. What is in it becomes the start values of the run.");
+    expect(words({}, [topic])).toBe("A JSON object with `topic`. Without that it is refused.");
+    expect(words({}, [topic, sources, tone])).toBe("A JSON object with `topic` and `sources`. Without them it is refused. It can also have `tone`.");
+    expect(words({ filterRules: [published] }, [tone])).toBe("A JSON object. It can also have `tone`. A run starts only when `event` is `post.published`.");
+    const payloadMap = [{ targetField: "topic", sourcePath: "data.title" }, { targetField: "sources", sourcePath: "data.links", fallback: "none" }];
+    expect(words({ payloadMap }, [topic, sources, tone])).toBe("A JSON object with `data.title`. Without that it is refused. It can also have `data.links`.");
   });
 
   it("is told what becomes of it, before it is sent", () => {
-    expect(verdictOn('{"event":"post.published"}', [published])).toEqual({ tone: "good", text: "Its filter lets this through" });
-    expect(verdictOn("{}", [])).toEqual({ tone: "good", text: "Every call starts a run" });
-    expect(verdictOn('{"event":"post.draft"}', [published])).toEqual({ tone: "waits", text: 'Its filter leaves this out: event is "post.draft", not "post.published"' });
-    for (const body of ["", "{", "[1]", "null", '"text"']) expect(verdictOn(body, [])).toEqual({ tone: "bad", text: 'This is not a JSON object, such as {"title":"A test"}' });
+    const some = webhook({ filterRules: [published] });
+    expect(verdictOn('{"event":"post.published"}', some, [])).toEqual({ tone: "good", text: "This should get through" });
+    expect(verdictOn("{}", webhook(), [tone])).toEqual({ tone: "good", text: "This should get through" });
+    expect(verdictOn('{"event":"post.draft"}', some, [topic])).toEqual({ tone: "waits", text: 'Its filter leaves this out: event is "post.draft", not "post.published"' });
+    for (const body of ["", "{", "[1]", "null", '"text"']) expect(verdictOn(body, webhook(), [])).toEqual({ tone: "bad", text: 'This is not a JSON object, such as {"title":"A test"}' });
+  });
+
+  it("is told that it would be refused without what the run needs", () => {
+    const some = webhook({ filterRules: [published] });
+    expect(verdictOn('{"event":"post.published"}', some, [topic, tone])).toEqual({ tone: "waits", text: "It would be refused: topic is missing" });
+    expect(verdictOn("{}", webhook(), [topic, sources])).toEqual({ tone: "waits", text: "It would be refused: topic and sources are missing" });
+    expect(verdictOn('{"topic":"Tea","sources":[]}', webhook(), [topic, sources])).toEqual({ tone: "good", text: "This should get through" });
+    const mapped = webhook({ payloadMap: [{ targetField: "topic", sourcePath: "data.title" }] });
+    expect(verdictOn('{"topic":"Tea"}', mapped, [topic])).toEqual({ tone: "waits", text: "It would be refused: data.title is missing" });
   });
 
   it("is a command that signs what it sends, under the names of the headers that the webhook reads", () => {
-    expect(exampleRequest("https://factory.example/v1/webhooks/wh-1/ingest", webhook({ filterRules: [published], signatureHeader: "x-hub-signature-256", idempotencyHeader: "x-github-delivery" }))).toBe(
+    expect(exampleRequest("https://factory.example/v1/webhooks/wh-1/ingest", webhook({ filterRules: [published], signatureHeader: "x-hub-signature-256", idempotencyHeader: "x-github-delivery" }), [])).toBe(
       [
         "SECRET='paste the secret here'",
         `BODY='{"event":"post.published","title":"A test"}'`,
@@ -123,7 +160,7 @@ describe("an example of what to send", () => {
 
   it("runs nothing that the webhook says, whatever its filter and its headers are called", () => {
     const filterRules: ReadonlyArray<Rule> = [{ path: "author", op: "eq", value: "O'Hara $(id)" }];
-    const command = exampleRequest("https://factory.example/", webhook({ filterRules, idempotencyHeader: "x-`id`", signatureHeader: "x-'$(id)" }));
+    const command = exampleRequest("https://factory.example/", webhook({ filterRules, idempotencyHeader: "x-`id`", signatureHeader: "x-'$(id)" }), []);
     expect(command).toContain(`BODY='{"author":"O'\\''Hara $(id)","title":"A test"}'`);
     expect(command).toContain(`-H 'x-\`id\`: '"$ID"`);
     expect(command).toContain(`-H 'x-'\\''$(id): sha256='"$SIGNATURE"`);
