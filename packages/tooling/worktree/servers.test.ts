@@ -4,9 +4,10 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { git, writeFiles } from "@factorify/testing/testing";
 import { reapBeforeTests } from "./before-tests.ts";
 import { findLeftovers, listServers, reapServers, stopServers } from "./servers.ts";
-import { commit, git, repository, write } from "./testing.ts";
+import { commit, repository } from "./testing.ts";
 import { addWorktree } from "./worktree.ts";
 
 /** Stands in for every server. It ends by itself, should a test be killed before it can. */
@@ -78,7 +79,7 @@ describe("servers that are left over", { timeout: 30_000 }, () => {
     expect(leftovers(path, inTwoHours())).toEqual([]);
     expect(leftovers(main, inTwoHours()).map(({ why }) => why)).toEqual(["its branch is merged"]);
 
-    write(path, { "next.txt": "not saved" });
+    writeFiles(path, { "next.txt": "not saved" });
     expect(leftovers(main, inTwoHours())).toEqual([]);
     rmSync(join(path, "next.txt"));
     await reapServers(main, { now: inTwoHours() });
@@ -105,7 +106,7 @@ describe("servers that are left over", { timeout: 30_000 }, () => {
 
   it("are not services that somebody installed", async () => {
     const path = addWorktree(main, "feat/service", "HEAD");
-    write(main, { ".factorify/service.env": "" });
+    writeFiles(main, { ".factorify/service.env": "" });
     await start(path, [`--env-file=${join(main, ".factorify/service.env")}`, CONTROL_PLANE]);
     rmSync(path, { recursive: true });
     expect(listServers(main).filter(({ checkout }) => checkout === path)).toEqual([]);
@@ -115,7 +116,7 @@ describe("servers that are left over", { timeout: 30_000 }, () => {
     const folder = (owner: number | undefined) => realpathSync(mkdtempSync(join(tmpdir(), `factorify-tests-${owner}-`)));
     const [ended, alive] = [folder(spawnSync(process.execPath, ["-e", ""]).pid), folder(process.pid)];
     onTestFinished(() => [ended, alive].forEach((path) => rmSync(path, { recursive: true })));
-    for (const path of [ended, alive]) write(path, { "server.mjs": PROGRAM });
+    for (const path of [ended, alive]) writeFiles(path, { "server.mjs": PROGRAM });
     const [byPath, byFolder, inUse] = await Promise.all([start("/", [join(ended, "server.mjs")]), start(ended, ["-e", PROGRAM]), start(alive, ["server.mjs"])]);
     const reaped = (await reapServers(main)).filter(({ server }) => server.checkout === ended);
     expect(reaped.map(({ why }) => why)).toEqual(["its test run has ended"]);

@@ -182,7 +182,7 @@ A proposal from GEPA is only a candidate: no run uses it until you activate it. 
 ```sh
 pnpm dev         # the control plane and the workbench, following your changes
 pnpm check       # types, lint, tests and builds, as CI runs them
-pnpm docs:sync   # regenerate the API reference
+pnpm docs:sync   # regenerate the API reference and the pages of the written rules
 ```
 
 [Architecture](docs/ARCHITECTURE.md) · [Effect conventions](docs/EFFECT.md) · [Control plane API](docs/WORKER-API.md) · [Events](docs/INSTRUMENTATION.md) · [Rules for coding agents](AGENTS.md)

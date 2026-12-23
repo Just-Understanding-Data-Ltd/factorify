@@ -4,8 +4,6 @@ import { fileContext } from "../context.mjs";
 const DEFAULT_MODULE_LIMIT = 800;
 const COMPOSITION_OR_TEST_LIMIT = 2000;
 
-const GENERATED_PATTERNS = [/\.d\.ts$/];
-
 const COMPOSITION_ROOT_PATTERNS = [
   /^apps\/[^/]+\/src\/(?:index|app|cli)\.[^/]+$/,
 ];
@@ -16,79 +14,18 @@ const TEST_PATTERNS = [
 ];
 
 /**
- * Strip single-line and multi-line comments and count substantive code lines.
- * Returns total code lines and the 1-based line number where the limit is first exceeded.
- * @param {string} text
- * @param {number} maxLines
+ * The 1-based numbers of the lines that hold more than comments and blanks.
+ * @param {import('../types.ts').RuleContext["sourceCode"]} source
  */
-function measureCodeLines(text, maxLines) {
-  const rawLines = text.split(/\r?\n/);
-  let inBlockComment = false;
-  let codeLines = 0;
-  let breachLine = 1;
-
-  for (let i = 0; i < rawLines.length; i++) {
-    const line = rawLines[i] ?? "";
-    let j = 0;
-    let hasCode = false;
-    let inString = null;
-
-    while (j < line.length) {
-      const ch = line.charAt(j);
-      const next = line.charAt(j + 1);
-
-      if (inBlockComment) {
-        if (ch === "*" && next === "/") {
-          inBlockComment = false;
-          j += 2;
-          continue;
-        }
-        j += 1;
-        continue;
-      }
-
-      if (inString !== null) {
-        hasCode = true;
-        if (ch === "\\") {
-          j += 2;
-          continue;
-        }
-        if (ch === inString) {
-          inString = null;
-        }
-        j += 1;
-        continue;
-      }
-
-      if (ch === "/" && next === "/") {
-        break;
-      }
-      if (ch === "/" && next === "*") {
-        inBlockComment = true;
-        j += 2;
-        continue;
-      }
-      if (ch === "'" || ch === '"' || ch === "`") {
-        inString = ch;
-        hasCode = true;
-        j += 1;
-        continue;
-      }
-      if (!/\s/.test(ch)) {
-        hasCode = true;
-      }
-      j += 1;
-    }
-
-    if (hasCode) {
-      codeLines += 1;
-      if (codeLines === maxLines + 1) {
-        breachLine = i + 1;
-      }
-    }
+function codeLinesOf(source) {
+  let code = "";
+  let end = 0;
+  for (const { range } of source.getAllComments()) {
+    code += source.text.slice(end, range[0]) + source.text.slice(...range).replace(/[^\n]+/g, " ");
+    end = range[1];
   }
-
-  return { codeLines, breachLine };
+  code += source.text.slice(end);
+  return code.split("\n").flatMap((line, index) => (line.trim() === "" ? [] : [index + 1]));
 }
 
 /**
@@ -121,17 +58,13 @@ const rule = {
   },
   create(context) {
     const { path } = fileContext(context);
-    if (GENERATED_PATTERNS.some((pattern) => pattern.test(path))) {
-      return {};
-    }
-
     const { maxLines, tier } = resolveLimit(path);
 
     return {
       Program() {
-        const text = context.sourceCode.getText();
-        const { codeLines, breachLine } = measureCodeLines(text, maxLines);
-        if (codeLines > maxLines) {
+        const lines = codeLinesOf(context.sourceCode);
+        const breachLine = lines[maxLines];
+        if (breachLine !== undefined) {
           context.report({
             loc: {
               start: { line: breachLine, column: 0 },
@@ -140,7 +73,7 @@ const rule = {
             messageId: "tooManyLines",
             data: {
               path,
-              lines: String(codeLines),
+              lines: String(lines.length),
               max: String(maxLines),
               tier,
             },

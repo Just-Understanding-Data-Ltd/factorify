@@ -1,8 +1,4 @@
-import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
-import { extname, join, relative, sep } from "node:path";
-
-const SCANNED_ROOTS = ["apps", "packages", "verticals"] as const;
+import { extname } from "node:path";
 
 const SCANNED_EXTENSIONS = new Set([
   ".ts",
@@ -18,10 +14,9 @@ const SCANNED_EXTENSIONS = new Set([
   ".sh",
 ]);
 
-const IGNORED_DIRS = new Set([
-  "node_modules",
-  "dist",
-]);
+/** Whether a file is source or configuration. A test may hold a made-up secret. */
+export const isScanned = (path: string): boolean =>
+  /^(?:apps|packages|verticals)\//.test(path) && !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path) && SCANNED_EXTENSIONS.has(extname(path));
 
 const ACCOUNT_ID_CONTEXT =
   /\b(?:account_id|accountId|CLOUDFLARE_ACCOUNT_ID)\b/i;
@@ -92,43 +87,4 @@ export function checkFileForHardcodedSecrets(
   }
 
   return failures;
-}
-
-async function collectFiles(
-  root: string,
-  currentDir: string,
-  output: string[],
-): Promise<void> {
-  if (!existsSync(currentDir)) return;
-  const entries = await readdir(currentDir, { withFileTypes: true });
-  for (const entry of entries) {
-    if (IGNORED_DIRS.has(entry.name)) continue;
-    const full = join(currentDir, entry.name);
-    if (entry.isDirectory()) {
-      await collectFiles(root, full, output);
-      continue;
-    }
-    if (!entry.isFile()) continue;
-    const rel = relative(root, full).split(sep).join("/");
-    if (/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(rel)) continue;
-    if (!SCANNED_EXTENSIONS.has(extname(entry.name))) continue;
-    output.push(rel);
-  }
-}
-
-/**
- * Scan the source and the example vertical for hardcoded Cloudflare account IDs and live secrets,
- * excluding tests.
- */
-export async function scanHardcodedSecrets(root: string): Promise<string[]> {
-  const files: string[] = [];
-  for (const dir of SCANNED_ROOTS) {
-    await collectFiles(root, join(root, dir), files);
-  }
-  const results = await Promise.all(
-    files.map(async (rel) =>
-      checkFileForHardcodedSecrets(rel, await readFile(join(root, rel), "utf8")),
-    ),
-  );
-  return results.flat();
 }

@@ -16,6 +16,7 @@
     "lint:effect": "node --max-old-space-size=4096 ./node_modules/@effect/language-service/cli.js diagnostics --project tsconfig.json --format text --severity error,warning --strict",
     "dev": "node packages/tooling/worktree/dev.ts",
     "test": "vitest run",
+    "test:quick": "vitest run --project unit --project lint",
     "build": "pnpm -r build",
     "check": "pnpm type-check && pnpm lint && pnpm test && pnpm build",
     "docs:sync": "tsx apps/control-plane/src/sync-docs.ts",

@@ -1,7 +1,10 @@
 import ts from "typescript";
+
+type SourceFile = { readonly path: string; readonly text: string };
 export type TableDeclaration = {
   name: string;
-  owner: string | undefined;
+  /** What the code calls it. */
+  constant: string;
   path: string;
 };
 
@@ -16,7 +19,6 @@ export const schemaTables = (
     ts.ScriptTarget.Latest,
     true,
   );
-  const owner = /^packages\/domains\/([^/]+)\//.exec(path)?.[1];
   const factories = new Set<string>(),
     namespaces = new Set<string>();
   for (const node of source.statements) {
@@ -51,7 +53,7 @@ export const schemaTables = (
           node.expression.argumentExpression.text === "sqliteTable");
       const name = node.arguments[0];
       if (factory && name && ts.isStringLiteral(name))
-        tables.push({ name: name.text, owner, path });
+        tables.push({ name: name.text, constant: ts.isVariableDeclaration(node.parent) ? node.parent.name.getText() : name.text, path });
     }
     ts.forEachChild(node, visit);
   };
@@ -69,6 +71,16 @@ export const checkOwnership = (tables: readonly TableDeclaration[]) => {
   }
   return failures;
 };
+
+/** Tests build the rows of every table, so that a new required column is filled in at one place. */
+export const checkRowBuilders = (tables: ReadonlyArray<TableDeclaration>, code: ReadonlyArray<SourceFile>) =>
+  tables.flatMap(({ name, constant, path }) => {
+    const testing = path.replace(/schema\.ts$/, "testing.ts");
+    const builder = `rowBuilder(${constant})`;
+    if (code.some((file) => file.path === testing && file.text.includes(builder))) return [];
+    const factory = `create${constant.charAt(0).toUpperCase()}${constant.slice(1)}Factory`;
+    return [`${testing}: table ${name} has no row builder. Add \`export const ${factory} = ${builder}\`, and export the file as "./testing"`];
+  });
 
 /** A domain's package is named after its folder, so that an import shows which domain it is from. */
 export const checkDomainNames = (domains: ReadonlyArray<{ readonly directory: string; readonly name: string }>) =>
@@ -100,4 +112,26 @@ export const checkDependencyCycles = (
   };
   for (const name of Object.keys(graph)) visit(name);
   return failures;
+};
+
+/** The test that a written rule names has to name the rule, and `// @spec` can name only a rule that exists. */
+export const checkInvariants = (designs: ReadonlyArray<SourceFile>, code: ReadonlyArray<SourceFile>) => {
+  const rules = designs.flatMap(({ path, text }) =>
+    text.split(/^ *- id: (?=INV-)/m).slice(1).map((rule) => ({
+      path,
+      id: /^\S+/.exec(rule)?.[0] ?? "",
+      test: /^ *test_ref: (\S+)/m.exec(rule)?.[1],
+    })),
+  );
+  const ids = new Set(rules.map(({ id }) => id));
+  const named = new Map(
+    code.map(({ path, text }) => [path, new Set([...text.matchAll(/^ *\/\/ @spec (.+)$/gm)].flatMap(([, list = ""]) => list.match(/INV-[\w-]+/g) ?? []))]),
+  );
+  return [
+    ...rules.flatMap(({ path, id, test }, index) => [
+      ...(rules.findIndex((other) => other.id === id) < index ? [`${path}: ${id} is there twice`] : []),
+      ...(test === undefined ? [`${path}: ${id} names no test. Add its test_ref`] : named.get(test)?.has(id) ? [] : [`${path}: ${id} names ${test}, which has no "// @spec ${id}"`]),
+    ]),
+    ...[...named].flatMap(([path, specs]) => [...specs].filter((id) => !ids.has(id)).map((id) => `${path}: there is no rule ${id} in docs/tx/design`)),
+  ];
 };

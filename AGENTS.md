@@ -1,6 +1,20 @@
 # Factorify
 
-A self-hosted factory for repeatable, reviewed work: a control plane, workers and a workbench, on Effect 4.2.1. [README.md](README.md) says what it does and how to run it. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says where things go, [docs/EFFECT.md](docs/EFFECT.md) how the code is written, and [docs/WORKFLOWS.md](docs/WORKFLOWS.md) how a workflow is.
+A self-hosted factory for repeatable, reviewed work: a control plane, workers and a workbench, on Effect 4.2.1.
+
+## Where to look
+
+| When you | Read |
+| --- | --- |
+| want to know what it does, or run it | [README.md](README.md) |
+| wonder where something goes, or how a run works | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| write or change code | [docs/EFFECT.md](docs/EFFECT.md) |
+| write a workflow or a review page | [docs/WORKFLOWS.md](docs/WORKFLOWS.md) |
+| add a setting, or change what a worker or an access token may do | [docs/SETTINGS.md](docs/SETTINGS.md) |
+| call the control plane | [docs/WORKER-API.md](docs/WORKER-API.md) |
+| send or read events | [docs/INSTRUMENTATION.md](docs/INSTRUMENTATION.md) |
+| meet a lint error, or add a rule | [packages/tooling/lint/README.md](packages/tooling/lint/README.md) |
+| change how runs, leases, retries or signals behave | [docs/tx/index.md](docs/tx/index.md) |
 
 ## Keep it general
 
@@ -10,7 +24,7 @@ A self-hosted factory for repeatable, reviewed work: a control plane, workers an
 
 ## Layers
 
-`packages/domains/*` → `packages/application` → `apps/*`, one way only (`factorify/import-boundaries`). `packages/sdk` stands apart: it depends on Effect alone, and a vertical needs nothing else of ours.
+`packages/domains/*` → `packages/application` → `apps/*`, one way only (`factorify/import-boundaries`). `packages/sdk` stands apart: it builds only on Effect and on the contracts for media and agents (`media-core`, `provider-core`), and a vertical needs nothing else of ours. A new package beneath the domains gets its place in that rule.
 
 - **Domains** own their tables, rules and queries. They are imported as `@domains/<name>`, so an import shows which one it is from. Another domain imports a domain's root, `/schema` or `/api`; `/api` holds only what is safe in a browser. Tests may also use `/testing`.
 - **The application layer** holds one use case per operation. The HTTP routes, MCP tools, `factorify cp` commands and API reference are all derived from its catalog, so add a use case, not a route.
@@ -36,14 +50,23 @@ A self-hosted factory for repeatable, reviewed work: a control plane, workers an
 
 ## Invariants
 
-How runs, leases, retries, signals and workflows must behave is written down in [docs/tx](docs/tx/index.md), as `INV-*` entries in `docs/tx/design/*.yml`. A test that proves one carries `// @spec INV-...`. After changing them, run `tx invariant sync` and `tx spec discover`.
+How runs, leases, retries, signals and workflows must behave is written down in [docs/tx](docs/tx/index.md), as `INV-*` entries in `docs/tx/design/*.yml`. Each names a test, and that test carries `// @spec INV-...` on the line above it. `pnpm lint:project` fails when one of the two is missing. After changing a rule, run `pnpm docs:sync`, which writes the pages beside it.
 
 ## Working here
 
 - Write the failing test first. Tests sit beside the code as `*.test.ts` and use a real in-memory or temporary SQLite database, with fakes only for outside services.
-- `pnpm check` runs everything CI runs: types, lint, tests and builds. While iterating, run `pnpm exec vitest run <file>`.
-- `pnpm docs:sync` rewrites the API reference after a change to a schema, a use case or an event. `docs-sync.test.ts` fails when it is out of date.
+- `pnpm check` runs everything CI runs: types, lint, tests and builds. While iterating, run `pnpm exec vitest run <file>`, or `pnpm test:quick` for every test that is not end to end.
+- Move or rename in its own commit, with no change in behaviour.
+- `pnpm docs:sync` rewrites the API reference and the pages of `docs/tx` after a change to a schema, a use case, an event or a rule. `docs-sync.test.ts` fails when it is out of date.
 - `CLAUDE.md` links to this file. Edit this one.
+
+The end of a test file's name says what kind it is:
+
+| Name | What it does | Run them |
+| --- | --- | --- |
+| `*.test.ts` | Tests one module, or one server in the test's own process | `pnpm test:quick`, with the next ones |
+| `*.play.test.ts` | Uses a page of the workbench as a person does, without a browser | `pnpm exec vitest run .play.test` |
+| `*.e2e.test.ts` | Runs a control plane together with real workers, or starts the programs themselves. Slow | `pnpm exec vitest run --project e2e` |
 
 ## Working in parallel
 

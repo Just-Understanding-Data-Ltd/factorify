@@ -7,8 +7,8 @@ import ts from "typescript";
 import { repositoryRoot } from "./context.mjs";
 import { checkCovered, checkFileNames, checkOxlintConfig, checkScripts, checkSuppressions, checkTsconfig, isCode } from "./loopholes";
 import plugin from "./plugin.mjs";
-import { checkDependencyCycles, checkDomainNames, checkOwnership, schemaTables } from "./project";
-import { scanHardcodedSecrets } from "./secrets";
+import { checkDependencyCycles, checkDomainNames, checkInvariants, checkOwnership, checkRowBuilders, schemaTables } from "./project";
+import { checkFileForHardcodedSecrets, isScanned } from "./secrets";
 
 const root = repositoryRoot(process.cwd());
 
@@ -50,11 +50,13 @@ const program = ts.getParsedCommandLineOfConfigFile(join(root, "tsconfig.json"),
   onUnRecoverableConfigFileDiagnostic: ({ messageText }) => console.error(ts.flattenDiagnosticMessageText(messageText, "\n")),
 });
 const typeChecked = new Set((program?.fileNames ?? []).map((file) => relative(root, file).split(sep).join("/")));
-const suppressions = await Promise.all(files.filter(isCode).map(async (path) => checkSuppressions(path, await read(path))));
+const readAll = (paths: ReadonlyArray<string>) => Promise.all(paths.map(async (path) => ({ path, text: await read(path) })));
+const code = await readAll(files.filter(isCode));
+const secrets = await Promise.all(files.filter(isScanned).map(async (path) => checkFileForHardcodedSecrets(path, await read(path))));
 
 const failures = [
   ...(files.length === 0 ? ["git lists no files, so nothing was checked. Run this in a checkout."] : []),
-  ...suppressions.flat(),
+  ...code.flatMap(({ path, text }) => checkSuppressions(path, text)),
   ...checkFileNames(files),
   ...checkCovered(files, typeChecked),
   ...checkOxlintConfig(await read(".oxlintrc.json"), Object.keys(plugin.rules)),
@@ -62,14 +64,16 @@ const failures = [
   ...checkTsconfig("apps/workbench/tsconfig.json", await read("apps/workbench/tsconfig.json")),
   ...checkScripts(await read("package.json")),
   ...checkOwnership(tables),
+  ...checkRowBuilders(tables, code),
   ...checkDomainNames(manifests.filter(({ directory }) => domains.includes(directory))),
   ...checkDependencyCycles(Object.fromEntries(manifests.map(({ name, dependencies }) => [name, Object.keys(dependencies ?? {})]))),
-  ...(await scanHardcodedSecrets(root)),
+  ...secrets.flat(),
+  ...checkInvariants(await readAll(files.filter((path) => /^docs\/tx\/design\/.+\.yml$/.test(path))), code),
 ];
 
 if (failures.length) {
   console.error(failures.join("\n"));
   process.exitCode = 1;
 } else {
-  console.log(`Project invariants OK: ${tables.length} tables, each declared once; no package cycles, hardcoded secrets or suppressed checks.`);
+  console.log(`Project invariants OK: ${tables.length} tables, each declared once; no package cycles, hardcoded secrets, suppressed checks or unproven rules.`);
 }

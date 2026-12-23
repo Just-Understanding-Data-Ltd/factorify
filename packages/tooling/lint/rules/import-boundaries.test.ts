@@ -50,6 +50,9 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     { filename: browser, code: "import { Effect } from 'effect'; import { AttachmentRefSchema } from '@factorify/application/control-plane/schemas'; import { makeControlPlaneClient } from '@factorify/application/control-plane/catalog';" },
     { filename: browser, code: "const text = 'import { db } from drizzle-orm';" },
     { filename: sdk, code: "import { Activity } from 'effect/workflow';" },
+    { filename: sdk, code: "import { AgentUsage } from '@factorify/provider-core'; import { mediaCapability } from '@factorify/media-core';" },
+    { filename: resolve(root, "packages/optimizer/src/index.ts"), code: "import { workflow } from '@factorify/sdk';" },
+    { filename: resolve(root, "packages/config/src/index.test.ts"), code: "import { run } from '@factorify/testing/testing';" },
     { filename: vertical, code: "import { step, workflow } from '@factorify/sdk';" },
   ],
   invalid: [
@@ -128,7 +131,20 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     ...reported("upward", domain, [
       "import { makeEventBus } from '@factorify/application/control-plane';",
       "import { controlPlaneCatalog } from '@factorify/application/control-plane/catalog';",
+      "import { createWorker } from '@factorify/worker';",
     ]),
+    ...reported("upward", useCase, ["import { createWorker } from '@factorify/worker';"]),
+    // The last one is a package that nobody has given a place yet.
+    ...["sdk", "config", "runtime", "testing", "media/core", "media/elevenlabs", "optimizer", "brand-new"].flatMap((name) =>
+      reported("upward", resolve(root, "packages", name, "src/index.ts"), [
+        "import { sha256Hex } from '@factorify/application/control-plane/worker';",
+        "import { WebhookTrigger } from '@domains/factories/api';",
+        "import { createWorker } from '@factorify/worker';",
+        "import { AGENT_PROVIDERS } from '@factorify/provider-registry';",
+      ]),
+    ),
+    ...reported("upward", sdk, ["import { config } from '@factorify/config';"]),
+    ...reported("upward", media, ["import { step } from '@factorify/sdk';"]),
     ...reported("private", domain, [
       "export { workers } from '@domains/hosts/src/service';",
       "type Host = import('@domains/hosts/src/service').Host;",

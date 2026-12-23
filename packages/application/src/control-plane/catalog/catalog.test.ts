@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
 import { Schema, SchemaAST } from "effect";
 import { describe, expect, it } from "vitest";
 import { CallerSchema } from "../use-case";
@@ -54,38 +52,5 @@ describe("control-plane catalog", () => {
     const routes = controlPlaneCatalog.map((entry) => `${entry.http.method} ${entry.http.path}`);
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(routes).size).toBe(routes.length);
-  });
-
-  // A CLI or browser that imports the catalog must not pull in the SQLite store, repositories or Node.
-  it("reaches only effect and browser-safe modules", () => {
-    const repoRoot = resolve(import.meta.dirname, "../../../../..");
-    const packageEntry = (specifier: string): string => {
-      const [, scope, name = "", subpath] = /^@(factorify|domains)\/([^/]+)(?:\/(.+))?$/.exec(specifier) ?? [];
-      const provider = /^provider-(.+)$/.exec(name)?.[1];
-      const dir = scope === "domains" ? `packages/domains/${name}` : provider ? `packages/providers/${provider}` : `packages/${name}`;
-      const { exports } = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ exports: Schema.Record(Schema.String, Schema.String) })))(
-        readFileSync(resolve(repoRoot, dir, "package.json"), "utf8"),
-      );
-      const target = exports[subpath ? `./${subpath}` : "."];
-      if (!target) throw new Error(`cannot resolve ${specifier}`);
-      return resolve(repoRoot, dir, target);
-    };
-    const seen = new Set<string>();
-    const externals = new Set<string>();
-    const visit = (file: string): void => {
-      if (seen.has(file)) return;
-      seen.add(file);
-      const source = readFileSync(file, "utf8");
-      for (const [, typeOnly, specifier] of source.matchAll(/^(?:import|export)(\s+type)?[^"']*?from\s+["']([^"']+)["']/gm)) {
-        if (!specifier || typeOnly) continue;
-        if (specifier.startsWith(".")) visit(resolve(dirname(file), specifier.endsWith(".ts") ? specifier : `${specifier}.ts`));
-        else if (/^@(factorify|domains)\//.test(specifier)) visit(packageEntry(specifier));
-        else externals.add(specifier);
-      }
-    };
-    visit(resolve(import.meta.dirname, "index.ts"));
-    expect([...externals].sort()).toEqual(["effect"]);
-    const reached = [...seen].map((file) => file.slice(repoRoot.length + 1));
-    expect(reached.filter((file) => /\/db\/|use-cases\/|use-case\.ts$|sqlite/.test(file))).toEqual([]);
   });
 });

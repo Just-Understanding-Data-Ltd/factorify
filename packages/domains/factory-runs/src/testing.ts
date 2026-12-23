@@ -8,12 +8,19 @@ import { openReviewGate } from "./approval-gates";
 import { holdRunForReview } from "./control-plane-runs";
 import type { SignalLimits } from "./durable-workflow";
 import { findEntry, startEntry } from "./run-entries";
-import { approvalGates, artifacts, factoryEvents, factoryRuns, runActivities, runComparisons, runEnrichments, runSpans, workflowJournal, workflowSignals } from "./schema";
+import { approvalGates, artifacts, factoryEvents, factoryRuns, runActivities, runComparisons, runEnrichments, runMetrics, runSpans, workflowJournal, workflowSignals } from "./schema";
 
 export const createFactoryRunsFactory = rowBuilder(factoryRuns);
 export const createFactoryEventsFactory = rowBuilder(factoryEvents);
+export const createWorkflowJournalFactory = rowBuilder(workflowJournal);
 export const createRunEnrichmentsFactory = rowBuilder(runEnrichments);
 export const createRunSpansFactory = rowBuilder(runSpans);
+export const createApprovalGatesFactory = rowBuilder(approvalGates);
+export const createWorkflowSignalsFactory = rowBuilder(workflowSignals);
+export const createRunActivitiesFactory = rowBuilder(runActivities);
+export const createRunMetricsFactory = rowBuilder(runMetrics);
+export const createArtifactsFactory = rowBuilder(artifacts);
+export const createRunComparisonsFactory = rowBuilder(runComparisons);
 
 /**
  * An in-memory control-plane database for the durable workflow tests. Its own tables are created from their

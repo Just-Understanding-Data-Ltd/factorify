@@ -31,6 +31,7 @@ An error is solved, not hidden. `pnpm lint` refuses each way of making TypeScrip
 | `Array.isArray` on a union with a readonly array | `typeof x === "string"` for the other case, or `Schema.is(Schema.Array(...))` |
 | `get<T>(sql: string): T` | Take a schema of `T`, and decode with it: `get(NoteRow, sql)` |
 | `sql<number>`, `.$type<T>()`, `querySelector<T>()` | `.mapWith(Number)`, a column's `enum`, `instanceof` |
+| `save(note: Note): void` in a type | `save: (note: Note) => void`. TypeScript lets the other form be implemented by a function that accepts less |
 | Overloads | One signature. A union of argument lists covers optional leading arguments |
 | `let note!: Note`, `declare`, a `.d.ts` file, a namespace | A real value, or a type that includes `undefined`. Import what a library exports |
 | `vi.fn()` | `vi.fn<() => void>()`, or the implementation |
@@ -47,7 +48,7 @@ Rows come out of Drizzle already typed. Their schemas are derived with `drizzle-
 
 ## Tests
 
-Use a real SQLite database, in memory or in a temporary folder, and the real services. Replace only what is outside the process: a provider's API, a CLI, the clock. `rowBuilder(table)` from `@factorify/testing` fills the columns a test doesn't care about, and each domain exports its own from `/testing`.
+Use a real SQLite database, in memory or in a temporary folder, and the real services. Replace only what is outside the process: a provider's API, a CLI, the clock. `rowBuilder(table)` from `@factorify/testing` fills the columns a test doesn't care about, and each domain exports one for every table it owns from `/testing` (`pnpm lint:project` asks for it). Use it rather than an `INSERT` of your own: a new required column is then filled in at one place.
 
 ## Checks
 
@@ -55,7 +56,7 @@ Use a real SQLite database, in memory or in a temporary folder, and the real ser
 | --- | --- |
 | `pnpm type-check` | `tsc --noEmit`, with `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess` and `verbatimModuleSyntax` |
 | `pnpm lint:oxlint` | Oxlint with its type-aware rules and ours. A warning fails it |
-| `pnpm lint:project` | Rules about the repository as a whole, such as package cycles and who owns a table |
+| `pnpm lint:project` | Rules about the repository as a whole, such as package cycles, who owns a table, and whether every table has a row builder |
 | `pnpm lint:effect` | The Effect language service's diagnostics. A warning fails it |
 
 `pnpm lint` runs the last three. The root `tsconfig.json` lists the Effect diagnostics; the few that are off are for Effect 3. `packages/tooling/lint/effect-diagnostics.test.ts` checks that the installed package knows each of them for Effect 4, and that an editor shows what the command does.

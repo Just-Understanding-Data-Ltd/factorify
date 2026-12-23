@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
 import { CONTROL_PLANE_ENDPOINTS, buildOpenApiSpec, renderInstrumentationMarkdown, renderWorkerApiMarkdown } from "./api-docs";
+import { renderInvariantDocs } from "./invariant-docs";
 
 describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () => {
   const repoRoot = resolve(import.meta.dirname, "../../..");
@@ -21,6 +22,10 @@ describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () 
     expect(readFileSync(resolve(repoRoot, "docs/openapi.control-plane.json"), "utf8")).toBe(
       `${JSON.stringify(buildOpenApiSpec(), null, 2)}\n`,
     );
+  });
+
+  it("keeps the pages of docs/tx in sync with the rules in docs/tx/design/*.yml", () => {
+    for (const [path, page] of renderInvariantDocs(resolve(repoRoot, "docs/tx"))) expect(readFileSync(path, "utf8"), path).toBe(page);
   });
 
   it("documents every catalog route once with its success status, and the transport's own routes", () => {

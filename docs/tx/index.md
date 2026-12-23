@@ -1,25 +1,40 @@
 # Documentation Index
 
+The rules are written in `design/*.yml`. `pnpm docs:sync` makes these pages from them.
+
 ## Design Documents
 
-| Name | Title | Implements | Status |
-|------|-------|------------|--------|
-| [durable-execution-invariants](design/durable-execution-invariants.md) | Durable execution invariants | - | changing |
-| [gepa-invariants](design/gepa-invariants.md) | GEPA invariants | - | changing |
-| [task-dispatch-invariants](design/task-dispatch-invariants.md) | Task dispatch invariants | - | changing |
-| [typed-workflow-invariants](design/typed-workflow-invariants.md) | Typed workflow invariants | - | changing |
+| Name | Title | Status |
+|------|-------|--------|
+| [durable-execution-invariants](design/durable-execution-invariants.md) | Durable execution invariants | changing |
+| [gepa-invariants](design/gepa-invariants.md) | GEPA invariants | changing |
+| [task-dispatch-invariants](design/task-dispatch-invariants.md) | Task dispatch invariants | changing |
+| [typed-workflow-invariants](design/typed-workflow-invariants.md) | Typed workflow invariants | changing |
 
 ## Invariant Summary
 
-**Total invariants**: 145
+**Total invariants**: 142
 
 **By enforcement type**:
 
-- integration_test: 144
+- integration_test: 141
 - linter: 1
 
 **By subsystem**:
 
+- run-lifecycle: 6
+- cancellation: 3
+- timeouts: 1
+- signals: 4
+- approvals: 8
+- journal: 9
+- child-runs: 5
+- switch: 1
+- candidates: 2
+- limits: 3
+- isolation: 1
+- answers: 2
+- evidence: 1
 - leases: 9
 - workers: 5
 - retries: 5
@@ -27,31 +42,17 @@
 - schedules: 4
 - api-idempotency: 3
 - retention: 2
-- run-lifecycle: 6
-- cancellation: 3
-- timeouts: 1
-- signals: 5
-- approvals: 8
-- journal: 9
-- child-runs: 5
-- activities: 2
-- worker-queues: 14
+- webhooks: 1
+- events: 1
+- queues: 6
 - leaving: 3
 - waits: 5
 - rewind: 4
 - versions: 3
 - capabilities: 1
 - ending: 3
+- worker-queues: 14
 - files: 7
-- switch: 1
-- candidates: 2
-- limits: 3
-- evidence: 1
-- isolation: 1
-- answers: 2
-- webhooks: 1
-- events: 1
-- queues: 6
 - agents: 5
 - checks: 5
 - engine: 2
