@@ -4,9 +4,9 @@
  * drives. The caller hands in the cipher; plaintext keys reach only `resolveForWorker`, and no
  * view, log line or error carries a key or its ciphertext.
  */
-import { and, asc, desc, eq, inArray, lt, ne, notExists } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or } from "drizzle-orm";
 import { type Effect, Option, Schema } from "effect";
-import { currentProtocol, PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
+import { currentProtocol, infoForProtocol, PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, refuse, type SecretsCipher } from "@factorify/runtime";
 import {
   type CreateProviderInput,
@@ -33,7 +33,14 @@ const DEFAULT_PROVIDERS = PROVIDER_CATALOG.map((provider) => ({
   default_model: provider.defaultModel,
 }));
 
-const OAUTH_FLOW_STALE_MS = 10 * 60_000;
+/** A worker asks for sign-ins every few seconds. One that has not for this long is gone, and so is the program that signs in. */
+const OAUTH_FLOW_SILENCE_MS = 2 * 60_000;
+/** Longer than any login program waits for a person. */
+const OAUTH_FLOW_LONGEST_MS = 20 * 60_000;
+/** For how long a failed sign-in is news. */
+const OAUTH_FAILURE_SHOWN_MS = 60 * 60_000;
+/** Stands where the code was once a worker has it. The code itself is not kept, and the sign-in is still waiting for what comes of it. */
+const CODE_FETCHED = "";
 const ACTIVE_FLOW_STATUSES: ReadonlyArray<OAuthFlowStatus> = ["pending", "awaiting_url", "awaiting_code"];
 const ENDED_FLOW_STATUSES: ReadonlySet<OAuthFlowStatus> = new Set<OAuthFlowStatus>([
   "authenticated",
@@ -42,6 +49,9 @@ const ENDED_FLOW_STATUSES: ReadonlySet<OAuthFlowStatus> = new Set<OAuthFlowStatu
 ]);
 const WORKER_POLL_BATCH = 4;
 
+/** When it was this long ago, as a row stores a time. */
+const ago = (ms: number): string => new Date(Date.now() - ms).toISOString();
+
 const toFlowView = (row: ProviderOAuthFlowRow): PublicOAuthFlowView => ({
   flowId: row.flow_id,
   providerId: row.provider_id,
@@ -49,7 +59,7 @@ const toFlowView = (row: ProviderOAuthFlowRow): PublicOAuthFlowView => ({
   authMethod: row.auth_method,
   signInUrl: row.sign_in_url,
   userCode: row.user_code,
-  hasSubmittedCode: Boolean(row.submitted_code),
+  hasSubmittedCode: row.submitted_code !== null,
   workerId: row.worker_id,
   detailMessage: row.detail_message,
   createdAt: row.created_at,
@@ -61,9 +71,23 @@ const toModels = (row: ProviderCredentialRow): NonNullable<PublicProviderView["o
   return reported && row.models_reported_at ? { ...reported, reportedAt: row.models_reported_at, workerId: row.models_worker_id } : null;
 };
 
+/** Whether a provider is signed in, with the sign-in that `shownFlowFor` gives. */
+const signInOf = (
+  row: ProviderCredentialRow,
+  flow: ProviderOAuthFlowRow | undefined,
+): Pick<PublicProviderView, "oauthStatus" | "activeOAuthFlow" | "failedOAuthFlow"> => {
+  const active = flow && !ENDED_FLOW_STATUSES.has(flow.status) ? toFlowView(flow) : null;
+  return {
+    // An older control plane stored "pending", and nobody put that right when the sign-in was cancelled.
+    oauthStatus: active ? "pending" : row.oauth_status === "pending" ? "unknown" : row.oauth_status,
+    activeOAuthFlow: active,
+    failedOAuthFlow: flow?.status === "failed" ? toFlowView(flow) : null,
+  };
+};
+
 const toPublicView = (
   row: ProviderCredentialRow,
-  activeFlow: ProviderOAuthFlowRow | undefined,
+  flow: ProviderOAuthFlowRow | undefined,
 ): PublicProviderView => ({
   providerId: row.provider_id,
   displayName: row.display_name,
@@ -77,10 +101,9 @@ const toPublicView = (
   baseUrl: row.base_url,
   defaultModel: row.default_model,
   isBuiltin: row.is_builtin,
-  oauthStatus: row.oauth_status,
   oauthAccount: row.oauth_account,
   updatedAt: row.updated_at,
-  activeOAuthFlow: activeFlow ? toFlowView(activeFlow) : null,
+  ...signInOf(row, flow),
   offered: toModels(row),
 });
 
@@ -106,19 +129,20 @@ const updateFlow = (
   tx.update(providerOAuthFlows).set({ ...change, updated_at: ts }).where(eq(providerOAuthFlows.flow_id, flowId)).run();
 };
 
-const activeFlowFor = (tx: ControlPlaneSqlite, providerId: string): ProviderOAuthFlowRow | undefined =>
-  tx
-    .select()
-    .from(providerOAuthFlows)
-    .where(isActiveFlowOf(providerId))
-    .orderBy(desc(providerOAuthFlows.created_at))
-    .limit(1)
-    .get();
+/** The sign-in of a provider that is under way, or else the last one when it ended lately. */
+const shownFlowFor = (tx: ControlPlaneSqlite, providerId: string): ProviderOAuthFlowRow | undefined => {
+  const newest = desc(providerOAuthFlows.created_at);
+  const lately = and(eq(providerOAuthFlows.provider_id, providerId), gt(providerOAuthFlows.updated_at, ago(OAUTH_FAILURE_SHOWN_MS)));
+  return (
+    tx.select().from(providerOAuthFlows).where(isActiveFlowOf(providerId)).orderBy(newest).limit(1).get() ??
+    tx.select().from(providerOAuthFlows).where(lately).orderBy(newest).limit(1).get()
+  );
+};
 
-/** The view of a provider row the transaction just wrote, with its active sign-in flow. */
+/** The view of a provider row the transaction just wrote, with its sign-in. */
 const providerView = (tx: ControlPlaneSqlite, providerId: string): PublicProviderView | null => {
   const row = selectProvider(tx, providerId);
-  return row ? toPublicView(row, activeFlowFor(tx, providerId)) : null;
+  return row ? toPublicView(row, shownFlowFor(tx, providerId)) : null;
 };
 
 const flowView = (tx: ControlPlaneSqlite, flowId: string): PublicOAuthFlowView | null => {
@@ -126,42 +150,24 @@ const flowView = (tx: ControlPlaneSqlite, flowId: string): PublicOAuthFlowView |
   return row ? toFlowView(row) : null;
 };
 
+const whyItEnded = ({ status, submitted_code, updated_at }: ProviderOAuthFlowRow, silentSince: string): string => {
+  if (status === "pending") return "No worker started this sign-in. Check that one is running, then start it again.";
+  if (updated_at >= silentSince) return "Nobody finished this sign-in in time. Start it again.";
+  return submitted_code === CODE_FETCHED
+    ? "The worker did not say whether the code was right. Start the sign-in again."
+    : "The worker stopped answering during this sign-in. Start it again.";
+};
+
 /**
- * The login CLI gives up after 5 minutes, so a flow untouched for 10 has ended even when its
- * worker restarted (or none picked it up) and never reported. Fail it and stop showing the
- * provider as 'pending'; the worker's next status probe sets the real sign-in state.
+ * Fail the sign-ins that will not end by themselves any more: no worker has said a word about one, or it takes longer
+ * than any program waits. The state of the provider stays as it was, since its worker says who is signed in.
  */
 const expireStaleOAuthFlows = (tx: ControlPlaneSqlite): void => {
-  const now = new Date();
-  const ts = now.toISOString();
-  const cutoff = new Date(now.getTime() - OAUTH_FLOW_STALE_MS).toISOString();
-  const stale = tx
-    .select({ flow_id: providerOAuthFlows.flow_id, provider_id: providerOAuthFlows.provider_id })
-    .from(providerOAuthFlows)
-    .where(and(inArray(providerOAuthFlows.status, ACTIVE_FLOW_STATUSES), lt(providerOAuthFlows.updated_at, cutoff)))
-    .all();
+  const silentSince = ago(OAUTH_FLOW_SILENCE_MS);
+  const isStale = or(lt(providerOAuthFlows.updated_at, silentSince), lt(providerOAuthFlows.created_at, ago(OAUTH_FLOW_LONGEST_MS)));
+  const stale = tx.select().from(providerOAuthFlows).where(and(inArray(providerOAuthFlows.status, ACTIVE_FLOW_STATUSES), isStale)).all();
   for (const flow of stale) {
-    updateFlow(
-      tx,
-      flow.flow_id,
-      { status: "failed", submitted_code: null, detail_message: "Sign-in expired before it finished. Start sign-in again." },
-      ts,
-    );
-    tx.update(providerCredentials)
-      .set({ oauth_status: "unknown", updated_at: ts })
-      .where(
-        and(
-          eq(providerCredentials.provider_id, flow.provider_id),
-          eq(providerCredentials.oauth_status, "pending"),
-          notExists(
-            tx
-              .select({ flow_id: providerOAuthFlows.flow_id })
-              .from(providerOAuthFlows)
-              .where(isActiveFlowOf(flow.provider_id)),
-          ),
-        ),
-      )
-      .run();
+    updateFlow(tx, flow.flow_id, { status: "failed", submitted_code: null, detail_message: whyItEnded(flow, silentSince) });
   }
 };
 
@@ -179,18 +185,17 @@ const applyFlowReport = (tx: ControlPlaneSqlite, flowId: string, input: WorkerOA
       sign_in_url: input.signInUrl !== undefined ? input.signInUrl : existing.sign_in_url,
       user_code: input.userCode !== undefined ? input.userCode : existing.user_code,
       detail_message: input.detailMessage !== undefined ? input.detailMessage : existing.detail_message,
+      ...(ENDED_FLOW_STATUSES.has(status) ? { submitted_code: null } : {}),
     },
     ts,
   );
-  const forProvider = eq(providerCredentials.provider_id, existing.provider_id);
-  if (status === "authenticated") {
-    tx.update(providerCredentials)
-      .set({ oauth_status: "authenticated", auth_mode: "oauth", updated_at: ts })
-      .where(forProvider)
-      .run();
-  } else if (status === "failed") {
-    tx.update(providerCredentials).set({ oauth_status: "unauthenticated", updated_at: ts }).where(forProvider).run();
-  }
+  // One that failed changes nothing: whoever was signed in may still be.
+  if (status !== "authenticated") return;
+  tx.update(providerCredentials)
+    // Whose account it is, the workers say next: with this change of settings they look again, for its models too.
+    .set({ oauth_status: "authenticated", oauth_account: null, auth_mode: "oauth", updated_at: ts })
+    .where(eq(providerCredentials.provider_id, existing.provider_id))
+    .run();
 };
 
 /** The agents domain's provider-credentials service on the control-plane database. */
@@ -233,7 +238,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
             .from(providerCredentials)
             .orderBy(desc(providerCredentials.is_builtin), asc(providerCredentials.display_name))
             .all()
-            .map((row) => toPublicView(row, activeFlowFor(tx, row.provider_id))),
+            .map((row) => toPublicView(row, shownFlowFor(tx, row.provider_id))),
         "deferred",
       ),
 
@@ -339,10 +344,13 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
     startOAuthFlow: (providerId: string, authMethod: string): Effect.Effect<PublicOAuthFlowView, ControlPlaneError> =>
       inTransaction(db, (tx) => {
         const ts = new Date().toISOString();
+        const provider = selectProvider(tx, providerId);
         // The worker only picks up flows for a known provider; refuse the rest up front.
-        if (!selectProvider(tx, providerId)) return refuse("not_found", `Provider "${providerId}" not found`);
+        if (!provider) return refuse("not_found", `Provider "${providerId}" not found`);
+        const elsewhere = infoForProtocol(provider.protocol)?.signInElsewhere;
+        if (elsewhere !== undefined) return refuse("bad_request", elsewhere);
         tx.update(providerOAuthFlows)
-          .set({ status: "cancelled", updated_at: ts })
+          .set({ status: "cancelled", submitted_code: null, detail_message: "Another sign-in was started.", updated_at: ts })
           .where(isActiveFlowOf(providerId))
           .run();
         const row = tx
@@ -352,29 +360,32 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
             provider_id: providerId,
             status: "pending",
             auth_method: authMethod,
-            detail_message: "Waiting for worker to start OAuth sign-in flow...",
+            detail_message: "Waiting for a worker to start the sign-in.",
             created_at: ts,
             updated_at: ts,
           })
           .returning()
           .get();
-        tx.update(providerCredentials)
-          .set({ oauth_status: "pending", updated_at: ts })
-          .where(eq(providerCredentials.provider_id, providerId))
-          .run();
         return toFlowView(row);
       }),
 
     getOAuthFlow: (flowId: string): Effect.Effect<PublicOAuthFlowView | null, ControlPlaneError> =>
       attempt("tx", () => flowView(db, flowId)),
 
+    /** Take the code that an operator got on the sign-in page, for the worker to fetch. */
     submitOAuthCode: (
       flowId: string,
       code: string,
     ): Effect.Effect<PublicOAuthFlowView | null, ControlPlaneError> =>
       inTransaction(db, (tx) => {
-        if (!selectFlow(tx, flowId)) return null;
-        updateFlow(tx, flowId, { submitted_code: code.trim(), detail_message: "Code submitted, verifying with CLI..." });
+        const existing = selectFlow(tx, flowId);
+        if (!existing) return null;
+        // In each of these cases nobody would say what came of the code.
+        if (ENDED_FLOW_STATUSES.has(existing.status)) return refuse("conflict", "This sign-in has ended. Start it again.");
+        if (existing.status !== "awaiting_code") return refuse("conflict", "This sign-in has no page yet that gives a code. Wait for its link.");
+        if (existing.user_code) return refuse("bad_request", `This sign-in takes no code here. Enter ${existing.user_code} on the sign-in page.`);
+        if (!code.trim()) return refuse("bad_request", "Give the code that the sign-in page showed.");
+        updateFlow(tx, flowId, { submitted_code: code.trim(), detail_message: "Checking the code." });
         return flowView(tx, flowId);
       }),
 
@@ -384,13 +395,13 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
         const existing = selectFlow(tx, flowId);
         if (!existing) return null;
         if (ENDED_FLOW_STATUSES.has(existing.status)) return toFlowView(existing);
-        updateFlow(tx, flowId, { status: "cancelled", submitted_code: null, detail_message: "Cancelled by operator." });
+        updateFlow(tx, flowId, { status: "cancelled", submitted_code: null, detail_message: "This sign-in was cancelled." });
         return flowView(tx, flowId);
       }),
 
     /**
-     * Claim up to four pending flows for a worker, hand it the codes operators submitted for its
-     * flows (each code is handed over once), and list its flows an operator cancelled.
+     * Claim up to four pending flows for a worker, hand it the codes operators submitted for its flows (each code is
+     * handed over once), and tell it which flows it is to have under way and which an operator cancelled.
      */
     pollOAuthFlowsForWorker: (workerId: string): Effect.Effect<WorkerOAuthPoll, ControlPlaneError> =>
       inTransaction(db, (tx): WorkerOAuthPoll => {
@@ -412,29 +423,27 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
           .limit(WORKER_POLL_BATCH)
           .all();
         for (const flow of pending) {
-          const started = { status: "awaiting_url", worker_id: workerId, detail_message: "Starting provider CLI sign-in..." } as const;
-          updateFlow(tx, flow.flowId, started, ts);
+          updateFlow(tx, flow.flowId, { status: "awaiting_url", worker_id: workerId, detail_message: "Starting the sign-in." }, ts);
         }
 
-        const submittedCodes = tx
-          .select({ flowId: providerOAuthFlows.flow_id, code: providerOAuthFlows.submitted_code })
-          .from(providerOAuthFlows)
-          .where(
-            and(
-              eq(providerOAuthFlows.worker_id, workerId),
-              inArray(providerOAuthFlows.status, ["awaiting_url", "awaiting_code"]),
-            ),
-          )
-          .all()
-          .flatMap(({ flowId, code }) => (code === null ? [] : [{ flowId, code }]));
-        for (const { flowId } of submittedCodes) {
-          updateFlow(tx, flowId, { submitted_code: null }, ts);
-        }
+        const isOpenHere = and(eq(providerOAuthFlows.worker_id, workerId), inArray(providerOAuthFlows.status, ["awaiting_url", "awaiting_code"]));
+        const open = tx.select({ flowId: providerOAuthFlows.flow_id, code: providerOAuthFlows.submitted_code }).from(providerOAuthFlows).where(isOpenHere).all();
+        const submittedCodes = open.flatMap(({ flowId, code }) => (code === null || code === CODE_FETCHED ? [] : [{ flowId, code }]));
+        // That its worker asks says that the program is there. With a code, only what became of that counts.
+        tx.update(providerOAuthFlows).set({ updated_at: ts }).where(and(isOpenHere, isNull(providerOAuthFlows.submitted_code))).run();
+        for (const { flowId } of submittedCodes) updateFlow(tx, flowId, { submitted_code: CODE_FETCHED }, ts);
 
         const cancelledFlowIds = tx
           .select({ flowId: providerOAuthFlows.flow_id })
           .from(providerOAuthFlows)
-          .where(and(eq(providerOAuthFlows.worker_id, workerId), eq(providerOAuthFlows.status, "cancelled")))
+          .where(
+            and(
+              eq(providerOAuthFlows.worker_id, workerId),
+              eq(providerOAuthFlows.status, "cancelled"),
+              // No program runs longer.
+              gt(providerOAuthFlows.created_at, ago(OAUTH_FLOW_LONGEST_MS)),
+            ),
+          )
           .all()
           .map(({ flowId }) => flowId);
 
@@ -445,7 +454,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
           .orderBy(asc(providerCredentials.provider_id))
           .all();
 
-        return { pendingFlows: pending, submittedCodes, cancelledFlowIds, instances };
+        return { pendingFlows: pending, submittedCodes, cancelledFlowIds, openFlowIds: open.map(({ flowId }) => flowId), instances };
       }),
 
     /** Record a worker's progress on a flow, and the sign-in state and the models it found for each provider. */
@@ -454,13 +463,12 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
         const ts = new Date().toISOString();
         if (input.flowId) applyFlowReport(tx, input.flowId, input, ts);
         for (const st of input.providerStatuses ?? []) {
-          // "unknown" means the probe could not check (agy has no status command), so it never
-          // undoes a completed sign-in. A missing account keeps the one on record.
+          // "unknown" means that the worker could not tell, as an agent did not answer or has no way to ask, so it
+          // never undoes a completed sign-in. A missing account keeps the one on record. updated_at stays, as below.
           tx.update(providerCredentials)
             .set({
               oauth_status: st.oauthStatus,
               ...(typeof st.oauthAccount === "string" ? { oauth_account: st.oauthAccount } : {}),
-              updated_at: ts,
             })
             .where(
               and(

@@ -166,15 +166,15 @@ describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () =
     expect(after.flow.status).toBe("pending");
     for (const address of ["https://claude.ai/oauth/authorize?state=abc", "http://127.0.0.1:1455/login", null]) expect(await report(address)).toBe(200);
   });
-  // The login CLI gives up after 5 minutes, so a flow untouched for 10 has ended. The maintenance
-  // sweep expires it: reading it writes nothing (INV-DISPATCH-023).
+  // Its worker asks for sign-ins every few seconds, so one of which nobody has said a word for minutes has ended. The
+  // maintenance sweep expires it: reading it writes nothing (INV-DISPATCH-023).
   it("a sign-in flow nobody finished expires", async () => {
     const { srv, base } = await boot();
     const { flow } = await readJson(
       postJson(`${base}/v1/providers/claude/oauth/start`, {}),
       OAuthFlow,
     );
-    const old = new Date(Date.now() - 11 * 60_000).toISOString();
+    const old = new Date(Date.now() - 3 * 60_000).toISOString();
     srv.db.raw
       .prepare("UPDATE provider_oauth_flows SET status = 'awaiting_code', updated_at = ? WHERE flow_id = ?")
       .run(old, flow.flowId);
@@ -184,7 +184,7 @@ describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () =
     const list = await readJson(fetch(`${base}/v1/providers`), ProviderStatuses);
     expect(list.providers.find((p) => p.providerId === "claude")?.oauthStatus).not.toBe("pending");
   });
-  // agy has no sign-in status command, so the worker's probe reports it "unknown" on every start.
+  // OpenCode has no harmless way to ask who is signed in, and any other agent may be too slow to answer.
   it("a probe that could not check sign-in does not undo a completed sign-in", async () => {
     const { base } = await boot();
     const update = (body: object) =>

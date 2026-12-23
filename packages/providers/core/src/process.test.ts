@@ -243,7 +243,8 @@ describe("quickCommand", () => {
   });
 
   it("answers what a program printed, and 1 for a program that is not there", async () => {
-    expect(await Effect.runPromise(quickCommand(process.execPath, ["-e", 'console.log("hi");process.exitCode=3'], {}))).toEqual({ code: 3, stdout: "hi\n" });
-    expect(await Effect.runPromise(quickCommand("/no/such/program", [], {}))).toEqual({ code: 1, stdout: "" });
+    const program = 'console.log("hi");console.error("no");process.exitCode=3';
+    expect(await Effect.runPromise(quickCommand(process.execPath, ["-e", program], {}))).toEqual({ code: 3, stdout: "hi\n", stderr: "no\n" });
+    expect(await Effect.runPromise(quickCommand("/no/such/program", [], {}))).toEqual({ code: 1, stdout: "", stderr: "spawn /no/such/program ENOENT" });
   });
 });

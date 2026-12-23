@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { turnProcess } from "@factorify/provider-core/node";
 import { ANSWER, cliStandIn, describeProvider, failureOf, SOMETHING_BROKE, tryTurn, turnRequest } from "@factorify/provider-testing";
 import { describe, expect, it } from "vitest";
-import { antigravityAgent, antigravityProvider } from "./index";
+import { antigravityAgent, antigravityProvider, readStatus } from "./index";
 import { readLine } from "./lines";
 
 const init = { event: "init", conversation_id: "agy-conv-99" };
@@ -56,6 +56,28 @@ describe("Antigravity's command", () => {
     expect(antigravityProvider.missingSetup({ apiKey: "k", baseUrl: "https://gateway.test" })).toMatch(/remove the base URL/);
     expect(antigravityProvider.missingSetup({ apiKey: "k" })).toBeUndefined();
     expect(antigravityProvider.missingSetup({ baseUrl: "https://gateway.test" })).toBeUndefined();
+  });
+});
+
+describe("Antigravity's sign-in", () => {
+  // Without --no-browser, agy waits for a browser on the worker's own machine and never reads a code: the sign-in did not end.
+  it("shows a link and waits for the code, whatever browser the worker's machine has", () => {
+    expect(antigravityProvider.signIn?.login?.({}, turnRequest().host)).toMatchObject({ bin: "agy", args: ["login", "--no-browser"] });
+  });
+
+  it("tells who is signed in", () => {
+    const signedIn = { oauthStatus: "authenticated", oauthAccount: "dev@example.com" };
+    expect(readStatus({ code: 0, stdout: "Signed in as dev@example.com (Google OAuth).\n", stderr: "" })).toEqual(signedIn);
+    expect(readStatus({ code: 0, stdout: "Signed in as dev@example.com.\n", stderr: "" })).toEqual(signedIn);
+    expect(readStatus({ code: 1, stdout: "", stderr: "Error: not signed in; run 'agy login' to sign in\n" })).toEqual({ oauthStatus: "unauthenticated", oauthAccount: null });
+  });
+
+  it.each([
+    ["took too long", { code: 1, stdout: "", stderr: "" }],
+    ["is of a version that cannot tell", { code: 2, stdout: "", stderr: "flag provided but not defined: -status\n" }],
+    ["says something else", { code: 0, stdout: "Welcome!\n", stderr: "" }],
+  ])("does not call anyone signed out because agy %s", (_, answer) => {
+    expect(readStatus(answer)).toEqual({ oauthStatus: "unknown", oauthAccount: null });
   });
 });
 

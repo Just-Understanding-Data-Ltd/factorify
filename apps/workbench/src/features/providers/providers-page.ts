@@ -437,7 +437,8 @@ export const ProvidersPage = Html.component({
                                           : null,
                                       )
                                     : null,
-                                  h.div.class("flex items-center gap-2").children(
+                                  // With a code of its own to enter there, the sign-in page gives none.
+                                  activeFlow.status === "awaiting_code" && !activeFlow.userCode && !activeFlow.hasSubmittedCode ? h.div.class("flex items-center gap-2").children(
                                     Input(h, {
                                       class: "h-8 text-xs font-mono bg-zinc-900",
                                       props: { value: model.oauthCodeInput },
@@ -452,9 +453,11 @@ export const ProvidersPage = Html.component({
                                         }),
                                       )
                                       .children("Submit Code"),
-                                  ),
+                                  ) : null,
                                 )
-                              : null,
+                              : selected.failedOAuthFlow
+                                ? h.p.attr("role", "alert").class("text-xs text-destructive").children(selected.failedOAuthFlow.detailMessage ?? "The last sign-in failed.")
+                                : null,
                           )
                         : null,
 

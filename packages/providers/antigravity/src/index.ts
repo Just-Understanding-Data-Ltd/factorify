@@ -1,8 +1,9 @@
 /** Antigravity: `agy --output-format stream-json`. */
 import { existsSync, readdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { chosenModel, REASONING_LEVELS, reasoningOption } from "@factorify/provider-core";
-import { type CliAgent, cliProvider, installedStatus, leadsToDesktop, makeIsolatedHome } from "@factorify/provider-core/node";
+import { chosenModel, REASONING_LEVELS, reasoningOption, type SignInStatus } from "@factorify/provider-core";
+import { type CliAgent, cliProvider, leadsToDesktop, makeIsolatedHome, type QuickAnswer } from "@factorify/provider-core/node";
+import { Effect } from "effect";
 import { antigravityInfo } from "./info";
 import { readLine } from "./lines";
 
@@ -21,6 +22,13 @@ const linkEntries = (from: string, to: string): void => {
   } catch {
     // Ignore unreadable entries
   }
+};
+
+/** Who is signed in, as `agy login --status` says: "Signed in as me@example.com (Google OAuth)." */
+export const readStatus = ({ code, stdout, stderr }: QuickAnswer): SignInStatus => {
+  const account = /^Signed in as (.+?)(?: \([^()]*\))?\.?$/mu.exec(stdout.trim())?.[1];
+  if (code === 0 && account !== undefined) return { oauthStatus: "authenticated", oauthAccount: account };
+  return { oauthStatus: /not signed in/iu.test(stderr) ? "unauthenticated" : "unknown", oauthAccount: null };
 };
 
 export const antigravityAgent: CliAgent = {
@@ -54,10 +62,11 @@ export const antigravityAgent: CliAgent = {
     return { env: { HOME: isolatedHome } };
   },
   signIn: {
-    loginArgs: ["login"],
+    // Without the flag it waits for a browser on the worker's own machine, and never reads the code that a person pastes.
+    loginArgs: ["login", "--no-browser"],
     hosts: ["google.com"],
     command: "agy login",
-    status: installedStatus("agy"),
+    status: (_host, run) => Effect.map(run(["login", "--status"]), readStatus),
   },
 };
 

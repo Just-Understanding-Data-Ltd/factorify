@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import type { SecretsCipher } from "@factorify/runtime";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { failureOf, openTestDb, run } from "@factorify/testing/testing";
+import { failureOf, minutesAgo, must, openTestDb, run } from "@factorify/testing/testing";
 import { makeProviderCredentials } from "./provider-credentials";
 import { providerCredentials, providerOAuthFlows } from "./schema";
 import { createProviderOAuthFlowsFactory } from "./testing";
@@ -152,7 +152,7 @@ describe("provider credentials service", () => {
   it("hands a worker at most four pending flows, each code once, and the flows it must stop", async () => {
     const { service } = setup();
     await run(service.ensureDefaults());
-    const providerIds = ["claude", "codex", "agy", "pi", "openai-compat"];
+    const providerIds = ["claude", "codex", "agy", "cursor", "kiro"];
     for (const providerId of providerIds) await run(service.startOAuthFlow(providerId, "oauth"));
     const claimed = await run(service.pollOAuthFlowsForWorker("w1"));
     expect(claimed.pendingFlows).toHaveLength(4);
@@ -160,12 +160,13 @@ describe("provider credentials service", () => {
       claude: "claude-agent-rpc",
       codex: "codex-app-server",
       agy: "agy-stream-json",
-      pi: "pi-rpc",
-      "openai-compat": "openai-compat",
+      cursor: "cursor-acp",
+      kiro: "kiro-acp",
     };
     for (const flow of claimed.pendingFlows) expect(flow.protocol).toBe(protocols[flow.providerId]);
 
     const flowId = claimed.pendingFlows[0]?.flowId ?? "";
+    await run(service.updateOAuthFlowFromWorker({ flowId, status: "awaiting_code" }));
     await run(service.submitOAuthCode(flowId, "  CODE-1  "));
     const withCode = await run(service.pollOAuthFlowsForWorker("w1"));
     expect([...claimed.pendingFlows, ...withCode.pendingFlows].map((f) => f.providerId).sort()).toEqual(
@@ -210,48 +211,167 @@ describe("provider credentials service", () => {
     expect(signedOut).toMatchObject({ oauthStatus: "unauthenticated", oauthAccount: "me@example.com" });
   });
 
-  it("fails a flow untouched for ten minutes and stops showing only a pending provider as pending", async () => {
+/** The provider as an operator sees it. */
+  const viewOf = async (service: ReturnType<typeof setup>["service"], providerId: string) =>
+    must((await run(service.listProviders())).find((view) => view.providerId === providerId), providerId);
+  const status = (providerId: string, oauthStatus: "authenticated" | "unauthenticated", oauthAccount?: string) => ({
+    providerStatuses: [{ providerId, oauthStatus, ...(oauthAccount === undefined ? {} : { oauthAccount }) }],
+  });
+
+  // It was called signed out after a wrong code, and stayed "pending" for ever after a cancel.
+  it.each([
+    ["is cancelled", "cancelled"],
+    ["fails", "failed"],
+  ] as const)("still knows that a provider is signed in when another sign-in %s", async (_, end) => {
+    const { service } = setup();
+    await run(service.ensureDefaults());
+    await run(service.updateOAuthFlowFromWorker(status("claude", "authenticated", "me@example.com")));
+    const { flowId } = await run(service.startOAuthFlow("claude", "oauth"));
+    expect(await viewOf(service, "claude")).toMatchObject({ oauthStatus: "pending", activeOAuthFlow: { flowId }, failedOAuthFlow: null });
+    await run(end === "cancelled" ? service.cancelOAuthFlow(flowId) : service.updateOAuthFlowFromWorker({ flowId, status: end }));
+    expect(await viewOf(service, "claude")).toMatchObject({ oauthStatus: "authenticated", oauthAccount: "me@example.com", activeOAuthFlow: null });
+  });
+
+  it("tells why the last sign-in failed, until the next one starts or an hour has passed", async () => {
     const { db, service } = setup();
     await run(service.ensureDefaults());
-    const old = new Date(Date.now() - 11 * 60_000).toISOString();
-    const stale = createProviderOAuthFlowsFactory({
-      provider_id: "codex",
-      status: "awaiting_code",
-      submitted_code: "LEFT-BEHIND",
-      created_at: old,
-      updated_at: old,
-    });
-    // A sign-in the worker confirmed meanwhile is not undone by its stale flow expiring.
-    const confirmed = createProviderOAuthFlowsFactory({
-      provider_id: "claude",
-      status: "awaiting_url",
-      created_at: old,
-      updated_at: old,
-    });
-    db.insert(providerOAuthFlows).values([stale, confirmed]).run();
-    db.update(providerCredentials)
-      .set({ oauth_status: "pending" })
-      .where(eq(providerCredentials.provider_id, "codex"))
-      .run();
-    db.update(providerCredentials)
-      .set({ oauth_status: "authenticated" })
-      .where(eq(providerCredentials.provider_id, "claude"))
-      .run();
+    const fails = async () => {
+      const { flowId } = await run(service.startOAuthFlow("agy", "oauth"));
+      await run(service.updateOAuthFlowFromWorker({ flowId, status: "failed", detailMessage: "The code was too old." }));
+      return flowId;
+    };
+    const flowId = await fails();
+    expect((await viewOf(service, "agy")).failedOAuthFlow).toMatchObject({ flowId, detailMessage: "The code was too old." });
+    expect((await viewOf(service, "claude")).failedOAuthFlow).toBeNull();
+    await run(service.startOAuthFlow("agy", "oauth"));
+    expect((await viewOf(service, "agy")).failedOAuthFlow).toBeNull();
 
-    // Reading changes nothing (INV-DISPATCH-023); the maintenance sweep expires the flows.
-    expect((await run(service.getOAuthFlow(stale.flow_id)))?.status).toBe("awaiting_code");
+    await fails();
+    db.update(providerOAuthFlows).set({ updated_at: minutesAgo(61) }).run();
+    expect((await viewOf(service, "agy")).failedOAuthFlow).toBeNull();
+  });
+
+  // The worker had fetched the code, and the page asked for it again.
+  it("goes on saying that it checks a code after its worker has fetched it, until the sign-in ends", async () => {
+    const { db, service } = setup();
+    await run(service.ensureDefaults());
+    const { flowId } = await run(service.startOAuthFlow("agy", "oauth"));
+    await run(service.pollOAuthFlowsForWorker("w1"));
+    const hasCode = async () => (await run(service.getOAuthFlow(flowId)))?.hasSubmittedCode;
+    expect(await hasCode()).toBe(false);
+    expect(await failureOf(service.submitOAuthCode(flowId, "CODE-0"))).toMatchObject({ code: "conflict" });
+    await run(service.updateOAuthFlowFromWorker({ flowId, status: "awaiting_code" }));
+    await run(service.submitOAuthCode(flowId, "CODE-1"));
+    expect(await hasCode()).toBe(true);
+    expect((await run(service.pollOAuthFlowsForWorker("w1"))).submittedCodes).toEqual([{ flowId, code: "CODE-1" }]);
+    expect(await hasCode()).toBe(true);
+    expect(JSON.stringify(db.select().from(providerOAuthFlows).all())).not.toContain("CODE-1");
+    await run(service.updateOAuthFlowFromWorker({ flowId, status: "failed" }));
+    expect(await hasCode()).toBe(false);
+  });
+
+  // Such a code was taken, and the page said for ever that it was being checked.
+  it("takes no code for a sign-in that has ended, nor for one that shows a code of its own", async () => {
+    const { service } = setup();
+    await run(service.ensureDefaults());
+    const { flowId } = await run(service.startOAuthFlow("codex", "oauth"));
+    await run(service.updateOAuthFlowFromWorker({ flowId, status: "awaiting_code", userCode: "ABCD-12345" }));
+    const refused = await failureOf(service.submitOAuthCode(flowId, "x"));
+    expect(refused.code).toBe("bad_request");
+    expect(refused.message).toContain("ABCD-12345");
+    await run(service.cancelOAuthFlow(flowId));
+    expect(await failureOf(service.submitOAuthCode(flowId, "x"))).toMatchObject({ code: "conflict" });
+    expect(await run(service.getOAuthFlow(flowId))).toMatchObject({ status: "cancelled", hasSubmittedCode: false });
+  });
+
+  it("starts no sign-in that has to be done elsewhere, and says where", async () => {
+    const { service } = setup();
+    await run(service.ensureDefaults());
+    for (const [providerId, where] of [["pi", "pi auth login"], ["opencode", "opencode auth login"], ["openai-compat", "base URL"]] as const) {
+      const refused = await failureOf(service.startOAuthFlow(providerId, "oauth"));
+      expect(refused.code).toBe("bad_request");
+      expect(refused.message).toContain(where);
+    }
+  });
+
+  it.each([
+    ["no worker started it", { status: "pending", created_at: 3, updated_at: 3 }, "No worker started this sign-in"],
+    ["its worker is gone", { status: "awaiting_code", worker_id: "w1", created_at: 9, updated_at: 3 }, "stopped answering"],
+    ["its worker never said what became of the code", { status: "awaiting_code", worker_id: "w1", submitted_code: "", created_at: 9, updated_at: 3 }, "whether the code was right"],
+    ["nobody finished it", { status: "awaiting_code", worker_id: "w1", created_at: 21, updated_at: 0 }, "Nobody finished this sign-in"],
+  ] as const)("ends a sign-in by itself when %s, and says so", async (_, { created_at, updated_at, ...flow }, why) => {
+    const { db, service } = setup();
+    await run(service.ensureDefaults());
+    // An older control plane noted that the provider was signing in, which nobody would have put right.
+    db.update(providerCredentials).set({ oauth_status: "pending" }).run();
+    const row = createProviderOAuthFlowsFactory({ provider_id: "codex", ...flow, created_at: minutesAgo(created_at), updated_at: minutesAgo(updated_at) });
+    db.insert(providerOAuthFlows).values(row).run();
+    // Reading changes nothing (INV-DISPATCH-023); the maintenance sweep and the polls of the workers do.
+    expect((await run(service.getOAuthFlow(row.flow_id)))?.status).toBe(flow.status);
+    expect(await viewOf(service, "codex")).toMatchObject({ oauthStatus: "pending" });
     await run(service.expireStaleOAuthFlows());
-    const providers = await run(service.listProviders());
-    expect(providers.find((p) => p.providerId === "codex")).toMatchObject({
-      oauthStatus: "unknown",
-      activeOAuthFlow: null,
-      offered: null,
-    });
-    expect(providers.find((p) => p.providerId === "claude")).toMatchObject({ oauthStatus: "authenticated" });
-    expect(await run(service.getOAuthFlow(stale.flow_id))).toMatchObject({
-      status: "failed",
-      hasSubmittedCode: false,
-      detailMessage: "Sign-in expired before it finished. Start sign-in again.",
-    });
+    expect(await viewOf(service, "codex")).toMatchObject({ oauthStatus: "unknown", activeOAuthFlow: null, failedOAuthFlow: { flowId: row.flow_id } });
+    const ended = await run(service.getOAuthFlow(row.flow_id));
+    expect(ended).toMatchObject({ status: "failed", hasSubmittedCode: false });
+    expect(ended?.detailMessage).toContain(why);
+    expect(ended?.detailMessage).toMatch(/[Ss]tart .*again/);
+  });
+
+  // Some programs wait a quarter of an hour for a person, and the sign-in was given up after ten minutes.
+  it("lets a person take a quarter of an hour, for as long as their worker asks", async () => {
+    const { db, service } = setup();
+    await run(service.ensureDefaults());
+    const { flowId } = await run(service.startOAuthFlow("codex", "oauth"));
+    await run(service.pollOAuthFlowsForWorker("w1"));
+    const age = (created: number, updated: number) =>
+      db.update(providerOAuthFlows).set({ created_at: minutesAgo(created), updated_at: minutesAgo(updated) }).where(eq(providerOAuthFlows.flow_id, flowId)).run();
+    const state = async () => (await run(service.getOAuthFlow(flowId)))?.status;
+    age(16, 1);
+    await run(service.pollOAuthFlowsForWorker("w1"));
+    age(16, 1);
+    // Another worker says nothing of this one's program.
+    await run(service.pollOAuthFlowsForWorker("w2"));
+    expect(Date.parse((await run(service.getOAuthFlow(flowId)))?.updatedAt ?? "")).toBeLessThan(Date.now() - 50_000);
+    await run(service.pollOAuthFlowsForWorker("w1"));
+    expect(Date.parse((await run(service.getOAuthFlow(flowId)))?.updatedAt ?? "")).toBeGreaterThan(Date.now() - 50_000);
+    expect(await state()).toBe("awaiting_url");
+
+    // Once it has the code, only word of what became of it counts.
+    await run(service.updateOAuthFlowFromWorker({ flowId, status: "awaiting_code" }));
+    await run(service.submitOAuthCode(flowId, "CODE-1"));
+    await run(service.pollOAuthFlowsForWorker("w1"));
+    age(16, 3);
+    await run(service.pollOAuthFlowsForWorker("w1"));
+    expect(await state()).toBe("failed");
+  });
+
+  it("tells a worker which sign-ins it has under way, for one that was started again to give up", async () => {
+    const { service } = setup();
+    await run(service.ensureDefaults());
+    const { flowId } = await run(service.startOAuthFlow("claude", "oauth"));
+    const open = async (workerId: string) => (await run(service.pollOAuthFlowsForWorker(workerId))).openFlowIds;
+    expect(await open("w1")).toEqual([flowId]);
+    expect(await open("w1")).toEqual([flowId]);
+    expect(await open("w2")).toEqual([]);
+    await run(service.updateOAuthFlowFromWorker({ flowId, status: "authenticated" }));
+    expect(await open("w1")).toEqual([]);
+  });
+
+  // Each look at who is signed in had every worker list every model again.
+  it("has the workers look again after a sign-in, and not because one of them looked", async () => {
+    const { db, service } = setup();
+    await run(service.ensureDefaults());
+    db.update(providerCredentials).set({ updated_at: minutesAgo(5) }).run();
+    const revisionOf = async (providerId: string) =>
+      (await run(service.pollOAuthFlowsForWorker("w1"))).instances?.find((instance) => instance.providerId === providerId)?.revision;
+    const before = await revisionOf("agy");
+    await run(service.updateOAuthFlowFromWorker(status("agy", "authenticated", "old@example.com")));
+    expect(await revisionOf("agy")).toBe(before);
+
+    const { flowId } = await run(service.startOAuthFlow("agy", "oauth"));
+    await run(service.updateOAuthFlowFromWorker({ flowId, status: "authenticated" }));
+    expect(await revisionOf("agy")).not.toBe(before);
+    // Whose account it is now, the worker says next.
+    expect(await viewOf(service, "agy")).toMatchObject({ oauthStatus: "authenticated", oauthAccount: null });
   });
 });

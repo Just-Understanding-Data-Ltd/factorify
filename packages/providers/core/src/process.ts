@@ -195,6 +195,13 @@ export const runProcess = (run: {
 /** Enough for any status or list of models; what follows is dropped. */
 const MAX_QUICK_CHARS = 1 << 20;
 
+export interface QuickAnswer {
+  readonly code: number;
+  readonly stdout: string;
+  /** The end of what it wrote there, or why it did not start. */
+  readonly stderr: string;
+}
+
 /**
  * Run a program briefly, answering its exit code and what it printed. One that cannot run, or takes too
  * long, answers 1. It is stopped with whoever asked, so a program that hangs never outlives the worker.
@@ -204,7 +211,7 @@ export const quickCommand = (
   args: ReadonlyArray<string>,
   env: Readonly<Record<string, string>>,
   timeoutMs = 6_000,
-): Effect.Effect<{ readonly code: number; readonly stdout: string }> =>
+): Effect.Effect<QuickAnswer> =>
   Effect.suspend(() => {
     let stdout = "";
     return runProcess({
@@ -214,5 +221,5 @@ export const quickCommand = (
       onStdout: (text) => {
         stdout = (stdout + text).slice(0, MAX_QUICK_CHARS);
       },
-    }).pipe(Effect.map((end) => ({ code: end === null || end.timedOut ? 1 : (end.exitCode ?? 1), stdout })));
+    }).pipe(Effect.map((end) => ({ code: end === null || end.timedOut ? 1 : (end.exitCode ?? 1), stdout, stderr: end?.stderr ?? "" })));
   });

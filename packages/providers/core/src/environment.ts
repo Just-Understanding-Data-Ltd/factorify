@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import type { AgentProcess, ProviderHost, ProviderSetup, ProviderSignIn, SignInStatus } from "./contract";
-import { quickCommand } from "./process";
+import { type QuickAnswer, quickCommand } from "./process";
 
 /** Variables an agent or login CLI must never inherit. */
 const HOST_VARIABLES_TO_STRIP = new Set([
@@ -83,7 +83,7 @@ export const agentEnvironment = (
 };
 
 /** Run one of the agent's own commands briefly and return its exit code and output. */
-export type QuickCommand = (args: ReadonlyArray<string>) => Effect.Effect<{ readonly code: number; readonly stdout: string }>;
+export type QuickCommand = (args: ReadonlyArray<string>) => Effect.Effect<QuickAnswer>;
 
 /** How an agent's own program signs in. */
 export interface ProgramSignIn {

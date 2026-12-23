@@ -19,8 +19,10 @@ export const PublicOAuthFlowViewSchema = Schema.Struct({
   authMethod: Schema.String,
   signInUrl: nullableText,
   userCode: nullableText,
+  /** From when a person gave the code until the sign-in ends. */
   hasSubmittedCode: Schema.Boolean,
   workerId: nullableText,
+  /** What to do next, or once it has ended how it did. */
   detailMessage: nullableText,
   createdAt: Schema.String,
   updatedAt: Schema.String,
@@ -52,6 +54,8 @@ export const PublicProviderViewSchema = Schema.Struct({
   oauthAccount: nullableText,
   updatedAt: Schema.String,
   activeOAuthFlow: Schema.NullOr(PublicOAuthFlowViewSchema),
+  /** The last sign-in, when it failed within the last hour. Absent from an older control plane. */
+  failedOAuthFlow: Schema.optionalKey(Schema.NullOr(PublicOAuthFlowViewSchema)),
   /** As last reported by a worker that has the agent; null until one has. Absent from an older control plane. */
   offered: Schema.optionalKey(Schema.NullOr(Schema.Struct({ ...ReportedModelsSchema.fields, reportedAt: Schema.String, workerId: nullableText }))),
 }).annotate({ identifier: "Provider" });
@@ -109,6 +113,8 @@ export const WorkerOAuthPollSchema = Schema.Struct({
   ),
   submittedCodes: Schema.Array(Schema.Struct({ flowId: Schema.String, code: Schema.String })),
   cancelledFlowIds: Schema.Array(Schema.String),
+  /** Every sign-in that this worker is to have under way, those it is given now among them. Absent from an older control plane. */
+  openFlowIds: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Every enabled provider, for the worker to say which models it finds for it. `revision` changes with its settings. Absent from an older control plane. */
   instances: Schema.optionalKey(Schema.Array(Schema.Struct({ providerId: Schema.String, protocol: Schema.String, revision: Schema.String }))),
 });

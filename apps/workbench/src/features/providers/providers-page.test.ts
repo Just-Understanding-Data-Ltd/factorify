@@ -107,6 +107,17 @@ describe("the provider settings", () => {
       .expect(code).toHaveValue("");
   });
 
+  // "Code submitted, verifying with CLI..." stood there for ever, and nothing said that the code had been wrong.
+  it("tell why a sign-in failed, and ask for a code only when it waits for one", () => {
+    const code = HtmlLocator.placeholder("Paste one-time code from browser (if prompted)...");
+    signingIn(flow).expect(code).toExist();
+    for (const other of [{ hasSubmittedCode: true }, { userCode: "ABCD-12345" }, { status: "awaiting_url" as const }]) signingIn({ ...flow, ...other }).expect(code).toBeAbsent();
+    const failedOAuthFlow = { ...flow, status: "failed" as const, detailMessage: "Signing in failed: no such account." };
+    HtmlScene.start(ProvidersPage, {})
+      .loaded("providers", [providerView("claude", { protocol: "claude-agent-rpc", authMode: "oauth", failedOAuthFlow })])
+      .expect(HtmlLocator.role("alert")).toHaveText("Signing in failed: no such account.");
+  });
+
   // They once read the whole workbench again: the page itself did, every four seconds of a sign-in.
   it("are read again without the rest of the workbench, by hand and while a sign-in runs", () => {
     const again = refresh("providers");
@@ -150,10 +161,11 @@ describe("the provider settings", () => {
   it("offer a sign-in only where one can be started from here, and else say how it signs in", () => {
     const open = (protocol: string) =>
       HtmlScene.start(ProvidersPage, {}).loaded("providers", [providerView("team", { protocol, authMode: "oauth", isBuiltin: false })]);
-    for (const protocol of ["claude-agent-rpc", "acp", "pi-rpc"]) open(protocol).expect(button("Sign In with OAuth")).toExist();
+    for (const protocol of ["claude-agent-rpc", "acp", "cursor-acp"]) open(protocol).expect(button("Sign In with OAuth")).toExist();
     for (const [protocol, sentence] of [
       ["t3-mcp", "by itself on its first turn"],
       ["opencode-acp", "opencode auth login"],
+      ["pi-rpc", "pi auth login"],
       ["openai-compat", "has no sign-in"],
     ] as const) {
       open(protocol).expect(button("Sign In with OAuth")).toBeAbsent().expect(Locator.text(sentence)).toExist();

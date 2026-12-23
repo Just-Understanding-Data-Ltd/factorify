@@ -175,7 +175,6 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     /** Work beside the runs, which ends as soon as the worker stops. */
     const runAside = (work: Effect.Effect<void>) => void Effect.runForkWith(services)(work, { signal: stopAside.signal });
     const oauthManager = createWorkerOAuthManager(client, opts.workerId, runAside);
-    runAside(oauthManager.reportStatuses());
     runAside(owedSpend.tell(owedBefore, client));
 
     const heartbeatTimer = setInterval(() => {
