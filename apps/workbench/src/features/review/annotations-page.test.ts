@@ -71,8 +71,10 @@ describe("what people said about runs", () => {
   });
 
   it("goes on by cursor and back the way it came, and links to a run's review", () => {
-    const next = navigatePush(Annotations({ search: { ...ordered, cursor: "c2" } }));
-    open(later).click(button("Next")).keepPending(next).click(button("Previous")).expectHas(navigatePush(Annotations({ search: later })));
+    const next = { ...ordered, cursor: "c2" };
+    open(later)
+      .click(button("Next")).keepPending(navigatePush(Annotations({ search: next }))).props(next).loaded("page", page([article, clip]))
+      .click(button("Previous")).expectHas(navigatePush(Annotations({ search: later })));
     open().expect(link("Moons")).toHaveAttribute("href", "/annotate/run_2");
   });
 

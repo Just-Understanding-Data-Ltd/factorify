@@ -34,10 +34,12 @@ describe("the queue", () => {
   });
 
   it("goes on by cursor and back the way it came, and orders by a column", () => {
-    const next = navigatePush(Queue({ search: { ...ordered, cursor: "after-run_2" } }));
-    open(later).click(button("Next")).keepPending(next).click(button("Previous")).expectHas(navigatePush(Queue({ search: later })));
+    const next = { ...ordered, cursor: "after-run_2" };
+    const turned = (from: typeof later | typeof ordered) =>
+      open(from).click(button("Next")).keepPending(navigatePush(Queue({ search: next }))).props(next).loaded("runs", runsPage);
+    turned(later).click(button("Previous")).expectHas(navigatePush(Queue({ search: later })));
+    turned(ordered).click(button("Previous")).expectHas(navigatePush(Queue({ search: ordered })));
     open(later).click(button("First page")).expectHas(navigatePush(Queue({ search: ordered })));
-    open(ordered).click(button("Next")).keepPending(next).click(button("Previous")).expectHas(navigatePush(Queue({ search: ordered })));
     open(filters).click(button("Status")).expectHas(navigateReplace(Queue({ search: { ...filters, sort: "status", dir: "asc" } })));
     open(later).click(button("Run")).expectHas(navigateReplace(Queue({ search: { ...later, dir: "desc" } })));
   });

@@ -7,7 +7,7 @@ import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-sele
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import { paginateOffsetRows, rowsMatching, sortDataTableRows, type SortableColumn } from "@wb/lib/data-table-utils";
 import { plainClick } from "@wb/lib/routes";
-import type { TableChange, TableUrlState } from "@wb/lib/table-url-state";
+import { pagesBefore, type TableChange, type TableUrlState } from "@wb/lib/table-url-state";
 import { Icon } from "@wb/lib/icon";
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, ChevronUpIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
@@ -125,7 +125,7 @@ export const RowsTable = <Row, Msg>(
 
 /** The pages of a list that the control plane reads by cursor. */
 interface CursorPages<Msg> {
-  /** The cursors of the pages before this one. */
+  /** The cursors of the pages that the reader came by, in order. */
   readonly history: ReadonlyArray<string>;
   readonly page: { readonly hasMore: boolean; readonly nextCursor: string | null; readonly totalCount?: number };
   /** Asks for the page after `next`, or for the one before when it is null. */
@@ -178,8 +178,9 @@ export const DataTable = <Row, Msg>(
       .children("Next", Icon(h, ChevronRightIcon, { class: "size-3.5" }));
 
   const cursorFooter = ({ history, page, onTurn }: CursorPages<Msg>) => {
+    const isFirst = !url.cursor;
     // An address that is opened anew says where its page begins, but not which pages came before.
-    const isFirst = history.length === 0 && !url.cursor;
+    const goesBackTo = isFirst || pagesBefore(history, url.cursor).length > 0 ? "Previous" : "First page";
     return footer(
       [
         h.span.children(
@@ -190,7 +191,7 @@ export const DataTable = <Row, Msg>(
               : `Showing ${found.length} of ${counted(page.totalCount, noun)}`,
         ),
       ],
-      isFirst && !page.hasMore ? [] : [back(isFirst, onTurn(null), isFirst || history.length > 0 ? "Previous" : "First page"), next(!page.hasMore || !page.nextCursor, onTurn(page.nextCursor))],
+      isFirst && !page.hasMore ? [] : [back(isFirst, onTurn(null), goesBackTo), next(!page.hasMore || !page.nextCursor, onTurn(page.nextCursor))],
     );
   };
 

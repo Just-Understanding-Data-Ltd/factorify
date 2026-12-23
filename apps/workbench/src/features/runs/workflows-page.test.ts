@@ -31,8 +31,12 @@ describe("the workflows", () => {
   });
 
   it("goes on by cursor and back the way it came, and orders by a column", () => {
-    const next = navigatePush(Workflows({ search: { ...ordered, cursor: "after-run_2" } }));
-    open(later).click(button("Next")).keepPending(next).click(button("Previous")).expectHas(navigatePush(Workflows({ search: later })));
+    const next = { ...ordered, cursor: "after-run_2" };
+    const turned = (from: typeof later | typeof ordered) =>
+      open(from).click(button("Next")).keepPending(navigatePush(Workflows({ search: next }))).props(next).loaded("runs", runsPage);
+    turned(later).click(button("Previous")).expectHas(navigatePush(Workflows({ search: later })));
+    // The browser's own buttons change the address alone.
+    turned(ordered).props(ordered).loaded("runs", runsPage).expect(button("Previous")).toBeDisabled();
     open(later).click(button("First page")).expectHas(navigatePush(Workflows({ search: ordered })));
     open(filters).click(button("Started")).expectHas(navigateReplace(Workflows({ search: { ...filters, sort: "started", dir: "asc" } })));
   });

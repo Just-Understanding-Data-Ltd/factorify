@@ -24,19 +24,24 @@ describe("the logs", () => {
   const events = { events: [event("e1", {}), event("e2", { event_type: "worker.online", actor: "studio", run_id: null })], ...more };
   const audits = { items: [audit("a1", {}), audit("a2", { action: "run.create", resource_type: "run", resource_id: "run_1" })], ...more };
   const at = { q: "RUN", cursor: "c1" };
+  const next = { ...at, cursor: "c2" };
 
   it("filter by any word of a row, whatever its case, and page by cursor with the search kept", () => {
     const eventsPage = () => HtmlScene.start(EventsPage, at).loaded("page", events);
     eventsPage().expect(text("1 event on this page, and there are more pages")).toExist().expect(row("studio")).toBeAbsent().expect(link("run_1")).toHaveAttribute("href", "/workflows/run_1");
     eventsPage().type(placeholder("Filter by event type, actor, run..."), "x").expectHas(navigateReplace(Events({ search: { ...at, q: "x" } })));
     eventsPage().click(button("By")).expectHas(navigateReplace(Events({ search: { ...at, sort: "actor", dir: "asc" } })));
-    eventsPage().click(button("Next")).keepPending(navigatePush(Events({ search: { ...at, cursor: "c2" } }))).click(button("Previous")).expectHas(navigatePush(Events({ search: at })));
+    eventsPage()
+      .click(button("Next")).keepPending(navigatePush(Events({ search: next }))).props(next).loaded("page", events)
+      .click(button("Previous")).expectHas(navigatePush(Events({ search: at })));
 
     const auditPage = () => HtmlScene.start(AuditPage, at).loaded("page", audits);
     auditPage().expect(row("run.create")).toHaveText(/operator.*run:run_1.*Dec 21/).expect(row("queue.pause")).toBeAbsent();
     auditPage().type(placeholder("Filter audit records by action, actor, resource..."), "").expectHas(navigateReplace(Audit({ search: { cursor: "c1" } })));
     auditPage().click(button("Of what")).expectHas(navigateReplace(Audit({ search: { ...at, sort: "resource", dir: "asc" } })));
-    auditPage().click(button("Next")).keepPending(navigatePush(Audit({ search: { ...at, cursor: "c2" } }))).click(button("Previous")).expectHas(navigatePush(Audit({ search: at })));
+    auditPage()
+      .click(button("Next")).keepPending(navigatePush(Audit({ search: next }))).props(next).loaded("page", audits)
+      .click(button("Previous")).expectHas(navigatePush(Audit({ search: at })));
   });
 
   it("say so when nothing matches or nothing is there", () => {

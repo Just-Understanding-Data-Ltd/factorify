@@ -52,9 +52,17 @@ export const TableChange = Schema.Struct({
 });
 export type TableChange = typeof TableChange.Type;
 
+/** Of the pages that the reader came by, those before the one at `cursor`: the browser's own buttons go back and forth among them. */
+export const pagesBefore = (history: ReadonlyArray<string>, cursor: string | undefined): ReadonlyArray<string> => {
+  const at = history.indexOf(cursor ?? "");
+  return at === -1 ? history : history.slice(0, at);
+};
+
 /** A list that is read by cursor remembers the pages it came by: on to the page after `next`, or back when it is null. */
-export const turnPage = (history: ReadonlyArray<string>, cursor: string | undefined, next: string | null) =>
-  next === null ? { history: history.slice(0, -1), cursor: history.at(-1) } : { history: [...history, cursor ?? ""], cursor: next };
+export const turnPage = (history: ReadonlyArray<string>, cursor: string | undefined, next: string | null) => {
+  const before = pagesBefore(history, cursor);
+  return next === null ? { history: before.slice(0, -1), cursor: before.at(-1) } : { history: [...before, cursor ?? ""], cursor: next };
+};
 
 interface SearchValues {
   readonly [key: string]: string | null | undefined;
