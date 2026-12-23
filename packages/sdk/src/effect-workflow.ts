@@ -87,12 +87,13 @@ export const makeWorkflowEngine = (attempt: Attempt, runId: string): WorkflowEng
       }),
     deferredResult: ({ name }) =>
       Effect.gen(function* () {
+        const durationMs = clocks.get(name);
+        const kind = durationMs === undefined ? "signal" : "timer";
         // Whichever completed it first: the run itself, or a signal from outside.
-        const before = yield* attempt.recall(resultName(name), name);
+        const before = yield* attempt.recall({ name: resultName(name), kind: "step" }, { name, kind });
         if (Option.isSome(before)) return Option.some(exitOf(before.value));
         // A race looks for a result from before; only its own branches can give it one now.
         if (name.startsWith("raceAll/")) return Option.none();
-        const durationMs = clocks.get(name);
         const fromInside = awaited.get(name) ?? (yield* Deferred.make<EntryOutcome>());
         if (!awaited.has(name)) {
           awaited.set(name, fromInside);

@@ -1,14 +1,14 @@
 /** What is wrong with a workflow's own code ends its run, whatever that code does about it. */
 import { Effect, Schema } from "effect";
-import { Activity, Workflow } from "effect/workflow";
+import { Activity, DurableClock, DurableDeferred, Workflow } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { humanReview, step, type StepFailed, workflow, type WorkflowRun, type WorkflowServices } from "./index";
+import { humanReview, judge, sleep, step, type StepFailed, waitForSignal, workflow, type WorkflowRun, type WorkflowServices } from "./index";
 import type { EntryOutcome } from "./protocol";
 import { memoryRun, testHost } from "./testing";
 
 const options = { version: 1, input: Schema.Null };
-type Code = Effect.Effect<object | string | void, object, WorkflowServices>;
+type Code = Effect.Effect<object | string | void | null, object, WorkflowServices>;
 type Work = (name: string) => Effect.Effect<string, StepFailed, WorkflowRun>;
 
 /** One attempt of a workflow, with the names of the steps that ran. */
@@ -85,4 +85,48 @@ describe("a mistake that the workflow's code swallows", () => {
       }),
     ),
   );
+});
+
+describe("a replay that asks for a name as another kind of thing than it was", () => {
+  /** What a run ends with whose journal holds "a", finished by the first code, when it goes on with the second. */
+  const changed = (before: Code, after: Code) =>
+    Effect.gen(function* () {
+      const make = (code: Code) => workflow("w", options, () => Effect.as(Effect.andThen(Effect.exit(code), humanReview("approve")), "passed"));
+      const memory = memoryRun({ workflow: make(before), input: null });
+      const attempt = (code: Code) => runWorkflow(make(code), { journal: memory.claim(), host: testHost() });
+      memory.signal("a", "yes");
+      yield* attempt(before);
+      memory.passTime("1 minute");
+      memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+      yield* attempt(after);
+      return memory.outcome();
+    });
+  const deferred = DurableDeferred.make("a", { success: Schema.String });
+
+  // @spec INV-WF-081
+  it.each<[string, string, Code, Code]>([
+    ["step", "signal", step("a", Effect.succeed("yes")), waitForSignal("a", Schema.String)],
+    ["step", "review", step("a", Effect.succeed("yes")), humanReview("a")],
+    ["step", "eval", step("a", Effect.succeed("90")), judge("a", { handler: Effect.succeed({ score: 90 }) })],
+    ["step", "signal", step("a", Effect.succeed("yes")), DurableDeferred.await(deferred)],
+    ["step", "timer", step("DurableClock/a", Effect.succeed("yes")), DurableClock.sleep({ name: "a", duration: "1 minute" })],
+    ["signal", "step", waitForSignal("a", Schema.String), step("a", Effect.succeed("yes"))],
+    ["timer", "signal", sleep("a", "1 minute"), waitForSignal("a", Schema.Null)],
+  ])("ends the run with a mistake that names both: a %s is asked for as a %s", (was, is, before, after) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const message = mistakeIn(yield* changed(before, after));
+        expect(message).toMatch(new RegExp(`^"(DurableClock/)?a" is kept as "${was}" .* asks for it as "${is}"`));
+      }),
+    ),
+  );
+
+  // @spec INV-WF-081
+  it("does not take the result a workflow gave its own deferred for another kind", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const own = Effect.andThen(DurableDeferred.into(Effect.succeed("own"), deferred), DurableDeferred.await(deferred));
+        expect(yield* changed(own, own)).toEqual({ ok: true, value: "passed" });
+      }),
+    ));
 });

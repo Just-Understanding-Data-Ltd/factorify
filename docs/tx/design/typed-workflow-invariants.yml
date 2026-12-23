@@ -396,6 +396,11 @@ invariants:
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/limits.test.ts
+  - id: INV-WF-081
+    rule: "When a replay asks for a name that the run's journal holds as a finished entry of another kind, the engine shall not use the saved value, and shall end the run as failed with a mistake of the workflow that gives the name and both kinds. The result that a workflow gave a deferred of its own is kept as a step and is not another kind."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/sdk/src/mistakes.test.ts
 
 failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."

@@ -26,7 +26,7 @@ import {
 import { choiceOf } from "./settings";
 import { describeFailure, WorkflowMistake } from "./failure";
 import { type JournalError, type RunJournal, StepError, type StepHost, type StepNotes, type StepReport } from "./journal";
-import { type Artifact, type AskedAgent, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";
+import { type Artifact, type AskedAgent, type EntryKind, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";
 import { type NamedStep, StepContext } from "./runtime";
 import { outcomeOf } from "./values";
 
@@ -65,8 +65,8 @@ export interface Attempt {
   readonly wait: (wait: Wait) => Effect.Effect<EntryOutcome>;
   /** Keep an outcome the workflow's code came to by itself, unless one is kept already. */
   readonly record: (name: string, outcome: EntryOutcome) => Effect.Effect<void>;
-  /** The outcome kept first under any of these names, by this attempt or an earlier one. */
-  readonly recall: (...names: ReadonlyArray<string>) => Effect.Effect<Option.Option<EntryOutcome>>;
+  /** The outcome kept first of any of these, by this attempt or an earlier one. */
+  readonly recall: (...asked: ReadonlyArray<{ readonly name: string; readonly kind: EntryKind }>) => Effect.Effect<Option.Option<EntryOutcome>>;
   /** Watches the fibers of the workflow's own code. */
   readonly fibers: FiberDiagnostics.FiberDiagnostics;
   /** Ends once the attempt can go no further. */
@@ -111,9 +111,9 @@ export const makeAttempt = Effect.fnUntraced(function* (
 
   // Replay.
 
-  const kept = new Map(open.finished.map(({ name, outcome }, position) => [name, { position, outcome }]));
-  const keep = (name: string, outcome: EntryOutcome) => {
-    if (!kept.has(name)) kept.set(name, { position: kept.size, outcome });
+  const kept = new Map(open.finished.map(({ name, kind, outcome }, position) => [name, { position, kind, outcome }]));
+  const keep = (name: string, kind: EntryKind, outcome: EntryOutcome) => {
+    if (!kept.has(name)) kept.set(name, { position: kept.size, kind, outcome });
   };
   /** Positions in the order of finishing, lowest first, that nothing has asked for yet. */
   // The workflow never asks for a step's notes.
@@ -151,9 +151,13 @@ export const makeAttempt = Effect.fnUntraced(function* (
    * that a timer once won is won by the timer again, even if the review it raced was approved since.
    * One at a time, so that what follows from one happens before the next, as it did when they finished.
    */
-  const recall: Attempt["recall"] = (...names) =>
+  const recall: Attempt["recall"] = (...asked) =>
     Effect.gen(function* () {
-      const [entry] = names.flatMap((name) => kept.get(name) ?? []).sort((a, b) => a.position - b.position);
+      for (const { name, kind } of asked) {
+        const was = kept.get(name)?.kind ?? kind;
+        if (was !== kind) return yield* mistake(`"${name}" is kept as "${was}" in this run, and the workflow asks for it as "${kind}". Raise its version for a change like this`);
+      }
+      const [entry] = asked.flatMap(({ name }) => kept.get(name) ?? []).sort((a, b) => a.position - b.position);
       if (entry === undefined) return Option.none();
       const { position, outcome } = entry;
       if (!unasked.has(position)) return Option.some(outcome);
@@ -213,9 +217,9 @@ export const makeAttempt = Effect.fnUntraced(function* (
     );
 
   /** The outcome kept under the name, or that of doing the work now. */
-  const answer = (name: string, work: Effect.Effect<Next, JournalError>, unblocked?: Effect.Effect<EntryOutcome>): Effect.Effect<EntryOutcome> =>
+  const answer = ({ name, kind }: { readonly name: string; readonly kind: EntryKind }, work: Effect.Effect<Next, JournalError>, unblocked?: Effect.Effect<EntryOutcome>): Effect.Effect<EntryOutcome> =>
     Effect.gen(function* () {
-      const before = yield* recall(name);
+      const before = yield* recall({ name, kind });
       if (Option.isSome(before)) return before.value;
       if (unasked.size > 0) {
         replaying = true;
@@ -228,7 +232,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       if ("blocked" in next) return yield* stayBlocked(next.blocked, unblocked);
       // What was reported before may have been kept although no answer came, so only a replay knows what came first.
       if (broken) return yield* stayBlocked({ reason: "broken", error: broken });
-      keep(name, next.outcome);
+      keep(name, kind, next.outcome);
       return next.outcome;
     });
 
@@ -248,7 +252,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
         if (earlier.name === name) return;
         const waits = [...unanswered].filter((wait) => wait.name === earlier.name);
         if (waits.length === 0) continue;
-        keep(earlier.name, earlier.outcome);
+        keep(earlier.name, earlier.kind, earlier.outcome);
         for (const wait of waits) yield* Deferred.succeed(wait.told, earlier.outcome);
         yield* FiberDiagnostics.settle(fibers);
       }
@@ -310,7 +314,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
     };
   };
   const keepNote = (name: string, outcome: EntryOutcome): Effect.Effect<Schema.Json, StepError> => {
-    keep(name, outcome);
+    keep(name, "step", outcome);
     return outcome.ok ? Effect.succeed(outcome.value) : new StepError(outcome.error);
   };
 
@@ -443,7 +447,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
 
   const step: Attempt["step"] = (named) =>
     answer(
-      named.name,
+      named,
       Effect.scoped(
         Effect.flatMap(
           takeRoom(named.needs),
@@ -469,13 +473,13 @@ export const makeAttempt = Effect.fnUntraced(function* (
         return { blocked: { reason: "waiting", name } } satisfies Next;
       });
       return Effect.ensuring(
-        answer(name, saving.withPermit(ask), Deferred.await(mine.told)),
+        answer(asked, saving.withPermit(ask), Deferred.await(mine.told)),
         Effect.sync(() => unanswered.delete(mine)),
       );
     });
 
   const record: Attempt["record"] = (name, outcome) =>
-    Effect.asVoid(answer(name, start({ name, kind: "step" }, () => save({ name, kind: "step", outcome, durationMs: 0 }))));
+    Effect.asVoid(answer({ name, kind: "step" }, start({ name, kind: "step" }, () => save({ name, kind: "step", outcome, durationMs: 0 }))));
 
   // The end of the attempt.
 
