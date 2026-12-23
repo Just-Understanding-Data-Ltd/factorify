@@ -1,13 +1,15 @@
 /** Starting a run by hand: of which factory, what it is called, what it is given and with which arm. */
 import { Option, Schema } from "effect";
-import { Component, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { UiSchema, type View } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { Button } from "@wb/components/ui/button";
-import { Field, SelectField } from "@wb/components/ui/form-field";
-import { FormModal } from "@wb/components/ui/form-modal";
+import { Dialog } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
+import { fieldHintClass, fieldLabelClass, LabelledField } from "@wb/components/ui/labelled-field";
+import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
+import { Segmented } from "@wb/components/ui/toggle-group";
 import { BanditsQuery } from "@wb/features/bandits/queries";
 import { PushRunCommand, QueuesQuery } from "@wb/features/queues/queries";
 import { ReviewQuery } from "@wb/features/review/queries";
@@ -16,7 +18,7 @@ import { fieldName, fieldsOf, InputField, inputIn, inputOf, wrongWith } from "@w
 import { NullableString, optStr } from "@wb/lib/field-schemas";
 import { FactoriesQuery } from "@wb/lib/queries";
 import { answeredBy, loadedOr } from "@wb/lib/results";
-import { openRun, plainClick, runHref } from "@wb/lib/routes";
+import { openRun, plainClick, runHref, WorkbenchRoute } from "@wb/lib/routes";
 import type { FactoryRow } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
 
@@ -36,8 +38,8 @@ const Message = UiSchema.TaggedEnum({
   LookedUp: {},
   TypedField: { key: Schema.String, value: Schema.String },
   TypedJson: { value: Schema.String },
-  TurnedToJson: {},
-  TurnedToFields: {},
+  /** To write what it is given the other way. */
+  Turned: { to: Schema.Literals(["fields", "json"]) },
   Submitted: {},
   Started: { answer: cp.queues.pushToQueue.output },
   NotStarted: { why: Schema.String },
@@ -48,11 +50,9 @@ const ends = answeredBy((why) => Message.NotStarted({ why }));
 
 export const StartRunEvents = UiSchema.TaggedEnum({ Closed: {} });
 
-const FORM = "start-run";
 /** Where runs go while nothing says otherwise. */
 const USUAL_QUEUE = "default";
 const decodeInput = Schema.decodeUnknownOption(Schema.JsonObject);
-const TitleField = Html.ref("TitleField", "input");
 
 /** The factories that runs can be started of: one without a workflow has nothing to carry them out. */
 export const startable = (factories: ReadonlyArray<FactoryRow>) => factories.filter(({ workflow_name: workflow }) => workflow !== null);
@@ -116,10 +116,7 @@ export const StartRun = Html.component({
     },
   },
 }).make({
-  init: ($) =>
-    $.set({ factoryId: $.props.factoryId ?? "", title: "", armId: "", queueId: "", given: null, like: null, isStarting: false, refusal: null, twin: null }).run(
-      HtmlCommand.focus(TitleField, () => Component.noop),
-    ),
+  init: ({ props }) => ({ factoryId: props.factoryId ?? "", title: "", armId: "", queueId: "", given: null, like: null, isStarting: false, refusal: null, twin: null }),
   update: ($, message) => {
     const { given, title } = $.model;
     const asItWas = $.evolve({});
@@ -144,12 +141,14 @@ export const StartRun = Html.component({
       TypedField: ({ key, value }) =>
         given?._tag === "Fields" ? changed({ given: Given.Fields({ fields: given.fields.map((field) => (field.key === key ? { ...field, value } : field)) }) }) : asItWas,
       TypedJson: ({ value }) => changed({ given: Given.Json({ text: value }) }),
-      TurnedToJson: () => (given?._tag === "Fields" ? $.evolve({ given: Given.Json({ text: JSON.stringify(inputOf(given.fields), null, 2) }) }) : asItWas),
-      TurnedToFields: () => Option.match(inputFrom(given), { onNone: () => asItWas, onSome: (input) => $.evolve({ given: Given.Fields({ fields: fieldsOf(input) }) }) }),
+      Turned: ({ to }) => {
+        if (to === "json") return given?._tag === "Fields" ? $.evolve({ given: Given.Json({ text: JSON.stringify(inputOf(given.fields), null, 2) }) }) : asItWas;
+        return Option.match(inputFrom(given), { onNone: () => asItWas, onSome: (input) => $.evolve({ given: Given.Fields({ fields: fieldsOf(input) }) }) });
+      },
       Submitted: () => {
         const factory = factoryAt(loadedOr($.queries.factories, []), $.model.factoryId);
         const input = Option.getOrNull(inputFrom(given));
-        if (factory === undefined || input === null) return asItWas;
+        if (factory === undefined || input === null || title.trim() === "" || $.model.isStarting) return asItWas;
         const { armId, like, queueId } = $.model;
         return changed({ isStarting: true }).run(
           PushRunCommand.make({
@@ -179,55 +178,67 @@ export const StartRun = Html.component({
     const input = inputFrom(given);
     const canStart = !isStarting && factory !== undefined && title.trim() !== "" && Option.isSome(input);
 
-    const note = (words: string) => h.p.class("text-xs text-muted-foreground").children(words);
+    const select = (label: string, value: string, options: Parameters<typeof nativeSelectOptions>[1], onChange: (event: { readonly value: string }) => typeof Message.Type, hint?: View.Input<typeof Message.Type>) =>
+      LabelledField(h, { label, hint }, NativeSelect(h, { class: "w-full", value, onChange }).children(nativeSelectOptions(h, options)));
 
     const valueField = (field: InputField) => {
       const { key, kind, value } = field;
       const onUpdate = (typed: { readonly value: string }) => Message.TypedField({ key, value: typed.value });
-      const label = fieldName(key);
-      if (kind === "yes-no") {
-        return SelectField(h, { label, value, onChange: onUpdate, options: [{ value: "true", label: "Yes" }, { value: "false", label: "No" }, { value: "", label: "Leave it out" }] }).key(key);
+      // Two values can have the same name in words, and one may be called as a field of the form itself.
+      const about = { label: fieldName(key), key: `given ${key}`, wrong: wrongWith(field) ?? undefined };
+      switch (kind) {
+        case "yes-no":
+          return LabelledField(
+            h,
+            about,
+            NativeSelect(h, { class: "w-full", value, onChange: onUpdate }).children(
+              nativeSelectOptions(h, [{ value: "true", label: "Yes" }, { value: "false", label: "No" }, { value: "", label: "Leave it out" }]),
+            ),
+          );
+        case "text":
+        case "json":
+          return LabelledField(h, about, Textarea(h, { class: cn("max-h-56", kind === "json" && "font-mono"), props: { value }, onUpdate }));
+        default:
+          return LabelledField(h, about, Input(h, { props: { value }, onUpdate }).attr("inputmode", kind === "number" ? "decimal" : undefined));
       }
-      return Field(
-        h,
-        label,
-        kind === "text" || kind === "json"
-          ? Textarea(h, { class: cn("max-h-56 bg-zinc-900 text-xs md:text-xs", kind === "json" && "font-mono"), props: { value }, onUpdate })
-          : Input(h, { class: "bg-zinc-900 md:text-xs", props: { value }, onUpdate }).attrs({ inputmode: kind === "number" ? "decimal" : undefined }),
-        wrongWith(field),
-      ).key(key);
     };
 
-    /** What the run is given, under a heading with the other way to write it. */
-    const givenPart = () => {
-      if (given === null) return note("Looking up what the last run was given...");
-      const heading = (turnTo: string, to: typeof Message.Type, disabled = false) =>
-        h.div.class("flex items-center justify-between gap-2").children(
-          h.span.class("text-[11px] font-medium text-muted-foreground").children("What it is given"),
-          Button(h, { variant: "outline", size: "xs", props: { disabled } }).on("click", () => to).children(turnTo),
-        );
-      return Given.match(given, {
-        Fields: ({ fields }) => [
-          heading("Write it as JSON", Message.TurnedToJson()),
-          fields.length === 0 ? note("Nothing but its title.") : like === null ? null : note(`The last run, "${like.title}", was given this. Change what should be different.`),
-          ...fields.map(valueField),
-        ],
-        Json: ({ text }) => [
-          heading("Back to fields", Message.TurnedToFields(), Option.isNone(input)),
-          like === null ? note("This factory has no run yet to copy from. Write the values that its workflow reads, or leave this empty.") : null,
-          Textarea(h, { class: "max-h-72 min-h-28 bg-zinc-900 font-mono text-xs md:text-xs", props: { value: text }, onUpdate: ({ value }) => Message.TypedJson({ value }) }).attrs({
-            "aria-label": "What it is given, as JSON",
-            "aria-invalid": Option.isNone(input) ? "true" : undefined,
-            placeholder: '{ "topic": "..." }',
-          }),
-          Option.isNone(input) ? h.p.class("text-xs text-rose-400").children("Not a JSON object") : null,
-        ],
-      });
-    };
+    /** What there is to say of the fields or the JSON, by where they come from. */
+    const aboutGiven = (() => {
+      if (given === null) return "Looking up what the last run was given...";
+      if (like === null) return "This factory has no run yet to copy from. Write the values that its workflow reads, or leave this empty.";
+      return given._tag === "Fields" && given.fields.length === 0 ? "Nothing but its title." : `The last run, "${like.title}", was given this. Change what should be different.`;
+    })();
+
+    const givenPart = () =>
+      h.div.attrs({ role: "group", "aria-label": "What it is given" }).class("space-y-4 border-t border-border/60 pt-4").children(
+        h.div.class("flex flex-wrap items-end justify-between gap-x-4 gap-y-2").children(
+          h.div.class("min-w-0 flex-1 basis-56 space-y-0.5").children(h.div.class(fieldLabelClass).children("What it is given"), h.p.class(fieldHintClass).children(aboutGiven)),
+          given &&
+            Segmented(h, {
+              label: "How to write what it is given",
+              value: given._tag === "Fields" ? "fields" : "json",
+              options: [{ value: "fields", label: "Fields" }, { value: "json", label: "JSON" }],
+              onPick: ({ value }) => Message.Turned({ to: value }),
+            }),
+        ),
+        given?._tag === "Fields" ? given.fields.map(valueField) : null,
+        given?._tag === "Json"
+          ? LabelledField(
+              h,
+              {
+                label: "What it is given, as JSON",
+                hint: Option.isNone(input) ? "It shows as fields again once this is put right." : undefined,
+                wrong: Option.isNone(input) ? 'This is not a JSON object, such as {"topic": "Tides"}' : undefined,
+              },
+              Textarea(h, { class: "max-h-72 min-h-28 font-mono", props: { value: given.text }, onUpdate: ({ value }) => Message.TypedJson({ value }) }).attr("spellcheck", "false"),
+            )
+          : null,
+      );
 
     const outcome = () => {
       if (refusal === null && twin === null) return null;
-      return h.p.attr("role", "alert").class("rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200").children(
+      return h.p.attr("role", "alert").class("rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs leading-relaxed text-rose-200").children(
         ...(twin === null
           ? [refusal]
           : [
@@ -237,49 +248,47 @@ export const StartRun = Html.component({
       );
     };
 
-    return h.div.children(
-      FormModal(h, {
-        open: true,
-        title: "Start a run",
-        maxWidthClass: "max-w-lg",
-        onClose: Message.Closed(),
-        body: h.form
-          .attr("id", FORM)
-          .class("space-y-4")
-          .on("submit", () => (canStart ? Message.Submitted() : undefined))
-          .children(
-            SelectField(h, { label: "Factory", value: factory?.id ?? "", options: factories.map(({ id, name }) => ({ value: id, label: name })), onChange: ({ value }) => Message.PickedFactory({ value }) }),
-            Field(
-              h,
-              "Title",
-              Input(h, { class: "bg-zinc-900 md:text-xs", props: { value: title }, onUpdate: ({ value }) => Message.TypedTitle({ value }) })
-                .ref(TitleField)
-                .attr("placeholder", "What this run makes"),
-            ),
-            h.div.attrs({ role: "group", "aria-label": "What it is given" }).class("space-y-3 border-t border-border/60 pt-4").children(factory ? givenPart() : null),
+    const compareVariants = h.a
+      .attrs({ href: WorkbenchRoute.print(WorkbenchRoute.Bandits({ search: { factory: factory?.id } })), target: "_blank", rel: "noopener" })
+      .class("text-foreground underline underline-offset-4 hover:no-underline")
+      .children("Compare variants");
+
+    return h.div.class("contents").children(
+      Dialog(
+        h,
+        {
+          title: "Start a run",
+          text: "It starts as soon as a worker is free.",
+          onClose: Message.Closed(),
+          onSubmit: Message.Submitted(),
+          footer: [
+            Button(h, { variant: "outline", class: "max-sm:h-9" }).on("click", () => Message.Closed()).children("Cancel"),
+            Button(h, { class: "max-sm:h-9", props: { disabled: !canStart, type: "submit" } }).children("Start the run"),
+          ],
+        },
+        h.div.class("space-y-5").children(
+          select("Factory", factory?.id ?? "", factories.map(({ id, name }) => ({ value: id, label: name })), ({ value }) => Message.PickedFactory({ value })),
+          LabelledField(h, { label: "Title" }, Input(h, { props: { value: title }, onUpdate: ({ value }) => Message.TypedTitle({ value }) }).attr("placeholder", "What this run makes")),
+          factory ? givenPart() : null,
+          (arms.length > 0 || queues.length > 1) &&
             h.div.class("grid gap-4 border-t border-border/60 pt-4 sm:grid-cols-2").children(
               arms.length > 0 &&
-                SelectField(h, {
-                  label: "Arm",
-                  value: armId,
-                  options: [{ value: "", label: "Let Factorify choose" }, ...arms.map(({ id, slug }) => ({ value: id, label: slug }))],
-                  onChange: ({ value }) => Message.PickedArm({ value }),
-                }),
+                select("Variant", armId, [{ value: "", label: "Let Factorify choose" }, ...arms.map(({ id, slug }) => ({ value: id, label: slug }))], ({ value }) => Message.PickedArm({ value }), [
+                  "The settings it is made with. ",
+                  compareVariants,
+                ]),
               queues.length > 1 &&
-                SelectField(h, {
-                  label: "Queue",
-                  value: model.queueId || (like?.queueId ?? USUAL_QUEUE),
-                  options: queues.map(({ id, status }) => ({ value: id, label: status === "active" ? id : `${id} (${status})` })),
-                  onChange: ({ value }) => Message.PickedQueue({ value }),
-                }),
+                select(
+                  "Queue",
+                  model.queueId || (like?.queueId ?? USUAL_QUEUE),
+                  queues.map(({ id, status }) => ({ value: id, label: status === "active" ? id : `${id} (${status})` })),
+                  ({ value }) => Message.PickedQueue({ value }),
+                  "Where it waits for a worker",
+                ),
             ),
-            outcome(),
-          ),
-        footer: h.div.class("flex w-full items-center justify-end gap-2").children(
-          Button(h, { variant: "ghost", size: "sm" }).on("click", () => Message.Closed()).children("Cancel"),
-          Button(h, { size: "sm", props: { disabled: !canStart, type: "submit" } }).attr("form", FORM).children("Start the run"),
+          outcome(),
         ),
-      }),
+      ),
     );
   },
 });

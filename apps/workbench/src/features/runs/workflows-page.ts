@@ -36,8 +36,6 @@ const QUICK = [
 const isQuick = (status: string) => QUICK.some((quick) => quick.status === status);
 const OTHERS = RUN_STATUSES.filter((status) => !isQuick(status)).map((status) => ({ value: status, label: sentence(statusWords(status)) }));
 
-const StartButton = Html.ref("StartButton", "button");
-
 /** For how long after the last thing they did there the reader is taken to be at work in the list. */
 const STAYS_MS = 15_000;
 /** From here on the page counts as scrolled down. */
@@ -147,7 +145,7 @@ export const WorkflowsPage = Html.component({
       OpenWorkflow: ({ runId }) => $.run(openRun(runId)),
       ReviewRun: ({ runId }) => $.run(reviewRun(runId)),
       OpenedStart: () => $.evolve({ isStarting: true }),
-      ClosedStart: () => $.evolve({ isStarting: false }).run(HtmlCommand.focus(StartButton, () => Component.noop)),
+      ClosedStart: () => $.evolve({ isStarting: false }),
     });
   },
   view: (h, model) => {
@@ -277,7 +275,7 @@ export const WorkflowsPage = Html.component({
     return h.div.class("space-y-4").children(
       h.div.class("flex flex-wrap items-center justify-between gap-2").children(
         PageTitle(h, { title: "Workflows", text: "Every run of every factory, the newest first. Open one to see its steps and what its agents said.", icon: GitBranchIcon }),
-        h.div.class("flex flex-wrap items-center justify-between gap-3 max-sm:w-full").children(liveness(), canStart && startButton().ref(StartButton)),
+        h.div.class("flex flex-wrap items-center justify-between gap-3 max-sm:w-full").children(liveness(), canStart && startButton()),
       ),
       filters,
       QueryView(h, read, {

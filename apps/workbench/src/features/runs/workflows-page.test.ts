@@ -137,11 +137,11 @@ describe("starting a run", () => {
     HtmlScene.start(WorkflowsPage, props).loaded("factories", ready).loaded("arms", arms).loaded("runs", page).subscription(CLOCK, after(0));
   const forms = (scene: ReturnType<typeof openWith>) => Scene.children(scene.view, StartRun).map(({ props }) => props);
 
-  it("opens a form for the factory in view, or else that of the newest run, and has the focus again when it is left", () => {
+  it("opens a form for the factory in view, or else that of the newest run, until that is left", () => {
     expect(forms(openWith(listing(waiting, running), { factory: "articles" }).click(start))).toEqual([{ factoryId: "articles" }]);
     const opened = openWith(listing(waiting, running)).click(start);
     expect(forms(opened)).toEqual([{ factoryId: "clips" }]);
-    expect(forms(opened.childEmit(StartRun, StartRunEvents.Closed()).expectHas(HtmlCommand.Focus))).toEqual([]);
+    expect(forms(opened.childEmit(StartRun, StartRunEvents.Closed()).expectNone())).toEqual([]);
   });
 
   it("is offered once there is a factory to start one of, on an empty list too", () => {
