@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { type AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import {
   AttachmentRefSchema,
   BenchmarkComparisonMatrix,
@@ -12,13 +13,13 @@ import {
   type WorkflowViewTabId,
 } from "@factorify/application/control-plane/schemas";
 import { OptionDescriptorSchema, ProviderModelSchema } from "@factorify/provider-core/model";
-import { RunEntrySchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
-import { FactoryRowSchema, QueueRowSchema, RunRowSchema, WorkerRowSchema } from "./rows";
+import { WorkflowRefSchema } from "@factorify/sdk/protocol";
+import { FactoryRowSchema, QueueRowSchema, WorkerRowSchema } from "./rows";
 import { NullableNumber, NullableString } from "./field-schemas";
 
 /**
- * The control plane's JSON responses, as Schemas the API client decodes them with.
- * Shapes the control plane already owns as Schemas are imported, not copied.
+ * The control plane's answers. An operation that declares its answer gives the type from its contract; the
+ * others are Schemas here that the API client decodes them with.
  */
 export {
   AttachmentRefSchema,
@@ -32,209 +33,18 @@ export {
 };
 export * from "./rows";
 
-const BreadcrumbNodeSchema = Schema.Struct({
-  id: Schema.String,
-  factory_id: Schema.String,
-  title: Schema.String,
-  status: Schema.String,
-  parent_stage_id: NullableString,
-  depth: Schema.Number,
-});
-
-export interface ChildWorkflowNode {
-  readonly id: string;
-  readonly factory_id: string;
-  readonly title: string;
-  readonly status: string;
-  readonly current_stage: string;
-  readonly parent_run_id: string | null;
-  readonly parent_stage_id: string | null;
-  readonly root_run_id: string | null;
-  readonly depth: number;
-  readonly attempts: number;
-  readonly cost_millicents: number;
-  readonly rubric_score: number | null;
-  readonly created_at: string;
-  readonly updated_at: string;
-  readonly children: ReadonlyArray<ChildWorkflowNode>;
-}
-
-const ChildWorkflowNodeSchema: Schema.Codec<ChildWorkflowNode> = Schema.Struct({
-  id: Schema.String,
-  factory_id: Schema.String,
-  title: Schema.String,
-  status: Schema.String,
-  current_stage: Schema.String,
-  parent_run_id: NullableString,
-  parent_stage_id: NullableString,
-  root_run_id: NullableString,
-  depth: Schema.Number,
-  attempts: Schema.Number,
-  cost_millicents: Schema.Number,
-  rubric_score: NullableNumber,
-  created_at: Schema.String,
-  updated_at: Schema.String,
-  children: Schema.Array(Schema.suspend((): Schema.Codec<ChildWorkflowNode> => ChildWorkflowNodeSchema)),
-});
-
-const RunActivityRowSchema = Schema.Struct({
-  id: Schema.String,
-  run_id: Schema.String,
-  stage_id: Schema.String,
-  activity_name: Schema.String,
-  activity_kind: Schema.String,
-  attempt: Schema.Number,
-  status: Schema.String,
-  worker_id: NullableString,
-  session_id: NullableString,
-  child_run_id: NullableString,
-  idempotency_key: NullableString,
-  scheduled_at: Schema.String,
-  started_at: NullableString,
-  completed_at: NullableString,
-  duration_ms: NullableNumber,
-  input_json: Schema.String,
-  output_json: NullableString,
-  failure_json: NullableString,
-  cost_millicents: Schema.Number,
-  created_at: Schema.String,
-  updated_at: Schema.String,
-});
-export type RunActivityRow = typeof RunActivityRowSchema.Type;
-
-const AgentStreamItemRowSchema = Schema.Struct({
-  id: Schema.String,
-  run_id: Schema.String,
-  session_id: Schema.String,
-  stage_id: Schema.String,
-  protocol: Schema.String,
-  turn_index: Schema.Number,
-  item_type: Schema.String,
-  status: Schema.String,
-  title: Schema.String,
-  detail_text: Schema.String,
-  payload_json: Schema.String,
-  duration_ms: NullableNumber,
-  used_tokens: NullableNumber,
-  max_tokens: NullableNumber,
-  cached_tokens: NullableNumber,
-  reasoning_tokens: NullableNumber,
-  created_at: Schema.String,
-  updated_at: Schema.String,
-});
-export type AgentStreamItemRow = typeof AgentStreamItemRowSchema.Type;
-
-const WorkflowSignalRowSchema = Schema.Struct({
-  id: Schema.String,
-  run_id: Schema.String,
-  stage_id: NullableString,
-  signal_name: Schema.String,
-  deferred_token: Schema.String,
-  status: Schema.Literals(["waiting", "delivered", "consumed", "timed_out"]),
-  payload_json: Schema.String,
-  sender: Schema.String,
-  note: NullableString,
-  approval_id: NullableString,
-  created_at: Schema.String,
-  delivered_at: NullableString,
-  consumed_at: NullableString,
-});
-export type WorkflowSignalRow = typeof WorkflowSignalRowSchema.Type;
-
-const AgentMessageRowSchema = Schema.Struct({
-  id: Schema.String,
-  session_id: Schema.String,
-  run_id: Schema.String,
-  stage_id: Schema.String,
-  turn_index: Schema.Number,
-  role: Schema.String,
-  mode: Schema.String,
-  content_text: Schema.String,
-  attachments_json: Schema.String,
-  metadata_json: Schema.String,
-  created_at: Schema.String,
-});
-export type AgentMessageRow = typeof AgentMessageRowSchema.Type;
-
-const RunSpanRowSchema = Schema.Struct({
-  id: Schema.String,
-  trace_id: Schema.String,
-  span_id: Schema.String,
-  parent_span_id: NullableString,
-  run_id: Schema.String,
-  stage_id: Schema.String,
-  stage_kind: Schema.String,
-  status: Schema.String,
-  worker_id: NullableString,
-  session_id: NullableString,
-  started_at: Schema.String,
-  ended_at: NullableString,
-  duration_ms: Schema.Number,
-  cost_millicents: Schema.Number,
-  metadata_json: Schema.String,
-});
-export const SessionRowSchema = Schema.Struct({
-  session_id: Schema.String,
-  run_id: NullableString,
-  stage_id: NullableString,
-  protocol: Schema.String,
-  provider_id: Schema.String,
-  native_session_id: Schema.String,
-  workspace_path: NullableString,
-  parent_session_id: NullableString,
-  forked_from_turn: NullableNumber,
-  status: Schema.String,
-  created_at: Schema.String,
-  updated_at: Schema.String,
-});
-export type SessionRow = typeof SessionRowSchema.Type;
-
-export const ApprovalRowSchema = Schema.Struct({
-  id: Schema.String,
-  run_id: Schema.String,
-  factory_id: Schema.String,
-  gate_id: Schema.String,
-  mode: Schema.String,
-  status: Schema.String,
-  decision: NullableString,
-  reviewer: NullableString,
-  note: NullableString,
-  created_at: Schema.String,
-});
-export type ApprovalRow = typeof ApprovalRowSchema.Type;
-
-const ArtifactRowSchema = Schema.Struct({
-  id: Schema.String,
-  run_id: Schema.String,
-  filename: Schema.String,
-  mime_type: Schema.String,
-  backend: Schema.String,
-  storage_key: Schema.String,
-  uri: Schema.String,
-  sha256: Schema.String,
-  bytes: Schema.Number,
-  retention_class: Schema.String,
-  created_at: Schema.String,
-});
-export type ArtifactRow = typeof ArtifactRowSchema.Type;
-
-const FactoryEventRowSchema = Schema.Struct({
-  event_id: Schema.String,
-  schema_version: Schema.String,
-  event_type: Schema.String,
-  occurred_at: Schema.String,
-  source: Schema.String,
-  actor: Schema.String,
-  trace_id: NullableString,
-  run_id: NullableString,
-  factory_id: NullableString,
-  queue_id: NullableString,
-  stage_id: NullableString,
-  worker_id: NullableString,
-  session_id: NullableString,
-  payload_json: Schema.String,
-});
-export type FactoryEventRow = typeof FactoryEventRowSchema.Type;
+type RunHierarchy = AnswerOf<typeof cp.runs.getRunHierarchy>;
+export type ChildWorkflowNode = RunHierarchy["childrenTree"][number];
+export type RunActivityRow = RunHierarchy["activities"][number];
+export type AgentStreamItemRow = RunHierarchy["streamItems"][number];
+export type WorkflowSignalRow = RunHierarchy["signals"][number];
+export type AgentMessageRow = RunHierarchy["agentThread"][number];
+export type SessionRow = RunHierarchy["sessions"][number];
+export type ApprovalRow = RunHierarchy["pendingApprovals"][number];
+export type FactoryEventRow = RunHierarchy["events"][number];
+export type RunsPageData = AnswerOf<typeof cp.runTelemetry.listRuns>;
+/** A run as it is listed. */
+export type RunRow = RunsPageData["runs"][number];
 
 export const AlertRowSchema = Schema.Struct({
   id: Schema.String,
@@ -344,8 +154,8 @@ export const DashboardSnapshotDataSchema = Schema.Struct({
   workers: Schema.Array(WorkerRowSchema),
   factories: Schema.Array(FactoryRowSchema),
   alerts: Schema.Array(AlertRowSchema),
-  approvals: Schema.Array(ApprovalRowSchema),
-  recentRuns: Schema.Array(RunRowSchema),
+  approvals: cp.approvals.listApprovals.output.fields.approvals,
+  recentRuns: cp.runTelemetry.listRuns.output.fields.runs,
   totalRuns: Schema.Number,
   analytics: Schema.NullOr(DashboardAnalyticsSchema),
   runtime: Schema.NullOr(RuntimeMetricsSchema),
@@ -357,52 +167,24 @@ export const DashboardSnapshotDataSchema = Schema.Struct({
 });
 export type DashboardSnapshotData = typeof DashboardSnapshotDataSchema.Type;
 
-export const RunsPageDataSchema = Schema.Struct({
-  runs: Schema.Array(RunRowSchema),
-  nextCursor: NullableString,
-  hasMore: Schema.Boolean,
-  totalCount: Schema.Number,
-});
-export type RunsPageData = typeof RunsPageDataSchema.Type;
-export const ResumeRunResponseSchema = Schema.Struct({
-  ok: Schema.optionalKey(Schema.Boolean),
-  runId: Schema.optionalKey(Schema.String),
-  fromStage: Schema.optionalKey(Schema.String),
-  sessionId: Schema.optionalKey(NullableString),
-  messageId: Schema.optionalKey(NullableString),
-});
 /** What only a run of a typed workflow has: its journal's entries, and the workers that could carry on with it. */
 const WorkflowRunSchema = Schema.Struct({
   workflow: WorkflowRefSchema,
-  entries: Schema.Array(RunEntrySchema),
+  entries: cp.runs.listRunEntries.output.fields.entries,
   workers: Schema.Array(WorkerRowSchema),
 });
 export type WorkflowRun = typeof WorkflowRunSchema.Type;
 
-const LatestWorkflowRunSchema = Schema.Struct({ run: RunRowSchema, entries: Schema.Array(RunEntrySchema) });
+const LatestWorkflowRunSchema = Schema.Struct({
+  run: cp.runTelemetry.listRuns.output.fields.runs.value,
+  entries: cp.runs.listRunEntries.output.fields.entries,
+});
 export type LatestWorkflowRun = typeof LatestWorkflowRunSchema.Type;
 export const FactoryShapeSchema = Schema.Struct({ latest: Schema.NullOr(LatestWorkflowRunSchema) });
 
-/** GET /v1/runs/:runId/hierarchy. */
-const runHierarchyFields = {
-  run: RunRowSchema,
-  breadcrumb: Schema.Array(BreadcrumbNodeSchema),
-  childrenTree: Schema.Array(ChildWorkflowNodeSchema),
-  activities: Schema.Array(RunActivityRowSchema),
-  spans: Schema.Array(RunSpanRowSchema),
-  events: Schema.Array(FactoryEventRowSchema),
-  sessions: Schema.Array(SessionRowSchema),
-  agentThread: Schema.Array(AgentMessageRowSchema),
-  streamItems: Schema.optionalKey(Schema.Array(AgentStreamItemRowSchema)),
-  signals: Schema.optionalKey(Schema.Array(WorkflowSignalRowSchema)),
-  workflowViewConfig: Schema.optionalKey(WorkflowDetailViewConfigSchema),
-  attachments: Schema.Array(ArtifactRowSchema),
-  pendingApprovals: Schema.Array(ApprovalRowSchema),
-};
-export const RunHierarchyResponseSchema = Schema.Struct(runHierarchyFields);
-
+/** Everything the page of a run shows. */
 export const WorkflowHierarchyDataSchema = Schema.Struct({
-  ...runHierarchyFields,
+  ...cp.runs.getRunHierarchy.output.fields,
   /** Absent for a run from before workflows were code. */
   workflowRun: Schema.optionalKey(WorkflowRunSchema),
 });
@@ -587,7 +369,7 @@ export const BenchmarkSuiteDetailViewSchema = Schema.Struct({
   ),
 });
 export const EventsPageSchema = Schema.Struct({
-  events: Schema.Array(FactoryEventRowSchema),
+  events: cp.runs.getRunHierarchy.output.fields.events,
   nextCursor: NullableString,
   hasMore: Schema.Boolean,
 });

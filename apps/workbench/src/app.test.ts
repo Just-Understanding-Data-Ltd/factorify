@@ -56,7 +56,7 @@ it("a run's page is made anew for each run", () => {
 });
 
 it("counts the reviews that wait beside the queue, which opens on them", () => {
-  const review = { id: "appr_1", run_id: "run-1", factory_id: "example", gate_id: "approve", mode: "human", status: "pending", decision: null, reviewer: null, note: null, created_at: "2026-12-21T07:00:00Z" };
+  const review = { id: "appr_1", run_id: "run-1", factory_id: "example", gate_id: "approve", mode: "human", status: "pending", decision: null, reviewer: null, note: null, rewind_to_stage: null, created_at: "2026-12-21T07:00:00Z", resolved_at: null, annotation_id: null };
   HtmlScene.start(App, { route: WorkbenchRoute.Providers() })
     .loaded("approvals", [review, { ...review, id: "appr_2" }])
     .expect(HtmlLocator.role("link", { name: /^Queue/ })).toHaveText(/^Queue\s*2$/)

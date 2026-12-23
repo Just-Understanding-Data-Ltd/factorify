@@ -170,7 +170,7 @@ export const WorkflowsPage = Html.component({
                         `d${r.depth}`,
                       )
                     : null,
-                  (r.child_count ?? 0) > 0
+                  r.child_count > 0
                     ? Badge(h, { variant: "secondary", class: "font-mono text-[10px] bg-emerald-500/15 text-emerald-300" }).children(
                         `${r.child_count} sub`,
                       )

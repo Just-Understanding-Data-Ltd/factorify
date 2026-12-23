@@ -4,16 +4,13 @@ import { Effect, Layer, Schema } from "effect";
 import { Query } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import {
-  ApprovalRowSchema,
   AuditPageSchema,
   BanditsPageDataSchema,
   DashboardSnapshotDataSchema,
   EventsPageSchema,
   FactoryRowSchema,
   FactoryShapeSchema,
-  RunsPageDataSchema,
   SchedulesListDataSchema,
-  SessionRowSchema,
   WorkflowHierarchyDataSchema,
 } from "@wb/domain/types";
 import * as api from "@wb/lib/api-client";
@@ -71,7 +68,7 @@ export class FactoryShapeQuery extends Query.Service<FactoryShapeQuery>()("workb
 }
 
 export class ApprovalsQuery extends Query.Service<ApprovalsQuery>()("workbench/Approvals", {
-  success: Schema.Array(ApprovalRowSchema),
+  success: cp.approvals.listApprovals.output.fields.approvals,
   error: WorkbenchApiError,
   staleTime: "10 seconds",
   tags: [AnnotateTag, QueueTag, DashboardTag],
@@ -91,7 +88,7 @@ export class RunsListQuery extends Query.Service<RunsListQuery>()("workbench/Run
     unannotatedOnly: optBool,
     limit: optNum,
   },
-  success: RunsPageDataSchema,
+  success: cp.runTelemetry.listRuns.output,
   error: WorkbenchApiError,
   staleTime: "10 seconds",
   tags: [WorkflowsTag, QueueTag, AnnotateTag],
@@ -178,12 +175,12 @@ export class EventsLogQuery extends Query.Service<EventsLogQuery>()("workbench/E
 
 export class SessionsListQuery extends Query.Service<SessionsListQuery>()("workbench/SessionsList", {
   args: { runId: optStr },
-  success: Schema.Array(SessionRowSchema),
+  success: cp.sessions.listSessions.output.fields.sessions,
   error: WorkbenchApiError,
   staleTime: "10 seconds",
   tags: [SessionsTag],
 }) {
-  static readonly layer = this.toLayer(({ runId }) => api.listSessions(runId));
+  static readonly layer = this.toLayer((filter) => Effect.map(api.ask(cp.sessions.listSessions, filter), ({ sessions }) => sessions));
 }
 
 export class AuditLogQuery extends Query.Service<AuditLogQuery>()("workbench/AuditLog", {

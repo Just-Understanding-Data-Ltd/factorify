@@ -201,7 +201,10 @@ describe("a run's page", () => {
       .click(button("Resume"))
       // Without a protocol, because nobody picked one: the thread goes on with its own.
       .expectHas(ResumeRunCommand.make({ runId: "run_1", fromStage: "draft-1", invalidateDownstream: true, mode: "resume", prompt: "Shorter", sessionId: "s1" }).pipe(anyAnswer))
-      .resolve(ResumeRunCommand, { sessionId: "s1" })
+      .resolve(ResumeRunCommand, {
+        ok: true, runId: "run_1", fromStage: "draft-1", status: "queued", mode: "resume",
+        sessionId: "s1", parentSessionId: null, nativeSessionId: null, messageId: "msg_1", attachmentCount: 0,
+      })
       .sent(ToastProvider, toast.success({ id: "wf-turn-s1", title: sent }))
       .expect(prompt).toHaveValue("");
   });
@@ -420,7 +423,7 @@ describe("the factories card", () => {
   it("draws a workflow's latest run, which opens on a click, and says so when there is none", () => {
     const shape = () => HtmlScene.start(FactoryShape, { factoryId: "articles" });
     shape()
-      .loaded("shape", { latest: { run: waiting.run, entries: article } })
+      .loaded("shape", { latest: { run: runRow(waiting.run), entries: article } })
       .expect(attr("data-graph-node")).toHaveCount(5)
       .expect(button("How tides work")).toExist();
     shape().loaded("shape", { latest: null }).expect(text("No runs yet. The first one will show its shape.")).toExist();
@@ -438,7 +441,7 @@ describe("the control plane client", () => {
       ["/v1/runs/run_1/hierarchy", hierarchy],
       ["/v1/runs/run_1/entries", { entries }],
       ["/v1/workers", { workers: workflowRun?.workers ?? [] }],
-      ["/v1/runs", { runs: [hierarchy.run], nextCursor: null, hasMore: false, totalCount: 1 }],
+      ["/v1/runs", { runs: [runRow(hierarchy.run)], nextCursor: null, hasMore: false, totalCount: 1 }],
     ]);
     vi.stubGlobal("fetch", (url: string) => {
       const [path = ""] = url.split("?");
@@ -459,7 +462,7 @@ describe("the control plane client", () => {
   });
 
   it("reads the answers of a control plane that still sends stages and of one that no longer does", async () => {
-    const run = { ...olderRunData(), stagesJson: '[{"id":"write"}]', journal: [], activitiesByStage: {} };
+    const run = { ...olderRunData(), stagesJson: '[{"id":"write"}]' };
     const factory = { id: "clips", name: "Clips", version: "1", output_type: "video/mp4", workflow_name: null, workflow_version: null };
     for (const [hierarchy, row] of [[run, { ...factory, stages_json: "[]" }], [olderRunData(), factory]] as const) {
       vi.stubGlobal("fetch", (url: string) => Promise.resolve(Response.json(url.includes("/factories") ? { factories: [row] } : hierarchy)));

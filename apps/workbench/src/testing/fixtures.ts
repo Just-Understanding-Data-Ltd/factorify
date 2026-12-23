@@ -1,6 +1,7 @@
 /** The control plane's answers for the tests; run entries are decoded with the protocol's own schema. */
 import { Schema } from "effect";
 import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
+import { defaultWorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import type { BanditArmRow, FactoryRow, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../domain/types";
 
@@ -58,7 +59,7 @@ export const worker = (id: string, over: Partial<WorkerRow> = {}): WorkerRow => 
   ...over,
 });
 
-export const runRow = (over: Partial<RunRow> = {}): RunRow => ({
+const RUN: Omit<RunRow, "child_count"> = {
   id: "run_1",
   factory_id: "articles",
   queue_id: "default",
@@ -67,9 +68,11 @@ export const runRow = (over: Partial<RunRow> = {}): RunRow => ({
   status: "passed",
   current_stage: "",
   priority: "normal",
+  input_sha256: "ab",
   manifest_json: "{}",
   timeline_ast_json: null,
   leased_by_worker: null,
+  lease_expires_at: null,
   rubric_score: null,
   blocker_count: null,
   human_verdict: null,
@@ -80,12 +83,17 @@ export const runRow = (over: Partial<RunRow> = {}): RunRow => ({
   last_error: null,
   created_at: "2026-12-21T07:00:00Z",
   updated_at: "2026-12-21T07:01:00Z",
+  published_at: null,
   parent_run_id: null,
   parent_stage_id: null,
   root_run_id: "run_1",
   depth: 0,
-  ...over,
-});
+  not_before: null,
+  parent_close_policy: null,
+  execution_timeout_sec: null,
+};
+
+export const runRow = (over: Partial<RunRow> = {}): RunRow => ({ ...RUN, child_count: 0, ...over });
 
 export const factoryRow = (id: string, over: Partial<FactoryRow> = {}): FactoryRow => ({ id, name: id, version: "1", output_type: "text/markdown", ...over });
 
@@ -133,22 +141,27 @@ export const providerView = (providerId: string, over: Partial<ProviderCredentia
 /** The hierarchy of a run of article@1 with these entries. */
 export const workflowRunData = (
   entries: ReadonlyArray<RunEntry>,
-  over: { readonly run?: Partial<RunRow>; readonly workers?: ReadonlyArray<WorkerRow> } = {},
+  over: { readonly run?: Partial<WorkflowHierarchyData["run"]>; readonly workers?: ReadonlyArray<WorkerRow> } = {},
 ): WorkflowHierarchyData => ({
   ...olderRunData({ manifest_json: '{"workflow":{"name":"article","version":1}}', status: "running", ...over.run }),
   workflowRun: { workflow: { name: "article", version: 1 }, entries, workers: over.workers ?? [worker("studio-1")] },
 });
 
 /** The hierarchy of a finished run from before workflows were code: it has activities and spans, and no entries. */
-export const olderRunData = (over: Partial<RunRow> = {}, did: Partial<WorkflowHierarchyData> = {}): WorkflowHierarchyData => ({
-  run: runRow(over),
+export const olderRunData = (over: Partial<WorkflowHierarchyData["run"]> = {}, did: Partial<WorkflowHierarchyData> = {}): WorkflowHierarchyData => ({
+  run: { ...RUN, pass_threshold: 85, ...over },
   breadcrumb: [],
   childrenTree: [],
+  journal: [],
   activities: [],
+  activitiesByStage: {},
   spans: [],
   events: [],
   sessions: [],
   agentThread: [],
+  streamItems: [],
+  signals: [],
+  workflowViewConfig: defaultWorkflowDetailViewConfig("articles"),
   attachments: [],
   pendingApprovals: [],
   ...did,
