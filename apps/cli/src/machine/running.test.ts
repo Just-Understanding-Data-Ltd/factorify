@@ -1,7 +1,6 @@
 /** Services as their control plane sees them. The control planes here are real ones, and answer over HTTP. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { must, writeFiles } from "@factorify/testing/testing";
-import { Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { cliTests, inAMoment } from "../commands/testing";
 import { makeControlPlane } from "../control-plane";
@@ -51,8 +50,8 @@ describe("what speaks for a service", () => {
     const worker = service("worker", { FACTORIFY_URL: base.replace("127.0.0.1", "localhost"), FACTORIFY_WORKER_TOKEN: workerToken });
     /** What it hears when it asks about a run that there is not. */
     const hears = async (all: ReadonlyArray<Running>) => {
-      const answer = await attempt(workerOf(all).plane.askAs(cp.runs.diagnoseRun, { runId: "run_none" }, Schema.Json));
-      return answer !== null && typeof answer === "object" && "code" in answer ? answer.code : undefined;
+      const answer = await attempt(workerOf(all).plane.ask(cp.runs.diagnoseRun, { runId: "run_none" }));
+      return "code" in answer ? answer.code : undefined;
     };
     expect(await hears(await setup().find(worker))).toBe("unauthorized");
     const plane = service("control-plane", { FACTORIFY_PORT: String(srv.port), FACTORIFY_OPERATOR_TOKEN: operatorToken });

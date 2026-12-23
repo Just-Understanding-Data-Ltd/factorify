@@ -1,5 +1,6 @@
 import { Effect, Option, Schema } from "effect";
 import {
+  type AnswerOf,
   controlPlaneContracts as cp,
   type ControlPlaneCallOptions,
   type ControlPlaneClientError,
@@ -40,13 +41,13 @@ const controlPlane = () => makeControlPlaneClient({ baseUrl: "", fetch: (url, in
  * Call a use case and give the answer that its contract declares. The route, method and input come from
  * the control plane's own catalog too, so a call the server would refuse does not compile.
  */
-export const ask = <C extends UseCaseContract, A extends object>(
-  entry: C & { readonly output: Schema.Codec<A, object> },
+export const ask = <C extends UseCaseContract>(
+  entry: C,
   input: Input<C> & object,
   options?: ControlPlaneCallOptions,
-): Effect.Effect<A, WorkbenchApiError> =>
+): Effect.Effect<AnswerOf<C>, WorkbenchApiError> =>
   controlPlane()
-    .ask<UseCaseContract, A>(entry, filled(entry, input), options)
+    .ask<UseCaseContract & Pick<C, "output">>(entry, filled(entry, input), options)
     .pipe(Effect.mapError(toWorkbenchError(entry.http.path)), Effect.map(({ value }) => value));
 
 const UploadResponseSchema = Schema.fromJsonString(Schema.Struct({ attachment: AttachmentRefSchema }));

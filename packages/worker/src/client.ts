@@ -124,8 +124,8 @@ export const makeControlPlaneClient = (cfg: {
     within(timeoutMs, (options) => catalog.call(entry, input, options));
 
   /** The answer, as its contract declares it. */
-  const ask = <C extends UseCaseContract, A extends object>(entry: C & { readonly output: Schema.Codec<A, object> }, input: C["input"]["Encoded"], timeoutMs?: number) =>
-    Effect.map(within(timeoutMs, (options) => catalog.ask<C, A>(entry, input, options)), ({ value }) => value);
+  const ask = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], timeoutMs?: number) =>
+    Effect.map(within(timeoutMs, (options) => catalog.ask(entry, input, options)), ({ value }) => value);
 
   /** For an answer that the worker does not read. */
   const send = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], timeoutMs?: number): Effect.Effect<void, WorkerClientError> =>

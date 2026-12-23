@@ -83,22 +83,22 @@ export interface UseCaseContract {
    * field on the server; it is never part of the contract.
    */
   readonly input: Schema.Decoder<object>;
-  /** The answer of a call that succeeds. Absent for an area whose answers are not declared yet. */
-  readonly output?: Schema.Codec<object, object>;
+  /** The answer of a call that succeeds. */
+  readonly output: Schema.Codec<object, object>;
   /** What it does to the world, which `contract` asks of everything but a GET: a GET only reads. */
   readonly effects?: UseCaseEffects;
 }
 
 /** Asks for an output that reads as it is written: a client is told what is sent, so there is nothing to turn it into. */
-type PlainOutput<C> = C extends { readonly output: Schema.Codec<infer A, infer E> } ? ([E] extends [A] ? object : { readonly output: Schema.Codec<A, A> }) : object;
+type PlainOutput<A, E> = [E] extends [A] ? object : { readonly output: Schema.Codec<A, A> };
 
 /** Declare a use case's contract; the literal types (its id, method and path) are kept. */
 export const contract = <const C extends UseCaseContract>(
-  spec: C & (C["http"]["method"] extends "GET" ? object : { readonly effects: UseCaseEffects }) & PlainOutput<C>,
+  spec: C & (C["http"]["method"] extends "GET" ? object : { readonly effects: UseCaseEffects }) & PlainOutput<C["output"]["Type"], C["output"]["Encoded"]>,
 ): C => spec;
 
-/** What an operation that declares its answer answers with. */
-export type AnswerOf<C extends { readonly output: Schema.Top }> = C["output"]["Type"];
+/** What a call of an operation answers with. */
+export type AnswerOf<C extends Pick<UseCaseContract, "output">> = C["output"]["Type"];
 
 /** The area of an id: `schedules` for `schedules.create`. */
 export const useCaseArea = (id: string): string => id.split(".")[0] ?? id;

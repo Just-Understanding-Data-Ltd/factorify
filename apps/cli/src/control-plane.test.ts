@@ -1,12 +1,11 @@
 /** What a person is told when what answers is not the control plane they expect. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { run } from "@factorify/testing/testing";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { expect, it } from "vitest";
 import { makeControlPlane } from "./control-plane";
 
 const answering = (answer: () => Promise<Response>) => makeControlPlane({ baseUrl: "http://plane.example/", workerToken: "", operatorToken: "", fetch: answer });
-const Health = Schema.Struct({ version: Schema.String });
 const NOT_OURS = "What answers at http://plane.example is not a control plane of this version. Is the address right, and is it up to date?";
 
 it.each<[string, () => Promise<Response>, string, string | undefined]>([
@@ -24,10 +23,8 @@ it.each<[string, () => Promise<Response>, string, string | undefined]>([
   ],
   ["one that refuses", async () => Response.json({ error: "Run not found", code: "not_found" }, { status: 404 }), "Run not found.", "not_found"],
 ])("says so when what answers is %s", async (_, answer, message, code) => {
-  const failure = await run(Effect.flip(answering(answer).askAs(cp.admin.checkHealth, {}, Health)));
+  const failure = await run(Effect.flip(answering(answer).ask(cp.runs.listWaitingReviews, {})));
   expect({ message: failure.message, code: failure.code }).toEqual({ message, code });
-  const declared = await run(Effect.flip(answering(answer).ask(cp.runs.listWaitingReviews, {})));
-  expect({ message: declared.message, code: declared.code }).toEqual({ message, code });
 });
 
 it("tells apart live events that will be back from those it may not have", async () => {

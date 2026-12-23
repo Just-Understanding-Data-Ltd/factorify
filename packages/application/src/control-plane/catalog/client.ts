@@ -6,7 +6,7 @@
  * case's schema, so a mistake is reported without a round trip.
  */
 import { Data, Effect, Option, Schema } from "effect";
-import type { UseCaseContract } from "./contract";
+import type { AnswerOf, UseCaseContract } from "./contract";
 
 /** The fetch the client needs: a URL string and request options. */
 export type ControlPlaneFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -218,12 +218,12 @@ export const makeControlPlaneClient = (options: ControlPlaneClientOptions) => {
       if (Option.isNone(body)) return yield* fail("decode", status, text, `${entry.id}: the answer is not JSON`);
       return { status, text, body: body.value };
     });
-  const ask = <C extends UseCaseContract, A extends object>(
-    entry: C & { readonly output: Schema.Codec<A, object> },
+  const ask = <C extends UseCaseContract>(
+    entry: C,
     input: C["input"]["Encoded"],
     callOptions?: ControlPlaneCallOptions,
-  ): Effect.Effect<ControlPlaneAnswer<A>, ControlPlaneClientError> =>
-    Effect.flatMap(call<C>(entry, input, callOptions), ({ text, body, status }) =>
+  ): Effect.Effect<ControlPlaneAnswer<AnswerOf<C>>, ControlPlaneClientError> =>
+    Effect.flatMap(call(entry, input, callOptions), ({ text, body, status }) =>
       Schema.decodeUnknownEffect(entry.output)(body).pipe(
         Effect.map((value) => ({ text, value })),
         Effect.mapError(

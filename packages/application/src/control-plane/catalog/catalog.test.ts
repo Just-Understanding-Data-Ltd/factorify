@@ -81,13 +81,6 @@ describe("control-plane catalog", () => {
     ]);
   });
 
-  it("declares what it answers, but for these many operations of each area, which may only become fewer", () => {
-    const undeclared: Record<string, number> = {};
-    for (const { area, output } of controlPlaneCatalog) if (output === undefined) undeclared[area] = (undeclared[area] ?? 0) + 1;
-    expect(undeclared).toEqual({
-    });
-  });
-
   it("takes every parameter in a route's path as an input", () => {
     for (const { id, http, input } of controlPlaneCatalog) {
       const parameters = Array.from(http.path.matchAll(/:([A-Za-z]+)/g), (match) => match[1]);

@@ -101,7 +101,7 @@ interface UseCaseSpec<K extends keyof ControlPlaneDeps, I, E, O extends S & A, S
   readonly http: UseCaseHttp<S>;
   readonly input: Schema.Codec<I, E>;
   /** What `run` returns has to fit it. */
-  readonly output?: Schema.Codec<A, object>;
+  readonly output: Schema.Codec<A, object>;
   /** The services it uses. `run` receives exactly these, so a test supplies only them. */
   readonly deps: ReadonlyArray<K>;
   /**
@@ -159,10 +159,10 @@ export const useCase = <K extends keyof ControlPlaneDeps, I, E, O extends S & A,
   spec: UseCaseSpec<K, I, E, O, S, A>,
 ): ControlPlaneUseCase<K, I, E, O, S, A> => {
   const checkPrecondition = (deps: ControlPlaneDeps, raw: object) => spec.precondition?.(deps, raw) ?? Effect.void;
-  const declared = (answer: O): Effect.Effect<object, ControlPlaneError> =>
-    spec.output === undefined
-      ? Effect.succeed(answer)
-      : Schema.decodeUnknownEffect(spec.output)(answer).pipe(Effect.mapError((error) => refuse("external_error", `${spec.id}: the answer is not as declared: ${error.message}`)));
+  const declared = (answer: O): Effect.Effect<A, ControlPlaneError> =>
+    Schema.decodeUnknownEffect(spec.output)(answer).pipe(
+      Effect.mapError((error) => refuse("external_error", `${spec.id}: the answer is not as declared: ${error.message}`)),
+    );
   return {
     ...spec,
     area: useCaseArea(spec.id),

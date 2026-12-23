@@ -17,8 +17,8 @@ export interface ControlPlaneMcpTool {
   readonly title: string;
   readonly description: string;
   readonly inputSchema: ObjectJsonSchema;
-  /** What a call that succeeds answers, for a use case that declares it. */
-  readonly outputSchema?: ObjectJsonSchema;
+  /** What a call that succeeds answers. */
+  readonly outputSchema: ObjectJsonSchema;
   readonly annotations: {
     readonly title: string;
     readonly readOnlyHint: boolean;
@@ -58,7 +58,7 @@ export const deriveControlPlaneMcpTools = (): ReadonlyArray<ControlPlaneMcpTool>
       title,
       description: `${entry.summary} ${useCaseNotes(entry)}`,
       inputSchema: objectJsonSchema(entry.input),
-      ...(entry.output === undefined ? {} : { outputSchema: objectJsonSchema(entry.output) }),
+      outputSchema: objectJsonSchema(entry.output),
       annotations: {
         title,
         readOnlyHint: entry.effects.readOnly,

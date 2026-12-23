@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
 import { CONTROL_PLANE_ENDPOINTS, buildOpenApiSpec, renderInstrumentationMarkdown, renderWorkerApiMarkdown } from "./api-docs";
 import { renderInvariantDocs } from "./invariant-docs";
-import { RESPONSE_EXAMPLES } from "./api-docs-responses";
 
 describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () => {
   const repoRoot = resolve(import.meta.dirname, "../../..");
@@ -84,10 +83,5 @@ describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () 
     expect(spec.paths["/v1/comparisons"]).toMatchObject({ post: { responses: { 200: answer, 201: answer } } });
     expect(spec.paths["/v1/comparisons"]).not.toHaveProperty("post.responses.409.content");
     expect(spec.components.schemas["ComparisonsOpenOutput"]).toHaveProperty("required", ["ok", "comparisonId", "created"]);
-  });
-
-  it("gives a response example only for operations that do not declare their answer", () => {
-    const ids = new Set(controlPlaneCatalog.filter(({ output }) => output === undefined).map(({ id }) => id));
-    expect(Object.keys(RESPONSE_EXAMPLES).filter((id) => !ids.has(id))).toEqual([]);
   });
 });

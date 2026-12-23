@@ -1,6 +1,7 @@
 /** The control plane, as the CLI talks to it. */
 import * as Undici from "@effect/platform-node/Undici";
 import {
+  type AnswerOf,
   type ControlPlaneAnswer,
   type ControlPlaneCallOptions,
   type ControlPlaneClientError,
@@ -87,23 +88,8 @@ export const makeControlPlane = (options: {
     baseUrl,
     call,
     /** A call whose answer is shown to a person: as text and as its contract declares it, or why there is none in words. */
-    ask: <C extends UseCaseContract, A extends object>(entry: C & { readonly output: Schema.Codec<A, object> }, input: C["input"]["Encoded"]): Effect.Effect<ControlPlaneAnswer<A>, CommandFailure> =>
-      Effect.suspend(() => client.ask<C, A>(entry, input, optionsOf(entry))).pipe(Effect.mapError((error) => inWords(baseUrl, error))),
-    /** The same for a contract that does not declare its answer yet: `answer` says what it is. */
-    askAs: <C extends UseCaseContract, A, I>(
-      entry: C,
-      input: C["input"]["Encoded"],
-      answer: Schema.Codec<A, I>,
-    ): Effect.Effect<ControlPlaneAnswer<A>, CommandFailure> =>
-      call(entry, input).pipe(
-        Effect.mapError((error) => inWords(baseUrl, error)),
-        Effect.flatMap(({ text, body }) =>
-          Schema.decodeUnknownEffect(answer)(body).pipe(
-            Effect.map((value) => ({ text, value })),
-            Effect.mapError(() => refuse(`What answers at ${baseUrl} is not a control plane of this version. Is the address right, and is it up to date?`)),
-          ),
-        ),
-      ),
+    ask: <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"]): Effect.Effect<ControlPlaneAnswer<AnswerOf<C>>, CommandFailure> =>
+      Effect.suspend(() => client.ask(entry, input, optionsOf(entry))).pipe(Effect.mapError((error) => inWords(baseUrl, error))),
     /** Why nothing came of a call that this did not make. */
     silent: (why: string) => silent(baseUrl, why),
     /** The live events, as the control plane writes them. Whoever takes them has to read or cancel them. */
