@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { ServiceAccountSchema } from "@domains/auth/api";
 import { contract, DELETE, WRITE } from "./contract";
 
 export const listServiceAccounts = contract({
@@ -7,6 +8,7 @@ export const listServiceAccounts = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/service-accounts" },
   input: Schema.Struct({}),
+  output: Schema.Struct({ accounts: Schema.Array(ServiceAccountSchema) }),
 });
 
 export const createServiceAccount = contract({
@@ -19,7 +21,13 @@ export const createServiceAccount = contract({
     successStatus: 201,
     otherStatuses: { 409: "An account of that name is active: revoke it first" },
   },
-  input: Schema.Struct({ name: Schema.String, role: Schema.Literals(["operator", "worker"]) }),
+  input: Schema.Struct({ name: Schema.String, role: ServiceAccountSchema.fields.role }),
+  output: Schema.Struct({
+    ok: Schema.Literal(true),
+    account: ServiceAccountSchema,
+    /** Kept nowhere: the control plane stores only its hash. */
+    tokenOnce: Schema.String,
+  }),
   effects: WRITE,
 });
 
@@ -29,6 +37,7 @@ export const revokeServiceAccount = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/service-accounts/:accountId" },
   input: Schema.Struct({ accountId: Schema.String }),
+  output: Schema.Struct({ ok: Schema.Literal(true), account: ServiceAccountSchema }),
   effects: DELETE,
 });
 

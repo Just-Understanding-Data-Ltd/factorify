@@ -7,11 +7,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newHexId, refuse } from "@factorify/runtime";
 import { serviceAccounts } from "./schema";
-
-export type ServiceAccountRole = (typeof serviceAccounts.$inferSelect)["role"];
-
-/** An account as anyone may see it: never its hash. */
-export type ServiceAccount = Omit<typeof serviceAccounts.$inferSelect, "token_sha256" | "tenant_id">;
+import type { ServiceAccount } from "./service-account-schema";
 
 /** How a service account's token starts, so a leaked one is easy to recognise. */
 const TOKEN_PREFIX = "fcp_";
@@ -42,7 +38,7 @@ export const makeServiceAccounts = (db: ControlPlaneSqlite) => ({
   /** Create an account and its token, which is returned here and nowhere else. */
   create: (input: {
     readonly name: string;
-    readonly role: ServiceAccountRole;
+    readonly role: ServiceAccount["role"];
   }): Effect.Effect<{ readonly account: ServiceAccount; readonly tokenOnce: string }, ControlPlaneError> =>
     Effect.gen(function* () {
       const name = input.name.trim();

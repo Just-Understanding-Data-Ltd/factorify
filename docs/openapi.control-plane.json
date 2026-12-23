@@ -6203,6 +6203,68 @@
           "factoryId"
         ]
       },
+      "ServiceAccountsListOutput": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "operator",
+                    "worker"
+                  ]
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "last_used_at": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "revoked_at": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "role",
+                "created_at",
+                "last_used_at",
+                "revoked_at"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "accounts"
+        ],
+        "additionalProperties": true
+      },
       "ServiceAccountsCreateInput": {
         "type": "object",
         "properties": {
@@ -6221,6 +6283,142 @@
           "name",
           "role"
         ]
+      },
+      "ServiceAccountsCreateOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "account": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "operator",
+                  "worker"
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "last_used_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "revoked_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "role",
+              "created_at",
+              "last_used_at",
+              "revoked_at"
+            ],
+            "additionalProperties": true
+          },
+          "tokenOnce": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "account",
+          "tokenOnce"
+        ],
+        "additionalProperties": true
+      },
+      "ServiceAccountsRevokeOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "account": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "operator",
+                  "worker"
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "last_used_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "revoked_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "role",
+              "created_at",
+              "last_used_at",
+              "revoked_at"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "ok",
+          "account"
+        ],
+        "additionalProperties": true
       },
       "SessionsUpsertInput": {
         "type": "object",
@@ -12078,7 +12276,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceAccountsListOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -12118,7 +12323,14 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceAccountsCreateOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -12163,7 +12375,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceAccountsRevokeOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
