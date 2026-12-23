@@ -68,6 +68,30 @@ describe("reviews", () => {
     expect(yield* decide("human_approval:ok")).toMatchObject({ nextRunStatus: "queued" });
   })));
 
+  // @spec INV-DUR-029
+  it("refuses a decision that cannot be read, and the review waits on", () => Effect.runPromise(Effect.gen(function* () {
+    const unreadable = ['{"decision":"lgtm"}', '{"decision":"approved","tags":"good"}', '{"decision":"approved","note":null}', "{}"];
+    const decide = (signalName: string, payloadJson: string, wakeRun: boolean) =>
+      sendRunSignal.run(t.deps, { runId: "r1", signalName, sender: "bob", payloadJson, wakeRun });
+    const refuseAll = Effect.fnUntraced(function* () {
+      for (const payload of unreadable) {
+        for (const name of ["human_approval", "human_approval:ok"]) {
+          for (const wake of [true, false]) expect(yield* t.code(decide(name, payload, wake)), `${name} ${payload}`).toBe("bad_request");
+        }
+      }
+    });
+    const run = yield* t.begin("r1");
+    yield* refuseAll();
+    expect(yield* t.deps.workflow.listSignalsForRun("r1")).toEqual([]);
+    yield* run.ask(review("ok"));
+    yield* run.waitFor("ok");
+    yield* refuseAll();
+    expect(yield* t.deps.workflow.listSignalsForRun("r1")).toMatchObject([{ signal_name: "human_approval:ok", status: "waiting" }]);
+    expect(yield* t.deps.workflow.listPendingApprovals()).toHaveLength(1);
+    expect(t.runRow("r1").status).toBe("waiting-human-review");
+    expect(yield* decide("human_approval", '{"decision":"approved"}', false)).toMatchObject({ nextRunStatus: "queued" });
+  })));
+
   // @spec INV-WF-015
   it("lets the factory's rule approve good work at once, and holds work nothing judged", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1", "auto");
@@ -183,6 +207,13 @@ describe("timers", () => {
 });
 
 describe("signals", () => {
+  // @spec INV-DUR-029
+  it("may not have the name a reviewer's decision is sent under", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    expect(yield* t.code(run.ask(signal("human_approval")))).toBe("bad_request");
+    expect(yield* t.journal("r1")).toEqual(["write:completed"]);
+  })));
+
   // @spec INV-WF-017
   it("consumes buffered signals in the order they were sent, one for each entry", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");

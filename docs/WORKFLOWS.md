@@ -285,7 +285,7 @@ yield* sleep("cooldown", "3 hours");
 const reply = yield* waitForSignal("reply", Schema.Struct({ ok: Schema.Boolean }));
 ```
 
-A waiting run holds no worker, and a restart does not lose the time that has passed. To give up after a while, race the two with `Effect.raceFirst`. A signal that comes early is kept:
+A waiting run holds no worker, and a restart does not lose the time that has passed. To give up after a while, race the two with `Effect.raceFirst`. A signal can have any name but `human_approval`, which a review is decided with. One that comes early is kept:
 
 ```sh
 pnpm factorify cp signals.send --runId <runId> --signalName reply --payloadJson '{"ok":true}'

@@ -246,13 +246,14 @@ describe("durable workflow approval gates", () => {
     expect(annotationsFor(raw, "r1").map((a) => a.ai_passed)).toEqual([null]);
   });
 
-  it("ignores an approval signal whose payload holds no decision", async () => {
+  // @spec INV-DUR-029
+  it("refuses an approval signal whose payload holds no decision", async () => {
     const { raw, db } = openDb();
     const workflow = makeDurableWorkflow(db);
     seedRun(raw, { id: "r1" });
     holdAtReview(db, { runId: "r1", gateId: "final" });
-    const sent = await run(workflow.sendSignal({ limits: signalLimits, runId: "r1", signalName: "human_approval", payloadJson: '{"decision":"maybe"}' }));
-    expect(sent).toMatchObject({ matchedWaiter: true, resolvedApprovalId: null, nextRunStatus: null });
+    const sent = workflow.sendSignal({ limits: signalLimits, runId: "r1", signalName: "human_approval", payloadJson: '{"decision":"maybe"}' });
+    expect(await failureCode(sent)).toBe("bad_request");
     expect(await run(workflow.listPendingApprovals())).toHaveLength(1);
     expect(annotationsFor(raw, "r1")).toEqual([]);
   });

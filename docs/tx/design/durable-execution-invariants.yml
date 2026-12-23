@@ -194,7 +194,7 @@ invariants:
     subsystem: child-runs
     test_ref: packages/domains/factory-runs/src/child-runs.test.ts
   - id: INV-DUR-029
-    rule: "When a reviewer's decision is sent as a signal and no review of the run waits for it, the control plane shall refuse it with conflict and store nothing, so that a decision is never kept for work the reviewer has not seen."
+    rule: "When a reviewer's decision is sent as a signal and no review of the run waits for it, the control plane shall refuse it with conflict; when a signal named human_approval or human_approval:<review> holds no decision that can be read, it shall refuse it with bad_request. Either way it shall store nothing, use up no waiter and wake no run, so that nobody thinks a decision was taken that was not. When a workflow asks for a signal of its own by the name human_approval, it shall refuse that with bad_request too."
     enforcement: integration_test
     subsystem: approvals
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts

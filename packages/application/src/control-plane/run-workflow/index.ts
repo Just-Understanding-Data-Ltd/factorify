@@ -59,6 +59,7 @@ import {
   type FinishRunReply,
   type FinishStepInput,
   type FinishStepReply,
+  HUMAN_APPROVAL_SIGNAL,
   type LeaveRunInput,
   type LeaveRunReply,
   MAX_ENTRY_VALUE_CHARS,
@@ -331,6 +332,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         return {};
       }
       case "signal": {
+        if (wait.name === HUMAN_APPROVAL_SIGNAL) return refuse("bad_request", `"${wait.name}" is how a review is decided. Give the signal another name`);
         const row = startEntry(orm, entry);
         if (!takeBufferedSignal(orm, row, at)) registerSignalWaiter(orm, row, at);
         return {};

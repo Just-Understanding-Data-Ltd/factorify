@@ -272,6 +272,9 @@ export type StopStepReply = typeof StopStepReplySchema.Type;
 
 // Waits: anything the run may have to be put down for.
 
+/** The signal that a reviewer's decision is sent as. A workflow's own signals may not have its name. */
+export const HUMAN_APPROVAL_SIGNAL = "human_approval";
+
 export const WaitSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("review"),

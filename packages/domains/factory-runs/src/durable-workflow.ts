@@ -23,10 +23,10 @@
 import { and, asc, count, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { attempt, ControlPlaneError, type ControlPlaneSqlite, decodeJson, inTransaction, refuse } from "@factorify/runtime";
-import type { RunEntry } from "@factorify/sdk/protocol";
+import { HUMAN_APPROVAL_SIGNAL, type RunEntry } from "@factorify/sdk/protocol";
 import { applyApprovalDecision, type ApprovalGate, checkDecision, withRewindTarget } from "./approval-gates";
 import { runStatus } from "./control-plane-runs";
-import { type ApprovalDecision, HUMAN_APPROVAL_SIGNAL, isHumanApprovalSignal, parseHumanApprovalSignalPayload } from "./human-approval";
+import { type ApprovalDecision, isHumanApprovalSignal, parseHumanApprovalSignalPayload } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { wakeForAnswer } from "./run-state-machine";
 import { TERMINAL_RUN_STATUSES } from "./run-status";
@@ -161,6 +161,28 @@ const pendingGateForSignal = (
     .get();
 };
 
+/** A human-approval signal as the decision of a review that waits, with what a rewind forgets. Kept for later, it would approve work nobody has seen. */
+const readDecision = (
+  db: ControlPlaneSqlite,
+  sent: {
+    readonly runId: string;
+    readonly signalName: string;
+    readonly payloadJson: string;
+    readonly sender: string;
+    readonly note: string | null;
+    readonly linkedApprovalId: string | null;
+    readonly at: string;
+  },
+) => {
+  const given = parseHumanApprovalSignalPayload(sent.payloadJson, sent.sender, sent.note ?? undefined);
+  if (!given) return refuse("bad_request", `The payload of "${sent.signalName}" is not a review decision`);
+  const gate = pendingGateForSignal(db, sent.runId, sent.signalName, sent.linkedApprovalId);
+  if (!gate) return refuse("conflict", `No review of run "${sent.runId}" waits for this decision`);
+  const decision = withRewindTarget(db, gate, given);
+  const rewind = checkDecision(db, gate, decision, sent.at);
+  return rewind instanceof ControlPlaneError ? rewind : { gate, decision, rewind };
+};
+
 /** The durable workflow service on the control-plane database. */
 export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
   /** A run's signals, newest first (at most 200). */
@@ -177,13 +199,14 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
 
   /**
    * Send a durable signal to a run: fulfil the oldest matching waiter, or buffer it as delivered.
-   * A human-approval signal (or one answering an approval waiter) with a valid decision resolves
-   * the matching pending gate in the same transaction. `wakeRun` re-queues a paused or
+   * A human-approval signal is a reviewer's decision: it resolves the matching pending gate in the same
+   * transaction. `wakeRun` re-queues a paused or
    * review-held run when no gate was resolved, and takes its pending review back. A request id the run already holds returns that
    * signal and writes nothing. `payload_too_large` when the payload exceeds the limit, or when the
    * send would buffer a new signal on a run already holding the maximum open (waiting or delivered).
    * `conflict`, storing nothing, when the run is finished, when no review waits for the decision,
-   * or when the decision's run no longer waits for review (the gate is superseded); `bad_request` for a rewind to a stage the run lacks.
+   * or when the decision's run no longer waits for review (the gate is superseded); `bad_request` for a
+   * payload that is no decision, and for a rewind to a step the run lacks.
    */
   sendSignal: (params: SendSignalParams): Effect.Effect<SendSignalResult, ControlPlaneError> =>
     Effect.gen(function* () {
@@ -230,19 +253,10 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
         if (!waiting && openSignalCount(tx, params.runId) >= params.limits.maxOpenSignalsPerRun) {
           return refuse("payload_too_large", `Run "${params.runId}" already holds ${params.limits.maxOpenSignalsPerRun} open signals`);
         }
-        const linkedApprovalId = waiting?.approval_id ?? null;
-        const given =
-          isHumanApprovalSignal(signalName) || linkedApprovalId !== null
-            ? parseHumanApprovalSignalPayload(payloadJson, sender, note ?? undefined)
-            : null;
-        const gate = given ? pendingGateForSignal(tx, params.runId, signalName, linkedApprovalId) : undefined;
-        // Kept for later, it would approve work nobody has seen, or be forgotten while a reviewer thinks it was taken.
-        if (given && !gate && !waiting) {
-          return refuse("conflict", `No review of run "${params.runId}" waits for this decision`);
-        }
-        const decision = given && gate ? withRewindTarget(tx, gate, given) : given;
-        const rewind = decision && gate ? checkDecision(tx, gate, decision, at) : undefined;
-        if (rewind instanceof ControlPlaneError) return rewind;
+        const answer = isHumanApprovalSignal(signalName)
+          ? readDecision(tx, { runId: params.runId, signalName, payloadJson, sender, note, linkedApprovalId: waiting?.approval_id ?? null, at })
+          : undefined;
+        if (answer instanceof ControlPlaneError) return answer;
 
         const signal = deliverSignal(
           tx,
@@ -250,7 +264,8 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
           { runId: params.runId, signalName, payloadJson, sender, note, stageId: params.stageId, requestId },
           at,
         );
-        if (decision && gate) {
+        if (answer) {
+          const { gate, decision, rewind } = answer;
           const { events, nextStatus } = applyApprovalDecision(tx, gate, decision, rewind, at);
           tx.update(workflowSignals).set({ approval_id: gate.id }).where(eq(workflowSignals.id, signal.id)).run();
           return {

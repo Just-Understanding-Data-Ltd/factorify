@@ -7,6 +7,7 @@ import {
   type EntryKind,
   type EntryOutcome,
   type Feedback,
+  HUMAN_APPROVAL_SIGNAL,
   isNote,
   MAX_ENTRY_VALUE_CHARS,
   MAX_TIMER_MS,
@@ -257,6 +258,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           if (!asked && wait.kind === "timer" && !(wait.durationMs >= 0 && wait.durationMs <= MAX_TIMER_MS)) {
             return refuse(`Timer "${wait.name}" lasts ${wait.durationMs} ms; use 0 to ${MAX_TIMER_MS}`);
           }
+          if (!asked && wait.kind === "signal" && wait.name === HUMAN_APPROVAL_SIGNAL) return refuse(`"${wait.name}" is how a review is decided`);
           const entry = asked ?? started(wait.name, wait.kind, wait);
           if (!asked && wait.kind === "review" && passesByRule()) {
             finish(entry, { ok: true, value: { by: "system:auto_approve", note: "Auto-approved", automatic: true } });

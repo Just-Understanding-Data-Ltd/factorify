@@ -333,6 +333,14 @@ export const journalRules: ReadonlyArray<JournalRule> = [
     }),
   },
   {
+    rule: "a signal may not have the name that a reviewer's decision is sent under",
+    check: Effect.fnUntraced(function* (open, same) {
+      const run = yield* (yield* open()).claim;
+      same(yield* refusal(run.askWait(signal("human_approval"))), "refused");
+      same(yield* run.askWait(review("human_approval")), { state: "waiting" });
+    }),
+  },
+  {
     rule: "a timer rings when its time has passed, and a time that is none is refused",
     check: Effect.fnUntraced(function* (open, same) {
       const trial = yield* open();
