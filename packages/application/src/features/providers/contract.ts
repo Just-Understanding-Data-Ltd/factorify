@@ -41,7 +41,7 @@ export const pollOAuthFlows = contract({
 
 export const reportOAuthProgress = contract({
   id: "providers.reportOAuth",
-  summary: "Record a worker's progress on a sign-in flow and the sign-in state and models it found for each provider.",
+  summary: "Record a worker's progress on a sign-in flow, and for each provider the sign-in state, the models and what is left of the limits it found.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/oauth/update" },
   input: WorkerOAuthReportSchema,
@@ -51,7 +51,7 @@ export const reportOAuthProgress = contract({
 
 export const listProviders = contract({
   id: "providers.list",
-  summary: "List every provider with its sign-in state and its models, each with the settings it takes. Keys appear only as a masked hint.",
+  summary: "List every provider with its sign-in state, what is left of its limits and its models, each with the settings it takes. Keys appear only as a masked hint.",
   auth: "tailscale-operator",
   alsoFor: "workers",
   http: { method: "GET", path: "/v1/providers" },

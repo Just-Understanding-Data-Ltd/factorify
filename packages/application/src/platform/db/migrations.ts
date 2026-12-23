@@ -739,6 +739,8 @@ const PROVIDER_CREDENTIALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string
   ["models_json", "TEXT"],
   ["models_reported_at", "TEXT"],
   ["models_worker_id", "TEXT"],
+  ["limits_json", "TEXT"],
+  ["limits_reported_at", "TEXT"],
 ];
 
 const WEBHOOK_DELIVERIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["signed_sha256", "TEXT"]];

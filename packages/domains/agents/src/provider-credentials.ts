@@ -5,26 +5,24 @@
  * view, log line or error carries a key or its ciphertext.
  */
 import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or } from "drizzle-orm";
-import { type Effect, Option, Schema } from "effect";
+import type { Effect } from "effect";
 import { currentProtocol, infoForProtocol, PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, refuse, type SecretsCipher } from "@factorify/runtime";
-import {
-  type CreateProviderInput,
-  type OAuthFlowStatus,
-  type PublicOAuthFlowView,
-  type PublicProviderView,
-  ReportedModelsSchema,
-  type UpdateProviderInput,
-  type WorkerCredentials,
-  type WorkerOAuthPoll,
-  type WorkerOAuthReport,
+import { offeredBy, remainingOf, storeReports } from "./provider-reports";
+import type {
+  CreateProviderInput,
+  OAuthFlowStatus,
+  PublicOAuthFlowView,
+  PublicProviderView,
+  UpdateProviderInput,
+  WorkerCredentials,
+  WorkerOAuthPoll,
+  WorkerOAuthReport,
 } from "./provider-schemas";
 import { providerCredentials, providerOAuthFlows } from "./schema";
 
 type ProviderCredentialRow = typeof providerCredentials.$inferSelect;
 type ProviderOAuthFlowRow = typeof providerOAuthFlows.$inferSelect;
-
-const decodeReportedModels = Schema.decodeUnknownOption(Schema.fromJsonString(ReportedModelsSchema));
 
 const DEFAULT_PROVIDERS = PROVIDER_CATALOG.map((provider) => ({
   provider_id: provider.id,
@@ -66,11 +64,6 @@ const toFlowView = (row: ProviderOAuthFlowRow): PublicOAuthFlowView => ({
   updatedAt: row.updated_at,
 });
 
-const toModels = (row: ProviderCredentialRow): NonNullable<PublicProviderView["offered"]> | null => {
-  const reported = Option.getOrUndefined(decodeReportedModels(row.models_json));
-  return reported && row.models_reported_at ? { ...reported, reportedAt: row.models_reported_at, workerId: row.models_worker_id } : null;
-};
-
 /** Whether a provider is signed in, with the sign-in that `shownFlowFor` gives. */
 const signInOf = (
   row: ProviderCredentialRow,
@@ -104,7 +97,8 @@ const toPublicView = (
   oauthAccount: row.oauth_account,
   updatedAt: row.updated_at,
   ...signInOf(row, flow),
-  offered: toModels(row),
+  offered: offeredBy(row),
+  remaining: remainingOf(row, Date.now()),
 });
 
 /** A trimmed optional text field: absent keeps `current`, blank or null clears it. */
@@ -463,7 +457,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
         return { pendingFlows: pending, submittedCodes, cancelledFlowIds, openFlowIds: open.map(({ flowId }) => flowId), instances };
       }),
 
-    /** Record a worker's progress on a flow, and the sign-in state and the models it found for each provider. */
+    /** Record a worker's progress on a flow, and the sign-in state, the models and what is left of the limits it found for each provider. */
     updateOAuthFlowFromWorker: (input: WorkerOAuthReport): Effect.Effect<void, ControlPlaneError> =>
       inTransaction(db, (tx) => {
         const ts = new Date().toISOString();
@@ -484,13 +478,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
             )
             .run();
         }
-        for (const { providerId, models, fallbackOptions } of input.providerModels ?? []) {
-          // Not a change of its settings, so updated_at stays: it is the revision that workers go by.
-          tx.update(providerCredentials)
-            .set({ models_json: JSON.stringify({ models, fallbackOptions }), models_reported_at: ts, models_worker_id: input.workerId ?? null })
-            .where(eq(providerCredentials.provider_id, providerId))
-            .run();
-        }
+        storeReports(tx, input, ts);
       }),
   };
 };

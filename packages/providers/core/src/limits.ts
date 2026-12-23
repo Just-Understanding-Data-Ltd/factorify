@@ -14,6 +14,7 @@ export interface SaidLimit extends Pick<ProviderLimit, "models"> {
 const HOUR = 60;
 const DAY = 24 * HOUR;
 const WEEK = 7 * DAY;
+const YEAR = 366 * DAY;
 
 const counted = (count: number, unit: string): string => `${count} ${unit}${count === 1 ? "" : "s"}`;
 
@@ -33,12 +34,12 @@ const isoOf = (time: string | number): string | undefined =>
     Option.getOrUndefined,
   );
 
-/** The limits that can be told of: one of an unknown length, or of which nobody knows how much is used, says nothing. */
+/** The limits that can be told of: one of no known length, or of which nobody knows how much is used, says nothing. */
 export const limitsFrom = (said: ReadonlyArray<SaidLimit>): ReadonlyArray<ProviderLimit> =>
   said.flatMap(({ periodMinutes, usedPct, resetsAt, models }) => {
     // Codex says 299 minutes for five hours.
     const minutes = Math.round((periodMinutes ?? 0) / 5) * 5;
-    if (!(minutes > 0) || typeof usedPct !== "number" || Number.isNaN(usedPct)) return [];
+    if (!(minutes > 0 && minutes <= YEAR) || typeof usedPct !== "number" || Number.isNaN(usedPct)) return [];
     const restart = resetsAt ? isoOf(resetsAt) : undefined;
     return [
       {

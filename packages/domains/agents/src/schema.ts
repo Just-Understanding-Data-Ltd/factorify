@@ -30,6 +30,9 @@ export const providerCredentials = sqliteTable("provider_credentials", {
   models_json: text("models_json"),
   models_reported_at: text("models_reported_at"),
   models_worker_id: text("models_worker_id"),
+  /** What a worker whose agent can tell last found to be left of its limits (an array of ProviderLimitSchema). */
+  limits_json: text("limits_json"),
+  limits_reported_at: text("limits_reported_at"),
 });
 
 export const providerOAuthFlows = sqliteTable(

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { OptionDescriptorSchema, ProviderModelSchema } from "@factorify/provider-core/model";
+import { OptionDescriptorSchema, ProviderLimitSchema, ProviderModelSchema } from "@factorify/provider-core/model";
 
 const optionalText = Schema.optionalKey(Schema.String);
 const nullableText = Schema.NullOr(Schema.String);
@@ -36,6 +36,9 @@ export const ReportedModelsSchema = Schema.Struct({
   fallbackOptions: Schema.Array(OptionDescriptorSchema),
 });
 
+/** What is left of an instance's limits. None when nothing limits it, as when a key pays. */
+const ReportedLimits = { limits: Schema.Array(ProviderLimitSchema) };
+
 /** A provider as an operator sees it: of its key, only that there is one and how it ends. */
 export const PublicProviderViewSchema = Schema.Struct({
   providerId: Schema.String,
@@ -58,6 +61,20 @@ export const PublicProviderViewSchema = Schema.Struct({
   failedOAuthFlow: Schema.optionalKey(Schema.NullOr(PublicOAuthFlowViewSchema)),
   /** As last reported by a worker that has the agent; null until one has. Absent from an older control plane. */
   offered: Schema.optionalKey(Schema.NullOr(Schema.Struct({ ...ReportedModelsSchema.fields, reportedAt: Schema.String, workerId: nullableText }))),
+  /**
+   * What is left now of its subscription's limits, by the last report of a worker whose agent can tell; null until
+   * there is one. A limit that has started again since is full. Absent from an older control plane.
+   */
+  remaining: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        ...ReportedLimits,
+        reportedAt: Schema.String,
+        /** Whether the report is recent enough to say anything about now. */
+        isCurrent: Schema.Boolean,
+      }),
+    ),
+  ),
 }).annotate({ identifier: "Provider" });
 export type PublicProviderView = typeof PublicProviderViewSchema.Type;
 
@@ -140,5 +157,7 @@ export const WorkerOAuthReportSchema = Schema.Struct({
   ),
   workerId: optionalText,
   providerModels: Schema.optionalKey(Schema.Array(Schema.Struct({ providerId: Schema.String, ...ReportedModelsSchema.fields }))),
+  /** Only of providers whose agent said. An older control plane passes over it. */
+  providerLimits: Schema.optionalKey(Schema.Array(Schema.Struct({ providerId: Schema.String, ...ReportedLimits }))),
 });
 export type WorkerOAuthReport = typeof WorkerOAuthReportSchema.Type;

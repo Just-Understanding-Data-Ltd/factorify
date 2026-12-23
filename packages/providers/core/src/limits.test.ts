@@ -1,5 +1,7 @@
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { limitsFrom } from "./limits";
+import { ProviderLimitSchema } from "./model";
 
 const WEEK = 10_080;
 const only = (said: Parameters<typeof limitsFrom>[0][number]) => limitsFrom([said])[0];
@@ -34,7 +36,13 @@ describe("the limits an agent tells of", () => {
   });
 
   it("leave out one that does not say how much is used, or of how long", () => {
-    expect(limitsFrom([{ periodMinutes: WEEK, usedPct: null }, { periodMinutes: null, usedPct: 1 }, { periodMinutes: 0, usedPct: 1 }, { periodMinutes: WEEK, usedPct: Number.NaN }])).toEqual([]);
+    for (const usedPct of [null, undefined, Number.NaN]) expect(only({ periodMinutes: WEEK, usedPct })).toBeUndefined();
+    for (const periodMinutes of [null, undefined, 0, -300, Infinity, 400 * 1440]) expect(only({ periodMinutes, usedPct: 1 })).toBeUndefined();
+  });
+
+  it("are all such that the control plane takes them", () => {
+    const said = [{ periodMinutes: 366 * 1440, usedPct: -Infinity }, { periodMinutes: 3, usedPct: Infinity, resetsAt: Date.UTC(2027, 2, 1) }];
+    expect(limitsFrom(said).filter(Schema.is(ProviderLimitSchema))).toHaveLength(2);
   });
 
   it("keep the models they are for", () => {

@@ -58,10 +58,9 @@ export const ProviderLimitSchema = Schema.Struct({
       isUsual: Schema.optionalKey(Schema.Boolean),
     }),
   ),
-  /** From one start to the next. */
-  periodMinutes: Schema.Finite,
-  /** From 0 to 100. */
-  remainingPct: Schema.Finite,
+  /** From one start to the next: up to a year. */
+  periodMinutes: Schema.Finite.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 366 * 24 * 60 }))),
+  remainingPct: Schema.Finite.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
   /** When it starts again, as an ISO time. Absent when the agent gives none, as for a limit nothing has used. */
   resetsAt: Schema.optionalKey(Schema.String),
 });
