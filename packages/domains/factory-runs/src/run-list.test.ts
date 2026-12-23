@@ -5,7 +5,7 @@ import { runAiPassed } from "./control-plane-runs";
 import { findRun, findRunRow, isRunBucket, makeRunList, RUN_BUCKETS, type RunListFilter } from "./run-list";
 import { RUN_STATUSES } from "./run-status";
 import { noteName } from "@factorify/sdk/protocol";
-import { openAttempt } from "./run-attempts";
+import { closeAttempt, openAttempt } from "./run-attempts";
 import { startEntry } from "./run-entries";
 import { approvalGates, workflowJournal } from "./schema";
 import { createWorkflowJournalFactory, insertRuns, openDurableWorkflowDb, type RunRow } from "./testing";
@@ -117,6 +117,26 @@ describe("a page of runs", () => {
       ["good", null, 3, 3],
       ["older", null, 1, 3],
     ]);
+  });
+
+  it("says how long workers have had each run, and since when one has it now, without the waits between", async () => {
+    const { db, list } = setup({ id: "queued" }, { id: "waits", status: "waiting-human-review" }, { id: "busy", status: "running" });
+    const work = (runId: string, attempt: number, from: string, to?: string) => {
+      const taken = { runId, stageId: "facts", attempt, workerId: "w1" };
+      openAttempt(db, { ...taken, at: from });
+      if (to !== undefined) closeAttempt(db, { ...taken, factoryId: "f1", queueId: "default", outcome: "suspended", actor: "w1", at: to });
+    };
+    work("waits", 1, "2026-01-04T01:00:00Z", "2026-01-04T01:20:00Z");
+    work("waits", 2, "2026-01-04T05:00:00Z", "2026-01-04T05:10:00Z");
+    work("busy", 1, "2026-01-04T01:00:00Z", "2026-01-04T01:01:00Z");
+    work("busy", 2, "2026-01-04T02:00:00Z");
+
+    const { runs } = await run(list.page({ limit: 50 }));
+    expect(Object.fromEntries(runs.map(({ id, worked_ms, working_since }) => [id, [worked_ms, working_since]]))).toEqual({
+      queued: [null, null],
+      waits: [30 * 60_000, null],
+      busy: [60_000, "2026-01-04T02:00:00Z"],
+    });
   });
 
   it("looks for the text of a search as it stands", async () => {

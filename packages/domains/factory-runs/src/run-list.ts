@@ -15,6 +15,10 @@ type ListedRun = FactoryRunRow & {
   readonly child_count: number;
   /** When a worker first took it up; null when none has, or its history was cleaned up. */
   readonly started_at: string | null;
+  /** How long workers have had it, in the attempts that are over: its waits are left out. Null as `started_at` is, and during the first attempt. */
+  readonly worked_ms: number | null;
+  /** Since when a worker has it now. */
+  readonly working_since: string | null;
   /** The steps it has begun, less those that were taken back. */
   readonly step_count: number;
   /** The steps that the last run of its factory took that passed; null when none has, or nobody knows any more. */
@@ -86,9 +90,9 @@ const stepsOf = (runId: SQL): SQL =>
 /** The last run that passed of the factory whose run is listed. */
 const LAST_PASSED = sql`(SELECT p.id FROM factory_runs p WHERE p.factory_id = factory_runs.factory_id AND p.status = 'passed' AND p.history_pruned_at IS NULL ORDER BY p.created_at DESC, p.id DESC LIMIT 1)`;
 
-/** When the first attempt at the listed run began. */
-const FIRST_TAKEN_UP =
-  sql`(SELECT MIN(${runActivities.started_at}) FROM ${runActivities} WHERE ${runActivities.run_id} = ${LISTED} AND ${eq(runActivities.activity_kind, ATTEMPT_ACTIVITY_KIND)})`.mapWith(String);
+/** One figure of all attempts at the listed run. */
+const ofAttempts = (figure: SQL): SQL =>
+  sql`(SELECT ${figure} FROM ${runActivities} WHERE ${runActivities.run_id} = ${LISTED} AND ${eq(runActivities.activity_kind, ATTEMPT_ACTIVITY_KIND)})`;
 
 /** The run list and its counts. */
 export const makeRunList = (db: ControlPlaneSqlite) => {
@@ -140,7 +144,9 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
               ...getColumns(factoryRuns),
               manifest_json: sql.raw(RUN_MANIFEST_IN_LIST_SQL).mapWith(String),
               child_count: sql`(SELECT COUNT(*) FROM factory_runs c WHERE c.parent_run_id = ${LISTED})`.mapWith(Number),
-              started_at: FIRST_TAKEN_UP,
+              started_at: ofAttempts(sql`MIN(${runActivities.started_at})`).mapWith(String),
+              worked_ms: ofAttempts(sql`SUM(${runActivities.duration_ms})`).mapWith(Number),
+              working_since: ofAttempts(sql`MAX(${runActivities.started_at}) FILTER (WHERE ${isNull(runActivities.completed_at)})`).mapWith(String),
               step_count: stepsOf(LISTED).mapWith(Number),
               usual_step_count: stepsOf(LAST_PASSED).mapWith(Number),
             })
@@ -150,7 +156,13 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
             .limit(limit + 1)
             .all()
             // There may have been no attempt, and no run that passed.
-            .map((run) => ({ ...run, started_at: run.started_at || null, usual_step_count: run.usual_step_count || null })),
+            .map((run) => ({
+              ...run,
+              started_at: run.started_at || null,
+              worked_ms: run.worked_ms || null,
+              working_since: run.working_since || null,
+              usual_step_count: run.usual_step_count || null,
+            })),
           totalCount: db.select({ n: count() }).from(factoryRuns).where(where).get()?.n ?? 0,
           statusCounts: Object.fromEntries(byStatus.map(({ status, n }) => [status, n])),
         };
