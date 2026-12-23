@@ -455,6 +455,7 @@ export const BenchmarkSuiteDetailViewSchema = Schema.Struct({
     }),
   ),
 });
+
 export const ProviderResponseSchema = Schema.Struct({ provider: ProviderCredentialViewSchema });
 export const ProviderOAuthFlowResponseSchema = Schema.Struct({ flow: ProviderOAuthFlowViewSchema });
 

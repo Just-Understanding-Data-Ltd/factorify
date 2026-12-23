@@ -62,7 +62,6 @@ export interface WorkerClaimProfile {
   readonly runningLeases: number;
 }
 
-
 /**
  * The worker's claim profile, or undefined when it is not registered. factory_runs has no Drizzle
  * definition yet, so its running leases are counted with parameterised SQL. Joins the caller's

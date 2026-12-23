@@ -61,7 +61,6 @@ export const runningOf = Effect.fnUntraced(function* (services: ReadonlyArray<Kn
   );
 });
 
-
 const rowOf = ({ plane, workerId }: RunningWorker) =>
   Effect.map(plane.ask(cp.workers.listWorkers, {}), ({ value }) => value.workers.find(({ worker_id }) => worker_id === workerId));
 
