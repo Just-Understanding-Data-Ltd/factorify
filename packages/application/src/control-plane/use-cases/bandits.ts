@@ -17,6 +17,7 @@ import {
 import { factoryPassMark } from "@domains/factory-runs";
 import { checkArmAgents, declaredAgents } from "../arm-agents";
 import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, PROPOSAL_DEPS, proposalOf, requestProposal } from "../gepa";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { decodeJson, isJsonObject } from "@factorify/runtime";
 import { ControlPlaneError } from "../schemas";
 import { fromDomainError, refuse, useCase } from "../use-case";
@@ -27,10 +28,10 @@ const FREEZE_WINDOW_POSTS = 20;
 
 export const listBandits = useCase({
   ...contract.listBandits,
-  deps: ["db", "telRepo", "runMetrics", "configStore"],
+  deps: ["db", "arms", "factoryDefinitions", "runMetrics", "configStore"],
   run: (deps, { factoryId }) =>
     Effect.gen(function* () {
-      const rows = yield* deps.telRepo.listBanditArms(factoryId);
+      const rows = yield* deps.arms.list(factoryId);
       const states = rows.map((row) => ({ row, state: toBanditState(row) }));
       // Each factory is judged on its own arms, so unrelated factories never compare hit rates.
       const statesByFactory = new Map<string, Array<TwoLevelArmState>>();
@@ -63,7 +64,7 @@ export const listBandits = useCase({
         : Object.fromEntries(verdicts);
       const metrics = factoryId ? yield* deps.runMetrics.listForFactory(factoryId) : [];
       const { enabled } = deps.configStore.getConfig().gepa;
-      const factories = (yield* deps.telRepo.listFactories())
+      const factories = (yield* deps.factoryDefinitions.list(PROPOSAL_FACTORY_ID))
         .filter(({ id }) => factoryId === undefined || id === factoryId)
         .flatMap((factory) => {
           const agents = improvedAgents(factory);
@@ -75,7 +76,7 @@ export const listBandits = useCase({
 
 export const createBanditArm = useCase({
   ...contract.createBanditArm,
-  deps: ["telRepo", "enterpriseRepo", "instrumentation", "bus", "providerCredentials"],
+  deps: ["arms", "factoryDefinitions", "enterpriseRepo", "instrumentation", "bus", "providerCredentials"],
   run: (deps, input) =>
     Effect.gen(function* () {
       const slug = input.slug.trim();
@@ -85,14 +86,14 @@ export const createBanditArm = useCase({
         Effect.mapError(() => refuse("bad_request", "configJson must be valid JSON object")),
       );
       if (!isJsonObject(config)) return yield* refuse("bad_request", "configJson must be a JSON object");
-      const factory = yield* deps.telRepo.getFactory(factoryId);
+      const factory = yield* deps.factoryDefinitions.find(factoryId);
       // A factory without a workflow has yet to say which agents it has.
       if (factory && factory.workflow_name !== null) {
         const providers = yield* deps.providerCredentials.listProviders().pipe(Effect.mapError(fromDomainError));
         yield* checkArmAgents(declaredAgents(factory.agents_json), config, providers).pipe(Effect.mapError((why) => refuse("bad_request", why)));
       }
       const { configJson, configHash } = stampArmConfig(config, { role: input.role ?? "explore", createdBy: "operator" });
-      const arm = yield* deps.telRepo.createBanditArm({
+      const arm = yield* deps.arms.create({
         factoryId,
         slug,
         status: input.status ?? "active",
@@ -124,10 +125,10 @@ export const createBanditArm = useCase({
 /** Pick an arm for a factory: the outer-loop bandit applies its share floor, then Thompson sampling. */
 export const selectBanditArm = useCase({
   ...contract.selectBanditArm,
-  deps: ["telRepo", "instrumentation"],
+  deps: ["arms", "instrumentation"],
   run: (deps, input) =>
     Effect.gen(function* () {
-      const arms = (yield* deps.telRepo.listBanditArms(input.factoryId)).map(toBanditState);
+      const arms = (yield* deps.arms.list(input.factoryId)).map(toBanditState);
       const selected = selectOuterLoopArm({
         arms,
         ...(input.minShareFloor !== undefined ? { minShareFloor: input.minShareFloor } : {}),
@@ -151,11 +152,11 @@ export const selectBanditArm = useCase({
 
 export const decayBandits = useCase({
   ...contract.decayBandits,
-  deps: ["telRepo", "enterpriseRepo", "instrumentation"],
+  deps: ["arms", "enterpriseRepo", "instrumentation"],
   run: (deps, { factoryId, decayFactor }) =>
     Effect.gen(function* () {
       const scope = factoryId ? { factoryId } : {};
-      const out = yield* deps.telRepo.applyBanditDriftDecay({ ...scope, decayFactor: decayFactor ?? 0.95 });
+      const out = yield* deps.arms.decay({ ...scope, decayFactor: decayFactor ?? 0.95 });
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
         action: "bandit.drift_decayed",
@@ -175,11 +176,10 @@ export const decayBandits = useCase({
 
 export const setBanditArmStatus = useCase({
   ...contract.setBanditArmStatus,
-  deps: ["telRepo", "enterpriseRepo", "instrumentation"],
+  deps: ["arms", "enterpriseRepo", "instrumentation"],
   run: (deps, { armId, status }) =>
     Effect.gen(function* () {
-      const updated = yield* deps.telRepo.updateBanditArmStatus(armId, status);
-      if (updated.changes === 0) {
+      if (!(yield* deps.arms.setStatus(armId, status))) {
         return yield* new ControlPlaneError({ code: "not_found", message: `Bandit arm "${armId}" not found` });
       }
       yield* deps.enterpriseRepo.recordAudit({

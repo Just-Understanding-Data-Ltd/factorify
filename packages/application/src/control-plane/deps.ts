@@ -2,7 +2,8 @@ import { makeServiceAccounts } from "@domains/auth";
 import { makeAgentSessions, makeAgentTranscripts, makeProviderCredentials } from "@domains/agents";
 import { makeAnnotations, makeReviewSettings } from "@domains/annotations";
 import { makeAlerts } from "@domains/audit";
-import { makeBenchmarks, makeWebhookTriggers, makeWorkflowSchedules, makeWorkflowViews } from "@domains/factories";
+import { makeArms } from "@domains/bandit-arms";
+import { makeBenchmarks, makeFactoryDefinitions, makeWebhookTriggers, makeWorkflowSchedules, makeWorkflowViews } from "@domains/factories";
 import {
   makeRunArtifacts,
   makeRunComparisons,
@@ -14,6 +15,8 @@ import {
   type R2S3Config,
 } from "@domains/factory-runs";
 import { makeWorkerRegistry } from "@domains/hosts";
+import { makeRubrics } from "@domains/rubrics";
+import { makeSpendLedger } from "@domains/spend";
 import { type EventBus, makeResendNotifier } from "./adapters";
 import { makeBackupRunner } from "./backup";
 import type { SecretsCipher } from "@factorify/runtime";
@@ -21,7 +24,6 @@ import type { ConfigStore } from "./config-store";
 import { makeEnterpriseRepo } from "./db/enterprise-repo";
 import { makeExecutionRepo } from "./db/execution-repo";
 import type { SqliteDb } from "./db/sqlite";
-import { makeTelemetryRepo } from "./db/telemetry-repo";
 import { makeInstrumentation } from "./instrumentation";
 import { makeQueueAndonService } from "./queues-andon";
 import { makeRunWorkflow } from "./run-workflow";
@@ -69,7 +71,10 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     db,
     configStore,
     execRepo,
-    telRepo: makeTelemetryRepo(db),
+    arms: makeArms(db.orm),
+    factoryDefinitions: makeFactoryDefinitions(db.orm),
+    rubrics: makeRubrics(db.orm),
+    spendLedger: makeSpendLedger(db.orm),
     enterpriseRepo,
     enrichmentRepo: makeRunEnrichments(db.orm),
     instrumentation,

@@ -6,6 +6,7 @@
  */
 import {
   ArmProposalSchema,
+  type BanditArmRow,
   collectProposalEvidence,
   computeParetoFrontier,
   countProposalsFor,
@@ -19,7 +20,7 @@ import {
   unsettledProposals,
   withInstructions,
 } from "@domains/bandit-arms";
-import { hashRunConfig } from "@domains/factories";
+import { type FactoryRow, hashRunConfig } from "@domains/factories";
 import { appendFactoryEvent, entryOutcome, factoryPassMark, findEntry, insertQueuedRootRun, makeFactoryEventEnvelope, sha256Hex } from "@domains/factory-runs";
 import { someWorkerOffers } from "@domains/hosts";
 import { ACCEPTED_STEP, improveInstructions, optimizerPlugin, promptChars, Proposal, PROPOSAL_FACTORY_ID, PROPOSAL_QUEUE_ID, ProposalInput } from "@factorify/optimizer";
@@ -28,14 +29,13 @@ import { ImproveSchema } from "@factorify/sdk/factory-settings";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { agentCapability, choose, type NamedAgent } from "@factorify/sdk/settings";
 import { Effect, Option, Result, Schema } from "effect";
-import { newHexId, parseJsonObject } from "@factorify/runtime";
+import { newHexId, parseJsonObject, utcDayStart } from "@factorify/runtime";
 import { checkArmAgents, declaredAgents } from "./arm-agents";
-import type { BanditArmRow, FactoryRow } from "./db/rows";
 import { writeVerticalPlugin } from "./plugins";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
 
-export const PROPOSAL_DEPS = ["db", "configStore", "telRepo", "enterpriseRepo", "instrumentation", "providerCredentials", "bus"] as const;
+export const PROPOSAL_DEPS = ["db", "configStore", "factoryDefinitions", "rubrics", "arms", "enterpriseRepo", "instrumentation", "providerCredentials", "bus"] as const;
 type ProposalDeps = Pick<ControlPlaneDeps, (typeof PROPOSAL_DEPS)[number]>;
 
 export const HOW_TO_ENABLE_GEPA = "GEPA is off. Set enabled = true under [gepa] in config.toml and restart the control plane";
@@ -126,7 +126,7 @@ const planProposal = (
 
   const last = lastProposalFor({ db }, factory.id);
   if (last?.underWay) return notYet(`A proposal for "${factory.id}" is under way already: run ${last.runId}${last.notice === null ? "" : `. ${last.notice}`}`);
-  if (countProposalsSince(orm, PROPOSAL_FACTORY_ID, `${now.toISOString().slice(0, 10)}T00:00:00.000Z`) >= maxPerDay) {
+  if (countProposalsSince(orm, PROPOSAL_FACTORY_ID, utcDayStart(now)) >= maxPerDay) {
     return notYet(`Today's ${maxPerDay} proposals have been made (max_per_day under [gepa] in config.toml, by UTC day)`);
   }
   if (automatic) {
@@ -206,7 +206,7 @@ const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<Re
   Effect.gen(function* () {
     const { enabled, provider, model, reasoning } = deps.configStore.getConfig().gepa;
     if (!enabled) return refuse("bad_request", HOW_TO_ENABLE_GEPA);
-    const factory = yield* deps.telRepo.getFactory(request.factoryId);
+    const factory = yield* deps.factoryDefinitions.find(request.factoryId);
     if (!factory) return refuse("not_found", `There is no factory "${request.factoryId}"`);
 
     const providers = yield* deps.providerCredentials.listProviders().pipe(Effect.mapError(fromDomainError));
@@ -220,7 +220,7 @@ const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<Re
     );
     if (Result.isFailure(chosen)) return refuse("bad_request", `[gepa] in config.toml cannot be used: ${chosen.failure}`);
 
-    const criteriaJson = (yield* deps.telRepo.listRubrics()).find(({ id }) => id === factory.default_rubric_id)?.criteria_json;
+    const criteriaJson = (yield* deps.rubrics.list()).find(({ id }) => id === factory.default_rubric_id)?.criteria_json;
     const made = yield* deps.db.withImmediateTx(() => {
       const input = planProposal(deps, factory, criteriaJson, chosen.success.choice, request);
       return "code" in input ? input : { input, ...insertProposalRun(deps, input, request.now) };
@@ -258,10 +258,10 @@ const armOfProposal = (deps: ProposalDeps, { runId, payloadJson }: { readonly ru
     if (!input || !answer) return yield* Effect.fail("The run holds no accepted answer");
 
     const { targetFactoryId: factoryId, parentArmId, agent, instructions: before } = input;
-    const factory = yield* deps.telRepo.getFactory(factoryId);
+    const factory = yield* deps.factoryDefinitions.find(factoryId);
     if (!factory) return yield* Effect.fail(`The factory "${factoryId}" is gone`);
     if (!improvedAgents(factory).includes(agent)) return yield* Effect.fail(`"${factoryId}" no longer asks for improvements to "${agent}"`);
-    const parent = (yield* deps.telRepo.listBanditArms(factoryId)).find(({ id }) => id === parentArmId);
+    const parent = (yield* deps.arms.list(factoryId)).find(({ id }) => id === parentArmId);
     if (!parent) return yield* Effect.fail(`The parent arm "${parentArmId}" is gone`);
 
     const config = withInstructions(parseJsonObject(parent.config_json), agent, answer.instructions);
@@ -299,7 +299,7 @@ const proposeByItself = (deps: ProposalDeps, now: Date): Effect.Effect<void, Con
   Effect.gen(function* () {
     const { everyRuns } = deps.configStore.getConfig().gepa;
     if (everyRuns === 0) return;
-    for (const { id, improve_json } of yield* deps.telRepo.listFactories()) {
+    for (const { id, improve_json } of yield* deps.factoryDefinitions.list(PROPOSAL_FACTORY_ID)) {
       if (improve_json === null || countRunsSinceProposal(deps.db.orm, PROPOSAL_FACTORY_ID, id) < everyRuns) continue;
       const made = yield* propose(deps, { factoryId: id, actor: "system:gepa", now, automatic: true });
       if ("code" in made && made.later !== true) {

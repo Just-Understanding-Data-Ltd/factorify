@@ -4,7 +4,7 @@
  */
 import { Effect } from "effect";
 import { inferPayloadFields } from "@domains/factories";
-import { optimizerPlugin } from "@factorify/optimizer";
+import { optimizerPlugin, PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { declaredAgents } from "../arm-agents";
 import type { ReviewSettings } from "@factorify/sdk/protocol";
 import { type ControlPlaneDeps, fromDomainError, useCase } from "../use-case";
@@ -12,18 +12,18 @@ import * as contract from "../catalog/factories";
 
 export const listFactories = useCase({
   ...contract.listFactories,
-  deps: ["telRepo"],
+  deps: ["factoryDefinitions", "arms", "rubrics"],
   run: (deps) =>
     Effect.gen(function* () {
-      const factories = yield* deps.telRepo.listFactories();
-      const arms = yield* deps.telRepo.listBanditArms();
+      const factories = yield* deps.factoryDefinitions.list(PROPOSAL_FACTORY_ID);
+      const arms = yield* deps.arms.list();
       return {
-        factories: factories.map(({ agents_json, ...factory }) => ({
+        factories: factories.map(({ agents_json, payload_schema_json: _unread, ...factory }) => ({
           ...factory,
           agents: declaredAgents(agents_json),
           payloadFields: inferPayloadFields(arms.filter((arm) => arm.factory_id === factory.id).map((arm) => arm.config_json)),
         })),
-        rubrics: (yield* deps.telRepo.listRubrics()).filter(({ id }) => !optimizerPlugin.rubrics.some((rubric) => rubric.id === id)),
+        rubrics: (yield* deps.rubrics.list()).filter(({ id }) => !optimizerPlugin.rubrics.some((rubric) => rubric.id === id)),
       };
     }),
 });

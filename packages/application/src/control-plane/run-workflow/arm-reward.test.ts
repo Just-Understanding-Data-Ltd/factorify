@@ -56,7 +56,7 @@ it("takes a failed trial back when the run is resumed, and one that was no trial
 // @spec INV-WF-041
 it("never takes back more than an arm still has after its trials were decayed", () => Effect.runPromise(Effect.gen(function* () {
   expect(yield* judged("r1", 90)).toBe("passed");
-  yield* t.deps.telRepo.applyBanditDriftDecay({ decayFactor: 0.5 });
+  yield* t.deps.arms.decay({ decayFactor: 0.5 });
   yield* t.resume("r1", "write");
   expect(t.arm()).toEqual({ trials: 0, successes: 0, reward_sum: 0 });
 })));
@@ -69,8 +69,8 @@ it("corrects the reward of a run scored later only if it passed, and keeps it wi
 
   expect(yield* judged("r2", 100)).toBe("passed");
   expect(yield* judged("r3", 80)).toBe("passed");
-  yield* t.deps.telRepo.applyBanditDriftDecay({ decayFactor: 0.5 });
-  yield* t.deps.telRepo.applyBanditDriftDecay({ decayFactor: 0.5 });
+  yield* t.deps.arms.decay({ decayFactor: 0.5 });
+  yield* t.deps.arms.decay({ decayFactor: 0.5 });
   expect(t.arm()["trials"]).toBe(1);
   yield* score("r2", 0);
   expect(t.arm()["reward_sum"]).toBe(0);

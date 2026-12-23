@@ -28,3 +28,5 @@ export const makeSpendLedger = (db: ControlPlaneSqlite) => {
       }),
   };
 };
+
+export type SpendLedger = ReturnType<typeof makeSpendLedger>;

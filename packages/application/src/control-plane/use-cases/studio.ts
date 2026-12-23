@@ -46,11 +46,8 @@ export const listAudit = useCase({
 
 export const getSpend = useCase({
   ...contract.getSpend,
-  deps: ["telRepo", "configStore"],
-  run: (deps) =>
-    deps.telRepo
-      .getSpendSummary()
-      .pipe(Effect.map((summary) => ({ summary, caps: deps.configStore.getConfig().spend }))),
+  deps: ["spendLedger", "configStore"],
+  run: (deps) => deps.spendLedger.summary(new Date()).pipe(Effect.map((summary) => ({ summary, caps: deps.configStore.getConfig().spend }))),
 });
 
 export const listAlerts = useCase({
