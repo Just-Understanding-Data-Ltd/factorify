@@ -7,7 +7,7 @@ import { failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./te
 import type { ControlPlaneError } from "../schemas";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
 import { listRunEntries, resumeRun } from "../use-cases/runs";
-import { claimRun, completeStage, listWorkers } from "../use-cases/workers";
+import { claimRun, completeStage, deregisterWorker, listWorkers } from "../use-cases/workers";
 
 useWorkflowTest();
 
@@ -413,6 +413,25 @@ describe("retries", () => {
     yield* t.register("w1");
   });
   const { maxAttempts } = defaultFactorifyConfig.retry;
+
+  // @spec INV-DISPATCH-009
+  it("leaves a step under way open when its worker is stopped during the last attempt", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    for (let n = 1; n < maxAttempts; n += 1) {
+      const run = yield* t.take("r1");
+      yield* run.startStep("train");
+      yield* loseLease();
+    }
+    const last = yield* t.take("r1");
+    yield* last.startStep("train");
+    yield* deregisterWorker.run(t.deps, { workerId: "w1" });
+    expect(t.runRow("r1").status).toBe("queued");
+    yield* t.register("w1");
+    const again = yield* t.take("r1");
+    expect((yield* again.open()).finished).toEqual([]);
+    yield* again.startStep("train");
+    expect(yield* again.finishStep("train", { ok: true, value: "trained" })).toMatchObject({ next: "continue", outcome: { ok: true } });
+  })));
 
   // @spec INV-DISPATCH-051
   it("gives the workflow the failure worker_lost of the steps whose last attempt went with its worker", () => Effect.runPromise(Effect.gen(function* () {
