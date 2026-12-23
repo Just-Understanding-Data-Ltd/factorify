@@ -217,12 +217,12 @@ describe("a run's page", () => {
   });
 
   it("offers the finished entries to a reviewer who sends the run back", () => {
-    const rewindTo = HtmlLocator.label("Rewind to");
+    const rewindTo = HtmlLocator.label("Or send the run back to");
     const scene = open(waitingRun).click(button("Send a signal"));
     scene.expect(Locator.tag("option").pipe(inside(rewindTo))).toHaveCount(4);
     scene
       .change(rewindTo, "facts")
-      .click(button("Deliver Signal"))
+      .click(button("Send"))
       .expectHas(reviewRewind("facts"));
   });
 

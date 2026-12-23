@@ -13,7 +13,6 @@ import type { EntrySignals } from "@wb/lib/run-entries";
 import type { WorkflowSignalRow } from "@wb/lib/types";
 import { fmtShortTime, isJson, parseJsonSafe } from "@wb/lib/format";
 import { WavesIcon } from "@wb/lib/icons";
-import { cn } from "@wb/lib/utils";
 
 export const SignalModalStateSchema = Schema.Struct({
   open: Schema.Boolean,
@@ -38,7 +37,7 @@ const reviewPayload = (answer: { readonly decision: string; readonly reviewer: s
 
 const APPROVE: SignalPreset = {
   id: "approve",
-  label: "human_approval (approve)",
+  label: "Your approval",
   signalName: HUMAN_APPROVAL_SIGNAL,
   payloadJson: reviewPayload({ decision: "approved", reviewer: "operator" }),
   wakeRun: true,
@@ -74,7 +73,6 @@ const RewindPayloadSchema = Schema.Struct({ rewindToStage: Schema.optionalKey(Sc
 export const SendSignalModal = <Msg>(
   h: Html.H<Msg>,
   opts: {
-    readonly runId: string;
     readonly state: SignalModalState;
     readonly signals: ReadonlyArray<WorkflowSignalRow>;
     /** What the run waits for, and where a review may send it back to. */
@@ -84,163 +82,124 @@ export const SendSignalModal = <Msg>(
     readonly onSubmit: Msg;
   },
 ) => {
-  if (!opts.state.open) return null;
-  const { entrySignals } = opts;
+  const { state, signals, entrySignals } = opts;
+  if (!state.open) return null;
   const presets = entrySignalPresets(entrySignals);
 
-  const jsonError = opts.state.payloadJson.trim() === "" || isJson(opts.state.payloadJson) ? null : "Payload must be valid JSON";
+  const jsonError = state.payloadJson.trim() === "" || isJson(state.payloadJson) ? null : "This is not JSON";
   /** What is sent has changed, so what was said against it no longer counts. */
-  const redraft = (change: Partial<Pick<SignalModalState, "signalName" | "payloadJson" | "wakeRun">>) => opts.onChange({ ...opts.state, ...change, error: null });
+  const redraft = (change: Partial<Pick<SignalModalState, "signalName" | "payloadJson" | "wakeRun">>) => opts.onChange({ ...state, ...change, error: null });
+
+  const name = Field(
+    h,
+    "Signal",
+    Input(h, {
+      class: "h-8 font-mono text-xs bg-zinc-950",
+      props: { value: state.signalName },
+      onUpdate: ({ value }) => redraft({ signalName: value }),
+    }).attr("placeholder", "The name the workflow waits for"),
+  );
+  const sendBack = Field(
+    h,
+    "Or send the run back to",
+    NativeSelect(h, {
+      class: "w-full text-xs",
+      value: parseJsonSafe(RewindPayloadSchema, state.payloadJson, {}).rewindToStage ?? "",
+      onChange: ({ value }) => redraft({ signalName: APPROVE.signalName, payloadJson: reviewPayload({ decision: "rewind", reviewer: "operator", rewindToStage: value }), wakeRun: true }),
+    })
+      .attr("aria-label", "Or send the run back to")
+      .children(NativeSelectOption(h).attr("value", "").children("Pick what it has finished"), nativeSelectOptions(h, entrySignals.rewindTo)),
+  );
 
   return FormModal(h, {
-    open: opts.state.open,
+    open: state.open,
     title: "Send a signal",
-    subtitle: opts.runId,
     icon: WavesIcon,
     maxWidthClass: "max-w-xl",
     onClose: opts.onClose,
     body: h.div.class("space-y-4").children(
-          h.p.class("text-xs text-muted-foreground leading-relaxed").children(
-            "A signal gives a run something it waits for, as JSON. One sent early is kept until the run asks for it. A review is answered with human_approval, once it waits.",
-          ),
+      h.p.class("text-xs leading-relaxed text-muted-foreground").children(
+        "A signal tells a run something it waits for. One that is sent early is kept until the run asks for it.",
+      ),
 
-          h.div.class("space-y-1.5").children(
-            h.div.class("text-[10px] uppercase tracking-wider text-muted-foreground font-medium").children(
-              presets.length === 0 ? "This run waits for no signal" : "This run waits for",
-            ),
+      presets.length === 0
+        ? null
+        : h.div.class("space-y-1").children(
+            h.div.class("text-[11px] font-medium text-muted-foreground").children("This run waits for"),
             h.div.class("flex flex-wrap gap-1.5").children(
-              presets.map((preset) =>
-                h.button
+              presets.map((preset) => {
+                const chosen = state.signalName === preset.signalName && state.payloadJson === preset.payloadJson;
+                return Button(h, { variant: chosen ? "default" : "outline", size: "xs", class: preset === APPROVE ? undefined : "font-mono" })
                   .key(preset.id)
-                  .attr("type", "button")
-                  .class(
-                    cn(
-                      "rounded-md border px-2 py-1 text-[11px] font-mono transition-colors",
-                      opts.state.signalName === preset.signalName && opts.state.payloadJson === preset.payloadJson
-                        ? "border-sky-500/50 bg-sky-500/15 text-sky-200"
-                        : "border-border/70 bg-zinc-900/80 text-muted-foreground hover:text-foreground hover:border-border",
-                    ),
-                  )
+                  .attr("aria-pressed", `${chosen}`)
                   .on("click", () => redraft({ signalName: preset.signalName, payloadJson: preset.payloadJson, wakeRun: preset.wakeRun }))
-                  .children(preset.label),
-              ),
+                  .children(preset.label);
+              }),
             ),
           ),
 
-          h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-            Field(
-              h,
-              "Signal Name",
-              Input(h, {
-                class: "h-8 font-mono text-xs bg-zinc-950",
-                props: { value: opts.state.signalName },
-                onUpdate: ({ value }) => redraft({ signalName: value }),
-              }).attr("placeholder", "The name the workflow waits for"),
-            ),
-            entrySignals.awaitsReview
-              ? Field(
-                  h,
-                  "Or rewind to",
-                  NativeSelect(h, {
-                    size: "sm",
-                    class: "w-full font-mono text-xs",
-                    value: parseJsonSafe(RewindPayloadSchema, opts.state.payloadJson, {}).rewindToStage ?? "",
-                    onChange: ({ value }) => redraft({ signalName: APPROVE.signalName, payloadJson: reviewPayload({ decision: "rewind", reviewer: "operator", rewindToStage: value }), wakeRun: true }),
-                  })
-                    .attr("aria-label", "Rewind to")
-                    .children(
-                      NativeSelectOption(h).attr("value", "").children("Pick a finished entry"),
-                      nativeSelectOptions(h, entrySignals.rewindTo),
-                    ),
-                )
-              : null,
-          ),
+      entrySignals.awaitsReview ? h.div.class("grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-3").children(name, sendBack) : name,
 
-          Field(
-            h,
-            "JSON Payload",
-            Textarea(h, {
-              class: "min-h-[96px] font-mono text-xs bg-zinc-950",
-              props: { value: opts.state.payloadJson },
-              onUpdate: ({ value }) => redraft({ payloadJson: value }),
-            }).attr("placeholder", '{"decision": "approved", "reviewer": "operator"}'),
-            jsonError,
-          ),
+      Field(
+        h,
+        "What to tell the run, as JSON",
+        Textarea(h, {
+          class: "min-h-[96px] font-mono text-xs bg-zinc-950",
+          props: { value: state.payloadJson },
+          onUpdate: ({ value }) => redraft({ payloadJson: value }),
+        }).attr("placeholder", '{"answer": "yes"}'),
+        jsonError,
+      ),
 
-          Field(
-            h,
-            "Operator Note (optional)",
-            Input(h, {
-              class: "h-8 text-xs bg-zinc-950",
-              props: { value: opts.state.note },
-              onUpdate: ({ value }) => opts.onChange({ ...opts.state, note: value }),
-            }).attr("placeholder", "Why this signal was sent..."),
-          ),
+      Field(
+        h,
+        "Note (optional)",
+        Input(h, {
+          class: "h-8 text-xs bg-zinc-950",
+          props: { value: state.note },
+          onUpdate: ({ value }) => opts.onChange({ ...state, note: value }),
+        }).attr("placeholder", "Why you send it"),
+      ),
 
-          CheckboxField(h, {
-            label: "Wake the run if it is paused or waits for a review",
-            checked: opts.state.wakeRun,
-            onToggle: opts.onChange({ ...opts.state, wakeRun: !opts.state.wakeRun }),
-            class: "inline-flex text-muted-foreground select-none",
-          }),
+      CheckboxField(h, {
+        label: "Set the run going again if it is paused or waits for a review",
+        checked: state.wakeRun,
+        onToggle: opts.onChange({ ...state, wakeRun: !state.wakeRun }),
+        class: "inline-flex text-muted-foreground select-none",
+      }),
 
-          opts.state.error
-            ? h.div.class("rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300").children(
-                opts.state.error,
-              )
-            : null,
+      state.error ? h.div.class("rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300").children(state.error) : null,
 
-          h.div.class("border-t border-border/60 pt-3 space-y-2").children(
-            h.div.class("flex items-center justify-between").children(
-              h.span.class("text-[11px] uppercase tracking-wider text-muted-foreground font-medium").children(
-                `Signals on this Run (${opts.signals.length})`,
-              ),
-            ),
-            opts.signals.length === 0
-              ? h.div.class("rounded-md border border-dashed border-border/60 px-3 py-3 text-center text-[11px] text-muted-foreground").children(
-                  "No waiting or delivered signals recorded on this run yet.",
-                )
-              : h.div.class("space-y-1.5 max-h-48 overflow-y-auto pr-1").children(
-                  opts.signals.map((sig) =>
-                    h.div
-                      .key(sig.id)
-                      .class("rounded-md border border-border/60 bg-zinc-900/60 px-2.5 py-2 text-[11px] space-y-1")
-                      .children(
-                        h.div.class("flex items-center justify-between gap-2").children(
-                          h.div.class("flex items-center gap-1.5 min-w-0").children(
-                            StatusBadge(h, sig.status, "text-[10px]"),
-                            h.span.class("font-mono text-foreground font-medium truncate").children(sig.signal_name),
-                          ),
-                          h.div.class("flex items-center gap-1.5 shrink-0").children(
-                            h.span.class("text-[10px] font-mono text-muted-foreground").children(
-                              fmtShortTime(sig.delivered_at ?? sig.created_at),
-                            ),
-                            sig.status === "waiting"
-                              ? Button(h, { variant: "outline", size: "xs", class: "h-5 px-1.5 text-[10px]" })
-                                  .on("click", () =>
-                                    redraft({
-                                      signalName: sig.signal_name,
-                                      payloadJson: isHumanApprovalSignal(sig.signal_name) ? APPROVE.payloadJson : "{}",
-                                      wakeRun: true,
-                                    }),
-                                  )
-                                  .children("Fill")
-                              : null,
-                          ),
-                        ),
-                        sig.payload_json && sig.payload_json !== "{}"
-                          ? h.pre.class("font-mono text-[10px] text-zinc-400 truncate").children(sig.payload_json)
-                          : null,
-                      ),
+      signals.length === 0
+        ? null
+        : h.div.class("space-y-1 border-t border-border/60 pt-3").children(
+            h.div.class("text-[11px] font-medium text-muted-foreground").children("Signals so far"),
+            h.ul.class("max-h-48 divide-y divide-border/60 overflow-y-auto text-xs").children(
+              signals.map((sig) =>
+                h.li.key(sig.id).class("space-y-1 py-2").children(
+                  h.div.class("flex items-center gap-2").children(
+                    StatusBadge(h, sig.status, "shrink-0"),
+                    h.span.class("min-w-0 truncate font-mono font-medium").children(sig.signal_name),
+                    sig.status === "waiting"
+                      ? Button(h, { variant: "outline", size: "xs" })
+                          .on("click", () =>
+                            redraft({ signalName: sig.signal_name, payloadJson: isHumanApprovalSignal(sig.signal_name) ? APPROVE.payloadJson : "{}", wakeRun: true }),
+                          )
+                          .children("Fill in")
+                      : null,
+                    h.span.class("ml-auto shrink-0 text-muted-foreground tabular-nums").children(fmtShortTime(sig.delivered_at ?? sig.created_at)),
                   ),
+                  sig.payload_json && sig.payload_json !== "{}" ? h.pre.class("truncate font-mono text-[11px] text-muted-foreground").children(sig.payload_json) : null,
                 ),
+              ),
+            ),
           ),
-        ),
+    ),
     footer: FormActions(h, {
       onCancel: opts.onClose,
       onSubmit: opts.onSubmit,
-      submit: opts.state.sending ? "Delivering..." : "Deliver Signal",
-      disabled: opts.state.sending || opts.state.signalName.trim().length === 0 || jsonError !== null,
+      submit: state.sending ? "Sending..." : "Send",
+      disabled: state.sending || state.signalName.trim().length === 0 || jsonError !== null,
     }),
   });
 };

@@ -65,8 +65,9 @@ describe("what a run waits for, on its page", () => {
   it("opens the form for the signal that is waited for, and keeps what was typed for it", () => {
     const signals = ["go", "stop"].map((name, index) => entry(name, index + 1, null, { kind: "signal", status: "waiting" }));
     const send = Locator.make("the button of the second signal", (root) => Locator.all(root, button("Send the signal")).slice(1));
-    const typed = open(workflowRunData(signals, { run: { status: "sleeping" } })).click(send).expect(label("Signal Name")).toHaveValue("stop").type(label("JSON Payload"), '{"why":"late"}');
-    typed.click(button("Cancel")).click(send).expect(label("JSON Payload")).toHaveValue('{"why":"late"}');
+    const told = label("What to tell the run, as JSON");
+    const typed = open(workflowRunData(signals, { run: { status: "sleeping" } })).click(send).expect(label("Signal")).toHaveValue("stop").type(told, '{"why":"late"}');
+    typed.click(button("Cancel")).click(send).expect(told).toHaveValue('{"why":"late"}');
   });
 
   it("says what keeps a queued run from starting, with the command to type", () => {

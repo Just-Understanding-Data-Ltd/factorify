@@ -313,7 +313,7 @@ export const WorkflowDetailPage = Html.component({
             payloadJson: s.payloadJson.trim() || "{}",
             ...(s.note.trim() ? { note: s.note.trim() } : {}),
             wakeRun: s.wakeRun,
-          }).pipe(ends("signal", `Delivered signal "${sigName}"`)),
+          }).pipe(ends("signal", `Sent the signal "${sigName}"`)),
         );
       },
       OpenCustomizeView: () => {
@@ -518,7 +518,6 @@ export const WorkflowDetailPage = Html.component({
           }),
 
           SendSignalModal(h, {
-            runId: data.run.id,
             state: model.signalModal,
             signals: data.signals,
             entrySignals: entrySignals(entries ?? []),
