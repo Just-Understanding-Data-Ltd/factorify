@@ -171,9 +171,9 @@ describe("queue use cases", () => {
     close();
   });
 
-  it("pushes a CSV as one run per row, defaulting the factory and arm", async () => {
+  it("pushes a CSV as one run per row, defaulting the arm", async () => {
     const { deps, close } = await setup();
-    const out = await run(pushCsvToQueue.run(deps, { queueId: "default", csv: "title,angle\nRivers,maps\nMountains,\n" }));
+    const out = await run(pushCsvToQueue.run(deps, { queueId: "default", factoryId: "example-editorial", csv: "title,angle\nRivers,maps\nMountains,\n" }));
     expect(out.enqueued).toHaveLength(2);
     const run0 = await run(deps.execRepo.getRun(out.enqueued[0] ?? ""));
     expect(run0?.factory_id).toBe("example-editorial");

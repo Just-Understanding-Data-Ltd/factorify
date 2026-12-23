@@ -262,7 +262,7 @@ export const runFactorifyCli = async (
         "  factorify queues list",
         "  factorify queues push --queue <id> --factory <fid> --file <items.json|items.csv>",
         "  factorify queues pause|resume|drain <queueId>",
-        "  factorify queues push-csv <file.csv> [queueId] [factoryId]",
+        "  factorify queues push-csv <file.csv> <queueId> <factoryId>",
         "  factorify runs list [--bucket human-approval] [--status <s>] [--factory <id>] [--limit 25] [--cursor <nextCursor>]",
         "  factorify runs show <runId>",
         "  factorify runs resume <runId> [--from <step>]",
@@ -366,14 +366,16 @@ export const runFactorifyCli = async (
       return toCliResult(await send(entry, { queueId: qid }));
     }
     if (sub === "push" || sub === "push-csv") {
-      // push-csv <file> [queueId] [factoryId] is the older positional form: positionals fill, in
+      // push-csv <file> <queueId> <factoryId> is the older positional form: positionals fill, in
       // that order, only the slots no flag covered, and a leftover one is an error.
       const positional = sub === "push-csv" ? [...positionalArgs(argv.slice(2))] : [];
       const filePath = getFlag(argv, "--file") ?? positional.shift();
       const qid = getFlag(argv, "--queue") ?? positional.shift() ?? "default";
-      const factoryId = getFlag(argv, "--factory") ?? (sub === "push-csv" ? (positional.shift() ?? "example-editorial") : undefined);
+      const factoryId = getFlag(argv, "--factory") ?? positional.shift();
       if (positional.length > 0) return misused(`Unexpected argument(s): ${positional.join(" ")}`);
-      if (!factoryId || !filePath) return misused("Usage: factorify queues push --queue <id> --factory <fid> --file <path>");
+      if (!factoryId || !filePath) {
+        return misused(`Usage: factorify queues ${sub === "push" ? "push --queue <id> --factory <fid> --file <path>" : "push-csv <file.csv> <queueId> <factoryId>"}`);
+      }
       let raw: string;
       try {
         raw = await readTextFile(filePath);

@@ -5501,7 +5501,7 @@
             "name": "factoryId",
             "in": "query",
             "required": false,
-            "description": "Target factory ID",
+            "description": "The factory whose runs these become (required)",
             "schema": {
               "type": "string"
             }

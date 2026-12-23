@@ -77,7 +77,7 @@ export const pushCsvToQueue = useCase({
   run: (deps, { queueId, csv, factoryId, armId }) =>
     deps.queueAndon
       .pushBatch(queueId, {
-        factoryId: factoryId ?? "example-editorial",
+        factoryId,
         ...(armId ? { armId } : {}),
         items: parseCsvToItems(csv),
       })
