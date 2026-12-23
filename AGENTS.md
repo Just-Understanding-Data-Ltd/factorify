@@ -10,7 +10,7 @@ A self-hosted factory for repeatable, reviewed work: a control plane, workers an
 
 ## Layers
 
-`packages/domains/*` → `packages/application` → `apps/*`, one way only (`factorify/import-boundaries`). `packages/sdk` stands apart: it depends on Effect alone, and a vertical needs nothing else of ours.
+`packages/domains/*` → `packages/application` → `apps/*`, one way only (`factorify/import-boundaries`). `packages/sdk` stands apart: it builds only on Effect and on the contracts for media and agents (`media-core`, `provider-core`), and a vertical needs nothing else of ours. A new package beneath the domains gets its place in that rule.
 
 - **Domains** own their tables, rules and queries. They are imported as `@domains/<name>`, so an import shows which one it is from. Another domain imports a domain's root, `/schema` or `/api`; `/api` holds only what is safe in a browser. Tests may also use `/testing`.
 - **The application layer** holds one use case per operation. The HTTP routes, MCP tools, `factorify cp` commands and API reference are all derived from its catalog, so add a use case, not a route.
