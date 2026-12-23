@@ -26,7 +26,9 @@ export const parseCronExpression = (
   // Always parse with a zone: an unzoned cron follows the host's clock, not UTC.
   const named = timezone?.trim() ?? "";
   const tz = named.length === 0 || named.toUpperCase() === "UTC" ? "UTC" : named;
-  const parsed = Cron.parse(trimmed, tz);
+  const read = (onDstOverlap: "earlier" | "both") => Cron.parse(trimmed, tz, { onDstOverlap });
+  // When the clocks go back an hour comes twice. A schedule that runs in every hour (`*` reads as no hours) takes both.
+  const parsed = Result.flatMap(read("earlier"), (cron) => (cron.hours.size % 24 === 0 ? read("both") : Result.succeed(cron)));
   if (Result.isFailure(parsed)) {
     return {
       ok: false,

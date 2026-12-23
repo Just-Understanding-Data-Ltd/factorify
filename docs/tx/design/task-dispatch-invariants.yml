@@ -250,6 +250,16 @@ invariants:
     enforcement: integration_test
     subsystem: queues
     test_ref: packages/application/src/control-plane/queues-andon.test.ts
+  - id: INV-DISPATCH-038
+    rule: "A schedule's slots shall be the clock times of its own time zone, UTC when it names none, whatever the time zone of the machine."
+    enforcement: integration_test
+    subsystem: schedules
+    test_ref: packages/domains/factories/src/schedule.test.ts
+  - id: INV-DISPATCH-039
+    rule: "On the day the clocks go forward, a slot in the missing hour shall be fired once, after the change. On the day they go back, a schedule that runs in every hour shall be fired in both passes of the repeated hour, and any other once, in the first."
+    enforcement: integration_test
+    subsystem: schedules
+    test_ref: packages/domains/factories/src/schedule.test.ts
 
 failure_modes:
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."
