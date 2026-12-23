@@ -1,7 +1,7 @@
 import { Effect, Option, Schema } from "effect";
 import { resolveRunArm } from "@domains/bandit-arms";
 import { hashRunConfig } from "@domains/factories";
-import { computeTopicHash, factoryRefusal, insertQueuedRootRun, RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "@domains/factory-runs";
+import { computeTopicHash, factoryRefusal, insertQueuedRootRun, RUN_AI_PASSED_SQL, RUN_HAS_PENDING_APPROVAL_SQL } from "@domains/factory-runs";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { ensureIntakeQueue } from "@domains/queues";
 import { decodeJson, newId } from "@factorify/runtime";
@@ -99,9 +99,7 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
           baseClauses.push("human_verdict IS NULL");
         }
         if (params.onlyDisagreements) {
-          baseClauses.push(
-            `((human_verdict = 'bad' AND rubric_score >= ${RUN_PASS_THRESHOLD_SQL}) OR (human_verdict = 'good' AND rubric_score < ${RUN_PASS_THRESHOLD_SQL}))`,
-          );
+          baseClauses.push(`((human_verdict = 'bad' AND ${RUN_AI_PASSED_SQL}) OR (human_verdict = 'good' AND NOT ${RUN_AI_PASSED_SQL}))`);
         }
         if (params.search && params.search.trim().length > 0) {
           const escaped = params.search.trim().replace(/[\\%_]/g, "\\$&");

@@ -18,7 +18,7 @@ import type { RunRow } from "../db/rows";
 import { ControlPlaneError } from "../schemas";
 import type { Finding, RunDiagnosis } from "../schemas-diagnosis";
 import { type ControlPlaneDeps, fromDomainError } from "../use-case";
-import { ago, duration, endedBy, errorText, listed, sentence } from "../words";
+import { ago, counted, duration, endedBy, errorText, listed, sentence } from "../words";
 import { lastHeardFrom, nameOf, START_WORKER } from "./parts";
 import { queuedRun } from "./queued-run";
 import { waysBack } from "./waiting-reviews";
@@ -34,8 +34,11 @@ const MISSED_HEARTBEATS = 3;
 const resumeCommand = (runId: string, fromStep?: string): string =>
   `pnpm factorify cp runs.resume --runId ${runId}${fromStep === undefined ? "" : ` --fromStage ${fromStep}`}`;
 
-const scored = ({ rubric_score, pass_threshold }: Run): string =>
-  rubric_score === null ? "" : ` It scored ${rubric_score}, and the pass mark is ${pass_threshold}.`;
+const scored = ({ rubric_score, pass_threshold, blocker_count }: Run): string => {
+  if (rubric_score === null) return "";
+  const blocked = blocker_count ? ` It fails ${counted(blocker_count, "hard blocker")}.` : "";
+  return ` It scored ${rubric_score}, and the pass mark is ${pass_threshold}.${blocked}`;
+};
 
 const runningRun = (deps: Deps, run: Run, registered: ReadonlyArray<Worker>, now: number) =>
   attempt("read what a run is doing", (): ReadonlyArray<Finding> => {

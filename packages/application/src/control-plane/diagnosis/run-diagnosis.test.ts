@@ -328,6 +328,14 @@ describe("a run that waits", () => {
     ]);
   }));
 
+  test("for a review says that something blocks it, whatever its score", () => Effect.gen(function* () {
+    const attempt = yield* t.begin("r1");
+    yield* attempt.judge("judge", 90, 1);
+    yield* attempt.ask({ kind: "review", name: "approve" });
+    yield* attempt.waitFor("approve");
+    expect((yield* findings("r1"))[0]?.text).toContain("It scored 90, and the pass mark is 80. It fails 1 hard blocker.");
+  }));
+
   test("for several reviews at once names each one in its commands", () => Effect.gen(function* () {
     yield* t.push("r1");
     const attempt = yield* t.take("r1");

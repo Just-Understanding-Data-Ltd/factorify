@@ -1,4 +1,4 @@
-import { workflowKey } from "@factorify/sdk/protocol";
+import { passes, workflowKey } from "@factorify/sdk/protocol";
 import type { Html } from "effect/ui/html";
 import { CopyableId } from "@wb/components/shared/copyable-id";
 import { StatusBadge } from "@wb/components/shared/status-badge";
@@ -150,7 +150,9 @@ export const WorkflowSummaryHeader = <Msg>(
       metaCell(
         "Rubric / Cost",
         `${run.rubric_score !== null ? `${run.rubric_score.toFixed(1)}/100` : "-"} · ${fmtUsd(run.cost_millicents)}`,
-        run.rubric_score !== null && run.pass_threshold !== undefined && run.rubric_score >= run.pass_threshold ? "text-emerald-300" : "text-foreground",
+        run.rubric_score !== null && run.pass_threshold !== undefined && passes({ score: run.rubric_score, blockers: run.blocker_count ?? 0 }, run.pass_threshold)
+          ? "text-emerald-300"
+          : "text-foreground",
       ),
       run.arm_reward == null ? null : metaCell("Arm Reward", run.arm_reward.toFixed(2)),
       ...customMetadataFields

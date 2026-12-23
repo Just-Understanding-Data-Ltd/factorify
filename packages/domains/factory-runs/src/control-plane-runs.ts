@@ -175,12 +175,14 @@ export const countChildRuns = (db: ControlPlaneSqlite, runId: string): number =>
 /** The rubric pass mark when a run's factory names no rubric: the rubrics table's default. */
 const DEFAULT_RUBRIC_PASS_THRESHOLD = 85;
 
-/**
- * SQL for the pass mark of the factory_runs row in scope: its factory's default rubric
- * pass_threshold. The one rule for "did the AI pass this run", shared by approvals and the review
- * queue's disagreement filter.
- */
+/** SQL for the pass mark of the factory_runs row in scope: its factory's default rubric pass_threshold. */
 export const RUN_PASS_THRESHOLD_SQL = `COALESCE((SELECT rb.pass_threshold FROM factories f JOIN rubrics rb ON rb.id = f.default_rubric_id WHERE f.id = factory_runs.factory_id), ${DEFAULT_RUBRIC_PASS_THRESHOLD})`;
+
+/**
+ * SQL for "did the judge pass the factory_runs row in scope": its score reaches the pass mark and nothing blocks
+ * it. NULL when nothing scored it. Annotations and the review queue's disagreement filter share it.
+ */
+export const RUN_AI_PASSED_SQL = `(CASE WHEN rubric_score IS NOT NULL THEN rubric_score >= ${RUN_PASS_THRESHOLD_SQL} AND COALESCE(blocker_count, 0) = 0 END)`;
 
 const PassMarkRows = Schema.Array(Schema.Struct({ pass_threshold: Schema.Number }));
 
@@ -206,13 +208,10 @@ export const runStatus = (db: ControlPlaneSqlite, runId: string): string | null 
 
 const AiPassedRows = Schema.Array(Schema.Struct({ ai_passed: Schema.NullOr(Schema.Number) }));
 
-/**
- * The AI's verdict on a run: 1 when its rubric score reaches its rubric's pass mark, 0 when it
- * does not, null when the run has no score or does not exist.
- */
+/** The judge's verdict on a run: 1 when it passed the work, 0 when it did not, null when the run has no score or does not exist. */
 export const runAiPassed = (db: ControlPlaneSqlite, runId: string): number | null =>
   Schema.decodeUnknownSync(AiPassedRows)(
-    db.all(sql`SELECT rubric_score >= ${sql.raw(RUN_PASS_THRESHOLD_SQL)} AS ai_passed FROM factory_runs WHERE id = ${runId}`),
+    db.all(sql`SELECT ${sql.raw(RUN_AI_PASSED_SQL)} AS ai_passed FROM factory_runs WHERE id = ${runId}`),
   )[0]?.ai_passed ?? null;
 
 /**

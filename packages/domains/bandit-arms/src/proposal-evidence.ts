@@ -251,12 +251,12 @@ export interface MeasuredArm extends ArmObjectives {
 export const measureArms = (db: ControlPlaneSqlite, factoryId: string, passMark: number): ReadonlyArray<MeasuredArm> =>
   Schema.decodeUnknownSync(ObjectiveRows)(
     db.all(sql`WITH recent AS (
-        SELECT id, arm_id, rubric_score, human_verdict,
+        SELECT id, arm_id, rubric_score, blocker_count, human_verdict,
           ROW_NUMBER() OVER (PARTITION BY arm_id ORDER BY created_at DESC, id DESC) AS place
         FROM factory_runs WHERE factory_id = ${factoryId} AND status IN ('passed', 'failed', 'rejected')
       )
       SELECT a.id, a.slug, a.status, a.config_json, a.trials, a.successes, a.reward_sum, a.total_cost_millicents,
-        (SELECT AVG((r.rubric_score >= ${passMark}) = (r.human_verdict = 'good')) FROM recent r
+        (SELECT AVG((r.rubric_score >= ${passMark} AND COALESCE(r.blocker_count, 0) = 0) = (r.human_verdict = 'good')) FROM recent r
           WHERE r.arm_id IN (a.id, a.slug) AND r.place <= ${RECENT_RUNS} AND r.rubric_score IS NOT NULL AND r.human_verdict IS NOT NULL) AS agreement,
         (SELECT AVG(spent) FROM (SELECT SUM(t.duration_ms) AS spent FROM recent r JOIN run_activities t ON t.run_id = r.id
           WHERE r.arm_id IN (a.id, a.slug) AND r.place <= ${RECENT_RUNS} AND t.activity_kind = ${ATTEMPT_ACTIVITY_KIND}
