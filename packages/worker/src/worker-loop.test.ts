@@ -241,6 +241,37 @@ describe("stopping a worker", () => {
   }, 30_000);
 });
 
+describe("a run whose next step finds no room", () => {
+  // @spec INV-WF-062, INV-WF-064
+  it("is not claimed again and again while each of the queues it needs has room, but not all of them together", async () => {
+    // More memory than any machine has: a task that takes it fits beside no other, and alone it may always run.
+    const queues = [workerQueue("huge", { slots: 1, resource: "provider", memoryGb: 1e6 }), workerQueue("render", { slots: 3, memoryGb: 0.001 })];
+    const needs = ["huge", "render"];
+    let handedOut = 0;
+    const { cp } = await shift({
+      jobs: [claimedRun("run_render")],
+      engine: (_, { host, journal }) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            if ((yield* host.takeRoom(journal.runId === "run_render" ? ["render"] : needs, { wait: false })) === "taken") return yield* Effect.never;
+            return { end: "released", reason: "elsewhere", status: "queued" } as const;
+          }),
+        ),
+      // The control plane has this one run in line, and goes by what the worker tells it.
+      answers: (operation, body) => {
+        if (operation !== "claim" || cp.sent("claim").length < 2) return undefined;
+        if (typeof body === "object" && body !== null && "noRoomFor" in body) return { body: { job: null, passedOver: needs } };
+        handedOut += 1;
+        return { body: { job: claimedRun("run_both") } };
+      },
+      options: { queues, capabilities: [] },
+    });
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(6));
+    expect(handedOut).toBe(1);
+    expect(cp.sent("claim").at(-1)).toMatchObject({ noRoomFor: [needs] });
+  });
+});
+
 describe("several workers on one machine", () => {
   const options = { queues: [workerQueue("gpu", 1)], capabilities: [] };
 

@@ -260,13 +260,13 @@ export const makeExecutionRepo = (db: SqliteDb) => {
    */
   const nextClaimable = (
     worker: { readonly capabilities: ReadonlyArray<string>; readonly workflows: ReadonlyArray<string>; readonly withRoom: ReadonlyArray<string> },
-    limits: ClaimLimits & { readonly now: Date },
+    limits: ClaimLimits & { readonly now: Date; readonly noRoomFor?: ReadonlyArray<ReadonlyArray<string>> },
   ) => {
     let passedOver: ReadonlyArray<string> | undefined;
     const refusalOf = queueRefusals(limits);
     for (const candidate of queuedRuns(limits.now.toISOString())) {
       if (workerLack(worker, candidate) !== undefined || refusalOf(candidate.queueId) !== undefined) continue;
-      if (hasCapabilities(worker.withRoom, candidate.needs)) return { candidate, passedOver };
+      if (hasCapabilities(worker.withRoom, candidate.needs) && !limits.noRoomFor?.some((together) => hasCapabilities(candidate.needs, together))) return { candidate, passedOver };
       passedOver ??= candidate.needs;
     }
     return { candidate: undefined, passedOver };
@@ -371,6 +371,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       params: ClaimLimits & {
         readonly leaseTtlSec: number;
         readonly available?: ReadonlyArray<string> | undefined;
+        readonly noRoomFor?: ReadonlyArray<ReadonlyArray<string>>;
         readonly now: Date;
       },
     ): Effect.Effect<RunClaim, ControlPlaneError> =>

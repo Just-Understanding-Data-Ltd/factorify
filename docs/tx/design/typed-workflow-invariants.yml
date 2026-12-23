@@ -342,7 +342,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-062
-    rule: "When a task has waited five minutes, no other shall take the room it needs until it has started, also when its run waits on the control plane as the first in line. Of several queues it needs, the room shall be kept in one after the other, the GPU last. A task that is larger than the memory there is shall run alone."
+    rule: "When a task has waited five minutes, no other shall take the room it needs until it has started, unless a run goes on with the room it has (INV-WF-070). This holds also when its run waits on the control plane as the first in line, and when it needs several queues that each have room but not for all of them together. Of several queues it needs, the room shall be kept in one after the other, the GPU last. A task that is larger than the memory there is shall run alone."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
@@ -352,7 +352,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-064
-    rule: "A worker shall name to the control plane, as `available`, only the capabilities whose next task may start at once, so a queue with a free slot on a resource without room is left out. Until the control plane has answered, no step shall take room."
+    rule: "A worker shall name to the control plane, as `available`, only the capabilities whose next task may start at once, so a queue with a free slot on a resource without room is left out. When it has refused a step several of them together, it shall name these too, as one of the sets in `noRoomFor`, until it has room for all of the set at once, and the control plane shall hand it no run whose next step needs all of such a set. Until the control plane has answered, no step shall take room that was free: a run may go on with the room it has (INV-WF-070), which was not offered."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
@@ -367,7 +367,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-067
-    rule: "The workers of one machine shall have one line for what they share. None shall start a task there while one of another worker has waited longer and could start, unless a run goes on with the room it has (INV-WF-070), and the room that is kept for a task that has waited five minutes shall be kept by them all. A task that waits for something its own worker's tasks have, such as a slot, shall hold up no other worker."
+    rule: "The workers of one machine shall have one line for what they share. Unless a run goes on with the room it has (INV-WF-070), none shall start a task there while one of another worker has waited longer and could start, and the room that is kept for a task that has waited five minutes shall be kept by them all. A task that waits for something its own worker's tasks have, such as a slot, shall hold up no other worker."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts

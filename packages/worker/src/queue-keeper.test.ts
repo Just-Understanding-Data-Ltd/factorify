@@ -214,6 +214,31 @@ describe("room on a GPU that two queues share", () => {
     expect(waits.settled()).toBe(false);
   });
 
+  // @spec INV-WF-062, INV-WF-064
+  it("is refused to the control plane for two queues together that each have some, and kept for that run after five minutes", async () => {
+    const queues = keeper({ film, render: { slots: 2, memoryGb: 30 } });
+    /** What a claim tells the control plane, which answers what the first run in line needs, if it was passed over. */
+    const told = (passedOver?: ReadonlyArray<string>) =>
+      Effect.runPromise(queues.claimWithRoom((free, noRoomFor) => Effect.succeed({ job: null, free, noRoomFor, passedOver }))).then(({ free, noRoomFor }) => ({ free, noRoomFor }));
+    queues.look(roomy);
+    const first = taking(queues, ["render"]);
+    await first.answer();
+    expect(await told()).toEqual({ free: ["film", "render"], noRoomFor: [] });
+    // 30 GB run, and it needs 60 and 30 more of the 96 there are.
+    for (let n = 0; n < 2; n += 1) expect(await taking(queues, ["film", "render"]).answer()).toBe("elsewhere");
+    const refused = [["film", "render"]];
+    expect(await told(["film", "render"])).toEqual({ free: ["film", "render"], noRoomFor: refused });
+    clock.atMs = 5 * MINUTE_MS;
+    expect(await told(["film", "render"])).toEqual({ free: ["film"], noRoomFor: refused });
+    const waits = taking(queues, ["render"], true);
+    await soon();
+    expect(waits.settled()).toBe(false);
+    await first.leave();
+    expect(await told(["film", "render"])).toEqual({ free: ["film", "render"], noRoomFor: [] });
+    expect(await taking(queues, ["film", "render"]).answer()).toBe("taken");
+    expect(waits.settled()).toBe(false);
+  });
+
   // @spec INV-WF-062
   it("is no longer kept once that run went elsewhere, or this worker takes no more runs", async () => {
     for (const giveUp of [(queues: ReturnType<typeof keeper>) => claim(queues), (queues: ReturnType<typeof keeper>) => queues.takeNoRuns()]) {

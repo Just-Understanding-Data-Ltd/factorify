@@ -100,6 +100,8 @@ export const makeQueueKeeper = (
   let waiting: ReadonlyArray<Asking> = [];
   /** The first run in line on the control plane, while this worker has no room for it. */
   let passedOver: WaitingTask | undefined;
+  /** What steps needed that found no room, though each of their queues may have some. */
+  let refused: ReadonlyArray<ReadonlyArray<string>> = [];
   /** Whether that run could come here now: a worker with as many runs as it may have asks for none. */
   let takesRuns = true;
   let load: HostLoad | undefined;
@@ -166,22 +168,30 @@ export const makeQueueKeeper = (
 
   const has = (capability: string): boolean => unlimited.includes(capability) || queues.some(({ name }) => name === capability);
 
-  /** The capabilities that a run may be claimed for: the next step of such a run would start here at once. */
-  const available = (): ReadonlyArray<string> => {
+  /**
+   * The capabilities that a run may be claimed for: the next step of such a run would start here at once,
+   * unless it needs all of one of the sets in `noRoomFor`.
+   */
+  const offer = (): readonly [available: ReadonlyArray<string>, noRoomFor: ReadonlyArray<ReadonlyArray<string>>] => {
     const line = inLine();
     const view = { ...now(), ahead: line };
     // The run that was passed over is offered all it needs: the room kept for it must not keep it out.
     const itsTurn = passedOver && mayStart(passedOver.queues, { ...view, ahead: line.slice(0, line.indexOf(passedOver)) }) ? passedOver.queues : [];
+    refused = refused.filter((needs) => {
+      const wanted = queuesOf(needs);
+      return !sameQueues(itsTurn, wanted) && !mayStart(wanted, view);
+    });
     const isFree = (queue: WorkerQueue) =>
       // Nobody can say what is left while another worker takes some of it.
       !(others.isDeciding && queue.resource !== "provider") && (itsTurn.includes(queue) || mayStart([queue], view));
-    return [
+    const available = [
       ...queues.filter(isFree).map(({ name }) => name),
       ...unlimited.filter((capability) => {
         const queue = queueOf(capability);
         return queue === undefined || isFree(queue);
       }),
     ];
+    return [available, refused];
   };
 
   /** `room` below, for a step of this `run`; `onEnd` is what becomes of its room when it ends. */
@@ -207,6 +217,8 @@ export const makeQueueKeeper = (
             startThoseThatMay();
             if (!wait && !holding.has(asking)) {
               passedOver ??= turn;
+              // For one queue alone, what is available says it.
+              if (wanted.length > 1) refused = [...refused.filter((each) => each.join() !== needs.join()), needs];
               leave(asking);
             }
             return asking;
@@ -242,7 +254,7 @@ export const makeQueueKeeper = (
     has,
     /** Whether a step that has room for these is on the GPU. */
     takesGpu: (needs: ReadonlyArray<string>): boolean => queuesOf(needs).some(isOnGpu),
-    available,
+    available: () => offer()[0],
     /**
      * Room for a step for as long as the scope is open, in all of its queues at once or in none, so that two
      * steps cannot each hold what the other waits for; "elsewhere" when this worker cannot give it, or not now.
@@ -299,15 +311,15 @@ export const makeQueueKeeper = (
         end: () => letGo([...kept]),
       };
     },
-    /** Ask for a run with the room there is. */
-    claimWithRoom: <A extends ClaimAnswer, E, R>(claim: (room: ReadonlyArray<string>) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    /** Ask for a run with the room there is, and tell which steps would find none. */
+    claimWithRoom: <A extends ClaimAnswer, E, R>(claim: (...room: ReturnType<typeof offer>) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
       deciding.withPermits(1)(
         Effect.suspend(() => {
           takesRuns = true;
           // Room that another worker has made since goes to the steps that wait here, before a new run is asked for.
           startThoseThatMay();
           isClaiming = true;
-          return claim(available());
+          return claim(...offer());
         }).pipe(
           Effect.tap((answer) => Effect.sync(() => hear(answer))),
           Effect.ensuring(

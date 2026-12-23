@@ -165,7 +165,7 @@ export const deregisterWorker = useCase({
 export const claimRun = useCase({
   ...contract.claimRun,
   deps: ["execRepo", "instrumentation", "configStore"],
-  run: (deps, { workerId, available }) =>
+  run: (deps, { workerId, available, noRoomFor = [] }) =>
     Effect.gen(function* () {
       const config = deps.configStore.getConfig();
       const { spend, workers } = config;
@@ -173,6 +173,7 @@ export const claimRun = useCase({
         leaseTtlSec: clampLeaseTtlSec(workers.leaseReclaimTtlSec),
         ...claimLimits(config),
         available,
+        noRoomFor,
         now: new Date(),
       });
       // The worker keeps room for a run that it has let others pass for long.

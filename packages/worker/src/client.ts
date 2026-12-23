@@ -248,7 +248,8 @@ export const makeControlPlaneClient = (cfg: {
     renewLease: (runId: string, attempt: number) => read(RenewLeaseResponseSchema, workers.renewWorkerLease, { workerId, runId, attempt }),
 
     /** The control plane leases by the capabilities this worker registered; `available` narrows them to those with room. */
-    claim: ({ available }: { readonly available: ReadonlyArray<string> }) => read(ClaimResponseSchema, workers.claimRun, { workerId, available }),
+    claim: (room: { readonly available: ReadonlyArray<string>; readonly noRoomFor?: ReadonlyArray<ReadonlyArray<string>> }) =>
+      read(ClaimResponseSchema, workers.claimRun, { workerId, ...room }),
 
     openRun: (run: OpenRunInput) => read(OpenRunSchema, workers.openRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
     startStep: (step: StartStepInput) => read(StartStepReplySchema, workers.startStep, { workerId, ...step }, JOURNAL_TIMEOUT_MS),

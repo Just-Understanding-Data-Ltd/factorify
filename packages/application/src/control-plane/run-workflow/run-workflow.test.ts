@@ -370,6 +370,24 @@ describe("claiming", () => {
     expect(yield* ask("gpu", ["film", "thumb"])).toEqual({ job: null });
   })));
 
+  // @spec INV-WF-062, INV-WF-064
+  it("passes over a run that needs all of what a worker has no room for together, and gives it the next one", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.register("gpu", { capabilities: ["film", "render", "agent"] });
+    const available = ["film", "render", "agent"];
+    const ask = (noRoomFor?: ReadonlyArray<ReadonlyArray<string>>) => claimRun.run(t.deps, { workerId: "gpu", available, noRoomFor });
+    for (const [id, needs] of [["r1", ["film", "render", "agent"]], ["r2", ["render"]], ["r3", ["film", "agent"]]] as const) {
+      yield* t.push(id);
+      yield* (yield* t.take(id)).elsewhere("next", needs);
+      later(1000);
+    }
+    const together = [["film", "render"]];
+    expect(yield* ask(together)).toMatchObject({ job: { id: "r2" }, passedOver: ["film", "render", "agent"] });
+    expect(yield* ask([...together, ["agent", "film"]])).toEqual({ job: null, passedOver: ["film", "render", "agent"] });
+    expect((yield* ask(together)).job?.id).toBe("r3");
+    // A worker that says nothing of it, as an older one, is given the first.
+    expect((yield* ask()).job?.id).toBe("r1");
+  })));
+
   it("gives one run to one of two workers that ask at once", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.register("w2");
     yield* t.push("r1");

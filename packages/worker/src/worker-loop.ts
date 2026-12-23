@@ -172,8 +172,8 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       let placingTimer: ReturnType<typeof setTimeout> | undefined;
       return Effect.gen(function* () {
         // The run itself holds no room: its steps take their own.
-        const claimed = yield* queues.claimWithRoom((available) =>
-          client.claim({ available }).pipe(Effect.catch(() => Effect.succeed({ job: null }))),
+        const claimed = yield* queues.claimWithRoom((available, noRoomFor) =>
+          client.claim({ available, ...(noRoomFor.length > 0 ? { noRoomFor } : {}) }).pipe(Effect.catch(() => Effect.succeed({ job: null }))),
         );
         // A claim answered after stop() began starts nothing; deregister releases its lease.
         if (!claimed.job || draining) return;
