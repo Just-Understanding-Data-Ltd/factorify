@@ -53,15 +53,17 @@ In a script that is `queues: { "gpu:heavy": { slots: 1, resource: "gpu", memoryG
 
 Without `FACTORIFY_QUEUES` a worker has `gpu:heavy=1`, `gpu:light=2`, `render=3` and `agent-bridge=4`, which is another name for `agent`.
 
+All agents share the queue `agent`. One can have a queue of its own, named after its provider instance, such as `agent:claude=1`, and then takes no slot of `agent`. While that instance is turned off, or its program is not on this machine, the worker does not offer it.
+
 ### How a worker fills the machine
 
 Every 15 seconds the worker looks at the machine, and decides for each resource, not for each queue, whether one more task fits. All queues that use the GPU share it, as all `general` ones share the processor. Each provider's rate limit is one queue's own.
 
-- **It starts low**: one task on the GPU, two for the processor. While a reading shows room, one more may start, so that the next reading shows what that one did. On the GPU that counts anew from what runs now. An agent or media queue starts with all its slots.
-- **The longest wait goes first.** When that task does not fit, a smaller one behind it may go. After five minutes no other takes its room any more, so its turn comes. This also holds for a run that waits on the control plane, when it is the first in line there.
+- **It starts low**: one task on the GPU, two for the processor. While a reading shows room, one more may start, so that the next reading shows what that one did. On the GPU that counts anew from what runs now, and a reading counts only when it was taken at least ten seconds after the last task there started, because a model takes a while to load. An agent or media queue starts with all its slots.
+- **The longest wait goes first.** When that task does not fit, a smaller one behind it may go. After five minutes no other takes its room any more, so its turn comes. This also holds for a run that waits on the control plane, when it is the first in line there, and for a step that needs several queues at once.
 - **A run goes on with the room it has.** When its next step needs the same queues, that one starts at once, whoever waits, so that one run is finished before the next is begun. After an hour of this the others have their turn.
 - **Memory is counted** where tasks say what they take: together they stay within 95% of the GPU's own memory, or within the machine's memory less what it keeps free (a quarter, at most 32 GB). Where a task on the GPU does not say, another joins only while less than 60% of the GPU's memory is used. A task that is larger than all there is runs alone.
-- **When a resource is full**, half as many tasks may run on it for the next minute, over all its queues together. What runs is never stopped.
+- **When a resource is full**, at most half as many tasks may run on it for the next minute, over all its queues together. What runs is never stopped.
 - **A queue never stops.** One task may always run when its resource runs nothing else, whatever was read.
 
 The GPU's load is read on macOS, from an NVIDIA GPU, and from an AMD GPU on Linux. Where it cannot be read, as for an Intel GPU on Linux, the GPU's tasks run one after the other. A machine with several GPUs is planned for as if it had one, with the load of the busiest and the memory of the smallest.
@@ -71,7 +73,7 @@ The GPU's load is read on macOS, from an NVIDIA GPU, and from an AMD GPU on Linu
 They share its GPU and its memory, whatever control planes they work for. There is nothing to set up: each keeps a small file in `~/.local/state/factorify/machine` that says what it runs and what waits.
 
 - **The GPU is one for them all.** A task starts on it when no worker runs anything there, or when there is room beside all that runs.
-- **So is a GPU queue** that several of them have, by the same name. With `gpu:heavy=1` on each there is one heavy task at a time, also while the GPU looks idle because that one is still loading its model. If the numbers differ, the largest counts for all of them together, and no worker goes above its own. Give work that must never run at the same time the same queue, whichever worker does it.
+- **So is a GPU queue** that several of them have, by the same name. With `gpu:heavy=1` on each there is one heavy task at a time, also while the GPU looks idle because that one is still loading its model. If the numbers differ, a worker goes by the largest of its own and those of the workers whose tasks run in the queue at that moment. It never runs more tasks of its own than its own number. Give work that must never run at the same time the same queue, whichever worker does it.
 - **So is the memory** that `gpu` and `general` tasks say they take. How many `general` tasks run at once stays each worker's own, because the processor's load shows them all.
 - **They wait in one line.** A worker that frees the GPU leaves it to the task that has waited longest, whoever has it. The rule of five minutes holds for them all.
 - **No worker holds up the others for long.** One that was killed or hangs no longer counts after a minute at most. When the folder cannot be used, a worker says so once and counts only its own tasks.

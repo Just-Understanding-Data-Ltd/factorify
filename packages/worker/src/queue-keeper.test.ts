@@ -1,6 +1,6 @@
 import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { readWorkerQueues, type WorkerQueueSettings } from "@factorify/application/control-plane/worker";
+import { readWorkerQueues, workerQueue, type WorkerQueueSettings } from "@factorify/application/control-plane/worker";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Scope } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,8 @@ import { makeQueueKeeper } from "./queue-keeper";
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
+/** From then on a reading shows what a task that has just started does on the GPU. */
+const SHOWN_AFTER_MS = 10_000;
 const roomy = { ramFreeGb: 64, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0, gpuBusy: 0.2 };
 const clock = { atMs: 0 };
 beforeEach(() => {
@@ -86,6 +88,17 @@ describe("room for a workflow's steps", () => {
     expect(queues.available()).toEqual(["agent", "agent:codex"]);
   });
 
+  // @spec INV-WF-036
+  it("is not there for an agent with a queue of its own while that agent cannot be asked", async () => {
+    const missing = ["agent:claude"];
+    const queues = makeQueueKeeper([workerQueue("agent", 2), workerQueue("agent:claude", 1)], { missing });
+    expect([queues.has("agent:claude"), queues.available()]).toEqual([false, ["agent"]]);
+    expect(await taking(queues, ["agent:claude"], true).answer()).toBe("elsewhere");
+    missing.pop();
+    expect(queues.available()).toEqual(["agent", "agent:claude"]);
+    expect(await taking(queues, ["agent:claude"]).answer()).toBe("taken");
+  });
+
   // @spec INV-WF-031
   it("is all of the queues or none, so two steps cannot each hold what the other needs", async () => {
     const queues = keeper({ gpu: 1, agent: 1 });
@@ -100,6 +113,7 @@ describe("room for a workflow's steps", () => {
     expect(queues.available()).toEqual([]);
   });
 
+  // @spec INV-WF-064
   it("is not taken while the worker asks for more work, which is told what is free", async () => {
     const queues = keeper({ gpu: 1 });
     let answered = () => {};
@@ -115,6 +129,7 @@ describe("room for a workflow's steps", () => {
     expect(await step.answer()).toBe("taken");
   });
 
+  // @spec INV-WF-064
   it("does not go to a step that waits either, before the control plane has answered", async () => {
     const queues = keeper({ gpu: 1, agent: 1 });
     const gpu = taking(queues, ["gpu"]);
@@ -177,9 +192,11 @@ describe("room on a GPU that two queues share", () => {
     queues.look({ ...roomy, gpuBusy: 0.95 });
     expect(await claim(queues)).toEqual(["agent"]);
     expect(await taking(queues, ["thumb"]).answer()).toBe("elsewhere");
+    clock.atMs += SHOWN_AFTER_MS;
     queues.look(roomy);
     expect(await claim(queues)).toEqual(["film", "thumb", "agent"]);
     await taking(queues, ["thumb"]).answer();
+    clock.atMs += SHOWN_AFTER_MS;
     queues.look(roomy);
     // 20 + 20 + 60 GB is more than the host has to give, another 20 is not.
     expect(await claim(queues)).toEqual(["thumb", "agent"]);
@@ -190,13 +207,15 @@ describe("room on a GPU that two queues share", () => {
     const queues = keeper({ film: huge, thumb });
     const small = [taking(queues, ["thumb"])];
     await small[0]?.answer();
+    clock.atMs = SHOWN_AFTER_MS;
     queues.look(roomy);
     small.push(taking(queues, ["thumb"]));
+    clock.atMs = 2 * SHOWN_AFTER_MS;
     queues.look(roomy);
     expect(await claim(queues, ["film"])).toEqual(["thumb"]);
-    clock.atMs = 60_000;
+    clock.atMs += 4 * MINUTE_MS;
     expect(await claim(queues, ["film"])).toEqual(["thumb"]);
-    clock.atMs = 5 * 60_000;
+    clock.atMs += MINUTE_MS;
     expect(await claim(queues, ["film"])).toEqual([]);
     const waits = taking(queues, ["thumb"], true);
     for (const step of small) await step.leave();
@@ -204,6 +223,78 @@ describe("room on a GPU that two queues share", () => {
     expect(await claim(queues, ["film"])).toEqual(["film"]);
     expect(await taking(queues, ["film"]).answer()).toBe("taken");
     expect(waits.settled()).toBe(false);
+  });
+
+  // @spec INV-WF-062, INV-WF-064
+  it("is refused to the control plane for two queues together that each have some, and kept for that run after five minutes", async () => {
+    const queues = keeper({ film, render: { slots: 2, memoryGb: 30 } });
+    /** What a claim tells the control plane, which answers what the first run in line needs, if it was passed over. */
+    const told = (passedOver?: ReadonlyArray<string>) =>
+      Effect.runPromise(queues.claimWithRoom((free, noRoomFor) => Effect.succeed({ job: null, free, noRoomFor, passedOver }))).then(({ free, noRoomFor }) => ({ free, noRoomFor }));
+    queues.look(roomy);
+    const first = taking(queues, ["render"]);
+    await first.answer();
+    expect(await told()).toEqual({ free: ["film", "render"], noRoomFor: [] });
+    // 30 GB run, and it needs 60 and 30 more of the 96 there are.
+    for (let n = 0; n < 2; n += 1) expect(await taking(queues, ["film", "render"]).answer()).toBe("elsewhere");
+    const refused = [["film", "render"]];
+    expect(await told(["film", "render"])).toEqual({ free: ["film", "render"], noRoomFor: refused });
+    clock.atMs = 5 * MINUTE_MS;
+    expect(await told(["film", "render"])).toEqual({ free: ["film"], noRoomFor: refused });
+    const waits = taking(queues, ["render"], true);
+    await soon();
+    expect(waits.settled()).toBe(false);
+    await first.leave();
+    expect(await told(["film", "render"])).toEqual({ free: ["film", "render"], noRoomFor: [] });
+    expect(await taking(queues, ["film", "render"]).answer()).toBe("taken");
+    expect(waits.settled()).toBe(false);
+  });
+
+  // @spec INV-WF-064
+  it("is refused for two queues together only until there is enough, whoever may come for it then", async () => {
+    const queues = keeper({ film, render: { slots: 2, memoryGb: 30 } });
+    const refused = () => Effect.runPromise(queues.claimWithRoom((_, noRoomFor) => Effect.succeed({ job: null, noRoomFor }))).then(({ noRoomFor }) => noRoomFor);
+    queues.look(roomy);
+    const first = taking(queues, ["render"]);
+    await first.answer();
+    await taking(queues, ["film", "render"]).answer();
+    expect(await refused()).toEqual([["film", "render"]]);
+    await first.leave();
+    expect(await refused()).toEqual([]);
+  });
+
+  // @spec INV-WF-062
+  it("is offered to the run it was kept for, also when a step of another run was refused a part of that", async () => {
+    const queues = keeper({ film, render: { slots: 2, memoryGb: 30 }, agent: 1 });
+    queues.look(roomy);
+    const first = taking(queues, ["render"]);
+    await first.answer();
+    await taking(queues, ["film", "render"]).answer();
+    const all = ["film", "render", "agent"];
+    await claim(queues, all);
+    clock.atMs = 5 * MINUTE_MS;
+    await first.leave();
+    const offered = await Effect.runPromise(queues.claimWithRoom((free, noRoomFor) => Effect.succeed({ job: {}, free, noRoomFor })));
+    expect(offered).toMatchObject({ free: all, noRoomFor: [] });
+    expect(await taking(queues, all).answer()).toBe("taken");
+  });
+
+  // @spec INV-WF-062
+  it("goes to a run that is handed over before the one it was kept for, which keeps its turn", async () => {
+    const queues = keeper({ film, agent: 1 });
+    const both = ["film", "agent"];
+    const first = taking(queues, ["film"]);
+    await first.answer();
+    await claim(queues, both);
+    clock.atMs = 5 * MINUTE_MS;
+    await first.leave();
+    // An older run is ahead of it in line again, as after a wait. Refused here, it would be handed over again without end.
+    expect(await Effect.runPromise(queues.claimWithRoom((free) => Effect.succeed({ job: {}, free })))).toMatchObject({ free: both });
+    const older = taking(queues, ["film"]);
+    expect(await older.answer()).toBe("taken");
+    await older.leave();
+    expect(await taking(queues, ["film"]).answer()).toBe("elsewhere");
+    expect(await taking(queues, both).answer()).toBe("taken");
   });
 
   // @spec INV-WF-062
@@ -219,6 +310,39 @@ describe("room on a GPU that two queues share", () => {
       await Promise.resolve(giveUp(queues));
       expect(await waits.answer()).toBe("taken");
     }
+  });
+
+  // @spec INV-WF-065
+  it("is not told by a reading that came too soon after this worker's own last task started", async () => {
+    const queues = keeper({ film, thumb });
+    clock.atMs = 14_900;
+    await taking(queues, ["film"]).answer();
+    for (const atMs of [15_000, 24_899]) {
+      clock.atMs = atMs;
+      queues.look(roomy);
+      expect(await taking(queues, ["thumb"]).answer()).toBe("elsewhere");
+    }
+    clock.atMs = 24_900;
+    queues.look(roomy);
+    expect(await taking(queues, ["thumb"]).answer()).toBe("taken");
+  });
+
+  // @spec INV-WF-060
+  it("is for one task more than ran at the last reading, however many steps a run goes on with", async () => {
+    const queues = keeper({ thumb });
+    const [one, two] = [queues.forRun(), queues.forRun()];
+    const first = taking(one, ["thumb"]);
+    await first.answer();
+    clock.atMs = SHOWN_AFTER_MS;
+    queues.look(roomy);
+    expect(await taking(two, ["thumb"]).answer()).toBe("taken");
+    await first.leave();
+    expect(await taking(one, ["thumb"]).answer()).toBe("taken");
+    expect(queues.report()).toMatchObject([{ running: 2 }]);
+    expect(await taking(queues, ["thumb"]).answer()).toBe("elsewhere");
+    clock.atMs += SHOWN_AFTER_MS;
+    queues.look(roomy);
+    expect(await taking(queues, ["thumb"]).answer()).toBe("taken");
   });
 
   it("is reported for each queue, beside what the others run", async () => {
@@ -238,7 +362,7 @@ describe("room for the steps of one run", () => {
   const claim = (queues: ReturnType<typeof keeper>, passedOver?: ReadonlyArray<string>) =>
     Effect.runPromise(queues.claimWithRoom((free) => Effect.succeed({ job: null, free, passedOver }))).then(({ free }) => free);
 
-  // @spec INV-WF-070
+  // @spec INV-WF-070, INV-WF-060
   it("stays the run's when it goes straight on to a step that needs the same, however long others have waited", async () => {
     const queues = keeper({ gpu: 1, agent: 1 });
     const film = queues.forRun();
@@ -366,6 +490,7 @@ describe("room for the steps of one run", () => {
     const [one, two] = [queues.forRun(), queues.forRun()];
     const first = taking(one, ["gpu:light"]);
     await first.answer();
+    clock.atMs = SHOWN_AFTER_MS;
     queues.look({ ...roomy, gpuMemoryTotalGb: 24, gpuMemoryFull: 0.4 });
     await taking(two, ["gpu:light"]).answer();
     queues.look({ ...roomy, gpuMemoryTotalGb: 24, gpuMemoryFull: 0.8 });
@@ -375,7 +500,7 @@ describe("room for the steps of one run", () => {
     expect(queues.report()).toMatchObject([{ running: 2 }]);
   });
 
-  // @spec INV-WF-070
+  // @spec INV-WF-070, INV-WF-064
   it("goes on while the control plane is asked for more work, which was not offered it", async () => {
     const queues = keeper({ gpu: 1 });
     const film = queues.forRun();

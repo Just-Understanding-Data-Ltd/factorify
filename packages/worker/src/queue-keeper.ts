@@ -57,18 +57,21 @@ const isOnGpu = ({ resource }: WorkerQueue): boolean => resource === "gpu";
 /**
  * What a worker's queues hold and who waits for them. The rules for who may start are in the hosts domain.
  * `unlimited` are the capabilities the worker has without a queue. There is always room for them, except
- * that asking one agent, such as "agent:claude", takes a slot of the queue for all agents. The list may change.
+ * that asking one agent, such as "agent:claude", takes a slot of the queue for all agents. `missing` are the
+ * queues for one agent that cannot be asked now, so there is no room in them. Both lists may change.
  */
 export const makeQueueKeeper = (
   queues: ReadonlyArray<WorkerQueue>,
   {
     unlimited = [],
+    missing = [],
     onBackOff = () => undefined,
     clock = Date.now,
     machine = ALONE,
     lookAgainMs = LOOK_AGAIN_MS,
   }: {
     readonly unlimited?: ReadonlyArray<string>;
+    readonly missing?: ReadonlyArray<string>;
     /** Told when a resource was full and its queues may run fewer tasks for a while. */
     readonly onBackOff?: (resource: string, from: number, to: number) => void;
     readonly clock?: () => number;
@@ -100,13 +103,18 @@ export const makeQueueKeeper = (
   let waiting: ReadonlyArray<Asking> = [];
   /** The first run in line on the control plane, while this worker has no room for it. */
   let passedOver: WaitingTask | undefined;
+  /** Whether the run that was handed over last is that one, or comes before it: the control plane passed over none. */
+  let isFirst = false;
+  /** What steps needed that found no room, though each of their queues may have some. */
+  let refused: ReadonlyArray<ReadonlyArray<string>> = [];
   /** Whether that run could come here now: a worker with as many runs as it may have asks for none. */
   let takesRuns = true;
   let load: HostLoad | undefined;
   /** The tasks of the machine's other workers, as last read. */
   let others = machine.others();
 
-  const ownQueues = () => [...holding.keys()].flatMap((step) => step.queues);
+  const ownTasks = () => [...holding].map(([{ queues }, sinceMs]) => ({ queues, sinceMs }));
+  const ownQueues = () => ownTasks().flatMap((task) => task.queues);
   const othersQueues = () => others.running.flatMap((task) => task.queues);
   const now = () => ({ running: [...ownQueues(), ...othersQueues()], limitOf, load, atMs: clock() });
   const ownLine = (): ReadonlyArray<WaitingTask> => (passedOver && takesRuns ? [...waiting, passedOver] : waiting);
@@ -134,7 +142,7 @@ export const makeQueueKeeper = (
       started.push(step);
     }
     machine.tell({
-      running: [...holding].map(([{ queues }, sinceMs]) => ({ queues, sinceMs })),
+      running: ownTasks(),
       // Also a run that waits on the control plane: this worker takes it as soon as there is room.
       waiting: ownLine().filter((task) => hasOwnRoom(task.queues, now())),
     });
@@ -163,24 +171,32 @@ export const makeQueueKeeper = (
   /** Two agents of one step share a slot, as two of the same capability do. */
   const queuesOf = (needs: ReadonlyArray<string>): ReadonlyArray<WorkerQueue> => [...new Set(needs.flatMap((need) => queueOf(need) ?? []))];
 
-  const has = (capability: string): boolean => unlimited.includes(capability) || queues.some(({ name }) => name === capability);
+  const has = (capability: string): boolean => unlimited.includes(capability) || queues.some(({ name }) => name === capability && !missing.includes(name));
 
-  /** The capabilities that a run may be claimed for: the next step of such a run would start here at once. */
-  const available = (): ReadonlyArray<string> => {
+  /**
+   * The capabilities that a run may be claimed for: the next step of such a run would start here at once,
+   * unless it needs all of one of the sets in `noRoomFor`.
+   */
+  const offer = (): readonly [available: ReadonlyArray<string>, noRoomFor: ReadonlyArray<ReadonlyArray<string>>] => {
     const line = inLine();
     const view = { ...now(), ahead: line };
     // The run that was passed over is offered all it needs: the room kept for it must not keep it out.
     const itsTurn = passedOver && mayStart(passedOver.queues, { ...view, ahead: line.slice(0, line.indexOf(passedOver)) }) ? passedOver.queues : [];
+    refused = refused.filter((needs) => {
+      const wanted = queuesOf(needs);
+      return !wanted.every((queue) => itsTurn.includes(queue)) && !mayStart(wanted, view);
+    });
     const isFree = (queue: WorkerQueue) =>
       // Nobody can say what is left while another worker takes some of it.
       !(others.isDeciding && queue.resource !== "provider") && (itsTurn.includes(queue) || mayStart([queue], view));
-    return [
-      ...queues.filter(isFree).map(({ name }) => name),
+    const available = [
+      ...queues.filter((queue) => has(queue.name) && isFree(queue)).map(({ name }) => name),
       ...unlimited.filter((capability) => {
         const queue = queueOf(capability);
         return queue === undefined || isFree(queue);
       }),
     ];
+    return [available, refused];
   };
 
   /** `room` below, for a step of this `run`; `onEnd` is what becomes of its room when it ends. */
@@ -199,13 +215,18 @@ export const makeQueueKeeper = (
         Effect.acquireRelease(
           Effect.sync((): Asking => {
             // A run that was passed over comes with its next step alone, and has its turn by when it was first told of.
+            // So has one that is handed over before it: the room kept for a run behind it must not keep it out.
             const turn = !wait && passedOver && sameQueues(passedOver.queues, wanted) ? passedOver : undefined;
-            const asking = { queues: wanted, sinceMs: turn?.sinceMs ?? clock(), started, run };
+            const before = turn ?? (!wait && isFirst ? passedOver : undefined);
+            if (!wait) isFirst = false;
+            const asking = { queues: wanted, sinceMs: before?.sinceMs ?? clock(), started, run };
             waiting = [...waiting, asking].sort((a, b) => a.sinceMs - b.sinceMs);
             if (turn) passedOver = undefined;
             startThoseThatMay();
             if (!wait && !holding.has(asking)) {
               passedOver ??= turn;
+              // For one queue alone, what is available says it.
+              if (wanted.length > 1) refused = [...refused.filter((each) => each.join() !== needs.join()), needs];
               leave(asking);
             }
             return asking;
@@ -229,6 +250,7 @@ export const makeQueueKeeper = (
 
   const hear = ({ job, passedOver: needs = [] }: ClaimAnswer) => {
     const wanted = queuesOf(needs);
+    isFirst = job !== null && needs.length === 0;
     if (wanted.length > 0) {
       const before = passedOver && sameQueues(passedOver.queues, wanted) ? passedOver : undefined;
       passedOver = before ?? { queues: wanted, sinceMs: clock(), isAway: true };
@@ -241,7 +263,7 @@ export const makeQueueKeeper = (
     has,
     /** Whether a step that has room for these is on the GPU. */
     takesGpu: (needs: ReadonlyArray<string>): boolean => queuesOf(needs).some(isOnGpu),
-    available,
+    available: () => offer()[0],
     /**
      * Room for a step for as long as the scope is open, in all of its queues at once or in none, so that two
      * steps cannot each hold what the other waits for; "elsewhere" when this worker cannot give it, or not now.
@@ -298,15 +320,15 @@ export const makeQueueKeeper = (
         end: () => letGo([...kept]),
       };
     },
-    /** Ask for a run with the room there is. */
-    claimWithRoom: <A extends ClaimAnswer, E, R>(claim: (room: ReadonlyArray<string>) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    /** Ask for a run with the room there is, and tell which steps would find none. */
+    claimWithRoom: <A extends ClaimAnswer, E, R>(claim: (...room: ReturnType<typeof offer>) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
       deciding.withPermits(1)(
         Effect.suspend(() => {
           takesRuns = true;
           // Room that another worker has made since goes to the steps that wait here, before a new run is asked for.
           startThoseThatMay();
           isClaiming = true;
-          return claim(available());
+          return claim(...offer());
         }).pipe(
           Effect.tap((answer) => Effect.sync(() => hear(answer))),
           Effect.ensuring(
@@ -337,11 +359,14 @@ export const makeQueueKeeper = (
       load = { ...reading, gpuMemoryTotalGb: reading.gpuMemoryTotalGb ?? load?.gpuMemoryTotalGb };
       others = machine.others();
       const running = ownQueues();
-      const othersSinceMs = others.running.flatMap(({ queues, sinceMs }) => queues.filter(isOnGpu).map(() => sinceMs));
+      const onGpu = {
+        othersRunning: othersQueues().filter(isOnGpu).length,
+        lastStartMs: Math.max(...[...ownTasks(), ...others.running].flatMap(({ queues, sinceMs }) => (queues.some(isOnGpu) ? [sinceMs] : []))),
+      };
       for (const [key, resource] of resources) {
         const { state, rateLimited } = resource;
         const taken = running.filter((queue) => resourceKey(queue) === key).length;
-        resource.state = nextResourceState(resource.queues, state, { running: taken, othersSinceMs, load, rateLimited, atMs });
+        resource.state = nextResourceState(resource.queues, state, { running: taken, ...onGpu, load, rateLimited, atMs });
         resource.rateLimited = false;
         if (resource.state.holdUntilMs !== state.holdUntilMs && resource.state.limit < state.limit) onBackOff(key, state.limit, resource.state.limit);
       }

@@ -22,6 +22,7 @@ const share = (folder: string, settings: Omit<NonNullable<Parameters<typeof open
   return opened;
 };
 afterEach(() => {
+  vi.useRealTimers();
   for (const each of open.splice(0)) each.tell(nothing);
 });
 const filesIn = (folder: string) => (existsSync(folder) ? readdirSync(folder) : []);
@@ -115,6 +116,27 @@ describe("a worker that is gone", () => {
     one.tell(nothing);
     // Whoever looks finds out, also with no task of its own.
     await vi.waitFor(() => expect(one.others()).toEqual(nobody), { interval: 5 });
+    expect(filesIn(folder)).toEqual([]);
+  });
+
+  // @spec INV-WF-068
+  it.each([
+    ["every second, as one whose step waits does", 1_000],
+    ["every three seconds, as one that asks for runs does", 3_000],
+  ])("holds up a worker that looks %s for more than half a minute, and for a minute at most", (_, everyMs) => {
+    const folder = tempDir();
+    const hangs = `${process.pid}-hangs.json`;
+    writeFileSync(join(folder, hangs), JSON.stringify({ renewedAtMs: Date.now(), ...running() }));
+    vi.useFakeTimers({ toFake: ["performance"] });
+    const one = share(folder);
+    let heldUpMs = 0;
+    while (one.others().running.length > 0 && heldUpMs < 120_000) {
+      vi.advanceTimersByTime(everyMs);
+      heldUpMs += everyMs;
+    }
+    // Less would take a worker for gone that is only slow to renew.
+    expect(heldUpMs).toBeGreaterThan(30_000);
+    expect(heldUpMs).toBeLessThanOrEqual(60_000);
     expect(filesIn(folder)).toEqual([]);
   });
 

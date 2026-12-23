@@ -37,7 +37,7 @@ const GPU_MEMORY_ROOM = 0.6;
 export const BACK_OFF_MS = 60_000;
 /** How long others may pass a task that waits. */
 export const OVERDUE_AFTER_MS = 5 * 60_000;
-/** How long another worker's task has to run before a reading shows what it does. */
+/** How long a task on the GPU has to run before a reading shows what it does. */
 export const SHOWN_AFTER_MS = 10_000;
 
 const keptFree = ({ gb, share }: typeof COMFORTABLE_RAM, ramTotalGb: number): number => Math.min(gb, ramTotalGb * share);
@@ -87,15 +87,16 @@ export const nextResourceState = (
   state: ResourceState,
   now: {
     readonly running: number;
-    /** On the GPU, since when each task runs that another worker of this machine has there. */
-    readonly othersSinceMs?: ReadonlyArray<number>;
+    /** On the GPU, how many tasks this machine's other workers have there. */
+    readonly othersRunning?: number;
+    /** On the GPU, when the last of all tasks there started. */
+    readonly lastStartMs?: number;
     readonly load: HostLoad;
     readonly rateLimited: boolean;
     readonly atMs: number;
   },
 ): ResourceState => {
-  if (now.atMs < state.holdUntilMs) return state;
-  const { load, running, othersSinceMs = [] } = now;
+  const { load, running, othersRunning = 0, lastStartMs = Number.NEGATIVE_INFINITY } = now;
   const resource = queues[0]?.resource;
   const memory = memoryPressure(load);
   const isFull =
@@ -103,18 +104,17 @@ export const nextResourceState = (
     (resource === "general" && load.cpuBusy > CPU_FULL) ||
     (resource === "gpu" && (load.gpuMemoryFull ?? 0) > GPU_MEMORY_FULL) ||
     (resource === "provider" && now.rateLimited);
-  if (isFull) return { limit: Math.max(1, Math.floor(state.limit / 2)), holdUntilMs: now.atMs + BACK_OFF_MS };
-
   const slots = slotsOf(queues);
   // A GPU that cannot be read counts as busy, and so does one whose reading cannot show all that runs there.
-  const isShown = othersSinceMs.every((sinceMs) => now.atMs - sinceMs >= SHOWN_AFTER_MS);
+  const isShown = now.atMs - lastStartMs >= SHOWN_AFTER_MS;
   const isBusy = (resource === "general" && load.cpuBusy >= CPU_ROOM) || (resource === "gpu" && (!isShown || (load.gpuBusy ?? 1) >= GPU_ROOM));
   const isRoomy = memory === "healthy" && !isBusy;
   // The GPU's tasks are few and differ a lot, so room there was for others before says nothing about the next.
-  if (resource === "gpu") {
-    const onGpu = running + othersSinceMs.length;
-    return { ...state, limit: Math.max(1, Math.min(slots + othersSinceMs.length, isRoomy ? onGpu + 1 : onGpu)) };
-  }
+  const onGpu = running + othersRunning;
+  const atMost = resource === "gpu" ? Math.max(1, Math.min(slots + othersRunning, isRoomy ? onGpu + 1 : onGpu)) : Number.POSITIVE_INFINITY;
+  if (now.atMs < state.holdUntilMs) return { ...state, limit: Math.min(state.limit, atMost) };
+  if (isFull) return { limit: Math.min(Math.max(1, Math.floor(state.limit / 2)), atMost), holdUntilMs: now.atMs + BACK_OFF_MS };
+  if (resource === "gpu") return { ...state, limit: atMost };
   return isRoomy && running >= state.limit && state.limit < slots ? { ...state, limit: state.limit + 1 } : state;
 };
 

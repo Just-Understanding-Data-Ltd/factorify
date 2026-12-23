@@ -110,7 +110,6 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
       const read = readWorkerQueues(options.queues ?? DEFAULT_QUEUES);
       if (!read.ok) return yield* new WorkerStartError({ reason: "invalid_queues", message: `Worker queues: ${read.message}` });
       const { queues } = read;
-      const extra = [...new Set([...capabilities, ...mediaCapabilities(options.media)])].filter((capability) => !queues.some((queue) => queue.name === capability));
       const host = options.hostSlug ?? hostname();
       const workerId = options.id ?? workerIdOf(host, name);
       const version = options.version ?? codeVersion();
@@ -123,7 +122,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
         client.register({
           hostSlug: host,
           name: name ?? "Worker",
-          capabilities: [...queues.map(({ name }) => name), ...offered],
+          capabilities: offered,
           maxConcurrency: queues.reduce((sum, { slots }) => sum + slots, 0),
           version,
           workflows: registry.keys,
@@ -133,7 +132,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
         client,
         host: thisHost(),
         queues,
-        others: extra,
+        others: [...new Set([...capabilities, ...mediaCapabilities(options.media)])],
         registerAgain: (offered) => register(offered, true),
       });
       yield* offer.look;
@@ -142,12 +141,13 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
           yield* Effect.acquireRelease(
             startWorker({
               client,
-              register: Effect.suspend(() => register(offer.capabilities)),
+              register: Effect.suspend(() => register(offer.registered())),
               controlPlaneUrl: url,
               workerId,
               hostSlug: host,
               queues,
               capabilities: offer.capabilities,
+              missing: offer.missing,
               workflows: registry,
               pollIntervalMs: options.pollIntervalMs ?? 3000,
               heartbeatIntervalMs,

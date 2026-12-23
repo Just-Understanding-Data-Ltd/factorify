@@ -19,6 +19,7 @@ beforeEach(() => {
   vi.stubEnv("FACTORIFY_MACHINE_DIR", machine);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   for (const pid of strays.splice(0)) if (isAlive(pid)) process.kill(pid, "SIGKILL");
 });
@@ -39,13 +40,14 @@ const makeLog = () => {
 /** JavaScript that adds the value of an expression to the file, as a line. */
 const adds = (file: string, value: string) => `require("node:fs").appendFileSync(${JSON.stringify(file)}, ${value} + "\\n")`;
 
-/** The command inside this process, where the test sends the signals and says how long ten seconds are. */
-const withGpu = (...args: ReadonlyArray<string>) => {
+/** The command inside this process, where the test sends the signals. What is told to end has ten seconds, unless `graceMs` says otherwise. */
+const runHere = (args: ReadonlyArray<string>, grace: { readonly graceMs?: number } = {}) => {
   const said: Array<string> = [];
   const signals = Effect.runSync(Queue.unbounded<NodeJS.Signals>());
-  const ended = runWithGpu(args, { tell: (line) => said.push(line), signals: Effect.succeed(signals), graceMs: 300 });
+  const ended = runWithGpu(args, { tell: (line) => said.push(line), signals: Effect.succeed(signals), ...grace });
   return { said, ended, send: (signal: NodeJS.Signals) => void Queue.offerUnsafe(signals, signal) };
 };
+const withGpu = (...args: ReadonlyArray<string>) => runHere(args, { graceMs: 300 });
 
 /** The command as a shell starts it. */
 const spawnWithGpu = (...args: ReadonlyArray<string>) => {
@@ -141,6 +143,7 @@ describe("stopping it", () => {
   }, 20_000);
 
   // A shell's background jobs ignore the signal of Ctrl-C.
+  // @spec INV-WF-069
   it("ends what the command left behind", async () => {
     const { file, pids } = makeLog();
     const { child, ended } = spawnWithGpu(...sh(`sleep 60 & echo $! >> ${file}; sleep 60; true`));
@@ -150,6 +153,7 @@ describe("stopping it", () => {
     expect(pids().filter(isAlive)).toEqual([]);
   }, 20_000);
 
+  // @spec INV-WF-069
   it("kills what does not end in time, and keeps the GPU until then", async () => {
     const { file, pids } = makeLog();
     const { ended, send } = withGpu(...sh(`trap '' TERM; sleep 60 & echo $! >> ${file}; wait; sleep 60`));
@@ -161,6 +165,23 @@ describe("stopping it", () => {
     expect(await ended).toMatchObject({ exitCode: 137 });
     expect(Date.now() - askedAtMs).toBeGreaterThanOrEqual(300);
     expect([pids().filter(isAlive), readdirSync(machine)]).toEqual([[], []]);
+  });
+
+  // @spec INV-WF-069
+  it("gives it ten seconds", async () => {
+    const { file, pids } = makeLog();
+    const { ended, send } = runHere(sh(`trap '' TERM; sleep 60 & echo $! >> ${file}; wait; sleep 60`));
+    await until(() => expect(pids()).toHaveLength(1));
+    const soon = () => new Promise((resolve) => setTimeout(resolve, 200));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    send("SIGTERM");
+    await soon();
+    vi.setSystemTime(Date.now() + 9_999);
+    await soon();
+    expect(pids().filter(isAlive)).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 1);
+    expect(await ended).toMatchObject({ exitCode: 137 });
+    expect(pids().filter(isAlive)).toEqual([]);
   });
 
   it("while it waits, starts nothing", async () => {

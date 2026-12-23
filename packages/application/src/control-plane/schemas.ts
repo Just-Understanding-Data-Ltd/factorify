@@ -52,6 +52,8 @@ const AvailableCapabilities = Schema.optional(Schema.Array(Schema.String));
 /** The worker's registered capabilities decide what it may run. */
 export const WorkerClaimInputSchema = Schema.Struct({
   available: AvailableCapabilities,
+  /** Sets of capabilities that it has room for one by one but not together: it is given no run whose next step needs all of one of them. */
+  noRoomFor: Schema.optional(Schema.Array(Schema.Array(Schema.String))),
 });
 
 export const WorkerCompleteInputSchema = Schema.Struct({

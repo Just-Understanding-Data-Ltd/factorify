@@ -150,6 +150,19 @@ describe("createWorker", () => {
     await stop();
   });
 
+  // @spec INV-WF-036
+  it("neither registers nor claims runs for an agent that is switched off, though it has a queue of its own, unless it is told that it has it", async () => {
+    const answers = (operation: string) =>
+      operation === "providers" ? { body: { providers: [{ providerId: "claude", protocol: "claude-agent-rpc", enabled: false, binaryPath: null, updatedAt: "1" }] } } : undefined;
+    const queues = { agent: 1, "agent:claude": 1 };
+    for (const [capabilities, offered] of [[[], ["agent"]], [["agent:claude"], ["agent", "agent:claude"]]] as const) {
+      const { cp, stop, until } = await shift({ answers, options: { queues, capabilities } });
+      expect(cp.sent("register")).toMatchObject([{ capabilities: offered }]);
+      await until(() => expect(cp.sent("claim")).toContainEqual({ available: offered }));
+      await stop();
+    }
+  });
+
   // @spec INV-WF-025
   it.each([
     ["the token is refused", { status: 401 }, {}, "token_refused"],

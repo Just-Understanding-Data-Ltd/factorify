@@ -222,7 +222,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
   - id: INV-WF-032
-    rule: "A resource's limit on tasks at once shall stay between one and the slots of its worker's queues; on the GPU it counts the tasks of all the machine's workers, and those of the others come on top of these slots. It shall halve for all of them together, and then not rise for a minute, when the resource is full: the host's memory for every resource, then the GPU's memory, the processor or the provider's rate limit. It shall rise by one at a time, and only while a reading shows room and every place is taken."
+    rule: "A resource's limit on tasks at once shall stay between one and the slots of its worker's queues; on the GPU it counts the tasks of all the machine's workers, and those of the others come on top of these slots. When the resource is full (the host's memory for every resource, then the GPU's memory, the processor or the provider's rate limit), the limit shall halve for all its queues together, never below one, and then not rise for a minute. After that, the limit of the processor and of a provider shall rise by one for each reading that shows room while every place is taken. The GPU's shall follow what runs there: one more than that when a reading shows room, and no more than that when it does not (INV-WF-060). Within the minute it shall only fall."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
@@ -242,7 +242,7 @@ invariants:
     subsystem: agents
     test_ref: packages/worker/src/step-host.test.ts
   - id: INV-WF-036
-    rule: "A worker shall register `agent:<instanceId>` for an instance only while it has a worker queue for agents and the instance is on, set up and has its program on that machine; every such step shall count against that one queue, unless the instance has its own."
+    rule: "A worker shall register `agent:<instanceId>` for an instance only while it has a worker queue for agents, or one of that very name, and the instance is on, set up and has its program on that machine. Every such step shall count against the queue for agents, unless the instance has its own. What an operator lists in the worker's `capabilities` shall be registered as it is."
     enforcement: integration_test
     subsystem: agents
     test_ref: packages/worker/src/agent-instances.test.ts
@@ -332,7 +332,7 @@ invariants:
     subsystem: agents
     test_ref: packages/providers/testing/src/contract.ts
   - id: INV-WF-060
-    rule: "Whether a task may start shall be decided for its resource as a whole. For each reading that shows room on the GPU at most one task more than ran then shall start, whichever queue it is of, so that the next reading shows what it did. Of those that wait and may start, the one that has waited longest shall go first, and one behind it may go when that one does not fit."
+    rule: "Whether a task may start shall be decided for its resource as a whole. After a reading that shows room on the GPU, at most one task more shall run there than ran when it was taken, whichever queue it is of, so that the next reading shows what that one did (INV-WF-065). Of those that wait and may start, the one that has waited longest shall go first, unless a run goes on with the room it has (INV-WF-070), and one behind it may go when that one does not fit."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
@@ -342,7 +342,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-062
-    rule: "When a task has waited five minutes, no other shall take the room it needs until it has started, also when its run waits on the control plane as the first in line. Of several queues it needs, the room shall be kept in one after the other, the GPU last. A task that is larger than the memory there is shall run alone."
+    rule: "When a task has waited five minutes, no other shall take the room it needs until it has started, unless a run goes on with the room it has (INV-WF-070). This holds also when its run waits on the control plane as the first in line, and when it needs several queues that each have room but not for all of them together. A run that the control plane hands over before that one shall go before it here too. Of several queues it needs, the room shall be kept in one after the other, the GPU last. A task that is larger than the memory there is shall run alone."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
@@ -352,12 +352,12 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-064
-    rule: "A worker shall name to the control plane, as `available`, only the capabilities whose next task may start at once, so a queue with a free slot on a resource without room is left out. Until the control plane has answered, no step shall take room."
+    rule: "A worker shall name to the control plane, as `available`, only the capabilities whose next task may start at once, so a queue with a free slot on a resource without room is left out. When it has refused a step several of them together, it shall name these too, as one of the sets in `noRoomFor`, until it has room for all of the set at once, and the control plane shall hand it no run whose next step needs all of such a set. Until the control plane has answered, no step shall take room that was free: a run may go on with the room it has (INV-WF-070), which was not offered."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
   - id: INV-WF-065
-    rule: "The GPU shall be counted for the machine and not for each worker, whatever control planes its workers work for: a task shall start there only while none of theirs runs on it, or while a reading that shows all that runs there leaves room for one more. A GPU queue shall have its slots once for all workers that have one of that name, whatever a reading shows. Where their numbers differ the largest shall count, and no worker shall run more of its tasks than its own number."
+    rule: "The GPU shall be counted for the machine and not for each worker, whatever control planes its workers work for: a task shall start there only while none of theirs runs on it, in the place of one that has ended since the last reading, or while a reading leaves room for one more that was taken at least ten seconds after the last of the tasks there started, the worker's own included. A run that goes on with the room it has (INV-WF-070) does not add a task. A GPU queue shall have its slots once for all workers that have one of that name, whatever a reading shows. Where their numbers differ, each worker shall go by the largest of its own number and those of the workers whose tasks run in it, and shall run no more of its own tasks than its own number."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/worker/src/machine-share.e2e.test.ts
@@ -367,7 +367,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-067
-    rule: "The workers of one machine shall have one line for what they share. None shall start a task there while one of another worker has waited longer and could start, unless a run goes on with the room it has (INV-WF-070), and the room that is kept for a task that has waited five minutes shall be kept by them all. A task that waits for something its own worker's tasks have, such as a slot, shall hold up no other worker."
+    rule: "The workers of one machine shall have one line for what they share. Unless a run goes on with the room it has (INV-WF-070), none shall start a task there while one of another worker has waited longer and could start, and the room that is kept for a task that has waited five minutes shall be kept by them all. A task that waits for something its own worker's tasks have, such as a slot, shall hold up no other worker."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
@@ -377,7 +377,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/worker/src/machine-share.test.ts
   - id: INV-WF-069
-    rule: "A command that `factorify with-gpu` runs shall wait for the GPU in the same line as the steps, take a slot of the queue it names or else of `gpu:heavy`, and count for every worker of the machine until it has ended. It shall get the signals and give its exit code. When it ends or is stopped, what is left of its process group shall be stopped, and killed after ten seconds. The agents and commands of a step that has the GPU shall be told so, and there such a command shall start at once."
+    rule: "A command that `factorify with-gpu` runs shall wait for the GPU in the same line as the steps, take a slot of the queue it names or else of `gpu:heavy`, and count for every worker of the machine until it has ended, unless `with-gpu` itself is killed. It shall get the signals and give its exit code. When it ends or is stopped, what is left of its process group shall be stopped, and killed after ten seconds. The agents and commands of a step that has the GPU shall be told so, and there such a command shall start at once."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: apps/cli/src/with-gpu.test.ts
@@ -391,6 +391,11 @@ invariants:
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
+  - id: INV-WF-091
+    rule: "While a worker holds a run, it shall keep its machine from falling asleep by itself, with one program of the system for all its runs: `caffeinate` on macOS and `systemd-inhibit` on Linux. It shall stop that program when its last run has ended, and tell it to end with the worker's process. Where there is no such program the worker shall go on without it."
+    enforcement: integration_test
+    subsystem: leases
+    test_ref: packages/worker/src/machine-awake.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."
@@ -398,6 +403,8 @@ failure_modes:
   - "A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-WF-023, INV-WF-024)."
   - "A step that must not be retried failed: the run fails, and a person can run it again from that step (INV-WF-020)."
   - "A worker hangs while it has the GPU, and goes on after the others stopped counting it (INV-WF-068): its task then runs beside theirs until it ends. They count it again from its next renewal."
+  - "A machine sleeps all the same, as when its lid is closed (INV-WF-091): the lease runs out, the run goes back to the queue, and when the machine wakes, its worker stops the step that was under way (INV-WF-039). That step is done and paid for again."
+  - "`factorify with-gpu` is killed with SIGKILL: its command goes on in its own process group but no longer counts (INV-WF-069), so another task may start beside it on the GPU until it ends."
   - "Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. Nothing detects this, so docs/WORKFLOWS.md forbids it."
 
 edge_cases:

@@ -1,5 +1,4 @@
 /** The claim loop against a control plane that goes away, refuses and changes its mind. */
-import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { workerQueue } from "@factorify/application/control-plane/worker";
@@ -12,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
 import { makeOwedSpendStore } from "./owed-spend";
-import { claimedRun, type FakeAnswer, fakeControlPlanes, tea } from "./test-support";
+import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram, isAlive, tea } from "./test-support";
 import { startWorker, type WorkerLoopOptions } from "./worker-loop";
 
 const fake = fakeControlPlanes();
@@ -25,9 +24,6 @@ afterEach(async () => {
     if (isAlive(pid)) process.kill(-pid, "SIGKILL");
   }
 });
-
-/** One that has ended stays listed for a moment, as exiting (`E`, on a Mac) or as a zombie (`Z`) until its parent hears of it. */
-const isAlive = (pid: number): boolean => /^[^Z][^E]*$/.test(spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim());
 
 type Engine = typeof runWorkflow;
 
@@ -241,6 +237,37 @@ describe("stopping a worker", () => {
   }, 30_000);
 });
 
+describe("a run whose next step finds no room", () => {
+  // @spec INV-WF-062, INV-WF-064
+  it("is not claimed again and again while each of the queues it needs has room, but not all of them together", async () => {
+    // More memory than any machine has: a task that takes it fits beside no other, and alone it may always run.
+    const queues = [workerQueue("huge", { slots: 1, resource: "provider", memoryGb: 1e6 }), workerQueue("render", { slots: 3, memoryGb: 0.001 })];
+    const needs = ["huge", "render"];
+    let handedOut = 0;
+    const { cp } = await shift({
+      jobs: [claimedRun("run_render")],
+      engine: (_, { host, journal }) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            if ((yield* host.takeRoom(journal.runId === "run_render" ? ["render"] : needs, { wait: false })) === "taken") return yield* Effect.never;
+            return { end: "released", reason: "elsewhere", status: "queued" } as const;
+          }),
+        ),
+      // The control plane has this one run in line, and goes by what the worker tells it.
+      answers: (operation, body) => {
+        if (operation !== "claim" || cp.sent("claim").length < 2) return undefined;
+        if (typeof body === "object" && body !== null && "noRoomFor" in body) return { body: { job: null, passedOver: needs } };
+        handedOut += 1;
+        return { body: { job: claimedRun("run_both") } };
+      },
+      options: { queues, capabilities: [] },
+    });
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(6));
+    expect(handedOut).toBe(1);
+    expect(cp.sent("claim").at(-1)).toMatchObject({ noRoomFor: [needs] });
+  });
+});
+
 describe("several workers on one machine", () => {
   const options = { queues: [workerQueue("gpu", 1)], capabilities: [] };
 
@@ -351,6 +378,42 @@ describe("what a stopped step had cost", () => {
     expect(store.kept()).toEqual([{ runId: "run_a", attempt: 2, owed: [{ step: "tea", costMillicents: 40 }] }]);
     store.keep({ runId: "run_a", attempt: 2, owed: [] });
   });
+});
+
+describe("the machine of a worker", () => {
+  // @spec INV-WF-091
+  it("is kept awake from the first run it holds until the last has ended", async () => {
+    const dir = tempDir();
+    const log = join(dir, "log");
+    for (const name of ["caffeinate", "systemd-inhibit"]) fakeProgram(dir, name, [`echo $$ >> '${log}'`, "exec sleep 60"]);
+    vi.stubEnv("PATH", `${dir}:${process.env["PATH"] ?? ""}`);
+    const pids = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map(Number) : []);
+    const ends = new Map<string, () => void>();
+    const jobs = [claimedRun("run_a"), claimedRun("run_b")];
+    let mayClaim = false;
+    const { cp } = await shift({
+      jobs: [],
+      engine: (flow, machine) =>
+        Effect.scoped(
+          Effect.andThen(machine.host.takeRoom(["agent"], { wait: false }), Effect.promise(() => new Promise<void>((resolve) => void ends.set(machine.journal.runId, resolve)))),
+        ).pipe(Effect.andThen(finished(flow, machine))),
+      answers: (operation) => (operation === "claim" ? { body: { job: (mayClaim ? jobs.shift() : undefined) ?? null } } : undefined),
+      options: { queues: [workerQueue("agent", 3)] },
+    });
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(2));
+    expect(pids()).toEqual([]);
+    mayClaim = true;
+    await until(() => expect([ends.size, pids().length]).toEqual([2, 1]));
+    const [pid = 0] = pids();
+    ends.get("run_a")?.();
+    await until(() => expect(cp.sent("finish-run")).toHaveLength(1));
+    const claims = cp.sent("claim").length;
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(claims + 1));
+    expect(isAlive(pid)).toBe(true);
+    ends.get("run_b")?.();
+    await until(() => expect(isAlive(pid)).toBe(false));
+    expect(pids()).toEqual([pid]);
+  }, 30_000);
 });
 
 describe("the lease of a run", () => {

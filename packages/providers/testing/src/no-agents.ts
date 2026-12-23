@@ -31,6 +31,9 @@ for (const name of ALLOWED) {
   if (found) symlinkSync(found, join(bin, name));
 }
 
+// A worker with a run keeps its machine awake, and a test must not do that to the developer's. These do nothing instead.
+for (const name of ["caffeinate", "systemd-inhibit"]) symlinkSync("/usr/bin/true", join(bin, name));
+
 process.env["PATH"] = [bin, "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(delimiter);
 process.env["HOME"] = home;
 // A real worker keeps its agents' home in the temporary folder, and tests must not write there.
