@@ -31,7 +31,7 @@ describe("the built-in providers", () => {
   it("are offered an API key and a settings folder where they take one, and nowhere else", () => {
     const isolatedHome = mkdtempSync(join(tmpdir(), "factorify-registry-"));
     onTestFinished(() => rmSync(isolatedHome, { recursive: true }));
-    const instance = { setup: { homePath: "/elsewhere" }, host: { env: {}, home: "/home/ada", isolatedHome } };
+    const instance = { setup: { homePath: "/elsewhere" }, host: { env: {}, home: "/home/user", isolatedHome } };
     // Nobody signs in to pi from the workbench, so one of its turns is asked instead.
     const turnOfPi = () => turnProcess(piAgent, { ...instance, turnId: "turn_1", model: "auto", prompt: "Go", workspacePath: isolatedHome, onOutput: () => undefined });
     for (const { info, missingSetup, signIn } of AGENT_PROVIDERS) {

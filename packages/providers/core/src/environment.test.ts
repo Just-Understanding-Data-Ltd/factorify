@@ -3,13 +3,13 @@ import { describe, expect, it } from "vitest";
 import { agentEnvironment, programSignIn } from "./environment";
 
 describe("a settings folder of its own", () => {
-  const host = { env: { HOME: "/home/ada" }, home: "/home/ada", isolatedHome: "/isolated" };
+  const host = { env: { HOME: "/home/user" }, home: "/home/user", isolatedHome: "/isolated" };
   const signIn = programSignIn("agent", "AGENT_HOME", { loginArgs: ["login"], hosts: [], command: "agent login", status: () => Effect.die("nobody asks") });
 
   // Whoever writes it is at the workbench, and cannot know the home of the account that runs the worker.
   it.each([
-    ["~/.agent-work", "/home/ada/.agent-work"],
-    ["~", "/home/ada"],
+    ["~/.agent-work", "/home/user/.agent-work"],
+    ["~", "/home/user"],
     ["/srv/agent", "/srv/agent"],
     ["/srv/~/agent", "/srv/~/agent"],
     ["~grace/.agent", "~grace/.agent"],
