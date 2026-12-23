@@ -509,7 +509,9 @@ describe("workflow schedules on the control-plane database", () => {
     expect([await outcomesAt("09:01"), await outcomesAt("09:02"), await outcomesAt("09:03"), await outcomesAt("10:01")]).toEqual([["triggered"], [], [], ["triggered"]]);
     const left = { next_run_at: due, total_runs: 0, skipped_runs: 0, upcomingRuns: [] };
     expect(await Effect.runPromise(repo.getSchedule("sch_zone"))).toMatchObject({ ...left, last_error: 'There is no time zone "Mars/Olympus"' });
-    expect(await Effect.runPromise(repo.getSchedule("sch_words"))).toMatchObject({ ...left, last_error: expect.stringContaining('"now and then"') });
+    const words = await Effect.runPromise(repo.getSchedule("sch_words"));
+    expect(words).toMatchObject(left);
+    expect(words?.last_error).toContain('"now and then" is not a cron expression');
     expect([runCount(db, "sch_zone"), runCount(db, "sch_words"), runCount(db, "sch_good")]).toEqual([0, 0, 2]);
 
     // Somebody can still start it by hand, and one that is not due yet is not brought forward.
@@ -639,5 +641,114 @@ describe("workflow schedules on the control-plane database", () => {
     expect(await Effect.runPromise(repo.createSchedule({ ...saved, payloadJson: " " }))).toMatchObject({ payload_json: "{}" });
     expect(await failureOf(repo.updateSchedule("sch_tea", { payloadJson: "[1]" }))).toMatchObject(refused);
     expect(await Effect.runPromise(repo.getSchedule("sch_tea"))).toMatchObject({ payload_json: "{}" });
+  });
+});
+
+describe("what a schedule says of itself", () => {
+  /** The schedule as the list gives it, which is what reading it alone gives too. */
+  const openView = async (fields: ScheduleFields) => {
+    const opened = await openSchedules();
+    await opened.schedule("sch", "2026-12-21T09:00:00.000Z", fields);
+    return {
+      ...opened,
+      view: async () => {
+        const [listed] = await Effect.runPromise(opened.repo.listSchedules());
+        expect(await Effect.runPromise(opened.repo.getSchedule("sch"))).toEqual(listed);
+        return must(listed, "the schedule");
+      },
+      runIds: () => opened.db.raw.prepare(`SELECT id FROM factory_runs ORDER BY rowid`).all().map((row) => String(row["id"])),
+      setStatus: (id: string | undefined, status: string) => opened.db.raw.prepare(`UPDATE factory_runs SET status = ? WHERE id = ?`).run(status, must(id, "a run")),
+    };
+  };
+
+  it("tells how the runs of the last time went, and which has been open for longest", async () => {
+    const { view, runIds, setStatus, outcomesAt, repo } = await openView({ cronExpr: "0 * * * *", batchSize: 2, overlapPolicy: "allow" });
+    expect(await view()).toMatchObject({ lastRuns: [], openRuns: { count: 0, oldest: null }, obstacle: null });
+
+    await outcomesAt("09:01");
+    const [first, second] = runIds();
+    setStatus(first, "passed");
+    setStatus(second, "waiting-human-review");
+    const started = { created_at: "2026-12-21T09:01:00.000Z" };
+    expect(await view()).toMatchObject({
+      lastRuns: [{ id: first, status: "passed", ...started }, { id: second, status: "waiting-human-review", ...started }],
+      openRuns: { count: 1, oldest: { id: second, status: "waiting-human-review", ...started } },
+      obstacle: null,
+    });
+
+    await outcomesAt("10:01");
+    const [, , third, fourth] = runIds();
+    expect(await view()).toMatchObject({
+      lastRuns: [{ id: third, status: "queued" }, { id: fourth, status: "queued" }],
+      openRuns: { count: 3, oldest: { id: second } },
+    });
+    // One that was started by hand is the last one too.
+    await Effect.runPromise(repo.triggerScheduleNow("sch"));
+    expect((await view()).lastRuns?.map(({ id }) => id)).toEqual(runIds().slice(4));
+  });
+
+  it("says that it leaves times out while its last run is open, until that run has ended", async () => {
+    const { view, runIds, setStatus, outcomesAt } = await openView({ cronExpr: "0 * * * *", overlapPolicy: "skip" });
+    await outcomesAt("09:01");
+    // An open run is no trouble before a time has come round again.
+    expect(await view()).toMatchObject({ obstacle: null, last_error: null });
+
+    expect(await outcomesAt("10:01")).toEqual(["skipped"]);
+    expect(await view()).toMatchObject({
+      obstacle: { kind: "skipping", message: "Its last run has not ended, and each time that comes round is left out until it has" },
+      last_error: "Its last run had not ended",
+    });
+    setStatus(runIds()[0], "passed");
+    expect(await view()).toMatchObject({ obstacle: null });
+    expect(await outcomesAt("11:01")).toEqual(["triggered"]);
+    expect(await view()).toMatchObject({ obstacle: null, last_error: null });
+  });
+
+  it.each(["buffer_one", "cancel_other"] as const)("says that a time waits for its last run, under %s", async (overlapPolicy) => {
+    const { view, runIds, setStatus, outcomesAt } = await openView({ cronExpr: "0 * * * *", overlapPolicy });
+    await outcomesAt("09:01");
+    setStatus(runIds()[0], "running");
+    expect(await outcomesAt("10:01")).toEqual(["buffered"]);
+    expect(await view()).toMatchObject({ obstacle: { kind: "waiting", message: "It was due while its last run was going, and starts as soon as that has ended" } });
+    setStatus(runIds()[0], "cancelled");
+    expect(await outcomesAt("10:02")).toEqual(["triggered"]);
+    expect(await view()).toMatchObject({ obstacle: null });
+  });
+
+  it("says that a time passed while Factorify was not running, until the next one is fired", async () => {
+    const { view, tick } = await openView({ cronExpr: "0 9 * * *" });
+    expect((await tick("2026-12-22T07:00:00.000Z")).map((o) => o.outcome)).toEqual(["missed"]);
+    expect(await view()).toMatchObject({
+      obstacle: { kind: "missed", message: "Factorify was not running when it was last due, so nothing was started" },
+      last_error: "Factorify was not running",
+    });
+    await tick("2026-12-22T09:00:01.000Z");
+    expect(await view()).toMatchObject({ obstacle: null, last_error: null });
+  });
+
+  it("says that its factory cannot run, or that its times cannot be read, also while it is paused", async () => {
+    const { db, repo, view } = await openView({ cronExpr: "0 9 * * *" });
+    const set = (column: string, value: string) => db.raw.prepare(`UPDATE workflow_schedules SET ${column} = ?`).run(value);
+    for (const status of ["active", "paused"] as const) {
+      await Effect.runPromise(repo.updateSchedule("sch", { status }));
+      set("factory_id", "gone");
+      expect(await view()).toMatchObject({ status, obstacle: { kind: "factory", message: 'There is no factory "gone"' } });
+      set("factory_id", "example-editorial");
+      set("timezone", "Mars/Olympus");
+      expect(await view()).toMatchObject({ status, obstacle: { kind: "timing", message: 'There is no time zone "Mars/Olympus"' } });
+      set("timezone", "UTC");
+      expect(await view()).toMatchObject({ status, obstacle: null });
+    }
+  });
+
+  it("is quiet about what it left out once it is paused or gets other times", async () => {
+    const { repo, view, outcomesAt } = await openView({ cronExpr: "0 * * * *", overlapPolicy: "skip" });
+    await outcomesAt("09:01");
+    await outcomesAt("10:01");
+    expect((await view()).obstacle?.kind).toBe("skipping");
+    await Effect.runPromise(repo.updateSchedule("sch", { status: "paused" }));
+    expect((await view()).obstacle).toBeNull();
+    await Effect.runPromise(repo.updateSchedule("sch", { status: "active" }));
+    expect(await view()).toMatchObject({ obstacle: null, last_error: null });
   });
 });

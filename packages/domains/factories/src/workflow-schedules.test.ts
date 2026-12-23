@@ -3,11 +3,18 @@ import { ensureIntakeQueue, listQueues } from "@domains/queues";
 import { queues } from "@domains/queues/schema";
 import { factoryRuns } from "@domains/factory-runs/schema";
 import { failureOf, openTestDb, run } from "@factorify/testing/testing";
-import { workflowSchedules } from "./schema";
+import { factories, workflowSchedules } from "./schema";
 import { makeWorkflowSchedules } from "./workflow-schedules";
 
+/** A database with what a schedule is read with. Rubrics are of another domain, so theirs has only the columns that are read. */
+const openSchedulesDb = () => {
+  const opened = openTestDb(queues, factoryRuns, factories, workflowSchedules);
+  opened.raw.exec("CREATE TABLE rubrics (id TEXT PRIMARY KEY, pass_threshold REAL, criteria_json TEXT)");
+  return opened;
+};
+
 it("a schedule makes the queue it names as any other work does", async () => {
-  const { db } = openTestDb(queues, factoryRuns, workflowSchedules);
+  const { db } = openSchedulesDb();
   await run(makeWorkflowSchedules(db).createSchedule({ name: "Nightly", factoryId: "f1", queueId: "a-schedule", cronExpr: "0 3 * * *" }));
   ensureIntakeQueue(db, { id: "b-other", updatedAt: "then" });
   const [scheduled, other] = listQueues(db).map((queue) => ({ ...queue, id: "", updated_at: "" }));
@@ -15,7 +22,7 @@ it("a schedule makes the queue it names as any other work does", async () => {
 });
 
 it("a change to a schedule keeps what a firing wrote just before it", async () => {
-  const { db, raw } = openTestDb(queues, factoryRuns, workflowSchedules);
+  const { db, raw } = openSchedulesDb();
   const schedules = makeWorkflowSchedules(db);
   const { id } = await run(schedules.createSchedule({ name: "Nightly", factoryId: "f1", cronExpr: "0 3 * * *" }));
   const prepare = raw.prepare.bind(raw);
@@ -29,7 +36,7 @@ it("a change to a schedule keeps what a firing wrote just before it", async () =
 });
 
 it("a refused schedule leaves nothing behind", async () => {
-  const { db } = openTestDb(queues, factoryRuns, workflowSchedules);
+  const { db } = openSchedulesDb();
   const schedules = makeWorkflowSchedules(db);
   const good = { id: "s1", name: "Nightly", factoryId: "f1", cronExpr: "0 3 * * *" };
   await run(schedules.createSchedule(good));

@@ -21,12 +21,11 @@ import {
 } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
 import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, parseJsonObject, refuse } from "@factorify/runtime";
-import { computeDueSlots, computeNextFire, computeUpcomingFireIsos } from "./schedule";
+import { computeDueSlots, computeNextFire } from "./schedule";
 import type { ScheduleFiringSchema, WorkflowScheduleView } from "./schedule-schema";
+import { LEFT_OUT, MISSED, scheduleViewer, type WorkflowSchedule } from "./schedule-views";
 import { workflowSchedules } from "./schema";
 import { type CreateScheduleInput, MAX_BATCH_SIZE, type UpdateScheduleInput } from "./trigger-inputs";
-
-export type WorkflowSchedule = typeof workflowSchedules.$inferSelect;
 
 export type ScheduleTriggerOutcome = typeof ScheduleFiringSchema.Type & {
   /** What a tick recorded (the runs it cancelled under cancel_other, then its own outcome), for the caller to announce after commit. */
@@ -58,11 +57,6 @@ const SMALL_STEP_MS = 3_600_000;
 const clampBatch = (size: number): number => Math.max(1, Math.min(MAX_BATCH_SIZE, Math.floor(size)));
 
 const notFound = (id: string) => refuse("not_found", `Schedule "${id}" not found`);
-
-const toView = (row: WorkflowSchedule, now: Date = new Date()): WorkflowScheduleView => ({
-  ...row,
-  upcomingRuns: row.status === "active" ? computeUpcomingFireIsos(row.cron_expr, row.timezone, 3, now) : [],
-});
 
 /** The payload as it is stored, or why it cannot be. */
 const payloadText = (raw: string): string | ControlPlaneError => {
@@ -196,13 +190,13 @@ const triggerInTx = (
 
   // A slot older than the catch-up window (after downtime) is skipped, not fired late.
   if (mode.kind === "tick" && due && Date.parse(due.latest) < now.getTime() - mode.catchUpWindowSec * 1000) {
-    return settle("missed", earlier + 1, {});
+    return settle("missed", earlier + 1, { last_error: MISSED });
   }
 
   // Automatic ticks honour the overlap policy against every earlier run still in flight.
   let cancelEvents: ReadonlyArray<FactoryEventEnvelope> = [];
   if (!manual && activeRunIds.length > 0 && row.overlap_policy !== "allow") {
-    if (row.overlap_policy === "skip") return settle("skipped", earlier + 1, {});
+    if (row.overlap_policy === "skip") return settle("skipped", earlier + 1, { last_error: LEFT_OUT });
     if (row.overlap_policy === "cancel_other") cancelEvents = cancelEarlierRuns(tx, activeRunIds, ts);
     // A slot waits while a run is open: under cancel_other one that a worker still holds, until it has stopped. One waits at most.
     if (activeScheduleRunIds(tx, row.id).length > 0) {
@@ -296,12 +290,16 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
 
   return {
     listSchedules: (): Effect.Effect<ReadonlyArray<WorkflowScheduleView>, ControlPlaneError> =>
-      attempt("all", () => db.select().from(workflowSchedules).orderBy(desc(workflowSchedules.created_at)).all()).pipe(
-        Effect.map((rows) => rows.map((row) => toView(row))),
-      ),
+      attempt("all", () => {
+        const rows = db.select().from(workflowSchedules).orderBy(desc(workflowSchedules.created_at)).all();
+        return rows.map(scheduleViewer(db, rows));
+      }),
 
     getSchedule: (id: string): Effect.Effect<WorkflowScheduleView | null, ControlPlaneError> =>
-      attempt("get", () => selectSchedule(db, id)).pipe(Effect.map((row) => (row ? toView(row) : null))),
+      attempt("get", () => {
+        const row = selectSchedule(db, id);
+        return row ? scheduleViewer(db, [row])(row) : null;
+      }),
 
     createSchedule: (input: CreateScheduleInput): Effect.Effect<WorkflowScheduleView, ControlPlaneError> =>
       inTransaction(db, (tx) => {
@@ -339,7 +337,7 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
           })
           .returning()
           .get();
-        return toView(row, now);
+        return scheduleViewer(tx, [row], now)(row);
       }),
 
     updateSchedule: (id: string, patch: UpdateScheduleInput): Effect.Effect<WorkflowScheduleView, ControlPlaneError> =>
@@ -376,7 +374,7 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
           updated_at: now.toISOString(),
         };
         tx.update(workflowSchedules).set(row).where(eq(workflowSchedules.id, id)).run();
-        return toView(row, now);
+        return scheduleViewer(tx, [row], now)(row);
       }),
 
     deleteSchedule: (id: string): Effect.Effect<boolean, ControlPlaneError> =>
