@@ -300,7 +300,7 @@ describe("the benchmarks", () => {
 describe("the dashboard", () => {
   const queue = {
     id: "default", kind: "intake", status: "active", min_concurrency: 1, max_concurrency: 4, cwnd: 2, ssthresh: 3,
-    consecutive_failures: 0, last_failure_sig: null, spend_cap_millicents: null, updated_at: at, running: 1, limit: 4, adapting: false, last_signal: null,
+    rtt_ewma_ms: null, consecutive_failures: 0, last_failure_sig: null, spend_cap_millicents: null, healthy_streak: 0, shrunk_at: null, updated_at: at, running: 1, limit: 4, adapting: false, last_signal: null,
   };
   const snapshot: DashboardSnapshotData = {
     queues: [queue, { ...queue, id: "gpu", status: "paused" }],
@@ -457,7 +457,7 @@ describe("the dashboard", () => {
       .sent(ToastProvider, toast.success({ id: "dash-Alert acknowledged", title: "Alert acknowledged" }))
       .expect(id).toHaveValue("renders")
       .click(button("Create"))
-      .resolve(CreateQueueCommand, { ok: true })
+      .resolve(CreateQueueCommand, { ok: true, queue, configSynced: true, configPath: "config.toml" })
       .sent(ToastProvider, toast.success({ id: `dash-${made}`, title: made }))
       .expect(id).toBeAbsent();
   });

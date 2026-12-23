@@ -45,24 +45,7 @@ export const RunRow = Schema.Struct({
 });
 export type RunRow = typeof RunRow.Type;
 
-export const QueueRow = Schema.Struct({
-  id: Schema.String,
-  kind: Schema.String,
-  status: Schema.String,
-  min_concurrency: Schema.Number,
-  max_concurrency: Schema.Number,
-  cwnd: Schema.Number,
-  ssthresh: Schema.Number,
-  rtt_ewma_ms: Schema.NullOr(Schema.Number),
-  consecutive_failures: Schema.Number,
-  last_failure_sig: Schema.NullOr(Schema.String),
-  updated_at: Schema.String,
-  spend_cap_millicents: Schema.NullOr(Schema.Number),
-  healthy_streak: Schema.Number,
-  shrunk_at: Schema.NullOr(Schema.String),
-  last_signal: Schema.NullOr(Schema.String),
-});
-export type QueueRow = typeof QueueRow.Type;
+export { QueueSchema as QueueRow } from "@domains/queues/api";
 
 export const FactoryRow = Schema.Struct({
   id: Schema.String,

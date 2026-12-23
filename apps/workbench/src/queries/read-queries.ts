@@ -9,7 +9,6 @@ import {
   BanditsPageDataSchema,
   DashboardSnapshotDataSchema,
   EventsPageSchema,
-  FactoryRowSchema,
   FactoryShapeSchema,
   RunsPageDataSchema,
   SessionRowSchema,
@@ -50,7 +49,7 @@ export class SchedulesQuery extends Query.Service<SchedulesQuery>()("workbench/S
 }
 
 export class FactoriesQuery extends Query.Service<FactoriesQuery>()("workbench/Factories", {
-  success: Schema.Array(FactoryRowSchema),
+  success: cp.factories.listFactories.output.fields.factories,
   error: WorkbenchApiError,
   staleTime: "1 minute",
   tags: [FactoriesTag],

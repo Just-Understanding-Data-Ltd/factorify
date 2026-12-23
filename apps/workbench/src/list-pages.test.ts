@@ -74,7 +74,7 @@ describe("the queue", () => {
   });
 
   describe("take a batch", () => {
-    const pushed = (factoryId: string) => PushCsvCommand.make({ queueId: "default", factoryId, csvText: "title\nOne" }).pipe(anyAnswer);
+    const pushed = (factoryId: string) => PushCsvCommand.make({ queueId: "default", factoryId, csv: "title\nOne" }).pipe(anyAnswer);
     const typed = (props: Partial<typeof later> = {}) => open(props).click(button("Bulk CSV Push")).type(tag("textarea"), "title\nOne");
 
     it("for the factory that is picked", () => {

@@ -102,41 +102,35 @@ export class UploadAttachmentsCommand extends Command.Service<UploadAttachmentsC
 }
 
 export class CreateQueueCommand extends Command.Service<CreateQueueCommand>()("workbench/CreateQueue", {
-  args: {
-    id: Schema.String,
-    kind: Schema.Literals(["intake", "resource"]),
-    maxConcurrency: Schema.Number,
-  },
-  success: ApiAckResponseSchema,
+  args: cp.queues.createQueue.input.fields,
+  success: cp.queues.createQueue.output,
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag, QueueTag],
 }) {
-  static readonly layer = this.toLayer(api.createQueue);
+  static readonly layer = this.toLayer((queue) => api.ask(cp.queues.createQueue, queue));
 }
+
+const QUEUE_ACTIONS = { pause: cp.queues.pauseQueue, resume: cp.queues.resumeQueue, drain: cp.queues.drainQueue } as const;
 
 export class QueueActionCommand extends Command.Service<QueueActionCommand>()("workbench/QueueAction", {
   args: {
     queueId: Schema.String,
     action: Schema.Literals(["pause", "resume", "drain"]),
   },
-  success: ApiAckResponseSchema,
+  success: cp.queues.pauseQueue.output,
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag, QueueTag],
 }) {
-  static readonly layer = this.toLayer(({ queueId, action }) => api.queueAction(queueId, action));
+  static readonly layer = this.toLayer(({ queueId, action }) => api.ask(QUEUE_ACTIONS[action], { queueId }));
 }
 
 export class PushCsvCommand extends Command.Service<PushCsvCommand>()("workbench/PushCsv", {
-  args: {
-    queueId: Schema.String,
-    factoryId: Schema.String,
-    csvText: Schema.String,
-  },
-  success: ApiAckResponseSchema,
+  args: cp.queues.pushCsvToQueue.input.fields,
+  success: cp.queues.pushCsvToQueue.output,
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag, WorkflowsTag, QueueTag],
 }) {
-  static readonly layer = this.toLayer(({ queueId, factoryId, csvText }) => api.pushCsv(queueId, factoryId, csvText));
+  static readonly layer = this.toLayer((rows) => api.ask(cp.queues.pushCsvToQueue, rows, { headers: { "Content-Type": "text/csv" } }));
 }
 
 export class DrainWorkerCommand extends Command.Service<DrainWorkerCommand>()("workbench/DrainWorker", {

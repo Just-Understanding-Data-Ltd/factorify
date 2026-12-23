@@ -62,7 +62,7 @@ export const stubControlPlane = (runs: ReadonlyArray<RunToReview>) => {
         return { runs: listed, totalCount: listed.length, hasMore: false, nextCursor: null };
       }
       case "/v1/factories":
-        return { factories: [...new Set(runs.map(({ run }) => run.factoryId))].map((id) => factoryRow(id)) };
+        return { factories: [...new Set(runs.map(({ run }) => run.factoryId))].map((id) => factoryRow(id)), rubrics: [] };
       case "/v1/approvals":
         return { approvals: [] };
       default:

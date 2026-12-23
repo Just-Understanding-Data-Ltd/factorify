@@ -3,5 +3,6 @@ export * from "./workflow-view";
 export * from "./webhook-trigger-schema";
 export * from "./schedule-schema";
 export * from "./benchmark-schema";
+export * from "./factory-schema";
 export { ARM_MARK_KEYS, FactoryPayloadFieldSchema, type FactoryPayloadField } from "./payload-schema";
 export { readJsonPath } from "./json-path";

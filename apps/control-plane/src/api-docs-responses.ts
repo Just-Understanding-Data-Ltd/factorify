@@ -25,7 +25,6 @@ export const RESPONSE_EXAMPLES: Readonly<Record<string, string>> = {
     '{"summary":{"dailyUtcMillicents":1100,"totalMillicents":52300,"byProvider":[{"provider_id":"elevenlabs","cost_kind":"billed","total_millicents":52300}]},"caps":{"enforced":true,"perRunMaxMillicents":25000}}',
   "alerts.list": '{"alerts":[]}',
   "alerts.acknowledge": '{"ok":true,"id":"alrt_123"}',
-  "factories.list": '{"factories":[{"id":"example-editorial","output_type":"text/markdown"}]}',
   "factories.getWorkflowView":
     '{"factoryId":"example-editorial","config":{"defaultTab":"compact","visibleTabs":["compact","timeline","history","dag"]}}',
   "factories.saveWorkflowView": '{"ok":true,"factoryId":"example-editorial","config":{"defaultTab":"dag"}}',
@@ -61,15 +60,6 @@ export const RESPONSE_EXAMPLES: Readonly<Record<string, string>> = {
   "workers.deregister": '{"ok":true,"deregistered":"worker-01","releasedRuns":0,"deadLetteredRuns":0,"cancelledRuns":0}',
   "workers.claim": '{"job":{"id":"run_abc123","factory_id":"example-editorial","current_stage":"draft"}}',
   "workers.complete": '{"ok":true,"status":"passed","andonTriggered":false}',
-  "queues.list":
-    '{"queues":[{"id":"default","status":"active","running":1,"limit":2,"adapting":true,"last_signal":"rate_limit","max_concurrency":4}]}',
-  "queues.create": '{"ok":true,"queue":{"id":"video-render","spend_cap_millicents":null},"configSynced":true}',
-  "queues.push": '{"ok":true,"enqueued":["run_abc123"],"skippedDuplicates":0,"duplicateRunIds":[]}',
-  "queues.pushCsv": '{"ok":true,"enqueued":["run_abc123"],"skippedDuplicates":0,"duplicateRunIds":[]}',
-  "queues.proposeTopics": '{"ok":true,"accepted":[{"runId":"run_123","title":"Unique Topic"}],"rejected":[]}',
-  "queues.pause": '{"ok":true,"queueId":"default","status":"paused"}',
-  "queues.resume": '{"ok":true,"queueId":"intake-default","status":"active"}',
-  "queues.drain": '{"ok":true,"queueId":"intake-default","status":"draining"}',
   "approvals.list": '{"approvals":[]}',
   "approvals.resolve": '{"ok":true,"approvalId":"apr_123","runId":"run_abc123","nextStatus":"passed"}',
 };

@@ -1,4 +1,4 @@
-import { type AnswerOf, type controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
+import { type AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { Schema } from "effect";
 import {
   AttachmentRefSchema,
@@ -13,7 +13,7 @@ import {
 } from "@factorify/application/control-plane/schemas";
 import { OptionDescriptorSchema, ProviderModelSchema } from "@factorify/provider-core/model";
 import { RunEntrySchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
-import { FactoryRowSchema, QueueRowSchema, RunRowSchema, WorkerRowSchema } from "./rows";
+import { RunRowSchema, WorkerRowSchema } from "./rows";
 import { NullableNumber, NullableString } from "./field-schemas";
 
 /**
@@ -340,9 +340,9 @@ export const ConfigResponseSchema = Schema.Struct({
 });
 
 export const DashboardSnapshotDataSchema = Schema.Struct({
-  queues: Schema.Array(QueueRowSchema),
+  queues: cp.queues.listQueues.output.fields.queues,
   workers: Schema.Array(WorkerRowSchema),
-  factories: Schema.Array(FactoryRowSchema),
+  factories: cp.factories.listFactories.output.fields.factories,
   alerts: Schema.Array(AlertRowSchema),
   approvals: Schema.Array(ApprovalRowSchema),
   recentRuns: Schema.Array(RunRowSchema),

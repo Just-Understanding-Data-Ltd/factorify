@@ -141,7 +141,7 @@ export const SchedulesPage = Html.component({
             slug: b.slug.trim(),
             role: b.role,
             status: b.status,
-            configJson: serializeTypedDraftToJson(factory.payloadFields ?? [], b.values),
+            configJson: serializeTypedDraftToJson(factory.payloadFields, b.values),
           }).pipe(ends((res) => SchedMsg.ArmCreated({ armId: res.arm.id, slug: res.arm.slug }))),
         );
       },

@@ -1,5 +1,5 @@
 /** `factorify status`: the control plane, each machine with its version, and the queues. */
-import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
+import { type AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { ago, BUILD_PAGE, listed, workerName } from "@factorify/application/control-plane/schemas";
 import { Clock, Effect, Option, Schema } from "effect";
 import type { ControlPlane } from "../control-plane";
@@ -20,15 +20,6 @@ const Worker = Schema.Struct({
   last_heartbeat_at: Schema.String,
 });
 
-const Queue = Schema.Struct({
-  id: Schema.String,
-  status: Schema.String,
-  running: Schema.Number,
-  queued: Schema.optionalKey(Schema.Number),
-  limit: Schema.Number,
-  max_concurrency: Schema.Number,
-});
-
 const decodeNames = Schema.decodeOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 const workerRow = (worker: typeof Worker.Type, version: string | undefined, now: number): ReadonlyArray<string> => {
@@ -44,7 +35,7 @@ const workerRow = (worker: typeof Worker.Type, version: string | undefined, now:
   ];
 };
 
-const queueRow = ({ id, status, running, queued, limit, max_concurrency }: typeof Queue.Type): ReadonlyArray<string> => [
+const queueRow = ({ id, status, running, queued, limit, max_concurrency }: AnswerOf<typeof cp.queues.listQueues>["queues"][number]): ReadonlyArray<string> => [
   id,
   status,
   `${running} of ${limit} running${limit < max_concurrency ? `, lowered from ${max_concurrency}` : ""}`,
@@ -86,7 +77,7 @@ export const status: Command = {
       return printed(answers.map(({ line }) => line).join("\n"), answers.every(({ ok }) => ok) ? 0 : 1);
     }
     const fleet = yield* describeFleet(plane);
-    const { queues } = (yield* plane.askAs(cp.queues.listQueues, {}, Schema.Struct({ queues: Schema.Array(Queue) }))).value;
+    const { queues } = (yield* plane.ask(cp.queues.listQueues, {})).value;
     return printed([...fleet, "", "Queues", ...table(queues.map(queueRow))].join("\n"));
   }),
 };

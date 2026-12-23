@@ -1,6 +1,8 @@
 import { Schema } from "effect";
-import { WorkflowDetailViewConfigSchema } from "@domains/factories/api";
+import { FactoryPayloadFieldSchema, FactorySchema, WorkflowDetailViewConfigSchema } from "@domains/factories/api";
+import { RubricSchema } from "@domains/rubrics/api";
 import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
+import { AgentSchema } from "@factorify/sdk/settings";
 import { contract, DELETE, WRITE_IDEMPOTENT } from "./contract";
 
 export const FactoryIdInput = Schema.Struct({ factoryId: Schema.String });
@@ -13,6 +15,18 @@ export const listFactories = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/factories" },
   input: Schema.Struct({}),
+  output: Schema.Struct({
+    factories: Schema.Array(
+      Schema.Struct({
+        ...FactorySchema.fields,
+        /** The workflow's named agents. */
+        agents: Schema.Array(AgentSchema),
+        /** What a new arm can set. */
+        payloadFields: Schema.Array(FactoryPayloadFieldSchema),
+      }),
+    ),
+    rubrics: Schema.Array(RubricSchema),
+  }),
 });
 
 export const getWorkflowView = contract({

@@ -27,12 +27,10 @@ import {
   CreateBanditArmResponseSchema,
   DashboardAnalyticsSchema,
   EventsPageSchema,
-  FactoryRowSchema,
   GepaAskedSchema,
   ProviderCredentialViewSchema,
   ProviderOAuthFlowResponseSchema,
   ProviderResponseSchema,
-  QueueRowSchema,
   ResumeRunResponseSchema,
   RunHierarchyResponseSchema,
   RunsPageDataSchema,
@@ -46,7 +44,6 @@ import {
   type WorkflowHierarchyData,
 } from "@wb/domain/types";
 
-const FactoriesResponse = Schema.Struct({ factories: Schema.Array(FactoryRowSchema) });
 const ApprovalsResponse = Schema.Struct({ approvals: Schema.Array(ApprovalRowSchema) });
 const WorkersResponse = Schema.Struct({ workers: Schema.Array(WorkerRowSchema) });
 const EntriesResponse = Schema.Struct({ entries: Schema.Array(RunEntrySchema) });
@@ -79,9 +76,10 @@ const controlPlane = () => makeControlPlaneClient({ baseUrl: "", fetch: (url, in
 export const ask = <C extends UseCaseContract, A extends object>(
   entry: C & { readonly output: Schema.Codec<A, object> },
   input: Input<C> & object,
+  options?: ControlPlaneCallOptions,
 ): Effect.Effect<A, WorkbenchApiError> =>
   controlPlane()
-    .ask<UseCaseContract, A>(entry, filled(entry, input))
+    .ask<UseCaseContract, A>(entry, filled(entry, input), options)
     .pipe(Effect.mapError(toWorkbenchError(entry.http.path)), Effect.map(({ value }) => value));
 
 /** The same for a contract that does not declare its answer yet: `schema` says what it is. */
@@ -89,11 +87,10 @@ const call = <C extends UseCaseContract, A>(
   schema: Schema.Decoder<A>,
   entry: C,
   input: Input<C> & object,
-  options?: ControlPlaneCallOptions,
 ): Effect.Effect<A, WorkbenchApiError> => {
   const path = entry.http.path;
   return controlPlane()
-    .call<UseCaseContract>(entry, filled(entry, input), options)
+    .call<UseCaseContract>(entry, filled(entry, input))
     .pipe(
       Effect.mapError(toWorkbenchError(path)),
       Effect.flatMap(({ status, body }) =>
@@ -152,9 +149,7 @@ export interface ReviewAnswer extends Remarks {
 const REVIEWER = "operator";
 const DECISIONS = { good: "approved", bad: "rejected", rewind: "rewind" } as const;
 
-const QUEUE_ACTIONS = { pause: cp.queues.pauseQueue, resume: cp.queues.resumeQueue, drain: cp.queues.drainQueue } as const;
-
-export const listFactories = () => call(FactoriesResponse, cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
+export const listFactories = () => ask(cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
 export const listApprovals = () => call(ApprovalsResponse, cp.approvals.listApprovals, {}).pipe(Effect.map((r) => r.approvals));
 
 const listWorkers = () => call(WorkersResponse, cp.workers.listWorkers, {}).pipe(Effect.map((r) => r.workers));
@@ -163,7 +158,7 @@ const listRunEntries = (runId: string) => call(EntriesResponse, cp.runs.listRunE
 export const loadDashboard = () =>
   Effect.all(
     {
-      queues: call(Schema.Struct({ queues: Schema.Array(QueueRowSchema) }), cp.queues.listQueues, {}),
+      queues: ask(cp.queues.listQueues, {}),
       workers: listWorkers(),
       factories: listFactories(),
       alerts: call(Schema.Struct({ alerts: Schema.Array(AlertRowSchema) }), cp.studio.listAlerts, {}),
@@ -230,10 +225,6 @@ export const resumeRun = (p: Input<typeof cp.runs.resumeRun>) =>
   });
 export const sendWorkflowSignal = (p: Input<typeof cp.workflowSignals.sendRunSignal>) => call(ApiAckResponseSchema, cp.workflowSignals.sendRunSignal, p);
 
-export const createQueue = (p: Input<typeof cp.queues.createQueue>) => call(ApiAckResponseSchema, cp.queues.createQueue, p);
-export const queueAction = (queueId: string, action: keyof typeof QUEUE_ACTIONS) => call(ApiAckResponseSchema, QUEUE_ACTIONS[action], { queueId });
-export const pushCsv = (queueId: string, factoryId: string, csv: string) =>
-  call(ApiAckResponseSchema, cp.queues.pushCsvToQueue, { queueId, factoryId, csv }, { headers: { "Content-Type": "text/csv" } });
 export const drainWorker = (workerId: string) => call(ApiAckResponseSchema, cp.workers.drainWorker, { workerId });
 export const ackAlert = (alertId: string) => call(ApiAckResponseSchema, cp.studio.acknowledgeAlert, { alertId });
 export const backupDb = () => call(ApiAckResponseSchema, cp.admin.backupDatabase, {});

@@ -1413,6 +1413,136 @@
           "outcome"
         ]
       },
+      "QueuesListOutput": {
+        "type": "object",
+        "properties": {
+          "queues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "min_concurrency": {
+                  "type": "number"
+                },
+                "max_concurrency": {
+                  "type": "number"
+                },
+                "cwnd": {
+                  "type": "number"
+                },
+                "ssthresh": {
+                  "type": "number"
+                },
+                "rtt_ewma_ms": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "consecutive_failures": {
+                  "type": "number"
+                },
+                "last_failure_sig": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "updated_at": {
+                  "type": "string"
+                },
+                "spend_cap_millicents": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "healthy_streak": {
+                  "type": "number"
+                },
+                "shrunk_at": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "last_signal": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "running": {
+                  "type": "number"
+                },
+                "queued": {
+                  "type": "number"
+                },
+                "adapting": {
+                  "type": "boolean"
+                },
+                "limit": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "status",
+                "min_concurrency",
+                "max_concurrency",
+                "cwnd",
+                "ssthresh",
+                "rtt_ewma_ms",
+                "consecutive_failures",
+                "last_failure_sig",
+                "updated_at",
+                "spend_cap_millicents",
+                "healthy_streak",
+                "shrunk_at",
+                "last_signal",
+                "running",
+                "adapting",
+                "limit"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "queues"
+        ],
+        "additionalProperties": true
+      },
       "QueuesCreateInput": {
         "type": "object",
         "properties": {
@@ -1476,6 +1606,136 @@
         "required": [
           "id"
         ]
+      },
+      "QueuesCreateOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "queue": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "min_concurrency": {
+                "type": "number"
+              },
+              "max_concurrency": {
+                "type": "number"
+              },
+              "cwnd": {
+                "type": "number"
+              },
+              "ssthresh": {
+                "type": "number"
+              },
+              "rtt_ewma_ms": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "consecutive_failures": {
+                "type": "number"
+              },
+              "last_failure_sig": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "spend_cap_millicents": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "healthy_streak": {
+                "type": "number"
+              },
+              "shrunk_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "last_signal": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "status",
+              "min_concurrency",
+              "max_concurrency",
+              "cwnd",
+              "ssthresh",
+              "rtt_ewma_ms",
+              "consecutive_failures",
+              "last_failure_sig",
+              "updated_at",
+              "spend_cap_millicents",
+              "healthy_streak",
+              "shrunk_at",
+              "last_signal"
+            ],
+            "additionalProperties": true
+          },
+          "configSynced": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "configPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "queue",
+          "configSynced",
+          "configPath"
+        ],
+        "additionalProperties": true
       },
       "QueuesPushInput": {
         "type": "object",
@@ -1555,6 +1815,72 @@
           "items"
         ]
       },
+      "QueuesPushOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "enqueued": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "skippedDuplicates": {
+            "type": "number"
+          },
+          "duplicateRunIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "enqueued",
+          "skippedDuplicates",
+          "duplicateRunIds"
+        ],
+        "additionalProperties": true
+      },
+      "QueuesPushCsvOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "enqueued": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "skippedDuplicates": {
+            "type": "number"
+          },
+          "duplicateRunIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "enqueued",
+          "skippedDuplicates",
+          "duplicateRunIds"
+        ],
+        "additionalProperties": true
+      },
       "QueuesProposeTopicsInput": {
         "type": "object",
         "properties": {
@@ -1595,6 +1921,160 @@
           "factoryId",
           "topics"
         ]
+      },
+      "QueuesProposeTopicsOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "queueId": {
+            "type": "string"
+          },
+          "accepted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "topicHash": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "runId",
+                "title",
+                "topicHash"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "rejected": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "duplicate_existing",
+                    "duplicate_in_batch"
+                  ]
+                },
+                "existingRunId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "reason"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "queueId",
+          "accepted",
+          "rejected"
+        ],
+        "additionalProperties": true
+      },
+      "QueuesPauseOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "queueId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "draining"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "queueId",
+          "status"
+        ],
+        "additionalProperties": true
+      },
+      "QueuesResumeOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "queueId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "draining"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "queueId",
+          "status"
+        ],
+        "additionalProperties": true
+      },
+      "QueuesDrainOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "queueId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "draining"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "queueId",
+          "status"
+        ],
+        "additionalProperties": true
       },
       "SchedulesListOutput": {
         "type": "object",
@@ -3931,6 +4411,285 @@
         "required": [
           "signalName"
         ]
+      },
+      "FactoriesListOutput": {
+        "type": "object",
+        "properties": {
+          "factories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "output_type": {
+                  "type": "string"
+                },
+                "default_rubric_id": {
+                  "type": "string"
+                },
+                "approval_mode": {
+                  "type": "string"
+                },
+                "auto_approve_min_score": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "plugin_id": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                },
+                "workflow_name": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "workflow_version": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reward_json": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "improve_json": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "agents": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "instanceId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "model": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "reasoning": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "minimal",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      "options": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        }
+                      },
+                      "instructions": {
+                        "type": "string"
+                      },
+                      "tools": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "payloadFields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "enum"
+                        ]
+                      },
+                      "options": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "defaultValue": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Infinity",
+                              "-Infinity",
+                              "NaN"
+                            ]
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "description": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "label",
+                      "type"
+                    ],
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "version",
+                "output_type",
+                "default_rubric_id",
+                "approval_mode",
+                "auto_approve_min_score",
+                "plugin_id",
+                "updated_at",
+                "workflow_name",
+                "workflow_version",
+                "reward_json",
+                "improve_json",
+                "agents",
+                "payloadFields"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "rubrics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "pass_threshold": {
+                  "type": "number"
+                },
+                "criteria_json": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "version",
+                "pass_threshold",
+                "criteria_json",
+                "updated_at"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "factories",
+          "rubrics"
+        ],
+        "additionalProperties": true
       },
       "FactoriesSaveWorkflowViewInput": {
         "type": "object",
@@ -8657,7 +9416,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuesListOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8697,7 +9463,14 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuesCreateOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8749,7 +9522,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuesPushOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8822,7 +9602,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuesPushCsvOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8874,7 +9661,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuesProposeTopicsOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8916,7 +9710,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuesPauseOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -8958,7 +9759,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuesResumeOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -9000,7 +9808,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuesDrainOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -10309,7 +11124,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesListOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
