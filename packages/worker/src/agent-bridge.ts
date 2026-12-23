@@ -7,7 +7,7 @@ import { boundedTurn, makeTurnLog, type TurnFailure, type TurnOutput, type TurnT
 import { providerForProtocol } from "@factorify/provider-registry";
 import { Duration, Effect } from "effect";
 import { placeOf, saidUpTo, withConversation } from "./agent-threads";
-import { type AgentMessage, type AgentSession, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, patiently } from "./client";
+import { type AgentMessage, type AgentSession, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently } from "./client";
 import type { ExecutionOutcome, Spend } from "./runtime-config";
 import { setupOf } from "./instance-models";
 import { programEnvironment } from "./machine-share";
@@ -15,7 +15,8 @@ import { thisHost } from "./oauth-driver";
 
 /** How a turn ended for the run, with what the agent answered. */
 export interface AgentTurnOutcome extends Omit<ExecutionOutcome, "stageId" | "durationMs"> {
-  readonly answer?: string;
+  /** What the agent said, and its place in the session. Only a turn that is `ok` has one. */
+  readonly answer?: { readonly text: string; readonly turn: number };
   /** The model that was asked for it. */
   readonly model?: string;
 }
@@ -43,6 +44,8 @@ interface AgentTurn {
   readonly session: AgentSession | undefined;
   readonly workspacePath: string;
   readonly signal: AbortSignal;
+  /** The first wait before the control plane is asked again to store the answer. */
+  readonly retryBaseMs: number;
   readonly spendLimits?: ClaimSpendLimits | undefined;
   /** Told what the agent had said it cost when the turn was interrupted. */
   readonly onCutShort?: ((spend: Spend) => Effect.Effect<void>) | undefined;
@@ -139,10 +142,10 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
 
     // Once the lease is lost (abort), this attempt no longer owns the run: start nothing and
     // write nothing to its transcript, which the new attempt is now working on.
-    const leaseLost = (): AgentTurnOutcome => ({
+    const leaseLost = (costMillicents = 0): AgentTurnOutcome => ({
       ok: false,
       providerId,
-      costMillicents: 0,
+      costMillicents,
       errorSignature: "lease_lost",
       errorMessage: "Agent turn stopped: this attempt no longer holds the run's lease",
     });
@@ -283,7 +286,7 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
       })
       .pipe(Effect.ignore);
 
-    const saved = client.postAgentMessage(run.id, {
+    const answered = client.postAgentMessage(run.id, {
       attempt,
       sessionId,
       stageId,
@@ -300,24 +303,38 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
         place: placeOf(workspacePath),
       }),
     });
-    // A later step may carry on from this answer.
-    yield* patiently(saved).pipe(Effect.ignore);
+    // A later step may carry on from this answer, so it is tried for as long as the step's outcome is.
+    const stored = yield* patiently(answered, outcomeRetries(turn.retryBaseMs)).pipe(Effect.result);
+    const kept = ok && stored._tag === "Success";
 
     yield* client
       .upsertSession({
         ...conversationOf,
         nativeSessionId: nativeSessionId ?? sessionId,
-        status: ok ? "completed" : "failed",
+        status: kept ? "completed" : "failed",
       })
       .pipe(Effect.ignore);
+
+    // An agent also prices the turns its own sign-in pays for, and nobody is billed for those.
+    const costMillicents = isPaid ? (facts.costMillicents ?? 0) : 0;
+    if (ok && stored._tag === "Failure") {
+      if (stored.failure.status === 409) return leaseLost(costMillicents);
+      return {
+        ok: false,
+        providerId,
+        costMillicents,
+        errorSignature: "agent_session_unavailable",
+        errorMessage: `Could not store the agent's answer: ${stored.failure.message}`,
+        ...(isTransient(stored.failure) ? { retryable: true } : {}),
+      };
+    }
 
     return {
       ok,
       providerId,
-      // An agent also prices the turns its own sign-in pays for, and nobody is billed for those.
-      costMillicents: isPaid ? (facts.costMillicents ?? 0) : 0,
+      costMillicents,
       model: modelToUse,
-      ...(ok ? { answer } : {}),
+      ...(kept ? { answer: { text: answer, turn: stored.success } } : {}),
       ...(failure ? { errorSignature: signatureOf(failure, providerId), errorMessage: failure.message, ...(retryable ? { retryable } : {}) } : {}),
     };
   });

@@ -119,6 +119,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-041 | While a schedule is paused the control plane shall fire none of its slots. When it is resumed, the next to fire shall be the first slot after that moment; those in between, and one that was waiting when it was paused, shall be neither fired nor counted. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
 | INV-DISPATCH-042 | When two control planes have one database open, each slot of a schedule shall be fired once and each run leased to one worker at a time. (schedules) | integration_test | packages/application/src/control-plane/maintenance.test.ts |
 | INV-DISPATCH-060 | When a worker sends a message of a conversation again with the id it gave it the first time, the control plane shall keep it once and answer with the message it stored. An id that a message of another run or conversation has shall be refused as a conflict. (transcripts) | integration_test | packages/domains/agents/src/agent-transcripts.test.ts |
+| INV-DISPATCH-061 | When an agent has answered, the worker shall try to store the answer in its session for as long as it tries to save a step's outcome, and shall not finish the step with an answer that is not stored: it shall hand the step back with the turn's cost, to be tried again while the control plane cannot be reached, and for good when the control plane refused the answer. (worker-runtime) | integration_test | packages/worker/src/step-host.test.ts |
 | INV-DISPATCH-063 | When a worker names the attempt it writes for and no longer holds the run's lease for it, the control plane shall refuse its message, stream item or session with conflict and store nothing. (transcripts) | integration_test | packages/domains/agents/src/agent-transcripts.test.ts |
 
 ## Failure Modes
@@ -139,6 +140,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024. | - |
 | - | The reply to an agent's answer is lost and the worker sends it again: the operator reads it twice, and the next step no longer finds the agent's own conversation. Prevented by INV-DISPATCH-060. | - |
 | - | A laptop sleeps while it answers an operator, wakes after another worker took the run, and adds a second answer. Prevented by INV-DISPATCH-063. | - |
+| - | The control plane is away for longer than an answer is tried: the step fails for now with agent_session_unavailable and its cost, and the turn runs again when the step is tried again. | - |
 
 ## Edge Cases
 

@@ -59,6 +59,9 @@ export const patiently = <A>(
   { baseMs = 500, times = 4 }: { readonly baseMs?: number; readonly times?: number } = {},
 ): Effect.Effect<A, WorkerClientError> => Effect.retry(call, { schedule: Schedule.exponential(baseMs), times, while: isTransient });
 
+/** How the outcome of paid work is repeated: about a minute at the 1 s default, so a short outage costs nothing. */
+export const outcomeRetries = (baseMs = 1000) => ({ baseMs, times: 6 });
+
 const ClaimedRunSchema = Schema.Struct({
   id: Schema.String,
   factory_id: Schema.String,

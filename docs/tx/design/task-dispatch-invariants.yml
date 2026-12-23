@@ -284,6 +284,11 @@ invariants:
     enforcement: integration_test
     subsystem: transcripts
     test_ref: packages/domains/agents/src/agent-transcripts.test.ts
+  - id: INV-DISPATCH-061
+    rule: "When an agent has answered, the worker shall try to store the answer in its session for as long as it tries to save a step's outcome, and shall not finish the step with an answer that is not stored: it shall hand the step back with the turn's cost, to be tried again while the control plane cannot be reached, and for good when the control plane refused the answer."
+    enforcement: integration_test
+    subsystem: worker-runtime
+    test_ref: packages/worker/src/step-host.test.ts
   - id: INV-DISPATCH-063
     rule: "When a worker names the attempt it writes for and no longer holds the run's lease for it, the control plane shall refuse its message, stream item or session with conflict and store nothing."
     enforcement: integration_test
@@ -305,6 +310,7 @@ failure_modes:
   - "Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024."
   - "The reply to an agent's answer is lost and the worker sends it again: the operator reads it twice, and the next step no longer finds the agent's own conversation. Prevented by INV-DISPATCH-060."
   - "A laptop sleeps while it answers an operator, wakes after another worker took the run, and adds a second answer. Prevented by INV-DISPATCH-063."
+  - "The control plane is away for longer than an answer is tried: the step fails for now with agent_session_unavailable and its cost, and the turn runs again when the step is tried again."
 
 edge_cases:
   - "A worker that registered no capabilities can only take runs whose next step needs none."

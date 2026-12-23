@@ -68,7 +68,7 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
     const body = typeof init?.body === "string" ? init.body : "";
     const record = () => {
       posted.push({ path, body });
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, message: { turn_index: 9 } });
     };
     const delay = postDelayMs(path, body);
     return delay > 0 ? new Promise<Response>((resolve) => setTimeout(() => resolve(record()), delay)) : Promise.resolve(record());
@@ -82,7 +82,7 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
         const conversations = yield* client.getConversations(run.id);
         const waiting = must(pendingOperatorTurn(conversations.messages), "a message to answer");
         const its = conversations.sessions.find(({ session_id }) => session_id === waiting.session_id);
-        return yield* runAgentTurn({ run, client, conversations, message: waiting, session: its, workspacePath, signal: new AbortController().signal, stage: { timeoutMs, model: undefined }, ...options });
+        return yield* runAgentTurn({ run, client, conversations, message: waiting, session: its, workspacePath, signal: new AbortController().signal, retryBaseMs: 1, stage: { timeoutMs, model: undefined }, ...options });
       }),
     );
   return { bin, answer, posted, transcript: () => posted.filter(({ path }) => path.endsWith("/messages") || path.endsWith("/sessions")) };
@@ -191,7 +191,7 @@ describe("an agent's turn", () => {
     const { answer } = fakeClaudeTurn([`cat > '${marker}'`, `echo '{"type":"result","result":"looked at it"}'`], {
       messages: [message("s1", 1, "user", "", { mode: "resume", attachments_json })],
     });
-    expect(await answer()).toMatchObject({ ok: true, answer: "looked at it" });
+    expect(await answer()).toMatchObject({ ok: true, answer: { text: "looked at it", turn: 9 } });
     expect(readFileSync(marker, "utf8")).toContain("att_1-ref.png");
   }, 20_000);
 

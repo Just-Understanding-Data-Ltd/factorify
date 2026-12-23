@@ -36,6 +36,8 @@ export interface WorkSite {
   readonly runtime: WorkerRuntimeConfig;
   /** Fires when the attempt ends early. */
   readonly signal: AbortSignal;
+  /** The first wait before the control plane is asked again to take an outcome. */
+  readonly retryBaseMs: number;
 }
 
 /** Told what work had said it spent when it was stopped before its end. */
@@ -180,6 +182,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         session,
         workspacePath: folder,
         signal,
+        retryBaseMs: site.retryBaseMs,
         spendLimits: question.spendLimits,
         onCutShort: question.onCutShort,
         stage: {
@@ -193,7 +196,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       });
       const spend: Spend = { costMillicents: turn.costMillicents, providerId: turn.providerId };
       const choice = choiceOf({ instanceId: turn.providerId ?? providerId, model: turn.model, ...settings });
-      if (turn.ok && turn.answer !== undefined) return { ok: true as const, value: { text: turn.answer, sessionId, turn: message.turn_index + 1, choice }, spend };
+      if (turn.answer !== undefined) return { ok: true as const, value: { ...turn.answer, sessionId, choice }, spend };
       return failed({
         ...spend,
         errorSignature: turn.errorSignature ?? "agent_error_result",

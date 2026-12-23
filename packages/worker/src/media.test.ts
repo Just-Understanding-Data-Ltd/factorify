@@ -45,6 +45,7 @@ const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readon
     spendLimits: options.spendLimits,
     ledger,
     onPlaced: () => undefined,
+    retryBaseMs: 1,
   });
   return {
     ledger,
