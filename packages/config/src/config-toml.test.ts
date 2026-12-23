@@ -118,7 +118,7 @@ describe("Factorify config.toml defaults & queue syncing", () => {
         id: "night",
         kind: "intake",
         maxConcurrency: 3,
-          spendCapMillicents: null,
+        spendCapMillicents: null,
       }).toml,
     );
     expect(after.storage.workerUploadMaxMb).toBe(64);

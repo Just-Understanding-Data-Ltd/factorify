@@ -11,7 +11,7 @@ const TABLES = {
   queues: QueueRow,
   rubrics: RubricRow,
 };
-/** Columns older databases have and nothing reads: a row's schema leaves them out. */
+/** Columns the database keeps for its old rows and nothing reads: a row's schema leaves them out. */
 const UNREAD = ["factories.payload_schema_json", "queues.priority_policy"];
 const Columns = Schema.Array(Schema.Struct({ name: Schema.String }));
 

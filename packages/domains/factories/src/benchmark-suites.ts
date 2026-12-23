@@ -192,7 +192,7 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
       }, IMMEDIATE),
     ),
 
-  /** Delete a suite with its cases and replays. Whether the suite existed. */
+  /** Delete a suite with its cases and comparisons. Whether the suite existed. */
   deleteSuite: (suiteId: string): Effect.Effect<boolean, BenchmarkError> =>
     attempt("tx", () =>
       db.transaction((tx) => {

@@ -71,7 +71,7 @@ export const getBenchmark = contract({
 
 export const deleteBenchmark = contract({
   id: "benchmarks.delete",
-  summary: "Delete a suite with its cases and replays.",
+  summary: "Delete a suite with its cases and comparisons.",
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/benchmarks/:suiteId" },
   input: SuiteIdInput,

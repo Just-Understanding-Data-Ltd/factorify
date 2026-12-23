@@ -208,4 +208,4 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/benchmarks/{suiteId}/run` | operator | Rank the given arms (default: up to four of the factory's arms) on a suite by an estimate from past results. No arm is run, and an arm without results gets no score |
 | `POST /v1/benchmarks/{suiteId}/promote` | operator | Make an arm of the suite's factory active in the live rotation, after it came out best in an estimate |
 | `GET /v1/benchmarks/{suiteId}` | operator | Read a suite with its cases and its latest comparisons of arms, which are estimates from past results |
-| `DELETE /v1/benchmarks/{suiteId}` | operator | Delete a suite with its cases and replays |
+| `DELETE /v1/benchmarks/{suiteId}` | operator | Delete a suite with its cases and comparisons |
