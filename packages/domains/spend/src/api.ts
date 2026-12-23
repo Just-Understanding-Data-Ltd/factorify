@@ -32,7 +32,7 @@ const MoneySchema = Schema.Struct({
   listPrice: AmountSchema,
   /** The time of your own machines. Nothing says yet what that costs. */
   machine: AmountSchema,
-});
+}).annotate({ identifier: "Money" });
 export type Money = typeof MoneySchema.Type;
 
 const CostSchema = Schema.Struct({
@@ -41,7 +41,7 @@ const CostSchema = Schema.Struct({
   tries: Schema.Finite,
   /** Of how many of them a part is not known, or all of it. The amounts are without what is not known. */
   unpriced: Schema.Struct({ billed: Schema.Finite, listPrice: Schema.Finite, machine: Schema.Finite }),
-});
+}).annotate({ identifier: "Cost" });
 
 /** What some runs cost, by what came of them. */
 export const CostsSchema = Schema.Struct({
