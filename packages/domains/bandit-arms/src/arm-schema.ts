@@ -22,11 +22,14 @@ export const BanditArmSchema = Schema.Struct({
   proposal_json: Schema.NullOr(Schema.String),
 }).annotate({ identifier: "BanditArm" });
 
+/** What an arm is to its factory. */
+export const ArmRoleSchema = Schema.Literals(["explore", "baseline", "gepa", "mipro"]);
+
 /** An arm as the bandit sees it. */
 export const TwoLevelArmStateSchema = Schema.Struct({
   id: Schema.String,
   slug: Schema.String,
-  role: Schema.Literals(["baseline", "mipro", "gepa", "explore"]),
+  role: ArmRoleSchema,
   version: Schema.Finite,
   status: ArmStatusSchema,
   /** Effective Beta parameters: alpha = 1 + hits, beta = 1 + misses (subject to weekly 0.95 decay). */

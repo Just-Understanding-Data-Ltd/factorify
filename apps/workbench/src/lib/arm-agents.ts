@@ -1,5 +1,5 @@
 /** The agents of a factory as an arm sets them: what may be chosen for each, and the arm's config after a choice. */
-import { ARM_MARKS, NewArmRoleSchema } from "@factorify/application/control-plane/schemas";
+import { ARM_MARKS, ArmRoleSchema } from "@factorify/application/control-plane/schemas";
 import { findModel, type OptionDescriptor, type ProviderModel, REASONING_LEVELS, type ReasoningLevel } from "@factorify/provider-core/model";
 import type { AgentChoice, AskedAgent } from "@factorify/sdk/protocol";
 import { AgentSettings, choose, type NamedAgent } from "@factorify/sdk/settings";
@@ -120,7 +120,7 @@ export const armLike = (arm: BanditArmRow, slug: string, config: Schema.JsonObje
   ({
     factoryId: arm.factory_id,
     slug: slug.trim(),
-    role: NewArmRoleSchema.literals.find((role) => role === config["role"]) ?? "explore",
+    role: ArmRoleSchema.literals.find((role) => role === config["role"]) ?? "explore",
     status: arm.status === "candidate" ? "candidate" : "active",
     parentArmId: arm.id,
     configJson: JSON.stringify(Object.fromEntries(Object.entries(config).filter(([key]) => !ARM_MARKS.has(key)))),

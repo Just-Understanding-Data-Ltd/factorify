@@ -1,8 +1,9 @@
 import { type AttachmentRef, AttachmentRefSchema, FactoryRunRowSchema } from "@domains/factory-runs/api";
 import { AgentProtocolSchema } from "@domains/agents/api";
+import { ArmRoleSchema } from "@domains/bandit-arms/api";
 import { Schema } from "effect";
 
-export { AgentProtocolSchema, AttachmentRefSchema, type AttachmentRef };
+export { AgentProtocolSchema, ArmRoleSchema, AttachmentRefSchema, type AttachmentRef };
 
 /** A run as it is sent. A control plane of an older version leaves out what is optional here. */
 export const RunFields = {
@@ -40,13 +41,12 @@ export const RunControlInputSchema = Schema.Struct({
   reason: Schema.optional(Schema.String),
 });
 
-export const NewArmRoleSchema = Schema.Literals(["explore", "baseline", "gepa", "mipro", "custom"]);
 export const NewArmStatusSchema = Schema.Literals(["active", "candidate"]);
 
 export const BanditArmCreateInputSchema = Schema.Struct({
   factoryId: Schema.String,
   slug: Schema.String,
-  role: Schema.optional(NewArmRoleSchema),
+  role: Schema.optional(ArmRoleSchema),
   status: Schema.optional(NewArmStatusSchema),
   /** The arm it was made from. */
   parentArmId: Schema.optional(Schema.String),

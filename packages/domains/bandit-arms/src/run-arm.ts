@@ -4,10 +4,10 @@
  * and the change of status that benchmarks need. Takes the caller's Drizzle handle to join its transaction.
  */
 import { and, desc, eq, or, sql } from "drizzle-orm";
-import type { Schema } from "effect";
+import { Schema } from "effect";
 import { inFlightRunsByArm } from "@domains/factory-runs";
 import { type ControlPlaneSqlite, parseJsonObject } from "@factorify/runtime";
-import type { TwoLevelArmState } from "./arm-schema";
+import { ArmRoleSchema, type TwoLevelArmState } from "./arm-schema";
 import { selectOuterLoopArm } from "./evaluation-design";
 import { banditArms } from "./schema";
 
@@ -37,12 +37,10 @@ export const seedFromKey = (key: string): number => {
 /** A control-plane arm row as the two-level bandit sees it: role from its config, Beta posterior from its trials. */
 export const toBanditState = (arm: FactoryArm): TwoLevelArmState => {
   const role = parseJsonObject(arm.config_json)["role"];
-  const armRole: TwoLevelArmState["role"] =
-    role === "baseline" || role === "gepa" || role === "mipro" || role === "explore" ? role : "baseline";
   return {
     id: arm.id,
     slug: arm.slug,
-    role: armRole,
+    role: Schema.is(ArmRoleSchema)(role) ? role : "baseline",
     version: 1,
     status: arm.status === "candidate" || arm.status === "retired" ? arm.status : "active",
     alpha: 1 + Math.max(0, arm.reward_sum),

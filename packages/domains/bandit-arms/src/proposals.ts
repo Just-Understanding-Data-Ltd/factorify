@@ -11,7 +11,7 @@ import { factoryEvents, factoryRuns } from "@domains/factory-runs/schema";
 import { PROPOSAL_FACTORY_ID, ProposalInput } from "@factorify/optimizer/proposal";
 import { type ControlPlaneSqlite, isJsonObject } from "@factorify/runtime";
 import { type ArmStatus, ArmStatusSchema, type RewardFormula } from "@factorify/sdk/factory-settings";
-import { ARM_MARKS, type ArmProposal, type ProposalRun, type ProposalStatus } from "./arm-schema";
+import { ARM_MARKS, type ArmProposal, type ProposalRun, type ProposalStatus, type TwoLevelArmState } from "./arm-schema";
 import type { BanditArmRow } from "./arms";
 import { banditArms } from "./schema";
 
@@ -232,7 +232,7 @@ export const countRunsSinceProposal = (db: ControlPlaneSqlite, factoryId: string
 /** An arm's settings with its role, who made it, and a hash of the settings that ignores the order of keys. */
 export const stampArmConfig = (
   config: Schema.JsonObject,
-  marks: { readonly role: string; readonly createdBy: string },
+  marks: { readonly role: TwoLevelArmState["role"]; readonly createdBy: string },
 ): { readonly configJson: string; readonly configHash: string } => {
   const canonical = Object.fromEntries(Object.entries(config).sort(([a], [b]) => a.localeCompare(b)));
   const configHash = createHash("sha256").update(JSON.stringify(canonical)).digest("hex").slice(0, 16);

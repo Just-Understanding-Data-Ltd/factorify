@@ -6,6 +6,7 @@ import { registerVerticalPlugin } from "../../workflows/plugins";
 import { addStagesFactory } from "../../workflows/run-workflow/testing";
 import { createBanditArm, listBandits, selectBanditArm, setBanditArmStatus } from "./use-cases";
 import { listFactories } from "../factories/use-cases";
+import { ArmRoleSchema } from "../../platform/schemas-execution";
 import { openUseCaseTestDeps } from "../../platform/testing";
 
 const setup = () => run(openUseCaseTestDeps());
@@ -26,6 +27,15 @@ describe("bandit use cases", () => {
       createdBy: "operator",
     });
     expect(events.filter((e) => e.type === "bandit.updated")).toHaveLength(2);
+  });
+
+  // One role could be chosen that the list then called "baseline".
+  it("shows each arm with the role that it was made with", async () => {
+    const { deps } = await setup();
+    const roles = ArmRoleSchema.literals;
+    for (const role of roles) await run(createBanditArm.run(deps, { ...arm("f1", role), role }));
+    const { arms } = await run(listBandits.run(deps, { factoryId: "f1" }));
+    expect(Object.fromEntries(arms.map(({ slug, role }) => [slug, role]))).toEqual(Object.fromEntries(roles.map((role) => [role, role])));
   });
 
   it("refuses an arm whose config is not a JSON object, or without a slug", async () => {

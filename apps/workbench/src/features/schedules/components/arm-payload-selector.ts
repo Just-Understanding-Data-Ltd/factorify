@@ -1,4 +1,4 @@
-import { ARM_MARKS, counted, type FactoryPayloadField, NewArmRoleSchema, NewArmStatusSchema } from "@factorify/application/control-plane/schemas";
+import { ARM_MARKS, counted, type FactoryPayloadField, ArmRoleSchema, NewArmStatusSchema } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { Badge } from "@wb/components/ui/badge";
@@ -28,7 +28,7 @@ const formatArmOptionLabel = (arm: BanditArmRow): string => {
 export const ArmBuilderStateSchema = Schema.Struct({
   open: Schema.Boolean,
   slug: Schema.String,
-  role: NewArmRoleSchema,
+  role: ArmRoleSchema,
   status: NewArmStatusSchema,
   values: Schema.Record(Schema.String, Schema.String),
   creating: Schema.Boolean,
@@ -139,8 +139,8 @@ export const ArmPayloadSelector = <Msg>(
                 size: "sm",
                 class: "h-7 w-full text-xs font-mono bg-zinc-950",
                 value: builder.role,
-                onChange: ({ value }) => change({ role: NewArmRoleSchema.literals.find((role) => role === value) ?? "explore" }),
-              }).children(nativeSelectOptions(h, NewArmRoleSchema.literals)),
+                onChange: ({ value }) => change({ role: ArmRoleSchema.literals.find((role) => role === value) ?? "explore" }),
+              }).children(nativeSelectOptions(h, ArmRoleSchema.literals)),
             ),
             Field(
               h,
