@@ -67,9 +67,8 @@ export interface WorkerClaimProfile {
 
 
 /**
- * The worker's claim profile, or undefined when it is not registered. factory_runs has no Drizzle
- * definition yet, so its running leases are counted with parameterised SQL. Joins the caller's
- * transaction.
+ * The worker's claim profile, or undefined when it is not registered. Joins the caller's transaction. Its running
+ * leases are counted in SQL text, so that this domain does not depend on the one of the runs.
  */
 export const workerClaimProfile = (db: ControlPlaneSqlite, workerId: string): WorkerClaimProfile | undefined => {
   const worker = db

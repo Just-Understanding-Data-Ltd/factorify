@@ -4,8 +4,7 @@
  * version of its typed workflow in the run's manifest_json through `pinRunManifest`. A worker that has
  * that version carries the run out, so changing a factory never changes a run already in flight.
  *
- * The factories table has no Drizzle definition yet, and factory-runs cannot depend on the factories domain, so the row is read with
- * parameterised Drizzle `sql` and decoded with a schema.
+ * The factories domain depends on this one, so its table is read here as SQL text.
  */
 import { sql } from "drizzle-orm";
 import { Option, Schema } from "effect";

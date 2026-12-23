@@ -1,18 +1,14 @@
 import { Effect, Schema } from "effect";
 import { expect, it } from "vitest";
 import { openTestDb } from "../use-cases/testing";
-import { AuditLogRow, BanditArmRow, FactoryRow, QueueRow, RubricRow, RunRow } from "./rows";
+import { QueueRow, RunRow } from "./rows";
 
 const TABLES = {
-  audit_log: AuditLogRow,
-  bandit_arms: BanditArmRow,
-  factories: FactoryRow,
   factory_runs: RunRow,
   queues: QueueRow,
-  rubrics: RubricRow,
 };
 /** Columns the database keeps for its old rows and nothing reads: a row's schema leaves them out. */
-const UNREAD = ["factories.payload_schema_json", "queues.priority_policy"];
+const UNREAD = ["queues.priority_policy"];
 const Columns = Schema.Array(Schema.Struct({ name: Schema.String }));
 
 it("names every column of the tables that is read, so decoding a row drops none of them", () => Effect.runPromise(Effect.gen(function* () {

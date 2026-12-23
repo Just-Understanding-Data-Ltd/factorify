@@ -185,7 +185,7 @@ const insertProposalRun = ({ db }: ProposalDeps, input: ProposalInput, now: Date
   const runConfig = { ...input, factoryId: PROPOSAL_FACTORY_ID, armId: "default", priority: "normal", schemaVersion: "1.0.0" };
   const runConfigSha256 = hashRunConfig(runConfig);
   const inputSha256 = sha256Hex(JSON.stringify(input));
-  ensureIntakeQueue(db.orm, { id: PROPOSAL_QUEUE_ID, maxConcurrency: 1, cwnd: 1, ssthresh: 1, updatedAt: now.toISOString() });
+  ensureIntakeQueue(db.orm, { id: PROPOSAL_QUEUE_ID, maxConcurrency: 1, updatedAt: now.toISOString() });
   writeVerticalPlugin(db, optimizerPlugin);
   insertQueuedRootRun(db.orm, {
     id: runId,
