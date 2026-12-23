@@ -29,7 +29,7 @@ import type { SqliteDb } from "../platform/db/sqlite";
 import { ControlPlaneError } from "../platform/schemas";
 import { refuse } from "../platform/use-case";
 import { oneLine, quoted } from "../platform/words";
-import { importPluginFiles } from "./plugin-files";
+import { definitionOf, importPluginFiles } from "./plugin-files";
 
 const PluginHeaderSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -75,15 +75,6 @@ const decodeItems = <A>(
       onSuccess: (value) => [value],
     }),
   );
-
-/**
- * A workflow is code; only its name and version are data, so only those take part in the check below.
- * Earlier versions are for workers, as are the tools of a supervisor: each run here says which version it carries out.
- */
-const workflowAsRef = (key: string, value: object | string | number | boolean | null | undefined) =>
-  key === "previousWorkflows" || key === "supervisorTools" ? undefined : key === "workflow" && value instanceof Object && "name" in value && "version" in value
-    ? { name: value.name, version: value.version }
-    : value;
 
 const decodeImprove = Schema.decodeUnknownResult(ImproveSchema);
 
@@ -161,7 +152,7 @@ interface CheckedVertical {
  * `taken` says who has each factory id. Verticals that are loaded together share it. `providers` are those that are set up.
  */
 export const checkVerticalPlugin = (source: string, candidate: object | undefined, taken = new Map<string, string>(), providers: SetUp = []): CheckedVertical => {
-  const header = decodeHeader(JSON.stringify(candidate ?? null, workflowAsRef));
+  const header = decodeHeader(definitionOf(candidate));
   if (Option.isNone(header)) {
     return {
       plugin: null,
