@@ -66,7 +66,7 @@ data_model: |
 
 invariants:
   - id: INV-DISPATCH-001
-    rule: "When a worker renews a lease, completes an attempt, records an activity or awaits a signal, the control plane shall require the attempt number from its claim and shall refuse a request without one with bad_request, changing nothing."
+    rule: "When a worker renews a lease or completes an attempt, the control plane shall require the attempt number from its claim and shall refuse a request without one with bad_request, changing nothing."
     enforcement: integration_test
     subsystem: leases
     test_ref: packages/application/src/control-plane/use-cases/workers.test.ts

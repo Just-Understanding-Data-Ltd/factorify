@@ -1,7 +1,6 @@
 import { Schema } from "effect";
 import {
   ChildWorkflowSpawnInputSchema,
-  RunActivityUpsertInputSchema,
   RunControlInputSchema,
   RunResumeInputSchema,
 } from "../schemas-execution";
@@ -81,14 +80,6 @@ export const listRunActivities = contract({
   input: Schema.Struct({ runId: Schema.String, stageId: Schema.optional(Schema.String) }),
 });
 
-export const recordRunActivity = contract({
-  id: "runs.recordActivity",
-  summary: "Record or update one attempt of an activity a worker ran for a run's step.",
-  auth: "worker-bearer",
-  http: { method: "POST", path: "/v1/runs/:runId/activities" },
-  input: Schema.Struct({ ...RunActivityUpsertInputSchema.fields, ...RunIdInput.fields }),
-});
-
 export const listRunAttachments = contract({
   id: "runs.listAttachments",
   summary: "List the images and clips uploaded to a run, with the URL each is served at.",
@@ -136,7 +127,6 @@ export const runContracts = [
   listWaitingReviews,
   spawnChildRun,
   listRunActivities,
-  recordRunActivity,
   listRunAttachments,
   resumeRun,
   cancelRun,

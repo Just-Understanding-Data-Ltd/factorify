@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { AwaitWorkflowSignalInputSchema, SendWorkflowSignalInputSchema } from "../schemas-execution";
+import { SendWorkflowSignalInputSchema } from "../schemas-execution";
 import { contract } from "./contract";
 import { RunIdInput } from "./runs";
 
@@ -13,18 +13,10 @@ export const listRunSignals = contract({
 
 export const sendRunSignal = contract({
   id: "signals.send",
-  summary: "Send a named signal to a run, waking a waiting step or buffering it until one awaits.",
+  summary: "Send a named signal to a run, waking a run that waits for it, or kept until its workflow does.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/runs/:runId/signals" },
   input: Schema.Struct({ ...SendWorkflowSignalInputSchema.fields, ...RunIdInput.fields }),
 });
 
-export const awaitRunSignal = contract({
-  id: "signals.await",
-  summary: "Await a named signal for a run: consume a buffered one now, or register a durable waiter.",
-  auth: "worker-bearer",
-  http: { method: "POST", path: "/v1/runs/:runId/signals/await" },
-  input: Schema.Struct({ ...AwaitWorkflowSignalInputSchema.fields, ...RunIdInput.fields }),
-});
-
-export const workflowSignalContracts = [listRunSignals, sendRunSignal, awaitRunSignal] as const;
+export const workflowSignalContracts = [listRunSignals, sendRunSignal] as const;

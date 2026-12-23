@@ -2,12 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig } from "@factorify/config";
-import {
-  makeSqliteWorkflowOrchestrator,
-  openSqliteDb,
-  runMigrations,
-} from "@factorify/application/control-plane";
 import { must } from "@factorify/testing/testing";
 import { articleWorker, Claimed, postJson, readJson, testServers } from "./test-http";
 
@@ -17,7 +11,7 @@ const PNG_1X1 = Buffer.from(
 );
 const FAKE_MP4 = Buffer.from("000000186674797069736f6d0000020069736f6d69736f32", "hex");
 
-describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.toml & Provider Pacing", () => {
+describe("Sub-Workflows, Multimodal Agent Resume, config.toml & Provider Pacing", () => {
   const { boot } = testServers();
 
   it("bootstraps documented config.toml (spend caps OFF) and syncs newly created queues without spend cap", async () => {
@@ -57,7 +51,7 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     expect(tomlText).toContain("no spend cap");
   });
 
-  it("supports nested sub-workflows, Temporal activities, multimodal uploads, security checks, and T3 resume vs fork", async () => {
+  it("supports nested sub-workflows, multimodal uploads, security checks, and T3 resume vs fork", async () => {
     const { base } = await boot({ workerBearerToken: "test-worker-secret" });
 
     // Push two root runs
@@ -70,7 +64,7 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     });
     expect(pushRes.status).toBe(200);
 
-    // worker-1 claims the root, so it holds the lease its activity writes name.
+    // worker-1 claims the root, so it can finish it below.
     const workerAuth = { Authorization: "Bearer test-worker-secret" };
     await postJson(`${base}/v1/workers/register`, { workerId: "worker-1", hostSlug: "studio", name: "Studio", capabilities: [], workflows: ["article@1"] }, workerAuth);
     const claimed = await readJson(postJson(`${base}/v1/workers/worker-1/claim`, {}, workerAuth), Claimed);
@@ -98,28 +92,6 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     });
     expect(grandRes.status).toBe(201);
 
-    // Record Temporal-style activities for the claimed attempt (one failed, then one completed)
-    const act1 = await postJson(`${base}/v1/runs/run_root_1/activities`, {
-      stageId: "generate",
-      activityName: "generate-script",
-      activityKind: "agent",
-      status: "failed",
-      workerId: "worker-1",
-      attempt: 1,
-      failureJson: '{"message":"timeout"}',
-    }, { Authorization: "Bearer test-worker-secret" });
-    expect(act1.status).toBe(200);
-    const act2 = await postJson(`${base}/v1/runs/run_root_1/activities`, {
-      stageId: "generate",
-      activityName: "generate-script",
-      activityKind: "agent",
-      status: "completed",
-      workerId: "worker-1",
-      attempt: 1,
-      durationMs: 1240,
-      outputJson: '{"ok":true}',
-    }, { Authorization: "Bearer test-worker-secret" });
-    expect(act2.status).toBe(200);
     // The attempt finishes, so the operator can resume the run below.
     const done = await postJson(`${base}/v1/workers/worker-1/complete`, { runId: "run_root_1", attempt: 1, stageId: "generate", ok: true, durationMs: 1300 }, workerAuth);
     expect(done.status).toBe(200);
@@ -240,7 +212,7 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     );
     expect(hrJson.childrenTree[0]?.id).toBe("run_child_1");
     expect(hrJson.childrenTree[0]?.children[0]?.id).toBe("run_grand_1");
-    expect(hrJson.activities.length).toBeGreaterThanOrEqual(4);
+    expect(hrJson.activities.length).toBeGreaterThanOrEqual(2);
 
     const hierGrand = await fetch(`${base}/v1/runs/run_grand_1/hierarchy`);
     expect(hierGrand.status).toBe(200);
@@ -290,59 +262,6 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     expect(pqGet.status).toBe(200);
     const pqJson = await readJson(pqGet, Schema.Struct({ quotas: Schema.Array(Schema.Struct({ provider_id: Schema.String })) }));
     expect(pqJson.quotas[0]?.provider_id).toBe("claude");
-  });
-
-  it("unifies generic workflow signals (await/deliver and buffer-before-await)", async () => {
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
-    const workflow = makeSqliteWorkflowOrchestrator(db, () => defaultFactorifyConfig.runs);
-    const ts = new Date().toISOString();
-
-    db.raw
-      .prepare(
-        `INSERT INTO factory_runs (id, factory_id, queue_id, arm_id, title, input_sha256, status, current_stage, priority, manifest_json, cost_millicents, attempts, leased_by_worker, lease_expires_at, created_at, updated_at)
-         VALUES ('run_sig_1', 'example-editorial', 'q_sig', 'default', 'Signal Test Run', 'sha_sig_1', 'running', 'build', 'normal', '{}', 0, 1, 'w1', '2099-01-01T00:00:00.000Z', ?, ?)`,
-      )
-      .run(ts, ts);
-
-    // 1. Await-before-signal -> waiting -> deliver fulfills waiter
-    const wait1 = await Effect.runPromise(
-      workflow.awaitSignal({ runId: "run_sig_1", signalName: "override_params", stageId: "build", awaiter: { workerId: "w1", attempt: 1 } }),
-    );
-    expect(wait1.status).toBe("waiting");
-
-    const sent1 = await Effect.runPromise(
-      workflow.sendSignal({
-        runId: "run_sig_1",
-        signalName: "override_params",
-        payloadJson: JSON.stringify({ temperature: 0.35 }),
-        sender: "operator",
-        note: "Tighten tone",
-      }),
-    );
-    expect(sent1.matchedWaiter).toBe(true);
-    expect(sent1.signal.id).toBe(wait1.signal.id);
-    expect(sent1.signal.status).toBe("delivered");
-
-    // 2. Signal-before-await -> buffered as delivered -> await consumes immediately
-    const sent2 = await Effect.runPromise(
-      workflow.sendSignal({
-        runId: "run_sig_1",
-        signalName: "inject_feedback",
-        payloadJson: JSON.stringify({ feedback: "Keep hook under 2.5s" }),
-      }),
-    );
-    expect(sent2.matchedWaiter).toBe(false);
-    expect(sent2.signal.status).toBe("delivered");
-
-    const consumed = await Effect.runPromise(
-      workflow.awaitSignal({ runId: "run_sig_1", signalName: "inject_feedback", awaiter: { workerId: "w1", attempt: 1 } }),
-    );
-    expect(consumed.status).toBe("resolved");
-    expect(consumed.signal.status).toBe("consumed");
-    expect(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(consumed.signal.payload_json)).toEqual({ feedback: "Keep hook under 2.5s" });
-
-    await Effect.runPromise(db.close());
   });
 
   it("answers a workflow's review with a human_approval signal: the waiter, the gate and the run move together", async () => {

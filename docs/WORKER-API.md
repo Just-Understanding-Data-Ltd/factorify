@@ -121,7 +121,6 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `GET /v1/runs/{runId}/hierarchy` | operator | Read a run with its parents, children, steps and conversations |
 | `POST /v1/runs/{parentRunId}/children` | operator | Start a child run |
 | `GET /v1/runs/{runId}/activities` | operator | List a run's steps and the attempts at each |
-| `POST /v1/runs/{runId}/activities` | worker | Record an attempt at a step |
 | `GET /v1/runs/{runId}/attachments` | operator | List the images and videos attached to a run |
 | `POST /v1/runs/{runId}/attachments` | operator | Attach an image or video to a run, for its agents to see |
 | `GET /v1/runs/{runId}/messages` | operator | List the messages of a run's conversations |
@@ -131,7 +130,6 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/runs/{runId}/compact` | operator | Shorten an agent's conversation, and mark where |
 | `GET /v1/runs/{runId}/signals` | operator | List the signals sent to a run |
 | `POST /v1/runs/{runId}/signals` | operator | Send a run a signal |
-| `POST /v1/runs/{runId}/signals/await` | worker | Take a signal, or wait for it |
 | `GET /v1/schedules` | operator | List the schedules |
 | `POST /v1/schedules` | operator | Create a schedule |
 | `PATCH /v1/schedules/{scheduleId}` | operator | Change, pause or resume a schedule |

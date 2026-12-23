@@ -9,7 +9,6 @@ import type { ReviewSubject } from "@factorify/sdk/protocol";
 import type { ExecutionRepo } from "../db/execution-repo";
 import { diagnoseRun as diagnose } from "../diagnosis/run-diagnosis";
 import { waitingReviews } from "../diagnosis/waiting-reviews";
-import { RunActivityUpsertInputSchema } from "../schemas-execution";
 import type { ControlPlaneError } from "../schemas";
 import { type ControlPlaneDeps, decodeUseCaseInput, fromDomainError, positiveWholeNumber, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/runs";
@@ -47,15 +46,6 @@ const groupActivitiesByStage = (
   for (const activity of activities) (grouped[activity.stage_id] ??= []).push(activity);
   return grouped;
 };
-
-const activityEventType = (status: typeof RunActivityUpsertInputSchema.Type.status) =>
-  status === "scheduled"
-    ? "activity_scheduled"
-    : status === "running"
-      ? "activity_started"
-      : status === "completed"
-        ? "activity_completed"
-        : "activity_failed";
 
 export const getRun = useCase({
   ...contract.getRun,
@@ -186,38 +176,6 @@ export const listRunActivities = useCase({
       Effect.mapError(fromDomainError),
       Effect.map((activities) => ({ runId, activities, activitiesByStage: groupActivitiesByStage(activities) })),
     ),
-});
-
-export const recordRunActivity = useCase({
-  ...contract.recordRunActivity,
-  deps: ["execRepo", "runHierarchy", "instrumentation", "bus"],
-  precondition: runMustExist,
-  run: (deps, { runId, ...input }) =>
-    Effect.gen(function* () {
-      const run = yield* requireRun(deps.execRepo, runId);
-      // Only the worker holding the run's lease for the attempt it names may record (INV-DUR-028).
-      const activity = yield* deps.runHierarchy
-        .upsertActivity(runId, input, { workerId: input.workerId, attempt: input.attempt })
-        .pipe(Effect.mapError(fromDomainError));
-      yield* deps.instrumentation.emit({
-        eventType: activityEventType(input.status),
-        actor: `worker:${input.workerId}`,
-        runId,
-        factoryId: run.factory_id,
-        stageId: input.stageId,
-        workerId: input.workerId,
-        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-        payload: {
-          activityId: activity.id,
-          activityName: activity.activity_name,
-          activityKind: activity.activity_kind,
-          attempt: activity.attempt,
-          status: activity.status,
-        },
-      });
-      deps.bus.emit("run.activity", { runId, activityId: activity.id, status: activity.status });
-      return { ok: true as const, activity };
-    }),
 });
 
 export const listRunAttachments = useCase({
@@ -364,7 +322,6 @@ export const runUseCases = [
   listWaitingReviews,
   spawnChildRun,
   listRunActivities,
-  recordRunActivity,
   listRunAttachments,
   resumeRun,
 ] as const;

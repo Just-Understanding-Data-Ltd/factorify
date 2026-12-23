@@ -25,25 +25,22 @@ const databaseHash = (db: SqliteDb): string =>
     )
     .digest("hex");
 
-/** Worker w1 holds attempt 1 of run_a, which has a buffered signal waiting to be awaited. */
+/** Worker w1 holds attempt 1 of run_a. */
 const setup = async () => {
   const testDeps = await run(openQueuedRunTestDeps("run_a"));
   await run(claimForW1(testDeps.deps));
-  await run(execute(testDeps.deps, "signals.send", { runId: "run_a", signalName: "go", payloadJson: "{}" }));
   return testDeps;
 };
 
 /** Every worker call on a run, completion last since it ends the attempt. */
 const WITHOUT_ATTEMPT: ReadonlyArray<readonly [string, object]> = [
   ["workers.renewLease", { workerId: "w1", runId: "run_a", leaseTtlSec: 120 }],
-  ["runs.recordActivity", { runId: "run_a", stageId: "script", activityName: "write", status: "running", workerId: "w1" }],
-  ["signals.await", { runId: "run_a", signalName: "go", workerId: "w1" }],
   ["workers.complete", { workerId: "w1", runId: "run_a", stageId: "script", ok: true, durationMs: 5, costMillicents: 300 }],
 ];
 
 describe("worker calls name their attempt", () => {
   // @spec INV-DISPATCH-001
-  it("refuses a renewal, completion, activity write or signal await without an attempt with bad_request, changing nothing", async () => {
+  it("refuses a renewal or completion without an attempt with bad_request, changing nothing", async () => {
     const { db, deps } = await setup();
     for (const [id, raw] of WITHOUT_ATTEMPT) {
       const before = databaseHash(db);

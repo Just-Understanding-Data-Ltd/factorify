@@ -147,7 +147,7 @@ describe("run cancellation", () => {
   });
 
   // @spec INV-DUR-007
-  it("refuses a client signal or await that uses the reserved __ prefix, storing nothing", async () => {
+  it("refuses a client signal that uses the reserved __ prefix, storing nothing", async () => {
     const { raw, db } = openDurableWorkflowDb();
     seedRun(raw, { id: "r1", status: "running" });
     const workflow = makeDurableWorkflow(db);
@@ -155,18 +155,8 @@ describe("run cancellation", () => {
       expect(await failureCode(workflow.sendSignal({ runId: "r1", signalName, limits: signalLimits }))).toBe(
         "bad_request",
       );
-      expect(await failureCode(workflow.awaitSignal({ runId: "r1", signalName, awaiter: { workerId: "w1", attempt: 1 } }))).toBe(
-        "bad_request",
-      );
     }
     expect(signalsOf(raw, "r1")).toEqual([]);
-
-    // A worker awaiting the run's cancel request would consume it: it stays pending.
-    await run(cancel(db, "r1"));
-    expect(
-      await failureCode(workflow.awaitSignal({ runId: "r1", signalName: "__cancel", awaiter: { workerId: "w1", attempt: 1 } })),
-    ).toBe("bad_request");
-    expect(signalsOf(raw, "r1").map((signal) => signal.status)).toEqual(["delivered"]);
   });
 });
 

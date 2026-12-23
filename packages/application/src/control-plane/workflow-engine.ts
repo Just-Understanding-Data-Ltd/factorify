@@ -14,7 +14,6 @@ import {
   planRunReset,
   resolveRunAttachments,
   type SendSignalParams,
-  type SignalAwaiter,
   type SignalLimits,
 } from "@domains/factory-runs";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
@@ -29,13 +28,6 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
 
   return {
     listSignalsForRun: (runId: string) => durable.listSignalsForRun(runId).pipe(Effect.mapError(fromDomainError)),
-    awaitSignal: (params: {
-      readonly runId: string;
-      readonly signalName: string;
-      readonly stageId?: string;
-      readonly awaiter: SignalAwaiter;
-    }) =>
-      durable.awaitSignal(params).pipe(Effect.mapError(fromDomainError)),
     sendSignal: (params: Omit<SendSignalParams, "limits">) =>
       durable.sendSignal({ ...params, limits: signalLimits() }).pipe(Effect.mapError(fromDomainError)),
 

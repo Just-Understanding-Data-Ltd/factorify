@@ -158,19 +158,6 @@ describe("control plane security regressions", () => {
     expect(arm.trials).toBe(0);
   });
 
-  // Awaiting a signal consumes it, so a stranger could take one from the worker that waits for it.
-  it("awaiting a workflow signal needs the worker token", async () => {
-    const { base } = await boot();
-    const claimed = await claimRun(base, "run_signal_await");
-    const sent = await postJson(`${base}/v1/runs/run_signal_await/signals`, { signalName: "override_params", payloadJson: "{}" });
-    expect(sent.status).toBeLessThan(300);
-    const stolen = await postJson(`${base}/v1/runs/run_signal_await/signals/await`, { signalName: "override_params", workerId: "w1", attempt: claimed.job?.attempts });
-    expect(stolen.status).toBe(401);
-    const worker = await postJson(`${base}/v1/runs/run_signal_await/signals/await`, { signalName: "override_params", workerId: "w1", attempt: claimed.job?.attempts }, auth);
-    expect(worker.status).toBe(200);
-    expect((await readJson(worker, Schema.Struct({ status: Schema.String }))).status).toBe("resolved");
-  });
-
   // After a DNS rebind a web page is same-origin, and could read the whole API without this.
   it("a loopback control plane refuses requests addressed to another host name", async () => {
     const { srv } = await servers.boot({
@@ -192,23 +179,6 @@ describe("control plane security regressions", () => {
     expect(await statusFor(`localhost:${srv.port}`)).toBe(200);
     expect(await statusFor(`[::1]:${srv.port}`)).toBe(200);
     expect(await statusFor("studio.example.ts.net")).toBe(200);
-  });
-
-  it("refuses run activity writes without the worker token", async () => {
-    const { base } = await boot();
-    const post = (headers: Record<string, string>) =>
-      postJson(`${base}/v1/runs/run_missing/activities`, {
-        stageId: "voice",
-        activityName: "tts",
-        activityKind: "api-media",
-        status: "completed",
-        workerId: "w1",
-        costMillicents: 999_999,
-      }, headers);
-
-    expect((await post({})).status).toBe(401);
-    expect((await post({ Authorization: "Bearer wrong" })).status).toBe(401);
-    expect((await post({ Authorization: `Bearer ${TOKEN}` })).status).toBe(404);
   });
 
   // The root need not exist on disk: with R2 in use nothing creates it.

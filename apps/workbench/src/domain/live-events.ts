@@ -8,7 +8,6 @@ export const LIVE_EVENT_NAMES = [
   "run.status",
   "run.resumed",
   "run.child_spawned",
-  "run.activity",
   "run.message",
   "agent.stream",
   "workflow.signal",

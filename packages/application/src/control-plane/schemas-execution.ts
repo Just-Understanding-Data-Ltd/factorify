@@ -47,38 +47,6 @@ export const ChildWorkflowSpawnInputSchema = Schema.Struct({
 });
 export type ChildWorkflowSpawnInput = typeof ChildWorkflowSpawnInputSchema.Type;
 
-export const RunActivityUpsertInputSchema = Schema.Struct({
-  activityId: Schema.optional(Schema.String),
-  stageId: Schema.String,
-  activityName: Schema.String,
-  activityKind: Schema.optional(
-    Schema.Literals(["activity", "agent", "child_workflow", "approval", "timer"]),
-  ),
-  /** The run attempt from claim: only the worker holding that attempt's lease may record. */
-  attempt: Schema.Number,
-  status: Schema.Literals([
-    "scheduled",
-    "running",
-    "completed",
-    "failed",
-    "cancelled",
-    "timed_out",
-  ]),
-  workerId: Schema.String,
-  sessionId: Schema.optional(Schema.String),
-  childRunId: Schema.optional(Schema.String),
-  idempotencyKey: Schema.optional(Schema.String),
-  scheduledAt: Schema.optional(Schema.String),
-  startedAt: Schema.optional(Schema.String),
-  completedAt: Schema.optional(Schema.String),
-  durationMs: Schema.optional(Schema.Number),
-  inputJson: Schema.optional(Schema.String),
-  outputJson: Schema.optional(Schema.String),
-  failureJson: Schema.optional(Schema.String),
-  costMillicents: Schema.optional(Schema.Number),
-});
-export type RunActivityUpsertInput = typeof RunActivityUpsertInputSchema.Type;
-
 export const AgentMessageCreateInputSchema = Schema.Struct({
   sessionId: Schema.String,
   stageId: Schema.String,
@@ -181,15 +149,6 @@ export const SendWorkflowSignalInputSchema = Schema.Struct({
   wakeRun: Schema.optional(Schema.Boolean),
   /** The client's id for this send: retrying with the same id returns the first signal and writes nothing. */
   requestId: Schema.optional(Schema.String),
-});
-
-export const AwaitWorkflowSignalInputSchema = Schema.Struct({
-  signalName: Schema.String,
-  /** The awaiting worker: only the worker holding the run's lease may await (awaiting consumes a signal). */
-  workerId: Schema.String,
-  /** The attempt number from claim, required of every worker call on a run. */
-  attempt: Schema.Number,
-  stageId: Schema.optional(Schema.String),
 });
 
 /** What a schedule may leave out, whether it is created or changed. */

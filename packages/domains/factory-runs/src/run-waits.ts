@@ -50,7 +50,7 @@ export const takeBufferedSignal = (db: ControlPlaneSqlite, row: RunEntryRow, at:
   return true;
 };
 
-/** Show that a run waits for a signal, as an awaited signal of a stage does, so an operator sees what to send. */
+/** Show that a run waits for a signal, so an operator sees what to send. */
 export const registerSignalWaiter = (db: ControlPlaneSqlite, row: RunEntryRow, at: string): void => {
   insertSignal(db, {
     run_id: row.run_id,
