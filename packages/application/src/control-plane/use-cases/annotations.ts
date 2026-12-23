@@ -14,8 +14,8 @@ export const listAnnotations = useCase({
   run: (deps, { cursor, limit, ...filter }) =>
     Effect.gen(function* () {
       const after = yield* readKeysetCursor(cursor, "Invalid keyset cursor on /v1/annotations");
-      const { annotations, hasMore } = yield* deps.annotations.list(filter, { limit: Math.min(limit, MOST_PER_PAGE), after }).pipe(Effect.mapError(fromDomainError));
-      const { total, judged } = yield* deps.annotations.summary(filter).pipe(Effect.mapError(fromDomainError));
+      const { annotations, hasMore } = yield* deps.annotations.list(filter, { limit: Math.min(limit, MOST_PER_PAGE), after });
+      const { total, judged } = yield* deps.annotations.summary(filter);
       const last = annotations.at(-1);
       return {
         annotations,

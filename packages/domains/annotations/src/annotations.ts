@@ -4,15 +4,10 @@
  * page asked for is in `data`, so each factory can have fields of its own.
  */
 import { and, count, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
-import { Data, Effect, Option } from "effect";
-import { type ControlPlaneSqlite, decodeStrings, newId, parseJsonObject, sqliteAttempt } from "@factorify/runtime";
+import { Effect, Option } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeStrings, newId, parseJsonObject } from "@factorify/runtime";
 import type { Annotation, AnnotationVerdict, Remarks } from "@factorify/sdk/protocol";
 import { annotations } from "./schema";
-
-export class AnnotationError extends Data.TaggedError("AnnotationError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
 
 export interface NewAnnotation extends Remarks {
   readonly runId: string;
@@ -100,15 +95,13 @@ const matches = (filter: AnnotationFilter): SQL | undefined => {
 /** The verdicts on a run by itself. How it did beside another one says nothing of whether it is good enough. */
 const JUDGES_THE_RUN = ["good", "bad", "rewind"] as const satisfies ReadonlyArray<AnnotationVerdict>;
 
-const attempt = sqliteAttempt((failure) => new AnnotationError(failure));
-
 /** The annotations service on the control-plane database. */
 export const makeAnnotations = (db: ControlPlaneSqlite) => ({
   /** A page of the annotations that match, newest first. */
   list: (
     filter: AnnotationFilter,
     { limit, after }: AnnotationPage,
-  ): Effect.Effect<{ readonly annotations: ReadonlyArray<Annotation>; readonly hasMore: boolean }, AnnotationError> =>
+  ): Effect.Effect<{ readonly annotations: ReadonlyArray<Annotation>; readonly hasMore: boolean }, ControlPlaneError> =>
     attempt("all", () => {
       const found = db
         .select({ row: annotations, runTitle: RUN_TITLE })
@@ -141,7 +134,7 @@ export const makeAnnotations = (db: ControlPlaneSqlite) => ({
     filter: AnnotationFilter,
   ): Effect.Effect<
     { readonly total: number; readonly judged: ReadonlyArray<{ readonly runId: string; readonly aiPass: boolean; readonly humanPass: boolean }> },
-    AnnotationError
+    ControlPlaneError
   > =>
     attempt("all", () => ({
       total: db.select({ n: count() }).from(annotations).where(matches(filter)).get()?.n ?? 0,

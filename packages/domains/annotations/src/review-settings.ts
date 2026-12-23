@@ -4,17 +4,11 @@
  * change them in the workbench, and Reset goes back to the vertical's.
  */
 import { eq } from "drizzle-orm";
-import { Data, Effect, Option, Schema } from "effect";
-import { type ControlPlaneSqlite, sqliteAttempt } from "@factorify/runtime";
+import { Effect, Option, Schema } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction } from "@factorify/runtime";
 import { DEFAULT_REVIEW_SETTINGS, type ReviewSettings, ReviewSettingsSchema } from "@factorify/sdk/protocol";
 import { reviewSettings } from "./schema";
 
-export class ReviewSettingsError extends Data.TaggedError("ReviewSettingsError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
-
-const attempt = sqliteAttempt((failure) => new ReviewSettingsError(failure));
 const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(ReviewSettingsSchema));
 
 /** What was stored, or the defaults when there is nothing or it no longer decodes. */
@@ -48,11 +42,11 @@ export const applyVerticalReviewSettings = (
 
 /** The review settings service on the control-plane database. */
 export const makeReviewSettings = (db: ControlPlaneSqlite) => ({
-  get: (factoryId: string): Effect.Effect<ReviewSettings, ReviewSettingsError> =>
+  get: (factoryId: string): Effect.Effect<ReviewSettings, ControlPlaneError> =>
     attempt("get", () => readStored(db.select().from(reviewSettings).where(eq(reviewSettings.factory_id, factoryId)).get()?.config_json)),
 
   /** Save a person's settings as the live ones. The vertical's stay, for Reset. */
-  save: (factoryId: string, settings: ReviewSettings): Effect.Effect<void, ReviewSettingsError> =>
+  save: (factoryId: string, settings: ReviewSettings): Effect.Effect<void, ControlPlaneError> =>
     attempt("run", () => {
       const live = { config_json: JSON.stringify(settings), updated_at: new Date().toISOString() };
       db.insert(reviewSettings)
@@ -62,24 +56,19 @@ export const makeReviewSettings = (db: ControlPlaneSqlite) => ({
     }),
 
   /** Go back to what the factory's vertical supplied, or to the defaults when it supplied nothing. */
-  reset: (factoryId: string): Effect.Effect<ReviewSettings, ReviewSettingsError> =>
-    attempt("tx", () =>
-      db.transaction(
-        (tx) => {
-          const supplied = tx.select().from(reviewSettings).where(eq(reviewSettings.factory_id, factoryId)).get()?.plugin_config_json;
-          if (supplied) {
-            tx.update(reviewSettings)
-              .set({ config_json: supplied, updated_at: new Date().toISOString() })
-              .where(eq(reviewSettings.factory_id, factoryId))
-              .run();
-          } else {
-            tx.delete(reviewSettings).where(eq(reviewSettings.factory_id, factoryId)).run();
-          }
-          return readStored(supplied);
-        },
-        { behavior: "immediate" },
-      ),
-    ),
+  reset: (factoryId: string): Effect.Effect<ReviewSettings, ControlPlaneError> =>
+    inTransaction(db, (tx) => {
+      const supplied = tx.select().from(reviewSettings).where(eq(reviewSettings.factory_id, factoryId)).get()?.plugin_config_json;
+      if (supplied) {
+        tx.update(reviewSettings)
+          .set({ config_json: supplied, updated_at: new Date().toISOString() })
+          .where(eq(reviewSettings.factory_id, factoryId))
+          .run();
+      } else {
+        tx.delete(reviewSettings).where(eq(reviewSettings.factory_id, factoryId)).run();
+      }
+      return readStored(supplied);
+    }),
 });
 
 export type ReviewSettingsStore = ReturnType<typeof makeReviewSettings>;

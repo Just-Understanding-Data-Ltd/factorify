@@ -75,10 +75,7 @@ export const getReviewSettings = useCase({
   ...contract.getReviewSettings,
   deps: ["reviewSettings"],
   run: (deps, { factoryId }) =>
-    deps.reviewSettings.get(factoryId).pipe(
-      Effect.mapError(fromDomainError),
-      Effect.map((settings) => ({ factoryId, settings })),
-    ),
+    deps.reviewSettings.get(factoryId).pipe(Effect.map((settings) => ({ factoryId, settings }))),
 });
 
 /** Every change of the settings is audited and announced, whether they were edited or put back. */
@@ -100,7 +97,7 @@ export const saveReviewSettings = useCase({
   deps: ["reviewSettings", "enterpriseRepo", "instrumentation", "bus"],
   run: (deps, { factoryId, ...settings }) =>
     Effect.gen(function* () {
-      yield* deps.reviewSettings.save(factoryId, settings).pipe(Effect.mapError(fromDomainError));
+      yield* deps.reviewSettings.save(factoryId, settings);
       yield* reviewSettingsChanged(deps, "updated", factoryId, settings);
       return { ok: true as const, factoryId, settings };
     }),
@@ -111,7 +108,7 @@ export const resetReviewSettings = useCase({
   deps: ["reviewSettings", "enterpriseRepo", "instrumentation", "bus"],
   run: (deps, { factoryId }) =>
     Effect.gen(function* () {
-      const settings = yield* deps.reviewSettings.reset(factoryId).pipe(Effect.mapError(fromDomainError));
+      const settings = yield* deps.reviewSettings.reset(factoryId);
       yield* reviewSettingsChanged(deps, "reset", factoryId, settings);
       return { ok: true as const, factoryId, settings };
     }),
