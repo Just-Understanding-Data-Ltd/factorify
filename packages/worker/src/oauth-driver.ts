@@ -2,7 +2,9 @@ import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from "n
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkerOAuthReport } from "@factorify/application/control-plane/worker";
-import type { AgentProcess, ProviderHost, SignInStatus } from "@factorify/provider-core";
+import { AGENT_KILL_GRACE_MS, type AgentProcess, type ProviderHost, type SignInStatus } from "@factorify/provider-core";
+import { startGuard } from "@factorify/provider-core/guard";
+import { signalGroup } from "@factorify/provider-core/node";
 import { AGENT_PROVIDERS, providerForProtocol } from "@factorify/provider-registry";
 import { Effect } from "effect";
 import type { ControlPlaneClient } from "./client";
@@ -80,6 +82,7 @@ export const findAgents = (env: ProviderHost["env"]) =>
 
 interface ActiveLoginProc {
   readonly child: ChildProcess;
+  readonly guard: ChildProcess;
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
@@ -112,14 +115,9 @@ export const createWorkerOAuthManager = (
     if (!entry) return;
     clearTimeout(entry.timer);
     active.delete(flowId);
-    const { pid, exitCode, signalCode } = entry.child;
-    if (pid === undefined || exitCode !== null || signalCode !== null) return;
-    try {
-      // With everything it started. It has nothing to tidy, and the worker may be about to exit.
-      process.kill(-pid, "SIGKILL");
-    } catch {
-      // It has just ended.
-    }
+    entry.guard.kill("SIGKILL");
+    // With everything it started. It has nothing to tidy, and the worker may be about to exit.
+    if (entry.child.exitCode === null && entry.child.signalCode === null) signalGroup(entry.child, "SIGKILL");
   };
 
   /** A provider can say who is signed in only for its default home and program: with others, that is another account. */
@@ -182,6 +180,8 @@ export const createWorkerOAuthManager = (
         let combined = "";
 
         const handleChunk = (chunk: Uint8Array) => {
+          // What it started may go on writing after it has ended.
+          if (active.get(flowId)?.child !== child) return;
           combined += decoder.decode(chunk, { stream: true });
           const url = extractValidatedSignInUrl(combined, signIn.hosts);
           const userCode = extractDeviceUserCode(combined);
@@ -209,7 +209,8 @@ export const createWorkerOAuthManager = (
           failed(`Failed to start ${spec.bin}: ${err.message}`);
         });
 
-        child.on("close", (code) => {
+        // Not "close", which waits for whatever holds its output, such as a browser that it opened.
+        child.on("exit", (code) => {
           cleanup(flow.flowId);
           const ok = code === 0;
           runBg(
@@ -233,7 +234,9 @@ export const createWorkerOAuthManager = (
           failed("OAuth sign-in timed out after 5 minutes. Start sign-in again.");
         }, 300_000);
 
-        active.set(flowId, { child, timer });
+        const guard = startGuard(child, AGENT_KILL_GRACE_MS);
+        guard.on("error", () => undefined);
+        active.set(flowId, { child, guard, timer });
       }
     }).pipe(
       // Runs from a timer with `void runPromise`: a defect here must be logged, never exit the worker.

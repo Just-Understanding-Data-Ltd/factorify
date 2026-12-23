@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tempDir } from "@factorify/testing/testing";
+import { guardsOf, isAlive, tempDir } from "@factorify/testing/testing";
 import { Effect } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { WorkerClientError } from "./client";
 import { createWorkerOAuthManager, probeLocalProviderOAuthStatuses } from "./oauth-driver";
 import { fakeProgram } from "./testing";
@@ -53,19 +53,37 @@ describe("a provider's sign-in", () => {
 });
 
 describe("worker OAuth manager", () => {
-  it("leaves no login program behind when the worker stops, nor what it started, though they ignore SIGTERM", async () => {
+  /** Starts a login program that writes down its own pid and that of what it starts in the background, and then goes on like this. */
+  const signingIn = async (...then: ReadonlyArray<string>) => {
     const dir = tempDir();
     vi.stubEnv("PATH", "/usr/bin:/bin");
     vi.stubEnv("HOME", dir);
     const pidFile = join(dir, "pid");
-    const binaryPath = fakeProgram(dir, "login", ["trap '' TERM", "sleep 20 &", `echo "$$ $!" > '${pidFile}'`, "wait"]);
-    const { manager } = drive({ protocol: "cursor-acp", binaryPath });
-    await Effect.runPromise(manager.pollAndDrive());
+    const binaryPath = fakeProgram(dir, "login", ["trap '' TERM", "sleep 20 &", `echo "$$ $!" > '${pidFile}'`, ...then]);
+    const driven = drive({ protocol: "cursor-acp", binaryPath });
+    onTestFinished(() => driven.manager.stopAll());
+    await Effect.runPromise(driven.manager.pollAndDrive());
     await vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, "utf8").trim()).toBeTruthy(), { timeout: 4_000 });
-    const pids = readFileSync(pidFile, "utf8").trim().split(" ").map(Number);
-    expect(pids).toHaveLength(2);
+    const [program = 0, helper = 0] = readFileSync(pidFile, "utf8").trim().split(" ").map(Number);
+    return { ...driven, program, helper };
+  };
+
+  // Without a guard, the program of a worker that was killed stayed for ever, with what it had started.
+  // @spec INV-DISPATCH-084
+  it("leaves no login program behind when the worker stops, nor what it started, though they ignore SIGTERM", async () => {
+    const { manager, program, helper } = await signingIn("wait");
+    expect(guardsOf(program)).toHaveLength(1);
     manager.stopAll();
-    for (const pid of pids) await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 2_000 });
+    await vi.waitFor(() => expect([isAlive(program), isAlive(helper), ...guardsOf(program)]).toEqual([false, false]), { timeout: 2_000 });
+  }, 20_000);
+
+  // Such a program was waited for until whatever held its output had ended, and the sign-in was given up after five minutes.
+  it("says that a login program has ended though something it started stays, such as a browser", async () => {
+    const { updates, program, helper } = await signingIn("exit 0");
+    await vi.waitFor(() => expect(updates).toContainEqual(expect.objectContaining({ status: "authenticated" })), { timeout: 4_000 });
+    expect(guardsOf(program)).toEqual([]);
+    expect(isAlive(helper)).toBe(true);
+    process.kill(helper, "SIGKILL");
   }, 20_000);
 
   // spawn throws synchronously for an invalid binary path, which escaped pollAndDrive as a
