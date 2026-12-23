@@ -28,6 +28,8 @@ export interface JournalTrial {
   /** Run an ended run again, naming no step. */
   readonly rerun: Effect.Effect<void>;
   readonly requestCancel: Effect.Effect<void>;
+  /** What was recorded of entries that came instead of finished ones. */
+  readonly diverged: Effect.Effect<ReturnType<MemoryRun["diverged"]>>;
 }
 
 /** What the run of every trial is made with. */
@@ -52,6 +54,7 @@ export const openMemoryTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial
       sendBack: (_, to, note) => Effect.sync(() => memory.rewind(to, note)),
       rerun: Effect.sync(memory.rerun),
       requestCancel: Effect.sync(memory.requestCancel),
+      diverged: Effect.sync(memory.diverged),
     };
   });
 
@@ -118,7 +121,7 @@ const dyingAt = (at: number, reached: boolean, death: Deferred.Deferred<void>) =
       startStep: (entry) => maybe(journal.startStep(entry)),
       finishStep: (entry) => maybe(journal.finishStep(entry)),
       stopStep: (entry) => maybe(journal.stopStep(entry)),
-      askWait: (wait) => maybe(journal.askWait(wait)),
+      askWait: (...asked) => maybe(journal.askWait(...asked)),
       leave: (because) => maybe(journal.leave(because)),
       finish: (result) => maybe(journal.finish(result)),
     }),
@@ -426,6 +429,31 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* waitFor(again, "deadline");
       yield* trial.passTime(20_000);
       same(yield* trial.status, "waiting");
+    }),
+  },
+  {
+    rule: "what a new entry came instead of is recorded once in an attempt, and not of a run that went back",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const first = yield* trial.claim;
+      yield* done(first, "charge");
+      yield* start(first, "mail");
+      const second = yield* trial.claim;
+      const instead = { kind: "step", insteadOf: "charge" } as const;
+      // "mail" is not new, so nothing went another way there.
+      yield* second.startStep({ name: "mail", ...instead });
+      same(yield* trial.diverged, []);
+      yield* second.startStep({ name: "charge-card", ...instead });
+      yield* second.startStep({ name: "charge-card", ...instead });
+      yield* second.startStep({ name: "receipt", ...instead });
+      const third = yield* trial.claim;
+      yield* third.askWait(review("ok"), "charge");
+      const found = [{ attempt: 2, name: "charge-card", insteadOf: "charge" }, { attempt: 3, name: "ok", insteadOf: "charge" }];
+      same(yield* trial.diverged, found);
+      yield* waitFor(third, "ok");
+      yield* trial.sendBack("ok", "charge", "again");
+      yield* (yield* trial.claim).startStep({ name: "charge-cash", ...instead });
+      same(yield* trial.diverged, found);
     }),
   },
   {

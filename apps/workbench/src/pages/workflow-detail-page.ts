@@ -24,6 +24,7 @@ import type { EntryActions } from "@wb/components/workflows/entry-detail";
 import { EntryGraphView } from "@wb/components/workflows/entry-graph-view";
 import { EntryTable } from "@wb/components/workflows/entry-table";
 import { EventHistoryTable } from "@wb/components/workflows/event-history-table";
+import { RunDivergedNotice } from "@wb/components/workflows/run-diverged-notice";
 import { RunWaitsPanel } from "@wb/components/workflows/run-waits-panel";
 import {
   SendSignalModal,
@@ -403,6 +404,8 @@ export const WorkflowDetailPage = Html.component({
                 onSelectEntry: (name) => DetailMsg.ShowEntry({ name }),
               })
             : null,
+
+          RunDivergedNotice(h, data.events),
 
           WorkflowDetailTabBar(h, {
             tabs,

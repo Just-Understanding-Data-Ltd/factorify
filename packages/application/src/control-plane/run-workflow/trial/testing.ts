@@ -1,5 +1,5 @@
 /** The control plane's journal as a trial of the SDK's journal rules and histories: one run that worker w1 carries out. */
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { JournalError, type RunJournal } from "@factorify/sdk";
 import { type ApprovalRule, type JournalTrial, TRIAL } from "@factorify/sdk/journal-rules/testing";
@@ -34,7 +34,7 @@ const journalOf = (runId: string, attempt: number, workerId = "w1"): RunJournal 
     startStep: (step) => heard(startStep(workerId, { ...lease, ...step })),
     finishStep: (step) => heard(finishStep(workerId, { ...lease, ...step })),
     stopStep: (step) => heard(stopStep(workerId, { ...lease, ...step })),
-    askWait: (wait) => heard(askWait(workerId, { ...lease, wait })),
+    askWait: (wait, insteadOf) => heard(askWait(workerId, { ...lease, wait, insteadOf })),
     leave: (because) => heard(leave(workerId, { ...lease, because })),
     finish: (result) => heard(finish(workerId, { ...lease, ...result })),
   };
@@ -57,6 +57,8 @@ const statusOf = (runId: string): Effect.Effect<MemoryRunStatus> =>
     const known = STATUS.get(status);
     return known === undefined ? Effect.die(`the run is ${status}`) : Effect.succeed(known);
   });
+
+const decodeDiverged = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ attempt: Schema.Number, stageId: Schema.String, insteadOf: Schema.String })));
 
 export const openTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial> =>
   Effect.gen(function* () {
@@ -102,6 +104,9 @@ export const openTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial> =>
       approve: (review) => happens(approve(review)),
       sendBack: (review, to, note) => happens(t.decide("r1", review, "rewind", { rewindToStage: to, note })),
       rerun: happens(t.resume("r1")),
+      diverged: Effect.sync(() =>
+        decodeDiverged(t.eventsOf("r1", "replay_diverged")).map(({ attempt, stageId: name, insteadOf }) => ({ attempt, name, insteadOf })),
+      ),
       requestCancel: happens(cancelRun.run(t.deps, { runId: "r1", actor: "ann", reason: "stop" })),
     } satisfies JournalTrial;
   }).pipe(Effect.orDie);

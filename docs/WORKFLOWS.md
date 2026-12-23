@@ -354,6 +354,8 @@ A run stays on the version it was created with. Rewording a prompt or fixing a h
 defineFactory({ id: "notes", workflow: noteV2, previousWorkflows: [noteV1] /* ... */ });
 ```
 
+When a run under way meets changed code without a new version, it goes on as well as it can. A renamed step is done, and paid for, again. The run's page and `pnpm factorify diagnose <run>` then say which step was started and which finished one was left out.
+
 ## Testing without a server
 
 ```ts

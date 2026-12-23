@@ -168,8 +168,15 @@ export type OpenRun = typeof OpenRunSchema.Type;
 
 // Steps.
 
+/**
+ * Sent with a new entry when the workflow has not asked for something this run once finished: the first
+ * such entry. The code has then changed in a way its run does not fit, and may do that work again.
+ */
+const InsteadOf = { insteadOf: Schema.optional(EntryNameSchema) };
+
 export const StartStepInputSchema = Schema.Struct({
   ...Lease,
+  ...InsteadOf,
   name: EntryNameSchema,
   kind: Schema.Literals(["step", "eval"]),
 });
@@ -300,7 +307,7 @@ export type Wait = typeof WaitSchema.Type;
  * Ask for a wait's answer. The first call starts it: it sets the timer, starts the child run, or lets
  * the factory's rule approve the review. Asking again changes nothing.
  */
-export const AskWaitInputSchema = Schema.Struct({ ...Lease, wait: WaitSchema });
+export const AskWaitInputSchema = Schema.Struct({ ...Lease, ...InsteadOf, wait: WaitSchema });
 export type AskWaitInput = typeof AskWaitInputSchema.Type;
 
 export const AskWaitReplySchema = Schema.Union([

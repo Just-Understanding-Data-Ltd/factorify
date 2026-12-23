@@ -87,6 +87,7 @@ export const FactoryEventTypeSchema = Schema.Literals([
   "run_history_pruned",
   "local_files_moved",
   "run_attempt_closed",
+  "replay_diverged",
 ]);
 export type FactoryEventType = typeof FactoryEventTypeSchema.Type;
 

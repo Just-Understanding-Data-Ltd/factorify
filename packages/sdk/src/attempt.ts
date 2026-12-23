@@ -119,6 +119,14 @@ export const makeAttempt = Effect.fnUntraced(function* (
   // The workflow never asks for a step's notes.
   const unasked = new Set(open.finished.flatMap(({ name }, position) => (isNote(name) ? [] : [position])));
   const held = new Map<number, Deferred.Deferred<void>>();
+  /** Set when a replay of the very same code may leave out something finished, so that nothing is said of it. */
+  let mayLeaveOut = false;
+  /** What a new entry comes instead of, when the workflow has gone another way than this run did before. */
+  const leftOut = (): { readonly insteadOf?: string } => {
+    const [earliest] = unasked;
+    const entry = earliest === undefined || mayLeaveOut ? undefined : open.finished[earliest];
+    return entry ? { insteadOf: entry.name } : {};
+  };
   /**
    * Opened when the workflow's code is back where it was. Nothing new starts before that, or a step that
    * lost a race, or was stopped by a sibling's failure, would start again only to be stopped again.
@@ -157,8 +165,10 @@ export const makeAttempt = Effect.fnUntraced(function* (
         const was = kept.get(name)?.kind ?? kind;
         if (was !== kind) return yield* mistake(`"${name}" is kept as "${was}" in this run, and the workflow asks for it as "${kind}". Raise its version for a change like this`);
       }
-      const [entry] = asked.flatMap(({ name }) => kept.get(name) ?? []).sort((a, b) => a.position - b.position);
+      const [entry, ...others] = asked.flatMap(({ name }) => kept.get(name) ?? []).sort((a, b) => a.position - b.position);
       if (entry === undefined) return Option.none();
+      // One name can have been answered from inside and outside, and a race that is decided does not run its branches again.
+      if (others.length > 0 || asked.some(({ name }) => name.startsWith("raceAll/"))) mayLeaveOut = true;
       const { position, outcome } = entry;
       if (!unasked.has(position)) return Option.some(outcome);
       const turn = held.get(position) ?? (yield* Deferred.make<void>());
@@ -270,13 +280,13 @@ export const makeAttempt = Effect.fnUntraced(function* (
     );
 
   type Entry = Pick<NamedStep, "name" | "kind">;
-  const begin = ({ name, kind }: Entry): Effect.Effect<{ readonly outcome: EntryOutcome } | { readonly runSpentMillicents: number }, JournalError> =>
-    Effect.flatMap(journal.startStep({ name, kind }), (reply) => {
+  const begin = (asked: Parameters<RunJournal["startStep"]>[0]): Effect.Effect<{ readonly outcome: EntryOutcome } | { readonly runSpentMillicents: number }, JournalError> =>
+    Effect.flatMap(journal.startStep(asked), (reply) => {
       if (reply.next === "cancel") return Effect.andThen(Deferred.succeed(over, { stop: "cancelled" }), Effect.interruptible(Effect.never));
       return Effect.succeed(reply.next === "finished" ? { outcome: reply.outcome } : { runSpentMillicents: reply.runSpentMillicents });
     });
-  const start = (entry: Entry, work: (runSpentMillicents: number) => Effect.Effect<Next, JournalError>): Effect.Effect<Next, JournalError> =>
-    Effect.flatMap(begin(entry), (begun) => ("outcome" in begun ? Effect.succeed(begun) : work(begun.runSpentMillicents)));
+  const start = ({ name, kind }: Entry, work: (runSpentMillicents: number) => Effect.Effect<Next, JournalError>): Effect.Effect<Next, JournalError> =>
+    Effect.flatMap(Effect.suspend(() => begin({ name, kind, ...leftOut() })), (begun) => ("outcome" in begun ? Effect.succeed(begun) : work(begun.runSpentMillicents)));
 
   /** A tool must not go on without the journal: what it starts and pays for would be forgotten. */
   const journalled = <A>(call: Effect.Effect<A, JournalError>): Effect.Effect<A, StepError> =>
@@ -464,7 +474,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       const { name } = asked;
       const mine = { name, told: Deferred.makeUnsafe<EntryOutcome>() };
       const ask = Effect.gen(function* () {
-        const reply = yield* journal.askWait(asked);
+        const reply = yield* journal.askWait(asked, leftOut().insteadOf);
         if (reply.state === "ready") {
           yield* tellEarlier(name);
           return { outcome: reply.outcome } satisfies Next;
@@ -501,6 +511,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
       const idle = started > 0 && running === 0 && pending === 0;
       const next = running === 0 ? nextHeld(idle) : undefined;
       if (next !== undefined) {
+        // A branch that is busy with something of its own may lose its race before it asks for what it once did.
+        if (!idle) mayLeaveOut = true;
         yield* answerHeld(next);
         continue;
       }

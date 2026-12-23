@@ -32,6 +32,7 @@ import {
   pendingCancelRequest,
   pinnedWorkflow,
   recordAutoApproval,
+  recordDivergence,
   recordRunScore,
   recordRunSpend,
   recordStepOutput,
@@ -167,11 +168,11 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
 
   const startStep = (workerId: string, input: StartStepInput): Effect.Effect<StartStepReply, ControlPlaneError> =>
     Effect.gen(function* () {
-      const { runId, attempt, name, kind } = input;
-      const { reply, started } = yield* leased(
+      const { runId, attempt, name, kind, insteadOf } = input;
+      const { reply, started, diverged } = yield* leased(
         workerId,
         input,
-        (run, at): { readonly reply: StartStepReply; readonly started?: LeasedRun } | ControlPlaneError => {
+        (run, at): { readonly reply: StartStepReply; readonly started?: LeasedRun; readonly diverged?: FactoryEventEnvelope | undefined } | ControlPlaneError => {
           if (pendingCancelRequest(orm, runId) !== undefined) return { reply: { next: "cancel" } };
           const row = findEntry(orm, runId, name);
           if (row && row.kind !== kind) return refuse("bad_request", `"${name}" is already a ${row.kind} in run "${runId}"`);
@@ -182,9 +183,11 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           enterStage(orm, { runId, stageId: stepOfEntry(name), at });
           const reply = { next: "run", runSpentMillicents: run.cost_millicents } as const;
           // A call the worker sent again starts nothing new.
-          return row?.attempt === attempt ? { reply } : { reply, started: run };
+          if (row?.attempt === attempt) return { reply };
+          return { reply, started: run, diverged: row ? undefined : recordDivergence(orm, run, { name, insteadOf, workerId, at }) };
         },
       );
+      if (diverged) deps.instrumentation.announce(diverged);
       if (started) {
         yield* deps.instrumentation.emit({
           eventType: "run_stage_started",
@@ -374,20 +377,22 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
 
   const askWait = (workerId: string, input: AskWaitInput): Effect.Effect<AskWaitReply, ControlPlaneError> =>
     Effect.gen(function* () {
-      const { runId, wait } = input;
-      const { reply, child } = yield* leased(
+      const { runId, wait, insteadOf } = input;
+      const { reply, child, diverged } = yield* leased(
         workerId,
         input,
-        (run, at): { readonly reply: AskWaitReply; readonly child?: SpawnedChildRun | undefined } | ControlPlaneError => {
+        (run, at): { readonly reply: AskWaitReply; readonly child?: SpawnedChildRun | undefined; readonly diverged?: FactoryEventEnvelope | undefined } | ControlPlaneError => {
           const asked = findEntry(orm, runId, wait.name);
           if (asked && asked.kind !== wait.kind) return refuse("bad_request", `"${wait.name}" is already a ${asked.kind} in run "${runId}"`);
           const started = asked ? {} : startWait(run, workerId, wait, at);
           if (started instanceof ControlPlaneError) return started;
           const row = asked ?? findEntry(orm, runId, wait.name);
           const outcome = row && readWait(row, at);
-          return { reply: outcome ? { state: "ready", outcome } : { state: "waiting" }, child: started.child };
+          const diverged = asked ? undefined : recordDivergence(orm, run, { name: wait.name, insteadOf, workerId, at });
+          return { reply: outcome ? { state: "ready", outcome } : { state: "waiting" }, child: started.child, diverged };
         },
       );
+      if (diverged) deps.instrumentation.announce(diverged);
       if (child && wait.kind === "child") yield* announceChildSpawn(deps, child, wait.factoryId);
       return reply;
     });

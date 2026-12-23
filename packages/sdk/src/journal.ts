@@ -45,7 +45,8 @@ export interface RunJournal {
   readonly finishStep: (step: Unleased<FinishStepInput>) => Effect.Effect<FinishStepReply, JournalError>;
   /** Say what a step had cost when it was stopped before it ended. Tried once: whoever stopped it is waiting. */
   readonly stopStep: (step: Unleased<StopStepInput>) => Effect.Effect<StopStepReply, JournalError>;
-  readonly askWait: (wait: Wait) => Effect.Effect<AskWaitReply, JournalError>;
+  /** `insteadOf` as in `AskWaitInput`. */
+  readonly askWait: (wait: Wait, insteadOf?: string) => Effect.Effect<AskWaitReply, JournalError>;
   readonly leave: (because: LeaveRunInput["because"]) => Effect.Effect<LeaveRunReply, JournalError>;
   readonly finish: (result: {
     readonly outcome: EntryOutcome;

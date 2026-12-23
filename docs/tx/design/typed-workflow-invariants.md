@@ -140,6 +140,7 @@ queues.
 | INV-WF-071 | The run in memory that tests of workflows use shall answer every journal call as the control plane does in the same state: both shall pass one shared suite of journal rules, which says what the steps, costs, retries, waits, reviews, signals, rewinds, cancellations and ends of a run come to, and that a worker may die at any call. (journal) | integration_test | packages/application/src/control-plane/run-workflow/conformance.test.ts |
 | INV-WF-080 | When the handler of a step, a judge or a generated file has not ended within the step's `timeout`, or 24 hours when it gives none, the engine shall stop it, keep what it had cost, and report a failure step_timeout that is tried again like any other that may pass. The time it waited for room shall not count. (engine) | integration_test | packages/sdk/src/limits.test.ts |
 | INV-WF-081 | When a replay asks for a name that the run's journal holds as a finished entry of another kind, the engine shall not use the saved value, and shall end the run as failed with a mistake of the workflow that gives the name and both kinds. The result that a workflow gave a deferred of its own is kept as a step and is not another kind. (journal) | integration_test | packages/sdk/src/mistakes.test.ts |
+| INV-WF-082 | When a replay starts an entry that the run's journal has never held while a finished entry of the run has not been asked for, the control plane shall record one replay_diverged event for that attempt that names the new entry and the earliest finished one left out, the run's page and its diagnosis shall say so, and the run shall go on. Nothing shall be recorded of a run that was sent back or resumed, nor where a replay of unchanged code can leave something out: the branches of a race that is decided, a step that a sibling's failure stopped, and a deferred that was answered twice. (engine) | integration_test | packages/sdk/src/diverged.test.ts |
 
 ## Failure Modes
 
@@ -151,7 +152,7 @@ queues.
 | - | A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-WF-023, INV-WF-024). | - |
 | - | A step that must not be retried failed: the run fails, and a person can run it again from that step (INV-WF-020). | - |
 | - | A worker hangs while it has the GPU, and goes on after the others stopped counting it (INV-WF-068): its task then runs beside theirs until it ends. They count it again from its next renewal. | - |
-| - | Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. Nothing detects this, so docs/WORKFLOWS.md forbids it. | - |
+| - | Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. When it leaves out something finished, that is recorded and shown, but the run goes on and may do paid work again (INV-WF-082). When nothing is left out, or while code of the workflow's own is under way, it is not seen, so docs/WORKFLOWS.md forbids it. | - |
 
 ## Edge Cases
 

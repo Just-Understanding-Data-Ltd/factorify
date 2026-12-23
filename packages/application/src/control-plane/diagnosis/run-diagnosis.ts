@@ -7,6 +7,7 @@ import {
   endedAttempts,
   entryBefore,
   finishedEntries,
+  firstDivergence,
   liveEntries,
   pendingCancelRequest,
   pinnedWorkflow,
@@ -241,10 +242,26 @@ const endedRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: number)
   }
 });
 
+/** What to know of a run whose workflow was changed while it was under way, in whatever state it is. */
+const wentAnotherWay = (deps: Deps, runId: string) =>
+  attempt("read whether a run went another way", (): ReadonlyArray<Finding> => {
+    const diverged = firstDivergence(deps.db.orm, runId);
+    if (!diverged) return [];
+    const { name, insteadOf, at } = diverged;
+    return [
+      {
+        code: "replay_diverged",
+        text: `Its workflow was changed while it was under way: it started "${name}" and did not ask for "${insteadOf}", which the run had finished.`,
+        todo: `See whether "${name}" did the work of "${insteadOf}" a second time. Raise the workflow's version for a change like this`,
+        since: at,
+      },
+    ];
+  });
+
 export const diagnoseRun = Effect.fnUntraced(function* (deps: Deps, run: Run) {
   const now = Date.now();
   const registered = yield* deps.workerRegistry.list().pipe(Effect.mapError(fromDomainError));
-  const findings: ReadonlyArray<Finding> =
+  const state: ReadonlyArray<Finding> =
     run.status === "queued"
       ? yield* queuedRun(deps, run, registered, now)
       : run.status === "running"
@@ -252,6 +269,7 @@ export const diagnoseRun = Effect.fnUntraced(function* (deps: Deps, run: Run) {
         : CLOSING_EVENTS[run.status] === undefined
           ? yield* waitingRun(deps, run, now)
           : [yield* endedRun(deps, run, now)];
+  const findings = [...state, ...(yield* wentAnotherWay(deps, run.id))];
   const workflow = pinnedWorkflow(run.manifest_json);
   return {
     run: {

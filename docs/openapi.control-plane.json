@@ -1960,7 +1960,8 @@
               "agent_stream_item",
               "run_history_pruned",
               "local_files_moved",
-              "run_attempt_closed"
+              "run_attempt_closed",
+              "replay_diverged"
             ]
           },
           "occurredAt": {
@@ -2925,6 +2926,16 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "insteadOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -3285,6 +3296,16 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "insteadOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "wait": {
             "anyOf": [

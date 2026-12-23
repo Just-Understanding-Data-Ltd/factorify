@@ -33,6 +33,7 @@ it.each<[string, Partial<PlaneEvent>, string | undefined]>([
   ["approval_resolved", { actor: "alice", payload: { decision: "rejected" } }, undefined],
   ["run_rejected", { actor: "alice" }, "alice rejected it"],
   ["run_reset", { actor: "alice", payload: { toStage: "write" } }, 'alice has it go on from "write"'],
+  ["replay_diverged", { stageId: "charge-card", payload: { attempt: 2, insteadOf: "charge" } }, 'started "charge-card" and left out "charge", which it had finished: its workflow was changed'],
   ["child_workflow_started", { payload: { childRunId: "run_2" } }, "starts the run run_2"],
   ["child_workflow_completed", { payload: { childRunId: "run_2", childStatus: "passed" } }, "its child run run_2 passed"],
   ["child_workflow_failed", { payload: { childRunId: "run_2", childStatus: "timed_out" } }, "its child run run_2 ran out of time"],

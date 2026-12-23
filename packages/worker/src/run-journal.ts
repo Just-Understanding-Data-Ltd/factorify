@@ -28,7 +28,7 @@ export const makeRunJournal = (
     startStep: (step) => ask(client.startStep({ ...lease, ...step })),
     finishStep: (step) => ask(client.finishStep({ ...lease, ...step })),
     stopStep: (step) => once(client.stopStep({ ...lease, ...step })),
-    askWait: (wait) => ask(client.askWait({ ...lease, wait })),
+    askWait: (wait, insteadOf) => ask(client.askWait({ ...lease, wait, insteadOf })),
     leave: (because) => ask(client.leaveRun({ ...lease, because })),
     finish: (result) => ask(client.finishRun({ ...lease, ...result })),
   };
