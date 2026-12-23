@@ -42,7 +42,7 @@ export const fixedConfigStore = (config: FactorifyConfig = defaultFactorifyConfi
   getConfig: () => config,
   getReading: () => ({ config, warnings: [], queueSettings: [] }),
   isOutdated: () => false,
-  syncQueueToToml: () => Effect.succeed(config),
+  syncQueueToToml: () => Effect.void,
 });
 
 /** Every control-plane service, built the way the server builds them, over an in-memory database. */
