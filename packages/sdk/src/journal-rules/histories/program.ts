@@ -27,8 +27,8 @@ export type Part =
   /** The value does not say who won, so that a crash may decide that without changing how the run ends. */
   | { readonly kind: "race"; readonly id: string; readonly parts: readonly [Part, Part] }
   | { readonly kind: "catch"; readonly id: string; readonly part: Part; readonly instead: Part }
-  /** A step that another undoes when the workflow fails. */
-  | { readonly kind: "undo"; readonly step: Work }
+  /** A step that another undoes when the workflow fails, once a signal has come if it `waits`. */
+  | { readonly kind: "undo"; readonly step: Work; readonly waits: boolean }
   /** `part` once more than the step's value says, up to `most` times. */
   | { readonly kind: "loop"; readonly step: Work; readonly most: number; readonly part: Part };
 
@@ -79,7 +79,7 @@ export const makeProgram = (dice: Dice): Part => {
           : sequence(2, depth - 1, dice.chance(0.8) ? [failing()] : []),
         instead: leaf(),
       }),
-      (): Part => ({ kind: "undo", step: { kind: "step", id: `s${next()}`, fails: tries(), paid: false } }),
+      (): Part => ({ kind: "undo", step: { kind: "step", id: `s${next()}`, fails: tries(), paid: false }, waits: dice.chance(0.4) }),
       (): Part => ({ kind: "loop", step: { kind: "step", id: `s${next()}`, fails: tries(), paid: false }, most: 3, part: sequence(2, 0) }),
     ])();
   };
@@ -159,8 +159,9 @@ export const print = (part: Part, indent = ""): string => {
     case "loop":
       return `${indent}loop up to ${part.most} times${inside()}`;
     case "sequence":
+      return `${indent}sequence${inside()}`;
     case "undo":
-      return `${indent}${part.kind}${inside()}`;
+      return `${indent}undo${part.waits ? " after a signal" : ""}${inside()}`;
     default:
       return `${indent}${part.kind} ${part.id}${inside()}`;
   }
@@ -250,8 +251,9 @@ export const flowOf = (ref: { readonly name: string; readonly version: number },
           return run(part.part, given, suffix, within).pipe(Effect.catchTag("StepFailed", ({ message }) => run(part.instead, digest(message, given), suffix, within)));
         case "undo": {
           const name = `${part.step.id}${suffix}`;
+          const waited = part.waits ? waitForSignal(`${undoName(name)}-now`, Schema.String) : Effect.void;
           return run(part.step, given, suffix, within).pipe(
-            Workflow.withCompensation((made) => Effect.ignore(doWork({ kind: "step", id: undoName(name), fails: 0, paid: false }, made, "", within))),
+            Workflow.withCompensation((made) => Effect.ignore(Effect.andThen(waited, doWork({ kind: "step", id: undoName(name), fails: 0, paid: false }, made, "", within)))),
             Effect.tap(() => Effect.sync(() => watch.undoable(name))),
           );
         }

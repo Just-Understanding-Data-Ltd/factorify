@@ -11,7 +11,7 @@
  * not sent back again before the step it went back to is done, and a run with a child is not cancelled. Names are
  * never used twice, signals always fit and handlers always end.
  */
-import { Cause, Config, Deferred, Effect, Exit, Fiber, type Schema, Semaphore } from "effect";
+import { Cause, Clock, Config, Deferred, Effect, Exit, Fiber, type Schema, Semaphore } from "effect";
 import { type AttemptEnd, runWorkflow } from "../../engine";
 import { JournalError, type RunJournal, type StepHost, StepError } from "../../journal";
 import type { MemoryRunStatus } from "../../memory-run";
@@ -137,6 +137,7 @@ const HOUR = 3_600_000;
 /** Time that passes under a claim, all in all, is less than its lease. */
 const MAX_HELD_MS = 60_000;
 const MAX_ROUNDS = 400;
+const HANGS = "the attempt does not end";
 const ENDED: ReadonlyArray<MemoryRunStatus> = ["completed", "failed", "cancelled"];
 const ENDS = { ends: true } as const;
 
@@ -165,7 +166,6 @@ interface Holder {
 const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, troubles }: History): Effect.Effect<HistoryEnd> =>
   Effect.scoped(
     Effect.gen(function* () {
-      const scope = yield* Effect.scope;
       const trial = yield* openTrial(rule);
       const once = yield* Semaphore.make(1);
       const trace: Array<string> = [];
@@ -648,24 +648,16 @@ const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, troubles }
         holders.set(by.number, by);
         say(`attempt ${by.number}`);
         const flow = flowOf(TRIAL.workflow, program, watchOf(by));
-        const fiber = yield* Effect.forkIn(runWorkflow(flow, { journal: journalOf(by, journal), host: hostOf(by) }), scope);
-        const end = yield* Effect.raceFirst(Fiber.await(fiber), Deferred.await(by.gone)).pipe(Effect.timeoutOption("20 seconds"));
-        if (end._tag === "None") {
-          complain("the attempt does not end");
-          by.dead = true;
-          yield* Effect.forkIn(Fiber.interrupt(fiber), scope);
-          return;
-        }
-        if (end.value === "overtaken") {
-          zombies.push(fiber);
-          return;
-        }
-        if (typeof end.value === "string") {
-          yield* Fiber.interrupt(fiber);
-          return;
-        }
-        checkExit(by, end.value);
+        // In no scope, which would wait for ever for one that does not end.
+        const fiber = yield* Effect.forkDetach(runWorkflow(flow, { journal: journalOf(by, journal), host: hostOf(by) }));
+        const end = yield* Effect.raceFirst(ends(Fiber.await(fiber)), Deferred.await(by.gone));
+        if (end === "overtaken") zombies.push(fiber);
+        else if (typeof end === "string") yield* ends(Fiber.interrupt(fiber));
+        else if (end) checkExit(by, end);
       });
+      /** An engine that hangs is a failure like any other. */
+      const ends = <A>(awaited: Effect.Effect<A>): Effect.Effect<A | undefined> =>
+        Effect.timeoutOrElse(awaited, { duration: "20 seconds", orElse: () => Effect.as(Effect.sync(() => complain(HANGS)), undefined) });
       const checkExit = (by: Holder, exit: Exit.Exit<AttemptEnd, JournalError>) => {
         if (Exit.isSuccess(exit)) return;
         const error = Cause.findErrorOption(exit.cause);
@@ -760,7 +752,7 @@ const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, troubles }
         const { status } = last;
         if (ENDED.includes(status)) {
           // Whoever still works for it is refused, and it stays as it is.
-          for (const zombie of zombies.splice(0)) yield* Fiber.await(zombie);
+          for (const zombie of zombies.splice(0)) yield* ends(Fiber.await(zombie));
           for (const problem of yield* trial.audit) complain(problem);
           const trouble = meet("ended");
           if (!trouble) break;
@@ -784,7 +776,7 @@ const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, troubles }
 
       // What was spent.
 
-      for (const zombie of zombies) yield* Fiber.await(zombie);
+      for (const zombie of zombies) yield* ends(Fiber.await(zombie));
       const ledger = yield* trial.ledger;
       if (ledger && !same([...ledger].sort(), [...told].sort())) complain(`the ledger has ${JSON.stringify([...ledger])}, and it was told ${JSON.stringify([...told])}`);
       for (const [key, { millicents, ended }] of spent) {
@@ -854,27 +846,27 @@ const makeHistory = (seed: number): Effect.Effect<Prepared> => {
   return Effect.map(history, (made) => ({ ...made, troubles: makeTroubles(dice, made.program, made.calm.moments) }));
 };
 
-/** Leave out one thing at a time for as long as it still goes wrong. */
+/** Leave out one thing at a time for as long as it still goes wrong, and for a minute at most. */
 const shorten = (open: OpenHistoryTrial, history: Prepared): Effect.Effect<Prepared> =>
   Effect.gen(function* () {
+    const until = (yield* Clock.currentTimeMillis) + 60_000;
     let least = history;
-    for (let tries = 0; tries < 500; ) {
+    while (true) {
       const shorter = [
         ...least.troubles.map((gone) => Effect.succeed({ ...least, troubles: least.troubles.filter((each) => each !== gone) })),
         ...smaller(least.program).map((program) => prepare({ ...least, program })),
       ];
       let found: Prepared | undefined;
       for (const make of shorter) {
-        tries += 1;
+        if ((yield* Clock.currentTimeMillis) > until) return least;
         const each = yield* make;
         if ((yield* judge(open, each)).wrong.length === 0) continue;
         found = each;
         break;
       }
-      if (!found) break;
+      if (!found) return least;
       least = found;
     }
-    return least;
   });
 
 /** How failures that are alike are told apart from others: by their words, without names and numbers. */
@@ -902,8 +894,10 @@ export const searchHistories = (open: OpenHistoryTrial, normally: number, file: 
       const least = yield* shorten(open, history);
       const { wrong, end } = yield* judge(open, least);
       failures.set(kind, [...wrong, "", printHistory(least), ...end.trace, `Repeat it: FIRST_SEED=${seed} HISTORIES=1 pnpm exec vitest run ${file}`].join("\n"));
+      // Every other one that hangs would take its time as well.
+      if (result.wrong.some((each) => each.includes(HANGS))) break;
     }
     // With too few ends to compare, a search proves little.
-    if (count >= 50 && compared < count / 2) failures.set("compared", `Only ${compared} of ${count} histories have an end to compare`);
+    if (failures.size === 0 && count >= 50 && compared < count / 2) failures.set("compared", `Only ${compared} of ${count} histories have an end to compare`);
     return [...failures.values()].join("\n\n");
   });
