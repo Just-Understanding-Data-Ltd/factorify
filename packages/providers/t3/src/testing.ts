@@ -109,6 +109,7 @@ const INPUTS: Readonly<Record<string, Schema.Codec<object, Json>>> = {
     message: Schema.String.pipe(Schema.check(Schema.isMaxLength(120_000))),
     clientRequestId: Schema.String,
   }),
+  // From the rules of 0.1.17.
   t3_thread_configure: Schema.Struct({ threadId: Schema.String, modelSelection: ModelSelection }),
   t3_thread_send: Schema.Struct({ threadId: Schema.String, message: Schema.String, clientRequestId: Schema.String }),
   t3_thread_wait: Schema.Struct({ ...RUN, timeoutMs: Schema.Number, untilDelegatedWorkSettled: Schema.Boolean }),
