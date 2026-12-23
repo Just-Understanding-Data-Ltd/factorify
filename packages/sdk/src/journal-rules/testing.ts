@@ -243,6 +243,29 @@ export const journalRules: ReadonlyArray<JournalRule> = [
     }),
   },
   {
+    rule: "an answer to a wait gives no new tries, and an attempt that ends waiting takes none",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      yield* done(yield* trial.claim, "write");
+      // The attempt that finished it ends with its worker, so that is a try as well.
+      same(yield* failForNow(yield* trial.claim, "draw"), "retry");
+      const waiting = yield* trial.claim;
+      yield* waiting.askWait(signal("go"));
+      yield* waitFor(waiting, "go");
+      yield* trial.signal("go", "now");
+      same(yield* failForNow(yield* trial.claim, "send"), "continue");
+
+      const patient = yield* open();
+      for (let n = 0; n < TRIAL.maxAttempts + 2; n += 1) {
+        const run = yield* patient.claim;
+        yield* run.askWait(signal(`go-${n}`));
+        yield* waitFor(run, `go-${n}`);
+        yield* patient.signal(`go-${n}`, "now");
+      }
+      same(yield* failForNow(yield* patient.claim, "send"), "retry");
+    }),
+  },
+  {
     rule: "a worker that dies with the last try, or while the run is to be cancelled, ends the run",
     check: Effect.fnUntraced(function* (open, same) {
       for (const status of ["failed", "cancelled"] as const) {
