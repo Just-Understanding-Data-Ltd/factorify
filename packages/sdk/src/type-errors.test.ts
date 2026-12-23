@@ -36,6 +36,8 @@ const SLIPS = {
   "a status that no arm has": ['defineFactory({ ...usual, arms: { one: { ^status: "actve" } } });', `Type '"actve"' is not assignable to type '"active" | "candidate" | "retired"'. Did you mean '"active"'?`],
   "a model that is no text": ['defineFactory({ ...usual, arms: { one: { agents: { writer: { ^model: 3 } } } } });', "Type 'number' is not assignable to type 'string'"],
   "a weight that is no number": ['defineFactory({ ...usual, rubric: { passMark: 85, criteria: { facts: { label: "True", ^weight: "3" } } } });', "Type 'string' is not assignable to type 'number'"],
+  // A list, which is the older form, has a length too.
+  "a slip in the only criterion, called length": ['defineFactory({ ...usual, rubric: { passMark: 85, criteria: { length: { label: "Short", ^wieght: 2 } } } });', "'wieght' does not exist in type 'Criterion'. Did you mean to write 'weight'?"],
   "a criterion that does not say what it asks": ["defineFactory({ ...usual, rubric: { passMark: 85, criteria: { ^facts: { weight: 3 } } } });", "Property 'label' is missing in type '{ weight: number; }' but required in type 'Criterion'"],
   // The older form says it as well.
   "an agent in a list of arms that the workflow does not have": ['defineFactory({ ...usual, arms: [{ slug: "one", config: { agents: { ^wirter: {} } } }] });', "'wirter' does not exist in type '{ readonly writer?: WrittenSettings; }'. Did you mean to write 'writer'?"],

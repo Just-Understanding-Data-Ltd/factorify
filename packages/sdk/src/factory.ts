@@ -6,7 +6,7 @@ import { type ApprovalMode, type ArmStatus, type Improve, inWords, type RewardFo
 import type { CommonFileType } from "./file-types";
 import { typeNamedBy } from "./output";
 import type { ReviewSettings } from "./protocol";
-import type { Criteria, Criterion, RubricCriterion } from "./rubric";
+import type { Criteria, RubricCriterion } from "./rubric";
 import type { WrittenSettings } from "./settings";
 import type { AnyWorkflow, Workflow } from "./workflow";
 
@@ -63,9 +63,12 @@ interface ListedArm<ArmName extends string, AgentName extends string> {
 
 /**
  * A list, as the older form has it. It is not said as a `ReadonlyArray`, because beside one of those the type checker
- * reports a mistake in the newer form on the whole of a field that can be left out, and not where it is.
+ * reports a mistake in the newer form on the whole of a field that can be left out, and not where it is. Nor does it say
+ * that a list has a length, or a criterion of that name would be taken for it.
  */
-type ListOf<A> = ArrayLike<A>;
+interface ListOf<A> extends Iterable<A> {
+  readonly [place: number]: A;
+}
 
 interface Rubric {
   /** `<factory id>-rubric` by default. Two factories may give the same rubric, under one id. */
@@ -195,19 +198,18 @@ interface Given extends OldFields<string>, Pick<FactoryItself<never, never, neve
 const isOutputType = Schema.is(Schema.TemplateLiteral([Schema.String, "/", Schema.String]));
 const readConfig = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject));
 
-/** An arm's settings all beside each other, as they are stored. */
-const flat = ({ id: _id, status: _status, settings, ...agents }: GivenArm) => ({ ...agents, ...settings });
-
-const armsOf = (factoryId: string, arms: GivenArms) =>
-  Object.entries<GivenArm | AnyFactory["arms"][number]>(arms).map(([name, arm]) => {
-    const { slug, id = `${factoryId}-${slug}`, status = "active", config } = "slug" in arm ? arm : { ...arm, slug: name, config: flat(arm) };
-    return { slug, id, status, config: readConfig(JSON.stringify(config)) };
-  });
+const armsOf = (factoryId: string, arms: GivenArms) => {
+  const listed = Symbol.iterator in arms
+    ? [...arms]
+    // Its settings are stored beside each other, with what it changes of the agents.
+    : Object.entries(arms).map(([slug, { id, status, settings, ...agents }]) => ({ slug, id, status, config: { ...agents, ...settings } }));
+  return listed.map(({ slug, id = `${factoryId}-${slug}`, status = "active", config }) => ({ slug, id, status, config: readConfig(JSON.stringify(config)) }));
+};
 
 const criteriaOf = (criteria: Criteria | ListOf<RubricCriterion>): ReadonlyArray<RubricCriterion> =>
-  Object.entries<Criterion | RubricCriterion>(criteria).map(([id, given]) =>
-    "hardBlocker" in given ? given : { id, label: given.label, weight: given.weight ?? 1, hardBlocker: given.blocker ?? false },
-  );
+  Symbol.iterator in criteria
+    ? [...criteria]
+    : Object.entries(criteria).map(([id, { label, weight = 1, blocker = false }]) => ({ id, label, weight, hardBlocker: blocker }));
 
 const approvalOf = ({ approval = "person", approvalMode, autoApproveMinScore }: Given) => {
   const [mode, minScore] = typeof approval === "string" ? [APPROVAL[approval]] : [APPROVAL.auto, approval.from];
