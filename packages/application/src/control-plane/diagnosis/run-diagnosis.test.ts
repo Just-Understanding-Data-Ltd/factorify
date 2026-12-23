@@ -386,6 +386,19 @@ describe("a run that waits", () => {
     ]);
   }));
 
+  // @spec INV-DISPATCH-052
+  test("says when no online worker has its workflow, for nobody carries it on after that", () => Effect.gen(function* () {
+    const attempt = yield* t.begin("r1");
+    yield* attempt.ask({ kind: "signal", name: "go" });
+    yield* attempt.waitFor("go");
+    expect((yield* findings("r1")).map(({ code }) => code)).toEqual(["waits_for_signal"]);
+    yield* t.register("w1", { workflows: ["article@2"] });
+    expect((yield* findings("r1")).map(({ code, text }) => [code, text])).toEqual([
+      ["waits_for_signal", 'It has waited a moment for the signal "go".'],
+      ["no_workflow", "No online worker has article@1, which it needs to go on after that."],
+    ]);
+  }));
+
   test("for a child run says how that one is, and where to look", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.ask({ kind: "child", name: "pictures", factoryId: "auto", title: "The pictures", input: {} });

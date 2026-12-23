@@ -355,6 +355,8 @@ A run stays on the version it was created with. Rewording a prompt or fixing a h
 defineFactory({ id: "notes", workflow: noteV2, previousWorkflows: [noteV1] /* ... */ });
 ```
 
+`factorify diagnose` names a version that waiting runs still need and no worker has, and `factorify update` names it before it restarts anything.
+
 ## Testing without a server
 
 ```ts

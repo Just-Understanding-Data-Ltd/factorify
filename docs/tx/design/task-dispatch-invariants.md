@@ -31,6 +31,7 @@ In packages/application/src/control-plane:
   (INV-DISPATCH-002 to 009).
 - claim-rules.ts: what a claim asks of a worker, which the diagnosis of a run gives as its reasons
   (INV-DISPATCH-006, 007).
+- diagnosis: why a run or a queue does not move, and which workflow versions are missing (INV-DISPATCH-052).
 - use-cases/workers.ts and schemas.ts: what a worker must send and what it is told (INV-DISPATCH-001, 005).
 - queues-andon.ts: completions and pushes (INV-DISPATCH-010, 011, 022, 026, 037).
 - queue-limit.ts: what a finished attempt says about its queue's limit, and which failures are an
@@ -119,11 +120,13 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-042 | When two control planes have one database open, each slot of a schedule shall be fired once and each run leased to one worker at a time. (schedules) | integration_test | packages/application/src/control-plane/maintenance.test.ts |
 | INV-DISPATCH-050 | While a worker is online or draining and was heard of within workers.leaseReclaimTtlSec, the control plane shall refuse to register another process under its name, with a message that says to stop that one or to give this one a name of its own, and nothing that the other process asks shall change the worker's registration or its runs. A process that is refused shall wait: it registers once the name is free, and ends when the worker is heard of again. A caller that does not say which process it is shall not be refused. (workers) | integration_test | packages/application/src/control-plane/use-cases/workers.test.ts |
 | INV-DISPATCH-051 | When a run's lease is lost and no attempts are left, the control plane shall save the failure worker_lost as the outcome of each step the lost attempt had started and not finished, notes aside, and queue the run once more after the first backoff, so that its workflow can catch the failure or compensate; a run that ends with that failure shall count for neither its arm nor its queue. If the attempt had no such step, the control plane shall end the run as failed with max_attempts_exceeded. (retries) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-DISPATCH-052 | While a run that waits is pinned to a workflow version that no online worker lists, the diagnosis of the system shall name that version and the runs that need it, and the diagnosis of the run shall say so. When an update restarts workers, it shall first name each version that a run which is not over needs and that no worker will have afterwards. (diagnosis) | integration_test | packages/application/src/control-plane/diagnosis/system-diagnosis.test.ts |
 
 ## Failure Modes
 
 | ID | Description | Mitigation |
 |-----|-------------|------------|
+| - | A run waits a week for a person, its workflow gets a new version meanwhile, and the old one is left out of previousWorkflows. After the approval the run stays queued for good, and nothing had said so. Made visible by INV-DISPATCH-052. | - |
 | - | The disk is full for a moment after a run is recorded as failed, and nobody is told that its queue keeps failing. Prevented by INV-DISPATCH-037. | - |
 | - | A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006. | - |
 | - | A worker that over-polls, or a queue with a spend cap, takes more runs than allowed. Prevented by INV-DISPATCH-007 and 008. | - |

@@ -1,7 +1,7 @@
 /** `factorify update` on this machine: the checkout and the services that run from it, brought to another version. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { counted, listed } from "@factorify/application/control-plane/schemas";
-import { Effect, Result, Schema } from "effect";
+import { counted, listed, SystemDiagnosisSchema } from "@factorify/application/control-plane/schemas";
+import { Effect, Option, Result, Schema } from "effect";
 import type { CommandLine } from "../flags";
 import { buildPage, installPackages, moveTo, usePage } from "../machine/checkout";
 import { lastWords } from "../machine/machine";
@@ -10,15 +10,19 @@ import { serviceManager } from "../machine/services";
 import { type CommandContext, printed, refuse } from "./command";
 import { describeFleet } from "./status";
 import { forgetVerticals, isCurrent, look, namesIn, noteVerticals, type Part } from "./update-check";
-import { askVerticals, readVerticals, type Vertical } from "./verticals";
+import { askVerticals, readVerticals, readWorkflows, type Vertical } from "./verticals";
 
-/** Refuses when a vertical lost something since `before`, or when one of `fresh`, which were just changed, has any problem. */
+/**
+ * Refuses when a vertical lost something since `before`, or when one of `fresh`, which were just changed, has any problem.
+ * Answers with the workflows that a worker has now, unless this version does not say.
+ */
 const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: CommandContext, before: ReadonlyArray<Vertical> | undefined, fresh: ReadonlyArray<string>) {
   const ran = yield* askVerticals(machine);
   const now = readVerticals(ran.stdout);
   if (now === undefined) {
     if (ran.exitCode !== 2) return yield* refuse(`The new version does not start:\n${lastWords(ran)}`);
-    return print("  This version cannot check them");
+    print("  This version cannot check them");
+    return undefined;
   }
   for (const { name, holds, problems } of now) {
     const earlier = before?.find((vertical) => vertical.name === name);
@@ -27,6 +31,22 @@ const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: Comman
     if (lost.length > 0) return yield* refuse(`The new version does not take ${listed(lost, 8)} of verticals/${name}:\n${words}`);
     if (fresh.includes(name) && problems.length > 0) return yield* refuse(`verticals/${name} has a problem:\n${words}`);
     if (problems.length > 0) print(words);
+  }
+  return readWorkflows(ran.stdout);
+});
+
+/** Says which workflow versions the runs that are not over need, and no worker will have once these are restarted with `workflows`. */
+const warnOfMissing = Effect.fnUntraced(function* (workers: ReadonlyArray<RunningWorker>, workflows: ReadonlyArray<string>, print: CommandContext["print"]) {
+  const planes = new Map(workers.map(({ plane }) => [plane.baseUrl, plane]));
+  for (const plane of planes.values()) {
+    // What a control plane does not say, or cannot say now, holds up no update.
+    const diagnosis = yield* plane.ask(cp.admin.diagnoseSystem, {}, SystemDiagnosisSchema).pipe(Effect.option);
+    const inUse = Option.isSome(diagnosis) ? (diagnosis.value.value.workflowsInUse ?? []) : [];
+    for (const { workflow, runs, workers: having } of inUse) {
+      if (workflows.includes(workflow) || having.some((id) => !workers.some(({ workerId }) => workerId === id))) continue;
+      const need = runs === 1 ? ["needs", "it is"] : ["need", "they are"];
+      print(`Warning: no worker will have ${workflow} after this, which ${counted(runs, "open run")} ${need[0]}. Name that version in previousWorkflows of its factory until ${need[1]} over.`);
+    }
   }
 });
 
@@ -111,7 +131,8 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
     print("Building the workbench's page");
     yield* buildPage(machine);
     print("Checking the verticals");
-    yield* compareVerticals(context, before, fresh);
+    const workflows = yield* compareVerticals(context, before, fresh);
+    if (workflows !== undefined) yield* warnOfMissing(workers, workflows, print);
     if (isPatient && workers.length > 0) {
       print(`Letting ${listed(workers.map(({ workerId }) => workerId))} finish what ${workers.length === 1 ? "it holds" : "they hold"}. Ctrl-C ends the update instead, and --now would not wait.`);
       yield* Effect.forEach(workers, draining.begin);

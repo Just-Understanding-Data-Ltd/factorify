@@ -28,6 +28,7 @@ architecture: |
     (INV-DISPATCH-002 to 009).
   - claim-rules.ts: what a claim asks of a worker, which the diagnosis of a run gives as its reasons
     (INV-DISPATCH-006, 007).
+  - diagnosis: why a run or a queue does not move, and which workflow versions are missing (INV-DISPATCH-052).
   - use-cases/workers.ts and schemas.ts: what a worker must send and what it is told (INV-DISPATCH-001, 005).
   - queues-andon.ts: completions and pushes (INV-DISPATCH-010, 011, 022, 026, 037).
   - queue-limit.ts: what a finished attempt says about its queue's limit, and which failures are an
@@ -288,8 +289,14 @@ invariants:
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+  - id: INV-DISPATCH-052
+    rule: "While a run that waits is pinned to a workflow version that no online worker lists, the diagnosis of the system shall name that version and the runs that need it, and the diagnosis of the run shall say so. When an update restarts workers, it shall first name each version that a run which is not over needs and that no worker will have afterwards."
+    enforcement: integration_test
+    subsystem: diagnosis
+    test_ref: packages/application/src/control-plane/diagnosis/system-diagnosis.test.ts
 
 failure_modes:
+  - "A run waits a week for a person, its workflow gets a new version meanwhile, and the old one is left out of previousWorkflows. After the approval the run stays queued for good, and nothing had said so. Made visible by INV-DISPATCH-052."
   - "The disk is full for a moment after a run is recorded as failed, and nobody is told that its queue keeps failing. Prevented by INV-DISPATCH-037."
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."
   - "A worker that over-polls, or a queue with a spend cap, takes more runs than allowed. Prevented by INV-DISPATCH-007 and 008."

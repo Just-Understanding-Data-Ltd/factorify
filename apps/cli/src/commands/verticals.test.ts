@@ -1,8 +1,9 @@
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { tempDir, writeFiles } from "@factorify/testing/testing";
 import { expect, it } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
-import { readVerticals } from "./verticals";
+import { readVerticals, readWorkflows } from "./verticals";
 
 const plugin = (id: string, more: object = {}) =>
   `export const plugin = ${JSON.stringify({
@@ -25,6 +26,12 @@ it("says what each vertical holds, and ends with 0 when all of them load", async
   });
   const { stdout } = await runFactorifyCli(["verticals", "--folder", folder, "--json"]);
   expect(readVerticals(`something that a vertical prints\n${stdout}`)).toEqual([{ name: "news", holds: ["factory news-films", "rubric rb"], problems: [] }]);
+});
+
+it("lists every workflow that a worker with them has, its own included", async () => {
+  const { stdout } = await runFactorifyCli(["verticals", "--folder", fileURLToPath(new URL("../test-verticals", import.meta.url)), "--json"]);
+  expect(readWorkflows(stdout)).toEqual(["crash@1", "page@1", "factorify-gepa@1"]);
+  expect(readWorkflows('{"verticals":[]}')).toBeUndefined();
 });
 
 it("ends with 1 when one does not load, or something in it has to be left out, and says why", async () => {

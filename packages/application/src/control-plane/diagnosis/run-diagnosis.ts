@@ -20,7 +20,7 @@ import { WORKER_LOST, workflowKey } from "@factorify/sdk/protocol";
 import type { Finding, RunDiagnosis } from "../schemas-diagnosis";
 import { type ControlPlaneDeps, fromDomainError } from "../use-case";
 import { ago, counted, duration, endedBy, errorText, listed, sentence } from "../words";
-import { lastHeardFrom, nameOf, START_WORKER } from "./parts";
+import { lastHeardFrom, nameOf, START_WORKER, workflowsOf } from "./parts";
 import { queuedRun } from "./queued-run";
 import { waysBack } from "./waiting-reviews";
 
@@ -104,7 +104,7 @@ const howToDecide = (run: Run, review: string, { places, target }: ReturnType<ty
   return `Decide it: ${command("approve")}, ${command("reject")}, or ${command("send-back")} --note "what to change". ${back}.`;
 };
 
-const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: number) {
+const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, registered: ReadonlyArray<Worker>, now: number) {
   const entries = yield* attempt("read what a run waits for", () => liveEntries(deps.db.orm, run.id));
   const awaited = entries.filter((entry) => entry.awaited === 1);
   const reviews = awaited.filter(({ kind }) => kind === "review");
@@ -138,8 +138,14 @@ const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: numbe
       }
     }),
   );
+  const pinned = pinnedWorkflow(run.manifest_json);
+  const workflow = pinned && workflowKey(pinned);
+  const isServed = workflow === undefined || registered.some((worker) => worker.status === "online" && workflowsOf(worker).includes(workflow));
+  const unserved: ReadonlyArray<Finding> = isServed
+    ? []
+    : [{ code: "no_workflow", text: `No online worker has ${workflow}, which it needs to go on after that.`, todo: `Start a worker that has ${workflow}.` }];
   return findings.length > 0
-    ? findings
+    ? [...findings, ...unserved]
     : [{ code: "waits", text: `It is ${run.status}, and its journal does not say for what.`, todo: `Carry on: ${resumeCommand(run.id)}` } satisfies Finding];
 });
 
@@ -249,7 +255,7 @@ export const diagnoseRun = Effect.fnUntraced(function* (deps: Deps, run: Run) {
       : run.status === "running"
         ? yield* runningRun(deps, run, registered, now)
         : CLOSING_EVENTS[run.status] === undefined
-          ? yield* waitingRun(deps, run, now)
+          ? yield* waitingRun(deps, run, registered, now)
           : [yield* endedRun(deps, run, now)];
   const workflow = pinnedWorkflow(run.manifest_json);
   return {

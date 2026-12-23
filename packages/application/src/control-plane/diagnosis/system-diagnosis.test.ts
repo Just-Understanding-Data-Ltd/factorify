@@ -64,6 +64,7 @@ test("says of a system that lacks nothing how each part is, and that nothing nee
     pageBuilt: true,
     workers: [{ workerId: "w1", host: "studio", version: VERSION, status: "online", lastHeartbeatAt: "2026-06-01T12:00:00.000Z" }],
     lastBackupAt: "2026-06-01T12:00:00.000Z",
+    workflowsInUse: [{ workflow: "article@1", runs: 2, workers: ["w1"] }],
   });
 }));
 
@@ -139,6 +140,29 @@ test("groups the queued runs that no online worker can take, by what is missing"
   expect(yield* checks(["runs_without_worker"])).toEqual([
     { text: "6 runs are queued, and no worker is online to take them.", todo: "Start a worker: pnpm factorify worker start" },
   ]);
+}));
+
+// @spec INV-DISPATCH-052
+test("names the workflow versions that runs asleep or in review still need, once no online worker has them", () => Effect.gen(function* () {
+  const asleep = yield* t.begin("asleep");
+  yield* asleep.ask({ kind: "timer", name: "a-week", durationMs: 7 * DAY });
+  yield* asleep.waitFor("a-week");
+  const review = yield* t.begin("review");
+  yield* review.ask({ kind: "review", name: "approve" });
+  yield* review.waitFor("approve");
+  yield* (yield* t.begin("over")).finish();
+  expect(yield* checks(["workflow_missing"])).toEqual([]);
+  yield* register("w1", { workflows: ["article@2"] });
+  expect(yield* checks(["workflow_missing"])).toEqual([
+    {
+      text: "2 runs that wait need a workflow that no online worker has.",
+      details: ["article@1: asleep and review"],
+      todo: "Name that version in previousWorkflows of its factory until those runs are over, and start the workers again.",
+    },
+  ]);
+  expect((yield* diagnose()).workflowsInUse).toEqual([{ workflow: "article@1", runs: 2, workers: [] }]);
+  yield* register("w2", { workflows: ["article@1"] });
+  expect(yield* checks(["workflow_missing"])).toEqual([]);
 }));
 
 test("says which queues are stopped or slowed, and which of that needs doing something", () => Effect.gen(function* () {

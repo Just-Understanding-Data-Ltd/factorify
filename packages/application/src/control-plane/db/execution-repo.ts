@@ -18,6 +18,7 @@ import {
   findRunRow,
   type LeaseRenewal,
   openAttempt,
+  openRunWorkflows,
   pinnedWorkflow,
   releaseRuns,
   renewRunLease,
@@ -312,6 +313,9 @@ export const makeExecutionRepo = (db: SqliteDb) => {
         }
         return [...groups.values()];
       }),
+
+    /** The runs that are not over, each with the workflow it needs to go on. */
+    openRunWorkflows: () => attempt("all", () => openRunWorkflows(db.orm)),
 
     /**
      * Extend the lease by `leaseTtlSec` (already bounded by clampLeaseTtlSec). Only the holder of

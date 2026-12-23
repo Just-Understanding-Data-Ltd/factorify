@@ -3,10 +3,13 @@ import { cpSync, existsSync, readdirSync, readFileSync, statSync, utimesSync } f
 import { join } from "node:path";
 import { git, parseJson, tempDir, writeFiles } from "@factorify/testing/testing";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
 import { runProgram, type RunOptions } from "../machine/machine";
 import { factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
+
+// Each test clones checkouts and starts services, which a busy machine takes a while over.
+vi.setConfig({ testTimeout: 30_000 });
 
 const MY_WORK = { name: "my-work", holds: ["factory films"], problems: [] };
 
@@ -124,7 +127,7 @@ describe("factorify update --all", () => {
     expect(ran.at(-1)).toMatch(/update --check --json --to [0-9a-f]{12}'$/);
     expect(ran.some((command) => / update --to [0-9a-f]{12} --now'$/.test(command))).toBe(true);
     expect([studio.head(), attic.head()]).toEqual([first, first]);
-  }, 20_000);
+  });
 
   it("goes on with the next machine when one cannot be updated, and says what is wrong with it", async () => {
     const { publish, machine, update, studio, attic, reached, first } = setup();

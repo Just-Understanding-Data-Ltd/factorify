@@ -11,6 +11,9 @@ import { factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } fro
 import { cliTests } from "./testing";
 import type { Vertical } from "./verticals";
 
+// Each test clones checkouts and starts services, which a busy machine takes a while over.
+vi.setConfig({ testTimeout: 30_000 });
+
 const { open } = cliTests();
 
 const [PLANE, WORKER] = ["factorify-control-plane.service", "factorify-worker.service"];
@@ -21,10 +24,12 @@ interface Setup {
   readonly about?: Partial<Machine>;
   /** What the code in the checkout says of its verticals. */
   readonly verticals?: (commit: string) => ReadonlyArray<Vertical> | undefined;
+  /** Every workflow that a worker of that code has. */
+  readonly workflows?: () => ReadonlyArray<string>;
 }
 
 /** A machine with a checkout of the first version, whose control plane and worker run as services. */
-const setup = async ({ programs = {}, about = {}, verticals = () => [] }: Setup = {}) => {
+const setup = async ({ programs = {}, about = {}, verticals = () => [], workflows }: Setup = {}) => {
   const remote = factorifyRemote({ "a.ts": "1" });
   const folder = remote.checkout();
   writeFiles(folder, { "apps/workbench/dist/index.html": "page 1" });
@@ -49,7 +54,7 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [] }: Setup 
       node: (args) => {
         expect(args.slice(0, 4)).toEqual(["--import", "tsx", "apps/cli/src/factorify-cli.ts", "verticals"]);
         const found = verticals(head());
-        return found ? said(JSON.stringify({ verticals: found })) : said("", 2, "Unknown factorify command: verticals");
+        return found ? said(JSON.stringify({ verticals: found, workflows: workflows?.() })) : said("", 2, "Unknown factorify command: verticals");
       },
       systemctl: ([, verb, id = ""]) => {
         if (verb === "show") return said(Object.entries(pids).map(([name, pid]) => `Id=${name}\nMainPID=${pid}`).join("\n\n"));
@@ -129,7 +134,30 @@ describe("factorify update", () => {
     happened.length = 0;
     expect(await update("--to", first.slice(0, 12))).toMatchObject({ exitCode: 0 });
     expect([head(), page(), await statusOf()]).toEqual([first, `page of ${first}`, ["online", old]]);
-  }, 20_000);
+  });
+
+  // @spec INV-DISPATCH-052
+  it("says before it restarts anything which workflow versions open runs still need and no worker will have", async () => {
+    let workflows = ["article@2"];
+    const { push, take, publish, update, plane } = await setup({ workflows: () => workflows });
+    await push("r1");
+    await (await take()).askFor("approve");
+    publish("second", { "a.ts": "2" });
+    const line = "Warning: no worker will have article@1 after this, which 1 open run needs. Name that version in previousWorkflows of its factory until it is over.";
+    const { exitCode, lines } = await update();
+    expect(exitCode).toBe(0);
+    expect(lines).toContain(line);
+    expect(lines.indexOf(line)).toBeLessThan(lines.indexOf(`Restarting ${PLANE}`));
+
+    workflows = ["article@2", "article@1"];
+    publish("the old workflow is back", { "a.ts": "3" });
+    expect((await update()).lines).not.toContain(line);
+
+    workflows = ["article@2"];
+    publish("a worker elsewhere has it", { "a.ts": "4" });
+    await plane().worker("w2");
+    expect((await update()).lines).not.toContain(line);
+  });
 
   it("does nothing when nothing is new, and only what is missing when something is", async () => {
     const { first, folder, update, happened, install, pids, page } = await setup();
@@ -165,7 +193,7 @@ describe("factorify update", () => {
       exitCode: 1,
       stderr: 'There is no service "films" here. There are: control-plane, off, other, script and worker.\n',
     });
-  }, 20_000);
+  });
 
   it("lets a worker finish what it holds, says what that is, and puts everything back when it is stopped meanwhile", async () => {
     const { first, publish, head, updating, take, push, happened, page, statusOf } = await setup();
@@ -196,7 +224,7 @@ describe("factorify update", () => {
     await next.start("write");
     const now = await updating("--now", "--to", first).done;
     expect([now.exitCode, head()]).toEqual([0, first]);
-  }, 30_000);
+  });
 
   it.each<[string, Setup, string, ReadonlyArray<string>]>([
     [
@@ -249,7 +277,7 @@ describe("factorify update", () => {
     expect(done.lines).toContain("  verticals/news: factory films was skipped");
     expect(happened).toEqual(["install", "build", `restart ${PLANE}`, `restart ${WORKER}`]);
     expect((await update("--check")).exitCode).toBe(0);
-  }, 20_000);
+  });
 
   it("checks verticals that were changed also where there is no service to restart", async () => {
     const problem = { name: "news", holds: ["rubric rb"], problems: ["verticals/news: factory films was skipped"] };

@@ -7,10 +7,12 @@
  * The factories table has no Drizzle definition yet, and factory-runs cannot depend on the factories domain, so the row is read with
  * parameterised Drizzle `sql` and decoded with a schema.
  */
-import { sql } from "drizzle-orm";
+import { asc, inArray, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { type ControlPlaneSqlite, decodeJson } from "@factorify/runtime";
-import { type WorkflowRef, WorkflowRefSchema } from "@factorify/sdk/protocol";
+import { workflowKey, type WorkflowRef, WorkflowRefSchema } from "@factorify/sdk/protocol";
+import { OPEN_RUN_STATUSES } from "./run-status";
+import { factoryRuns } from "./schema";
 
 const FactoryDefinitionRows = Schema.Array(
   Schema.Struct({
@@ -60,6 +62,19 @@ export const pinRunManifest = (db: ControlPlaneSqlite, factoryId: string, manife
 /** The typed workflow a run carries out, or undefined for one made of the stages that came before workflows. */
 export const pinnedWorkflow = (manifestJson: string): WorkflowRef | undefined =>
   Option.getOrUndefined(decodeWorkflowManifest(manifestJson))?.workflow;
+
+/** Every run that is not over and has a workflow, oldest first. */
+export const openRunWorkflows = (db: ControlPlaneSqlite): ReadonlyArray<{ readonly id: string; readonly status: string; readonly workflow: string }> =>
+  db
+    .select({ id: factoryRuns.id, status: factoryRuns.status, manifest_json: factoryRuns.manifest_json })
+    .from(factoryRuns)
+    .where(inArray(factoryRuns.status, [...OPEN_RUN_STATUSES]))
+    .orderBy(asc(factoryRuns.created_at))
+    .all()
+    .flatMap(({ id, status, manifest_json }) => {
+      const pinned = pinnedWorkflow(manifest_json);
+      return pinned ? [{ id, status, workflow: workflowKey(pinned) }] : [];
+    });
 
 /** What a run was asked for. A child run also keeps the text it was given, because its payload holds objects only. */
 export const runInput = (manifestJson: string): Schema.Json => {

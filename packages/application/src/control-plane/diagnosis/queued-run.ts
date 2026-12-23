@@ -1,9 +1,9 @@
 /** What keeps a queued run from being claimed, by the rules that the claim itself follows. */
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
 import { attemptsUsed, endedAttempts, type FactoryRunRow } from "@domains/factory-runs";
 import type { Worker, WorkerLoad } from "@domains/hosts";
-import { attempt, decodeStrings } from "@factorify/runtime";
+import { attempt } from "@factorify/runtime";
 import { agentCapability } from "@factorify/sdk/settings";
 import { claimLimits } from "../claim-rules";
 import type { ClaimExplanation } from "../db/execution-repo";
@@ -11,7 +11,7 @@ import { queueRules } from "../queue-limit";
 import type { Finding } from "../schemas-diagnosis";
 import type { ControlPlaneDeps } from "../use-case";
 import { counted, duration, errorText, listed, loweredBy, sentence } from "../words";
-import { isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, START_WORKER, WHY_THEY_FAIL, whySlowed } from "./parts";
+import { isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, START_WORKER, WHY_THEY_FAIL, whySlowed, workflowsOf } from "./parts";
 
 /** The worker queue that a step with this need takes a slot of; a queue for agents takes those of every kind. */
 const queueFor = (load: WorkerLoad | null, need: string) =>
@@ -85,7 +85,7 @@ const workers = (run: FactoryRunRow, why: ClaimExplanation, workflow: string, re
       ];
     }
     const offers = each.map(({ name, worker }) => {
-      const has = Option.getOrElse(decodeStrings(worker.workflows_json), () => []);
+      const has = workflowsOf(worker);
       return `${name} has ${has.length === 0 ? "none" : listed(has, NAMED)}`;
     });
     return [
