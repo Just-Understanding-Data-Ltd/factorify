@@ -96,7 +96,6 @@ describe("Factorify Effect UI Workbench domain logic", () => {
         { ...command, id: "si_2", item_type: "context_compaction", used_tokens: 28_000, cached_tokens: null, created_at: "2026-12-21T07:00:05Z" },
         { ...command, id: "si_3", item_type: "message_delta", status: "inProgress", used_tokens: null, max_tokens: null, cached_tokens: null, created_at: "2026-12-21T07:00:06Z" },
       ],
-      2,
     );
     expect(usage.usedTokens).toBe(92_000);
     expect(usage.maxTokens).toBe(200_000);

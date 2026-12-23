@@ -171,7 +171,7 @@ export const AgentSessionDrawer = <Msg>(
   const filteredStream = hasStageActivity ? stageStream : opts.streamItems;
 
   const timeline = buildT3Timeline(filteredMessages, filteredStream);
-  const usage = computeContextUsage(filteredStream, filteredMessages.length);
+  const usage = computeContextUsage(filteredStream);
   const activeProtocol = activeSession?.protocol ?? opts.state.protocol;
 
   return h.div
