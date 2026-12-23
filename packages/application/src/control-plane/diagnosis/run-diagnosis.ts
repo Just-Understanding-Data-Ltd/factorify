@@ -11,11 +11,12 @@ import {
   liveEntries,
   pendingCancelRequest,
   pinnedWorkflow,
+  stepsUnderWay,
   usualStepMs,
 } from "@domains/factory-runs";
 import type { Worker } from "@domains/hosts";
 import { attempt } from "@factorify/runtime";
-import { isNote, workflowKey } from "@factorify/sdk/protocol";
+import { WORKER_LOST, workflowKey } from "@factorify/sdk/protocol";
 import type { Finding, RunDiagnosis } from "../schemas-diagnosis";
 import { type ControlPlaneDeps, fromDomainError } from "../use-case";
 import { ago, counted, duration, endedBy, errorText, listed, sentence } from "../words";
@@ -71,10 +72,7 @@ const runningRun = (deps: Deps, run: Run, registered: ReadonlyArray<Worker>, now
       ];
     }
 
-    // A step that an earlier attempt left unfinished stays in the journal until this one gets to it.
-    const underWay = liveEntries(orm, run.id).filter(
-      (entry) => entry.status === "running" && entry.attempt === run.attempts && !isNote(entry.activity_name),
-    );
+    const underWay = stepsUnderWay(orm, { runId: run.id, attempt: run.attempts });
     const usual = usualStepMs(orm, { runId: run.id, factoryId: run.factory_id, armId: run.arm_id }, underWay.map((entry) => entry.activity_name));
     const steps = underWay.map(({ activity_name: step, started_at, created_at }): Finding => {
       const since = started_at ?? created_at;
@@ -156,19 +154,20 @@ const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
     const again = `carry on from there: ${resumeCommand(run.id)}`;
     const latest = endedAttempts(orm, run.id).filter(({ outcome }) => outcome !== "released").reverse();
     const last = latest[0];
-    /** How many attempts in a row came to nothing, the last one included. */
-    const isWasted = ({ outcome }: { readonly outcome: string }) => WASTED.has(outcome);
-    const wasted = latest.findIndex((each) => !isWasted(each));
-    const tries = wasted === -1 ? latest.length : wasted;
-    if (last?.outcome === "dead_lettered") {
-      const place = step === "" ? "" : ` at "${step}"`;
-      return {
-        code: "worker_lost",
-        text: `Its worker, ${last.workerId ?? "unknown"}, went away${place} ${when}, and it had no attempt left after ${tries}.`,
-        todo: `See in that worker's log what stopped it, then ${again}`,
-        since: at,
-      };
-    }
+    /** How many attempts in a row came to nothing, up to this one. */
+    const triesUpTo = (attemptNumber: number) => {
+      const until = latest.filter((each) => each.attempt <= attemptNumber);
+      const useful = until.findIndex(({ outcome }) => !WASTED.has(outcome));
+      return useful === -1 ? until.length : useful;
+    };
+    const workerLost = (lost: { readonly workerId: string | null; readonly attempt: number; readonly step: string; readonly at: string }): Finding => ({
+      code: "worker_lost",
+      text: `Its worker, ${lost.workerId ?? "unknown"}, went away${lost.step === "" ? "" : ` at "${lost.step}"`} ${ago(lost.at, now)}, and it had no attempt left after ${triesUpTo(lost.attempt)}.`,
+      todo: `See in that worker's log what stopped it, then ${again}`,
+      since: at,
+    });
+    if (last?.outcome === "dead_lettered") return workerLost({ ...last, step, at });
+    const tries = last ? triesUpTo(last.attempt) : 0;
     const signature = last?.failure?.errorSignature;
     const error = errorText(last?.failure?.errorMessage ?? run.last_error ?? undefined, signature);
     if (pinnedWorkflow(run.manifest_json) === undefined) {
@@ -185,6 +184,9 @@ const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
         todo: `See what that one ran into: pnpm factorify diagnose ${cause.child_run_id}. Then ${again}`,
         since: at,
       };
+    }
+    if (cause && signature === WORKER_LOST) {
+      return workerLost({ workerId: cause.worker_id, attempt: cause.attempt ?? 0, step: cause.activity_name, at: cause.finished_at ?? at });
     }
     const reached = entries.find((entry) => entry.activity_name === step);
     // Nothing is left to try again when every step did what it should, and a judge turned the result down.

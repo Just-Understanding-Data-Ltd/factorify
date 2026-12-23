@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { isSafeRunId } from "@domains/factory-runs";
 import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
 import { checkPaidCall } from "@domains/spend";
+import { WORKER_LOST } from "@factorify/sdk/protocol";
 import { Option, Schema } from "effect";
 
 const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Json)));
@@ -114,13 +115,14 @@ const ABORT_SIGNATURE: Record<AttemptAbortReason, { readonly errorSignature: str
 
 /**
  * What a failed completion says about the run. "stage": the work itself failed. "aborted": the
- * attempt was stopped from outside (a lost lease, a worker restart, a cancellation).
+ * attempt was stopped from outside (a lost lease, a worker restart, a cancellation), or its workflow
+ * could not go on after a worker was lost.
  * "spend-refused": the operator's spend limits refused a paid call.
  */
 export const completionFailureKind = (errorSignature: string | undefined): "stage" | "aborted" | "spend-refused" =>
   errorSignature?.startsWith(SPEND_REFUSED_PREFIX)
     ? "spend-refused"
-    : Object.values(ABORT_SIGNATURE).some((abort) => abort.errorSignature === errorSignature)
+    : errorSignature === WORKER_LOST || Object.values(ABORT_SIGNATURE).some((abort) => abort.errorSignature === errorSignature)
       ? "aborted"
       : "stage";
 

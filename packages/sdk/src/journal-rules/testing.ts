@@ -263,12 +263,37 @@ export const journalRules: ReadonlyArray<JournalRule> = [
     }),
   },
   {
-    rule: "a worker that dies with the last try, or while the run is to be cancelled, ends the run",
+    rule: "a worker that dies with the last try gives the workflow the failure of the steps it was at, which have used up their tries only",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const early = yield* trial.claim;
+      yield* done(early, "reserve");
+      yield* start(early, "loser");
+      for (const _ of [2, 3]) {
+        const run = yield* trial.claim;
+        yield* start(run, "film");
+        yield* start(run, "sound");
+        yield* start(run, noteName("film", "job"));
+      }
+      const told = yield* trial.claim;
+      const lost = (yield* told.open).finished.filter(({ outcome }) => !outcome.ok);
+      same(lost.map(({ name, outcome }) => [name, outcome.ok ? "" : outcome.error.signature]), [["film", "worker_lost"], ["sound", "worker_lost"]]);
+      same((yield* start(told, "loser")).next, "run");
+      // The attempt that was lost is the first try of what comes next, as when a step reports its last failure.
+      same(yield* failForNow(told, "instead"), "retry");
+      same(yield* failForNow(yield* trial.claim, "instead"), "continue");
+    }),
+  },
+  {
+    rule: "a worker that dies with the last try before it starts a step, or while the run is to be cancelled, ends the run",
     check: Effect.fnUntraced(function* (open, same) {
       for (const status of ["failed", "cancelled"] as const) {
         const trial = yield* open();
         const tries = status === "failed" ? TRIAL.maxAttempts : 1;
-        for (let attempt = 0; attempt < tries; attempt += 1) yield* start(yield* trial.claim, "write");
+        for (let attempt = 1; attempt <= tries; attempt += 1) {
+          const run = yield* trial.claim;
+          if (attempt < TRIAL.maxAttempts) yield* start(run, "write");
+        }
         if (status === "cancelled") yield* trial.requestCancel;
         same(yield* refusal(start(yield* trial.claim, "write")), "lease_lost", status);
         same(yield* trial.status, status);

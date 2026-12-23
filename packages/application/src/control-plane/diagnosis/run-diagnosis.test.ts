@@ -436,23 +436,37 @@ describe("a run that ended", () => {
     expect((yield* said("r1"))[0]?.text).toBe('It failed at "draw" a moment ago, after 3 attempts: Too many requests (provider_rate_limit).');
   }));
 
-  test("failed because its worker went away once too often", () => Effect.gen(function* () {
+  const loseThreeTimes = Effect.fnUntraced(function* (step?: string) {
     yield* t.push("r1");
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       yield* t.register("w1");
       const held = yield* t.take("r1");
-      yield* held.startStep("draw");
+      if (step !== undefined) yield* held.startStep(step);
       later(2 * MINUTE);
       yield* sweepControlPlane(t.deps, new Date());
       later(2 * MINUTE);
     }
-    expect(yield* said("r1")).toEqual([
-      {
-        code: "worker_lost",
-        text: 'Its worker, w1, went away at "draw" 2 minutes ago, and it had no attempt left after 3.',
-        todo: `See in that worker's log what stopped it, then carry on from there: ${resume}`,
-      },
-    ]);
+  });
+  const workerLost = (place: string, minutes: number) => ({
+    code: "worker_lost",
+    text: `Its worker, w1, went away${place} ${minutes} minutes ago, and it had no attempt left after 3.`,
+    todo: `See in that worker's log what stopped it, then carry on from there: ${resume}`,
+  });
+
+  test("failed because its worker went away once too often", () => Effect.gen(function* () {
+    yield* loseThreeTimes();
+    expect(yield* said("r1")).toEqual([workerLost("", 2)]);
+  }));
+
+  // @spec INV-DISPATCH-051
+  test("failed because its worker went away once too often during a step, which its workflow was told", () => Effect.gen(function* () {
+    yield* loseThreeTimes("draw");
+    yield* t.register("w2");
+    const told = yield* t.take("r1", "w2");
+    const lost = (yield* told.open()).finished.at(-1)?.outcome;
+    yield* told.finish(lost);
+    later(MINUTE);
+    expect(yield* said("r1")).toEqual([workerLost(' at "draw"', 3)]);
   }));
 
   test("failed with a child run, which is where to look", () => Effect.gen(function* () {

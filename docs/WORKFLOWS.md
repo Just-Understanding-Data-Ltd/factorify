@@ -343,6 +343,8 @@ ElevenLabs is the only provider so far. A worker offers it when it has `ELEVENLA
 - **For now:** fail with `new StepError({ signature, message, retryable: true })`, or let a command exit with 75. An agent fails for now when its service is away or has no room, when its program crashed, and when it ran out of time. When a key pays for the agent, only a service that is away or has no room is tried again, and not one that stopped in the middle of its answer: the key would pay twice. The step is tried again later, 5 times by default.
 - **For good:** anything else, or the last retry, is a `StepFailed`. The run fails unless you catch it: `Effect.catchTag("StepFailed", ...)`.
 
+A step whose worker is killed or goes away under it is tried again as well, and counts as a try. After the last one it is a `StepFailed` with the signature `worker_lost`. A worker that you stop or update uses up no try.
+
 `signature` names the kind of failure, such as `voice_quota`. Leave ids and times out of it: when one keeps coming back you get an alert, and the queue runs one at a time until a run passes. You can run a failed run again, and its finished steps keep their values.
 
 ## Changing a workflow

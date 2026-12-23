@@ -54,7 +54,6 @@ The settings are in the [retry], [schedules] and [retention] sections of config.
 
 ## Also held, without an id
 - A queued run is claimed by one worker only, and never by one that is offline or draining.
-- A run whose last allowed attempt loses its lease fails with max_attempts_exceeded.
 - What a completion cost is recorded once, however often it is sent, and also when its lease was lost.
 - The enforced global daily spend cap stops new claims.
 - A lease's length is kept within bounds, whatever the worker asks for.
@@ -116,6 +115,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-040 | When a schedule is due while a run it started is open, one that sleeps or waits for a person included, the control plane shall count the slot as skipped under skip, keep it waiting under buffer_one until no run of the schedule is open, and start its runs at once under allow. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
 | INV-DISPATCH-041 | While a schedule is paused the control plane shall fire none of its slots. When it is resumed, the next to fire shall be the first slot after that moment; those in between, and one that was waiting when it was paused, shall be neither fired nor counted. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
 | INV-DISPATCH-042 | When two control planes have one database open, each slot of a schedule shall be fired once and each run leased to one worker at a time. (schedules) | integration_test | packages/application/src/control-plane/maintenance.test.ts |
+| INV-DISPATCH-051 | When a run's lease is lost and no attempts are left, the control plane shall save the failure worker_lost as the outcome of each step the lost attempt had started and not finished, notes aside, and queue the run once more after the first backoff, so that its workflow can catch the failure or compensate; a run that ends with that failure shall count for neither its arm nor its queue. If the attempt had no such step, the control plane shall end the run as failed with max_attempts_exceeded. (retries) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
 
 ## Failure Modes
 
@@ -126,6 +126,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | A worker that over-polls, or a queue with a spend cap, takes more runs than allowed. Prevented by INV-DISPATCH-007 and 008. | - |
 | - | A worker paused by a long GC completes after its lease expired, racing the next holder. Prevented by INV-DISPATCH-002 and 011. | - |
 | - | A worker is updated five times during a step of six hours, and the run fails though nothing went wrong with it. Prevented by INV-DISPATCH-009. A worker that is killed, or whose deregister and report never arrive, still costs the run a try. | - |
+| - | A step uses up its worker's memory on every try, so no failure of it is ever reported, and the workflow never gives back the machine it rented. Prevented by INV-DISPATCH-051. | - |
 | - | A crashing run is reclaimed and reclaimed again in a tight loop, burning all five attempts in minutes. Prevented by INV-DISPATCH-009. | - |
 | - | An operator cancels a running run and the worker vanishes: the reaper would requeue it. Prevented by INV-DISPATCH-004. | - |
 | - | The worker retries a 400 or 401 completion for a minute and keeps scratch it should have freed. Prevented by INV-DISPATCH-012. | - |
@@ -145,7 +146,8 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | A queue whose spend_cap_millicents is NULL has no cap; a cap of 0 admits nothing. |
 | - | max_concurrency counts only status running, not queued or waiting-human-review runs. |
 | - | not_before equal to now is claimable; a resume clears not_before. |
-| - | A run requeued with one try left is dead-lettered by the next lease loss, unless it finishes a step first. |
+| - | A run requeued with one try left is dead-lettered by the next lease loss, unless it finishes a step first or a step was under way (INV-DISPATCH-051). |
+| - | The loser of a race that was stopped in the lost attempt counts as a step it had not finished: it fails too, but the race keeps its winner, which finished before it. |
 | - | Renewal exactly at lease_expires_at is refused (the boundary belongs to expiry). |
 | - | A completion that both lost its lease and carries cost: refused with conflict, spend recorded once, attempt record closed timed_out. |
 | - | A schedule resumed from pause after the catch-up window starts from the next slot after now. |

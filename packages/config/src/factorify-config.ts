@@ -110,7 +110,7 @@ export interface FactorifyConfig {
   /**
    * How a run is retried after a retryable failure or a lost lease: the wait before attempt
    * n + 1 is min(maxIntervalSec, initialIntervalSec x backoffCoefficient^(n - 1)), and a run that has
-   * been claimed maxAttempts times is failed or dead-lettered instead.
+   * used up maxAttempts tries is failed or dead-lettered instead.
    */
   readonly retry: {
     readonly initialIntervalSec: number;

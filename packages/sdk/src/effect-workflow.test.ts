@@ -236,6 +236,21 @@ describe("compensation", () => {
       }),
     ));
 
+  // @spec INV-DISPATCH-051
+  it("runs when the last try of a step was lost with its worker", () =>
+    run(
+      Effect.gen(function* () {
+        const undone: Array<string> = [];
+        const { memory, go, again } = makeDriver(makeFlow(undone, Effect.succeed(1)), 1);
+        yield* go;
+        memory.answer("approve", approved);
+        yield* memory.claim().startStep({ name: "pay", kind: "step" });
+        yield* again;
+        expect(undone).toEqual(["seat"]);
+        expect(memory.outcome()).toMatchObject({ ok: false, error: { signature: "worker_lost" } });
+      }),
+    ));
+
   it("does not run when the workflow succeeds", () =>
     run(
       Effect.gen(function* () {
