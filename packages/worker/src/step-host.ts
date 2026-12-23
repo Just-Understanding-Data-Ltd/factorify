@@ -43,10 +43,10 @@ export const makeStepHost = (job: {
     const openBill = () => {
       let kept: Spend = {};
       const keep = (spend: Spend): void => {
-        const { costMillicents: before = 0 } = kept;
-        const { costMillicents: total = 0 } = spend;
-        if (total <= before) return;
-        ledger.add(name, { ...spend, costMillicents: total - before });
+        const more = (spend.costMillicents ?? 0) - (kept.costMillicents ?? 0);
+        // Less than nothing corrects an estimate that was noted before.
+        if (more === 0 && spend.providerId === kept.providerId) return;
+        ledger.add(name, { ...spend, costMillicents: more });
         kept = spend;
       };
       const close = (spend: Spend): Effect.Effect<void> => {

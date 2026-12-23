@@ -368,6 +368,15 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect((await ask()).signature).toMatch(/^spend_refused:/);
   });
 
+  it("owes less once a step corrects an estimate it had noted", async () => {
+    const { step, ledger, costs } = await claimed();
+    const { addCost } = await step("voice");
+    await run(addCost({ millicents: 100, providerId: "voice" }));
+    await run(addCost({ millicents: -30 }));
+    expect(costs).toEqual([["voice", 100, "voice"], ["voice", -30, undefined]]);
+    expect(ledger.owed()).toEqual([{ step: "voice", costMillicents: 70, providerId: "voice" }]);
+  });
+
   it("refuses a paid agent that the operator's list of providers leaves out, and asks one that costs nothing", async () => {
     fakeClaude();
     const { step } = await claimed({ spendLimits: { perRunMaxMillicents: null, allowedBilledProviders: ["elevenlabs"], runSpentMillicents: 0 } });
