@@ -30,7 +30,7 @@ const heard = <A>(call: Effect.Effect<A, ControlPlaneError>): Effect.Effect<A, J
     return Effect.mapError(call, ({ code, message }) => new JournalError({ reason: code === "conflict" ? "lease_lost" : "refused", message }));
   });
 
-const journalOf = (runId: string, attempt: number, workerId = "w1"): RunJournal => {
+export const journalOf = (runId: string, attempt: number, workerId = "w1"): RunJournal => {
   const lease = { runId, attempt };
   const { open, startStep, finishStep, stopStep, askWait, leave, finish } = t.deps.runWorkflow;
   return {
@@ -62,7 +62,7 @@ const STATUS: ReadonlyMap<string, MemoryRunStatus> = new Map([
   ["failed", "failed"],
   ["cancelled", "cancelled"],
 ]);
-const statusOf = (runId: string): Effect.Effect<MemoryRunStatus> =>
+export const statusOf = (runId: string): Effect.Effect<MemoryRunStatus> =>
   Effect.suspend(() => {
     const { status } = t.runRow(runId);
     const known = STATUS.get(status);

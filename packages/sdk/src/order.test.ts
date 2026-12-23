@@ -3,7 +3,7 @@ import { Deferred, Effect, Schema } from "effect";
 import { DurableDeferred } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { type AnyWorkflow, humanReview, JournalError, runChild, type RunJournal, sleep, step, type StepFailed, waitForSignal, workflow, type WorkflowServices } from "./index";
+import { type AnyWorkflow, humanReview, JournalError, runChild, type RunJournal, sleep, step, StepContext, StepError, type StepFailed, waitForSignal, workflow, type WorkflowServices } from "./index";
 import { noteName } from "./protocol";
 import { type MemoryRun, memoryRun, testHost } from "./testing";
 
@@ -185,6 +185,33 @@ it("a wait whose answer is slow to arrive still comes before a step that was sav
   ));
 
 // @spec INV-WF-038
+it("a wait of an earlier attempt that ended before a step was saved beats it, though it was not asked for again yet", () =>
+  run(
+    Effect.gen(function* () {
+      const taken: Array<string> = [];
+      const quick = step(
+        "quick",
+        StepContext.use(({ attempt }) => (attempt === 1 ? new StepError({ signature: "busy", message: "busy", retryable: true }) : Effect.succeed("quick"))),
+      );
+      const flow = workflow("w", options, () =>
+        Effect.gen(function* () {
+          yield* step("before", Effect.succeed("done"));
+          taken.push(yield* Effect.raceFirst(quick, waitForSignal("early", Schema.String)));
+          return (yield* humanReview("approve")).by;
+        }),
+      );
+      const memory = makeRun(flow);
+      yield* attemptOf(flow, memory);
+      const journal = memory.claim();
+      const answered = Effect.sync(() => memory.answer("early", { ok: true, value: "early" }));
+      yield* attemptOf(flow, memory, { ...journal, startStep: (entry) => Effect.tap(journal.startStep(entry), answered) });
+      memory.answer("approve", approved);
+      yield* attemptOf(flow, memory);
+      expect(taken).toEqual(["early", "early"]);
+    }),
+  ));
+
+// @spec INV-WF-038
 it("a step loses no race to one that was saved after it when only the answer to its own save was lost", () =>
   run(
     Effect.gen(function* () {
@@ -217,6 +244,24 @@ it("a race has the winner it had when a step before it was tried again, and so f
       }
       yield* attemptOf(flow, memory);
       expect(memory.outcome()).toEqual({ ok: true, value: "early" });
+    }),
+  ));
+
+// @spec INV-WF-038
+it("a wait that had lost its race does not win the replay when another branch saves a step meanwhile", () =>
+  run(
+    Effect.gen(function* () {
+      const quick = (name: string) => step(name, Effect.succeed(name));
+      const raced = Effect.andThen(quick("again"), Effect.raceFirst(quick("winner"), waitForSignal("loser", Schema.String)));
+      const flow = workflow("w", options, () => Effect.map(Effect.all([raced, quick("beside")], { concurrency: "unbounded" }), ([won]) => won));
+      const memory = makeRun(flow);
+      const earlier = memory.claim();
+      yield* earlier.askWait({ name: "loser", kind: "signal" });
+      yield* earlier.startStep({ name: "winner", kind: "step" });
+      yield* earlier.finishStep({ name: "winner", kind: "step", outcome: { ok: true, value: "winner" }, durationMs: 1 });
+      memory.answer("loser", { ok: true, value: "loser" });
+      yield* attemptOf(flow, memory);
+      expect(memory.outcome()).toEqual({ ok: true, value: "winner" });
     }),
   ));
 
