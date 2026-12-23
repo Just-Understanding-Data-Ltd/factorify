@@ -64,7 +64,7 @@ it("keeps this machine's own settings out of the answer, and says when the file 
   close();
 });
 
-// The whole file was read again with the queue in it, so an edit nobody had restarted for came into force with it.
+// Settings that are read only at the start would otherwise differ from those that are read at each use.
 it("changes only the queue's own block, not the settings edited in the file since the start", async () => {
   const { path, deps, messages, close } = await open("[spend]", "enforced = false");
   writeFileSync(path, "[spend]\nenforced = true\n");
