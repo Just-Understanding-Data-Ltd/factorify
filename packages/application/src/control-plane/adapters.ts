@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect } from "effect";
 import {
   buildR2SignedRequest,
   openR2ObjectStream,
@@ -7,9 +7,6 @@ import {
   type R2S3Config,
 } from "@domains/factory-runs";
 import type { SseEvent } from "./schemas";
-
-/** Resend answers a sent email with its id; only that field is read. */
-const decodeResendResponse = Schema.decodeOption(Schema.fromJsonString(Schema.Struct({ id: Schema.optional(Schema.String) })));
 
 export { buildR2SignedRequest, openR2ObjectStream, putR2Buffer, putR2File, type R2S3Config };
 
@@ -53,18 +50,19 @@ export const makeEventBus = (): EventBus => {
 };
 
 export interface AlertNotifier {
+  /** Never fails: the alert is recorded already, and one that cannot be emailed is named in the log. */
   readonly sendAlert: (params: {
     readonly title: string;
     readonly detail: string;
     readonly fromAddress: string;
     readonly toAddress: string;
-  }) => Effect.Effect<{ readonly delivered: boolean; readonly id?: string }>;
+  }) => Effect.Effect<void>;
 }
 
 export const makeResendNotifier = (apiKey?: string): AlertNotifier => ({
   sendAlert: (params) => {
     // No address is set by default: the alert is still recorded, just not emailed.
-    if (!apiKey || !params.fromAddress || !params.toAddress) return Effect.succeed({ delivered: false });
+    if (!apiKey || !params.fromAddress || !params.toAddress) return Effect.void;
     return Effect.tryPromise({
       try: () =>
         fetch("https://api.resend.com/emails", {
@@ -80,15 +78,12 @@ export const makeResendNotifier = (apiKey?: string): AlertNotifier => ({
             text: `${params.title}\n\n${params.detail}\n`,
           }),
           signal: AbortSignal.timeout(15_000),
-        }).then((r) =>
-          r.ok
-            ? r.text().then((body) => {
-                const id = Option.getOrUndefined(decodeResendResponse(body))?.id;
-                return { delivered: true, ...(id ? { id } : {}) };
-              })
-            : { delivered: false },
-        ),
-      catch: () => ({ delivered: false }),
-    }).pipe(Effect.catch(() => Effect.succeed({ delivered: false })));
+        }).then((res) => res.text().then(() => res)),
+      // Only its name: the message can hold the Authorization header.
+      catch: (err) => (err instanceof Error ? err.name : "unknown error"),
+    }).pipe(
+      Effect.flatMap((res) => (res.ok ? Effect.void : Effect.fail(`HTTP ${res.status}`))),
+      Effect.catch((why) => Effect.logWarning(`Alert "${params.title}" could not be emailed: ${why}`)),
+    );
   },
 });
