@@ -81,6 +81,17 @@ describe("what an agent still wrote when the attempt ended", () => {
     yield* t.take("r1");
     expect((yield* statuses()).sessions).toEqual({ plan: "completed", draft: "active" });
   })));
+
+  // A step may give up one of its questions, such as the slower of two, and have the other answered.
+  it("is not what an operator goes on with when the step has a later answer", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* answering();
+    later(1000);
+    yield* t.deps.agentSessions.upsert({ sessionId: "second", runId: "r1", stageId: "draft", protocol: "claude-agent-rpc", providerId: "claude", nativeSessionId: "n2", status: "completed" });
+    yield* run.step("draft");
+    later(1000);
+    yield* run.finish(failed("bad_key"));
+    expect((yield* resumeRun.run(t.deps, { runId: "r1", prompt: "Shorter", fromStage: "draft" })).sessionId).toBe("second");
+  })));
 });
 
 // Its workflow has nothing left to answer with, whatever its score came to.

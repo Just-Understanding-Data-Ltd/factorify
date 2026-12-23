@@ -469,7 +469,8 @@ CREATE TRIGGER IF NOT EXISTS trg_runs_cut_answers_short
       SET status = 'failed', updated_at = NEW.updated_at,
         detail_text = detail_text || iif(detail_text = '', '', char(10, 10)) || 'Cut short: the attempt ended first.'
       WHERE run_id = NEW.id AND status = 'inProgress';
-    UPDATE agent_sessions SET status = 'paused', updated_at = NEW.updated_at WHERE run_id = NEW.id AND status = 'active';
+    -- Their time stays: an operator goes on with the session that was used last.
+    UPDATE agent_sessions SET status = 'paused' WHERE run_id = NEW.id AND status = 'active';
   END;
 
 CREATE TABLE IF NOT EXISTS provider_quotas (
