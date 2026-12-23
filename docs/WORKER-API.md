@@ -102,7 +102,8 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `POST /v1/runs/{runId}/stream-events` | worker | Create or update a live agent stream item, appending a text delta when asked |
 | `GET /v1/runs/{runId}/signals` | operator | List the newest 200 workflow signals sent to or awaited by a run, newest first |
 | `POST /v1/runs/{runId}/signals` | operator | Send a named signal to a run, waking a run that waits for it, or kept until its workflow does |
-| `GET /v1/factories` | operator | List every factory with the payload fields its runs take, and every rubric |
+| `GET /v1/factories` | operator | List every factory with what a run of it is given and what a new arm can set, and every rubric |
+| `GET /v1/factories/{factoryId}` | operator | Read one factory as one document: what a run takes and answers with, its agents, its rubric, its arms and what an arm can set, and who approves its work |
 | `GET /v1/factories/{factoryId}/workflow-view` | operator | Read the layout of a factory's workflow detail page |
 | `PUT /v1/factories/{factoryId}/workflow-view` | operator | Save the layout of a factory's workflow detail page |
 | `POST /v1/factories/{factoryId}/workflow-view/reset` | operator | Put a factory's workflow detail page back to its default layout |

@@ -3731,6 +3731,7 @@
                           "enum": [
                             "timing",
                             "factory",
+                            "values",
                             "skipping",
                             "waiting",
                             "missed"
@@ -4139,6 +4140,7 @@
                         "enum": [
                           "timing",
                           "factory",
+                          "values",
                           "skipping",
                           "waiting",
                           "missed"
@@ -4438,6 +4440,7 @@
                         "enum": [
                           "timing",
                           "factory",
+                          "values",
                           "skipping",
                           "waiting",
                           "missed"
@@ -4824,6 +4827,7 @@
                         "enum": [
                           "timing",
                           "factory",
+                          "values",
                           "skipping",
                           "waiting",
                           "missed"
@@ -8904,6 +8908,80 @@
                     ],
                     "additionalProperties": true
                   }
+                },
+                "inputFields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "enum",
+                          "json"
+                        ]
+                      },
+                      "options": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "defaultValue": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "description": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "isRequired": {
+                        "type": "boolean"
+                      },
+                      "example": {}
+                    },
+                    "required": [
+                      "key",
+                      "label",
+                      "type",
+                      "isRequired"
+                    ],
+                    "additionalProperties": true
+                  }
                 }
               },
               "required": [
@@ -8964,6 +9042,599 @@
         "required": [
           "factories",
           "rubrics"
+        ],
+        "additionalProperties": true
+      },
+      "FactoriesGetOutput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What its runs, arms, schedules and webhooks name it by."
+          },
+          "name": {
+            "type": "string",
+            "description": "What people read."
+          },
+          "version": {
+            "type": "string",
+            "description": "Kept with every run, to tell results of before a change from those after it."
+          },
+          "vertical": {
+            "type": "string",
+            "description": "The vertical whose code defines it."
+          },
+          "workflow": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "required": [
+                  "name",
+                  "version"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What carries out its runs. Null until its vertical has been loaded with one."
+          },
+          "input": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The JSON Schema of a run's input, which queues.push takes as `payloadJson`. Null when its code does not say."
+          },
+          "output": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "types": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The media types that a result can have. A value that is neither text nor a file is kept as application/json. Empty for a file of any type."
+                  },
+                  "schema": {
+                    "anyOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The JSON Schema of the result. Null when its code gives only a type."
+                  }
+                },
+                "required": [
+                  "types",
+                  "schema"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What comes out of a run. Null when its code does not say."
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What one good run makes, such as an article. Costs are told for each. Null when its code does not say."
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The JSON Schema of what an arm can set beside `provider`, `model`, `reasoning` and `agents`. bandits.createArm takes all of these in one object, `configJson`. Null when its code does not say."
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "instanceId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reasoning": {
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max"
+                  ]
+                },
+                "options": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  }
+                },
+                "instructions": {
+                  "type": "string"
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": true
+            },
+            "description": "The agents that its code names, each as it is without an arm: the provider that answers (`instanceId`), its model, how much it thinks, the model's own `options`, what each conversation begins with (`instructions`) and its `tools`. An arm can change all but the tools."
+          },
+          "rubric": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "passMark": {
+                    "type": "number",
+                    "description": "The score, 0 to 100, from which work passes."
+                  },
+                  "criteria": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "What a judge gives its result under. Absent from a rubric of plain sentences, which no judge goes by."
+                        },
+                        "label": {
+                          "type": "string",
+                          "description": "What must be true of the work."
+                        },
+                        "weight": {
+                          "type": "number",
+                          "description": "How much its score counts beside the others."
+                        },
+                        "blocker": {
+                          "type": "boolean",
+                          "description": "Whether failing it fails the work, whatever the score."
+                        }
+                      },
+                      "required": [
+                        "label"
+                      ],
+                      "additionalProperties": true
+                    },
+                    "description": "What the score is made of. Empty when a judge gives one for the whole work."
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "version",
+                  "passMark",
+                  "criteria"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What its work is judged by. Null when it has none, and then work passes from a score of 85."
+          },
+          "arms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "What a run may name it by, as by its id."
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "candidate",
+                    "retired"
+                  ],
+                  "description": "New runs try an active one. A candidate waits for a person to make it active, and a retired one is not tried any more."
+                },
+                "provider": {
+                  "type": "string",
+                  "description": "The provider, by its id, of agents that name none."
+                },
+                "model": {
+                  "type": "string",
+                  "description": "The model of agents that name none."
+                },
+                "reasoning": {
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max"
+                  ],
+                  "description": "How much agents think that do not say so themselves."
+                },
+                "agents": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "instanceId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "model": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "reasoning": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "minimal",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      "options": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        }
+                      },
+                      "instructions": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": true
+                  },
+                  "description": "What it changes of an agent, by the agent's name."
+                },
+                "settings": {
+                  "type": "object",
+                  "description": "What it sets of the workflow's own `settings`."
+                },
+                "misfit": {
+                  "type": "string",
+                  "description": "Why each of its runs would fail: the workflow cannot read what it sets."
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "status",
+                "settings"
+              ],
+              "additionalProperties": true
+            },
+            "description": "The ways of doing the work, the one that has earned most first."
+          },
+          "approval": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "needs_human_approve",
+                  "auto_approve",
+                  "review_after"
+                ]
+              },
+              "minScore": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "isChosen": {
+                "type": "boolean"
+              },
+              "byCode": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "needs_human_approve",
+                      "auto_approve",
+                      "review_after"
+                    ]
+                  },
+                  "minScore": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "mode",
+                  "minScore"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "mode",
+              "minScore",
+              "isChosen",
+              "byCode"
+            ],
+            "additionalProperties": true,
+            "description": "Who approves its work, in the words of factories.setApproval, whether a person chose that (`isChosen`) and what its code says (`byCode`)."
+          },
+          "reward": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "scoreWeight": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "metrics": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "metric": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "weight": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "fullMarkAt": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "hitAt": {
+                          "type": "number"
+                        },
+                        "afterHours": {
+                          "type": "object",
+                          "properties": {
+                            "from": {
+                              "type": "number"
+                            },
+                            "to": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "from",
+                            "to"
+                          ],
+                          "additionalProperties": true
+                        }
+                      },
+                      "required": [
+                        "metric",
+                        "weight"
+                      ],
+                      "additionalProperties": true
+                    }
+                  }
+                },
+                "required": [
+                  "scoreWeight",
+                  "metrics"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a run that passed earns its arm, from 0 to 1: the mean, by weight, of its score and of these metrics. A metric earns a part of `fullMarkAt`, or all of it from `hitAt` on, and counts as it was measured `afterHours` after the run. Null when the score alone counts."
+          },
+          "improve": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "agents": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "keep": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "learnFrom": {
+                    "type": "object",
+                    "properties": {
+                      "by": {
+                        "type": "string",
+                        "enum": [
+                          "reward"
+                        ]
+                      },
+                      "minRuns": {
+                        "type": "integer",
+                        "minimum": 4,
+                        "maximum": 9007199254740991
+                      },
+                      "worst": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "best": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    },
+                    "required": [
+                      "by"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "agents"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agents whose instructions proposals.create may improve, and what must stay as it is (`keep`). A proposal learns from what judges and people said, or with `learnFrom` from the runs that earned least and most, a `worst` and a `best` part of `minRuns` or more. Null when there are none."
+          },
+          "review": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "single",
+                  "blind-comparison"
+                ]
+              },
+              "quickTags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "autoPlay": {
+                "type": "boolean"
+              },
+              "autoAdvance": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "mode",
+              "quickTags",
+              "autoPlay",
+              "autoAdvance"
+            ],
+            "additionalProperties": true,
+            "description": "How its work is reviewed, as factories.saveReviewSettings takes it: one result at a time or two side by side (`mode`), the tags on offer, and whether films play and the next run comes up by themselves."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "vertical",
+          "workflow",
+          "input",
+          "output",
+          "unit",
+          "settings",
+          "agents",
+          "rubric",
+          "arms",
+          "approval",
+          "reward",
+          "improve",
+          "review"
         ],
         "additionalProperties": true
       },
@@ -19562,7 +20233,7 @@
           "Queues"
         ],
         "summary": "Push a batch of up to 500 items onto a queue as new runs of a factory.",
-        "description": "An item is skipped when a run of the factory had the same title and input, and `duplicateRunIds` names that run. A run that failed, timed out, was cancelled or was terminated does not count, so its input can be pushed again. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "description": "An item is skipped when a run of the factory had the same title and input, and `duplicateRunIds` names that run. A run that failed, timed out, was cancelled or was terminated does not count, so its input can be pushed again. One input that the factory cannot take refuses the whole batch: `input` of factories.get says what it takes. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -19624,7 +20295,7 @@
           "Queues"
         ],
         "summary": "Push a CSV of up to 500 rows (one run per data row, titled by its title, topic or name column) onto a queue.",
-        "description": "Every column is in the run's payload. Duplicates are skipped as in queues.push. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "description": "Every column is in the run's payload, as text. Duplicates are skipped and inputs are checked as in queues.push. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -19701,7 +20372,7 @@
           "Queues"
         ],
         "summary": "Queue up to 500 proposed topics as runs, rejecting any already seen for the factory.",
-        "description": "A topic was seen when a run of the factory, or an earlier topic of the list, has the same title, whatever its upper and lower case. `rejected` says which. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "description": "A topic was seen when a run of the factory, or an earlier topic of the list, has the same title, whatever its upper and lower case. `rejected` says which. The inputs of the others are checked as in queues.push. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -19944,7 +20615,7 @@
           "Runs & DAG"
         ],
         "summary": "Create a schedule that enqueues runs for a factory on a cron expression.",
-        "description": "`overlapPolicy` says what happens when earlier runs of it are still open: skip this time (the default), allow both, buffer_one to start once they have ended, or cancel_other to cancel them first. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "description": "`overlapPolicy` says what happens when earlier runs of it are still open: skip this time (the default), allow both, buffer_one to start once they have ended, or cancel_other to cancel them first. `payloadJson` is the input of each run, and also changes settings of its arm. One that the factory cannot take is refused: factories.get says what it takes. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -20089,7 +20760,7 @@
           "Runs & DAG"
         ],
         "summary": "Change a schedule's cron, timezone, target, payload or status (pause and resume).",
-        "description": "Another factory lets go of a pinned arm, unless `armId` names a new one. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "description": "Another factory lets go of a pinned arm, unless `armId` names a new one. `payloadJson` is checked as in schedules.create. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -20529,7 +21200,7 @@
           "Runs & DAG"
         ],
         "summary": "Spawn a sub-workflow run under a parent run's step.",
-        "description": "Children go up to 8 levels deep. The same child again answers with the run there is, and creates nothing. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "description": "Children go up to 8 levels deep. The same child again answers with the run there is, and creates nothing. An input that the child's factory cannot take is refused: `input` of factories.get says what it takes. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -21320,8 +21991,8 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "List every factory with the payload fields its runs take, and every rubric.",
-        "description": "For operators: needs the operator token when the control plane has one.",
+        "summary": "List every factory with what a run of it is given and what a new arm can set, and every rubric.",
+        "description": "factories.get reads one of them whole. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -21338,6 +22009,55 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FactoriesListOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/factories/{factoryId}": {
+      "get": {
+        "tags": [
+          "Runs & DAG"
+        ],
+        "summary": "Read one factory as one document: what a run takes and answers with, its agents, its rubric, its arms and what an arm can set, and who approves its work.",
+        "description": "A run whose input does not fit `input` is refused, and so is an arm that does not fit `settings`. Both are JSON Schema, and null where the factory's code does not say: nothing is refused then. How well each arm does is in bandits.list. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesGetOutput"
                 }
               }
             }
@@ -23977,7 +24697,7 @@
           "Webhooks"
         ],
         "summary": "Create a signed webhook trigger for a factory. Its signing secret is returned this once.",
-        "description": "For operators: needs the operator token when the control plane has one.",
+        "description": "`payloadMap` makes the input of a run out of a delivery, whose whole body is the input without one. A map that gives no field for something the factory needs is refused: `input` of factories.get says what it takes. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -24026,7 +24746,7 @@
           "Webhooks"
         ],
         "summary": "Accept a signed delivery: verify its signature, skip duplicates and filtered events, enqueue a run.",
-        "description": "A body counts once. To send the same one again, sign `<delivery id>.<body>`. Can start work that costs money. Checks the trigger's HMAC signature over the exact body sent.",
+        "description": "A body counts once. To send the same one again, sign `<delivery id>.<body>`. One that the factory cannot take is refused with 400 and does not count. Can start work that costs money. Checks the trigger's HMAC signature over the exact body sent.",
         "parameters": [
           {
             "name": "triggerId",
@@ -25129,7 +25849,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Create a bandit arm from an operator-typed config, stamped with its role and config hash.",
-        "description": "409 when the factory has an arm of that name already: a run may name its arm. For operators: needs the operator token when the control plane has one.",
+        "description": "`configJson` is one object with `provider`, `model`, `reasoning` and `agents`, as far as the arm changes them, beside the workflow's own settings, which `settings` of factories.get lists. An arm that the workflow cannot read is refused, and so is a setting that neither the workflow nor another arm has. 409 when the factory has an arm of that name already: a run may name its arm. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
