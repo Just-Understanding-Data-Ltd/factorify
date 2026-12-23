@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { constants } from "node:os";
 import { Effect } from "effect";
 import type { AgentProcess } from "./contract";
-import { AGENT_KILL_GRACE_MS, spawnUnlessAborted } from "./stop";
+import { AGENT_KILL_GRACE_MS } from "./stop";
 
 const MAX_STDERR_CHARS = 4000;
 /** For the last output of a program that has exited to arrive, before what it left behind is stopped. */
@@ -57,33 +57,25 @@ export const runProcess = (run: {
 
     const start = () => {
       try {
-        // The lease can be lost just before this point: never start the program then.
-        return spawnUnlessAborted(
-          run.signal,
-          () =>
-            spawn(run.process.bin, [...run.process.args], {
-              cwd: run.cwd,
-              env: run.process.env,
-              stdio: ["pipe", "pipe", "pipe"],
-              detached: true,
-            }),
-          stopChild,
-        );
+        return spawn(run.process.bin, [...run.process.args], { cwd: run.cwd, env: run.process.env, stdio: ["pipe", "pipe", "pipe"], detached: true });
       } catch (err) {
         // spawn throws at once for a path or variable that no program can have.
         return err instanceof Error ? err.message : String(err);
       }
     };
-    const spawned = start();
-    if (typeof spawned === "string") {
-      resume(Effect.succeed({ exitCode: null, timedOut: false, stderr: spawned }));
-      return;
-    }
-    if (spawned === undefined) {
+    // The lease can be lost just before this point: never start the program then. This check, the start and
+    // the listener are one synchronous step, so an abort either comes before the start or reaches the program.
+    if (run.signal?.aborted) {
       resume(Effect.succeed(null));
       return;
     }
-    const child = spawned.process;
+    const child = start();
+    if (typeof child === "string") {
+      resume(Effect.succeed({ exitCode: null, timedOut: false, stderr: child }));
+      return;
+    }
+    const onAbort = () => stopChild(child);
+    run.signal?.addEventListener("abort", onAbort, { once: true });
 
     // A child that exits before reading its input raises EPIPE here; its exit status reports the failure.
     child.stdin.on("error", () => undefined);
@@ -128,7 +120,7 @@ export const runProcess = (run: {
       // Something it started may have outlived it, by ignoring SIGTERM or because the program just left it there.
       signalGroup(child, "SIGKILL");
       clearTimeout(killTimer);
-      spawned.release();
+      run.signal?.removeEventListener("abort", onAbort);
       resume(Effect.succeed({ exitCode, timedOut, stderr: message }));
     };
     child.on("error", (err) => end(null, err.message));
