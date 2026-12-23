@@ -23,9 +23,9 @@ afterEach(() => {
 const openPlane = (backups: Backups, options: Parameters<typeof openUseCaseTestDeps>[1] = {}) =>
   run(openUseCaseTestDeps(fixedConfigStore(mergeFactorifyConfig({ backups })), options));
 
-/** The database says that a copy of it was made then. */
-const noteCopy = (db: SqliteDb, at: number, r2Key: string) => {
-  const row = { event_type: "backup_completed", occurred_at: new Date(at).toISOString(), payload_json: JSON.stringify({ r2Key }) };
+/** The database says that a copy of it was made then, unless the event is of another kind. */
+const noteCopy = (db: SqliteDb, at: number, r2Key: string, event_type = "backup_completed") => {
+  const row = { event_type, occurred_at: new Date(at).toISOString(), payload_json: JSON.stringify({ r2Key }) };
   db.orm.insert(factoryEvents).values(createFactoryEventsFactory(row)).run();
 };
 
@@ -147,11 +147,13 @@ describe("a copy of the database in R2", () => {
 
   // @spec INV-DUR-060
   it("takes the place of the oldest, so that as many stay as [backups] says, and of nothing that it did not make", async () => {
-    const { r2, deps } = await setUp({ keepLatest: 2 });
+    const { r2, db, deps } = await setUp({ keepLatest: 2 });
     const others = ["backups/sqlite/before-the-big-change.db", "backups/sqlite/factorify-2020-01-01T00-00-00-000Z.db", "backups/sqlite/read-me.txt", "runs/r1/attempt-1/export.db"];
     for (const key of others) r2.store(key, Buffer.from("somebody else's"), "2020-01-01T00:00:00.000Z");
     r2.store("backups/sqlite/factorify-2030-01-01T00-00-00-000Z.db", Buffer.from("somebody else's"), "2030-01-01T00:00:00.000Z");
     others.push("backups/sqlite/factorify-2030-01-01T00-00-00-000Z.db");
+    // Workers may send events too, but not the one that says a copy was made.
+    for (const key of others) noteCopy(db, Date.now(), key, "artifact_uploaded_r2");
     const { r2Key, prunedCount } = await run(deps.backup("test"));
     expect(prunedCount).toBe(2);
     expect([...r2.objects.keys()].sort()).toEqual([...others, must(OLD[2], "the newest old copy").key, must(r2Key, "its key")].sort());
