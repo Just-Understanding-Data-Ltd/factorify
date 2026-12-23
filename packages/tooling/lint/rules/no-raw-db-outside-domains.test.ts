@@ -7,7 +7,7 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 
 const root = process.cwd();
-const useCase = resolve(root, "packages/application/src/control-plane/use-cases/notes.ts");
+const useCase = resolve(root, "packages/application/src/features/notes/use-cases.ts");
 const app = resolve(root, "apps/control-plane/src/index.ts");
 const domain = resolve(root, "packages/domains/notes/src/service.ts");
 
@@ -15,7 +15,7 @@ new RuleTester({ cwd: root }).run("no-raw-db-outside-domains", rule, {
   valid: [
     { filename: domain, code: "import { eq } from 'drizzle-orm'; db.select().from(notes); db.insert(notes).values({});" },
     {
-      filename: resolve(root, "packages/application/src/control-plane/notes.test.ts"),
+      filename: resolve(root, "packages/application/src/features/notes/use-cases.test.ts"),
       code: "import { drizzle } from 'drizzle-orm/node-sqlite'; drizzle(raw).insert(notes).values({});",
     },
     { filename: resolve(root, "packages/application/src/testing.ts"), code: "db.select().from(notes);" },

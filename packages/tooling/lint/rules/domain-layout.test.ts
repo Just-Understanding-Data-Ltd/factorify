@@ -16,7 +16,7 @@ new RuleTester({ cwd: root }).run("domain-layout", rule, {
     "packages/domains/notes/src/index.ts",
     "packages/domains/notes/src/service.test.ts",
     "packages/domains/application/src/service.ts",
-    "packages/application/src/control-plane/use-cases/notes.ts",
+    "packages/application/src/features/notes/use-cases.ts",
   ].map((file) => ({
     filename: resolve(root, file),
     code: "export const rule = 1;",

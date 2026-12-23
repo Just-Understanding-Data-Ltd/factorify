@@ -8,7 +8,7 @@ RuleTester.it = it;
 const root = process.cwd();
 const domain = resolve(root, "packages/domains/queues/src/service.ts");
 const domainTest = resolve(root, "packages/domains/queues/src/service.test.ts");
-const useCase = resolve(root, "packages/application/src/control-plane/use-cases/queues.ts");
+const useCase = resolve(root, "packages/application/src/features/queues/use-cases.ts");
 const app = resolve(root, "apps/control-plane/src/index.ts");
 const appTest = resolve(root, "apps/control-plane/src/index.test.ts");
 const worker = resolve(root, "packages/worker/src/worker-loop.ts");
@@ -152,7 +152,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       "import hosts = require('@domains/hosts/src/service');",
       "const hosts = import(`@domains/hosts/src/service`);",
     ]),
-    ...reported("private", app, ["import { store } from '@factorify/application/control-plane/db/sqlite';"]),
+    ...reported("private", app, ["import { store } from '@factorify/application/platform/db/sqlite';"]),
     ...reported("relative", domain, [
       "import { workers } from '../../hosts/src/schema';",
       "import { describeSqliteFailure } from '../../../runtime/src/index';",

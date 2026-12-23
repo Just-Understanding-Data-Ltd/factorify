@@ -1,0 +1,237 @@
+import { Effect, Option, Result, Schema, Struct } from "effect";
+import type { PublicProviderView } from "@domains/agents";
+import { applyVerticalReviewSettings } from "@domains/annotations";
+import { addArm } from "@domains/bandit-arms";
+import { upsertFactory } from "@domains/factories";
+import { upsertRubric } from "@domains/rubrics";
+import {
+  type FactorifyVerticalPlugin,
+  type Improve,
+  ImproveSchema,
+  RewardFormulaSchema,
+  VerticalArmSpecSchema,
+  VerticalFactoryCoreSchema,
+  type VerticalFactorySpec,
+  VerticalRubricSpecSchema,
+} from "@factorify/sdk/factory-settings";
+import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
+import { checkArmAgents } from "./arm-agents";
+import { inTransaction, isJsonObject, parseJsonObject } from "@factorify/runtime";
+import { ControlPlaneError } from "../platform/schemas";
+import { importPluginFiles } from "./plugin-files";
+import type { SqliteDb } from "../platform/db/sqlite";
+
+const PluginHeaderSchema = Schema.fromJsonString(
+  Schema.Struct({
+    id: Schema.String,
+    name: Schema.String,
+    version: Schema.String,
+    factories: Schema.Array(Schema.Json),
+    rubrics: Schema.Array(Schema.Json),
+    arms: Schema.Array(Schema.Json),
+  }),
+);
+const decodeHeader = Schema.decodeUnknownOption(PluginHeaderSchema);
+const decodeFactory = Schema.decodeUnknownResult(VerticalFactoryCoreSchema);
+/** Only what the vertical says: a setting it leaves out is no choice of its own, so nothing is filled in. */
+const decodeReview = Schema.decodeUnknownResult(ReviewSettingsSchema.mapFields(Struct.map(Schema.toType)).mapFields(Struct.map(Schema.optionalKey)), { onExcessProperty: "error" });
+const decodeReward = Schema.decodeUnknownResult(RewardFormulaSchema);
+const decodeRubric = Schema.decodeUnknownResult(VerticalRubricSpecSchema);
+const decodeArm = Schema.decodeUnknownResult(VerticalArmSpecSchema);
+
+const jsonField = (item: Schema.Json, key: string): Schema.Json | undefined =>
+  isJsonObject(item) ? item[key] : undefined;
+
+const itemId = (item: Schema.Json, index: number): string => {
+  const id = jsonField(item, "id");
+  return typeof id === "string" ? id : `#${index}`;
+};
+
+/** Keep the items that decode; name each one that does not, and say why. */
+const decodeItems = <A>(
+  items: ReadonlyArray<Schema.Json>,
+  decode: (item: Schema.Json) => Result.Result<A, { readonly message: string }>,
+  describe: (item: Schema.Json, index: number, why: string) => string,
+  warnings: Array<string>,
+): ReadonlyArray<A> =>
+  items.flatMap((item, index) =>
+    Result.match(decode(item), {
+      onFailure: ({ message }) => {
+        warnings.push(describe(item, index, message.replace(/\s*\n\s*/g, " ")));
+        return [];
+      },
+      onSuccess: (value) => [value],
+    }),
+  );
+
+/**
+ * A workflow is code; only its name and version are data, so only those take part in the check below.
+ * Earlier versions are for workers: each run here says which version it carries out.
+ */
+const workflowAsRef = (key: string, value: object | string | number | boolean | null | undefined) =>
+  key === "previousWorkflows" ? undefined : key === "workflow" && value instanceof Object && "name" in value && "version" in value
+    ? { name: value.name, version: value.version }
+    : value;
+
+const decodeImprove = Schema.decodeUnknownOption(ImproveSchema);
+
+/** What a factory's `improve` holds, or why it cannot be used. */
+const readImprove = (given: Schema.Json, agents: VerticalFactorySpec["agents"] = []): Result.Result<Improve, string> => {
+  const improve = decodeImprove(given);
+  if (Option.isNone(improve)) return Result.fail("has an invalid improve (it takes agents, a list of names, and keep, a list of rules)");
+  const unknown = improve.value.agents.filter((name) => !agents.some((agent) => agent.name === name));
+  if (unknown.length === 0) return Result.succeed(improve.value);
+  const known = agents.map(({ name }) => name).join(", ") || "none";
+  return Result.fail(`has an improve that names "${unknown.join('", "')}", which it does not declare. Its agents: ${known}`);
+};
+
+/**
+ * Vertical modules are imported code, so their shape is checked here, item by item. A vertical
+ * is plain data, so it is checked through JSON. A broken item is skipped with a warning naming
+ * it, and a setting that makes no sense is left out, so one typo never hides a whole vertical or stores
+ * what cannot be used.
+ */
+export const checkVerticalPlugin = (
+  source: string,
+  candidate: object | undefined,
+): { readonly plugin: FactorifyVerticalPlugin | null; readonly warnings: ReadonlyArray<string> } => {
+  const header = decodeHeader(JSON.stringify(candidate ?? null, workflowAsRef));
+  if (Option.isNone(header)) {
+    return {
+      plugin: null,
+      warnings: [`${source}: export a plugin with id, name, version, factories, rubrics and arms`],
+    };
+  }
+  const { id, name, version, factories, rubrics, arms } = header.value;
+  const warnings: Array<string> = [];
+  const checkedFactories = decodeItems(
+    factories,
+    (item) =>
+      Result.map(decodeFactory(item), (core): VerticalFactorySpec => {
+        /** A setting the factory may opt in to; a wrong one is left out with a warning. */
+        const optIn = <A>(key: string, read: (given: Schema.Json) => Result.Result<A, string>, otherwise: string): A | undefined => {
+          const given = jsonField(item, key);
+          if (given === undefined) return undefined;
+          return Result.match(read(given), {
+            onFailure: (why) => {
+              warnings.push(`${source}: factory ${core.id} ${why}; ${otherwise}`);
+              return undefined;
+            },
+            onSuccess: (value) => value,
+          });
+        };
+        const improve = optIn("improve", (given) => readImprove(given, core.agents), "nothing will propose improvements to it");
+        const reward = optIn("reward", (given) => Result.mapError(decodeReward(given), ({ message }) => `has an invalid reward (${message})`), "its arms earn by score alone");
+        const review = optIn("review", (given) => Result.mapError(decodeReview(given), ({ message }) => `has an invalid review (${message})`), "its review page has the default settings");
+        return { ...core, ...(improve ? { improve } : {}), ...(reward ? { reward } : {}), ...(review ? { review } : {}) };
+      }),
+    (item, index, why) =>
+      jsonField(item, "workflow") === undefined
+        ? `${source}: factory ${itemId(item, index)} has no workflow, so nothing could carry out its runs, and was skipped`
+        : `${source}: factory ${itemId(item, index)} is not a valid factory and was skipped: ${why}`,
+    warnings,
+  );
+  const checkedRubrics = decodeItems(
+    rubrics,
+    decodeRubric,
+    (item, index, why) => `${source}: rubric ${itemId(item, index)} is not a valid rubric and was skipped: ${why}`,
+    warnings,
+  );
+  const checkedArms = decodeItems(
+    arms,
+    decodeArm,
+    (item, index, why) => `${source}: arm ${itemId(item, index)} is not a valid arm and was skipped: ${why}`,
+    warnings,
+  );
+  return {
+    plugin: { id, name, version, factories: checkedFactories, rubrics: checkedRubrics, arms: checkedArms },
+    warnings,
+  };
+};
+
+/** Write a plugin's rubrics, factories and arms. Joins the caller's transaction. */
+export const writeVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugin): { readonly pluginId: string; readonly factoriesCount: number } => {
+  const at = new Date().toISOString();
+  for (const { id, name, version, passThreshold, criteriaJson } of plugin.rubrics) {
+    upsertRubric(db.orm, { id, name, version, pass_threshold: passThreshold, criteria_json: criteriaJson, updated_at: at });
+  }
+  for (const f of plugin.factories) {
+    upsertFactory(db.orm, {
+      id: f.id,
+      name: f.name,
+      version: f.version,
+      output_type: f.outputType,
+      default_rubric_id: f.defaultRubricId,
+      approval_mode: f.approvalMode,
+      auto_approve_min_score: f.autoApproveMinScore ?? null,
+      plugin_id: plugin.id,
+      workflow_name: f.workflow.name,
+      workflow_version: f.workflow.version,
+      agents_json: JSON.stringify(f.agents ?? []),
+      reward_json: f.reward ? JSON.stringify(f.reward) : null,
+      improve_json: f.improve ? JSON.stringify(f.improve) : null,
+      updated_at: at,
+    });
+    applyVerticalReviewSettings(db.orm, { factoryId: f.id, settings: f.review, at });
+  }
+  for (const { id, factoryId, slug, status, configJson } of plugin.arms) {
+    addArm(db.orm, { id, factory_id: factoryId, slug, status, config_json: configJson, updated_at: at });
+  }
+  return { pluginId: plugin.id, factoriesCount: plugin.factories.length };
+};
+
+export const registerVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugin): Effect.Effect<ReturnType<typeof writeVerticalPlugin>, ControlPlaneError> =>
+  inTransaction(db.orm, () => writeVerticalPlugin(db, plugin));
+
+interface LoadedVerticalPlugin {
+  readonly pluginId: string;
+  readonly factoriesCount: number;
+  readonly warnings: ReadonlyArray<string>;
+}
+
+/** The plugin without the arms that its factories' agents cannot run with, each named in a warning. */
+const withoutUnusableArms = (
+  source: string,
+  plugin: FactorifyVerticalPlugin,
+  providers: ReadonlyArray<PublicProviderView>,
+): Effect.Effect<{ readonly plugin: FactorifyVerticalPlugin; readonly warnings: ReadonlyArray<string> }> =>
+  Effect.gen(function* () {
+    const warnings: Array<string> = [];
+    const arms = yield* Effect.filter(plugin.arms, (arm) => {
+      const factory = plugin.factories.find(({ id }) => id === arm.factoryId);
+      if (!factory?.workflow) return Effect.succeed(true);
+      const config = parseJsonObject(arm.configJson);
+      return checkArmAgents(factory.agents ?? [], config, providers).pipe(
+        Effect.match({
+          onSuccess: () => true,
+          onFailure: (why) => {
+            warnings.push(`${source}: arm ${arm.id} was skipped: ${why}`);
+            return false;
+          },
+        }),
+      );
+    });
+    return { plugin: { ...plugin, arms }, warnings };
+  });
+
+/** `providers` says which models and settings each provider offers, to check the arms with. */
+export const loadVerticalPluginsFromDir = (
+  db: SqliteDb,
+  verticalsDir: string,
+  providers: ReadonlyArray<PublicProviderView> = [],
+): Effect.Effect<ReadonlyArray<LoadedVerticalPlugin>, ControlPlaneError> =>
+  Effect.gen(function* () {
+    const loaded: Array<LoadedVerticalPlugin> = [];
+    for (const { source, exported, problem } of yield* importPluginFiles(verticalsDir)) {
+      if (problem !== undefined) {
+        yield* Effect.logError(problem);
+        continue;
+      }
+      const checked = checkVerticalPlugin(source, exported);
+      const usable = checked.plugin ? yield* withoutUnusableArms(source, checked.plugin, providers) : undefined;
+      const warnings = [...checked.warnings, ...(usable?.warnings ?? [])];
+      for (const warning of warnings) yield* Effect.logWarning(warning);
+      if (usable) loaded.push({ ...(yield* registerVerticalPlugin(db, usable.plugin)), warnings });
+    }
+    return loaded;
+  });

@@ -61,7 +61,7 @@ it("reports the configured rules through real Oxlint, where each problem is", as
         "// A service that throws.\nthrow new Error('bad');\nexport type Handler = () => Promise<any>;\n",
       "packages/domains/notes/src/service.test.ts":
         "export type FixtureInput = any;\n// A hidden one, which only the types show.\nexport const first: { id: string } = new Array(1)[0];\n",
-      "packages/application/src/control-plane/notes.ts":
+      "packages/application/src/workflows/notes.ts":
         "export const raw = (db: { select: () => { from: (t: object) => object } }, t: object) => db.select().from(t);\n",
       "apps/control-plane/src/index.ts": "export { notes } from '@factorify/notes';\n",
       "apps/workbench/src/page.ts": "export { eq } from 'drizzle-orm';\n",
@@ -74,7 +74,7 @@ it("reports the configured rules through real Oxlint, where each problem is", as
     expect(found.sort()).toEqual([
       "apps/control-plane/src/index.ts:1 import-boundaries",
       "apps/workbench/src/page.ts:1 import-boundaries",
-      "packages/application/src/control-plane/notes.ts:1 no-raw-db-outside-domains",
+      "packages/application/src/workflows/notes.ts:1 no-raw-db-outside-domains",
       "packages/domains/notes/src/service.test.ts:1 no-explicit-any",
       "packages/domains/notes/src/service.test.ts:3 no-unsafe-assignment",
       "packages/domains/notes/src/service.ts:2 effect-core",
@@ -91,7 +91,7 @@ it("reports the configured rules through real Oxlint, where each problem is", as
     await writeFixture(fixture, {
       "packages/domains/notes/src/service.ts": "export type Handler = () => Promise<{ id: string }>;\n",
       "packages/domains/notes/src/service.test.ts": "export type FixtureInput = { readonly id: string };\n",
-      "packages/application/src/control-plane/notes.ts": "export { notes } from '@factorify/notes';\n",
+      "packages/application/src/workflows/notes.ts": "export { notes } from '@factorify/notes';\n",
       "apps/control-plane/src/index.ts":
         "export { makeEventBus } from '@factorify/application/control-plane';\n",
       "apps/workbench/src/page.ts": "export { Effect } from 'effect';\n",

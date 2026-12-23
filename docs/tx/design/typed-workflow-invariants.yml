@@ -28,7 +28,7 @@ architecture: |
     memory and against the control plane's.
   - packages/sdk (`/engine`): calls the workflow from the top, answers finished entries from the
     journal, runs the others and decides when to let go of the run.
-  - packages/application/src/control-plane/run-workflow: the only writer of the journal. Each call
+  - packages/application/src/workflows/run-workflow: the only writer of the journal. Each call
     from a worker is one transaction.
   - packages/domains/hosts/src/worker-queues.ts: worker queues, and what each uses up.
   - packages/domains/hosts/src/resource-plan.ts: when a task may start, decided for each resource.
@@ -70,7 +70,7 @@ invariants:
     rule: "The control plane shall save at most one outcome for each live entry of a run: when an entry that has finished is finished again, by the same attempt or another, it shall keep the first outcome, answer with it, and change nothing but the cost ledger (INV-WF-007)."
     enforcement: integration_test
     subsystem: journal
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-002
     rule: "When a workflow reaches an entry the journal holds as finished, the engine shall answer with the saved outcome, a failure included, and shall not run its handler or ask for it again."
     enforcement: integration_test
@@ -90,22 +90,22 @@ invariants:
     rule: "When a step finishes, the control plane shall save its outcome, cost, score, blockers and file in one transaction, and shall refuse a value of more than 262,144 characters of JSON."
     enforcement: integration_test
     subsystem: journal
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-006
     rule: "The control plane shall accept open, start, finish, stop, ask, leave and finish-run only from the worker holding the run's unexpired lease for the attempt it names, also before the lease has been swept, and shall answer any other caller with conflict, changing nothing but the cost ledger; on a conflict the engine shall start nothing more in that attempt."
     enforcement: integration_test
     subsystem: leases
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-007
     rule: "The control plane shall record what a step cost exactly once for each run, attempt and step, however often it is reported, and also when the step failed, will be retried, was stopped before it ended, or was reported after the lease was lost."
     enforcement: integration_test
     subsystem: leases
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-008
     rule: "When a step fails with a retryable failure and the run has attempts left, the control plane shall save no outcome for it and queue the run again after the retry backoff; the next attempt shall do that step again and keep every finished entry."
     enforcement: integration_test
     subsystem: retries
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-009
     rule: "When a step fails and its failure is not retryable, or no attempts are left, the control plane shall save the failure as the step's outcome, and the engine shall give the workflow a StepFailed with the step's name, signature and message, which the workflow may catch."
     enforcement: integration_test
@@ -115,7 +115,7 @@ invariants:
     rule: "The retry limit shall count only failed and timed-out attempts since the run last finished a step or an eval, or was last resumed by an operator, whichever came later. A step's note shall not count as a finished step, and neither shall a review, a timer, a signal or a child run. An attempt that ended in any other way, such as by waiting, by moving to another worker or because its worker was stopped (INV-DISPATCH-009), shall not count. One that found no room at a provider shall not count for a day (INV-DISPATCH-086)."
     enforcement: integration_test
     subsystem: retries
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-011
     rule: "The engine shall leave a run only when every branch waits, needs another worker or must retry, and every step it started has ended, with the result of each that finished and the cost of each that was stopped already reported; it shall leave at most once in an attempt and make no other call for the run after it. A step that was stopped at no cost, or that must start again on another worker, has no result to report."
     enforcement: integration_test
@@ -130,57 +130,57 @@ invariants:
     rule: "When a worker leaves a run to wait, the control plane shall check the waits it names in the transaction that takes the run off the worker, and shall queue the run at once if any is ready; an answer that comes later shall queue the run once. No order of answer and leave may leave the run waiting for something it already has."
     enforcement: integration_test
     subsystem: leaving
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-014
     rule: "When a wait is asked for the first time, the control plane shall start it: set the timer, record the review, which the factory's rule may approve at once, listen for the signal or create the child run. Asking again, in any attempt, shall start nothing and shall not move a timer's end. A review shall be put to people when the run is put down to wait for it, not before, and a run shall have at most one pending gate for each review."
     enforcement: integration_test
     subsystem: waits
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-015
     rule: "A review shall finish only by an approval, of a person or of the factory's rule, and its value shall say which; when a person rejects the work, the control plane shall end the run as rejected, and shall not call the workflow again unless a person resumes the run, which asks for the review again."
     enforcement: integration_test
     subsystem: waits
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-016
     rule: "A timer shall be ready once its duration has passed since it was first asked for, never earlier, whatever restarts in between."
     enforcement: integration_test
     subsystem: waits
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-017
     rule: "When a workflow waits for a signal, the control plane shall give it the oldest signal of that name the run has not used, one sent before the workflow asked included, and shall give each signal to one entry only."
     enforcement: integration_test
     subsystem: waits
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-018
     rule: "A child entry shall have exactly one child run, which carries on without its parent's worker, or none when it may not be started, and then the entry shall finish at once as failed (child_refused). When the child ends, however it ends, the entry shall finish with the child's value if it passed and with a failure if it did not. A child run may have a second entry when the first did not pass and its parent was resumed (INV-DUR-059), but never two that wait at once."
     enforcement: integration_test
     subsystem: waits
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-019
     rule: "When a reviewer sends a run back to a finished entry X, the control plane shall forget X and every entry whose started_seq is greater than X's finished_seq, and keep every other finished entry; if X is not a finished entry of the run that still stands, or is a step's note, it shall refuse with bad_request and change nothing."
     enforcement: integration_test
     subsystem: rewind
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-020
     rule: "When a run that ended without passing is run again, the control plane shall also forget its failed entries, whether or not a step is named; those of a run that passed or had not ended shall stay, unless they come after the step it goes back to. INV-DUR-020 says how entries are forgotten."
     enforcement: integration_test
     subsystem: rewind
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-021
     rule: "When a run is sent back to a step, the control plane shall give that step alone the note and the value it had before, on every attempt until it finishes well, also when the run is sent back to another step meanwhile."
     enforcement: integration_test
     subsystem: rewind
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-022
     rule: "When a reviewer sends a run back without naming a step, the control plane shall use the review's `rewindTo`, and otherwise the step that finished last before the review began."
     enforcement: integration_test
     subsystem: rewind
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-024
     rule: "When a worker claims, the control plane shall never lease it a run whose pinned workflow is not in the worker's list, and shall go on to the next run it can take."
     enforcement: integration_test
     subsystem: versions
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-025
     rule: "If two different workflows a worker is given have the same name and version, then the registry shall refuse them, naming the name and version they share, before the worker claims anything."
     enforcement: integration_test
@@ -190,17 +190,17 @@ invariants:
     rule: "When a run leaves because its next step needs other capabilities, the control plane shall record them on the run and queue it without a backoff, shall lease it only to a worker that registered all of them and has room in each, and shall clear them when it is claimed."
     enforcement: integration_test
     subsystem: capabilities
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-027
     rule: "When the workflow returns a value, the control plane shall end the run as passed, unless the last eval that finished with a score turned the work down (a score below the pass mark the run was created with, or a blocker) and no review was approved after it: then it shall end the run as failed, naming that eval, its score and the pass mark. An eval that failed gives no verdict, so the one before it still counts."
     enforcement: integration_test
     subsystem: ending
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-028
     rule: "When the workflow fails, the control plane shall end the run as failed with the error's signature and message and shall not retry it."
     enforcement: integration_test
     subsystem: ending
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-029
     rule: "When a run's cancellation was requested, the control plane shall start no other step or wait of it and create no child run, the engine shall stop the steps under way, and the control plane shall end the run as cancelled whatever the attempt reports."
     enforcement: integration_test
@@ -245,7 +245,7 @@ invariants:
     rule: "A score shall be optional: a run whose workflow finishes without a verdict passes, and a review of an `auto_approve` factory approves it, unless the factory sets `autoApproveMinScore`. When the metric `score` is recorded later, the control plane shall make it the run's score and correct the arm's reward for a passed run, without changing the run's status."
     enforcement: integration_test
     subsystem: checks
-    test_ref: packages/application/src/control-plane/use-cases/run-telemetry.test.ts
+    test_ref: packages/application/src/features/run-telemetry/use-cases.test.ts
   - id: INV-WF-038
     rule: "A replay shall hand out finished entries one at a time in the order they finished, and an attempt shall be told of a wait that ended before any step that finished after it, so a race has the same winner every time. When the answer to a save is lost, that attempt shall hand the workflow nothing more: only a replay knows what was kept first."
     enforcement: integration_test
@@ -265,12 +265,12 @@ invariants:
     rule: "A run shall count as at most one trial of its arm, by how it last ended: when a person resumes a run that passed or failed, the control plane shall take back the trial, the success and the reward it had counted, and count it again when it ends again. It shall never take back more than decay has left."
     enforcement: integration_test
     subsystem: checks
-    test_ref: packages/application/src/control-plane/run-workflow/arm-reward.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/arm-reward.test.ts
   - id: INV-WF-042
     rule: "When entries of a run are forgotten, the run's score and blockers shall become those of the last verdict that still stands, or none, so that a later end is not judged or rewarded by a score of work that was thrown away. A run that ends keeps the score it has, also one a person gave it after its last verdict."
     enforcement: integration_test
     subsystem: checks
-    test_ref: packages/application/src/control-plane/run-workflow/arm-reward.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/arm-reward.test.ts
   - id: INV-WF-043
     rule: "When a step publishes a file, the control plane shall have it on record before the step goes on, with its hash and size, whether or not the step returns it. A file on record shall be served for good, also when the run's history was deleted. A picture, video or sound that only an older worker's labels name shall be served while that history is kept."
     enforcement: integration_test
@@ -285,17 +285,17 @@ invariants:
     rule: "An arm's reward shall equal the sum of what its runs have earned, but for decay. When a run passes, and when the metric `score` or one its factory's reward formula names is recorded for a passed run, the control plane shall calculate the run's reward from everything known and change the arm by the difference in the same transaction, whatever the order the metrics come in, how often one comes, and whether the formula changed since. What was measured before the run last went back to do finished work again shall not count. A number that is not finite shall never reach the arm, and a factory without a formula shall earn by its score alone."
     enforcement: integration_test
     subsystem: checks
-    test_ref: packages/application/src/control-plane/run-workflow/reward-formula.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/reward-formula.test.ts
   - id: INV-WF-050
     rule: "The control plane shall delete a local file only after R2 has returned the same bytes as the file and every record of it, in one transaction, names the copy in R2; a file that no record of its run names shall be recorded then. A file that differs from its recorded hash, that changes meanwhile, or whose name in R2 is taken by other bytes shall stay as it is, and a move that stopped at any point shall be finished by a later pass."
     enforcement: integration_test
     subsystem: files
-    test_ref: packages/application/src/control-plane/local-files.test.ts
+    test_ref: packages/application/src/workflows/local-files.test.ts
   - id: INV-WF-051
     rule: "The control plane shall move only regular files that it finds, without following a link, in the attempt and attachment folders of a run that is closed and has no open run in its tree, and never a file that another run or record names but for its case or the way its letters are composed. It shall check this before it reads the file and again in the transaction that updates the records."
     enforcement: integration_test
     subsystem: files
-    test_ref: packages/application/src/control-plane/local-files.test.ts
+    test_ref: packages/application/src/workflows/local-files.test.ts
   - id: INV-WF-052
     rule: "A published file that moved to R2 shall be served at the address it had, and a step that is given its journalled `file://` address as a reference shall still read it, also when the run was sent back after it closed. When the run ends with that file again, it shall not be recorded a second time. A control plane without the settings that reach the file shall say where it is, as an error of the server."
     enforcement: integration_test
@@ -305,7 +305,7 @@ invariants:
     rule: "While move_local_files_to_r2 is off, or R2 is not set up, the control plane shall leave every local file and its records as they are."
     enforcement: integration_test
     subsystem: files
-    test_ref: packages/application/src/control-plane/local-files.test.ts
+    test_ref: packages/application/src/workflows/local-files.test.ts
   - id: INV-WF-054
     rule: "An agent that a step gives tools shall be able to call them while it answers, with input that was checked against the tool's schema first. When the input does not fit, or the tool fails or crashes, the agent shall be told why and the step shall go on. A replay of a finished step shall call none of them again."
     enforcement: integration_test
@@ -385,7 +385,7 @@ invariants:
     rule: "The run in memory that tests of workflows use shall answer every journal call as the control plane does in the same state: both shall pass one shared suite of journal rules, which says what the steps, costs, retries, waits, reviews, signals, rewinds, cancellations and ends of a run come to, and that a worker may die at any call."
     enforcement: integration_test
     subsystem: journal
-    test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/conformance.test.ts
   - id: INV-WF-091
     rule: "While a worker holds a run, it shall keep its machine from falling asleep by itself, with one program of the system for all its runs: `caffeinate` on macOS and `systemd-inhibit` on Linux. It shall stop that program when its last run has ended, and tell it to end with the worker's process. Where there is no such program the worker shall go on without it."
     enforcement: integration_test
@@ -415,7 +415,7 @@ invariants:
     rule: "When a run has 5,000 entries that were not forgotten, notes included, the journal shall refuse to start another, naming the limit, and shall still start, finish and answer the ones it has. From 1,000 on, the run's diagnosis shall say how many there are."
     enforcement: integration_test
     subsystem: journal
-    test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/conformance.test.ts
   - id: INV-WF-092
     rule: "When a test replays a run's history through a workflow with `replayRun`, no step shall be carried out, and the answer shall name the earliest finished entry that was left out, what the workflow asks for next, and what the run would fail with."
     enforcement: integration_test
@@ -430,27 +430,27 @@ invariants:
     rule: "When a step starts that an earlier attempt started and did not finish, also when the run ended or was sent back meanwhile or the step was failed with worker_lost and the run resumed, the control plane shall say so, a handler shall be able to see it, and an agent that does the step, or answers an operator in it, shall be told that an earlier try may have left work behind."
     enforcement: integration_test
     subsystem: journal
-    test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/conformance.test.ts
   - id: INV-WF-086
     rule: "When several timers of one run are due and not finished yet, the control plane shall finish them in the order of their time, whether the clock sweep, a wait that is asked for, a signal that is sent or a worker that leaves the run is the first to look at one. A timer that is due when a signal comes shall finish before the wait which that signal answers. A decision on a review that is still open shall be taken all the same."
     enforcement: integration_test
     subsystem: waits
-    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-087
     rule: "The events and the span of a step shall hold ids, states, times, costs, scores, error signatures and the address and hash of a file it made, and never a prompt, an answer or an input. If one of them cannot be written, then the control plane shall log that, and the step shall start or keep its outcome as if it had been."
     enforcement: integration_test
     subsystem: journal
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-088
     rule: "When a worker sends the same start, finish, stop, ask, leave or finish-run of an attempt again, the control plane shall change and announce nothing more than the first call did. A finished step shall answer with its first outcome, a wait with how it stands now, and a call whose attempt has ended with conflict."
     enforcement: integration_test
     subsystem: journal
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-WF-089
     rule: "When a step has noted something under a key, the control plane shall keep the note through a crash, a retry, a rerun and a send-back to that step, and the engine shall give it to every later attempt at the step and shall not do the noted work again under that key. What was not saved is no note."
     enforcement: integration_test
     subsystem: journal
-    test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/conformance.test.ts
   - id: INV-WF-090
     rule: "While a turn runs that an agent's key pays for, the worker shall keep on its disk what the agent has said it cost so far, whether the agent names a running total or the cost of each part, and when the turn ends or is cut short the step shall report that cost once."
     enforcement: integration_test
@@ -480,7 +480,7 @@ invariants:
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test
     subsystem: engine
-    test_ref: packages/application/src/control-plane/run-workflow/histories.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/histories.test.ts
 
 failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."

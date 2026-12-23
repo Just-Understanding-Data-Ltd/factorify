@@ -3,7 +3,7 @@ import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core
 /**
  * Tables of the control plane's SQLite database. Property keys equal the column names, so a selected row is the
  * snake_case record the control-plane HTTP API already serves. The columns, defaults and indexes
- * match the hand-written DDL in packages/application/src/control-plane/db/migrations.ts, which
+ * match the hand-written DDL in packages/application/src/platform/db/migrations.ts, which
  * drizzle-parity.test.ts checks until Drizzle migrations own this database. The DDL sorts
  * recorded_at DESC in both heartbeat indexes; SQLite scans an index in either direction, so these
  * declarations list the columns only, and a Drizzle baseline migration would have to add the direction.

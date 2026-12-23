@@ -20,16 +20,18 @@ goals:
   - Schedules fire each slot at most once, and after an outage the latest one if it is within the catch-up window, pushes are idempotent, reads never write, and closed history is pruned while immutable logs are kept.
 
 architecture: |
-  Checks live in domain services under packages/domains/* and in use cases under
-  packages/application/src/control-plane. apps/control-plane and packages/worker are thin adapters.
+  Checks live in domain services under packages/domains/* and in packages/application.
+  apps/control-plane and packages/worker are thin adapters.
 
-  In packages/application/src/control-plane:
-  - db/execution-repo.ts: the transactions that claim a run, renew its lease and release it
+  What a worker must send and what it is told is in packages/application/src/features/workers and
+  platform/schemas.ts (INV-DISPATCH-001, 005).
+
+  In packages/application/src/workflows:
+  - dispatch.ts: the transactions that claim a run, renew its lease and release it
     (INV-DISPATCH-002 to 009).
   - claim-rules.ts: what a claim asks of a worker, which the diagnosis of a run gives as its reasons
     (INV-DISPATCH-006, 007).
   - diagnosis: why a run or a queue does not move, and which workflow versions are missing (INV-DISPATCH-052).
-  - use-cases/workers.ts and schemas.ts: what a worker must send and what it is told (INV-DISPATCH-001, 005).
   - queues-andon.ts: completions and pushes (INV-DISPATCH-010, 011, 022, 026, 037).
   - queue-limit.ts: what a finished attempt says about its queue's limit, and which failures are an
     overload (INV-DISPATCH-032 to 036).
@@ -78,72 +80,72 @@ invariants:
     rule: "Every call by which a worker renews, opens, carries out, leaves or ends a run it claimed, or sends a file for it, shall carry the attempt number from its claim, and the control plane shall refuse one without it with bad_request, changing nothing. With another attempt's number a renewal shall be answered renewed false and any other call shall be refused with conflict, changing nothing of the run but the spend it reports (INV-DISPATCH-011). What a worker writes to a run's conversations may name it (INV-DISPATCH-063), and an enrichment names none."
     enforcement: integration_test
     subsystem: leases
-    test_ref: packages/application/src/control-plane/use-cases/workers.test.ts
+    test_ref: packages/application/src/features/workers/use-cases.test.ts
   - id: INV-DISPATCH-002
     rule: "If a renewal arrives at or after the run's lease_expires_at, then the control plane shall refuse it (renewed false) and leave lease_expires_at unchanged, even when the reaper has not yet reclaimed the run."
     enforcement: integration_test
     subsystem: leases
-    test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
+    test_ref: packages/application/src/workflows/dispatch.test.ts
   - id: INV-DISPATCH-003
     rule: "When a run is claimed, the control plane shall open one run_activities attempt record (attempt number, worker id, started_at) in the claim transaction; when that attempt completes, is released or is reclaimed, it shall close the record with its outcome and write one per-run event naming the attempt, the previous worker and the outcome (released when its worker was stopped, requeued or dead_lettered when its lease was lost, retried, cancelled, passed or failed) in the same transaction."
     enforcement: integration_test
     subsystem: leases
-    test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
+    test_ref: packages/application/src/workflows/dispatch.test.ts
   - id: INV-DISPATCH-004
     rule: "When the reaper or a deregistration releases a run that holds a pending cancel request, the control plane shall transition it to cancelled with reason cancel_requested instead of requeueing or dead-lettering it."
     enforcement: integration_test
     subsystem: leases
-    test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
+    test_ref: packages/application/src/workflows/dispatch.test.ts
   - id: INV-DISPATCH-005
     rule: "When a lease renewal is answered, the control plane shall return the TTL it granted, the new lease_expires_at and cancelRequested, which is true exactly when the run holds a pending cancel request."
     enforcement: integration_test
     subsystem: leases
-    test_ref: packages/application/src/control-plane/use-cases/workers.test.ts
+    test_ref: packages/application/src/features/workers/use-cases.test.ts
   - id: INV-DISPATCH-006
     rule: "When a worker claims, the control plane shall never lease it a run whose required_capabilities name one the worker did not register or has no room in, and shall skip that run for the next claimable one; a run that names none may go to any worker that has its workflow."
     enforcement: integration_test
     subsystem: workers
-    test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
+    test_ref: packages/application/src/workflows/dispatch.test.ts
   - id: INV-DISPATCH-007
     rule: "If a worker already holds as many running leases as its registered max_concurrency, then the control plane shall return no job to its claim and change nothing."
     enforcement: integration_test
     subsystem: workers
-    test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
+    test_ref: packages/application/src/workflows/dispatch.test.ts
   - id: INV-DISPATCH-008
     rule: "When a worker claims, the control plane shall skip every queue that already has max_concurrency running runs or whose billed spend since UTC midnight has reached its spend_cap_millicents, and shall lease from the next eligible queue or return no job."
     enforcement: integration_test
     subsystem: workers
-    test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
+    test_ref: packages/application/src/workflows/dispatch.test.ts
   - id: INV-DISPATCH-009
     rule: "When a lease is lost (it expired, or its worker sent no heartbeat) and the run is requeued, the control plane shall set not_before to now plus min(max_interval, initial_interval x coefficient^(made - 1)), where made is how many of its attempts count (INV-WF-010), this one and those that found no room at a provider (INV-DISPATCH-086) included, and claim shall not lease a queued run whose not_before is later than now. When a worker that is stopped hands a run back, by deregistering or by a completion that says worker_shutdown, the control plane shall queue the run with no wait, however many tries it has used."
     enforcement: integration_test
     subsystem: retries
-    test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
+    test_ref: packages/application/src/workflows/dispatch.test.ts
   - id: INV-DISPATCH-010
     rule: "Unless the run holds a pending cancel request, which ends it cancelled whatever is reported (INV-DUR-007), or the worker reports that it was stopped (INV-DISPATCH-009), when a worker completes an attempt with ok false and retryable true and fewer than max_attempts of the run's attempts count, this one included (INV-WF-010), the control plane shall requeue the run with the retry backoff and record the failure on the attempt; when retryable is false or absent, or the limit is reached, it shall fail the run at once."
     enforcement: integration_test
     subsystem: retries
-    test_ref: packages/application/src/control-plane/queues-andon.test.ts
+    test_ref: packages/application/src/workflows/queues-andon.test.ts
   - id: INV-DISPATCH-011
     rule: "If a completion arrives at or after the run's lease_expires_at, then the control plane shall refuse it with conflict, leave the run's status unchanged, and still record the attempt's spend once."
     enforcement: integration_test
     subsystem: leases
-    test_ref: packages/application/src/control-plane/queues-andon.test.ts
+    test_ref: packages/application/src/workflows/queues-andon.test.ts
   - id: INV-DISPATCH-012
     rule: "When a control-plane call fails, the worker runtime policy shall retry only network errors and HTTP 408, 425, 429 and 5xx, and shall stop at once on every other 4xx status."
     enforcement: integration_test
     subsystem: worker-runtime
-    test_ref: packages/application/src/control-plane/worker-runtime.test.ts
+    test_ref: packages/application/src/workflows/worker-runtime.test.ts
   - id: INV-DISPATCH-013
     rule: "When a renewal grants a TTL, the worker runtime policy shall schedule the next renewal no later than one third of the granted TTL, whatever interval is configured."
     enforcement: integration_test
     subsystem: worker-runtime
-    test_ref: packages/application/src/control-plane/worker-runtime.test.ts
+    test_ref: packages/application/src/workflows/worker-runtime.test.ts
   - id: INV-DISPATCH-014
     rule: "When the worker stops, the runtime policy shall bound drain wait, abort wait and the deregister call so their sum plus a one second margin stays within the service manager's stop timeout (launchd's 20 seconds by default)."
     enforcement: integration_test
     subsystem: worker-runtime
-    test_ref: packages/application/src/control-plane/worker-runtime.test.ts
+    test_ref: packages/application/src/workflows/worker-runtime.test.ts
   - id: INV-DISPATCH-015
     rule: "If an attempt's abort signal fires before its agent process is spawned, then the worker runtime shall never spawn it. It shall report a cancelled attempt always, and one that lost its lease or was stopped with its worker only when it still owes spend (INV-DISPATCH-016)."
     enforcement: integration_test
@@ -158,7 +160,7 @@ invariants:
     rule: "When the worker prepares the folder a run's steps work in, the runtime policy shall key it by control plane and run id alone, so that a later step or attempt on that machine finds the files an earlier one left until the folder is swept, and no two runs share one, and shall refuse an unsafe run id. The sweep, which removes folders that nothing has touched for a week, shall count the start of a step as a touch."
     enforcement: integration_test
     subsystem: worker-runtime
-    test_ref: packages/application/src/control-plane/worker-runtime.test.ts
+    test_ref: packages/application/src/workflows/worker-runtime.test.ts
   - id: INV-DISPATCH-018
     rule: "When a step asks its agent and the latest message of that step's conversations is an operator's that waits for an answer, with text or with attachments alone, the worker runtime shall have that message answered, once, in place of one of the step's own questions, and shall leave the messages for other steps alone."
     enforcement: integration_test
@@ -168,97 +170,97 @@ invariants:
     rule: "When the scheduler fires a schedule automatically, the control plane shall recheck inside the firing transaction that the schedule still exists, is active and is due (next_run_at at or before now, or a buffered fire with no active runs), and shall create no runs otherwise."
     enforcement: integration_test
     subsystem: schedules
-    test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
+    test_ref: packages/application/src/workflows/workflow-schedules.test.ts
   - id: INV-DISPATCH-020
     rule: "When slots of an active schedule are due, the control plane shall take the latest and skip it only if that slot itself is older than the catch-up window, and shall count every earlier one in skipped_runs (at most 1,000 at a time). It shall record what it did (as schedule_missed when the latest was too old) in the transaction that sets next_run_at to the first slot after now that it has not fired yet."
     enforcement: integration_test
     subsystem: schedules
-    test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
+    test_ref: packages/application/src/workflows/workflow-schedules.test.ts
   - id: INV-DISPATCH-021
     rule: "When a cancel_other schedule fires while earlier runs are open, the control plane shall cancel them through the run cancellation of durable-execution-invariants (queued runs cancelled, running runs given a cancel request), with reason schedule_overlap and actor system:scheduler, in the firing transaction, and shall create the new runs only once none of the earlier ones is open."
     enforcement: integration_test
     subsystem: schedules
-    test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
+    test_ref: packages/application/src/workflows/workflow-schedules.test.ts
   - id: INV-DISPATCH-022
     rule: "When a queue push names a runId that already exists, the control plane shall report it as a duplicate and create nothing if the existing run has the same factory, input hash and, when the push names an arm, that arm, and shall refuse the whole batch with conflict naming the id otherwise, never failing with a server error. A new id that differs from another run's only in case, in a push or for a child run, shall be refused with conflict, since a disk may keep both runs' files in one folder. When the runId is new, INV-DISPATCH-026 says whether the input is queued."
     enforcement: integration_test
     subsystem: api-idempotency
-    test_ref: packages/application/src/control-plane/queues-andon.test.ts
+    test_ref: packages/application/src/workflows/queues-andon.test.ts
   - id: INV-DISPATCH-023
     rule: "When any registered use case whose HTTP method is GET runs against a seeded control-plane database, the control plane shall leave every table's rows unchanged and shall answer it while another connection holds the database's write lock."
     enforcement: integration_test
     subsystem: api-idempotency
-    test_ref: packages/application/src/control-plane/use-cases/read-only.test.ts
+    test_ref: packages/application/src/read-only.test.ts
   - id: INV-DISPATCH-024
     rule: "When retention runs, the control plane shall delete workflow_journal, workflow_signals, run_activities and run_spans rows only for runs in a terminal status whose updated_at is older than the retention period, and shall never delete a row belonging to a non-terminal run. The run itself, the records of its files and what was decided on it shall be kept. An open parent shall still replay with the result of a child whose history was deleted."
     enforcement: integration_test
     subsystem: retention
-    test_ref: packages/application/src/control-plane/db/run-retention.test.ts
+    test_ref: packages/application/src/workflows/run-retention.test.ts
   - id: INV-DISPATCH-025
     rule: "The control plane shall keep factory_events, audit_log and spend_entries immutable: their triggers reject every UPDATE and DELETE, and retention never targets them. A correction of what was spent shall be a new row."
     enforcement: integration_test
     subsystem: retention
-    test_ref: packages/application/src/control-plane/db/run-retention.test.ts
+    test_ref: packages/application/src/workflows/run-retention.test.ts
   - id: INV-DISPATCH-026
     rule: "When a queue push repeats the factory and input of earlier runs, under a new runId or none, the control plane shall skip it as a duplicate and name one of those runs while any of them is open, passed or rejected, and shall queue it as a new run when every one of them failed, timed out, or was cancelled or terminated. When the push names an arm, only the runs of that arm shall count, so that the same input can be made once with each arm."
     enforcement: integration_test
     subsystem: api-idempotency
-    test_ref: packages/application/src/control-plane/queues-andon.test.ts
+    test_ref: packages/application/src/workflows/queues-andon.test.ts
   - id: INV-DISPATCH-027
     rule: "When an operator resumes a run from a stage, the control plane shall leave the run in its own queue and that queue's status and failure count unchanged, so a run resumed on a paused queue waits until the queue itself is resumed."
     enforcement: integration_test
     subsystem: workers
-    test_ref: packages/application/src/control-plane/workflow-engine.test.ts
+    test_ref: packages/application/src/workflows/workflow-engine.test.ts
   - id: INV-DISPATCH-028
     rule: "Every slot of an active schedule shall be fired, buffered or counted in skipped_runs. A schedule shall hold one buffered slot at most, count a further one, and drop the one it holds neither for a run started by hand nor for a slot that falls due, except that under cancel_other the newer slot takes its place and it is counted; saving it with the timing it already has shall keep its due slot; and one that cannot be fired shall stay due without holding back the others."
     enforcement: integration_test
     subsystem: schedules
-    test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
+    test_ref: packages/application/src/workflows/workflow-schedules.test.ts
   - id: INV-DISPATCH-029
     rule: "When a signed webhook delivery arrives, the control plane shall take it once per trigger. It is a duplicate when what its signature covers was taken before, however that is split into an id and a body, so that a captured delivery cannot be replayed under another id. It is also a duplicate when its delivery id was taken before, whatever its body, so that a sender that changes a body and tries again makes no second run. One body shall be taken again for each new delivery id when the signature covers `<delivery id>.<body>`. An operator's test shall not use up a real delivery."
     enforcement: integration_test
     subsystem: webhooks
-    test_ref: packages/application/src/control-plane/db/webhook-triggers.test.ts
+    test_ref: packages/application/src/workflows/webhook-triggers.test.ts
   - id: INV-DISPATCH-030
     rule: "If a caller sends an event that records what the control plane itself did (a run's transitions, resets, cancel requests and attempts, or a retention pass), then the control plane shall refuse it: retry limits, execution timeouts and retention are decided by those events."
     enforcement: integration_test
     subsystem: events
-    test_ref: packages/application/src/control-plane/use-cases/operations.test.ts
+    test_ref: packages/application/src/operations.test.ts
   - id: INV-DISPATCH-031
     rule: "While a per-run spend cap is enforced, the control plane shall count what the running runs may still spend under it against the daily cap and against their queue's cap when a worker claims, so that runs claimed together cannot pass those caps together; at most the last run claimed can pass one. When a step starts, the control plane shall say which leaves the run the least, its own cap, what is left of the day's or what is left of its queue's, and how much that is, and the worker shall check every paid call against what it was told last and refuse one that would pass it, naming the cap. Runs that go on at the same time can still pass a cap of the day by what each buys within one step."
     enforcement: integration_test
     subsystem: workers
-    test_ref: packages/application/src/control-plane/run-workflow/spend-caps.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/spend-caps.test.ts
   - id: INV-DISPATCH-032
     rule: "While queues are adaptive, the control plane shall keep each queue's limit between its min_concurrency (at least 1) and its max_concurrency, whatever runs report and however the bounds change, and shall lease a run only while fewer of the queue's runs than that limit are running. A queue that keeps failing the same way runs one at a time all the same (INV-DISPATCH-037), which leaves its limit alone."
     enforcement: integration_test
     subsystem: queues
-    test_ref: packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/adaptive-queues.test.ts
   - id: INV-DISPATCH-033
     rule: "While adaptive queues are switched off, the control plane shall admit runs up to max_concurrency, or one at a time as INV-DISPATCH-037 says, and shall leave every queue's limit, streak, cooldown and last signal as they are."
     enforcement: integration_test
     subsystem: queues
-    test_ref: packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/adaptive-queues.test.ts
   - id: INV-DISPATCH-034
     rule: "When runs that were claimed before a queue's limit last came down fail with a congestion signal, or any run does within the cooldown, the control plane shall not lower the limit again."
     enforcement: integration_test
     subsystem: queues
-    test_ref: packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/adaptive-queues.test.ts
   - id: INV-DISPATCH-035
     rule: "When an attempt ends, the control plane shall adjust its queue's limit at most once, in the transaction that ends the attempt, however often its end is reported, and shall not lower it when a run fails with what its child run failed with."
     enforcement: integration_test
     subsystem: queues
-    test_ref: packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/adaptive-queues.test.ts
   - id: INV-DISPATCH-036
     rule: "While queues are adaptive, the control plane shall not count a failed attempt that says the outside is overloaded towards slowing its queue (INV-DISPATCH-037), nor take it for the end of another failure, when its run will be tried again; a run that fails for good shall count."
     enforcement: integration_test
     subsystem: queues
-    test_ref: packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/adaptive-queues.test.ts
   - id: INV-DISPATCH-037
     rule: "When the same failure ends andon_consecutive_failures attempts of a queue in a row, the control plane shall raise an alert in the transaction that ends the last of them, so that no such completion is recorded without it, and shall lease one run of that queue at a time until one passes or fails otherwise, and shall leave the queue active: only an operator pauses a queue, and a failure ends its own run alone."
     enforcement: integration_test
     subsystem: queues
-    test_ref: packages/application/src/control-plane/queues-andon.test.ts
+    test_ref: packages/application/src/workflows/queues-andon.test.ts
   - id: INV-DISPATCH-038
     rule: "A schedule's slots shall be the clock times of its own time zone, UTC when it names none, whatever the time zone of the machine."
     enforcement: integration_test
@@ -273,52 +275,52 @@ invariants:
     rule: "When a schedule is due while a run it started is open, one that sleeps or waits for a person included, the control plane shall count the slot as skipped under skip, keep it waiting under buffer_one until no run of the schedule is open, and start its runs at once under allow."
     enforcement: integration_test
     subsystem: schedules
-    test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
+    test_ref: packages/application/src/workflows/workflow-schedules.test.ts
   - id: INV-DISPATCH-041
     rule: "While a schedule is paused the control plane shall fire none of its slots. When it is resumed, the next to fire shall be the first slot after that moment; those in between, and one that was waiting when it was paused, shall be neither fired nor counted."
     enforcement: integration_test
     subsystem: schedules
-    test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
+    test_ref: packages/application/src/workflows/workflow-schedules.test.ts
   - id: INV-DISPATCH-042
     rule: "When two control planes have one database open, each slot of a schedule shall be fired once and each run leased to one worker at a time."
     enforcement: integration_test
     subsystem: schedules
-    test_ref: packages/application/src/control-plane/maintenance.test.ts
+    test_ref: packages/application/src/workflows/maintenance.test.ts
   - id: INV-DISPATCH-050
     rule: "While a worker is online or draining and was heard of within workers.leaseReclaimTtlSec, the control plane shall refuse to register another process under its name, with a message that says to stop that one or to give this one a name of its own, and nothing that the other process asks shall change the worker's registration or its runs. A process that is refused shall wait: it registers once the name is free, and ends when the worker is heard of again. No caller shall be refused when it, or the worker that is registered, does not say which process it is, as workers from before this rule do not."
     enforcement: integration_test
     subsystem: workers
-    test_ref: packages/application/src/control-plane/use-cases/workers.test.ts
+    test_ref: packages/application/src/features/workers/use-cases.test.ts
   - id: INV-DISPATCH-051
     rule: "When a run's lease is lost and no attempts are left, the control plane shall save the failure worker_lost as the outcome of each step the lost attempt had started and not finished, notes aside, and queue the run once more after the first backoff, so that its workflow can catch the failure or compensate; a run that ends with that failure shall count for neither its arm nor its queue. If the attempt had no such step, the control plane shall end the run as failed with max_attempts_exceeded."
     enforcement: integration_test
     subsystem: retries
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-DISPATCH-052
     rule: "While a run that waits is pinned to a workflow version that no online worker lists, the diagnosis of the system shall name that version and the runs that need it, and the diagnosis of the run shall say so. When an update restarts workers, it shall first name each version that a run which is not over needs and that no worker will have afterwards."
     enforcement: integration_test
     subsystem: diagnosis
-    test_ref: packages/application/src/control-plane/diagnosis/system-diagnosis.test.ts
+    test_ref: packages/application/src/workflows/diagnosis/system-diagnosis.test.ts
   - id: INV-DISPATCH-053
     rule: "When workers claim, the control plane shall lease a queued run to one of them only, and never to one that is offline or draining."
     enforcement: integration_test
     subsystem: workers
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-DISPATCH-055
     rule: "When a completion of an attempt that the run had is sent more than once, also after its lease was lost, the control plane shall record what it cost once."
     enforcement: integration_test
     subsystem: spend
-    test_ref: packages/application/src/control-plane/queues-andon.test.ts
+    test_ref: packages/application/src/workflows/queues-andon.test.ts
   - id: INV-DISPATCH-056
     rule: "While [spend] enforced is true and what was billed since UTC midnight has reached daily_utc_max_millicents, the control plane shall lease no run."
     enforcement: integration_test
     subsystem: spend
-    test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
+    test_ref: packages/application/src/workflows/dispatch.test.ts
   - id: INV-DISPATCH-057
     rule: "When the next slot of an active schedule lies later than its first slot after now, as after a clock that was ahead was put right, the control plane shall put it back to that slot, or to the first one after it that it has not fired yet. After a clock that was ahead by less than an hour it shall leave the next slot where it is, so that a slot that was skipped or held back meanwhile is not decided on again. When the clock has jumped ahead by two days or more, retention shall delete nothing for an hour, and a retention pass dated later than now shall not hold up the next."
     enforcement: integration_test
     subsystem: schedules
-    test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
+    test_ref: packages/application/src/workflows/workflow-schedules.test.ts
   - id: INV-DISPATCH-058
     rule: "When Factorify is updated without --now, no service shall be restarted until every worker that is to be restarted has been drained and holds no run and, when a control plane is to be restarted, its database has been copied. When a step before the first restart fails or is stopped, those workers shall take work again, the checkout shall be put back, and nothing shall have been restarted. When a restart fails, the workers that were not restarted shall take work again."
     enforcement: integration_test
@@ -353,12 +355,12 @@ invariants:
     rule: "When an attempt ends, however it ends, the control plane shall mark every transcript item the attempt left in progress as failed and cut short, and shall leave no session of the run active; a session that a person resumes after that shall stay active."
     enforcement: integration_test
     subsystem: transcripts
-    test_ref: packages/application/src/control-plane/run-workflow/transcripts.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/transcripts.test.ts
   - id: INV-DISPATCH-065
     rule: "When a run's workflow has returned while the last message of a step is an operator's without an answer, the control plane shall close that message with a note that the run ended first; a run whose workflow failed keeps it, since a resume may still answer it."
     enforcement: integration_test
     subsystem: transcripts
-    test_ref: packages/application/src/control-plane/run-workflow/transcripts.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/transcripts.test.ts
   - id: INV-DISPATCH-066
     rule: "While an agent's turn runs, the worker shall post its events one at a time and in order, and shall start none after the turn's final message; the step's result shall not depend on whether they arrived."
     enforcement: integration_test
@@ -408,7 +410,7 @@ invariants:
     rule: "When a queued run may be claimed again only more than a day from now, which is longer than any retry waits, the control plane shall take it as due: its retry was dated by a clock that was ahead. It shall tell by the numbers of a run's attempts, and never by times, which of them a step has used, so that each counts after a clock was put back as well."
     enforcement: integration_test
     subsystem: retries
-    test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
+    test_ref: packages/application/src/workflows/dispatch.test.ts
   - id: INV-DISPATCH-075
     rule: "When a worker cannot read the control plane's answer to a claim, it shall take no more runs, shall say once that the control plane is newer than it and that it has to be updated, shall finish the runs it holds and then end as one that is stopped does. If the answer says which run it gives, the worker shall give that run back at once, without using up a try, and so it shall with a run that a claim gives it after that. An answer that is not JSON does not come from a control plane, and counts as no answer."
     enforcement: integration_test
@@ -428,7 +430,7 @@ invariants:
     rule: "When an attempt fails because a provider has no room, with a signature that starts with provider_rate_limit_, and the step that failed had no cost of its own in that attempt, it shall not count against the retry limit while less than 24 hours have passed since the first such failure after the run last finished a step or an eval, or was last resumed by an operator. The control plane shall queue the run again after the retry backoff, which grows with every such attempt up to max_interval, and the run's diagnosis shall name the provider and say since when it has had no room and when it is asked again. After the 24 hours all of those attempts shall count. An attempt whose step had a cost shall count at once, so that a key does not pay for the start of the same answer all day."
     enforcement: integration_test
     subsystem: retries
-    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
   - id: INV-DISPATCH-070
     rule: "When a step of a run starts while another one's cost is being reported, the worker shall count that cost once against the run's limits, whether it first hears of it in the control plane's total or in the answer to its report."
     enforcement: integration_test
@@ -438,7 +440,7 @@ invariants:
     rule: "When the cap of the day or of a run's queue refuses a paid call of the run, the control plane shall put the run back on its queue without using up a try, and shall not lease it again that UTC day, unless the cap was spent and is raised. The run shall then go on with its finished steps."
     enforcement: integration_test
     subsystem: spend
-    test_ref: packages/application/src/control-plane/run-workflow/spend-caps.test.ts
+    test_ref: packages/application/src/workflows/run-workflow/spend-caps.test.ts
   - id: INV-DISPATCH-072
     rule: "When a limit in [spend] or a queue's spend_cap_millicents is written in quotes in config.toml, the control plane shall take it for what it says. While one of them cannot be read, it shall start all the same, count a limit as 0, a flag as on and a list of providers as one that allows nobody, and say so in the configuration's warnings."
     enforcement: integration_test

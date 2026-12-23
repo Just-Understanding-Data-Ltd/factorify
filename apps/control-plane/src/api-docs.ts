@@ -277,7 +277,7 @@ export const renderInteractiveDocsHtml = (): string => {
     <div class="top">
       <div>
         <h2 style="margin:0;font-size:20px">Worker &amp; Control Plane API</h2>
-        <div style="color:#71717a;font-size:12px">Single source of truth: packages/application/src/control-plane/catalog (${CONTROL_PLANE_ENDPOINTS.length} endpoints)</div>
+        <div style="color:#71717a;font-size:12px">Single source of truth: packages/application/src/contracts.ts (${CONTROL_PLANE_ENDPOINTS.length} endpoints)</div>
       </div>
       <a class="btn" href="/v1/openapi.json">Download openapi.json</a>
     </div>

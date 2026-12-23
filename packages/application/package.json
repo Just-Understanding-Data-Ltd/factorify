@@ -5,10 +5,10 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    "./control-plane": "./src/control-plane/index.ts",
-    "./control-plane/schemas": "./src/control-plane/wire-schemas.ts",
-    "./control-plane/catalog": "./src/control-plane/catalog/index.ts",
-    "./control-plane/worker": "./src/control-plane/worker.ts"
+    "./control-plane": "./src/index.ts",
+    "./control-plane/schemas": "./src/schemas.ts",
+    "./control-plane/catalog": "./src/catalog.ts",
+    "./control-plane/worker": "./src/worker.ts"
   },
   "dependencies": {
     "@domains/agents": "workspace:*",

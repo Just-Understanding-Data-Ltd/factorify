@@ -1,0 +1,6 @@
+/** The control plane's wire schemas without its SQLite store or repositories, so a browser bundle (the workbench) can decode responses with them. */
+export * from "./platform/schemas";
+export * from "./platform/schemas-execution";
+export * from "./platform/schemas-diagnosis";
+export * from "./platform/words";
+export * from "./platform/live-event-names";

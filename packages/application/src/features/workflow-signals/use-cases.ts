@@ -1,0 +1,60 @@
+/**
+ * Workflow signals: named, durable messages to a running workflow. Anyone on the tailnet may send
+ * one (a human approval is a signal too). A retried send with the same request id is answered with
+ * the first signal and records nothing.
+ */
+import { Effect } from "effect";
+import { useCase } from "../../platform/use-case";
+import * as contract from "./contract";
+
+export const listRunSignals = useCase({
+  ...contract.listRunSignals,
+  deps: ["workflow"],
+  run: (deps, { runId }) => deps.workflow.listSignalsForRun(runId).pipe(Effect.map((signals) => ({ runId, signals }))),
+});
+
+export const sendRunSignal = useCase({
+  ...contract.sendRunSignal,
+  deps: ["execRepo", "configStore", "workflow", "auditLog", "instrumentation", "bus"],
+  run: (deps, { runId, ...input }) =>
+    Effect.gen(function* () {
+      const run = yield* deps.execRepo.requireRun(runId);
+      const { events, ...out } = yield* deps.workflow.sendSignal({ runId, ...input, limits: deps.configStore.getConfig().runs });
+      if (out.duplicate) return { ok: true as const, ...out };
+      // A decision or wake the signal caused committed with it; announce it to live subscribers.
+      for (const event of events) deps.instrumentation.announce(event);
+      const outcome = {
+        signalId: out.signal.id,
+        signalName: out.signal.signal_name,
+        matchedWaiter: out.matchedWaiter,
+        resolvedApprovalId: out.resolvedApprovalId,
+        nextRunStatus: out.nextRunStatus,
+      };
+      yield* deps.auditLog.record({
+        actor: out.signal.sender,
+        action: "workflow.signal.sent",
+        resourceType: "run",
+        resourceId: runId,
+        detail: outcome,
+      });
+      yield* deps.instrumentation.emit({
+        eventType: "workflow_signal_sent",
+        actor: out.signal.sender,
+        runId,
+        factoryId: run.factory_id,
+        stageId: out.signal.stage_id ?? run.current_stage,
+        payload: outcome,
+      });
+      deps.bus.emit("workflow.signal", {
+        runId,
+        signalId: out.signal.id,
+        signalName: out.signal.signal_name,
+        status: out.signal.status,
+        resolvedApprovalId: out.resolvedApprovalId,
+        nextRunStatus: out.nextRunStatus,
+      });
+      return { ok: true as const, ...out };
+    }),
+});
+
+export const workflowSignalUseCases = [listRunSignals, sendRunSignal] as const;

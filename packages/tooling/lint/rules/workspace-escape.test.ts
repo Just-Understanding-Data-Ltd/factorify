@@ -20,7 +20,7 @@ new RuleTester({ cwd: root }).run("workspace-escape", rule, {
     { filename: resolve(root, "apps/cli/src/factorify-cli.ts"), code: "const client = import('../../control-plane/src/client');" },
     { filename: resolve(root, "packages/media/elevenlabs/src/provider.ts"), code: "import { callProvider } from '../../core/src/http';" },
     { filename: resolve(root, "apps/control-plane/src/index.ts"), code: "import { settings } from '../../cli/src/settings';" },
-    { filename: resolve(root, "packages/application/src/control-plane/notes.ts"), code: "import { Notes } from '../../../domains/notes/src/service';" },
+    { filename: resolve(root, "packages/application/src/workflows/notes.ts"), code: "import { Notes } from '../../../domains/notes/src/service';" },
     { filename: resolve(root, "packages/providers/cursor/src/index.ts"), code: "import { claudeInfo } from '../../claude/src/info';" },
   ].map((example) => ({ ...example, errors: [{ messageId: "escape" }] })),
 });

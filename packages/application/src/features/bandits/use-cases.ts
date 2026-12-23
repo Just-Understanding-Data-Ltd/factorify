@@ -1,0 +1,208 @@
+/**
+ * Bandit arms: the treatments a factory's runs are split across. An operator creates arms, reads
+ * each arm's credible interval with the kill-and-spawn verdict, selects an arm, decays old
+ * evidence, retires arms and asks for a GEPA proposal.
+ */
+import { Effect } from "effect";
+import {
+  computeBetaCredibleInterval95,
+  computeParetoFrontier,
+  evaluateKillAndSpawn,
+  measureArms,
+  selectOuterLoopArm,
+  stampArmConfig,
+  toBanditState,
+  type TwoLevelArmState,
+} from "@domains/bandit-arms";
+import { factoryPassMark } from "@domains/factory-runs";
+import { checkArmAgents, declaredAgents } from "../../workflows/arm-agents";
+import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, PROPOSAL_DEPS, proposalOf, requestProposal } from "../../workflows/gepa";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
+import { decodeJson, isJsonObject } from "@factorify/runtime";
+import { refuse, useCase } from "../../platform/use-case";
+import * as contract from "./contract";
+
+/** Posts an arm must have before kill-and-spawn may retire it. */
+const FREEZE_WINDOW_POSTS = 20;
+
+export const listBandits = useCase({
+  ...contract.listBandits,
+  deps: ["db", "arms", "factoryDefinitions", "runMetrics", "configStore"],
+  run: (deps, { factoryId }) =>
+    Effect.gen(function* () {
+      const rows = yield* deps.arms.list(factoryId);
+      const states = rows.map((row) => ({ row, state: toBanditState(row) }));
+      // Each factory is judged on its own arms, so unrelated factories never compare hit rates.
+      const statesByFactory = new Map<string, Array<TwoLevelArmState>>();
+      for (const { row, state } of states) {
+        statesByFactory.set(row.factory_id, [...(statesByFactory.get(row.factory_id) ?? []), state]);
+      }
+      const verdicts = new Map(
+        [...statesByFactory].map(([id, arms]) => [id, evaluateKillAndSpawn({ arms, freezeWindowPosts: FREEZE_WINDOW_POSTS })]),
+      );
+      const frontier = new Set(
+        [...statesByFactory.keys()].flatMap((id) => computeParetoFrontier(measureArms(deps.db.orm, id, factoryPassMark(deps.db.orm, id))).map(({ armId }) => armId)),
+      );
+      const arms = states.map(({ row, state }) => {
+        const verdict = verdicts.get(row.factory_id);
+        return {
+          ...row,
+          role: state.role,
+          ci95: computeBetaCredibleInterval95(state.alpha, state.beta),
+          freezeWindowPosts: FREEZE_WINDOW_POSTS,
+          isLeader: verdict?.leaderArmId === row.id,
+          recommendedRetire: verdict?.retireArmIds.includes(row.id) ?? false,
+          onFrontier: frontier.has(row.id),
+          proposal: proposalOf(row),
+        };
+      });
+      const killAndSpawn = factoryId
+        ? (verdicts.get(factoryId) ?? evaluateKillAndSpawn({ arms: [], freezeWindowPosts: FREEZE_WINDOW_POSTS }))
+        : Object.fromEntries(verdicts);
+      const metrics = factoryId ? yield* deps.runMetrics.listForFactory(factoryId) : [];
+      const { enabled } = deps.configStore.getConfig().gepa;
+      const factories = (yield* deps.factoryDefinitions.list(PROPOSAL_FACTORY_ID))
+        .filter(({ id }) => factoryId === undefined || id === factoryId)
+        .flatMap((factory) => {
+          const agents = improvedAgents(factory);
+          return agents.length > 0 ? [{ factoryId: factory.id, agents, proposal: lastProposalFor(deps, factory.id) }] : [];
+        });
+      return { arms, killAndSpawn, metrics, gepa: { enabled, howToEnable: enabled ? null : HOW_TO_ENABLE_GEPA, factories } };
+    }),
+});
+
+export const createBanditArm = useCase({
+  ...contract.createBanditArm,
+  deps: ["arms", "factoryDefinitions", "auditLog", "instrumentation", "bus", "providerCredentials"],
+  run: (deps, input) =>
+    Effect.gen(function* () {
+      const slug = input.slug.trim();
+      const factoryId = input.factoryId.trim();
+      if (!slug || !factoryId) return yield* refuse("bad_request", "factoryId and slug are required");
+      const config = yield* Effect.fromOption(decodeJson(input.configJson.trim() || "{}")).pipe(
+        Effect.mapError(() => refuse("bad_request", "configJson must be valid JSON object")),
+      );
+      if (!isJsonObject(config)) return yield* refuse("bad_request", "configJson must be a JSON object");
+      const factory = yield* deps.factoryDefinitions.find(factoryId);
+      // A factory without a workflow has yet to say which agents it has.
+      if (factory && factory.workflow_name !== null) {
+        const providers = yield* deps.providerCredentials.listProviders();
+        yield* checkArmAgents(declaredAgents(factory.agents_json), config, providers).pipe(Effect.mapError((why) => refuse("bad_request", why)));
+      }
+      const { configJson, configHash } = stampArmConfig(config, { role: input.role ?? "explore", createdBy: "operator" });
+      const arm = yield* deps.arms.create({
+        factoryId,
+        slug,
+        status: input.status ?? "active",
+        ...(input.parentArmId ? { parentArmId: input.parentArmId } : {}),
+        optimizer: input.optimizer ?? "operator-typed-payload",
+        configJson,
+      });
+      if (!arm) {
+        return yield* refuse("db_error", "Failed to persist new bandit arm");
+      }
+      yield* deps.auditLog.record({
+        actor: "operator",
+        action: "bandit.arm_created",
+        resourceType: "bandit_arm",
+        resourceId: arm.id,
+        detail: { factoryId, slug, status: arm.status, configHash },
+      });
+      yield* deps.instrumentation.emit({
+        eventType: "bandit_arm_created",
+        actor: "operator",
+        factoryId,
+        payload: { armId: arm.id, slug, status: arm.status, configHash },
+      });
+      deps.bus.emit("bandit.updated", { factoryId, armId: arm.id, slug, action: "created" });
+      return { ok: true as const, arm, configHash };
+    }),
+});
+
+/** Pick an arm for a factory: the outer-loop bandit applies its share floor, then Thompson sampling. */
+export const selectBanditArm = useCase({
+  ...contract.selectBanditArm,
+  deps: ["arms", "instrumentation"],
+  run: (deps, input) =>
+    Effect.gen(function* () {
+      const arms = (yield* deps.arms.list(input.factoryId)).map(toBanditState);
+      const selected = selectOuterLoopArm({
+        arms,
+        ...(input.minShareFloor !== undefined ? { minShareFloor: input.minShareFloor } : {}),
+        ...(input.seed !== undefined ? { seed: input.seed } : {}),
+      });
+      if (!selected) {
+        return yield* refuse("not_found", `No active bandit arms found for factory "${input.factoryId}"`);
+      }
+      yield* deps.instrumentation.emit({
+        eventType: "bandit_arm_selected",
+        actor: "operator",
+        factoryId: input.factoryId,
+        payload: { armId: selected.arm.id, slug: selected.arm.slug, reason: selected.reason, draw: selected.draw },
+      });
+      return { ok: true as const, selected };
+    }),
+});
+
+export const decayBandits = useCase({
+  ...contract.decayBandits,
+  deps: ["arms", "auditLog", "instrumentation"],
+  run: (deps, { factoryId, decayFactor }) =>
+    Effect.gen(function* () {
+      const scope = factoryId ? { factoryId } : {};
+      const out = yield* deps.arms.decay({ ...scope, decayFactor: decayFactor ?? 0.95 });
+      yield* deps.auditLog.record({
+        actor: "operator",
+        action: "bandit.drift_decayed",
+        resourceType: "bandit",
+        resourceId: factoryId ?? "all",
+        detail: out,
+      });
+      yield* deps.instrumentation.emit({
+        eventType: "bandit_drift_decayed",
+        actor: "operator",
+        ...scope,
+        payload: { updatedArms: out.updatedArms, decayFactor: out.decayFactor },
+      });
+      return { ok: true as const, ...out };
+    }),
+});
+
+export const setBanditArmStatus = useCase({
+  ...contract.setBanditArmStatus,
+  deps: ["arms", "auditLog", "instrumentation"],
+  run: (deps, { armId, status }) =>
+    Effect.gen(function* () {
+      if (!(yield* deps.arms.setStatus(armId, status))) {
+        return yield* refuse("not_found", `Bandit arm "${armId}" not found`);
+      }
+      yield* deps.auditLog.record({
+        actor: "operator",
+        action: "bandit.status_updated",
+        resourceType: "bandit",
+        resourceId: armId,
+        detail: { status },
+      });
+      yield* deps.instrumentation.emit({
+        eventType: "bandit_arm_status_changed",
+        actor: "operator",
+        payload: { armId, status },
+      });
+      return { ok: true as const, armId, status };
+    }),
+});
+
+export const triggerGepa = useCase({
+  ...contract.triggerGepa,
+  deps: PROPOSAL_DEPS,
+  run: (deps, input) => Effect.map(requestProposal(deps, { ...input, actor: "operator", now: new Date() }), (asked) => ({ ok: true as const, ...asked })),
+});
+
+export const banditUseCases = [
+  listBandits,
+  createBanditArm,
+  selectBanditArm,
+  decayBandits,
+  setBanditArmStatus,
+  triggerGepa,
+] as const;

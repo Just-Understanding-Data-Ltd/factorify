@@ -2,7 +2,7 @@ import { sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /**
  * Tables of the control plane's SQLite database. The columns match the DDL in
- * packages/application/src/control-plane/db/migrations.ts, which drizzle-parity.test.ts checks.
+ * packages/application/src/platform/db/migrations.ts, which drizzle-parity.test.ts checks.
  */
 
 /** A named token for a person, script or worker. Only the token's hash is kept. */

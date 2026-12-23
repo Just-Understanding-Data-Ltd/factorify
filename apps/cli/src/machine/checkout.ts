@@ -89,7 +89,7 @@ export const findTarget = Effect.fnUntraced(function* (machine: Machine, to: str
 export const packageAt = (machine: Machine, commit: string) => git(machine, "Reading its version", "show", `${commit}:package.json`);
 
 /** The file that holds SCHEMA_VERSION, which says up to where a version knows the tables of the database. */
-export const MIGRATIONS = "packages/application/src/control-plane/db/migrations.ts";
+export const MIGRATIONS = "packages/application/src/platform/db/migrations.ts";
 
 /** Which tables of the database the code at a commit knows. Undefined for a version from before they had a number. */
 export const tablesAt = (machine: Machine, commit: string) =>

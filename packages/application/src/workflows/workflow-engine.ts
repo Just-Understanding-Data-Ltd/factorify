@@ -1,0 +1,125 @@
+import {
+  findRunSession,
+  insertAgentMessage,
+  lastTurnIndex,
+  latestRunSession,
+  openRunSession,
+  reactivateSession,
+} from "@domains/agents";
+import { takeBackArmTrial } from "@domains/bandit-arms";
+import { applyRunReset, planRunReset, resolveRunAttachments } from "@domains/factory-runs";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
+import { type ControlPlaneSqlite, inTransaction, newHexId, refuse } from "@factorify/runtime";
+import type { RunResumeInput } from "../platform/schemas-execution";
+
+/** Without a `fromStage` the run carries on where it failed. */
+export const resumeRunFromStage = (
+  db: ControlPlaneSqlite,
+  params: RunResumeInput & { readonly runId: string; readonly invalidateDownstream: boolean },
+) =>
+  inTransaction(db, (tx) => {
+    const ts = new Date().toISOString();
+    // Re-queueing a run a worker holds lets a second worker claim it while the first is
+    // still running, which pays for the same paid steps twice: the plan refuses it.
+    const planned = planRunReset(tx, { runId: params.runId, toStage: params.fromStage, invalidateDownstream: params.invalidateDownstream });
+    if (!planned.ok) return refuse(planned.code, planned.message);
+    const { toStage } = planned.plan;
+    // It would pay again outside the limits on proposals, and its answer is looked at only once.
+    if (planned.plan.factoryId === PROPOSAL_FACTORY_ID) {
+      return refuse("conflict", `Run "${params.runId}" is a GEPA proposal, which is never resumed: that would pay for it again outside the daily limit. Ask for a new one`);
+    }
+
+    const resolved = resolveRunAttachments(tx, params.runId, params.attachmentIds ?? [], "resume");
+    if (!resolved.ok) return refuse("bad_request", resolved.message);
+    const resolvedAttachments = resolved.attachments;
+
+    const mode = params.mode ?? "resume";
+    // The reset is the transaction's first write, so a refusal leaves nothing behind.
+    const reset = applyRunReset(tx, planned.plan, {
+      mode,
+      actor: "operator",
+      at: ts,
+      // The step a workflow goes back to is given what the operator asked for; naming a step is
+      // asking for it again, with or without a note.
+      note: params.note?.trim() || params.prompt?.trim() || (params.fromStage === undefined ? undefined : ""),
+      set: { priority: "high" },
+    });
+    if (!reset.ok) return refuse(reset.code, reset.message);
+    takeBackArmTrial(tx, { ...planned.plan, passed: planned.plan.fromStatus === "passed", at: ts });
+
+    const hasMultimodalTurn = Boolean(params.prompt?.trim()) || resolvedAttachments.length > 0 || mode === "fork" || Boolean(params.sessionId);
+
+    let sessionId: string | null = null;
+    let parentSessionId: string | null = null;
+    let nativeSessionId: string | null = null;
+    let forkedFromTurn: number | null = null;
+    let messageId: string | null = null;
+
+    if (hasMultimodalTurn) {
+      const existingSession = params.sessionId
+        ? findRunSession(tx, params.runId, params.sessionId)
+        : latestRunSession(tx, params.runId, toStage);
+
+      const protocol = params.protocol ?? existingSession?.protocol ?? "claude-agent-rpc";
+      const providerId = params.providerId || (existingSession?.provider_id ?? "agent-bridge");
+
+      if (existingSession && mode === "resume") {
+        sessionId = existingSession.session_id;
+        nativeSessionId = existingSession.native_session_id;
+        reactivateSession(tx, sessionId, ts);
+      } else {
+        if (mode === "fork") {
+          parentSessionId = existingSession?.session_id ?? null;
+          const parentLastTurn = parentSessionId ? lastTurnIndex(tx, params.runId, parentSessionId) : undefined;
+          forkedFromTurn = params.forkFromTurn ?? parentLastTurn ?? 0;
+        }
+        sessionId = newHexId("ses");
+        nativeSessionId = "";
+        openRunSession(tx, {
+          sessionId,
+          runId: params.runId,
+          stageId: toStage,
+          protocol,
+          providerId,
+          nativeSessionId,
+          parentSessionId,
+          forkedFromTurn,
+          at: ts,
+        });
+      }
+
+      if (params.prompt?.trim() || resolvedAttachments.length > 0) {
+        const nextTurn =
+          mode === "fork" && forkedFromTurn !== null
+            ? forkedFromTurn + 1
+            : (lastTurnIndex(tx, params.runId, sessionId) ?? -1) + 1;
+        messageId = newHexId("msg");
+        insertAgentMessage(tx, {
+          id: messageId,
+          session_id: sessionId,
+          run_id: params.runId,
+          stage_id: toStage,
+          turn_index: nextTurn,
+          role: "user",
+          mode,
+          content_text: params.prompt?.trim() ?? "",
+          attachments_json: JSON.stringify(resolvedAttachments),
+          metadata_json: JSON.stringify({ note: params.note || null, forkedFromTurn }),
+          created_at: ts,
+        });
+      }
+    }
+
+    return {
+      runId: params.runId,
+      fromStage: toStage,
+      status: "queued" as const,
+      mode,
+      sessionId,
+      parentSessionId,
+      nativeSessionId,
+      messageId,
+      attachmentCount: resolvedAttachments.length,
+      resetEvents: [...reset.relatedEvents, reset.event],
+    };
+  });
