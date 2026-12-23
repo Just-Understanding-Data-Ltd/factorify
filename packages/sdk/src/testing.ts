@@ -238,6 +238,8 @@ export const reviewProps = ({ run, review = {}, settings, ...more }: TestReview 
   files: [],
   main: [],
   annotations: [],
+  compareWith: null,
+  stillMaking: 0,
   settings: { ...DEFAULT_REVIEW_SETTINGS, ...settings },
   sending: false,
   ...more,

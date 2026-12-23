@@ -149,13 +149,13 @@ const MOST_ANNOTATIONS = 200;
 
 export const reviewRun = useCase({
   ...contract.reviewRun,
-  deps: ["runReviews", "annotations", "reviewSettings"],
+  deps: ["runReviews", "runComparisons", "annotations", "reviewSettings"],
   run: (deps, { runId }): Effect.Effect<ReviewSubject, ControlPlaneError> =>
     Effect.gen(function* () {
       const subject = yield* deps.runReviews.subject(runId);
       if (!subject) return yield* noSuchRun(runId);
       const { annotations } = yield* deps.annotations.list({ runId }, { limit: MOST_ANNOTATIONS });
-      return { ...subject, annotations, settings: yield* deps.reviewSettings.get(subject.run.factoryId) };
+      return { ...subject, ...(yield* deps.runComparisons.others(runId)), annotations, settings: yield* deps.reviewSettings.get(subject.run.factoryId) };
     }).pipe(Effect.mapError(fromDomainError)),
 });
 

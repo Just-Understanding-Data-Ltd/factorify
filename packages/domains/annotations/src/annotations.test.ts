@@ -40,6 +40,7 @@ describe("annotations", () => {
         review: "cut",
         data: { likeness: 2, faults: ["Lip sync"] },
         judgePassed: true,
+        comparison: null,
         createdAt: "2026-12-21T00:01:00.000Z",
       },
     ]);
@@ -93,12 +94,13 @@ describe("annotations", () => {
     say({ verdict: "rewind", aiPassed: 1 });
     say({ verdict: "bad", aiPassed: 0 });
     say({ verdict: "bad", aiPassed: null });
-    // It says nothing about whether the run is good.
+    // These say nothing about whether the run is good.
     say({ verdict: "note", aiPassed: 1 });
+    say({ verdict: "worse", comparison: "cmp_1", aiPassed: 1 });
     say({ factoryId: "articles", runId: "a1", aiPassed: 0 });
     const films = await run(service.summary({ factoryId: "films" }));
-    expect(films.total).toBe(5);
+    expect(films.total).toBe(6);
     expect(films.judged.map(({ aiPass, humanPass }) => [aiPass, humanPass]).sort()).toEqual([[false, false], [true, false], [true, true]]);
-    expect(await run(service.summary({}))).toMatchObject({ total: 6 });
+    expect(await run(service.summary({}))).toMatchObject({ total: 7 });
   });
 });

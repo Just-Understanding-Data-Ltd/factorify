@@ -6,10 +6,10 @@ import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "no
 import { dirname, join, sep } from "node:path";
 import { Effect, Option, Schema } from "effect";
 import { ATTEMPT_ACTIVITY_KIND, isSafeRunId, publishedFileAt, publishedPath, publishedR2Key, type RunArtifact, sha256Hex } from "@factorify/factory-runs";
-import { type Artifact, mimeTypeOf, textFileOf } from "@factorify/sdk/protocol";
+import { type Artifact, mimeTypeOf, type Side, textFileOf } from "@factorify/sdk/protocol";
 import { putR2Buffer, type R2S3Config } from "./adapters";
 import { ControlPlaneError } from "./schemas";
-import { type ControlPlaneDeps, fromDomainError } from "./use-case";
+import { type ControlPlaneDeps, fromDomainError, refuse } from "./use-case";
 
 /** Where an artifact's bytes live. A `record` has no servable bytes, so its row is returned as JSON. */
 export type ArtifactSource =
@@ -132,6 +132,21 @@ export const locateRunArtifact = (
     if (artifact.backend === "cloudflare-r2") return { mimeType, source: yield* recordedInR2(deps.r2Config, artifact) };
     return { mimeType, source: { kind: "record", artifact } };
   });
+
+/** Find a file of one side of a comparison, counted from 1. Whatever is wrong with it, the refusal does not say which run it is of. */
+export const locateComparedFile = (
+  deps: Parameters<typeof locateRunArtifact>[0] & Pick<ControlPlaneDeps, "runComparisons">,
+  { comparisonId, side, n }: { readonly comparisonId: string; readonly side: Side; readonly n: number },
+): Effect.Effect<LocatedArtifact, ControlPlaneError> => {
+  const missing = refuse("not_found", `Comparison ${comparisonId} has no file ${side}/${n} to send`);
+  return deps.runComparisons.file(comparisonId, side, n).pipe(
+    Effect.mapError(fromDomainError),
+    Effect.flatMap(({ runId, filename }) => locateRunArtifact(deps, runId, filename)),
+    Effect.mapError(({ code }) => (code === "not_found" ? missing : refuse(code, `File ${side}/${n} of comparison ${comparisonId} cannot be read`))),
+    // A record is sent as it is stored, with the run's id in it.
+    Effect.filterOrFail(({ source }) => source.kind !== "record", () => missing),
+  );
+};
 
 /** Keep a run's text as a file, of the type its factory makes if that is a kind of text: in R2 when it is configured, else under the artifacts root. */
 export const storeRunText = (

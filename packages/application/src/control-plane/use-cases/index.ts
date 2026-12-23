@@ -9,6 +9,7 @@ import { annotationUseCases } from "./annotations";
 import { approvalUseCases } from "./approvals";
 import { banditUseCases } from "./bandits";
 import { benchmarkUseCases } from "./benchmarks";
+import { comparisonUseCases } from "./comparisons";
 import { enrichmentUseCases } from "./enrichments";
 import { eventUseCases } from "./events";
 import { factoryUseCases } from "./factories";
@@ -50,6 +51,7 @@ export const controlPlaneUseCases: ReadonlyArray<RegisteredUseCase> = [
   ...studioUseCases,
   ...factoryUseCases,
   ...annotationUseCases,
+  ...comparisonUseCases,
   ...banditUseCases,
   ...quotaUseCases,
   ...serviceAccountUseCases,

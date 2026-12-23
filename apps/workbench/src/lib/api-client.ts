@@ -6,7 +6,7 @@ import {
   makeControlPlaneClient,
   type UseCaseContract,
 } from "@factorify/application/control-plane/catalog";
-import { type AnnotationVerdict, type Remarks, type ReviewSettings, ReviewSubjectSchema, RunEntrySchema } from "@factorify/sdk/protocol";
+import { type Remarks, type ReviewSettings, ReviewSubjectSchema, type ReviewVerdictSchema, RunEntrySchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import { pinnedWorkflow } from "@wb/domain/run-entries";
 import { attachmentUploadRequest } from "@wb/domain/upload";
@@ -143,7 +143,7 @@ export interface ReviewAnswer extends Remarks {
   readonly factoryId: string;
   /** The review it answers; null outside one. */
   readonly approvalId: string | null;
-  readonly verdict: AnnotationVerdict;
+  readonly verdict: typeof ReviewVerdictSchema.Type;
   /** The step to send the run back to; where the review says when absent. */
   readonly to?: string | undefined;
 }

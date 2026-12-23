@@ -36,6 +36,7 @@ describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () 
     // Served by the transport, so in no use case: every documented route outside the catalog is one of these.
     expect([...documented.keys()].filter((route) => !served.has(route)).sort()).toEqual([
       "GET /v1/artifacts/{runId}/{filename}",
+      "GET /v1/comparisons/{comparisonId}/files/{side}/{n}",
       "GET /v1/docs",
       "GET /v1/docs/worker-api.md",
       "GET /v1/events",

@@ -1,5 +1,5 @@
 import { AgentProtocolSchema } from "@factorify/application/control-plane/schemas";
-import { AnnotationVerdictSchema, RemarksSchema, ReviewSettingsSchema } from "@factorify/sdk/protocol";
+import { RemarksSchema, ReviewSettingsSchema, ReviewVerdictSchema } from "@factorify/sdk/protocol";
 import { Effect, Layer, Schema } from "effect";
 import { Command } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
@@ -276,7 +276,7 @@ export class SubmitReviewCommand extends Command.Service<SubmitReviewCommand>()(
     factoryId: Schema.String,
     /** The review it answers; null outside one. */
     approvalId: Schema.NullOr(Schema.String),
-    verdict: AnnotationVerdictSchema,
+    verdict: ReviewVerdictSchema,
     /** The step to send the run back to. */
     to: optStr,
     ...RemarksSchema.fields,

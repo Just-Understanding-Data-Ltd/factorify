@@ -15,8 +15,8 @@ import { isTerminalRunStatus } from "./run-state-machine";
 import { runInput } from "./run-version-pin";
 import { approvalGates, artifacts, runEnrichments } from "./schema";
 
-/** What the runs domain knows of a run that is judged. */
-export type RunUnderReview = Omit<ReviewSubject, "annotations" | "settings">;
+/** What a run that is judged has to show. */
+export type RunUnderReview = Omit<ReviewSubject, "annotations" | "settings" | "compareWith" | "stillMaking">;
 
 const RunRows = Schema.Array(
   Schema.Struct({
@@ -38,7 +38,7 @@ const findRun = (db: ControlPlaneSqlite, runId: string) =>
   )[0];
 
 /** The review of the run that has waited longest. */
-const waitingGate = (db: ControlPlaneSqlite, runId: string) =>
+export const waitingGate = (db: ControlPlaneSqlite, runId: string) =>
   db
     .select()
     .from(approvalGates)
@@ -137,7 +137,8 @@ const mainFiles = (files: ReadonlyArray<ReviewFile>, show: Schema.Json, finalUri
   return [final, films.slice(-1), sounds.slice(-1), pictures].find((found) => found.length > 0) ?? [];
 };
 
-const findRunUnderReview = (db: ControlPlaneSqlite, runId: string): RunUnderReview | undefined => {
+/** Everything there is to see of a run, or undefined when there is no such run. */
+export const findRunUnderReview = (db: ControlPlaneSqlite, runId: string): RunUnderReview | undefined => {
   const run = findRun(db, runId);
   if (!run) return undefined;
   const entries = listRunEntries(db, runId);

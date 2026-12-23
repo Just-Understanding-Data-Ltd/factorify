@@ -380,6 +380,21 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
   },
   {
     method: "GET",
+    path: "/v1/comparisons/{comparisonId}/files/{side}/{n}",
+    tag: "Approvals & Annotations",
+    summary: "Read a file of one side of a comparison, or part of it",
+    description: "The address a comparison gives for each file: `side` is a or b, and files count from 1. Nothing in the answer, nor in a refusal, says which run it is of. Supports GET, HEAD and Range, as run files do.",
+    auth: "tailscale-operator",
+    successStatus: 200,
+    extraStatuses: {
+      "206": { description: "Partial Content for valid Range header" },
+      "416": { description: "Range Not Satisfiable" },
+    },
+    curlExample: "curl $FACTORIFY_URL/v1/comparisons/cmp_abc123/files/a/1 -o a.mp4",
+    responseExample: "(binary stream with Content-Range and sandbox CSP headers)",
+  },
+  {
+    method: "GET",
     path: "/v1/approvals",
     tag: "Approvals & Annotations",
     summary: "List the reviews that wait for a person",

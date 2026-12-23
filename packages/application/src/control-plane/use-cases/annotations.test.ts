@@ -102,13 +102,15 @@ it("gives a review page the run, what was said about it and the factory's settin
     review: { approvalId: yield* t.gate("r1", "look"), name: "look", steps: ["write"], sendsBackTo: "write" },
     steps: [{ name: "write", value: { text: "Rivers run" } }, { name: "judge", score: 72 }],
     annotations: [{ runId: "r1", verdict: "note", note: "Reads well", data: { likeness: 7 }, review: "look" }],
-    settings: { quickTags: ["dull"], autoPlay: false, autoAdvance: true },
+    settings: { mode: "single", quickTags: ["dull"], autoPlay: false, autoAdvance: true },
+    compareWith: null,
+    stillMaking: 0,
   });
   expect(yield* failureCode(execute(t.deps, "runs.review", { runId: "nobody" }))).toBe("not_found");
 })));
 
 it("changes a factory's review settings, puts them back, and tells who watches", () => Effect.runPromise(Effect.gen(function* () {
-  const changed = { quickTags: ["hands"], autoPlay: false, autoAdvance: false };
+  const changed = { mode: "blind-comparison", quickTags: ["hands"], autoPlay: false, autoAdvance: false };
   const read = () => execute(t.deps, "factories.getReviewSettings", { factoryId: "fac" }).pipe(Effect.map(({ output }) => output));
   const before = yield* read();
   yield* execute(t.deps, "factories.saveReviewSettings", { factoryId: "fac", ...changed });

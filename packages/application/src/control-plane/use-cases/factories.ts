@@ -86,10 +86,10 @@ const reviewSettingsChanged = (
   deps: Pick<ControlPlaneDeps, "enterpriseRepo" | "instrumentation" | "bus">,
   change: "updated" | "reset",
   factoryId: string,
-  { quickTags, autoPlay, autoAdvance }: ReviewSettings,
+  { mode, quickTags, autoPlay, autoAdvance }: ReviewSettings,
 ) =>
   Effect.gen(function* () {
-    const detail = { change, quickTags: quickTags.join(", "), autoPlay, autoAdvance };
+    const detail = { change, mode, quickTags: quickTags.join(", "), autoPlay, autoAdvance };
     yield* deps.enterpriseRepo.recordAudit({ actor: "operator", action: `review-settings.${change}`, resourceType: "factory", resourceId: factoryId, detail });
     yield* deps.instrumentation.emit({ eventType: "review_settings_updated", actor: "operator", factoryId, payload: detail });
     deps.bus.emit(`review-settings.${change}`, { factoryId });

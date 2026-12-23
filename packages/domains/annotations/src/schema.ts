@@ -13,8 +13,8 @@ export const annotations = sqliteTable(
     id: text("id").primaryKey(),
     run_id: text("run_id").notNull(),
     factory_id: text("factory_id").notNull(),
-    /** `note` says something without judging the run. */
-    verdict: text("verdict", { enum: ["good", "bad", "rewind", "note"] }).notNull(),
+    /** `note` says something without judging the run; the last three say how it did beside another one. */
+    verdict: text("verdict", { enum: ["good", "bad", "rewind", "note", "better", "worse", "same"] }).notNull(),
     reviewer: text("reviewer").notNull(),
     note: text("note"),
     tags_json: text("tags_json").notNull().default("[]"),
@@ -25,6 +25,8 @@ export const annotations = sqliteTable(
     review: text("review"),
     /** What the review page asked for besides: a JSON object whose fields differ by page. */
     data_json: text("data_json").notNull().default("{}"),
+    /** The comparison it was given in; null outside one. */
+    comparison_id: text("comparison_id"),
   },
   (t) => [
     index("idx_annotations_run").on(t.run_id, t.created_at),

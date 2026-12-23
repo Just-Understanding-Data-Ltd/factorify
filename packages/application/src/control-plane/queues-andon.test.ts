@@ -494,6 +494,45 @@ describe("pushing an input that has already run", () => {
     }
   });
 
+  /** Two arms of the factory, and pushes of one input that name them. */
+  const withTwoArms = async () => {
+    const test = await setup();
+    for (const slug of ["bold", "calm"]) {
+      test.db.raw
+        .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at) VALUES (?, ?, ?, 'active', '{}', 'then')`)
+        .run(`arm_${slug}`, FACTORY, slug);
+    }
+    const pushRivers = (armId?: string, runId?: string) =>
+      test.deps.queueAndon.pushBatch("default", {
+        factoryId: FACTORY,
+        ...(armId === undefined ? {} : { armId }),
+        items: [{ ...(runId === undefined ? {} : { runId }), title: "Rivers", payloadJson: "{}" }],
+      });
+    return { ...test, pushRivers };
+  };
+
+  // @spec INV-DISPATCH-026
+  it("queues it once for each arm that a push names, so that what they make can be compared", async () => {
+    const { pushRivers, row, runCount } = await withTwoArms();
+    const [bold = ""] = (await run(pushRivers("bold"))).enqueued;
+    const [calm = ""] = (await run(pushRivers("calm"))).enqueued;
+    expect(row(calm)).toMatchObject({ arm_id: "arm_calm", input_sha256: row(bold)?.["input_sha256"] });
+    expect(await run(pushRivers("arm_bold"))).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: [bold] });
+    // A push that names none only says what is to be made, and that has been made.
+    for (const armId of [undefined, "auto", "default"]) expect(await run(pushRivers(armId)), armId).toMatchObject({ enqueued: [], skippedDuplicates: 1 });
+    expect(runCount()).toBe(2);
+  });
+
+  // @spec INV-DISPATCH-022
+  it("refuses a runId that another arm's run of it has", async () => {
+    const { pushRivers, runCount } = await withTwoArms();
+    await run(pushRivers("bold", "r1"));
+    expect(await failureOf(pushRivers("calm", "r1"))).toMatchObject({ code: "conflict" });
+    expect(await run(pushRivers("bold", "r1"))).toMatchObject({ duplicateRunIds: ["r1"] });
+    expect(await run(pushRivers(undefined, "r1"))).toMatchObject({ duplicateRunIds: ["r1"] });
+    expect(runCount()).toBe(1);
+  });
+
   // @spec INV-DISPATCH-022
   it("still answers a named run that failed as a duplicate, since its id is taken", async () => {
     const { db, push, runCount } = await setup();

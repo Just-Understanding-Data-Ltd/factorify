@@ -5,6 +5,7 @@ import { makeAlerts } from "@factorify/audit";
 import { makeBenchmarks, makeWebhookTriggers, makeWorkflowSchedules, makeWorkflowViews } from "@factorify/factories";
 import {
   makeRunArtifacts,
+  makeRunComparisons,
   makeRunEnrichments,
   makeRunHierarchy,
   makeRunMetrics,
@@ -107,6 +108,7 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     annotations: makeAnnotations(db.orm),
     reviewSettings: makeReviewSettings(db.orm),
     runReviews: makeRunReviews(db.orm),
+    runComparisons: makeRunComparisons(db.orm),
     workflowViews: makeWorkflowViews(db.orm),
     workerRegistry: makeWorkerRegistry(db.orm),
     alerts: makeAlerts(db.orm),

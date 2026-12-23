@@ -10,7 +10,7 @@
  * whose lease has moved on with a conflict, and the worker then drops the attempt.
  */
 import { ReasoningLevelSchema, TurnSettingsSchema } from "@factorify/provider-core/model";
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 export { MEDIA_TYPE, mimeTypeOf, textFileOf } from "./file-types";
 
@@ -353,8 +353,11 @@ export type RunEntry = typeof RunEntrySchema.Type;
 
 // What a review page is given, and what everyone's annotations look like.
 
-/** `rewind` sent the run back; `note` says something without judging the run. */
-export const AnnotationVerdictSchema = Schema.Literals(["good", "bad", "rewind", "note"]);
+/** What a person says of a run by itself. `rewind` sends it back; `note` says something without judging it. */
+export const ReviewVerdictSchema = Schema.Literals(["good", "bad", "rewind", "note"]);
+
+/** The last three say how a run did beside another one. */
+export const AnnotationVerdictSchema = Schema.Literals([...ReviewVerdictSchema.literals, "better", "worse", "same"]);
 export type AnnotationVerdict = typeof AnnotationVerdictSchema.Type;
 
 /** Something a person said about a run. All of them have this shape; `data` differs with the page it was said on. */
@@ -372,6 +375,8 @@ export const AnnotationSchema = Schema.Struct({
   data: Schema.JsonObject,
   /** Whether the judge had passed the run; null when nothing had judged it. */
   judgePassed: Schema.NullOr(Schema.Boolean),
+  /** The comparison it was given in; null outside one. */
+  comparison: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
 });
 export type Annotation = typeof AnnotationSchema.Type;
@@ -406,8 +411,13 @@ export const ReviewStepSchema = Schema.Struct({
 });
 export type ReviewStep = typeof ReviewStepSchema.Type;
 
+/** `single` shows one result at a time. `blind-comparison` shows two of the same title, and says which is which only after the answer. */
+export const ReviewModeSchema = Schema.Literals(["single", "blind-comparison"]);
+
 /** The settings of a factory's review page. Its vertical supplies them, and a person can change them in the workbench. */
 export const ReviewSettingsSchema = Schema.Struct({
+  /** `single` where it was saved before there was another. */
+  mode: ReviewModeSchema.pipe(Schema.withDecodingDefaultKey(Effect.succeed("single"))),
   /** Tags a reviewer can add with one click. */
   quickTags: Schema.Array(Schema.String),
   /** Films and sounds play by themselves. */
@@ -417,7 +427,7 @@ export const ReviewSettingsSchema = Schema.Struct({
 });
 export type ReviewSettings = typeof ReviewSettingsSchema.Type;
 
-export const DEFAULT_REVIEW_SETTINGS: ReviewSettings = { quickTags: [], autoPlay: true, autoAdvance: true };
+export const DEFAULT_REVIEW_SETTINGS: ReviewSettings = { mode: "single", quickTags: [], autoPlay: true, autoAdvance: true };
 
 /** Everything a person needs to judge a run. */
 export const ReviewSubjectSchema = Schema.Struct({
@@ -455,8 +465,91 @@ export const ReviewSubjectSchema = Schema.Struct({
   files: Schema.Array(ReviewFileSchema),
   /** What to look at first: its film, its sound, or its pictures in order. Empty when it made none. */
   main: Schema.Array(ReviewFileSchema),
+  /** Another result of its title that is at the same point, to compare it with. Null when there is none, or a person has compared them. */
+  compareWith: Schema.NullOr(Schema.String),
+  /** How many others of its title are still being made. */
+  stillMaking: Schema.Int,
   /** What people said about it so far, newest first. */
   annotations: Schema.Array(AnnotationSchema),
   settings: ReviewSettingsSchema,
 });
 export type ReviewSubject = typeof ReviewSubjectSchema.Type;
+
+// Two results side by side, for a person who is not told which is which until they have answered.
+
+export const SideSchema = Schema.Literals(["a", "b"]);
+export type Side = typeof SideSchema.Type;
+
+/** Which of the two is better; `same` when there is no telling. */
+export const PreferenceSchema = Schema.Literals(["a", "b", "same"]);
+export type Preference = typeof PreferenceSchema.Type;
+
+/** One of the two results. Nothing in it says which run it is, how it was made or what anybody thought of it. */
+export const ComparedResultSchema = Schema.Struct({
+  /** Its film, its sound or its pictures, under names of their own: "A", or "A 1" and "A 2". */
+  files: Schema.Array(ReviewFileSchema.mapFields(({ name, url, mimeType }) => ({ name, url, mimeType }))),
+  /** What the workflow shows of it, or else what its last step made when it has no files, without what names a file or a run. */
+  show: Schema.Json,
+});
+export type ComparedResult = typeof ComparedResultSchema.Type;
+
+/** What one of the two turns out to be. */
+export const ComparedRunSchema = Schema.Struct({
+  id: Schema.String,
+  status: Schema.String,
+  ended: Schema.Boolean,
+  armId: Schema.String,
+  /** The version of its factory; null for a run from before runs kept it. */
+  version: Schema.NullOr(Schema.String),
+  score: Schema.NullOr(Schema.Number),
+  costMillicents: Schema.Number,
+  createdAt: Schema.String,
+  /** The review that waits for an answer; null when none does. */
+  approvalId: Schema.NullOr(Schema.String),
+  /** What a person thought of it by itself; null when nobody has judged it. */
+  verdict: Schema.NullOr(Schema.String),
+});
+export type ComparedRun = typeof ComparedRunSchema.Type;
+
+export const ComparisonOutcomeSchema = Schema.Struct({
+  better: PreferenceSchema,
+  reviewer: Schema.String,
+  answeredAt: Schema.String,
+  a: ComparedRunSchema,
+  b: ComparedRunSchema,
+  /** What they were asked for and made with, where it is not the same: `input.topic` or `settings.agents.writer.model`. */
+  differences: Schema.Array(Schema.Struct({ name: Schema.String, a: Schema.Json, b: Schema.Json })),
+  /** How many other results of the title a person has yet to judge. */
+  toJudge: Schema.Int,
+});
+export type ComparisonOutcome = typeof ComparisonOutcomeSchema.Type;
+
+export const ComparisonSchema = Schema.Struct({
+  id: Schema.String,
+  factoryId: Schema.String,
+  /** The title of both; null when each has its own. */
+  title: Schema.NullOr(Schema.String),
+  /** What both were asked for. */
+  input: Schema.Json,
+  a: ComparedResultSchema,
+  b: ComparedResultSchema,
+  settings: ReviewSettingsSchema,
+  /** Which is which, and what the reviewer said. Null until they have answered. */
+  outcome: Schema.NullOr(ComparisonOutcomeSchema),
+});
+export type Comparison = typeof ComparisonSchema.Type;
+
+/** How often the results of two arms, or of two versions of a factory, were each preferred over the other's. */
+export const ContestSchema = Schema.Struct({
+  factoryId: Schema.String,
+  by: Schema.Literals(["arm", "version"]),
+  /** The one that was preferred more often. */
+  one: Schema.String,
+  other: Schema.String,
+  oneBetter: Schema.Int,
+  otherBetter: Schema.Int,
+  same: Schema.Int,
+  /** How likely chance alone is to give a count this uneven: 1 when nothing sets them apart. */
+  chance: Schema.Number,
+});
+export type Contest = typeof ContestSchema.Type;

@@ -28,7 +28,8 @@ const PluginHeaderSchema = Schema.fromJsonString(
 );
 const decodeHeader = Schema.decodeUnknownOption(PluginHeaderSchema);
 const decodeFactory = Schema.decodeUnknownResult(VerticalFactoryCoreSchema);
-const decodeReview = Schema.decodeUnknownResult(ReviewSettingsSchema.mapFields(Struct.map(Schema.optionalKey)), { onExcessProperty: "error" });
+/** Only what the vertical says: a setting it leaves out is no choice of its own, so nothing is filled in. */
+const decodeReview = Schema.decodeUnknownResult(ReviewSettingsSchema.mapFields(Struct.map(Schema.toType)).mapFields(Struct.map(Schema.optionalKey)), { onExcessProperty: "error" });
 const decodeReward = Schema.decodeUnknownResult(RewardFormulaSchema);
 const decodeRubric = Schema.decodeUnknownResult(VerticalRubricSpecSchema);
 const decodeArm = Schema.decodeUnknownResult(VerticalArmSpecSchema);

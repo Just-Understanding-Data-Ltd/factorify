@@ -58,7 +58,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
       }),
     });
 
-    const settings = { quickTags: ["tag1"], autoPlay: false, autoAdvance: false };
+    const settings = { mode: "blind-comparison", quickTags: ["tag1"], autoPlay: false, autoAdvance: false } as const;
     await fetch(`${base1}/v1/factories/example-editorial/review-settings`, { method: "PUT", body: JSON.stringify(settings) });
 
     // Stop the server, then boot a second one on the same SQLite file

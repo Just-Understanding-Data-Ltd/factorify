@@ -74,6 +74,7 @@ describe("the operator token", () => {
       ["GET", "/v1/openapi.json"],
       ["GET", "/v1/events"],
       ["GET", "/v1/artifacts/run_1/a.png"],
+      ["GET", "/v1/comparisons/cmp_1/files/a/1"],
       ["POST", "/v1/runs/run_1/attachments?filename=a.png"],
     ] as const) {
       const refused = await call(method, path);

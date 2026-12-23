@@ -69,7 +69,15 @@ export const Steps = <M>(h: Html.H<M>, { files, steps }: Pick<ReviewSubject, "fi
     ),
   );
 
-const VERDICTS: Readonly<Record<Annotation["verdict"], string>> = { good: "Good", bad: "Bad", rewind: "Sent back", note: "Note" };
+const VERDICTS: Readonly<Record<Annotation["verdict"], string>> = {
+  good: "Good",
+  bad: "Bad",
+  rewind: "Sent back",
+  note: "Note",
+  better: "Better than another",
+  worse: "Worse than another",
+  same: "No different from another",
+};
 
 /** What people said about the run before, newest first. */
 export const Earlier = <M>(h: Html.H<M>, annotations: ReadonlyArray<Annotation>) =>

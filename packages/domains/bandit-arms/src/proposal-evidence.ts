@@ -82,10 +82,10 @@ type FinishedRun = (typeof RunRows.Type)[number];
 
 const RemarkRows = Schema.Array(Schema.Struct({ verdict: Schema.String, note: Schema.NullOr(Schema.String), tags_json: Schema.String, created_at: Schema.String }));
 
-/** What people said about a run other than that it is good, a review's decisions included. */
+/** What people said about a run other than that it is good or better than another, a review's decisions included. */
 const remarksOn = (db: ControlPlaneSqlite, runId: string) =>
   Schema.decodeUnknownSync(RemarkRows)(
-    db.all(sql`SELECT verdict, note, tags_json, created_at FROM annotations WHERE run_id = ${runId} AND verdict <> 'good' ORDER BY created_at DESC, rowid DESC`),
+    db.all(sql`SELECT verdict, note, tags_json, created_at FROM annotations WHERE run_id = ${runId} AND verdict NOT IN ('good', 'better') ORDER BY created_at DESC, rowid DESC`),
   ).map(({ verdict, note, tags_json, created_at }) => ({
     verdict,
     at: created_at,

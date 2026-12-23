@@ -38,6 +38,7 @@ const everyDep = {
   annotations: true,
   reviewSettings: true,
   runReviews: true,
+  runComparisons: true,
   workflowViews: true,
   workerRegistry: true,
   alerts: true,

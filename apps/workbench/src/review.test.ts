@@ -123,17 +123,18 @@ describe("a run under review", () => {
 });
 
 describe("the settings of a factory's page", () => {
-  const settings = { quickTags: ["too long"], autoPlay: true, autoAdvance: true };
+  const settings = { mode: "single", quickTags: ["too long"], autoPlay: true, autoAdvance: true } as const;
   const open = (page: string | null = null) => HtmlScene.start(ReviewSettingsForm, { factoryId: "films", settings, page });
   const tags = Locator.attr("data-slot", "input");
   const goesOn = Locator.make("whether it goes on by itself", (root) => Locator.all(root, Locator.attr("type", "checkbox")).slice(1, 2));
 
   it("are saved as they were changed, and the form closes", () => {
     open()
+      .change(choice("blind-comparison"), "blind-comparison")
       .click(goesOn)
       .type(tags, " too long, great hook,, too long ")
       .click(button("Save"))
-      .expectHas(SaveReviewSettingsCommand.make({ factoryId: "films", settings: { quickTags: ["too long", "great hook"], autoPlay: true, autoAdvance: false } }).pipe(anyAnswer))
+      .expectHas(SaveReviewSettingsCommand.make({ factoryId: "films", settings: { mode: "blind-comparison", quickTags: ["too long", "great hook"], autoPlay: true, autoAdvance: false } }).pipe(anyAnswer))
       .resolve(SaveReviewSettingsCommand, { ok: true })
       .emitted(ReviewSettingsFormEvents.Closed());
   });

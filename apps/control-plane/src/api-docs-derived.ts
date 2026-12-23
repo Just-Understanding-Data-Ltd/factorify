@@ -14,6 +14,7 @@ const TAGS: Readonly<Record<string, EndpointSpec["tag"]>> = {
   schedules: "Runs & DAG",
   approvals: "Approvals & Annotations",
   annotations: "Approvals & Annotations",
+  comparisons: "Approvals & Annotations",
   providers: "Providers",
   webhooks: "Webhooks",
   benchmarks: "Benchmarks",

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog } from "../catalog";
 import type { SqliteDb } from "../db/sqlite";
 import type { ControlPlaneDeps } from "../use-case";
+import { answerComparison, openComparison } from "./comparisons";
 import { addBenchmarkCase, createBenchmark, createWebhook, startProviderOAuth, testWebhook } from "./index";
 import { getWorkflowView, saveWorkflowView } from "./factories";
 import { execute, openUseCaseTestDeps } from "./testing";
@@ -161,6 +162,9 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
        VALUES ('apr-read', 'run-read-2', ?, 'review', 'needs_human_approve', 'pending', 'deferred:run-read-2', '2026-12-01T00:00:00Z')`,
     )
     .run(IDS.factoryId);
+  db.raw.prepare(`UPDATE factory_runs SET status = 'waiting-human-review' WHERE id = 'run-read-2'`).run();
+  const { comparisonId } = await Effect.runPromise(openComparison.run(deps, { runId: IDS.runId, withRunId: "run-read-2" }));
+  await Effect.runPromise(answerComparison.run(deps, { comparisonId, better: "a", reviewer: "operator" }));
   db.raw
     .prepare(
       `INSERT INTO alerts (id, dedupe_key, kind, severity, title, detail, from_address, created_at)
@@ -195,7 +199,7 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
   db.raw
     .prepare(`UPDATE provider_oauth_flows SET created_at = '2026-01-01T00:00:00Z', updated_at = '2026-01-01T00:00:00Z'`)
     .run();
-  return { ...IDS, suiteId: suite.id, triggerId: trigger.id, flowId: flow.flowId };
+  return { ...IDS, comparisonId, suiteId: suite.id, triggerId: trigger.id, flowId: flow.flowId };
 };
 
 describe("GET use cases are read-only", () => {

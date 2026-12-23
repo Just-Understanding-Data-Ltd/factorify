@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import type { ServiceAccounts } from "@factorify/auth";
 import type { AgentSessions, AgentTranscripts, ProviderCredentials, ProviderQuotas } from "@factorify/agents";
 import type { Benchmarks, WebhookTriggers, WorkflowSchedules, WorkflowViews } from "@factorify/factories";
-import type { RunArtifacts, RunEnrichments, RunHierarchy, RunMetrics, RunReviews, RunSpans } from "@factorify/factory-runs";
+import type { RunArtifacts, RunComparisons, RunEnrichments, RunHierarchy, RunMetrics, RunReviews, RunSpans } from "@factorify/factory-runs";
 import type { Annotations, ReviewSettingsStore } from "@factorify/annotations";
 import type { WorkerRegistry } from "@factorify/hosts";
 import type { Alerts } from "@factorify/audit";
@@ -70,6 +70,7 @@ export interface ControlPlaneDeps {
   readonly annotations: Annotations;
   readonly reviewSettings: ReviewSettingsStore;
   readonly runReviews: RunReviews;
+  readonly runComparisons: RunComparisons;
   readonly workflowViews: WorkflowViews;
   readonly workerRegistry: WorkerRegistry;
   readonly alerts: Alerts;

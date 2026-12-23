@@ -222,6 +222,16 @@ invariants:
     enforcement: integration_test
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/run-reviews.test.ts
+  - id: INV-DUR-032
+    rule: "Until a comparison of two runs is answered, nothing the control plane says of it shall tell which run is on which side: the sides shall be drawn by chance when it is opened and kept from then on, each file shall be named after its side and served under the comparison's own address, and a refusal to serve one shall name neither run."
+    enforcement: integration_test
+    subsystem: approvals
+    test_ref: packages/domains/factory-runs/src/run-comparisons.test.ts
+  - id: INV-DUR-033
+    rule: "The answer to a comparison shall be kept once, in one transaction with an annotation of each of its two runs. A second answer shall be refused with conflict, and the same two runs shall not be offered for comparison again."
+    enforcement: integration_test
+    subsystem: approvals
+    test_ref: packages/domains/factory-runs/src/run-comparisons.test.ts
 
 failure_modes:
   - "A late reviewer decision revives a cancelled or timed-out run. Prevented by INV-DUR-002 and INV-DUR-017."

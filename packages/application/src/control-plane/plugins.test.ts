@@ -102,7 +102,7 @@ describe("vertical plugin loading", () => {
 
     const settings = makeReviewSettings(db.orm);
     expect(await Effect.runPromise(settings.get("fac-ok"))).toEqual(DEFAULT_REVIEW_SETTINGS);
-    expect(await Effect.runPromise(settings.get("fac-tagged"))).toEqual({ quickTags: ["hands"], autoPlay: false, autoAdvance: true });
+    expect(await Effect.runPromise(settings.get("fac-tagged"))).toEqual({ mode: "single", quickTags: ["hands"], autoPlay: false, autoAdvance: true });
     const arms = db.raw.prepare(`SELECT id FROM bandit_arms WHERE factory_id = 'fac-ok' ORDER BY id`).all();
     expect(arms.map((a) => String(a["id"]))).toEqual(["arm-ok"]);
     await Effect.runPromise(db.close());
@@ -190,7 +190,9 @@ describe("a vertical's review settings", () => {
 
   it("may give some of them, and are left out with the reason when they make no sense", () => {
     expect(checked({ quickTags: ["hands", "pacing"] })).toEqual({ review: { quickTags: ["hands", "pacing"] }, warnings: [] });
+    expect(checked({ mode: "blind-comparison" })).toEqual({ review: { mode: "blind-comparison" }, warnings: [] });
     for (const [wrong, why] of [
+      [{ mode: "blind" }, "blind-comparison"],
       [{ quickTags: "hands" }, "quickTags"],
       [{ quicktags: ["hands"] }, "quicktags"],
     ] as const) {

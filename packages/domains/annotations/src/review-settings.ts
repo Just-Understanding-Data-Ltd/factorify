@@ -1,7 +1,7 @@
 /**
- * How a factory's work is reviewed: the tags on offer, and whether films play and the next run comes up by
- * themselves. The factory's vertical supplies the settings, a person may change them in the workbench, and
- * Reset goes back to the vertical's.
+ * How a factory's work is reviewed: one result at a time or two compared blind, the tags on offer, and whether
+ * films play and the next run comes up by themselves. The factory's vertical supplies the settings, a person may
+ * change them in the workbench, and Reset goes back to the vertical's.
  */
 import { eq } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
@@ -20,23 +20,30 @@ const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(ReviewSett
 /** What was stored, or the defaults when there is nothing or it no longer decodes. */
 const readStored = (json: string | null | undefined): ReviewSettings => Option.getOrElse(decodeStored(json), () => DEFAULT_REVIEW_SETTINGS);
 
+/** The live settings once the vertical supplies others: what a person changed stays, and the rest follows the vertical. */
+const followed = (live: ReviewSettings, before: ReviewSettings, now: ReviewSettings): ReviewSettings => {
+  const pick = <A>(of: (settings: ReviewSettings) => A): A => (JSON.stringify(of(live)) === JSON.stringify(of(before)) ? of(now) : of(live));
+  return {
+    mode: pick(({ mode }) => mode),
+    quickTags: pick(({ quickTags }) => quickTags),
+    autoPlay: pick(({ autoPlay }) => autoPlay),
+    autoAdvance: pick(({ autoAdvance }) => autoAdvance),
+  };
+};
+
 /**
- * Store the settings a factory's vertical supplies. They are the live ones until a person changes those:
- * live settings that still equal what the vertical last supplied are replaced, and others are kept. Joins
- * the caller's transaction.
+ * Store the settings a factory's vertical supplies. Each is the live one until a person changes it, and what
+ * they changed is kept. Joins the caller's transaction.
  */
 export const applyVerticalReviewSettings = (
   db: ControlPlaneSqlite,
   { factoryId, settings, at }: { readonly factoryId: string; readonly settings: Partial<ReviewSettings> | undefined; readonly at: string },
 ): void => {
-  const supplied = JSON.stringify({ ...DEFAULT_REVIEW_SETTINGS, ...settings });
-  const live = { config_json: supplied, updated_at: at };
+  const supplied = { ...DEFAULT_REVIEW_SETTINGS, ...settings };
   const stored = db.select().from(reviewSettings).where(eq(reviewSettings.factory_id, factoryId)).get();
-  const edited = stored !== undefined && stored.config_json !== stored.plugin_config_json;
-  db.insert(reviewSettings)
-    .values({ factory_id: factoryId, plugin_config_json: supplied, ...live })
-    .onConflictDoUpdate({ target: reviewSettings.factory_id, set: { plugin_config_json: supplied, ...(edited ? {} : live) } })
-    .run();
+  const live = stored ? followed(readStored(stored.config_json), readStored(stored.plugin_config_json), supplied) : supplied;
+  const row = { config_json: JSON.stringify(live), plugin_config_json: JSON.stringify(supplied), updated_at: at };
+  db.insert(reviewSettings).values({ factory_id: factoryId, ...row }).onConflictDoUpdate({ target: reviewSettings.factory_id, set: row }).run();
 };
 
 /** The review settings service on the control-plane database. */

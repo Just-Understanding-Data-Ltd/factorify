@@ -105,7 +105,7 @@ describe("a value to read", () => {
 });
 
 const said = (verdict: Annotation["verdict"], more: Partial<Annotation> = {}): Annotation => ({
-  id: "ann_1", runId: "run_1", runTitle: "A run", factoryId: "factory", verdict, reviewer: "ann", note: null, tags: [], review: null, data: {}, judgePassed: null, createdAt: "2026-01-01T00:00:00.000Z", ...more,
+  id: "ann_1", runId: "run_1", runTitle: "A run", factoryId: "factory", verdict, reviewer: "ann", note: null, tags: [], review: null, comparison: null, data: {}, judgePassed: null, createdAt: "2026-01-01T00:00:00.000Z", ...more,
 });
 const step = { kind: "step", error: null, score: null, blockers: null, criteria: [] } as const;
 

@@ -40,7 +40,7 @@ export const resetWorkflowView = contract({
 
 export const getReviewSettings = contract({
   id: "factories.getReviewSettings",
-  summary: "Read how a factory's work is reviewed: the tags on offer, and whether films play and the next run comes up by themselves.",
+  summary: "Read how a factory's work is reviewed: one result at a time or two side by side, the tags on offer, and whether films play and the next run comes up by themselves.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/factories/:factoryId/review-settings" },
   input: FactoryIdInput,

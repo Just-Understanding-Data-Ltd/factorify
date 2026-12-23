@@ -60,7 +60,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `GET /v1/bandits/provider-quotas` | operator | Read how much of each provider's quota is left |
 | `POST /v1/bandits/provider-quotas` | operator | Record how much of a provider's quota is left |
 | `POST /v1/bandits/arms` | operator | Create an arm |
-| `GET /v1/factories/{factoryId}/review-settings` | operator | Read how a factory's work is reviewed: the tags on offer, and whether films play and the next run comes up by themselves |
+| `GET /v1/factories/{factoryId}/review-settings` | operator | Read how a factory's work is reviewed: one result at a time or two side by side, the tags on offer, and whether films play and the next run comes up by themselves |
 | `PUT /v1/factories/{factoryId}/review-settings` | operator | Change how a factory's work is reviewed |
 | `POST /v1/factories/{factoryId}/review-settings/reset` | operator | Go back to the review settings the factory's vertical gives, or to the defaults when it gives none |
 | `GET /v1/service-accounts` | operator | List the service accounts with their role and when each was last used or revoked; tokens are never shown |
@@ -145,7 +145,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/factories/{factoryId}/workflow-view/reset` | operator | Lay a factory's run page out as it was at first |
 | `GET /v1/schedules/{scheduleId}` | operator | Read one schedule |
 | `GET /v1/runs/{runId}/entries` | operator | List what a run's typed workflow has done and waits for, in the order it started, with the entries it was sent back past |
-| `GET /v1/runs/{runId}/review` | operator | Read everything a person needs to judge a run: its input, files, steps and scores, the review that waits, what was said before, and the review page's settings |
+| `GET /v1/runs/{runId}/review` | operator | Read everything a person needs to judge a run: its input, files, steps and scores, the review that waits, what was said before, a result to compare it with, and the review page's settings |
 | `GET /v1/runs/{runId}/diagnosis` | operator | Say in plain words why a run is where it is: what it waits for, what keeps it from running or why it failed, and what to do about it |
 | `GET /v1/reviews` | operator | List the runs that wait for a person to decide, the longest first, with their score and the steps each may be sent back to |
 
@@ -153,10 +153,15 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 
 | Route | Auth | |
 | --- | --- | --- |
+| `GET /v1/comparisons/{comparisonId}/files/{side}/{n}` | operator | Read a file of one side of a comparison, or part of it |
 | `GET /v1/approvals` | operator | List the reviews that wait for a person |
 | `POST /v1/approvals/{approvalId}/resolve` | operator | Answer a review (409 when it already has an answer) |
 | `GET /v1/annotations` | operator | Page through what people said about runs, newest first, filtered by factory, run, verdict, reviewer, review, tag or text, with how often the judge agrees with them |
 | `POST /v1/annotations` | operator | Say something about a run outside a review: a verdict once it has ended, or a note at any time, with tags and fields of your own |
+| `POST /v1/comparisons` | operator | Put two results of a factory side by side for a person to compare without being told which is which, or find where they are already and wait for an answer |
+| `GET /v1/comparisons/{comparisonId}` | operator | Read two results side by side: their files and what they were asked for, and once somebody has answered also which is which, what each was made with and what was said |
+| `POST /v1/comparisons/{comparisonId}/answer` | operator | Say which of two results is better, a or b, or that they are the same, with a note, tags and fields of your own for each. It is kept with both runs and decides about neither |
+| `GET /v1/comparisons` | operator | Count how often the results of each two arms, and of each two versions of a factory, were preferred over the other's, and how likely chance alone is to give that count |
 
 ### Instrumentation & Events
 

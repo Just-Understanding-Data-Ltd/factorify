@@ -1,17 +1,23 @@
 /** The settings of a factory's review page, and where the page itself is written. */
-import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
+import { ReviewModeSchema, ReviewSettingsSchema } from "@factorify/sdk/protocol";
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
-import { TextField } from "@wb/components/ui/form-field";
+import { SelectField, TextField } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { NullableString } from "@wb/domain/field-schemas";
 import { Settings2Icon } from "@wb/lib/icons";
 import { answeredBy, ResetReviewSettingsCommand, SaveReviewSettingsCommand } from "@wb/queries";
 
+const MODES: Readonly<Record<typeof ReviewModeSchema.Type, string>> = {
+  single: "One result at a time",
+  "blind-comparison": "Two results at once, without saying which is which",
+};
+
 const Message = UiSchema.TaggedEnum({
+  PickedMode: { value: Schema.String },
   ToggledAutoPlay: {},
   ToggledAutoAdvance: {},
   UpdatedTags: { value: Schema.String },
@@ -35,19 +41,20 @@ export const ReviewSettingsForm = Html.component({
     /** The file of the page in use; null for the standard page. */
     page: NullableString,
   }),
-  model: Schema.Struct({ autoPlay: Schema.Boolean, autoAdvance: Schema.Boolean, tags: Schema.String, saving: Schema.Boolean }),
+  model: Schema.Struct({ mode: ReviewModeSchema, autoPlay: Schema.Boolean, autoAdvance: Schema.Boolean, tags: Schema.String, saving: Schema.Boolean }),
   message: Message,
   events: ReviewSettingsFormEvents,
 }).make({
-  init: ({ props: { settings } }) => ({ autoPlay: settings.autoPlay, autoAdvance: settings.autoAdvance, tags: settings.quickTags.join(", "), saving: false }),
+  init: ({ props: { settings } }) => ({ mode: settings.mode, autoPlay: settings.autoPlay, autoAdvance: settings.autoAdvance, tags: settings.quickTags.join(", "), saving: false }),
   update: {
+    PickedMode: ($, { value }) => $.evolve({ mode: (now) => ReviewModeSchema.literals.find((mode) => mode === value) ?? now }),
     ToggledAutoPlay: ($) => $.evolve({ autoPlay: (on) => !on }),
     ToggledAutoAdvance: ($) => $.evolve({ autoAdvance: (on) => !on }),
     UpdatedTags: ($, { value }) => $.evolve({ tags: value }),
     ClickedSave: ($) => {
-      const { autoAdvance, autoPlay, tags } = $.model;
+      const { autoAdvance, autoPlay, mode, tags } = $.model;
       return $.evolve({ saving: true }).run(
-        SaveReviewSettingsCommand.make({ factoryId: $.props.factoryId, settings: { autoAdvance, autoPlay, quickTags: tagsIn(tags) } }).pipe(ends(() => Message.Saved({ title: "Page settings saved" }))),
+        SaveReviewSettingsCommand.make({ factoryId: $.props.factoryId, settings: { mode, autoAdvance, autoPlay, quickTags: tagsIn(tags) } }).pipe(ends(() => Message.Saved({ title: "Page settings saved" }))),
       );
     },
     ClickedReset: ($) =>
@@ -73,6 +80,15 @@ export const ReviewSettingsForm = Html.component({
         maxWidthClass: "max-w-lg",
         onClose: Message.ClickedClose(),
         body: h.div.class("space-y-4").children(
+          h.div.class("space-y-1").children(
+            SelectField(h, {
+              label: "What you are shown",
+              value: model.mode,
+              options: ReviewModeSchema.literals.map((value) => ({ value, label: MODES[value] })),
+              onChange: ({ value }) => Message.PickedMode({ value }),
+            }),
+            h.p.class("text-xs text-muted-foreground").children("Two of the same title are compared when both wait. One without another is still reviewed by itself."),
+          ),
           checkbox("Play films and sounds by themselves", model.autoPlay, Message.ToggledAutoPlay()),
           checkbox("Go on to the next run after an answer", model.autoAdvance, Message.ToggledAutoAdvance()),
           TextField(h, { label: "Tags to add with one click, with commas between them", value: model.tags, placeholder: "too long, great opening", onChange: ({ value }) => Message.UpdatedTags({ value }) }),

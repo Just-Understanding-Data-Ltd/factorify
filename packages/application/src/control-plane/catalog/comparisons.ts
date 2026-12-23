@@ -1,0 +1,46 @@
+import { Schema } from "effect";
+import { PreferenceSchema, RemarksSchema } from "@factorify/sdk/protocol";
+import { contract } from "./contract";
+
+const ComparisonIdInput = Schema.Struct({ comparisonId: Schema.String });
+
+export const openComparison = contract({
+  id: "comparisons.open",
+  summary: "Put two results of a factory side by side for a person to compare without being told which is which, or find where they are already and wait for an answer.",
+  auth: "tailscale-operator",
+  http: { method: "POST", path: "/v1/comparisons", status: ({ created }: { readonly created: boolean }) => (created ? 201 : 200) },
+  input: Schema.Struct({ runId: Schema.String, withRunId: Schema.String }),
+  effects: { idempotent: true },
+});
+
+export const getComparison = contract({
+  id: "comparisons.get",
+  summary: "Read two results side by side: their files and what they were asked for, and once somebody has answered also which is which, what each was made with and what was said.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/comparisons/:comparisonId" },
+  input: ComparisonIdInput,
+});
+
+export const answerComparison = contract({
+  id: "comparisons.answer",
+  summary: "Say which of two results is better, a or b, or that they are the same, with a note, tags and fields of your own for each. It is kept with both runs and decides about neither.",
+  auth: "tailscale-operator",
+  http: { method: "POST", path: "/v1/comparisons/:comparisonId/answer" },
+  input: Schema.Struct({
+    better: PreferenceSchema,
+    a: Schema.optional(RemarksSchema),
+    b: Schema.optional(RemarksSchema),
+    reviewer: Schema.String,
+    ...ComparisonIdInput.fields,
+  }),
+});
+
+export const tallyComparisons = contract({
+  id: "comparisons.tally",
+  summary: "Count how often the results of each two arms, and of each two versions of a factory, were preferred over the other's, and how likely chance alone is to give that count.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/comparisons" },
+  input: Schema.Struct({ factoryId: Schema.optional(Schema.String) }),
+});
+
+export const comparisonContracts = [openComparison, getComparison, answerComparison, tallyComparisons] as const;

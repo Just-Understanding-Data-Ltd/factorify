@@ -20,7 +20,15 @@ import { SearchIcon, XIcon } from "@wb/lib/icons";
 import { AnnotationsQuery, FactoriesQuery, loadedOr, refresh } from "@wb/queries";
 import { navigatePush, navigateReplace, navigateTable, reviewRun, WorkbenchRoute } from "@wb/routes";
 
-const VERDICTS: Readonly<Record<Annotation["verdict"], string>> = { good: "good", bad: "bad", rewind: "sent back", note: "note" };
+const VERDICTS: Readonly<Record<Annotation["verdict"], string>> = {
+  good: "good",
+  bad: "bad",
+  rewind: "sent back",
+  note: "note",
+  better: "better of two",
+  worse: "worse of two",
+  same: "no difference",
+};
 
 const Message = UiSchema.TaggedEnum({
   Filtered: { by: Schema.Literals(["factory", "run", "verdict", "tag"]), value: Schema.String },

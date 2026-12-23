@@ -42,7 +42,7 @@ export const listRunEntries = contract({
 
 export const reviewRun = contract({
   id: "runs.review",
-  summary: "Read everything a person needs to judge a run: its input, files, steps and scores, the review that waits, what was said before, and the review page's settings.",
+  summary: "Read everything a person needs to judge a run: its input, files, steps and scores, the review that waits, what was said before, a result to compare it with, and the review page's settings.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/review" },
   input: RunIdInput,

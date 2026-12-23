@@ -1,9 +1,9 @@
 /**
- * What people say about runs, all in one table: a reviewer's answer, a verdict on a run that has ended, or
- * a remark. Every row has the same verdict, note and tags. What else a review page asked for is in `data`,
- * so each factory can have fields of its own.
+ * What people say about runs, all in one table: a reviewer's answer, a verdict on a run that has ended, how a
+ * run did beside another one, or a remark. Every row has the same verdict, note and tags. What else a review
+ * page asked for is in `data`, so each factory can have fields of its own.
  */
-import { and, count, desc, eq, isNotNull, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { Data, Effect, Option } from "effect";
 import { type ControlPlaneSqlite, decodeStrings, newId, parseJsonObject, sqliteAttempt } from "@factorify/runtime";
 import type { Annotation, AnnotationVerdict, Remarks } from "@factorify/sdk/protocol";
@@ -21,6 +21,8 @@ export interface NewAnnotation extends Remarks {
   readonly reviewer: string;
   /** The review it was given at. */
   readonly review?: string | undefined;
+  /** The comparison it was given in. */
+  readonly comparison?: string | undefined;
   /** Whether the judge passed the run (1 or 0), or null when nothing judged it. */
   readonly aiPassed: number | null;
   readonly createdAt: string;
@@ -42,6 +44,7 @@ export const insertAnnotation = (db: ControlPlaneSqlite, said: NewAnnotation): s
       created_at: said.createdAt,
       review: said.review ?? null,
       data_json: JSON.stringify(said.data ?? {}),
+      comparison_id: said.comparison ?? null,
     })
     .run();
   return id;
@@ -94,6 +97,9 @@ const matches = (filter: AnnotationFilter): SQL | undefined => {
   );
 };
 
+/** The verdicts on a run by itself. How it did beside another one says nothing of whether it is good enough. */
+const JUDGES_THE_RUN = ["good", "bad", "rewind"] as const satisfies ReadonlyArray<AnnotationVerdict>;
+
 const attempt = sqliteAttempt((failure) => new AnnotationError(failure));
 
 /** The annotations service on the control-plane database. */
@@ -124,12 +130,13 @@ export const makeAnnotations = (db: ControlPlaneSqlite) => ({
           ...readRemarks(row),
           review: row.review,
           judgePassed: row.ai_passed === null ? null : row.ai_passed === 1,
+          comparison: row.comparison_id,
           createdAt: row.created_at,
         })),
       };
     }),
 
-  /** How many match, and beside each verdict among them the judge's. */
+  /** How many match, and beside each verdict on a run by itself the judge's. */
   summary: (
     filter: AnnotationFilter,
   ): Effect.Effect<
@@ -141,7 +148,7 @@ export const makeAnnotations = (db: ControlPlaneSqlite) => ({
       judged: db
         .select({ runId: annotations.run_id, aiPassed: annotations.ai_passed, verdict: annotations.verdict })
         .from(annotations)
-        .where(and(matches(filter), isNotNull(annotations.ai_passed), ne(annotations.verdict, "note")))
+        .where(and(matches(filter), isNotNull(annotations.ai_passed), inArray(annotations.verdict, JUDGES_THE_RUN)))
         .all()
         .map(({ runId, aiPassed, verdict }) => ({ runId, aiPass: aiPassed === 1, humanPass: verdict === "good" })),
     })),

@@ -267,6 +267,23 @@ export const runSpans = sqliteTable(
   (t) => [index("idx_spans_run").on(t.run_id, t.started_at)],
 );
 
+/** Two results of a factory that a person compares. Which run is on which side was drawn when it was opened. */
+export const runComparisons = sqliteTable(
+  "run_comparisons",
+  {
+    id: text("id").primaryKey(),
+    factory_id: text("factory_id").notNull(),
+    a_run_id: text("a_run_id").notNull(),
+    b_run_id: text("b_run_id").notNull(),
+    /** Null, like the two below, until it has been answered. */
+    better: text("better", { enum: ["a", "b", "same"] }),
+    reviewer: text("reviewer"),
+    answered_at: text("answered_at"),
+    created_at: text("created_at").notNull(),
+  },
+  (t) => [index("idx_comparisons_a").on(t.a_run_id), index("idx_comparisons_b").on(t.b_run_id), index("idx_comparisons_factory").on(t.factory_id)],
+);
+
 export const controlPlaneTables = {
   factoryEvents,
   runEnrichments,
@@ -277,4 +294,5 @@ export const controlPlaneTables = {
   runMetrics,
   artifacts,
   runSpans,
+  runComparisons,
 };

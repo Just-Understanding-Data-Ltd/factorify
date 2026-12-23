@@ -195,6 +195,20 @@ CREATE TABLE IF NOT EXISTS annotation_views (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS run_comparisons (
+  id TEXT PRIMARY KEY,
+  factory_id TEXT NOT NULL,
+  a_run_id TEXT NOT NULL,
+  b_run_id TEXT NOT NULL,
+  better TEXT,
+  reviewer TEXT,
+  answered_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_comparisons_a ON run_comparisons(a_run_id);
+CREATE INDEX IF NOT EXISTS idx_comparisons_b ON run_comparisons(b_run_id);
+CREATE INDEX IF NOT EXISTS idx_comparisons_factory ON run_comparisons(factory_id);
+
 CREATE TABLE IF NOT EXISTS bandit_arms (
   id TEXT PRIMARY KEY,
   factory_id TEXT NOT NULL,
@@ -675,10 +689,14 @@ const WORKFLOW_JOURNAL_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> =
   ["awaited", "INTEGER"],
 ];
 
-/** review: the review it was given at. data_json: what that review's page asked for besides the verdict. */
+/**
+ * review: the review it was given at. data_json: what that review's page asked for besides the verdict.
+ * comparison_id: the comparison with another run it was given in.
+ */
 const ANNOTATIONS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["review", "TEXT"],
   ["data_json", "TEXT NOT NULL DEFAULT '{}'"],
+  ["comparison_id", "TEXT"],
 ];
 
 /** annotation_id: what the reviewer said with the decision. */
@@ -719,6 +737,7 @@ CREATE INDEX IF NOT EXISTS idx_runs_root ON factory_runs(root_run_id, depth ASC,
 CREATE INDEX IF NOT EXISTS idx_runs_id_nocase ON factory_runs(id COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_artifacts_place ON artifacts(${PLACE_SQL});
 CREATE INDEX IF NOT EXISTS idx_runs_claimable ON factory_runs(status, not_before);
+CREATE INDEX IF NOT EXISTS idx_runs_title ON factory_runs(factory_id, title);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_signals_request
   ON workflow_signals(run_id, request_id) WHERE request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_annotations_factory ON annotations(factory_id, created_at DESC);

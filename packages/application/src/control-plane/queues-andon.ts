@@ -162,16 +162,20 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
         const result = yield* deps.db.withImmediateTx(() => {
           const refusal = factoryRefusal(deps.db.orm, body.factoryId);
           if (refusal !== undefined) return { kind: "refused" as const, message: refusal };
-          // A named runId is idempotent: the same factory and input again is a duplicate, while any
+          // The arm a push asks for, if it names one: another arm's run of the same input is other work.
+          const { armId: armRef = "auto" } = body;
+          const namedArm = armRef === "auto" || armRef === "default" ? null : resolveRunArm(deps.db.orm, body.factoryId, armRef).armId;
+          // A named runId is idempotent: the same factory, input and arm again is a duplicate, while any
           // other use of the id refuses the whole batch before anything is written.
           const namedInputs = new Map<string, string>();
           for (const item of items) {
             if (item.runId === undefined) continue;
             const named = namedInputs.get(item.runId);
-            const existing = deps.db.raw.prepare(`SELECT factory_id, input_sha256 FROM factory_runs WHERE id = ?`).get(item.runId);
+            const existing = deps.db.raw.prepare(`SELECT factory_id, input_sha256, arm_id FROM factory_runs WHERE id = ?`).get(item.runId);
             const clashes =
               (named !== undefined && named !== item.hash) ||
-              (existing !== undefined && (existing["factory_id"] !== body.factoryId || existing["input_sha256"] !== item.hash));
+              (existing !== undefined &&
+                (existing["factory_id"] !== body.factoryId || existing["input_sha256"] !== item.hash || (namedArm !== null && existing["arm_id"] !== namedArm)));
             if (clashes) return { kind: "conflict" as const, runId: item.runId };
             namedInputs.set(item.runId, item.hash);
           }
@@ -187,12 +191,14 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               .prepare(
                 `SELECT id FROM factory_runs WHERE factory_id = ?
                    AND (input_sha256 = ? OR (input_sha256 = ? AND json_extract(manifest_json, '$.topicHash') = input_sha256))
+                   AND arm_id = COALESCE(?, arm_id)
                    AND (id = ? OR status NOT IN (${UNSUCCESSFUL_RUN_STATUSES.map(() => "?").join(", ")})) LIMIT 1`,
               )
               .get(
                 body.factoryId,
                 hash,
                 computeTopicHash(body.factoryId, item.title, item.payloadJson),
+                namedArm,
                 item.runId ?? null,
                 ...UNSUCCESSFUL_RUN_STATUSES,
               );
@@ -202,7 +208,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             }
             const runId = item.runId ?? newId("run");
             // The arm's config travels with the run so the worker applies the arm's treatment.
-            const { armId, config: armConfig } = resolveRunArm(deps.db.orm, body.factoryId, body.armId ?? "auto");
+            const { armId, config: armConfig } = resolveRunArm(deps.db.orm, body.factoryId, armRef);
             // Payload fields first: the run's own factory, arm and priority always win.
             const runConfig = {
               ...parseJsonObject(item.payloadJson),
@@ -242,7 +248,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
         if (result.kind === "conflict") {
           return yield* new ControlPlaneError({
             code: "conflict",
-            message: `Run "${result.runId}" already exists with another factory or input; nothing in this batch was queued`,
+            message: `Run "${result.runId}" already exists with another factory, input or arm; nothing in this batch was queued`,
           });
         }
         const skippedDuplicates = result.duplicateRunIds.length;

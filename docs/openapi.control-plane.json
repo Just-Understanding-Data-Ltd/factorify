@@ -3278,6 +3278,13 @@
       "FactoriesSaveReviewSettingsInput": {
         "type": "object",
         "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "single",
+              "blind-comparison"
+            ]
+          },
           "quickTags": {
             "type": "array",
             "items": {
@@ -3355,6 +3362,133 @@
           "runId",
           "factoryId",
           "verdict",
+          "reviewer"
+        ]
+      },
+      "ComparisonsOpenInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "withRunId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId",
+          "withRunId"
+        ]
+      },
+      "ComparisonsAnswerInput": {
+        "type": "object",
+        "properties": {
+          "better": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b",
+              "same"
+            ]
+          },
+          "a": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tags": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "data": {
+                    "anyOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "b": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tags": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "data": {
+                    "anyOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "better",
           "reviewer"
         ]
       },
@@ -6115,6 +6249,67 @@
         }
       }
     },
+    "/v1/comparisons/{comparisonId}/files/{side}/{n}": {
+      "get": {
+        "tags": [
+          "Approvals & Annotations"
+        ],
+        "summary": "Read a file of one side of a comparison, or part of it",
+        "description": "The address a comparison gives for each file: `side` is a or b, and files count from 1. Nothing in the answer, nor in a refusal, says which run it is of. Supports GET, HEAD and Range, as run files do.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "comparisonId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "side",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "206": {
+            "description": "Partial Content for valid Range header"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "416": {
+            "description": "Range Not Satisfiable"
+          }
+        }
+      }
+    },
     "/v1/approvals": {
       "get": {
         "tags": [
@@ -8548,7 +8743,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Read everything a person needs to judge a run: its input, files, steps and scores, the review that waits, what was said before, and the review page's settings.",
+        "summary": "Read everything a person needs to judge a run: its input, files, steps and scores, the review that waits, what was said before, a result to compare it with, and the review page's settings.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
@@ -8666,7 +8861,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Read how a factory's work is reviewed: the tags on offer, and whether films play and the next run comes up by themselves.",
+        "summary": "Read how a factory's work is reviewed: one result at a time or two side by side, the tags on offer, and whether films play and the next run comes up by themselves.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
@@ -8924,6 +9119,171 @@
         },
         "responses": {
           "201": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/comparisons": {
+      "post": {
+        "tags": [
+          "Approvals & Annotations"
+        ],
+        "summary": "Put two results of a factory side by side for a person to compare without being told which is which, or find where they are already and wait for an answer.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComparisonsOpenInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Approvals & Annotations"
+        ],
+        "summary": "Count how often the results of each two arms, and of each two versions of a factory, were preferred over the other's, and how likely chance alone is to give that count.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "query",
+            "required": false,
+            "description": "Filters or pages the result.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/comparisons/{comparisonId}": {
+      "get": {
+        "tags": [
+          "Approvals & Annotations"
+        ],
+        "summary": "Read two results side by side: their files and what they were asked for, and once somebody has answered also which is which, what each was made with and what was said.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "comparisonId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/comparisons/{comparisonId}/answer": {
+      "post": {
+        "tags": [
+          "Approvals & Annotations"
+        ],
+        "summary": "Say which of two results is better, a or b, or that they are the same, with a note, tags and fields of your own for each. It is kept with both runs and decides about neither.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "comparisonId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComparisonsAnswerInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
             "description": "Success"
           },
           "400": {

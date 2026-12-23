@@ -112,7 +112,7 @@ describe("the workflows", () => {
 
 describe("what people said about runs", () => {
   const said = (id: string, over: Partial<AnnotationsPageData["annotations"][number]>): AnnotationsPageData["annotations"][number] => ({
-    id, runId: "run_1", runTitle: "Tides", factoryId: "articles", verdict: "good", reviewer: "operator", note: null, tags: [], review: null, data: {},
+    id, runId: "run_1", runTitle: "Tides", factoryId: "articles", verdict: "good", reviewer: "operator", note: null, tags: [], review: null, comparison: null, data: {},
     judgePassed: null, createdAt: "2026-12-21T07:00:00Z", ...over,
   });
   const page = (annotations: AnnotationsPageData["annotations"]): AnnotationsPageData => ({
