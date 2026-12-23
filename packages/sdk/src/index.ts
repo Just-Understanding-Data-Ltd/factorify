@@ -8,6 +8,7 @@ export { StepFailed } from "./failure";
 export * from "./journal";
 export { FileOf, TextOf } from "./output";
 export * from "./plugin";
+export { asData } from "./prompt";
 export {
   type AgentChoice,
   type AgentThread,

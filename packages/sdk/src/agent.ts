@@ -1,7 +1,7 @@
 /** Agents: who answers a question, what is asked, and how the answer comes back as a typed value. */
 import { Effect, Result, Schema } from "effect";
 import { StepFailed } from "./failure";
-import { StepError } from "./journal";
+import { type StandingConversation, StepError } from "./journal";
 import { type AgentThread, answerIn, type Feedback, SavedAnswerSchema, VALUE_UNREADABLE } from "./protocol";
 import { StepContext, WorkflowRun } from "./runtime";
 import { agentCapability, choose, type NamedAgent, settled, type Whom, type WrittenSettings } from "./settings";
@@ -37,6 +37,8 @@ export type AgentQuestion = Whom<Agent> & {
   readonly timeoutSec?: number | undefined;
   /** Functions the agent may call for this question, besides its own. A `thread` carried on has only these. */
   readonly tools?: ReadonlyArray<Tool> | undefined;
+  /** For an agent that keeps one conversation for good, as a supervisor does. Not together with `thread`. */
+  readonly standing?: StandingConversation | undefined;
 };
 
 export type AgentOptions<S extends AnswerSchema> = AgentQuestion & {
@@ -91,7 +93,7 @@ const CUT_OFF = "An earlier try at this did not finish. Files it made and things
 const ask = <S extends AnswerSchema>(options: AgentOptions<S>) =>
   StepContext.use(({ arm, feedback, startedBefore, tools }) =>
     Effect.gen(function* () {
-      const { returns, prompt, thread, timeoutSec } = options;
+      const { returns, prompt, thread, standing, timeoutSec } = options;
       const { choice, instructions } = yield* Effect.fromResult(Result.mapError(choose(arm, options), (message) => new StepError({ signature: "arm_malformed", message })));
       const lent = yield* lendTools([...(options.agent?.tools ?? []), ...(options.tools ?? [])]);
       const previous = feedback?.previous == null ? undefined : answerIn(feedback.previous);
@@ -107,6 +109,7 @@ const ask = <S extends AnswerSchema>(options: AgentOptions<S>) =>
         ].join("\n\n"),
         ...(startedBefore ? { cutOff: CUT_OFF } : {}),
         ...(thread ? { thread } : {}),
+        ...(standing ? { standing } : {}),
         ...(timeoutSec === undefined ? {} : { timeoutSec }),
         ...(lent.length > 0 ? { tools: lent } : {}),
       });

@@ -67,6 +67,14 @@ export class StepError extends Schema.TaggedError<StepError>()("StepError", {
   needs: Schema.optional(Schema.Array(Schema.String)),
 }) {}
 
+/** A conversation that goes on from question to question, and from run to run. */
+export interface StandingConversation {
+  /** Where the agent works. An agent keeps its conversations by their folder, so it stays the same, and is not the run's. */
+  readonly folder: string;
+  /** The run whose conversation goes on when this one has none yet. */
+  readonly goesOnFrom?: string | undefined;
+}
+
 /**
  * One question. The machine checks the settings against what the model declares before anything is spent: one
  * that it lacks fails the step for good with `agent_setting_unsupported` and says what is accepted.
@@ -80,6 +88,8 @@ export interface AgentAsk extends AgentChoice {
    * the question must go to a copy that ends there.
    */
   readonly thread?: AgentThread;
+  /** Instead of a thread: the question goes on where the conversation is by now. */
+  readonly standing?: StandingConversation;
   readonly timeoutSec?: number;
   /** Tools of the workflow's own. An agent that cannot be given any fails the step before it is asked. */
   readonly tools?: ReadonlyArray<TurnTool>;
