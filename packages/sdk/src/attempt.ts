@@ -116,8 +116,9 @@ export const makeAttempt = Effect.fnUntraced(function* (
   let replaying = unasked.size > 0;
 
   /**
-   * The next one to answer: the earliest there is. When the workflow waits for nothing else and has not
-   * asked for that, it no longer will, for example after a rerun took another path.
+   * The next one to answer: the earliest there is. When the workflow waits for nothing else, it is the
+   * earliest that was asked for: a step that was tried again finished after what follows it, and a run that
+   * took another path no longer asks for all there is.
    */
   const nextHeld = (idle: boolean): number | undefined => {
     const [earliest] = unasked;
@@ -128,7 +129,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
     Effect.suspend(() => {
       const turn = held.get(position);
       held.delete(position);
-      for (const each of unasked) if (each <= position) unasked.delete(each);
+      unasked.delete(position);
       return turn === undefined ? Effect.void : Effect.asVoid(Deferred.succeed(turn, undefined));
     });
 

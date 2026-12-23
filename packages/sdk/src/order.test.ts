@@ -164,6 +164,23 @@ it("a step loses no race to one that was saved after it when only the answer to 
     }),
   ));
 
+// @spec INV-WF-038
+it("a race has the winner it had when a step before it was tried again, and so finished after it", () =>
+  run(
+    Effect.gen(function* () {
+      const quick = (name: string) => step(name, Effect.succeed(name));
+      const flow = workflow("w", options, () => Effect.andThen(quick("again"), Effect.raceFirst(quick("late"), quick("early"))));
+      const memory = makeRun(flow);
+      const resumed = memory.claim();
+      for (const name of ["early", "late", "again"]) {
+        yield* resumed.startStep({ name, kind: "step" });
+        yield* resumed.finishStep({ name, kind: "step", outcome: { ok: true, value: name }, durationMs: 1 });
+      }
+      yield* attemptOf(flow, memory);
+      expect(memory.outcome()).toEqual({ ok: true, value: "early" });
+    }),
+  ));
+
 it("a DurableDeferred keeps its first value, though the workflow completes it again itself", () =>
   run(
     Effect.gen(function* () {
