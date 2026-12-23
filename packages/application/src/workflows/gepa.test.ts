@@ -18,6 +18,7 @@ import { createAnnotation } from "../features/annotations/use-cases";
 import { resolveApproval } from "../features/approvals/use-cases";
 import { listFactories } from "../features/factories/use-cases";
 import { createProposal } from "../features/proposals/use-cases";
+import { recordRunMetric } from "../features/run-telemetry/use-cases";
 import type { ControlPlaneDeps } from "../platform/use-case";
 import { cancelRun } from "../features/runs/run-control";
 import { getRun, resumeRun, spawnChildRun } from "../features/runs/use-cases";
@@ -174,6 +175,23 @@ describe("what a proposal learns from", () => {
     const errors = ["defect", "provider_rate_limit_claude", "command_exit_1", "answer_does_not_fit", "rubric_unreadable", "elevenlabs_http_401", "media_refused", "no_verdict", "failed", "TimeoutError", "UnknownError", "shop_unreachable", "too_many_words"];
     for (const error of errors) await test.article(`run-${error}`, 0, { error });
     expect(await test.refused()).toMatch(/nothing to learn from/);
+  });
+
+  // @spec INV-GEPA-010
+  it("takes a person's approval for a verdict on what was known by then, not on what a judge found later", async () => {
+    const test = await news({ enabled: true, maxTraces: 20 }, { approvalMode: "needs_human_approve" });
+    await test.reviewed("judged-later", ["draft", "approve", 40]);
+    await test.reviewed("approved-later", ["draft", 40, "approve"]);
+    await test.reviewed("good-in-the-end", ["draft", "approve", 40]);
+    await run(createAnnotation.run(test.deps, { runId: "good-in-the-end", factoryId: "news", verdict: "good", reviewer: "sam" }));
+    await test.reviewed("scored-since", ["draft", 90, "approve"]);
+    await run(recordRunMetric.run(test.deps, { runId: "scored-since", metricKey: "score", value: 30, unit: "score", source: "api" }));
+    expect(["judged-later", "approved-later", "good-in-the-end", "scored-since"].map((runId) => test.runRow(runId).status)).toEqual(["failed", "passed", "failed", "passed"]);
+    const { payload } = test.inputOf((await test.asked()).runId);
+    expect(payload.traces.map(({ runId, problem, score }) => [runId, problem, score])).toEqual([
+      ["scored-since", "below the pass mark", 30],
+      ["judged-later", "below the pass mark", 40],
+    ]);
   });
 
   it("finds a lesson behind many newer runs that are none", async () => {

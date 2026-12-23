@@ -10,7 +10,7 @@ import { type ControlPlaneSqlite, median } from "@factorify/runtime";
 import type { MeasuredLearning, RewardFormula, RewardTerm } from "@factorify/sdk/factory-settings";
 import { type ArmObjectives, harvestGoldenFewShots } from "./gepa";
 import { ENDING_EVENTS } from "./proposals";
-import { exampleOf, remarksOn, traceOf, workOf } from "./run-evidence";
+import { calledGood, exampleOf, remarksOn, traceOf, workOf } from "./run-evidence";
 
 /** The most characters of all runs that went wrong, and of those and the good examples together, counted as they are sent. */
 const TRACES_CHARS = 24_000;
@@ -59,18 +59,17 @@ const lessonOf = (db: ControlPlaneSqlite, run: FinishedRun, agent: string, passM
   const rejected = run.status === "rejected";
   const sentBack = !rejected && remarks.some(({ verdict }) => verdict === "rewind");
   const { answer, verdict, returned, lastScore } = workOf(db, run.id, agent, sentBack);
-  // A person who called it good overrules the judge, and so does a score a person gave it afterwards.
-  const liked = run.human_verdict === "good";
+  // A score that was given afterwards overrules the judge, and a person who called the work good overrules both.
   const corrected = !returned && run.score !== lastScore ? run.score : null;
   const score = corrected ?? verdict?.score ?? null;
   const problem = rejected
     ? "rejected by a reviewer"
     : sentBack
       ? "sent back by a reviewer"
-      : liked
-        ? undefined
-        : run.human_verdict !== null
-          ? "marked bad by a person"
+      : run.human_verdict === "bad"
+        ? "marked bad by a person"
+        : calledGood(db, run.id, corrected === null ? (verdict?.finishedAt ?? "") : undefined)
+          ? undefined
           : score !== null && score < passMark
             ? "below the pass mark"
             : corrected === null && (verdict?.blockers ?? 0) > 0
@@ -185,7 +184,7 @@ export const collectMeasuredEvidence = (
   const ranked = [...cohort].sort((a, b) => a.reward - b.reward);
   const part = (share: number): number => Math.max(1, Math.floor(cohortSize * share));
   // A person overrules what was measured.
-  const least = ranked.slice(0, part(worst)).filter(({ humanVerdict }) => humanVerdict !== "good");
+  const least = ranked.slice(0, part(worst)).filter(({ id }) => !calledGood(db, id));
   const most = ranked.slice(-part(best)).reverse().filter(({ humanVerdict }) => humanVerdict === null || humanVerdict === "good");
   const measured = besideOthers(formula, cohort);
   const { traces, goodExamples } = inTurns(

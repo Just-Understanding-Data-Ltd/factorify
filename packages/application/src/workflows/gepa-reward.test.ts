@@ -347,6 +347,24 @@ describe("learning from measured reward", () => {
     expect(await test.refused()).toMatch(/nothing to learn from.*no usable worst and best measured runs/);
   });
 
+  // @spec INV-GEPA-014
+  it("learns from runs that a person let be published, and not from one that a person called good since", async () => {
+    const test = await rewardFactory({ approvalMode: "needs_human_approve", improve: { agents: ["writer"], learnFrom: { by: "reward", minRuns: 4, worst: 0.5, best: 0.5 } } });
+    for (const [id, stayed] of [["r1", 10], ["r2", 20], ["r3", 80], ["r4", 90]] as const) {
+      await test.reviewed(id, ["draft", "approve"]);
+      await measure(test, id, "stayed_pct", stayed);
+    }
+    const shown = async () => {
+      const { runId } = await test.asked();
+      await run(cancelRun.run(test.deps, { runId }));
+      const { traces, goodExamples } = test.inputOf(runId).payload;
+      return [traces, goodExamples].map((of) => of.map((shown) => shown.runId));
+    };
+    expect(await shown()).toEqual([["r1", "r2"], ["r4", "r3"]]);
+    await run(createAnnotation.run(test.deps, { runId: "r1", factoryId: "news", verdict: "good", reviewer: "sam" }));
+    expect(await shown()).toEqual([["r2"], ["r4", "r3"]]);
+  });
+
   it("tells a metric that counts at two ages apart by its hours", async () => {
     const at = (from: number, to: number) => ({ metric: "stayed_pct", weight: 1, fullMarkAt: 100, afterHours: { from, to } });
     const test = await rewardFactory({ reward: { scoreWeight: 0, metrics: [at(0, 48), at(160, 200)] } });

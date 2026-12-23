@@ -341,6 +341,9 @@ importers:
 
   packages/domains/bandit-arms:
     dependencies:
+      '@domains/annotations':
+        specifier: workspace:*
+        version: link:../annotations
       '@domains/factory-runs':
         specifier: workspace:*
         version: link:../factory-runs

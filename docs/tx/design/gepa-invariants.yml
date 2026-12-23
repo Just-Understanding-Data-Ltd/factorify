@@ -82,7 +82,7 @@ invariants:
     subsystem: limits
     test_ref: packages/application/src/workflows/gepa.test.ts
   - id: INV-GEPA-010
-    rule: "In score mode, only a run whose work a judge or a person turned down is a lesson, with something in it to read; why a run failed shall never make it one. In reward mode, lessons are the worst share and good examples the best share of the arm's measured passed cohort, ranked by strict reward even when judge scores were high."
+    rule: "In score mode, only a run whose work a judge or a person turned down is a lesson, with something in it to read; why a run failed shall never make it one. A person who called the work good overrules what was known against it by then, so approving a review does not overrule a verdict or a score that came later. In reward mode, lessons are the worst share and good examples the best share of the arm's measured passed cohort, ranked by strict reward even when judge scores were high."
     enforcement: integration_test
     subsystem: evidence
     test_ref: packages/application/src/workflows/gepa.test.ts
@@ -102,7 +102,7 @@ invariants:
     subsystem: evidence
     test_ref: packages/application/src/workflows/gepa-reward.test.ts
   - id: INV-GEPA-014
-    rule: "In reward mode, a person's verdict shall overrule the metrics: a run marked bad shall never be a good example, and a run marked good shall never be a lesson."
+    rule: "In reward mode, a person's verdict shall overrule the metrics: a run marked bad shall never be a good example, and a run marked good once it was over shall never be a lesson. Approving a review is no such verdict, since nothing had been measured by then."
     enforcement: integration_test
     subsystem: evidence
     test_ref: packages/application/src/workflows/gepa-reward.test.ts

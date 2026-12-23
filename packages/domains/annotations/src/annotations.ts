@@ -95,6 +95,19 @@ const matches = (filter: AnnotationFilter): SQL | undefined => {
 /** The verdicts on a run by itself. How it did beside another one says nothing of whether it is good enough. */
 const JUDGES_THE_RUN = ["good", "bad", "rewind"] as const satisfies ReadonlyArray<AnnotationVerdict>;
 
+/** What the last person to judge a run said of it, and at which review if it was not over yet. Joins the caller's transaction. */
+export const lastVerdictOn = (
+  db: ControlPlaneSqlite,
+  runId: string,
+): { readonly verdict: AnnotationVerdict; readonly review: string | null; readonly at: string } | undefined =>
+  db
+    .select({ verdict: annotations.verdict, review: annotations.review, at: annotations.created_at })
+    .from(annotations)
+    .where(and(eq(annotations.run_id, runId), inArray(annotations.verdict, JUDGES_THE_RUN)))
+    .orderBy(desc(annotations.created_at), desc(sql`rowid`))
+    .limit(1)
+    .get();
+
 /** The annotations service on the control-plane database. */
 export const makeAnnotations = (db: ControlPlaneSqlite) => ({
   /** A page of the annotations that match, newest first. */

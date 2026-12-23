@@ -14,6 +14,10 @@ export const NOW = new Date();
 
 export const agents = [{ name: "writer", instructions: "Write in Markdown." }, { name: "critic" }];
 
+/** What the writer's step ends with, and who is noted as asked in it. */
+export const draftOf = (value: string) => ok({ value, thread: { instanceId: "claude", sessionId: "s", turn: 1 } });
+export const WRITTEN = { agents: [{ agent: "writer", instanceId: "claude" }] };
+
 interface Article {
   readonly text?: string;
   readonly evidence?: string;
@@ -47,8 +51,7 @@ const openNews = (gepa: Partial<FactorifyConfig["gepa"]>, over: Partial<Vertical
           yield* test.push(runId, factoryId);
           const attempt = yield* test.take(runId);
           yield* attempt.startStep("draft");
-          const draft = ok({ value: text, thread: { instanceId: "claude", sessionId: "s", turn: 1 } });
-          yield* attempt.finishStep("draft", draft, { agents: [{ agent: "writer", instanceId: "claude" }] });
+          yield* attempt.finishStep("draft", draftOf(text), WRITTEN);
           if (error !== undefined) {
             yield* attempt.startStep("shoot");
             yield* attempt.finishStep("shoot", failed(error));
@@ -61,6 +64,27 @@ const openNews = (gepa: Partial<FactorifyConfig["gepa"]>, over: Partial<Vertical
           ];
           yield* attempt.startStep("check", "eval");
           yield* attempt.finishStep("check", ok({ score, blockers, note: "A note", passed, criteria }), { kind: "eval", score, blockers });
+          yield* attempt.finish();
+        }),
+      );
+
+    /** A run in which these happen in turn: the writer's draft, a person's approval, and a judge's score. */
+    const reviewed = (runId: string, events: ReadonlyArray<"draft" | "approve" | number>) =>
+      run(
+        Effect.gen(function* () {
+          yield* test.push(runId, "news");
+          let attempt = yield* test.take(runId);
+          for (const event of events) {
+            if (event === "draft") {
+              yield* attempt.startStep("draft");
+              yield* attempt.finishStep("draft", draftOf(runId), WRITTEN);
+            } else if (event === "approve") {
+              yield* attempt.ask({ kind: "review", name: "approve" });
+              yield* attempt.waitFor("approve");
+              yield* test.decide(runId, "approve", "approved");
+              attempt = yield* test.take(runId);
+            } else yield* attempt.judge("check", event);
+          }
           yield* attempt.finish();
         }),
       );
@@ -91,7 +115,7 @@ const openNews = (gepa: Partial<FactorifyConfig["gepa"]>, over: Partial<Vertical
     /** How many factories and queues GEPA has made for itself. */
     const own = () => raw.prepare(`SELECT (SELECT COUNT(*) FROM factories WHERE id = ?1) AS factories, (SELECT COUNT(*) FROM queues WHERE id = ?1) AS queues`).get(PROPOSAL_FACTORY_ID);
     const events = (type: string) => raw.prepare(`SELECT run_id, factory_id, payload_json FROM factory_events WHERE event_type = ? ORDER BY rowid`).all(type);
-    return { ...test, load, article, asked, refused, answer, sweep, inputOf, arms, proposals, own, events };
+    return { ...test, load, article, reviewed, asked, refused, answer, sweep, inputOf, arms, proposals, own, events };
   });
 
 export const news = (gepa: Partial<FactorifyConfig["gepa"]> = { enabled: true }, over: Partial<VerticalFactorySpec> = {}, dbPath?: string) => run(openNews(gepa, over, dbPath));

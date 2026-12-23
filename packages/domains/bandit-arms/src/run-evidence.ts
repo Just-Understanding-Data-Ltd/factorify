@@ -4,6 +4,7 @@
  */
 import { sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
+import { lastVerdictOn } from "@domains/annotations";
 import { listRunEntries } from "@domains/factory-runs";
 import { type EvidenceTrace, type GoodExample, promptChars } from "@factorify/optimizer/proposal";
 import { decodeStrings, type ControlPlaneSqlite } from "@factorify/runtime";
@@ -39,6 +40,15 @@ export const remarksOn = (db: ControlPlaneSqlite, runId: string) =>
     at: created_at,
     text: [note?.trim() ?? "", ...Option.getOrElse(decodeStrings(tags_json), () => []).map((tag) => `#${tag}`)].filter(Boolean).join(" "),
   }));
+
+/**
+ * Whether a person called the run good in the face of what came to light at this time, or once it was over when no
+ * time is given. Whoever approves a review knows what there is by then; a verdict on a run that is over stands.
+ */
+export const calledGood = (db: ControlPlaneSqlite, runId: string, cameToLight?: string): boolean => {
+  const last = lastVerdictOn(db, runId);
+  return last?.verdict === "good" && (last.review === null || (cameToLight !== undefined && last.at >= cameToLight));
+};
 
 /** What a step of a run ended with. */
 type Ended = Pick<RunEntry, "outcome">;

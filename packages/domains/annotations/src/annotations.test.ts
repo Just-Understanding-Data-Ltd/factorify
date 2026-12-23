@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { openTestDb, run } from "@factorify/testing/testing";
-import { type AnnotationFilter, insertAnnotation, makeAnnotations, type NewAnnotation } from "./annotations";
+import { type AnnotationFilter, insertAnnotation, lastVerdictOn, makeAnnotations, type NewAnnotation } from "./annotations";
 import { annotations } from "./schema";
 
 const setup = () => {
@@ -45,6 +45,20 @@ describe("annotations", () => {
       },
     ]);
     expect(hasMore).toBe(false);
+  });
+
+  it("knows what the last person to judge a run said of it, past what says nothing of whether it is good", () => {
+    const { db, say } = setup();
+    expect(lastVerdictOn(db, "r1")).toBeUndefined();
+    say({ verdict: "bad" });
+    say({ runId: "r2", verdict: "rewind" });
+    say({ verdict: "good", review: "cut" });
+    say({ verdict: "note", note: "Watch it again" });
+    say({ verdict: "worse", comparison: "cmp-1" });
+    expect(lastVerdictOn(db, "r1")).toEqual({ verdict: "good", review: "cut", at: "2026-12-21T00:03:00.000Z" });
+    const at = "2026-12-21T00:03:00.000Z";
+    say({ verdict: "bad", createdAt: at });
+    expect(lastVerdictOn(db, "r1")).toEqual({ verdict: "bad", review: null, at });
   });
 
   it("finds them by factory, run, verdict, reviewer, review, tag and text", async () => {
