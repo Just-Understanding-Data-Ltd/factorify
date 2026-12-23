@@ -89,11 +89,12 @@ export const listWebhookDeliveries = useCase({
 
 export const updateWebhook = useCase({
   ...contract.updateWebhook,
-  deps: ["webhooks", "bus"],
+  deps: ["webhooks", "auditLog", "bus"],
   run: (deps, { triggerId, ...changes }) =>
     Effect.gen(function* () {
       const trigger = yield* deps.webhooks.updateTrigger(triggerId, changes).pipe(Effect.mapError(fromDomainError));
       if (!trigger) return yield* triggerNotFound();
+      yield* deps.auditLog.record({ actor: "operator", action: "webhook.updated", resourceType: "webhook", resourceId: triggerId, detail: { changed: Object.keys(changes).join(", ") } });
       deps.bus.emit("webhook.updated", { triggerId });
       return { trigger };
     }),
@@ -101,11 +102,12 @@ export const updateWebhook = useCase({
 
 export const deleteWebhook = useCase({
   ...contract.deleteWebhook,
-  deps: ["webhooks", "bus"],
+  deps: ["webhooks", "auditLog", "bus"],
   run: (deps, { triggerId }) =>
     Effect.gen(function* () {
       const deleted = yield* deps.webhooks.deleteTrigger(triggerId).pipe(Effect.mapError(fromDomainError));
       if (!deleted) return yield* triggerNotFound();
+      yield* deps.auditLog.record({ actor: "operator", action: "webhook.deleted", resourceType: "webhook", resourceId: triggerId });
       deps.bus.emit("webhook.updated", { triggerId });
       return { ok: true as const };
     }),

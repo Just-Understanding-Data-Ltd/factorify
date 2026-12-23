@@ -52,13 +52,15 @@ describe("benchmark use cases", () => {
     const promoted = await Effect.runPromise(promoteBenchmarkArm.run(deps, { suiteId, armId: "arm-cand" }));
     expect(promoted).toMatchObject({ ok: true, promoted: true, armId: "arm-cand" });
     expect(db.raw.prepare("SELECT status FROM bandit_arms WHERE id = 'arm-cand'").get()).toEqual({ status: "active" });
-    expect(auditFor(suiteId)).toEqual(["benchmark.replayed"]);
+    expect(auditFor(suiteId)).toEqual(["benchmark.case_added", "benchmark.replayed"]);
     expect(auditFor("arm-cand")).toEqual(["benchmark.arm_promoted"]);
     expect(events.filter((e) => e.type === "gepa.updated")).toHaveLength(1);
 
     const detail = await Effect.runPromise(getBenchmark.run(deps, { suiteId }));
     expect(detail.cases).toHaveLength(1);
     expect(detail.runs).toHaveLength(1);
+    await Effect.runPromise(removeBenchmarkCase.run(deps, { suiteId, caseId: added.addedCase.id }));
+    expect(auditFor(suiteId).at(-1)).toBe("benchmark.case_removed");
     db.raw.close();
   });
 
@@ -69,9 +71,11 @@ describe("benchmark use cases", () => {
 
     const noCase = removeBenchmarkCase.run(deps, { suiteId: suite.id, caseId: "missing" });
     expect(await Effect.runPromise(failureCode(noCase))).toBe("not_found");
+    expect(auditFor(suite.id)).toEqual(["benchmark.suite_created"]);
 
     expect(await Effect.runPromise(deleteBenchmark.run(deps, { suiteId: suite.id }))).toEqual({ ok: true });
     expect(await Effect.runPromise(failureCode(deleteBenchmark.run(deps, { suiteId: suite.id })))).toBe("not_found");
+    expect(auditFor(suite.id)).toEqual(["benchmark.suite_created", "benchmark.suite_deleted"]);
     expect(await Effect.runPromise(failureCode(getBenchmark.run(deps, { suiteId: suite.id })))).toBe("not_found");
     expect(await Effect.runPromise(failureCode(replayBenchmark.run(deps, { suiteId: suite.id })))).toBe("not_found");
     expect(

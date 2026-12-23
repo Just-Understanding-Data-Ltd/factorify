@@ -59,12 +59,13 @@ export const saveWorkflowView = useCase({
 
 export const resetWorkflowView = useCase({
   ...contract.resetWorkflowView,
-  deps: ["workflowViews"],
+  deps: ["workflowViews", "auditLog"],
   run: (deps, { factoryId }) =>
-    deps.workflowViews.reset(factoryId).pipe(
-      Effect.mapError(fromDomainError),
-      Effect.map((config) => ({ ok: true as const, factoryId, config })),
-    ),
+    Effect.gen(function* () {
+      const config = yield* deps.workflowViews.reset(factoryId).pipe(Effect.mapError(fromDomainError));
+      yield* deps.auditLog.record({ actor: "operator", action: "workflow_view.reset", resourceType: "factory", resourceId: factoryId });
+      return { ok: true as const, factoryId, config };
+    }),
 });
 
 export const getReviewSettings = useCase({

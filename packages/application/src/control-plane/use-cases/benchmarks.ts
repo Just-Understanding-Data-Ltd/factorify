@@ -44,18 +44,19 @@ export const createBenchmark = useCase({
 
 export const removeBenchmarkCase = useCase({
   ...contract.removeBenchmarkCase,
-  deps: ["benchmarks"],
+  deps: ["benchmarks", "auditLog"],
   run: (deps, { suiteId, caseId }) =>
     Effect.gen(function* () {
       const removed = yield* deps.benchmarks.removeCase(suiteId, caseId).pipe(Effect.mapError(fromDomainError));
       if (!removed) return yield* refuse("not_found", "Benchmark case not found");
+      yield* deps.auditLog.record({ actor: "operator", action: "benchmark.case_removed", resourceType: "benchmark", resourceId: suiteId, detail: { caseId } });
       return { ok: true as const };
     }),
 });
 
 export const addBenchmarkCase = useCase({
   ...contract.addBenchmarkCase,
-  deps: ["benchmarks"],
+  deps: ["benchmarks", "auditLog"],
   run: (deps, { suiteId, runId }) =>
     Effect.gen(function* () {
       const added = yield* deps.benchmarks
@@ -63,6 +64,9 @@ export const addBenchmarkCase = useCase({
         .pipe(Effect.mapError(fromDomainError));
       if (!added) {
         return yield* refuse("not_found", "Run or benchmark suite not found");
+      }
+      if (added.createdNew) {
+        yield* deps.auditLog.record({ actor: "operator", action: "benchmark.case_added", resourceType: "benchmark", resourceId: added.suite.id, detail: { caseId: added.addedCase.id, runId } });
       }
       return { ok: true as const, ...added };
     }),
@@ -121,11 +125,12 @@ export const getBenchmark = useCase({
 
 export const deleteBenchmark = useCase({
   ...contract.deleteBenchmark,
-  deps: ["benchmarks"],
+  deps: ["benchmarks", "auditLog"],
   run: (deps, { suiteId }) =>
     Effect.gen(function* () {
       const deleted = yield* deps.benchmarks.deleteSuite(suiteId).pipe(Effect.mapError(fromDomainError));
       if (!deleted) return yield* suiteNotFound();
+      yield* deps.auditLog.record({ actor: "operator", action: "benchmark.suite_deleted", resourceType: "benchmark", resourceId: suiteId });
       return { ok: true as const };
     }),
 });
