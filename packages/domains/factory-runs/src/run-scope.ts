@@ -9,7 +9,7 @@
  */
 import { and, asc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { type ControlPlaneSqlite, decodeJson, newId } from "@factorify/runtime";
+import { type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import { type EntryOutcome, EntryErrorSchema } from "@factorify/sdk/protocol";
 import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
@@ -324,9 +324,7 @@ export const childOutcome = (child: {
   readonly result?: ChildRunResult | undefined;
 }): EntryOutcome => {
   const { runId, status, reason, result } = child;
-  if (status === "passed") {
-    return { ok: true, value: result?.value ?? Option.getOrElse(decodeJson(result?.outputJson), () => null) };
-  }
+  if (status === "passed") return { ok: true, value: result?.value ?? null };
   const reported = status === "failed" ? Option.getOrUndefined(decodeFailure(result?.failureJson)) : undefined;
   return {
     ok: false,

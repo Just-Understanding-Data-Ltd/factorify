@@ -461,7 +461,7 @@ describe("child runs", () => {
     t.entries(runId).pipe(Effect.map((all) => all.find((e) => e.name === name)?.childRunId ?? ""));
 
   // @spec INV-WF-014, INV-WF-018
-  it("starts one child, and its value wakes the parent", () => Effect.runPromise(Effect.gen(function* () {
+  it.each([{ body: "text" }, null])("starts one child, and its value wakes the parent: %j", (value) => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(child("part"));
     yield* run.ask(child("part"));
@@ -471,10 +471,10 @@ describe("child runs", () => {
     const part = yield* t.take(childId);
     later(7000);
     expect((yield* part.open()).input).toEqual({ n: 1 });
-    expect(yield* part.finish(ok({ body: "text" }))).toBe("passed");
+    expect(yield* part.finish(ok(value))).toBe("passed");
     expect(t.runRow("r1").status).toBe("queued");
     const again = yield* t.take("r1");
-    expect(yield* again.ask(child("part"))).toEqual({ state: "ready", outcome: ok({ body: "text" }) });
+    expect(yield* again.ask(child("part"))).toEqual({ state: "ready", outcome: ok(value) });
     const activities = yield* t.deps.runHierarchy.listActivities("r1", "part");
     expect(activities.find(({ child_run_id }) => child_run_id === childId)?.duration_ms).toBe(7000);
   })));
