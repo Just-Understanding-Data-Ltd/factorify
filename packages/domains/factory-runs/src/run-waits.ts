@@ -25,7 +25,7 @@ export const answerWait = (
 };
 
 /** The timers of typed workflows that are due at `now`, or those of one run, in the order they came due. */
-export const dueTimers = (db: ControlPlaneSqlite, now: string, runId?: string): ReadonlyArray<RunEntryRow> =>
+const dueTimers = (db: ControlPlaneSqlite, now: string, runId?: string): ReadonlyArray<RunEntryRow> =>
   db
     .select()
     .from(workflowJournal)
@@ -45,6 +45,13 @@ export const dueTimers = (db: ControlPlaneSqlite, now: string, runId?: string): 
 export const finishDueTimers = (db: ControlPlaneSqlite, runId: string, at: string): void => {
   for (const timer of dueTimers(db, at, runId)) finishEntry(db, timer, { outcome: { ok: true, value: null }, at });
 };
+
+/**
+ * Finish the timers that are due, of one run or of all, and wake the runs that were put down for one. Returns what
+ * was recorded for each timer.
+ */
+export const ringDueTimers = (db: ControlPlaneSqlite, at: string, runId?: string): ReadonlyArray<ReadonlyArray<FactoryEventEnvelope>> =>
+  dueTimers(db, at, runId).map((timer) => answerWait(db, timer, { outcome: { ok: true, value: null }, actor: "clock", reason: "timer_due", at }));
 
 const valueOf = (payloadJson: string) => Option.getOrElse(decodeJson(payloadJson), () => null);
 const signalOutcome = (payloadJson: string): EntryOutcome => ({ ok: true, value: valueOf(payloadJson) });

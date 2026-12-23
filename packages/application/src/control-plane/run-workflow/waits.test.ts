@@ -727,6 +727,32 @@ describe("several waits", () => {
     expect(yield* t.journal("r1")).toEqual(["write:completed", "deadline:completed", "ok:forgotten"]);
   })));
 
+  // @spec INV-WF-086
+  it("lets a deadline win that passed before the signal was sent, though nothing had looked at the clock yet", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(timer("deadline", 60_000));
+    yield* run.ask(signal("reply"));
+    yield* run.waitFor("deadline", "reply");
+    // The control plane was off all the while.
+    later(3_600_000);
+    const sent = yield* t.send("r1", "reply", "too late");
+    expect(sent.nextRunStatus).toBe("queued");
+    expect(t.eventsOf("r1", "run_transitioned").at(-1)).toMatchObject({ kind: "wake", reason: "timer_due" });
+    yield* t.register("w1");
+    expect((yield* (yield* t.take("r1")).open()).finished.map(({ name }) => name)).toEqual(["write", "deadline", "reply"]);
+  })));
+
+  // @spec INV-WF-086
+  it("still takes a decision that comes by signal when a timer beside the review is due", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(timer("deadline", 60_000));
+    yield* run.ask(review("ok"));
+    yield* run.waitFor("deadline", "ok");
+    later(61_000);
+    yield* t.send("r1", "human_approval:ok", { decision: "rewind", reviewer: "bob", rewindToStage: "write", note: "again" });
+    expect(yield* t.journal("r1")).toEqual(["write:forgotten", "deadline:forgotten", "ok:forgotten"]);
+  })));
+
   // @spec INV-DUR-017
   it("asks again for a review that a signal overtook", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");

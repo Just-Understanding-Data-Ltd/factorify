@@ -32,7 +32,7 @@ import { wakeForAnswer } from "./run-state-machine";
 import { TERMINAL_RUN_STATUSES } from "./run-status";
 import { listRunEntries } from "./run-entries";
 import { insertSignal, oldestSignal } from "./run-scope";
-import { answerWait, answerWithSignal, dueTimers, misfit, openSignalWait } from "./run-waits";
+import { answerWithSignal, misfit, openSignalWait, ringDueTimers } from "./run-waits";
 import { approvalGates, workflowJournal, workflowSignals } from "./schema";
 
 export type WorkflowSignal = typeof workflowSignals.$inferSelect;
@@ -260,6 +260,9 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
         const wait = openSignalWait(tx, params.runId, signalName);
         const why = wait && misfit(wait, payloadJson);
         if (why !== undefined) return refuse("bad_request", `The payload does not fit what run "${params.runId}" waits for at "${signalName}": ${why}`);
+        // A deadline that has passed came before this signal, also when nothing has looked at the clock since. A decision
+        // is taken as long as its review is open.
+        const rung = answer ? [] : ringDueTimers(tx, at, params.runId).flat();
 
         const signal = deliverSignal(
           tx,
@@ -287,9 +290,9 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
             signal: answered.signal,
             matchedWaiter: true,
             resolvedApprovalId: null,
-            nextRunStatus: answered.events.length > 0 ? "queued" : null,
+            nextRunStatus: rung.length + answered.events.length > 0 ? "queued" : null,
             duplicate: false,
-            events: answered.events,
+            events: [...rung, ...answered.events],
           };
         }
 
@@ -301,9 +304,9 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
           signal,
           matchedWaiter: waiting !== undefined,
           resolvedApprovalId: null,
-          nextRunStatus: events.length > 0 ? "queued" : null,
+          nextRunStatus: rung.length + events.length > 0 ? "queued" : null,
           duplicate: false,
-          events,
+          events: [...rung, ...events],
         };
       });
     }),
@@ -402,14 +405,8 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
     ControlPlaneError
   > =>
     inTransaction(db, (tx) => {
-      let wokenCount = 0;
-      const events: Array<FactoryEventEnvelope> = [];
-      for (const timer of dueTimers(tx, now)) {
-        const woke = answerWait(tx, timer, { outcome: { ok: true, value: null }, actor: "clock", reason: "timer_due", at: now });
-        if (woke.length > 0) wokenCount += 1;
-        events.push(...woke);
-      }
-      return { wokenCount, events };
+      const woke = ringDueTimers(tx, now).filter((events) => events.length > 0);
+      return { wokenCount: woke.length, events: woke.flat() };
     }),
 });
 

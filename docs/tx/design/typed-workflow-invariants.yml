@@ -432,7 +432,7 @@ invariants:
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
   - id: INV-WF-086
-    rule: "When several timers of one run are due and not finished yet, the control plane shall finish them in the order of their time, whether the clock sweep, a wait that is asked for or a worker that leaves the run is the first to look at one."
+    rule: "When several timers of one run are due and not finished yet, the control plane shall finish them in the order of their time, whether the clock sweep, a wait that is asked for, a signal that is sent or a worker that leaves the run is the first to look at one. A timer that is due when a signal comes shall finish before the wait which that signal answers. A decision on a review that is still open shall be taken all the same."
     enforcement: integration_test
     subsystem: waits
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
