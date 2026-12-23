@@ -1,9 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { makeRunArtifacts, makeRunEnrichments, makeRunHierarchy, openAttempt, type RunArtifact } from "@domains/factory-runs";
+import { makeRunArtifacts, makeRunEnrichments, makeRunHierarchy, openAttempt, type RunArtifact, sha256Hex } from "@domains/factory-runs";
 import { failureOf, run, tempDir } from "@factorify/testing/testing";
-import { locatePublishedPath, locateRunArtifact, parseByteRange } from "./artifacts";
+import { locatePublishedPath, locateRunArtifact, parseByteRange, storeRunText } from "./artifacts";
 import { failureCode, openTestDb } from "./use-cases/testing";
 
 const r2Config = { accountId: "acct", bucket: "media", accessKeyId: "id", secretAccessKey: "secret" };
@@ -168,5 +168,27 @@ describe("parseByteRange", () => {
     expect(parseByteRange("bytes=10-12", 10)).toEqual({ kind: "unsatisfiable" });
     expect(parseByteRange("bytes=6-2", 10)).toEqual({ kind: "unsatisfiable" });
     expect(parseByteRange("items=0-1", 10)).toEqual({ kind: "whole" });
+  });
+});
+
+describe("storeRunText", () => {
+  const text = { runId: "run1", attempt: 1, name: "article", text: "# Rivers", outputType: "text/markdown" };
+
+  it("keeps the text in the attempt's folder", async () => {
+    const { deps, artifactsRoot, close } = await setup();
+    const path = join(artifactsRoot, "run1", "attempt-1", "article.md");
+    expect(await run(storeRunText(deps, text))).toEqual({ uri: `file://${path}`, sha256: sha256Hex("# Rivers"), mimeType: "text/markdown", bytes: 8 });
+    expect(readFileSync(path, "utf8")).toBe("# Rivers");
+    close();
+  });
+
+  it("refuses a run folder that links out of the artifacts root", async () => {
+    const { deps, root, artifactsRoot, close } = await setup();
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    symlinkSync(outside, join(artifactsRoot, "run2"));
+    expect((await failureOf(storeRunText(deps, { ...text, runId: "run2" }))).code).toBe("bad_request");
+    expect(existsSync(join(outside, "attempt-1", "article.md"))).toBe(false);
+    close();
   });
 });

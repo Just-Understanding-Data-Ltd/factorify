@@ -3,9 +3,9 @@
  * be served from. The HTTP surface only streams the bytes (with Range) from the place chosen here.
  */
 import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { Effect, Option, Schema } from "effect";
-import { ATTEMPT_ACTIVITY_KIND, isSafeRunId, publishedFileAt, publishedPath, publishedR2Key, putR2Buffer, type R2S3Config, type RunArtifact, sha256Hex } from "@domains/factory-runs";
+import { ATTEMPT_ACTIVITY_KIND, isSafeRunId, type PublishedFile, publishedFileAt, publishedPath, publishedR2Key, putR2Buffer, type R2S3Config, type RunArtifact, sha256Hex } from "@domains/factory-runs";
 import { type Artifact, mimeTypeOf, type Side, textFileOf } from "@factorify/sdk/protocol";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError, refuse } from "./use-case";
@@ -147,37 +147,53 @@ export const locateComparedFile = (
   );
 };
 
-/** Keep a run's text as a file, of the type its factory makes if that is a kind of text: in R2 when it is configured, else under the artifacts root. */
+/** A folder of a run, made if missing. A run folder that links out of the artifacts root is refused. */
+export const runFolder = (artifactsRoot: string, runId: string, name: string): Effect.Effect<string, ControlPlaneError> =>
+  Effect.try({
+    try: () => {
+      const folder = join(resolve(artifactsRoot), runId, name);
+      mkdirSync(folder, { recursive: true });
+      return { folder, inside: realpathSync(folder).startsWith(`${realpathSync(artifactsRoot)}${sep}`) };
+    },
+    catch: (err) => refuse("external_error", `Could not make the run's folder: ${String(err)}`),
+  }).pipe(
+    Effect.flatMap(({ folder, inside }) =>
+      inside ? Effect.succeed(folder) : Effect.fail(refuse("bad_request", "The run's folder leaves the artifacts root")),
+    ),
+  );
+
+/** Keep a finished file of a run that is in memory: in R2 when it is configured, else under the artifacts root. */
+export const storeRunBytes = (
+  { artifactsRoot, r2Config }: Pick<ControlPlaneDeps, "artifactsRoot"> & { readonly r2Config?: R2S3Config | undefined },
+  { body, mimeType, ...file }: PublishedFile & { readonly body: Buffer; readonly mimeType: string },
+) =>
+  Effect.gen(function* () {
+    const stored = { mimeType, bytes: body.byteLength, sha256: sha256Hex(body) };
+    if (r2Config) {
+      const { key, uri } = yield* putR2Buffer({ cfg: r2Config, key: publishedR2Key(file), body, contentType: mimeType }).pipe(
+        Effect.mapError(({ message }) => refuse("external_error", message)),
+      );
+      return { ...stored, backend: "cloudflare-r2", storageKey: key, uri };
+    }
+    const path = join(yield* runFolder(artifactsRoot, file.runId, file.folder), file.name);
+    yield* Effect.try({
+      try: () => writeFileSync(path, body),
+      catch: (err) => refuse("external_error", `Could not keep the run's file: ${String(err)}`),
+    });
+    return { ...stored, backend: "local-fs", storageKey: publishedPath(file), uri: `file://${path}` };
+  });
+
+/** Keep a run's text as a file, of the type its factory makes if that is a kind of text. */
 export const storeRunText = (
-  deps: Pick<ControlPlaneDeps, "artifactsRoot"> & { readonly r2Config?: R2S3Config | undefined },
-  file: { readonly runId: string; readonly attempt: number; readonly name: string; readonly text: string; readonly outputType: string },
+  deps: Parameters<typeof storeRunBytes>[0],
+  { runId, attempt, text, ...file }: { readonly runId: string; readonly attempt: number; readonly name: string; readonly text: string; readonly outputType: string },
 ): Effect.Effect<Artifact, ControlPlaneError> =>
   Effect.gen(function* () {
-    if (!isSafeRunId(file.runId)) return yield* new ControlPlaneError({ code: "bad_request", message: "Unsafe run id" });
-    const body = Buffer.from(file.text);
+    if (!isSafeRunId(runId)) return yield* refuse("bad_request", "Unsafe run id");
     const { mimeType, ending } = textFileOf(file.outputType);
     const name = `${file.name.replace(/[^\w-]+/g, "-")}.${ending}`;
-    const published = { runId: file.runId, folder: `attempt-${file.attempt}`, name };
-    const stored = { sha256: sha256Hex(body), mimeType, bytes: body.byteLength };
-    if (deps.r2Config) {
-      const { uri } = yield* putR2Buffer({
-        cfg: deps.r2Config,
-        key: publishedR2Key(published),
-        body,
-        contentType: stored.mimeType,
-      }).pipe(Effect.mapError(({ message }) => new ControlPlaneError({ code: "external_error", message })));
-      return { ...stored, uri };
-    }
-    const path = join(deps.artifactsRoot, publishedPath(published));
-    yield* Effect.try({
-      try: () => {
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, body);
-      },
-      catch: (err) =>
-        new ControlPlaneError({ code: "external_error", message: `Could not keep the run's output: ${err instanceof Error ? err.message : String(err)}` }),
-    });
-    return { ...stored, uri: `file://${path}` };
+    const { uri, sha256, bytes } = yield* storeRunBytes(deps, { runId, folder: `attempt-${attempt}`, name, body: Buffer.from(text), mimeType });
+    return { uri, sha256, mimeType, bytes };
   });
 
 type ByteRange =

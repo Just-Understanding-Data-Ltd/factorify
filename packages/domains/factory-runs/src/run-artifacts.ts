@@ -6,7 +6,7 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
-import { foldName, PLACE_SQL, placeOf, type PublishedFile, publishedFileAt, publishedPath } from "./published-file";
+import { artifactUrl, foldName, PLACE_SQL, placeOf, type PublishedFile, publishedFileAt, publishedPath } from "./published-file";
 import { artifacts } from "./schema";
 
 export type RunArtifact = typeof artifacts.$inferSelect;
@@ -52,14 +52,14 @@ export class RunArtifactError extends Data.TaggedError("RunArtifactError")<{
 /** How many attachments one resume or agent turn may carry. */
 export const MAX_RUN_ATTACHMENTS = 20;
 
-const ATTACHMENT_MIME_TYPES: ReadonlySet<string> = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "video/mp4",
-  "video/webm",
+/** The types of file a person may attach to a run, and the ending each is kept with. */
+export const ATTACHMENT_ENDINGS: ReadonlyMap<string, string> = new Map([
+  ["image/png", ".png"],
+  ["image/jpeg", ".jpg"],
+  ["image/webp", ".webp"],
+  ["video/mp4", ".mp4"],
+  ["video/webm", ".webm"],
 ]);
-
 
 /** Record an artifact against a run at `at`, in the caller's transaction. */
 export const recordArtifact = (db: ControlPlaneSqlite, input: RunArtifactInput, at: string): RunArtifact =>
@@ -182,14 +182,14 @@ export const resolveRunAttachments = (
   for (const artifactId of artifactIds) {
     const artifact = findRunArtifact(db, runId, artifactId);
     if (!artifact) return { ok: false, message: `Attachment "${artifactId}" not found for run "${runId}"` };
-    if (!ATTACHMENT_MIME_TYPES.has(artifact.mime_type)) {
+    if (!ATTACHMENT_ENDINGS.has(artifact.mime_type)) {
       return { ok: false, message: `Attachment "${artifactId}" has unsupported MIME type "${artifact.mime_type}"` };
     }
     attachments.push({
       artifactId: artifact.id,
       mimeType: artifact.mime_type,
       filename: artifact.filename,
-      mediaUrl: `/v1/artifacts/${encodeURIComponent(runId)}/${encodeURIComponent(artifact.filename)}`,
+      mediaUrl: artifactUrl(runId, artifact.filename),
       bytes: artifact.bytes,
       sha256: artifact.sha256,
     });

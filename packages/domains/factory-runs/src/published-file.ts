@@ -26,6 +26,9 @@ export const publishedFileAt = (address: string): PublishedFile | undefined => {
 /** The file's place under the artifacts root, and under `runs/` in R2. */
 export const publishedPath = ({ runId, folder, name }: PublishedFile): string => `${runId}/${folder}/${name}`;
 
+/** Where the control plane serves a file of a run. */
+export const artifactUrl = (runId: string, filename: string): string => `/v1/artifacts/${encodeURIComponent(runId)}/${encodeURIComponent(filename)}`;
+
 export const publishedR2Key = (file: PublishedFile): string => `runs/${publishedPath(file)}`;
 
 /** The last three parts of an address, which for a published file are its place. */

@@ -797,6 +797,18 @@ describe("control plane security regressions", () => {
     expect((await readJson(form, Refused)).error).toContain("Allowed: image/png, image/jpeg, image/webp, video/mp4, video/webm");
     expect((await fetch(`${base}/health`)).status).toBe(200);
   });
+  it("an attachment is kept under its own name and the ending of its type, which its first bytes must show", async () => {
+    const { base } = await boot();
+    await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", items: [{ runId: "run_a", title: "A", payloadJson: "{}" }] });
+    const upload = (type: string, body: string) =>
+      fetch(`${base}/v1/runs/run_a/attachments?filename=${encodeURIComponent("my take.exe")}`, { method: "POST", headers: { "Content-Type": type }, body: Buffer.from(body, "latin1") });
+    const Attached = Schema.Struct({ attachment: Schema.Struct({ originalFilename: Schema.String }) });
+    const files = [["image/jpeg", "\xff\xd8\xff\xe0", "jpg"], ["image/webp", "RIFF\n\0\0\0WEBPVP8 ", "webp"], ["video/webm", "\x1aE\xdf\xa3", "webm"]] as const;
+    for (const [type, body, ending] of files) {
+      expect((await readJson(upload(type, body), Attached)).attachment.originalFilename).toBe(`my_take.${ending}`);
+      expect((await upload(type, "RIFF\n\0\0\0WAVEfmt ")).status, type).toBe(400);
+    }
+  });
   // A player recovers from a 416 after a seek past the end, and an R2 outage is not a missing file.
   it("artifact playback passes through R2's 416 and reports R2 failures as server errors", async () => {
     const { srv, base } = await servers.boot({
