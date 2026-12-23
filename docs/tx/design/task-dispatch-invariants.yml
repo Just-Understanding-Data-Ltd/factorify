@@ -212,7 +212,7 @@ invariants:
     subsystem: workers
     test_ref: packages/application/src/workflows/workflow-engine.test.ts
   - id: INV-DISPATCH-028
-    rule: "Every slot of an active schedule shall be fired, buffered or counted in skipped_runs. A schedule shall hold one buffered slot at most, count a further one, and drop the one it holds neither for a run started by hand nor for a slot that falls due, except that under cancel_other the newer slot takes its place and it is counted; saving it with the timing it already has shall keep its due slot; and one that cannot be fired shall stay due without holding back the others."
+    rule: "Every slot of an active schedule shall be fired, buffered or counted in skipped_runs. A schedule shall hold one buffered slot at most, count a further one, and drop the one it holds neither for a run started by hand nor for a slot that falls due, except that under cancel_other the newer slot takes its place and it is counted; saving it with the timing it already has shall keep its due slot; and one that cannot be fired shall stay due without holding back the others. One whose times cannot be read shall start nothing until they are put right, and say why."
     enforcement: integration_test
     subsystem: schedules
     test_ref: packages/application/src/workflows/workflow-schedules.test.ts

@@ -21,7 +21,7 @@ import {
 } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
 import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, parseJsonObject, refuse } from "@factorify/runtime";
-import { computeDueSlots, computeNextFireIso, computeUpcomingFireIsos, parseCronExpression } from "./schedule";
+import { computeDueSlots, computeNextFire, computeUpcomingFireIsos } from "./schedule";
 import type { ScheduleFiringSchema, WorkflowScheduleView } from "./schedule-schema";
 import { workflowSchedules } from "./schema";
 import type { CreateScheduleInput, UpdateScheduleInput } from "./trigger-inputs";
@@ -71,10 +71,10 @@ const payloadText = (raw: string): string | ControlPlaneError => {
   return refusal === undefined ? text : refuse("bad_request", refusal);
 };
 
-/** Why nothing can be fired by this cron expression, if that is so. */
-const cronRefusal = (cronExpr: string, timezone: string): ControlPlaneError | undefined => {
-  const parsed = parseCronExpression(cronExpr, timezone);
-  return parsed.ok ? undefined : refuse("bad_request", parsed.message);
+/** When a schedule with these times is first due after `now`, or the refusal of one that never is. */
+const firstTime = (cronExpr: string, timezone: string, now: Date): string | ControlPlaneError => {
+  const first = computeNextFire(cronExpr, timezone, now);
+  return first.ok ? first.at : refuse("bad_request", first.message);
 };
 
 const selectSchedule = (db: ControlPlaneSqlite, id: string): WorkflowSchedule | undefined =>
@@ -84,13 +84,16 @@ const selectSchedule = (db: ControlPlaneSqlite, id: string): WorkflowSchedule | 
 const slotKey = (scheduleId: string, slot: string, i: number): string => `sched:${scheduleId}:${slot}:${i}`;
 const inputHashOf = (key: string): string => createHash("sha256").update(key).digest("hex").slice(0, 24);
 
-/** The first slot after `now` that has no run yet: one was fired already when the clock was ahead of what it is now. */
-const nextSlot = (db: ControlPlaneSqlite, row: WorkflowSchedule, now: Date): string => {
-  let slot = computeNextFireIso(row.cron_expr, row.timezone, now);
-  while (slot !== null && runExistsForInput(db, row.factory_id, inputHashOf(slotKey(row.id, slot, 0)))) {
-    slot = computeNextFireIso(row.cron_expr, row.timezone, new Date(slot));
+/**
+ * The first slot after `now` that has no run yet, as one was fired already when the clock was ahead of what
+ * it is now, or why there is none.
+ */
+const nextSlot = (db: ControlPlaneSqlite, row: WorkflowSchedule, now: Date): ReturnType<typeof computeNextFire> => {
+  let slot = computeNextFire(row.cron_expr, row.timezone, now);
+  while (slot.ok && runExistsForInput(db, row.factory_id, inputHashOf(slotKey(row.id, slot.at, 0)))) {
+    slot = computeNextFire(row.cron_expr, row.timezone, new Date(slot.at));
   }
-  return slot ?? new Date(now.getTime() + 60_000).toISOString();
+  return slot;
 };
 
 const tickEventType = (outcome: ScheduleTriggerOutcome["outcome"]) =>
@@ -125,7 +128,15 @@ const triggerInTx = (
     if (row.status !== "active" || (!slotDue && !bufferedFireReady)) return undefined;
   }
 
-  const nextRunAt = manual ? row.next_run_at : nextSlot(tx, row, now);
+  const next = manual ? { ok: true as const, at: row.next_run_at } : nextSlot(tx, row, now);
+  if (!next.ok) {
+    // Nobody knows when it is due, so it starts nothing and stays as it is. Every tick finds it again: the reason is written once.
+    if (row.last_error !== next.message) {
+      tx.update(workflowSchedules).set({ last_error: next.message, updated_at: ts }).where(eq(workflowSchedules.id, row.id)).run();
+    }
+    return undefined;
+  }
+  const nextRunAt = next.at;
   // Of the slots that passed since the last tick the latest is decided on, and each earlier one is counted as skipped.
   const due = !manual && slotDue ? computeDueSlots(row.cron_expr, row.timezone, row.next_run_at, now) : undefined;
 
@@ -269,8 +280,9 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
     Effect.gen(function* () {
       const ahead = Date.parse(row.updated_at) - now.getTime();
       if (ahead > 0 && ahead < SMALL_STEP_MS) return;
-      const nextRunAt = yield* attempt("get", () => nextSlot(db, row, now));
-      if (nextRunAt >= row.next_run_at) return;
+      const next = yield* attempt("get", () => nextSlot(db, row, now));
+      if (!next.ok || next.at >= row.next_run_at) return;
+      const nextRunAt = next.at;
       const { changes } = yield* attempt("run", () =>
         db
           .update(workflowSchedules)
@@ -297,14 +309,12 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
         const factoryId = input.factoryId.trim();
         if (!name || !factoryId) return refuse("bad_request", "name and factoryId are required");
         const timezone = input.timezone?.trim() || "UTC";
-        const refusal = cronRefusal(input.cronExpr, timezone);
-        if (refusal) return refusal;
-        const payloadJson = payloadText(input.payloadJson ?? "{}");
-        if (payloadJson instanceof ControlPlaneError) return payloadJson;
         const now = new Date();
         const ts = now.toISOString();
-        const nextRunAt = computeNextFireIso(input.cronExpr, timezone, now);
-        if (!nextRunAt) return refuse("bad_request", "Unable to compute next fire time for cron expression");
+        const nextRunAt = firstTime(input.cronExpr, timezone, now);
+        if (nextRunAt instanceof ControlPlaneError) return nextRunAt;
+        const payloadJson = payloadText(input.payloadJson ?? "{}");
+        if (payloadJson instanceof ControlPlaneError) return payloadJson;
 
         const queueId = input.queueId?.trim() || "default";
         ensureIntakeQueue(tx, { id: queueId, updatedAt: ts });
@@ -338,14 +348,15 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
         if (!existing) return notFound(id);
         const cronExpr = patch.cronExpr !== undefined ? patch.cronExpr.trim() : existing.cron_expr;
         const timezone = patch.timezone !== undefined ? patch.timezone.trim() || "UTC" : existing.timezone;
-        const refusal = cronRefusal(cronExpr, timezone);
-        if (refusal) return refusal;
-        const payloadJson = patch.payloadJson !== undefined ? payloadText(patch.payloadJson) : existing.payload_json;
-        if (payloadJson instanceof ControlPlaneError) return payloadJson;
         const now = new Date();
         // A new cron or zone, or resuming a paused schedule, restarts the clock from now. A resumed one drops the slot it held.
         const resumed = existing.status === "paused" && patch.status === "active";
-        const recompute = cronExpr !== existing.cron_expr || timezone !== existing.timezone || resumed;
+        const restarted = cronExpr !== existing.cron_expr || timezone !== existing.timezone || resumed;
+        // Only then are its times looked at: one that can no longer be read can still be paused or renamed.
+        const nextRunAt = restarted ? firstTime(cronExpr, timezone, now) : existing.next_run_at;
+        if (nextRunAt instanceof ControlPlaneError) return nextRunAt;
+        const payloadJson = patch.payloadJson !== undefined ? payloadText(patch.payloadJson) : existing.payload_json;
+        if (payloadJson instanceof ControlPlaneError) return payloadJson;
         const row = {
           ...existing,
           name: patch.name?.trim() || existing.name,
@@ -359,7 +370,8 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
           batch_size: patch.batchSize !== undefined ? clampBatch(patch.batchSize) : existing.batch_size,
           priority: patch.priority ?? existing.priority,
           payload_json: payloadJson,
-          next_run_at: (recompute ? computeNextFireIso(cronExpr, timezone, now) : null) ?? existing.next_run_at,
+          next_run_at: nextRunAt,
+          ...(restarted ? { last_error: null } : {}),
           ...(resumed ? { buffered_pending: 0 } : {}),
           updated_at: now.toISOString(),
         };

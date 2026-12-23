@@ -1,4 +1,4 @@
-import { Cron, Result } from "effect";
+import { Cron, DateTime, Option, Result } from "effect";
 import type { CronPreset } from "./schedule-schema";
 
 export const CRON_PRESETS: ReadonlyArray<CronPreset> = [
@@ -9,36 +9,62 @@ export const CRON_PRESETS: ReadonlyArray<CronPreset> = [
   { id: "weekly-mon", label: "Weekly Mon 06:00", cronExpr: "0 6 * * 1", description: "Runs every Monday at 06:00" },
 ];
 
+/** The most days that each month can have, from January on. */
+const LONGEST_MONTHS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/**
+ * Whether an expression that names days of the month and days of the week takes a day that is either of
+ * them. It does, as cron has it, unless one of the two starts with `*`, such as a star with a step: then a
+ * day has to be both.
+ */
+export const takesEitherDay = (expr: string, { days, weekdays }: Cron.Cron): boolean => {
+  const [dayOfMonth = "", , dayOfWeek = ""] = expr.trim().split(/\s+/).slice(-3);
+  return days.size > 0 && weekdays.size > 0 && !dayOfMonth.startsWith("*") && !dayOfWeek.startsWith("*");
+};
+
+/** Whether there is a year with a day that the expression names: there is none with a 30 February. */
+const hasDay = (expr: string, cron: Cron.Cron): boolean =>
+  cron.days.size === 0 ||
+  takesEitherDay(expr, cron) ||
+  LONGEST_MONTHS.some((length, index) => (cron.months.size === 0 || cron.months.has(index + 1)) && Math.min(...cron.days) <= length);
+
+const neverComes = (expr: string): string => `"${expr}" names a day that never comes`;
+
+/** Why an expression cannot be read, in words that name the part it is about. */
+const unreadable = (expr: string, { input = "", message }: Cron.CronParseError): string =>
+  message.startsWith("Invalid number of segments")
+    ? `"${expr}" is not a cron expression. One has five parts: minute, hour, day of the month, month and day of the week, such as 0 7 * * 1-5`
+    : `"${input}" cannot be used in the cron expression "${expr}": ${message.slice(0, 1).toLowerCase()}${message.slice(1)}`;
+
 export const parseCronExpression = (
   expr: string,
   timezone?: string,
 ): { readonly ok: true; readonly cron: Cron.Cron } | { readonly ok: false; readonly message: string } => {
   const trimmed = expr.trim();
-  if (trimmed.length === 0) {
-    return { ok: false, message: "Cron expression cannot be empty" };
-  }
   // Always parse with a zone: an unzoned cron follows the host's clock, not UTC.
   const named = timezone?.trim() ?? "";
-  const tz = named.length === 0 || named.toUpperCase() === "UTC" ? "UTC" : named;
-  const read = (onDstOverlap: "earlier" | "both") => Cron.parse(trimmed, tz, { onDstOverlap });
+  const zone = DateTime.zoneFromString(named.length === 0 || named.toUpperCase() === "UTC" ? "UTC" : named);
+  if (Option.isNone(zone)) return { ok: false, message: `There is no time zone "${named}"` };
+  const read = (onDstOverlap: "earlier" | "both") => Cron.parse(trimmed, zone.value, { onDstOverlap });
   // When the clocks go back an hour comes twice. A schedule that runs in every hour (`*` reads as no hours) takes both.
   const parsed = Result.flatMap(read("earlier"), (cron) => (cron.hours.size % 24 === 0 ? read("both") : Result.succeed(cron)));
-  if (Result.isFailure(parsed)) {
-    return {
-      ok: false,
-      message: parsed.failure.message || `Invalid cron expression "${trimmed}"`,
-    };
-  }
-  return { ok: true, cron: parsed.success };
+  if (Result.isFailure(parsed)) return { ok: false, message: unreadable(trimmed, parsed.failure) };
+  // Asked here, as looking for a day that never comes takes over a second.
+  return hasDay(trimmed, parsed.success) ? { ok: true, cron: parsed.success } : { ok: false, message: neverComes(trimmed) };
 };
 
-export const computeNextFireIso = (expr: string, timezone: string | undefined, after: Date): string | null => {
+/** When this expression is next due after a moment, or why it never is. */
+export const computeNextFire = (
+  expr: string,
+  timezone: string | undefined,
+  after: Date,
+): { readonly ok: true; readonly at: string } | { readonly ok: false; readonly message: string } => {
   const parsed = parseCronExpression(expr, timezone);
-  if (!parsed.ok) return null;
+  if (!parsed.ok) return parsed;
   try {
-    return Cron.next(parsed.cron, after).toISOString();
+    return { ok: true, at: Cron.next(parsed.cron, after).toISOString() };
   } catch {
-    return null;
+    return { ok: false, message: neverComes(expr.trim()) };
   }
 };
 

@@ -41,6 +41,9 @@ it("a refused schedule leaves nothing behind", async () => {
   });
   expect(await failureOf(schedules.createSchedule({ ...good, name: " " }))).toMatchObject({ code: "bad_request", message: "name and factoryId are required" });
   expect(await failureOf(schedules.updateSchedule("s1", { cronExpr: "61 * * * *" }))).toMatchObject({ code: "bad_request" });
+  for (const refused of [schedules.createSchedule({ ...good, id: "s3", cronExpr: "0 0 30 2 *" }), schedules.updateSchedule("s1", { cronExpr: "0 0 30 2 *" })]) {
+    expect(await failureOf(refused)).toMatchObject({ code: "bad_request", message: '"0 0 30 2 *" names a day that never comes' });
+  }
   expect(await failureOf(schedules.updateSchedule("s1", { payloadJson: "{" }))).toMatchObject({ code: "bad_request", message: 'payloadJson must be a JSON object that can be read, such as {"topic":"tea"}' });
   expect(await failureOf(schedules.updateSchedule("s2", {}))).toMatchObject({ code: "not_found", message: 'Schedule "s2" not found' });
   expect(await failureOf(schedules.triggerScheduleNow("s2"))).toMatchObject({ code: "not_found", message: 'Schedule "s2" not found' });

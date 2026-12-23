@@ -497,6 +497,39 @@ describe("workflow schedules on the control-plane database", () => {
     expect(scheduleRow(db, "sch_late")).toMatchObject({ next_run_at: "2026-12-21T11:00:00.000Z", total_runs: 2 });
   });
 
+  // @spec INV-DISPATCH-028
+  it("starts nothing for a schedule whose times cannot be read, says why on it, and leaves it due", async () => {
+    const { db, repo, schedule, outcomesAt } = await openSchedules();
+    const due = "2026-12-21T09:00:00.000Z";
+    for (const id of ["sch_zone", "sch_words", "sch_good"]) await schedule(id, due, { cronExpr: "0 * * * *", overlapPolicy: "allow" });
+    // As a program that knew another list of zones, or a hand in the database, may have left them.
+    db.raw.exec(`UPDATE workflow_schedules SET timezone = 'Mars/Olympus' WHERE id = 'sch_zone'`);
+    db.raw.exec(`UPDATE workflow_schedules SET cron_expr = 'now and then' WHERE id = 'sch_words'`);
+
+    expect([await outcomesAt("09:01"), await outcomesAt("09:02"), await outcomesAt("09:03"), await outcomesAt("10:01")]).toEqual([["triggered"], [], [], ["triggered"]]);
+    const left = { next_run_at: due, total_runs: 0, skipped_runs: 0, upcomingRuns: [] };
+    expect(await Effect.runPromise(repo.getSchedule("sch_zone"))).toMatchObject({ ...left, last_error: 'There is no time zone "Mars/Olympus"' });
+    expect(await Effect.runPromise(repo.getSchedule("sch_words"))).toMatchObject({ ...left, last_error: expect.stringContaining('"now and then"') });
+    expect([runCount(db, "sch_zone"), runCount(db, "sch_words"), runCount(db, "sch_good")]).toEqual([0, 0, 2]);
+
+    // Somebody can still start it by hand, and one that is not due yet is not brought forward.
+    await Effect.runPromise(repo.triggerScheduleNow("sch_zone"));
+    makeDue(db, "sch_zone", "2026-12-22T09:00:00.000Z");
+    expect(await outcomesAt("10:02")).toEqual([]);
+    expect(scheduleRow(db, "sch_zone")).toMatchObject({ next_run_at: "2026-12-22T09:00:00.000Z", total_runs: 1 });
+  });
+
+  it("lets a schedule whose times cannot be read be renamed, stopped and put right, but not turned on", async () => {
+    const { db, repo, schedule } = await openSchedules();
+    await schedule("sch_zone", "2026-12-21T09:00:00.000Z", { cronExpr: "0 7 * * *" });
+    db.raw.exec(`UPDATE workflow_schedules SET timezone = 'Mars/Olympus'`);
+    const update = (patch: Parameters<typeof repo.updateSchedule>[1]) => repo.updateSchedule("sch_zone", patch);
+
+    expect(await Effect.runPromise(update({ name: "Renamed", status: "paused" }))).toMatchObject({ name: "Renamed", status: "paused" });
+    expect(await failureOf(update({ status: "active" }))).toMatchObject({ code: "bad_request", message: 'There is no time zone "Mars/Olympus"' });
+    expect(await Effect.runPromise(update({ status: "active", timezone: "Europe/London" }))).toMatchObject({ status: "active", timezone: "Europe/London", last_error: null });
+  });
+
   // @spec INV-DISPATCH-057
   it("goes on with the next slot when the clock was years ahead and is put right", async () => {
     const { db, schedule, tick } = await openSchedules();
