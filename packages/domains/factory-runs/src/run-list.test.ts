@@ -74,7 +74,7 @@ describe("a page of runs", () => {
     expect(await found("  ")).toHaveLength(7);
   });
 
-  it("finds the runs whose reviewer and score disagree, by the pass mark of the factory", async () => {
+  it("finds the runs whose reviewer and judge disagree, by the pass mark of the factory and what blocks", async () => {
     const { ids, raw } = setup(
       { id: "bad-passed", human_verdict: "bad", rubric_score: 72 },
       { id: "good-failed", human_verdict: "good", rubric_score: 71.9 },
@@ -82,9 +82,11 @@ describe("a page of runs", () => {
       { id: "no-score", human_verdict: "bad" },
       { id: "no-verdict", rubric_score: 10 },
       { id: "default-mark", factory_id: "f2", human_verdict: "good", rubric_score: 84 },
+      { id: "good-blocked", human_verdict: "good", rubric_score: 99, blocker_count: 1 },
+      { id: "bad-blocked", human_verdict: "bad", rubric_score: 99, blocker_count: 1 },
     );
     withPassMark(raw);
-    expect((await ids({ onlyDisagreements: true })).sort()).toEqual(["bad-passed", "default-mark", "good-failed"]);
+    expect((await ids({ onlyDisagreements: true })).sort()).toEqual(["bad-passed", "default-mark", "good-blocked", "good-failed"]);
   });
 
   it("leaves Factorify's own runs out of what people review, unless that factory is asked for", async () => {

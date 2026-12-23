@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { measureArms } from "@domains/bandit-arms";
 import { expect, it } from "vitest";
 import { ReviewSubjectSchema } from "@factorify/sdk/protocol";
 import { later, t, useWorkflowTest } from "../run-workflow/testing";
@@ -119,4 +120,18 @@ it("changes a factory's review settings, puts them back, and tells who watches",
   expect(yield* read()).toEqual(before);
   const audit = t.db.raw.prepare(`SELECT action FROM audit_log WHERE resource_id = 'fac' ORDER BY rowid`).all();
   expect(audit.map(({ action }) => action)).toEqual(["review-settings.updated", "review-settings.reset"]);
+})));
+
+// @spec INV-WF-027
+it("a judge that found a hard blocker did not pass the run, whatever its score", () => Effect.runPromise(Effect.gen(function* () {
+  yield* t.push("blocked");
+  const attempt = yield* t.take("blocked");
+  yield* attempt.judge("judge", 90, 1);
+  expect(yield* attempt.finish()).toBe("failed");
+  yield* annotate({ runId: "blocked", factoryId: "fac", verdict: "bad" });
+
+  const { annotations } = yield* t.deps.annotations.list({ runId: "blocked" }, { limit: 5 });
+  expect(annotations).toMatchObject([{ judgePassed: false }]);
+  expect(yield* t.deps.enterpriseRepo.listRunsKeyset({ onlyDisagreements: true })).toMatchObject({ runs: [] });
+  expect(measureArms(t.db.orm, "fac", 80)).toMatchObject([{ armId: "arm-1", humanAgreement0to1: 1 }]);
 })));

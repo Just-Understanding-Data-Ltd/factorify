@@ -2,7 +2,7 @@
 import type { ReasoningLevel } from "@factorify/provider-core/model";
 import type { Schema } from "effect";
 import type { Agent } from "./agent";
-import type { Improve, RewardFormula } from "./factory-settings";
+import type { ApprovalMode, ArmStatus, FactorifyVerticalPlugin, Improve, RewardFormula, VerticalFactorySpec } from "./factory-settings";
 import type { CommonFileType } from "./file-types";
 import type { ReviewSettings } from "./protocol";
 import type { RubricCriterion } from "./rubric";
@@ -56,12 +56,12 @@ export interface FactoryDefinition<Name extends string = string> {
     readonly slug: string;
     /** `<factory id>-<slug>` by default. */
     readonly id?: string;
-    readonly status?: "active" | "candidate" | "retired";
+    readonly status?: ArmStatus;
     readonly config: ArmConfig<NoInfer<Name>>;
   }>;
   readonly version?: string;
   /** Whether reviews wait for a person (the default) or pass by themselves, unless a verdict turned the work down. */
-  readonly approvalMode?: "needs_human_approve" | "auto_approve";
+  readonly approvalMode?: ApprovalMode;
   /** The score a review needs to pass by itself under "auto_approve". Without it, a verdict needs the rubric's pass mark, and work without one passes. */
   readonly autoApproveMinScore?: number;
   /** What a finished run earns its arm. By default its score, or everything when nothing scored it. */
@@ -80,40 +80,16 @@ export interface PluginDefinition {
 }
 
 /** What `definePlugin` makes: the shape the control plane and the worker load. */
-export interface VerticalPlugin {
-  readonly id: string;
-  readonly name: string;
-  readonly version: string;
-  readonly factories: ReadonlyArray<{
-    readonly id: string;
-    readonly name: string;
-    readonly version: string;
-    readonly outputType: OutputType;
-    readonly defaultRubricId: string;
-    readonly approvalMode: "needs_human_approve" | "auto_approve";
-    readonly autoApproveMinScore?: number;
-    readonly reward?: RewardFormula;
-    readonly improve?: Improve;
-    readonly review?: Partial<ReviewSettings>;
-    readonly workflow: AnyWorkflow;
-    readonly agents: ReadonlyArray<typeof AgentSchema.Type>;
-    /** For workers only: the control plane knows a run's version from the run. */
-    readonly previousWorkflows?: ReadonlyArray<AnyWorkflow>;
-  }>;
-  readonly rubrics: ReadonlyArray<{
-    readonly id: string;
-    readonly name: string;
-    readonly version: string;
-    readonly passThreshold: number;
-    readonly criteriaJson: string;
-  }>;
-  readonly arms: ReadonlyArray<{
-    readonly id: string;
-    readonly factoryId: string;
-    readonly slug: string;
-    readonly status: "active" | "candidate" | "retired";
-    readonly configJson: string;
-  }>;
+export interface VerticalPlugin extends Omit<FactorifyVerticalPlugin, "factories"> {
+  readonly factories: ReadonlyArray<
+    Omit<VerticalFactorySpec, "outputType" | "workflow" | "agents"> & {
+      readonly outputType: OutputType;
+      readonly workflow: AnyWorkflow;
+      readonly agents: ReadonlyArray<typeof AgentSchema.Type>;
+      /** For workers only: the control plane knows a run's version from the run. */
+      readonly previousWorkflows?: ReadonlyArray<AnyWorkflow>;
+    }
+  >;
 }
 
 const FIRST_VERSION = "1.0.0";

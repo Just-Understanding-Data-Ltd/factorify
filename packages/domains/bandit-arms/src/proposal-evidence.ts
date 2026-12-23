@@ -7,7 +7,7 @@ import { sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { ATTEMPT_ACTIVITY_KIND, listRunEntries } from "@domains/factory-runs";
 import { decodeStrings, type ControlPlaneSqlite } from "@factorify/runtime";
-import { CriterionResultSchema, type RunEntry } from "@factorify/sdk/protocol";
+import { answerIn, CriterionResultSchema, type RunEntry } from "@factorify/sdk/protocol";
 import { type ArmObjectives, harvestGoldenFewShots } from "./gepa";
 import { endedAt } from "./proposals";
 
@@ -104,12 +104,10 @@ const findingsOf = ({ outcome }: RunEntry): ReadonlyArray<string> => {
   return failed.length > 0 ? failed.slice(0, MAX_FINDINGS) : [verdict.note.trim()].filter(Boolean);
 };
 
-const decodeAnswer = Schema.decodeUnknownOption(Schema.Struct({ value: Schema.Json, thread: Schema.JsonObject }));
-
 /** What an entry's agent answered, as text. */
 const textOf = ({ outcome }: RunEntry): string => {
   if (!outcome?.ok) return "";
-  const said = Option.match(decodeAnswer(outcome.value), { onNone: () => outcome.value, onSome: ({ value }) => value });
+  const said = answerIn(outcome.value);
   return typeof said === "string" ? said : JSON.stringify(said);
 };
 
@@ -123,10 +121,10 @@ const lastFinished = (entries: ReadonlyArray<RunEntry>): RunEntry | undefined =>
 const workOf = (entries: ReadonlyArray<RunEntry>, agent: string, sentBack: boolean) => {
   const kept = entries.filter(({ status }) => status !== "forgotten");
   const forgotten = entries.filter(({ status }) => status === "forgotten");
-  const answerIn = (among: ReadonlyArray<RunEntry>) =>
+  const answerAmong = (among: ReadonlyArray<RunEntry>) =>
     lastFinished(among.filter(({ outcome, agents = [] }) => outcome?.ok === true && agents.some((choice) => choice.agent === agent)));
-  const returned = sentBack ? answerIn(forgotten) : undefined;
-  const answer = returned ?? answerIn(kept);
+  const returned = sentBack ? answerAmong(forgotten) : undefined;
+  const answer = returned ?? answerAmong(kept);
   const since = answer?.finishedSeq ?? 0;
   const verdict = lastFinished((returned ? forgotten : kept).filter((entry) => isVerdict(entry) && (entry.finishedSeq ?? 0) >= since));
   return { answer, verdict, returned: returned !== undefined, lastScore: lastFinished(kept.filter(isVerdict))?.score ?? null };
@@ -251,12 +249,12 @@ export interface MeasuredArm extends ArmObjectives {
 export const measureArms = (db: ControlPlaneSqlite, factoryId: string, passMark: number): ReadonlyArray<MeasuredArm> =>
   Schema.decodeUnknownSync(ObjectiveRows)(
     db.all(sql`WITH recent AS (
-        SELECT id, arm_id, rubric_score, human_verdict,
+        SELECT id, arm_id, rubric_score, blocker_count, human_verdict,
           ROW_NUMBER() OVER (PARTITION BY arm_id ORDER BY created_at DESC, id DESC) AS place
         FROM factory_runs WHERE factory_id = ${factoryId} AND status IN ('passed', 'failed', 'rejected')
       )
       SELECT a.id, a.slug, a.status, a.config_json, a.trials, a.successes, a.reward_sum, a.total_cost_millicents,
-        (SELECT AVG((r.rubric_score >= ${passMark}) = (r.human_verdict = 'good')) FROM recent r
+        (SELECT AVG((r.rubric_score >= ${passMark} AND COALESCE(r.blocker_count, 0) = 0) = (r.human_verdict = 'good')) FROM recent r
           WHERE r.arm_id IN (a.id, a.slug) AND r.place <= ${RECENT_RUNS} AND r.rubric_score IS NOT NULL AND r.human_verdict IS NOT NULL) AS agreement,
         (SELECT AVG(spent) FROM (SELECT SUM(t.duration_ms) AS spent FROM recent r JOIN run_activities t ON t.run_id = r.id
           WHERE r.arm_id IN (a.id, a.slug) AND r.place <= ${RECENT_RUNS} AND t.activity_kind = ${ATTEMPT_ACTIVITY_KIND}

@@ -1,7 +1,7 @@
 import { Deferred, Effect, Exit, Fiber, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { type AttemptEnd, runWorkflow, workflowRegistry } from "./engine";
-import { type AnyWorkflow, ArtifactSchema, humanReview, JournalError, judge, publishFile, type RunJournal, sleep, step, StepContext, StepError, type StepHost, waitForSignal, workflow } from "./index";
+import { type AnyWorkflow, ArtifactSchema, humanReview, JournalError, publishFile, type RunJournal, sleep, step, StepContext, StepError, type StepHost, waitForSignal, workflow } from "./index";
 import { MAX_ENTRY_VALUE_CHARS } from "./protocol";
 import { memoryRun, type MemoryRun, testHost } from "./testing";
 
@@ -579,88 +579,6 @@ describe("losing the run", () => {
         expect(finished(memory)).toEqual(["paid"]);
       }),
     ));
-});
-
-describe("a crash", () => {
-  const { lines, work } = makeLog();
-  const flow = workflow("w", options, () =>
-    Effect.gen(function* () {
-      const facts = yield* work("research");
-      const drafts = yield* Effect.forEach([3, 1, 2], (n) => work(`draft-${n}`, n * 2), { concurrency: 2 });
-      const caught = yield* failing("bad").pipe(Effect.catchTag("StepFailed", (failed) => Effect.succeed(failed.message)));
-      const first = yield* Effect.raceFirst(work("fast", 1), work("slow", 30));
-      const review = yield* humanReview("approve");
-      const { score } = yield* judge("judge", { handler: Effect.succeed({ score: 90 }) });
-      return [facts, ...drafts, caught, first, review.by, score];
-    }),
-  );
-  const expected = ["research", "draft-3", "draft-1", "draft-2", "bad broke", "fast", "ann", 90];
-
-  /** Makes the run's nth call the process's last, either just before it reaches the control plane or just after. */
-  const crashingAt = (at: number, reached: boolean, crash: Deferred.Deferred<void>) => {
-    let calls = 0;
-    const maybe = <A>(call: Effect.Effect<A, JournalError>): Effect.Effect<A, JournalError> =>
-      Effect.suspend(() => {
-        calls += 1;
-        if (calls !== at) return calls > at ? Effect.never : call;
-        const end = Effect.andThen(Deferred.succeed(crash, undefined), Effect.never);
-        return reached ? Effect.andThen(call, end) : end;
-      });
-    return {
-      calls: () => calls,
-      wrap: (journal: RunJournal): RunJournal => ({
-        runId: journal.runId,
-        attempt: journal.attempt,
-        open: maybe(journal.open),
-        startStep: (entry) => maybe(journal.startStep(entry)),
-        finishStep: (entry) => maybe(journal.finishStep(entry)),
-        stopStep: (entry) => maybe(journal.stopStep(entry)),
-        askWait: (wait) => maybe(journal.askWait(wait)),
-        leave: (because) => maybe(journal.leave(because)),
-        finish: (result) => maybe(journal.finish(result)),
-      }),
-    };
-  };
-
-  /** Runs to the end, crashing once at the given call, and answers with how many calls that took. */
-  const runWithCrash = (at: number, reached: boolean) =>
-    Effect.gen(function* () {
-      lines.length = 0;
-      const memory = makeRun(flow);
-      const crash = yield* Deferred.make<void>();
-      const crashing = crashingAt(at, reached, crash);
-      let before: { readonly lines: number; readonly kept: ReadonlyArray<string> } | undefined;
-      while (memory.status() !== "completed") {
-        if (memory.status() === "waiting") memory.answer("approve", approved);
-        const journal = before ? memory.claim() : crashing.wrap(memory.claim());
-        const died = Effect.tap(Deferred.await(crash), () =>
-          Effect.sync(() => {
-            before = { lines: lines.length, kept: finished(memory) };
-          }),
-        );
-        const attempt = Effect.asVoid(runWorkflow(flow, { journal, host: testHost() }));
-        yield* before ? attempt : Effect.raceFirst(attempt, died);
-      }
-      expect(memory.outcome(), `crash at call ${at}`).toEqual({ ok: true, value: expected });
-      const started = lines.slice(before?.lines ?? lines.length);
-      for (const name of before?.kept ?? []) expect(started, `crash at call ${at}`).not.toContain(`start ${name}`);
-      // The loser of a race that was decided does not start again either.
-      if (before?.kept.includes("fast")) expect(started, `crash at call ${at}`).not.toContain("start slow");
-      return { crashed: before !== undefined, calls: crashing.calls() };
-    });
-
-  it.each([false, true])(
-    "at any point repeats nothing that finished, and ends the same (last call reached the control plane: %s)",
-    (reached) =>
-      run(
-        Effect.gen(function* () {
-          const { calls } = yield* runWithCrash(Number.POSITIVE_INFINITY, reached);
-          expect(calls).toBeGreaterThan(15);
-          for (let at = 1; at <= calls; at++) expect(yield* runWithCrash(at, reached)).toMatchObject({ crashed: true });
-        }),
-      ),
-    20_000,
-  );
 });
 
 describe("a step that is repeated", () => {

@@ -7,6 +7,7 @@ import { StepContext, WorkflowRun } from "./runtime";
 import { agentCapability, choose, type NamedAgent, settled, type Whom, type WrittenSettings } from "./settings";
 import type { StepOptions } from "./step";
 import { lendTools, type Tool } from "./tool";
+import { jsonIn } from "./values";
 
 /** An agent with a name, which any step can ask and an arm can set differently. */
 export interface Agent<Name extends string = string> extends NamedAgent<Name> {
@@ -51,11 +52,6 @@ export const capabilitiesFor = (arm: Schema.JsonObject, needs: ReadonlyArray<str
 
 // What comes back.
 
-/** The JSON in an answer that may wrap it in a sentence or a code fence. */
-const jsonIn = (answer: string): string => {
-  const start = answer.search(/[{[]/);
-  return start < 0 ? answer.replaceAll(/^\s*```\w*|```\s*$/g, "") : answer.slice(start, Math.max(answer.lastIndexOf("}"), answer.lastIndexOf("]")) + 1);
-};
 const parseJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Json));
 
 /** Checks the value itself, because TypeScript cannot tell from `returns` which of its two types an answer has. */
@@ -68,6 +64,18 @@ const read = <S extends AnswerSchema>(returns: S | undefined, json: Schema.Json)
     Effect.mapError(({ message }) => message),
     Effect.flatMap((value) => (isAnswered(returns, value) ? Effect.succeed(value) : Effect.fail("It is of another type"))),
   );
+
+/** The JSON in an answer that fits, as it is and as its schema describes it. */
+const readIn = <S extends AnswerSchema>(returns: S, answer: string) => {
+  const fitting = (text: string) =>
+    Effect.gen(function* () {
+      const json = yield* Effect.mapError(parseJson(text), ({ message }) => message);
+      return { json, value: yield* read<S>(returns, json) };
+    });
+  const [first, ...others] = jsonIn(answer);
+  // The first once more at the end, because the last one tried says what is wrong.
+  return Effect.firstSuccessOf([first, ...others, first].map(fitting));
+};
 
 const asText = (value: Schema.Json): string => (typeof value === "string" ? value : JSON.stringify(value));
 
@@ -98,10 +106,10 @@ const ask = <S extends AnswerSchema>(options: AgentOptions<S>) =>
         ...(timeoutSec === undefined ? {} : { timeoutSec }),
         ...(lent.length > 0 ? { tools: lent } : {}),
       });
-      const misfit = (why: string) =>
-        new StepError({ signature: "answer_does_not_fit", message: `The agent's answer does not fit its schema: ${why}`, retryable: true });
-      const json = returns ? yield* Effect.mapError(parseJson(jsonIn(reply.text)), ({ message }) => misfit(message)) : reply.text;
-      const value: Answered<S> = yield* Effect.mapError(read<S>(returns, json), misfit);
+      const { json, value } = yield* Effect.mapError(
+        returns ? readIn(returns, reply.text) : Effect.map(read<S>(returns, reply.text), (value) => ({ json: reply.text, value })),
+        (why) => new StepError({ signature: "answer_does_not_fit", message: `The agent's answer does not fit its schema: ${why}`, retryable: true }),
+      );
       return { value, json, thread: reply.thread };
     }),
   );

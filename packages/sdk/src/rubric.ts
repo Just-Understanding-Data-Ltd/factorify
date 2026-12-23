@@ -1,7 +1,7 @@
 /** Judging by criterion: what a rubric's criteria are, and the verdict that a result for each comes to. */
 import { Effect, Schema } from "effect";
 import { StepError } from "./journal";
-import type { CriterionResult } from "./protocol";
+import { type CriterionResult, passes } from "./protocol";
 
 const RubricCriterionSchema = Schema.Struct({
   id: Schema.NonEmptyString,
@@ -88,7 +88,7 @@ export const verdictOf = (criteria: ReadonlyArray<RubricCriterion>, results: Rea
   const score = weightedScore(judged);
   const failed = judged.filter(({ passed }) => !passed);
   const blockers = failed.filter(({ hardBlocker }) => hardBlocker).length;
-  const passed = score >= passMark && blockers === 0;
+  const passed = passes({ score, blockers }, passMark);
   // Work can be turned down without failing a criterion. The next draft must still hear why.
   const toChange = passed || failed.length > 0 ? failed : judged.filter((each) => each.score < passMark);
   return {

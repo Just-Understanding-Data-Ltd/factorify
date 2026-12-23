@@ -26,6 +26,9 @@ and task-dispatch-invariants (claims, leases, retry backoff).
 
 - packages/sdk/src/protocol.ts: what a worker and the control plane say to each other.
 - packages/sdk/src/journal.ts: what the engine needs from whoever runs it.
+- packages/sdk/src/memory-run.ts: a journal in memory, for tests of workflows.
+- packages/sdk/src/journal-rules/testing.ts: what every journal must do, as cases that are run against the one in
+  memory and against the control plane's.
 - packages/sdk (`/engine`): calls the workflow from the top, answers finished entries from the
   journal, runs the others and decides when to let go of the run.
 - packages/application/src/control-plane/run-workflow: the only writer of the journal. Each call
@@ -134,6 +137,7 @@ queues.
 | INV-WF-068 | A worker that was killed or hangs shall hold up the machine's other workers for a minute at most: what it runs, waits for or decides shall count only while its process lives and renews it. When the place they share cannot be read or written, a worker shall say so once and go on with its own tasks alone. (worker-queues) | integration_test | packages/worker/src/machine-share.test.ts |
 | INV-WF-069 | A command that `factorify with-gpu` runs shall wait for the GPU in the same line as the steps, take a slot of the queue it names or else of `gpu:heavy`, and count for every worker of the machine until it has ended. It shall get the signals and give its exit code. When it ends or is stopped, what is left of its process group shall be stopped, and killed after ten seconds. The agents and commands of a step that has the GPU shall be told so, and there such a command shall start at once. (worker-queues) | integration_test | apps/cli/src/with-gpu.test.ts |
 | INV-WF-070 | When a step ends and its run goes straight on to one that needs the same worker queues, that one shall have the room, however long others have waited, so that a run is finished before others are begun. Once a run has gone on like this for an hour, its next step shall wait in line like any other. The room shall be free at once when the run starts a step that needs something else, when another of its steps waits for the same already, when its resource has to do less, and when the attempt ends. It shall be free after a second when the run starts nothing. (worker-queues) | integration_test | packages/worker/src/queue-keeper.test.ts |
+| INV-WF-071 | The run in memory that tests of workflows use shall answer every journal call as the control plane does in the same state: both shall pass one shared suite of journal rules, which says what the steps, costs, retries, waits, reviews, signals, rewinds, cancellations and ends of a run come to, and that a worker may die at any call. (journal) | integration_test | packages/application/src/control-plane/run-workflow/conformance.test.ts |
 
 ## Failure Modes
 
@@ -169,7 +173,8 @@ Entries follow the journal's retention in task-dispatch-invariants (INV-DISPATCH
 Every test that proves an invariant carries a `// @spec INV-WF-NNN` comment on the line above its
 `it(...)`.
 
-The engine is tested against the in-memory journal, with no server. The control plane's half is tested
+The engine is tested against the in-memory journal, with no server. That journal and the control plane's
+pass one suite of rules (INV-WF-071), so what a test of a workflow says holds in production. The control plane's half is tested
 through its use cases on a real SQLite database. The worker's tests run its real loop against the real
 control plane over HTTP, with commands that are small Node programs and an agent CLI replaced by a
 script. The plan for a resource is pure and tested alone. The `*.e2e.test.ts` files of packages/worker and apps/cli

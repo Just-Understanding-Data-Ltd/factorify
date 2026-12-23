@@ -10,7 +10,7 @@ import { runMigrations } from "./db/migrations";
 import { requestProposal, sweepProposals } from "./gepa";
 import { registerVerticalPlugin } from "./plugins";
 import { factory, failed, ok, openWorkflowTest, type WorkflowTest } from "./run-workflow/testing";
-import type { VerticalFactorySpec } from "./schemas";
+import type { VerticalFactorySpec } from "@factorify/sdk/factory-settings";
 import { listBandits, setBanditArmStatus, triggerGepa } from "./use-cases/bandits";
 import { createAnnotation } from "./use-cases/annotations";
 import { resolveApproval } from "./use-cases/approvals";
@@ -245,7 +245,7 @@ describe("what a proposal learns from", () => {
       const attempt = await run(test.take(runId));
       for (const [n, score] of scores.entries()) {
         await run(attempt.startStep(`draft-${n}`));
-        await run(attempt.finishStep(`draft-${n}`, ok({ value: `Draft ${n}`, thread: {} }), { agents: [{ agent: "writer", instanceId: "claude" }] }));
+        await run(attempt.finishStep(`draft-${n}`, ok({ value: `Draft ${n}`, thread: { instanceId: "claude", sessionId: "s", turn: 1 } }), { agents: [{ agent: "writer", instanceId: "claude" }] }));
         if (score === undefined) return run(attempt.finish(failed("provider_down")));
         const criteria = [{ id: "clear", score, passed: score >= 80, evidence: `About draft ${n}` }];
         await run(attempt.startStep(`check-${n}`, "eval"));
@@ -269,14 +269,14 @@ describe("what a proposal learns from", () => {
     const by = { agents: [{ agent: "writer", instanceId: "claude" }] };
     const first = await run(test.take("r1"));
     await run(first.startStep("draft"));
-    await run(first.finishStep("draft", ok({ value: "First", thread: {} }), by));
+    await run(first.finishStep("draft", ok({ value: "First", thread: { instanceId: "claude", sessionId: "s", turn: 1 } }), by));
     await test.load({ approvalMode: "needs_human_approve" });
     await run(first.ask({ kind: "review", name: "approve", rewindTo: "draft" }));
     await run(first.waitFor("approve"));
     await run(resolveApproval.run(test.deps, { approvalId: await run(test.gate("r1", "approve")), decision: "rewind", reviewer: "sam", note: "Say who said so" }));
     const second = await run(test.take("r1"));
     await run(second.startStep("draft"));
-    await run(second.finishStep("draft", ok({ value: "Second", thread: {} }), by));
+    await run(second.finishStep("draft", ok({ value: "Second", thread: { instanceId: "claude", sessionId: "s", turn: 1 } }), by));
     await run(second.finish());
     const { payload } = test.inputOf((await test.asked()).runId);
     expect(payload.traces).toMatchObject([{ problem: "sent back by a reviewer", notes: ["Say who said so"], output: "First" }]);

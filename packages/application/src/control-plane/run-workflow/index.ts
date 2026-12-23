@@ -61,6 +61,7 @@ import {
   type LeaveRunInput,
   type LeaveRunReply,
   MAX_ENTRY_VALUE_CHARS,
+  MAX_TIMER_MS,
   type OpenRun,
   type OpenRunInput,
   type StartStepInput,
@@ -68,6 +69,7 @@ import {
   stepOfEntry,
   type StopStepInput,
   type StopStepReply,
+  turnedDown,
   type Wait,
   type WorkflowRef,
 } from "@factorify/sdk/protocol";
@@ -81,9 +83,6 @@ import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../schemas";
 import { adaptQueueLimit } from "../queue-limit";
 import { refuse } from "../use-case";
-
-/** A timer past this is a mistake, and its wake time would no longer compare as text. */
-const MAX_TIMER_MS = 10 * 365 * 86_400_000;
 
 /** The arm's settings, which a run is created with. */
 const decodeArm = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ config: Schema.JsonObject })));
@@ -505,15 +504,8 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             passMark: factoryPassMark(orm, leasedRun.factory_id),
           },
       );
-      const turnedDown = verdict !== undefined && !verdict.approvedSince && (verdict.score < passMark || verdict.blockers > 0);
-      const failure = !outcome.ok
-        ? outcome.error
-        : turnedDown
-          ? {
-              signature: "below_pass_mark",
-              message: `"${verdict.name}" scored ${verdict.score} with ${verdict.blockers} blockers; the pass mark is ${passMark} with none`,
-            }
-          : undefined;
+      const down = verdict && !verdict.approvedSince ? turnedDown(verdict, passMark) : undefined;
+      const failure = outcome.ok ? down : outcome.error;
       const value = outcome.ok ? outcome.value : null;
       // Work a judge turned down is kept too, so a person can look at it and overrule the judge.
       const artifact =
@@ -532,7 +524,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         {
           runId,
           attempt,
-          stageId: outcome.ok && turnedDown ? verdict.name : run.current_stage,
+          stageId: outcome.ok && verdict && down ? verdict.name : run.current_stage,
           ok: failure === undefined,
           durationMs: 0,
           ...(artifact

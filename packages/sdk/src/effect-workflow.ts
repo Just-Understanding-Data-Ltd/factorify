@@ -5,10 +5,10 @@
 import { Cause, Deferred, Duration, Effect, Exit, Option, Schema, type Scope } from "effect";
 import { WorkflowEngine, Workflow } from "effect/workflow";
 import type { Attempt } from "./attempt";
-import { describeFailure, WorkflowMistake } from "./failure";
+import { describeFailure, MAX_MESSAGE_CHARS, WorkflowMistake } from "./failure";
 import { StepError } from "./journal";
 import type { EntryOutcome } from "./protocol";
-import { isJson } from "./values";
+import { isJson, outcomeOf } from "./values";
 
 /** What the engine is given of an Activity: its schemas have already been applied to what it gives. */
 interface EncodedActivity {
@@ -21,16 +21,22 @@ const decodeFailure = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
 
 const describe = <E>(cause: Cause.Cause<E>): StepError => {
   const failed = cause.reasons.find(Cause.isFailReason);
-  return failed && isJson(failed.error)
-    ? new StepError({ signature: TYPED_FAILURE, message: JSON.stringify(failed.error) })
-    : new StepError(describeFailure(cause));
+  if (!failed || !isJson(failed.error)) return new StepError(describeFailure(cause));
+  const message = JSON.stringify(failed.error);
+  // Cut short it could not be read again, and the workflow could not catch it.
+  return message.length > MAX_MESSAGE_CHARS
+    ? new StepError({
+        signature: "value_too_large",
+        message: `The typed failure is ${message.length} characters as JSON; at most ${MAX_MESSAGE_CHARS} are kept. Fail with less, and put large output in a file`,
+      })
+    : new StepError({ signature: TYPED_FAILURE, message });
 };
 
 /** The encoded exit that an outcome stands for. */
 const exitOf = (outcome: EntryOutcome): Exit.Exit<Schema.Json, Schema.Json> => {
   if (outcome.ok) return Exit.succeed(outcome.value);
   const failure = outcome.error.signature === TYPED_FAILURE ? decodeFailure(outcome.error.message) : Option.none();
-  return Option.isSome(failure) ? Exit.fail(failure.value) : Exit.die(outcome.error.message);
+  return Option.isSome(failure) ? Exit.fail(failure.value) : Exit.die(outcome.error);
 };
 
 // Schema.Void encodes to undefined, which JSON does not have.
@@ -101,7 +107,7 @@ export const makeWorkflowEngine = (attempt: Attempt, runId: string): WorkflowEng
       if (executionId !== runId) return unsupported("Completing another run's deferred");
       return Effect.gen(function* () {
         const outcome = yield* Effect.match(Exit.isSuccess(exit) ? jsonOf(exit.value) : describe(exit.cause), {
-          onSuccess: (value): EntryOutcome => ({ ok: true, value }),
+          onSuccess: outcomeOf,
           onFailure: ({ signature, message }): EntryOutcome => ({ ok: false, error: { signature, message } }),
         });
         yield* attempt.record(resultName(deferredName), outcome);

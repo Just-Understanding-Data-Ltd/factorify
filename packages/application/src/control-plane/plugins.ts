@@ -1,18 +1,20 @@
 import { Effect, Option, Result, Schema, Struct } from "effect";
 import type { PublicProviderView } from "@domains/agents";
 import { applyVerticalReviewSettings } from "@domains/annotations";
-import { type Improve, ImproveSchema, RewardFormulaSchema } from "@factorify/sdk/factory-settings";
+import {
+  type FactorifyVerticalPlugin,
+  type Improve,
+  ImproveSchema,
+  RewardFormulaSchema,
+  VerticalArmSpecSchema,
+  VerticalFactoryCoreSchema,
+  type VerticalFactorySpec,
+  VerticalRubricSpecSchema,
+} from "@factorify/sdk/factory-settings";
 import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
 import { checkArmAgents } from "./arm-agents";
 import { isJsonObject, parseJsonObject } from "@factorify/runtime";
-import {
-  ControlPlaneError,
-  VerticalArmSpecSchema,
-  VerticalFactoryCoreSchema,
-  VerticalRubricSpecSchema,
-  type FactorifyVerticalPlugin,
-  type VerticalFactorySpec,
-} from "./schemas";
+import { ControlPlaneError } from "./schemas";
 import { importPluginFiles } from "./plugin-files";
 import type { SqliteDb } from "./db/sqlite";
 

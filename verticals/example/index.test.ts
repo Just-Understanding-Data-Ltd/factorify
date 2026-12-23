@@ -54,8 +54,8 @@ describe("the example article workflow", () => {
         expect(lastAsked("draft-3")?.prompt).toContain("changed:\nClear reader-first explanation: no dates");
         // One conversation: each draft carries on from the one before.
         expect([lastAsked("draft-2"), lastAsked("draft-3")]).toMatchObject([{ agent: "writer", thread: { turn: 1 } }, { agent: "writer", thread: { turn: 2 } }]);
-        // No review and no file: the control plane fails a run whose last verdict turns the work down.
-        expect(test.state()).toEqual({ status: "finished", value: "The draft-3 text" });
+        // No review and no file: a run whose last verdict turns the work down has failed.
+        expect(test.state()).toMatchObject({ status: "failed", error: { signature: "below_pass_mark" } });
         expect(test.entries().map(({ name }) => name)).toEqual(["research", "draft-1", "eval-1", "draft-2", "eval-2", "draft-3", "eval-3"]);
       }),
     ));

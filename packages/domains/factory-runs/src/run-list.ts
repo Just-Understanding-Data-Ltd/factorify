@@ -1,8 +1,8 @@
 /** Runs as the pages show them: one run, the filtered list, and the counts behind the dashboard. */
-import { and, count, desc, eq, getColumns, gte, inArray, isNotNull, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, getColumns, inArray, isNotNull, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
 import { type Effect, Record, Schema, Struct } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
-import { RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
+import { RUN_AI_PASSED_SQL, RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
 import { factoryRuns } from "./schema";
 
 export type FactoryRunRow = typeof factoryRuns.$inferSelect;
@@ -13,8 +13,9 @@ export type ListedRun = FactoryRunRow & { readonly child_count: number };
 export const findRunRow = (db: ControlPlaneSqlite, id: string): FactoryRunRow | undefined =>
   db.select().from(factoryRuns).where(eq(factoryRuns.id, id)).get();
 
-/** The factories and rubrics domains depend on this one, so the pass mark stays SQL text over their tables. */
+/** The factories and rubrics domains depend on this one, so what reads their tables stays SQL text. */
 const passMark = sql.raw(RUN_PASS_THRESHOLD_SQL).mapWith(Number);
+const JUDGE_PASSED = sql.raw(RUN_AI_PASSED_SQL);
 
 /** A run with its factory's pass mark, so a reader can tell whether its score passes. */
 export const findRun = (db: ControlPlaneSqlite, id: string): (FactoryRunRow & { readonly pass_threshold: number }) | undefined =>
@@ -45,7 +46,7 @@ export interface RunListFilter {
   readonly parentRunId?: string | undefined;
   readonly rootsOnly?: boolean | undefined;
   readonly unannotatedOnly?: boolean | undefined;
-  /** Runs whose reviewer and whose score say the opposite of each other. */
+  /** Runs whose reviewer and whose judge say the opposite of each other. */
   readonly onlyDisagreements?: boolean | undefined;
   /** Text that is part of the title, the id or the step. */
   readonly search?: string | undefined;
@@ -78,10 +79,7 @@ export const makeRunList = (db: ControlPlaneSqlite, proposalFactoryId: string) =
       filter.parentRunId ? eq(factoryRuns.parent_run_id, filter.parentRunId) : filter.rootsOnly ? isNull(factoryRuns.parent_run_id) : undefined,
       filter.unannotatedOnly ? isNull(factoryRuns.human_verdict) : undefined,
       filter.onlyDisagreements
-        ? or(
-            and(eq(factoryRuns.human_verdict, "bad"), gte(factoryRuns.rubric_score, passMark)),
-            and(eq(factoryRuns.human_verdict, "good"), lt(factoryRuns.rubric_score, passMark)),
-          )
+        ? or(and(eq(factoryRuns.human_verdict, "bad"), JUDGE_PASSED), and(eq(factoryRuns.human_verdict, "good"), not(JUDGE_PASSED)))
         : undefined,
       search ? matches(search) : undefined,
     );
