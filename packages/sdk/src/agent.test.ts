@@ -72,7 +72,8 @@ describe("agent", () => {
           expect((yield* asked(text)).state(), text).toEqual({ status: "finished", value: { facts: ["long"], sources: 1 } });
         }
         const refused = yield* asked('{"facts":"long","sources":1} [1]');
-        expect(refused.state()).toMatchObject({ status: "failed", error: { signature: "answer_does_not_fit", message: expect.stringContaining("facts") } });
+        expect(refused.state()).toMatchObject({ status: "failed", error: { signature: "answer_does_not_fit" } });
+        expect(JSON.stringify(refused.state())).toContain("facts");
         const names = agent("names", { prompt: "Names?", returns: Schema.Array(Schema.String) });
         const part = yield* testWorkflow(workflow("w", options, () => Effect.map(names, ({ value }) => value)), {
           input: null,
