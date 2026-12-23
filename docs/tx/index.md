@@ -13,11 +13,11 @@ The rules are written in `design/*.yml`. `pnpm docs:sync` makes these pages from
 
 ## Invariant Summary
 
-**Total invariants**: 158
+**Total invariants**: 165
 
 **By enforcement type**:
 
-- integration_test: 157
+- integration_test: 164
 - linter: 1
 
 **By subsystem**:
@@ -27,7 +27,7 @@ The rules are written in `design/*.yml`. `pnpm docs:sync` makes these pages from
 - timeouts: 1
 - signals: 4
 - approvals: 8
-- journal: 9
+- journal: 11
 - child-runs: 5
 - storage: 3
 - import: 5
@@ -58,5 +58,5 @@ The rules are written in `design/*.yml`. `pnpm docs:sync` makes these pages from
 - files: 7
 - agents: 5
 - checks: 5
-- engine: 2
+- engine: 7
 - spend: 1

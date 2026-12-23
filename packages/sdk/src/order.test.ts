@@ -68,6 +68,7 @@ const raceOf = (one: Racer, other: Racer, journalOf: (journal: RunJournal, memor
     return taken;
   });
 
+// @spec INV-WF-038
 it("a step beats an answer that came after it, though both are there when the journal is read", () =>
   run(
     Effect.gen(function* () {
@@ -79,6 +80,7 @@ it("a step beats an answer that came after it, though both are there when the jo
     }),
   ));
 
+// @spec INV-WF-038
 it("an answer beats one that was there when its wait began, but was taken up after it", () =>
   run(
     Effect.gen(function* () {
@@ -117,6 +119,7 @@ it("the journal is read again only while something waits", () =>
     }),
   ));
 
+// @spec INV-WF-038
 it("a wait whose answer is slow to arrive still comes before a step that was saved after it", () =>
   run(
     Effect.gen(function* () {

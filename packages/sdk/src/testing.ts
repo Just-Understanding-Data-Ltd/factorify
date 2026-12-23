@@ -10,16 +10,17 @@
  * The run is kept in memory by the rules of the real one, and replayed from the top each time it goes on.
  */
 import type { MediaKind, MediaRequest } from "@factorify/media-core";
-import { type Duration, Effect, type Schema } from "effect";
+import { type Duration, Effect, Schema } from "effect";
 import { choiceOf } from "./settings";
 import { runWorkflow } from "./engine";
 import { mimeTypeOf } from "./file-types";
-import { type AgentAsk, type AgentReply, type CommandRun, StepError, type StepHost, type HostTools } from "./journal";
+import { type AgentAsk, type AgentReply, type CommandRun, JournalError, type RunJournal, StepError, type StepHost, type HostTools } from "./journal";
 import { type MemoryEntry, memoryRun, type MemoryRunOptions } from "./memory-run";
-import { type Artifact, type ComparedResult, DEFAULT_REVIEW_SETTINGS, type EntryError, type EntryOutcome, type Remarks, type ReviewSettings, type ReviewSubject } from "./protocol";
+import { type Artifact, type ComparedResult, DEFAULT_REVIEW_SETTINGS, type EntryError, type EntryKind, type EntryOutcome, type Remarks, type ReviewSettings, type ReviewSubject } from "./protocol";
 import type { CompareProps } from "./review/compare";
 import type { ReviewProps } from "./review/page";
-import type { Workflow } from "./workflow";
+import { waitForSignal } from "./wait";
+import { type AnyWorkflow, callWorkflow, type Workflow, workflow as makeWorkflow } from "./workflow";
 
 export { type MemoryEntry, type MemoryRun, memoryRun, type MemoryRunOptions, type MemoryRunStatus } from "./memory-run";
 
@@ -203,6 +204,72 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
       passTime: (duration) => after(() => memory.passTime(duration)),
       rerun: after(memory.rerun),
     };
+  });
+
+/** What a run has done, as `runs.entries` or `memoryRun` lists it. */
+export interface RunHistory extends Pick<MemoryRunOptions, "arm" | "rubric" | "passMark"> {
+  readonly input: Schema.Json;
+  readonly entries: ReadonlyArray<{
+    readonly name: string;
+    readonly kind: EntryKind;
+    readonly status?: string;
+    readonly finishedSeq?: number | null;
+    readonly outcome?: EntryOutcome | null;
+  }>;
+}
+
+export interface Replayed {
+  /** Whether the run could go on with this code: nothing is left out and nothing fails. */
+  readonly fits: boolean;
+  /** What the workflow asks for next, unless it ends. */
+  readonly next?: string;
+  /** The first finished entry it no longer asks for, whose work may be done again. A run that was sent back may have one for good reason. */
+  readonly leftOut?: string;
+  /** What the run would fail with. */
+  readonly error?: EntryError;
+}
+
+const THE_END = "the-end-of-the-replay";
+
+/** Replay what a run has done through changed code, to see before a deploy whether that code still fits it. Carries nothing out. */
+export const replayRun = (workflow: AnyWorkflow, { input, entries, passMark = 80, ...more }: RunHistory): Effect.Effect<Replayed> =>
+  Effect.gen(function* () {
+    let found: Replayed = { fits: true };
+    const stop = new JournalError({ reason: "lease_lost", message: "The replay is over" });
+    const asked = (name: string, leftOut: string | undefined) =>
+      Effect.suspend(() => {
+        const next = name === THE_END ? {} : { next: name };
+        found = { ...found, ...next, ...(leftOut === undefined ? {} : { fits: false, leftOut }) };
+        return stop;
+      });
+    const finished = entries
+      .flatMap(({ name, kind, status, finishedSeq, outcome }) => (finishedSeq && outcome && status !== "forgotten" ? [{ name, kind, outcome, finishedSeq }] : []))
+      .sort((a, b) => a.finishedSeq - b.finishedSeq);
+    const { name, version } = workflow;
+    const journal: RunJournal = {
+      runId: "replay",
+      attempt: 1,
+      open: Effect.succeed({ workflow: { name, version }, title: "Replay", input, arm: {}, passMark, finished, ...more }),
+      startStep: (step) => asked(step.name, step.insteadOf),
+      askWait: (wait, insteadOf) => asked(wait.name, insteadOf),
+      finishStep: () => stop,
+      stopStep: () => stop,
+      leave: () => stop,
+      finish: ({ outcome }) =>
+        Effect.suspend(() => {
+          if (!outcome.ok) found = { ...found, fits: false, error: outcome.error };
+          return stop;
+        }),
+    };
+    // Asks for one thing more, so that what is left out before the end is found too.
+    const andThenSome = makeWorkflow(name, { version, input: Schema.Json }, (given, run) =>
+      Effect.flatMap(callWorkflow(workflow, given, run), (outcome) => {
+        if (!outcome.ok) found = { fits: false, error: outcome.error };
+        return waitForSignal(THE_END, Schema.Json);
+      }),
+    );
+    yield* Effect.ignore(runWorkflow(andThenSome, { journal, host: testHost() }));
+    return found;
   });
 
 /** What a test says of a run under review. The rest is made up. */

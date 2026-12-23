@@ -32,6 +32,7 @@ export * from "./stage-run-retirement";
 export * from "./run-retention";
 export * from "./run-cancellation";
 export * from "./run-scope";
+export * from "./run-divergence";
 export * from "./run-timeouts";
 export * from "./run-attempts";
 export * from "./run-leases";

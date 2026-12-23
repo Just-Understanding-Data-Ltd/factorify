@@ -72,6 +72,29 @@ describe("a run's page", () => {
       .expect(attr("href", /draft\.md/)).toHaveText(/draft\.md · text\/markdown · 2/);
   });
 
+  // @spec INV-WF-082
+  it("says that a changed workflow left out something its run had finished", () => {
+    const events = ["receipt", "charge-card"].map((stage_id, i) => ({
+      event_id: `evt_${i}`,
+      schema_version: "1.0.0",
+      event_type: "replay_diverged",
+      occurred_at: `2026-06-01T12:0${1 - i}:00.000Z`,
+      source: "control-plane",
+      actor: "worker:studio-1",
+      trace_id: null,
+      run_id: "run_1",
+      factory_id: null,
+      queue_id: null,
+      stage_id,
+      worker_id: "studio-1",
+      session_id: null,
+      payload_json: '{"attempt":2,"insteadOf":"charge"}',
+    }));
+    const notice = attr("data-run-diverged", "true");
+    open({ ...waiting, events }).expect(notice).toHaveText(/it started "charge-card" and did not ask for "charge"/);
+    open(waiting).expect(notice).toBeAbsent();
+  });
+
   it("shows what the run earned its arm, once it has", () => {
     open(workflowRunData(article, { run: { status: "passed", rubric_score: 80, arm_reward: 0.625 } })).expect(text("Arm Reward")).toExist().expect(text("0.63")).toExist();
     open(waiting).expect(text("Arm Reward")).toBeAbsent();

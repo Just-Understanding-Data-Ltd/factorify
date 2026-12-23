@@ -9,6 +9,7 @@ import {
   type Feedback,
   isNote,
   MAX_ENTRY_VALUE_CHARS,
+  MAX_LIVE_ENTRIES,
   MAX_TIMER_MS,
   type OpenRun,
   passes,
@@ -65,6 +66,8 @@ export interface MemoryRun {
   readonly entries: () => ReadonlyArray<Readonly<MemoryEntry>>;
   /** Entries a rewind or a rerun set aside. */
   readonly forgotten: () => ReadonlyArray<Readonly<MemoryEntry>>;
+  /** Entries that a changed workflow started although it left out something finished: the first in each attempt. */
+  readonly diverged: () => ReadonlyArray<{ readonly attempt: number; readonly name: string; readonly insteadOf: string }>;
   /** Answer a review, a signal or a child run. A signal may come before the workflow asks for it. */
   readonly answer: (name: string, outcome: EntryOutcome) => void;
   /** Send a signal as a person does: a review or a child run of that name does not take it. */
@@ -87,6 +90,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   const { runId = "run-1", maxAttempts = 5, passMark = 80, approvalMode, autoApproveMinScore } = options;
   const entries = new Map<string, MemoryEntry>();
   const forgotten: Array<MemoryEntry> = [];
+  const diverged: Array<ReturnType<MemoryRun["diverged"]>[number]> = [];
   /** Signals that no wait has taken, oldest first. */
   const sent = new Map<string, Array<EntryOutcome>>();
   /** The attempts and steps whose cost was counted. */
@@ -185,7 +189,10 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
       spent += millicents;
       return true;
     };
-    const started = (name: string, kind: EntryKind, wait?: Wait): MemoryEntry => {
+    const started = (name: string, kind: EntryKind, insteadOf?: string, wait?: Wait): MemoryEntry | JournalError => {
+      if (entries.size >= MAX_LIVE_ENTRIES) return refuse(`The run has ${MAX_LIVE_ENTRIES} entries, the most there may be`);
+      // A run that was sent back or resumed may go another way.
+      if (insteadOf !== undefined && forgotten.length === 0 && diverged.at(-1)?.attempt !== mine) diverged.push({ attempt: mine, name, insteadOf });
       const entry: MemoryEntry = {
         name,
         kind,
@@ -213,10 +220,11 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           feedback: feedback(),
         }),
       ),
-      startStep: ({ name, kind }) =>
+      startStep: ({ name, kind, insteadOf }) =>
         leased(() => {
           if (cancelling) return { next: "cancel" };
-          const entry = entries.get(name) ?? started(name, kind);
+          const entry = entries.get(name) ?? started(name, kind, insteadOf);
+          if (isRefusal(entry)) return entry;
           if (entry.kind !== kind) return refuse(`"${name}" is already a ${entry.kind}`);
           if (entry.outcome) return { next: "finished", outcome: entry.outcome };
           entry.attempt = mine;
@@ -250,14 +258,15 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
             return { recorded };
           });
         }),
-      askWait: (wait) =>
+      askWait: (wait, insteadOf) =>
         leased(() => {
           const asked = entries.get(wait.name);
           if (asked && asked.kind !== wait.kind) return refuse(`"${wait.name}" is already a ${asked.kind}`);
           if (!asked && wait.kind === "timer" && !(wait.durationMs >= 0 && wait.durationMs <= MAX_TIMER_MS)) {
             return refuse(`Timer "${wait.name}" lasts ${wait.durationMs} ms; use 0 to ${MAX_TIMER_MS}`);
           }
-          const entry = asked ?? started(wait.name, wait.kind, wait);
+          const entry = asked ?? started(wait.name, wait.kind, insteadOf, wait);
+          if (isRefusal(entry)) return entry;
           if (!asked && wait.kind === "review" && passesByRule()) {
             finish(entry, { ok: true, value: { by: "system:auto_approve", note: "Auto-approved", automatic: true } });
           }
@@ -311,6 +320,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     outcome: () => ended,
     entries: () => [...entries.values()],
     forgotten: () => forgotten,
+    diverged: () => diverged,
     answer,
     signal: (name, value) => answer(name, { ok: true, value }, "signal"),
     passTime: (duration) => {

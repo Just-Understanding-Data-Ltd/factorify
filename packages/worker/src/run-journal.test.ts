@@ -72,12 +72,14 @@ describe("the run's journal over HTTP", () => {
     const journal = makeRunJournal(makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "", workerId: "w1" }), { runId: "run_a", attempt: 1 }, 1);
     await Effect.runPromise(journal.finishStep({ name: "draft", kind: "step", outcome, durationMs: 5 }));
     await Effect.runPromise(journal.askWait({ kind: "timer", name: "nap", durationMs: 1000 }));
+    await Effect.runPromise(journal.askWait({ kind: "signal", name: "go" }, "draft"));
     await Effect.runPromise(journal.leave({ reason: "waiting", names: ["nap"] }));
     await Effect.runPromise(journal.finish({ outcome }));
     const lease = { runId: "run_a", attempt: 1 };
     expect(cp.calls.map(({ path, body }) => [path.split("/").at(-1), body])).toEqual([
       ["finish-step", { ...lease, name: "draft", kind: "step", outcome, durationMs: 5 }],
       ["ask-wait", { ...lease, wait: { kind: "timer", name: "nap", durationMs: 1000 } }],
+      ["ask-wait", { ...lease, wait: { kind: "signal", name: "go" }, insteadOf: "draft" }],
       ["leave-run", { ...lease, because: { reason: "waiting", names: ["nap"] } }],
       ["finish-run", { ...lease, outcome }],
     ]);

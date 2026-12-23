@@ -1,6 +1,6 @@
 /** Steps: the work a workflow does, each done once and remembered under its name. */
 import { type GeneratedMedia, GeneratedMediaSchema, type MediaAsk, mediaCapability, type MediaKind, mediaRequest, type NoOptions, providerOf } from "@factorify/media-core";
-import { Cause, Effect, Option, Schema, type Scope } from "effect";
+import { Cause, type Duration, Effect, Option, Schema, type Scope } from "effect";
 import { type Agent, type AgentQuestion, askAgent, capabilitiesFor } from "./agent";
 import { describeFailure, type StepFailed } from "./failure";
 import { type CommandRun, StepError } from "./journal";
@@ -15,6 +15,11 @@ export type StepHandler<A, E> = Effect.Effect<A, E, StepContext | Scope.Scope>;
 export interface StepOptions {
   /** Capabilities the worker must have, such as "gpu", and agents the handler asks. */
   readonly needs?: ReadonlyArray<string | Agent> | undefined;
+  /**
+   * How long the handler may take, not counting the wait for room: 24 hours by default. After that it is stopped,
+   * and tried again later. Give a step that calls a service a short one.
+   */
+  readonly timeout?: Duration.Input | undefined;
 }
 
 const isRetryable = Schema.is(Schema.Struct({ retryable: Schema.Literal(true) }));
@@ -52,6 +57,7 @@ export function step<A, I, E>(
       name,
       kind: "step",
       needs: capabilitiesFor(run.info.arm, options.needs ?? []),
+      timeout: options.timeout,
       perform: handler.pipe(
         Effect.catchCause(asStepError),
         Effect.flatMap(saved.encode),
@@ -145,6 +151,7 @@ export const judge = <E = never>(name: string, options: JudgeOptions<E>): StepAn
       name,
       kind: "eval",
       needs: capabilitiesFor(run.info.arm, options.needs ?? [], options.handler ? undefined : options),
+      timeout: options.timeout,
       perform: Effect.map(
         options.by === "criterion" ? byCriterion(name, options, run.info) : overall(name, options, run.info),
         (value) => ({ value, score: value.score, blockers: value.blockers }),
@@ -186,7 +193,7 @@ export const generateMedia = <const K extends MediaKind, O = NoOptions>(ask: Med
  */
 export const generate = <const K extends MediaKind, O = NoOptions>(name: string, ask: MediaAsk<K, O> & StepOptions): StepAnswer<GeneratedMedia> => {
   const provider = providerOf(typeof ask.model === "string" ? ask.model : ask.model.name);
-  return step(name, { needs: [...(provider ? [mediaCapability(provider)] : []), ...(ask.needs ?? [])], success: GeneratedMediaSchema }, generateMedia(ask));
+  return step(name, { needs: [...(provider ? [mediaCapability(provider)] : []), ...(ask.needs ?? [])], timeout: ask.timeout, success: GeneratedMediaSchema }, generateMedia(ask));
 };
 
 /** Publish a file from the run's folder, so later steps, reviewers and other machines can reach it. */

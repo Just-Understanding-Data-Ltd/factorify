@@ -99,6 +99,7 @@ const OF_A_RUN: Readonly<Record<string, Line>> = {
   run_claimed: ({ workerId }) => `${workerId} takes it`,
   run_stage_started: ({ stageId }) => `"${stageId}" starts`,
   run_stage_completed: stepDone,
+  replay_diverged: (event) => `started "${event.stageId}" and left out "${textIn(event, "insteadOf")}", which it had finished: its workflow was changed`,
   child_workflow_started: (event) => `starts the run ${textIn(event, "childRunId")}`,
   child_workflow_completed: (event) => `its child run ${textIn(event, "childRunId")} passed`,
   child_workflow_failed: (event) => `its child run ${textIn(event, "childRunId")} ${CHILD_ENDED[textIn(event, "childStatus") ?? ""] ?? "failed"}`,

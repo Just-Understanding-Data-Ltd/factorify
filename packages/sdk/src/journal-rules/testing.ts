@@ -6,7 +6,7 @@ import { Deferred, Effect, Schema } from "effect";
 import { runWorkflow } from "../engine";
 import { type JournalError, type RunJournal, StepError } from "../journal";
 import { type MemoryRun, memoryRun, type MemoryRunOptions, type MemoryRunStatus } from "../memory-run";
-import { type EntryOutcome, MAX_ENTRY_VALUE_CHARS, MAX_TIMER_MS, noteName, type OpenRun } from "../protocol";
+import { type EntryOutcome, MAX_ENTRY_VALUE_CHARS, MAX_LIVE_ENTRIES, MAX_TIMER_MS, noteName, type OpenRun } from "../protocol";
 import { judge, step } from "../step";
 import { testHost } from "../testing";
 import { humanReview } from "../wait";
@@ -28,6 +28,10 @@ export interface JournalTrial {
   /** Run an ended run again, naming no step. */
   readonly rerun: Effect.Effect<void>;
   readonly requestCancel: Effect.Effect<void>;
+  /** Finish this many more steps under names of their own, however the journal can do that fast. */
+  readonly fill: (run: RunJournal, count: number) => Effect.Effect<void, JournalError>;
+  /** What was recorded of entries that came instead of finished ones. */
+  readonly diverged: Effect.Effect<ReturnType<MemoryRun["diverged"]>>;
 }
 
 /** What the run of every trial is made with. */
@@ -52,6 +56,8 @@ export const openMemoryTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial
       sendBack: (_, to, note) => Effect.sync(() => memory.rewind(to, note)),
       rerun: Effect.sync(memory.rerun),
       requestCancel: Effect.sync(memory.requestCancel),
+      diverged: Effect.sync(memory.diverged),
+      fill: (run, count) => Effect.forEach(Array.from({ length: count }, (_, n) => `fill-${n + 1}`), (name) => done(run, name), { discard: true }),
     };
   });
 
@@ -118,7 +124,7 @@ const dyingAt = (at: number, reached: boolean, death: Deferred.Deferred<void>) =
       startStep: (entry) => maybe(journal.startStep(entry)),
       finishStep: (entry) => maybe(journal.finishStep(entry)),
       stopStep: (entry) => maybe(journal.stopStep(entry)),
-      askWait: (wait) => maybe(journal.askWait(wait)),
+      askWait: (...asked) => maybe(journal.askWait(...asked)),
       leave: (because) => maybe(journal.leave(because)),
       finish: (result) => maybe(journal.finish(result)),
     }),
@@ -237,6 +243,29 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* reviewed.sendBack("ok", "draft", "again");
       same(yield* failForNow(yield* reviewed.claim, "draft"), "retry", "sent back by a reviewer");
       same(yield* failForNow(yield* reviewed.claim, "draft"), "continue", "sent back by a reviewer");
+    }),
+  },
+  {
+    rule: "an answer to a wait gives no new tries, and an attempt that ends waiting takes none",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      yield* done(yield* trial.claim, "write");
+      // The attempt that finished it ends with its worker, so that is a try as well.
+      same(yield* failForNow(yield* trial.claim, "draw"), "retry");
+      const waiting = yield* trial.claim;
+      yield* waiting.askWait(signal("go"));
+      yield* waitFor(waiting, "go");
+      yield* trial.signal("go", "now");
+      same(yield* failForNow(yield* trial.claim, "send"), "continue");
+
+      const patient = yield* open();
+      for (let n = 0; n < TRIAL.maxAttempts + 2; n += 1) {
+        const run = yield* patient.claim;
+        yield* run.askWait(signal(`go-${n}`));
+        yield* waitFor(run, `go-${n}`);
+        yield* patient.signal(`go-${n}`, "now");
+      }
+      same(yield* failForNow(yield* patient.claim, "send"), "retry");
     }),
   },
   {
@@ -426,6 +455,54 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* waitFor(again, "deadline");
       yield* trial.passTime(20_000);
       same(yield* trial.status, "waiting");
+    }),
+  },
+  {
+    rule: "what a new entry came instead of is recorded once in an attempt, and not of a run that went back",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const first = yield* trial.claim;
+      yield* done(first, "charge");
+      yield* start(first, "mail");
+      const second = yield* trial.claim;
+      const instead = { kind: "step", insteadOf: "charge" } as const;
+      // "mail" is not new, so nothing went another way there.
+      yield* second.startStep({ name: "mail", ...instead });
+      same(yield* trial.diverged, []);
+      yield* second.startStep({ name: "charge-card", ...instead });
+      yield* second.startStep({ name: "charge-card", ...instead });
+      yield* second.startStep({ name: "receipt", ...instead });
+      const third = yield* trial.claim;
+      yield* third.askWait(review("ok"), "charge");
+      const found = [{ attempt: 2, name: "charge-card", insteadOf: "charge" }, { attempt: 3, name: "ok", insteadOf: "charge" }];
+      same(yield* trial.diverged, found);
+      yield* waitFor(third, "ok");
+      yield* trial.sendBack("ok", "charge", "again");
+      yield* (yield* trial.claim).startStep({ name: "charge-cash", ...instead });
+      same(yield* trial.diverged, found);
+    }),
+  },
+  {
+    rule: "a journal that is full starts nothing new, still answers and finishes what is in it, and has room again once the run is sent back",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const run = yield* trial.claim;
+      yield* done(run, "write");
+      yield* start(run, "draw");
+      yield* run.askWait(review("ok"));
+      yield* trial.fill(run, MAX_LIVE_ENTRIES - 4);
+      yield* done(run, noteName("draw", "job"));
+      same(yield* refusal(start(run, "more")), "refused");
+      same(yield* refusal(start(run, noteName("draw", "more"))), "refused");
+      same(yield* refusal(run.askWait(timer("nap", 1))), "refused");
+      same(yield* start(run, "write"), { next: "finished", outcome: ok("write") });
+      same(yield* start(run, "draw"), { next: "run", runSpentMillicents: 0 });
+      same(yield* finish(run, "draw", ok("drawn")), { next: "continue", outcome: ok("drawn") });
+      same(yield* run.askWait(review("ok")), { state: "waiting" });
+      yield* waitFor(run, "ok");
+      yield* trial.sendBack("ok", "write", "again");
+      const again = yield* trial.claim;
+      for (const name of ["write", "more"]) same(yield* start(again, name), { next: "run", runSpentMillicents: 0 }, name);
     }),
   },
   {

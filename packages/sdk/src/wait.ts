@@ -1,6 +1,7 @@
 /**
  * Waits: a run that waits is put down, and costs nothing until the answer comes. For a deadline, race a
- * wait with `sleep`; `Effect.sleep` and `Effect.timeout` between steps keep the run on its worker instead.
+ * wait with `sleep`; `Effect.sleep` and `Effect.timeout` between steps keep the run on its worker instead,
+ * and fail it as stuck after an hour.
  */
 import { Duration, Effect, type Schema } from "effect";
 import type { StepFailed } from "./failure";

@@ -3,7 +3,8 @@
  * A run created with `execution_timeout_sec` ends timed_out once that long has passed since its
  * creation or its latest reset (a resume starts a fresh period), whatever it is doing: queued,
  * running, sleeping, paused or waiting for human review. Reason `execution_timeout`. A run without
- * one may run and wait for as long as it takes; a stuck attempt is caught by its lease instead.
+ * one may run and wait for as long as it takes. An attempt whose worker is gone is caught by its
+ * lease, and a step that hangs by its own timeout (INV-WF-080).
  * A timed-out run ends off its worker, with its scope closed as a cancel closes it (INV-DUR-008).
  * The maintenance sweep calls it.
  */

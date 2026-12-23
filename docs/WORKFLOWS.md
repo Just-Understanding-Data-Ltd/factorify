@@ -50,6 +50,7 @@ const lines = yield* step("count", { needs: ["gpu:light"], success: Schema.Numbe
 - **`success`** is the schema of the value. Leave it out for text. Put anything over 262,144 characters in a [file](#files).
 - **`needs`** names the [worker queues](SETTINGS.md#worker-queues) the step takes room in. A run goes to a worker that has them.
 - **The handler** is any Effect. `command(["ffmpeg", "-i", "in.mp4", "out.mp4"])` runs a program and answers with what it printed, and `publishFile("out.mp4")` publishes a file. In your own, `StepContext` gives `tools`, `addCost`, `feedback` and `idempotencyKey`.
+- **`timeout`** is how long the handler may take, once it has room: 24 hours unless you say. After that it is stopped and [tried again](#when-a-step-fails). Give a step that calls a service a short one, such as `"2 minutes"`, or a service that never answers holds the run all day.
 
 [`agent`](#agents), [`judge`](#judging) and [`generate`](#images-video-and-sound) are steps that come ready made. Steps never go inside a handler.
 
@@ -74,6 +75,8 @@ for (const [i, scene] of scenes.entries()) {
 ```
 
 The run keeps the GPU from one clip to the next, [whoever else waits for it](SETTINGS.md#how-a-worker-fills-the-machine).
+
+A run may have 5,000 steps, waits and notes, and fails at the next one. Compensations cannot start a step by then either. Give a loop an end, and do longer work in child runs.
 
 ### Code between steps runs again
 
@@ -291,6 +294,10 @@ A waiting run holds no worker, and a restart does not lose the time that has pas
 pnpm factorify cp signals.send --runId <runId> --signalName reply --payloadJson '{"ok":true}'
 ```
 
+A name is answered once, so number the names to hear several: `reply-1`, `reply-2`. When a run is sent back past a signal or a timer, the signal must be sent again and the timer starts over.
+
+Wait for anything outside with a signal, or in a step. A workflow that waits between its steps for something else holds its worker, so it fails with `workflow_stuck`: after a minute when nothing but its own code could end the wait, as with a `Deferred`, and after an hour of a promise, a call or an `Effect.sleep`.
+
 ## Running on a schedule
 
 The workbench's Schedules page queues runs of a factory by a cron expression, in a time zone of your choice. Its overlap policy says what happens when the last run is still open:
@@ -352,6 +359,10 @@ A run stays on the version it was created with. Rewording a prompt or fixing a h
 ```ts
 defineFactory({ id: "notes", workflow: noteV2, previousWorkflows: [noteV1] /* ... */ });
 ```
+
+When a run under way meets changed code without a new version, it goes on as well as it can. A renamed step is done, and paid for, again. The run's page and `pnpm factorify diagnose <run>` then say which step was started and which finished one was left out.
+
+To know before you deploy, give `replayRun` of `@factorify/sdk/testing` the changed workflow, a run's `input` and its `entries` (`pnpm factorify cp runs.entries --runId <run>`). It carries nothing out, and answers whether they still fit.
 
 ## Testing without a server
 
@@ -420,4 +431,4 @@ With launchd, use the same command with `KeepAlive` and `RunAtLoad`. `PATH` must
 
 - [The example](../verticals/example/index.ts): research, draft, judge, review, publish.
 - [The exact rules](tx/design/typed-workflow-invariants.md) for replay, waiting, rewinding and versions.
-- Workflows are built on `effect/workflow`, whose `Activity`, `DurableDeferred`, `DurableClock` and `withCompensation` work inside yours.
+- Workflows are built on `effect/workflow`, whose `Activity`, `DurableDeferred`, `DurableClock` and `withCompensation` work inside yours. A compensation is for a workflow that fails: none of its steps run when somebody cancels the run or it runs out of time. So undo things in a step, and rent them with an expiry of their own.

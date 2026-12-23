@@ -43,6 +43,30 @@ test("says which run it is about", () => Effect.gen(function* () {
   expect(yield* failureCode(diagnose("nobody"))).toBe("not_found");
 }));
 
+// @spec INV-WF-082
+test("says when a changed workflow left out something the run had finished", () => Effect.gen(function* () {
+  yield* t.begin("r1");
+  yield* t.deps.runWorkflow.startStep("w1", { runId: "r1", attempt: 1, name: "outline", kind: "step", insteadOf: "write" });
+  expect(yield* findings("r1")).toEqual([
+    {
+      code: "replay_diverged",
+      text: 'Its workflow was changed while it was under way: it started "outline" and did not ask for "write", which the run had finished.',
+      todo: 'See whether "outline" did the work of "write" a second time. Raise the workflow\'s version for a change like this',
+      since: at(0),
+    },
+    { code: "step_runs", text: '"outline" has run for a moment on w1 (host).', since: at(0) },
+  ]);
+}));
+
+// @spec INV-WF-084
+test("says when its journal gets long", () => Effect.gen(function* () {
+  yield* t.begin("r1");
+  t.fill("r1", 998);
+  expect(yield* findings("r1")).toEqual([expect.objectContaining({ code: "between_steps" })]);
+  yield* t.attemptOf("r1", 1).step("one-more");
+  expect((yield* said("r1")).at(-1)).toEqual({ code: "long_journal", text: "Its journal has 1000 entries. With 5000 it can start nothing more, and fails." });
+}));
+
 describe("a queued run", () => {
   test("is next when nothing is in its way, and behind others otherwise", () => Effect.gen(function* () {
     yield* t.push("r1");

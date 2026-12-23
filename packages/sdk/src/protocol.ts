@@ -17,6 +17,12 @@ export { MEDIA_TYPE, mimeTypeOf, textFileOf } from "./file-types";
 /** The most characters one entry's value may hold as JSON. Larger output belongs in a file. */
 export const MAX_ENTRY_VALUE_CHARS = 262_144;
 
+/**
+ * The most entries a run may have, notes included and forgotten ones not. Every attempt is sent all of them, so a
+ * loop without an end would slow every run down.
+ */
+export const MAX_LIVE_ENTRIES = 5000;
+
 /** The longest a timer may last: ten years. One past this is a mistake, and its wake time would no longer compare as text. */
 export const MAX_TIMER_MS = 10 * 365 * 86_400_000;
 
@@ -168,8 +174,15 @@ export type OpenRun = typeof OpenRunSchema.Type;
 
 // Steps.
 
+/**
+ * Sent with a new entry when the workflow has not asked for something this run once finished: the first
+ * such entry. The code has then changed in a way its run does not fit, and may do that work again.
+ */
+const InsteadOf = { insteadOf: Schema.optional(EntryNameSchema) };
+
 export const StartStepInputSchema = Schema.Struct({
   ...Lease,
+  ...InsteadOf,
   name: EntryNameSchema,
   kind: Schema.Literals(["step", "eval"]),
 });
@@ -300,7 +313,7 @@ export type Wait = typeof WaitSchema.Type;
  * Ask for a wait's answer. The first call starts it: it sets the timer, starts the child run, or lets
  * the factory's rule approve the review. Asking again changes nothing.
  */
-export const AskWaitInputSchema = Schema.Struct({ ...Lease, wait: WaitSchema });
+export const AskWaitInputSchema = Schema.Struct({ ...Lease, ...InsteadOf, wait: WaitSchema });
 export type AskWaitInput = typeof AskWaitInputSchema.Type;
 
 export const AskWaitReplySchema = Schema.Union([

@@ -697,6 +697,16 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "insteadOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -1057,6 +1067,16 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "insteadOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "wait": {
             "anyOf": [
@@ -3229,7 +3249,8 @@
               "agent_stream_item",
               "run_history_pruned",
               "local_files_moved",
-              "run_attempt_closed"
+              "run_attempt_closed",
+              "replay_diverged"
             ]
           },
           "occurredAt": {
@@ -6484,7 +6505,7 @@
           "Runs & DAG"
         ],
         "summary": "Cancel a run: at once when no worker holds it, otherwise by a durable request that ends it cancelled when its attempt completes.",
-        "description": "Its open child runs do what their parent-close policy says: be cancelled, be terminated or carry on. For operators: needs the operator token when the control plane has one.",
+        "description": "Its open child runs do what their parent-close policy says: be cancelled, be terminated or carry on. No step of a compensation of its workflow runs: those are for a workflow that fails. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []

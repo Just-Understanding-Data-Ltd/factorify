@@ -570,6 +570,25 @@ describe("control of a run", () => {
     expect(entries).toMatchObject([{ name: "write", kind: "step", status: "completed", outcome: ok("text"), startedSeq: 1, finishedSeq: 2 }]);
     expect(yield* t.code(listRunEntries.run(t.deps, { runId: "nope" }))).toBe("not_found");
   })));
+
+  // @spec INV-WF-093
+  it.each([
+    ["cancelled", () => cancelRun.run(t.deps, { runId: "r1" })],
+    ["terminated", () => terminateRun.run(t.deps, { runId: "r1" })],
+    ["timed_out", () => {
+      t.db.raw.exec("UPDATE factory_runs SET execution_timeout_sec = 3600");
+      later(7_200_000);
+      return sweepControlPlane(t.deps, new Date());
+    }],
+  ] as const)("ends a run that waits at once, and leaves nothing for a worker to undo: %s", (status, end) => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask({ kind: "review", name: "ok" });
+    yield* run.waitFor("ok");
+    yield* end();
+    expect(t.runRow("r1").status).toBe(status);
+    yield* t.register("w1");
+    expect(yield* t.claim()).toBeNull();
+  })));
 });
 
 describe("resuming", () => {

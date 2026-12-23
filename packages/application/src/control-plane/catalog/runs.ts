@@ -111,7 +111,8 @@ export const cancelRun = contract({
   id: "runs.cancel",
   summary:
     "Cancel a run: at once when no worker holds it, otherwise by a durable request that ends it cancelled when its attempt completes.",
-  details: "Its open child runs do what their parent-close policy says: be cancelled, be terminated or carry on.",
+  details:
+    "Its open child runs do what their parent-close policy says: be cancelled, be terminated or carry on. No step of a compensation of its workflow runs: those are for a workflow that fails.",
   auth: "tailscale-operator",
   http: {
     method: "POST",

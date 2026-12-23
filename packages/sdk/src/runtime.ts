@@ -1,5 +1,5 @@
 /** What the functions authors call ask of the engine that runs the workflow. */
-import { Context, type Effect, type Schema, type Scope } from "effect";
+import { Context, type Duration, type Effect, type Schema, type Scope } from "effect";
 import type { StepFailed } from "./failure";
 import type { StepError, StepReport, StepTools } from "./journal";
 import type { Feedback, Wait } from "./protocol";
@@ -45,6 +45,8 @@ export interface NamedStep {
   readonly name: string;
   readonly kind: "step" | "eval";
   readonly needs: ReadonlyArray<string>;
+  /** How long `perform` may take. */
+  readonly timeout?: Duration.Input | undefined;
   readonly perform: Effect.Effect<Produced, StepError, StepContext | Scope.Scope>;
 }
 
@@ -53,6 +55,8 @@ export class WorkflowRun extends Context.Service<
   WorkflowRun,
   {
     readonly info: RunInfo;
+    /** Dies when something is wrong with the workflow's code. */
+    readonly mistaken: Effect.Effect<never>;
     readonly step: (step: NamedStep) => Effect.Effect<Schema.Json, StepFailed>;
     readonly wait: (wait: Wait) => Effect.Effect<Schema.Json, StepFailed>;
   }

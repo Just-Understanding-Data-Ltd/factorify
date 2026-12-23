@@ -93,6 +93,39 @@ describe("branches that cannot go on", () => {
       }),
     ));
 
+  // @spec INV-WF-011
+  it("says what a stopped step had cost before it leaves, and nothing of one that cost nothing", () =>
+    run(
+      Effect.gen(function* () {
+        const lost = (name: string, millicents: number) =>
+          step(name, StepContext.use(({ addCost }) => Effect.andThen(addCost({ millicents }), Effect.as(Effect.sleep(10_000), name))));
+        const flow = workflow("w", options, () =>
+          Effect.gen(function* () {
+            yield* Effect.all(
+              [
+                humanReview("approve"),
+                Effect.raceFirst(lost("paid", 7), step("fast", Effect.delay(Effect.succeed("fast"), 20))),
+                Effect.raceFirst(lost("free", 0), step("quick", Effect.delay(Effect.succeed("quick"), 20))),
+              ],
+              { concurrency: "unbounded" },
+            );
+            return 1;
+          }),
+        );
+        const memory = makeRun(flow);
+        const calls: Array<string> = [];
+        const journal = memory.claim();
+        const listened: RunJournal = {
+          ...counting(journal, calls),
+          stopStep: (stopped) => Effect.andThen(Effect.sync(() => calls.push(`stop ${stopped.name} ${stopped.costMillicents}`)), journal.stopStep(stopped)),
+        };
+        yield* runWorkflow(flow, { journal: listened, host: testHost() });
+        expect(calls.filter((call) => call.startsWith("stop"))).toEqual(["stop paid 7"]);
+        expect(calls.filter((call) => call === "leave")).toHaveLength(1);
+        expect(calls.at(-1)).toBe("leave");
+      }),
+    ));
+
   // @spec INV-WF-012
   it("leaves for a retry first, then for another worker, then to wait", () =>
     run(

@@ -41,6 +41,7 @@ const callOnce = (workflow: AnyWorkflow, open: OpenRun, machine: Machine): Effec
         const call = callWorkflow(workflow, open.input, info).pipe(
           Effect.provideService(WorkflowRun, {
             info,
+            mistaken: attempt.mistaken,
             step: (step) =>
               Effect.andThen(attempt.claim(step.name), attempt.step(step)).pipe(Effect.flatMap((outcome) => valueOf(step.name, outcome))),
             wait: (wait) =>

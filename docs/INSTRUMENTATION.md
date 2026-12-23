@@ -107,7 +107,8 @@
         "agent_stream_item",
         "run_history_pruned",
         "local_files_moved",
-        "run_attempt_closed"
+        "run_attempt_closed",
+        "replay_diverged"
       ]
     },
     "occurredAt": {
