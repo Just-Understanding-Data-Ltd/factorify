@@ -11,8 +11,8 @@ type Taking =
   | { readonly take: "with_run"; readonly run: string }
   /** Unless its own id is here. */
   | { readonly take: "once" }
-  /** When there is none of that name here. Else ours stays, and one that differs in more than `aside` is named. */
-  | { readonly take: "unless_here"; readonly aside: ReadonlyArray<string>; readonly arrives?: StoredRow }
+  /** When there is none of that name here. Else ours stays, and one that differs in more than `aside` is named, but not one that is only what its vertical gave. */
+  | { readonly take: "unless_here"; readonly aside: ReadonlyArray<string>; readonly arrives?: StoredRow; readonly asGiven?: (row: StoredRow) => boolean }
   /** With the row of `parent` that a column names. */
   | { readonly take: "with_parent"; readonly parent: SQLiteTable; readonly column: string }
   | { readonly take: "never"; readonly why: string };
@@ -20,13 +20,11 @@ type Taking =
 export type Decision = Taking & { readonly table: SQLiteTable; readonly noun: Noun };
 
 const withRun = (table: SQLiteTable, noun: Noun, run = "run_id"): Decision => ({ table, noun, take: "with_run", run });
-const unlessHere = (table: SQLiteTable, noun: Noun, aside: ReadonlyArray<string> = [], arrives?: StoredRow): Decision => ({
-  table,
-  noun,
-  take: "unless_here",
-  aside: ["updated_at", ...aside],
-  ...(arrives ? { arrives } : {}),
-});
+const unlessHere = (
+  table: SQLiteTable,
+  noun: Noun,
+  { aside = [], ...more }: Partial<Omit<Extract<Taking, { readonly take: "unless_here" }>, "take">> = {},
+): Decision => ({ table, noun, take: "unless_here", aside: ["updated_at", ...aside], ...more });
 const never = (table: SQLiteTable, noun: Noun, why: string): Decision => ({ table, noun, take: "never", why });
 
 /** In the order they are taken in: a table comes after the one that its rows are taken with. */
@@ -53,19 +51,25 @@ export const TABLES: ReadonlyArray<Decision> = [
   unlessHere(t.factories, ["factory", "factories"]),
   unlessHere(t.rubrics, ["rubric"]),
   // One that both have gets what the other's runs counted for it (rows.ts).
-  unlessHere(t.banditArms, ["arm"], ["id", "trials", "successes", "reward_sum", "total_cost_millicents"]),
+  unlessHere(t.banditArms, ["arm"], { aside: ["id", "trials", "successes", "reward_sum", "total_cost_millicents"] }),
   // What is left aside is how much room each has found for itself.
-  unlessHere(t.queues, ["queue"], ["cwnd", "ssthresh", "rtt_ewma_ms", "consecutive_failures", "last_failure_sig", "healthy_streak", "shrunk_at", "last_signal"]),
-  unlessHere(t.reviewSettings, ["factory's review settings", "factories' review settings"]),
+  unlessHere(t.queues, ["queue"], {
+    aside: ["cwnd", "ssthresh", "rtt_ewma_ms", "consecutive_failures", "last_failure_sig", "healthy_streak", "shrunk_at", "last_signal"],
+  }),
+  unlessHere(t.reviewSettings, ["factory's review settings", "factories' review settings"], {
+    aside: ["plugin_config_json"],
+    asGiven: ({ config_json, plugin_config_json }) => config_json === plugin_config_json,
+  }),
   unlessHere(t.workflowViews, ["factory's page layout", "factories' page layouts"]),
   // Schedules and webhooks arrive paused: the other control plane may be started again, and then both would start the runs.
-  unlessHere(
-    t.workflowSchedules,
-    ["schedule"],
-    ["status", "next_run_at", "last_run_at", "last_run_id", "total_runs", "skipped_runs", "buffered_pending", "last_error"],
-    { status: "paused" },
-  ),
-  unlessHere(t.webhookTriggers, ["webhook"], ["enabled", "total_deliveries", "matched_deliveries", "last_delivery_at"], { enabled: false }),
+  unlessHere(t.workflowSchedules, ["schedule"], {
+    aside: ["status", "next_run_at", "last_run_at", "last_run_id", "total_runs", "skipped_runs", "buffered_pending", "last_error"],
+    arrives: { status: "paused" },
+  }),
+  unlessHere(t.webhookTriggers, ["webhook"], {
+    aside: ["enabled", "total_deliveries", "matched_deliveries", "last_delivery_at"],
+    arrives: { enabled: false },
+  }),
   // Only these tell that a delivery which its sender repeats has been seen.
   { table: t.webhookDeliveries, noun: ["webhook delivery", "webhook deliveries"], take: "with_parent", parent: t.webhookTriggers, column: "trigger_id" },
   unlessHere(t.benchmarkSuites, ["benchmark suite"]),

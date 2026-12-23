@@ -152,7 +152,9 @@ export const carryRows = (
         tally.left += 1;
         if (!ours) continue;
         if (run?.taken) tally.clashes.push(key);
-        if (decision.take === "unless_here" && Object.keys(row).some((name) => !decision.aside.includes(name) && row[name] !== ours[name])) tally.differ.push(key);
+        if (decision.take === "unless_here" && !decision.asGiven?.(row) && Object.keys(row).some((name) => !decision.aside.includes(name) && row[name] !== ours[name])) {
+          tally.differ.push(key);
+        }
         if (table === banditArms) evidence.push({ armId: keyOf(table, ours), evidence: shareOfEvidence(evidenceOf(row), shareOfArm(row)) });
       }
     }

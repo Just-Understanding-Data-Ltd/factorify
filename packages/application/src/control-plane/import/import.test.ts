@@ -419,6 +419,19 @@ describe("what has a name", () => {
     expect(rows(input.dbPath, "webhook_triggers")).toMatchObject([{ name: "Shop", enabled: 0 }]);
   });
 
+  it("names a factory's review settings only when somebody changed them there", async () => {
+    const { input, look } = await twoControlPlanes();
+    const differAfter = async (sql: string) => {
+      const theirs = new DatabaseSync(input.from);
+      theirs.exec(sql);
+      theirs.close();
+      return (await look()).tables.flatMap(({ decision, differ }) => differ.map((key) => `${getTableName(decision.table)} ${key}`));
+    };
+    // As an older version wrote them by itself for every factory.
+    expect(await differAfter(`UPDATE annotation_views SET config_json = '{"tableColumns":[]}', plugin_config_json = '{"tableColumns":[]}'`)).toEqual([]);
+    expect(await differAfter(`UPDATE annotation_views SET config_json = '{"autoPlay":false}' WHERE factory_id = 'fac'`)).toEqual(["annotation_views fac"]);
+  });
+
   // @spec INV-DUR-043
   it("adds what an arm counted there to ours, once", async () => {
     const both = await twoControlPlanes();
