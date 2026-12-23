@@ -22,12 +22,22 @@ export const listWorkers = useCase({
     }),
 });
 
+const nameTaken = (workerId: string) =>
+  new ControlPlaneError({
+    code: "conflict",
+    message: `Another process is running as the worker "${workerId}". Stop that one, or give this one a name of its own with --name or FACTORIFY_WORKER_NAME`,
+  });
+
 export const registerWorker = useCase({
   ...contract.registerWorker,
-  deps: ["workerRegistry", "enterpriseRepo", "instrumentation", "bus"],
-  run: (deps, input) =>
+  deps: ["workerRegistry", "enterpriseRepo", "instrumentation", "bus", "configStore"],
+  run: (deps, { instanceId, ...input }) =>
     Effect.gen(function* () {
-      yield* deps.workerRegistry.register(input).pipe(Effect.mapError(fromDomainError));
+      const heardSince = new Date(Date.now() - deps.configStore.getConfig().workers.leaseReclaimTtlSec * 1000).toISOString();
+      const registered = yield* deps.workerRegistry
+        .register({ ...input, instance: instanceId === undefined ? undefined : { id: instanceId, heardSince } })
+        .pipe(Effect.mapError(fromDomainError));
+      if (!registered) return yield* nameTaken(input.workerId);
       yield* deps.enterpriseRepo.recordAudit({
         actor: `worker:${input.workerId}`,
         action: "worker.registered",
@@ -49,9 +59,9 @@ export const registerWorker = useCase({
 export const heartbeatWorker = useCase({
   ...contract.heartbeatWorker,
   deps: ["workerRegistry", "bus"],
-  run: (deps, { workerId, ...input }) =>
+  run: (deps, { workerId, instanceId, ...input }) =>
     Effect.gen(function* () {
-      const registered = yield* deps.workerRegistry.heartbeat(workerId, input).pipe(Effect.mapError(fromDomainError));
+      const registered = yield* deps.workerRegistry.heartbeat(workerId, input, instanceId).pipe(Effect.mapError(fromDomainError));
       if (!registered) {
         return yield* new ControlPlaneError({
           code: "not_found",
@@ -98,9 +108,9 @@ export const drainWorker = useCase({
   ...contract.drainWorker,
   input: Schema.Struct({ ...contract.drainWorker.input.fields, caller: CallerSchema }),
   deps: ["workerRegistry", "enterpriseRepo", "instrumentation", "bus"],
-  run: (deps, { workerId, caller }) =>
+  run: (deps, { workerId, instanceId, caller }) =>
     Effect.gen(function* () {
-      const drained = yield* deps.workerRegistry.drain(workerId).pipe(Effect.mapError(fromDomainError));
+      const drained = yield* deps.workerRegistry.drain(workerId, instanceId).pipe(Effect.mapError(fromDomainError));
       if (!drained) {
         return yield* new ControlPlaneError({ code: "not_found", message: `Worker "${workerId}" not found` });
       }
@@ -133,9 +143,10 @@ export const resumeWorker = useCase({
 export const deregisterWorker = useCase({
   ...contract.deregisterWorker,
   deps: ["execRepo", "enterpriseRepo", "instrumentation", "bus", "configStore"],
-  run: (deps, { workerId }) =>
+  run: (deps, { workerId, instanceId }) =>
     Effect.gen(function* () {
-      const released = yield* deps.execRepo.deregisterWorker(workerId, deps.configStore.getConfig().retry, new Date());
+      const released = yield* deps.execRepo.deregisterWorker(workerId, deps.configStore.getConfig().retry, new Date(), instanceId);
+      if (!released) return yield* nameTaken(workerId);
       // Each released run's transition and attempt events committed with the release.
       for (const event of released.events) deps.instrumentation.announce(event);
       const res = {
@@ -165,7 +176,7 @@ export const deregisterWorker = useCase({
 export const claimRun = useCase({
   ...contract.claimRun,
   deps: ["execRepo", "instrumentation", "configStore"],
-  run: (deps, { workerId, available }) =>
+  run: (deps, { workerId, instanceId, available }) =>
     Effect.gen(function* () {
       const config = deps.configStore.getConfig();
       const { spend, workers } = config;
@@ -173,6 +184,7 @@ export const claimRun = useCase({
         leaseTtlSec: clampLeaseTtlSec(workers.leaseReclaimTtlSec),
         ...claimLimits(config),
         available,
+        instanceId,
         now: new Date(),
       });
       // The worker keeps room for a run that it has let others pass for long.

@@ -87,7 +87,7 @@ describe("createWorker", () => {
       { workerId: "worker-desk-kitchen", name: "Kitchen", capabilities: ["agent", "gpu", "editor"], maxConcurrency: 2, workflows: ["tea@1", "factorify-gepa@1"] },
     ]);
     expect(cp.calls.every(({ auth }) => auth === "Bearer secret")).toBe(true);
-    await vi.waitFor(() => expect(cp.sent("claim")).toContainEqual({ available: ["agent", "gpu", "editor"] }));
+    await vi.waitFor(() => expect(cp.sent("claim")).toContainEqual(expect.objectContaining({ available: ["agent", "gpu", "editor"] })));
     expect(cp.sent("heartbeat")[0]).toMatchObject({
       load: {
         queues: [
@@ -101,6 +101,49 @@ describe("createWorker", () => {
     const claims = cp.sent("claim").length;
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(cp.sent("claim")).toHaveLength(claims);
+  });
+
+  // @spec INV-DISPATCH-050
+  it("waits for its name after a crash, and says all along which process it is", async () => {
+    let refusals = 0;
+    const { cp, stop } = await shift({
+      options: { heartbeatIntervalMs: 60 },
+      answers: (operation) => {
+        if (operation === "workers") return { body: { workers: [{ worker_id: "worker-desk-kitchen", last_heartbeat_at: "2026-07-01T00:00:00.000Z" }] } };
+        // The process before it was heard of a moment ago, but is not there any more.
+        if (operation === "register" && refusals < 3) {
+          refusals += 1;
+          return { status: 409, body: { error: "Another process is running" } };
+        }
+        return undefined;
+      },
+    });
+    await vi.waitFor(() => expect(cp.sent("claim").length).toBeGreaterThan(0));
+    await stop();
+    expect(cp.sent("register")).toHaveLength(4);
+    const sent = ["register", "heartbeat", "claim", "drain", "deregister"].flatMap((operation) => cp.sent(operation));
+    const Named = Schema.Struct({ instanceId: Schema.String });
+    expect(new Set(sent.map((body) => Schema.decodeUnknownSync(Named)(body).instanceId)).size).toBe(1);
+  });
+
+  // @spec INV-DISPATCH-050
+  it("does not start under the name of a worker that is there", async () => {
+    let beat = 0;
+    const { cp, worker, started } = await shift({
+      options: { heartbeatIntervalMs: 60 },
+      answers: (operation) => {
+        if (operation === "register") return { status: 409, body: { error: "Another process is running. Give this one another name" } };
+        if (operation !== "workers") return undefined;
+        beat += 1;
+        return { body: { workers: [{ worker_id: "worker-desk-kitchen", last_heartbeat_at: `2026-07-01T00:00:0${beat}.000Z` }] } };
+      },
+    });
+    expect(started).toBeUndefined();
+    const { reason, message } = await failureOf(Fiber.join(worker));
+    expect(reason).toBe("refused");
+    expect(message).toContain("Give this one another name");
+    expect(cp.sent("claim")).toEqual([]);
+    expect(cp.sent("deregister")).toEqual([]);
   });
 
   it("registers the version of the code it runs, also when it registers again", async () => {
@@ -212,7 +255,7 @@ describe("a run of a typed workflow", () => {
         ),
     });
     await until(() => expect([...running]).toEqual(["run_a", "run_b"]));
-    expect(cp.sent("claim").slice(0, 2)).toEqual([
+    expect(cp.sent("claim").slice(0, 2)).toMatchObject([
       { available: ["agent", "gpu"] },
       { available: ["agent"] },
     ]);

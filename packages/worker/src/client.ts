@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { openAsBlob } from "node:fs";
 import {
   type Artifact,
@@ -129,6 +130,8 @@ export type Conversations = typeof SessionsSchema.Type & typeof MessagesSchema.T
 export type AgentMessage = Conversations["messages"][number];
 export type AgentSession = Conversations["sessions"][number];
 
+const WorkersSchema = Schema.Struct({ workers: Schema.Array(Schema.Struct({ worker_id: Schema.String, last_heartbeat_at: Schema.String })) });
+
 const ProviderCredentialSchema = Schema.Struct({
   providerId: Schema.String,
   protocol: Schema.optionalKey(Schema.String),
@@ -195,7 +198,7 @@ const decoded =
     );
 
 /** What a call takes besides what the client fills in. */
-type InputOf<C extends UseCaseContract, Filled extends string = "workerId"> = Omit<C["input"]["Encoded"], Filled>;
+type InputOf<C extends UseCaseContract, Filled extends string = "workerId" | "instanceId"> = Omit<C["input"]["Encoded"], Filled>;
 
 export const makeControlPlaneClient = (cfg: {
   readonly baseUrl: string;
@@ -203,6 +206,8 @@ export const makeControlPlaneClient = (cfg: {
   readonly workerId: string;
 }) => {
   const { workerId } = cfg;
+  /** With it the control plane tells this process from another one that was given the same name. */
+  const instanceId = randomUUID();
   const headers: Readonly<Record<string, string>> = cfg.bearerToken ? { authorization: `Bearer ${cfg.bearerToken}` } : {};
   // Looked up at each call: tests replace the global fetch.
   const catalog = makeCatalogClient({ baseUrl: cfg.baseUrl, headers, fetch: (url, init) => fetch(url, init) });
@@ -241,14 +246,18 @@ export const makeControlPlaneClient = (cfg: {
   };
 
   return {
-    register: (worker: InputOf<typeof workers.registerWorker>) => send(workers.registerWorker, { workerId, ...worker }),
+    register: (worker: InputOf<typeof workers.registerWorker>) => send(workers.registerWorker, { workerId, instanceId, ...worker }),
 
-    heartbeat: (beat: InputOf<typeof workers.heartbeatWorker>) => send(workers.heartbeatWorker, { workerId, ...beat }),
+    /** When the control plane last heard of a worker of this name; undefined when it knows none. */
+    lastHeard: () =>
+      Effect.map(read(WorkersSchema, workers.listWorkers, {}), (listed) => listed.workers.find(({ worker_id }) => worker_id === workerId)?.last_heartbeat_at),
+
+    heartbeat: (beat: InputOf<typeof workers.heartbeatWorker>) => send(workers.heartbeatWorker, { workerId, instanceId, ...beat }),
 
     renewLease: (runId: string, attempt: number) => read(RenewLeaseResponseSchema, workers.renewWorkerLease, { workerId, runId, attempt }),
 
     /** The control plane leases by the capabilities this worker registered; `available` narrows them to those with room. */
-    claim: ({ available }: { readonly available: ReadonlyArray<string> }) => read(ClaimResponseSchema, workers.claimRun, { workerId, available }),
+    claim: ({ available }: { readonly available: ReadonlyArray<string> }) => read(ClaimResponseSchema, workers.claimRun, { workerId, instanceId, available }),
 
     openRun: (run: OpenRunInput) => read(OpenRunSchema, workers.openRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
     startStep: (step: StartStepInput) => read(StartStepReplySchema, workers.startStep, { workerId, ...step }, JOURNAL_TIMEOUT_MS),
@@ -291,9 +300,9 @@ export const makeControlPlaneClient = (cfg: {
     /** Report how an attempt ended that the journal could not end, or what a stopped step had spent. */
     complete: (attempt: InputOf<typeof workers.completeStage>) => send(workers.completeStage, { workerId, ...attempt }),
 
-    drain: (timeoutMs: number) => send(workers.drainWorker, { workerId }, timeoutMs),
+    drain: (timeoutMs: number) => send(workers.drainWorker, { workerId, instanceId }, timeoutMs),
 
-    deregister: (timeoutMs: number) => send(workers.deregisterWorker, { workerId }, timeoutMs),
+    deregister: (timeoutMs: number) => send(workers.deregisterWorker, { workerId, instanceId }, timeoutMs),
 
     upsertSession: (session: SessionUpsertInput) => send(sessions.upsertSession, session),
 

@@ -8,10 +8,18 @@ import {
   StartStepInputSchema,
   StopStepInputSchema,
 } from "@factorify/sdk/protocol";
-import { WorkerClaimInputSchema, WorkerCompleteInputSchema, WorkerHeartbeatInputSchema, WorkerRegisterInputSchema, WorkerRenewLeaseInputSchema } from "../schemas";
+import {
+  WorkerClaimInputSchema,
+  WorkerCompleteInputSchema,
+  WorkerHeartbeatInputSchema,
+  WorkerInstanceId,
+  WorkerRegisterInputSchema,
+  WorkerRenewLeaseInputSchema,
+} from "../schemas";
 import { contract } from "./contract";
 
 const WorkerIdInput = Schema.Struct({ workerId: Schema.String });
+const WorkerProcessInput = Schema.Struct({ ...WorkerIdInput.fields, instanceId: WorkerInstanceId });
 
 export const listWorkers = contract({
   id: "workers.list",
@@ -53,7 +61,7 @@ export const drainWorker = contract({
   auth: "tailscale-operator",
   alsoFor: "workers",
   http: { method: "POST", path: "/v1/workers/:workerId/drain" },
-  input: WorkerIdInput,
+  input: WorkerProcessInput,
 });
 
 export const resumeWorker = contract({
@@ -70,7 +78,7 @@ export const deregisterWorker = contract({
   summary: "Remove a worker after a graceful shutdown, releasing any runs it still held.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/deregister" },
-  input: WorkerIdInput,
+  input: WorkerProcessInput,
 });
 
 export const claimRun = contract({

@@ -98,6 +98,16 @@
                 "type": "null"
               }
             ]
+          },
+          "instanceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -371,6 +381,16 @@
                 "type": "null"
               }
             ]
+          },
+          "instanceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -434,6 +454,16 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "instanceId": {
+            "anyOf": [
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -4467,6 +4497,9 @@
           },
           "404": {
             "description": "Resource not found"
+          },
+          "409": {
+            "description": "Another process is running under this worker id (only when instanceId is sent)"
           }
         }
       }
@@ -4477,7 +4510,7 @@
           "Workers"
         ],
         "summary": "Say that the worker is alive, and how loaded it is",
-        "description": "Call every 15s. Stores a rolling telemetry sample in worker_heartbeats, and the latest load on the worker. Returns 404 if the worker was pruned, instructing it to re-register.",
+        "description": "Call every 15s. Stores a rolling telemetry sample in worker_heartbeats, and the latest load on the worker. Returns 404 if the worker was pruned, or if another process has its id, instructing it to re-register.",
         "security": [
           {
             "workerBearer": []

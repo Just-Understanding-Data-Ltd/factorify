@@ -110,6 +110,7 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     description:
       "Idempotently registers a compute worker (GPU, Remotion render-host, or OAuth agent-bridge). Call on boot and only when a heartbeat returns HTTP 404. A worker that carries out typed workflows lists them in workflows, each as name@version; it is only offered runs of those.",
     auth: "worker-bearer",
+    extraStatuses: { "409": { description: "Another process is running under this worker id (only when instanceId is sent)" } },
     requestSchemaName: "WorkerRegisterInput",
     curlExample: `curl -X POST $FACTORIFY_URL/v1/workers/register -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d '{"workerId":"worker-01","hostSlug":"compute-node","name":"Compute Node","capabilities":["gpu:heavy","render"],"maxConcurrency":3,"version":"1.0.0"}'`,
     responseExample: '{"ok":true,"workerId":"worker-01"}',
@@ -119,7 +120,7 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     path: "/v1/workers/{workerId}/heartbeat",
     tag: "Workers",
     summary: "Say that the worker is alive, and how loaded it is",
-    description: `Call every ${defaultFactorifyConfig.workers.heartbeatIntervalSec}s. Stores a rolling telemetry sample in worker_heartbeats, and the latest load on the worker. Returns 404 if the worker was pruned, instructing it to re-register.`,
+    description: `Call every ${defaultFactorifyConfig.workers.heartbeatIntervalSec}s. Stores a rolling telemetry sample in worker_heartbeats, and the latest load on the worker. Returns 404 if the worker was pruned, or if another process has its id, instructing it to re-register.`,
     auth: "worker-bearer",
     requestSchemaName: "WorkerHeartbeatInput",
     curlExample: `curl -X POST $FACTORIFY_URL/v1/workers/worker-01/heartbeat -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d '{"inFlight":1,"cwnd":3,"ramFreeGb":64.2,"swapUsedMb":0,"diskFreeGb":240.5,"load":{"queues":[{"name":"film","resource":"gpu","limit":1,"slots":2,"running":1,"waiting":2}],"cpuBusy":0.31,"gpuBusy":0.84}}'`,

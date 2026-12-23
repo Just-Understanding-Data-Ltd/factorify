@@ -667,6 +667,8 @@ const WORKERS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["workflows_json", "TEXT NOT NULL DEFAULT '[]'"],
   // Null until the worker reports one.
   ["load_json", "TEXT"],
+  // Null for a worker that does not say which process it is.
+  ["instance_id", "TEXT"],
 ];
 
 /** What a row says when it is one named entry of a typed workflow; all null on every other row. */

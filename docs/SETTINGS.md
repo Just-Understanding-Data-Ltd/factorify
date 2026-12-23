@@ -22,7 +22,7 @@ A queue under `[[queues]]` that does not exist yet is made at the start. One tha
 | `FACTORIFY_ARTIFACTS_ROOT` | both | Where finished files go without R2. The control plane's default is `artifacts` beside its database. Set it on a worker only when both share that folder |
 | `FACTORIFY_VERTICALS_DIR` | both | Where your factories live. Default `verticals` |
 | `FACTORIFY_QUEUES` | worker | [How much of each kind of work](#worker-queues) it does at once |
-| `FACTORIFY_WORKER_NAME` | worker | Tells two workers on one machine apart. It is part of the worker's id |
+| `FACTORIFY_WORKER_NAME` | worker | Tells two workers on one machine apart. It is part of the worker's id. A second worker with the name of one that runs does not start |
 | `FACTORIFY_WORKER_ID` | worker | The worker's whole id, for a machine whose name may change |
 | `FACTORIFY_HOST_SLUG` | worker | The machine's name, shown for the worker and part of its id. Default: the host name |
 | `FACTORIFY_MACHINE_DIR` | worker and CLI | The folder through which [the workers of one machine](#several-workers-on-one-machine) share its GPU and memory. Default `~/.local/state/factorify/machine`, or `factorify/machine` in `XDG_STATE_HOME` |

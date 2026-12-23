@@ -257,9 +257,9 @@ describe("several workers on one machine", () => {
     await until(() => expect(existsSync(machineFolder()) && readdirSync(machineFolder())).toHaveLength(1));
     const { cp } = await shift({ jobs: [], engine: finished, options });
     await until(() => expect(cp.sent("claim").length).toBeGreaterThan(2));
-    expect(cp.sent("claim")).not.toContainEqual({ available: ["gpu"] });
+    expect(cp.sent("claim")).not.toContainEqual(expect.objectContaining({ available: ["gpu"] }));
     letGo();
-    await until(() => expect(cp.sent("claim").at(-1)).toEqual({ available: ["gpu"] }));
+    await until(() => expect(cp.sent("claim").at(-1)).toMatchObject({ available: ["gpu"] }));
   });
 
   // @spec INV-WF-068
@@ -272,8 +272,8 @@ describe("several workers on one machine", () => {
     const { cp } = await shift({ jobs: [], engine: finished, options });
     await until(() => expect(cp.sent("claim").length).toBeGreaterThan(2));
     write.mockRestore();
-    expect(cp.sent("claim")).toContainEqual({ available: ["gpu"] });
-    expect(cp.sent("claim")).not.toContainEqual({ available: [] });
+    expect(cp.sent("claim")).toContainEqual(expect.objectContaining({ available: ["gpu"] }));
+    expect(cp.sent("claim")).not.toContainEqual(expect.objectContaining({ available: [] }));
     expect(printed.filter((text) => text.includes(file))).toHaveLength(1);
   });
 });

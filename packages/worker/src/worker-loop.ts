@@ -50,6 +50,29 @@ export interface WorkerLoopOptions {
   readonly completeRetryBaseMs?: number;
 }
 
+const isNameTaken = ({ status }: WorkerClientError): boolean => status === 409;
+
+/**
+ * Register, and wait for the name when another process has it. A process that crashed is not heard of
+ * again and loses the name after a while; one that is heard of again is there, so this one gives up.
+ */
+const takeName = ({ client, register, heartbeatIntervalMs }: Pick<WorkerLoopOptions, "client" | "register" | "heartbeatIntervalMs">) =>
+  register.pipe(
+    Effect.catchIf(isNameTaken, (refusal) =>
+      Effect.gen(function* () {
+        const heard = yield* client.lastHeard();
+        yield* Effect.logWarning(`${refusal.message}. Waiting to see whether it is still there`);
+        while (true) {
+          yield* Effect.sleep(heartbeatIntervalMs / 3);
+          const again = yield* client.lastHeard();
+          if (again !== undefined && again !== heard) return yield* refusal;
+          const taken = yield* register.pipe(Effect.as(false), Effect.catchIf(isNameTaken, () => Effect.succeed(true)));
+          if (!taken) return;
+        }
+      }),
+    ),
+  );
+
 export const startWorker = (opts: WorkerLoopOptions) =>
   Effect.gen(function* () {
     const { client, register } = opts;
@@ -74,7 +97,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
 
     let toldUnreachable = false;
     yield* patiently(
-      register.pipe(
+      takeName(opts).pipe(
         Effect.tapError((error) => {
           if (toldUnreachable || !isTransient(error)) return Effect.void;
           toldUnreachable = true;
@@ -89,6 +112,16 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         payload: { hostSlug: opts.hostSlug, queues: opts.queues.map(workerQueueText).join(",") },
       })
       .pipe(Effect.ignore);
+
+    let toldNameTaken = false;
+    /** It was away for so long that its name was given to another process, or its registration was removed. */
+    const registerAgain = register.pipe(
+      Effect.tapError((error) => {
+        if (toldNameTaken || !isNameTaken(error)) return Effect.void;
+        toldNameTaken = true;
+        return Effect.logWarning(`This worker takes no more runs: ${error.message}`);
+      }),
+    );
 
     const sendHeartbeat = () => {
       if (heartbeatRunning) return Effect.void;
@@ -113,7 +146,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         .pipe(
           // Only auto-re-register on HTTP 404 (never un-drain a worker on transient 5xx!), and not when it is
           // this worker that has just deregistered.
-          Effect.catch((err) => (err.status === 404 && !draining ? register : Effect.void)),
+          Effect.catch((err) => (err.status === 404 && !draining ? registerAgain : Effect.void)),
           Effect.ensuring(Effect.sync(() => { heartbeatRunning = false; })),
           Effect.ignore,
         );

@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { mergeFactorifyConfig } from "@factorify/config";
 import { run } from "@factorify/testing/testing";
 import type { SqliteDb } from "../db/sqlite";
 import { abortedAttemptReport, leaseRenewalAbort } from "../worker-runtime";
-import { claimForW1, openFactoryTestDeps, openQueuedRunTestDeps } from "../run-workflow/testing";
+import { claimForW1, openFactoryTestDeps, openQueuedRunTestDeps, pushRun } from "../run-workflow/testing";
 import { addQueue, execute, failureCode, fixedConfigStore } from "./testing";
 import { registerWorker, renewWorkerLease } from "./workers";
 
@@ -168,6 +168,79 @@ describe("aborted attempt reports", () => {
       status: "queued",
       cost_millicents: 100,
     });
+    db.raw.close();
+  });
+});
+
+describe("two processes under one worker name", () => {
+  const worker = { workerId: "w1", hostSlug: "studio", name: "w1", capabilities: [], workflows: ["article@1"] };
+  /** Process "a" is w1 and holds run_a; run_b waits. */
+  const taken = async () => {
+    const { db, deps } = await run(openQueuedRunTestDeps("run_a"));
+    const call = (operation: string, input: object) => run(execute(deps, `workers.${operation}`, { workerId: "w1", ...input }));
+    const refusal = (operation: string, input: object) => run(Effect.flip(execute(deps, `workers.${operation}`, { workerId: "w1", ...input })));
+    await call("register", { ...worker, instanceId: "a" });
+    expect((await call("claim", { instanceId: "a" })).output).toMatchObject({ job: { id: "run_a" } });
+    await run(addQueue(deps, "default", 4));
+    await run(pushRun(deps, "run_b"));
+    const holder = () => db.raw.prepare(`SELECT status, leased_by_worker FROM factory_runs WHERE id = 'run_a'`).get();
+    const instance = () => db.raw.prepare(`SELECT instance_id FROM workers WHERE worker_id = 'w1'`).get()?.["instance_id"];
+    const lastHeard = (secondsAgo: number) =>
+      db.raw.prepare(`UPDATE workers SET last_heartbeat_at = ?`).run(new Date(Date.now() - secondsAgo * 1000).toISOString());
+    return { db, call, refusal, holder, instance, lastHeard };
+  };
+
+  // @spec INV-DISPATCH-050
+  it("refuses the second one and says what to do, and nothing it asks changes the first one's registration or runs", async () => {
+    const { db, call, refusal, holder } = await taken();
+    const before = databaseHash(db);
+    const refused = await refusal("register", { ...worker, instanceId: "b" });
+    expect(refused.code).toBe("conflict");
+    expect(refused.message).toBe(
+      'Another process is running as the worker "w1". Stop that one, or give this one a name of its own with --name or FACTORIFY_WORKER_NAME',
+    );
+    expect((await refusal("heartbeat", { inFlight: 0, instanceId: "b" })).code).toBe("not_found");
+    expect((await refusal("drain", { instanceId: "b", caller: "worker" })).code).toBe("not_found");
+    expect((await call("claim", { instanceId: "b" })).output).toEqual({ job: null });
+    expect((await refusal("deregister", { instanceId: "b" })).code).toBe("conflict");
+    expect(databaseHash(db)).toBe(before);
+    expect(holder()).toEqual({ status: "running", leased_by_worker: "w1" });
+    // The first one goes on, and may register again with what it offers.
+    await call("heartbeat", { inFlight: 1, instanceId: "a" });
+    await call("register", { ...worker, refresh: true, instanceId: "a" });
+    db.raw.close();
+  });
+
+  // @spec INV-DISPATCH-050
+  it("gives the name away once the first one was not heard of for as long as a lease lasts, or is offline", async () => {
+    const { db, call, refusal, instance, lastHeard } = await taken();
+    lastHeard(80);
+    expect((await refusal("register", { ...worker, instanceId: "b" })).code).toBe("conflict");
+    lastHeard(100);
+    await call("register", { ...worker, instanceId: "b" });
+    expect(instance()).toBe("b");
+    // The first one wakes up: it is told to register again, and that is refused.
+    expect((await refusal("heartbeat", { inFlight: 1, instanceId: "a" })).code).toBe("not_found");
+    expect((await refusal("register", { ...worker, instanceId: "a" })).code).toBe("conflict");
+    db.raw.prepare(`UPDATE workers SET status = 'offline'`).run();
+    await call("register", { ...worker, instanceId: "a" });
+    expect(instance()).toBe("a");
+    db.raw.close();
+  });
+
+  // @spec INV-DISPATCH-050
+  it("asks nobody who names no process: an operator removes the worker, and an older worker takes the name", async () => {
+    const operator = await taken();
+    expect((await operator.call("deregister", {})).output).toMatchObject({ releasedRuns: 1 });
+    expect(operator.instance()).toBeUndefined();
+    operator.db.raw.close();
+
+    const { db, call, instance } = await taken();
+    await call("register", worker);
+    expect(instance()).toBeNull();
+    await call("heartbeat", { inFlight: 0, instanceId: "b" });
+    await call("register", { ...worker, instanceId: "b" });
+    expect(instance()).toBe("b");
     db.raw.close();
   });
 });

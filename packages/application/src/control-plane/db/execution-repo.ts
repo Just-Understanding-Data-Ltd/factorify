@@ -25,7 +25,7 @@ import {
   transitionRun,
 } from "@domains/factory-runs";
 import { workflowKey } from "@factorify/sdk/protocol";
-import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@domains/hosts";
+import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, registeredByAnother, removeWorker, staleWorkerIds, workerClaimProfile } from "@domains/hosts";
 import { attempt, decodeStrings, utcDayStart } from "@factorify/runtime";
 import { type ClaimLimits, type QueuedRun, type WorkerLack, workerLack, type WorkerStop, workerStop } from "../claim-rules";
 import { ControlPlaneError } from "../schemas";
@@ -156,9 +156,10 @@ export const makeExecutionRepo = (db: SqliteDb) => {
     setQueueStatus: (id: string, status: "active" | "paused" | "draining") =>
       attempt("run", () => setQueueStatus(db.orm, id, status, nowIso())),
 
-    /** Remove a worker after a graceful shutdown, releasing the runs it still held. */
-    deregisterWorker: (workerId: string, retry: RetryPolicy, now: Date) =>
+    /** Remove a worker after a graceful shutdown, releasing the runs it still held. Undefined, and nothing changes, when another process has its name. */
+    deregisterWorker: (workerId: string, retry: RetryPolicy, now: Date, instanceId?: string) =>
       db.withImmediateTx(() => {
+        if (registeredByAnother(db.orm, workerId, instanceId)) return undefined;
         const released = releaseRuns(db.orm, { held: { by: workerId }, kind: "release", actor: `worker:${workerId}`, retry, now });
         removeWorker(db.orm, workerId);
         return released;
@@ -200,12 +201,13 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       params: ClaimLimits & {
         readonly leaseTtlSec: number;
         readonly available?: ReadonlyArray<string> | undefined;
+        readonly instanceId?: string | undefined;
         readonly now: Date;
       },
     ): Effect.Effect<RunClaim, ControlPlaneError> =>
       db
         .withImmediateTx(() => {
-          const worker = workerClaimProfile(db.orm, workerId);
+          const worker = registeredByAnother(db.orm, workerId, params.instanceId) ? undefined : workerClaimProfile(db.orm, workerId);
           if (worker === undefined || workerStop(worker) !== undefined || reachedDailyCap(params) !== undefined) return NOTHING_TO_CLAIM;
           const at = params.now.toISOString();
           const { candidate, passedOver } = nextClaimable({ ...worker, withRoom: capabilitiesWithRoom(worker.capabilities, params.available) }, params);

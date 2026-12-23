@@ -149,7 +149,7 @@ const WORKER_API_INTRO = `# Control plane API
 
 You need this only to write a worker yourself; \`createWorker\` does it for you.
 
-1. **Register** at the start, and again only when a heartbeat answers 404.
+1. **Register** at the start, and again only when a heartbeat answers 404. An \`instanceId\` that the process makes up, sent with every call of steps 1, 2, 3 and 6, keeps a second process from taking the same worker id: that one gets 409.
 2. **Heartbeat** every 15 seconds.
 3. **Claim** a run when there is room for it.
 4. **Renew the lease** every 30 seconds while it runs. Stop at once when the answer says \`renewed: false\`. When it says \`cancelRequested: true\`, stop and complete.

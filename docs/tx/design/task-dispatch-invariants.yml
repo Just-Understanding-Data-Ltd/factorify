@@ -41,7 +41,8 @@ architecture: |
   - queues/src/queued-runs.ts: the queued runs in the order they are claimed.
   - queues/src/control-plane-queues.ts: whether a queue admits another run, and its adaptive limit, which
     moves by the rules in adaptive.ts (INV-DISPATCH-008, 031 to 035).
-  - hosts/src/worker-registry.ts: what a worker registered and how many runs it holds (INV-DISPATCH-006, 007).
+  - hosts/src/worker-registry.ts: what a worker registered and which process it is and how many runs
+    it holds (INV-DISPATCH-006, 007, 050).
   - factory-runs/src: run-leases.ts (renewing and releasing a lease, and who may complete a run),
     run-inputs.ts (whether an input has run already), run-attempts.ts (one record for each attempt),
     retry-policy.ts (the backoff) and run-retention.ts (INV-DISPATCH-002 to 004, 009 to 011, 022, 024 to 026).
@@ -62,6 +63,7 @@ data_model: |
   | factory_runs.not_before | ISO-8601 UTC, or NULL | A queued run is claimable only when it is NULL or at or before now (INV-DISPATCH-009) |
   | factory_runs.required_capabilities | JSON list, or NULL | What the run's next step needs; NULL means any worker (INV-DISPATCH-006) |
   | run_activities.activity_kind | attempt | One row for each claimed attempt; a lost lease closes it timed_out, and a worker that is stopped closes it cancelled (INV-DISPATCH-003) |
+  | workers.instance_id | text, or NULL | The process that registered the worker, by an id it makes up when it starts; NULL when it did not say (INV-DISPATCH-050) |
 
   A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 
@@ -276,6 +278,11 @@ invariants:
     enforcement: integration_test
     subsystem: schedules
     test_ref: packages/application/src/control-plane/maintenance.test.ts
+  - id: INV-DISPATCH-050
+    rule: "While a worker is online or draining and was heard of within workers.leaseReclaimTtlSec, the control plane shall refuse to register another process under its name, with a message that says to stop that one or to give this one a name of its own, and nothing that the other process asks shall change the worker's registration or its runs. A process that is refused shall wait: it registers once the name is free, and ends when the worker is heard of again. A caller that does not say which process it is shall not be refused."
+    enforcement: integration_test
+    subsystem: workers
+    test_ref: packages/application/src/control-plane/use-cases/workers.test.ts
   - id: INV-DISPATCH-051
     rule: "When a run's lease is lost and no attempts are left, the control plane shall save the failure worker_lost as the outcome of each step the lost attempt had started and not finished, notes aside, and queue the run once more after the first backoff, so that its workflow can catch the failure or compensate; a run that ends with that failure shall count for neither its arm nor its queue. If the attempt had no such step, the control plane shall end the run as failed with max_attempts_exceeded."
     enforcement: integration_test
@@ -288,6 +295,7 @@ failure_modes:
   - "A worker that over-polls, or a queue with a spend cap, takes more runs than allowed. Prevented by INV-DISPATCH-007 and 008."
   - "A worker paused by a long GC completes after its lease expired, racing the next holder. Prevented by INV-DISPATCH-002 and 011."
   - "A worker is updated five times during a step of six hours, and the run fails though nothing went wrong with it. Prevented by INV-DISPATCH-009. A worker that is killed, or whose deregister and report never arrive, still costs the run a try."
+  - "A second worker is started under the name of one that runs. When it stops, it releases the runs of the first, whose steps are then done twice. Prevented by INV-DISPATCH-050."
   - "A step uses up its worker's memory on every try, so no failure of it is ever reported, and the workflow never gives back the machine it rented. Prevented by INV-DISPATCH-051."
   - "A crashing run is reclaimed and reclaimed again in a tight loop, burning all five attempts in minutes. Prevented by INV-DISPATCH-009."
   - "An operator cancels a running run and the worker vanishes: the reaper would requeue it. Prevented by INV-DISPATCH-004."
