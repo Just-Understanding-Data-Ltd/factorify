@@ -184,6 +184,8 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-107 | The control plane shall list the reviews that wait, and what the arms of all factories achieved, with as many reads of the database as for one of them, and shall read nothing of what the steps of their runs gave. (runs) | integration_test | packages/application/src/features/runs/waiting-reviews.test.ts |
 | INV-DISPATCH-108 | When a run that was resumed ends the child it had left off with, the control plane shall tell those who listen of that end, also when another child takes its place. (runs) | integration_test | packages/application/src/workflows/run-workflow/waits.test.ts |
 | INV-DISPATCH-109 | When a run names no arm, an active arm that had less than its minimum share (10%) of the last 100 runs of the factory that went to its active arms shall get it, whatever became of those runs, so that a new arm gets about ten runs at first and a tenth of them from then on. (arms) | integration_test | packages/domains/bandit-arms/src/run-arm.test.ts |
+| INV-DISPATCH-110 | When a worker was last heard of later than now, by a clock that was ahead, the control plane shall count it as heard of now, and shall end a lease that lasts longer from now than any lease may when that longest time has passed. So a worker that died meanwhile keeps its runs no longer than any other, and one that lives loses none. (leases) | integration_test | packages/application/src/workflows/dispatch.test.ts |
+| INV-DISPATCH-114 | When a worker is stopped, no run that it holds shall begin another step there, and a step that waits for room there shall wait no longer. Each run shall go back into the line once the steps that it has under way have ended, without using up a try. (stopping) | integration_test | packages/worker/src/worker-loop.test.ts |
 | INV-DISPATCH-101 | If what the control plane or a worker prints cannot be written, because its disk is full or nobody reads it any more, then it shall go on with its work. (stopping) | integration_test | apps/control-plane/src/program.e2e.test.ts |
 
 ## Failure Modes
@@ -206,6 +208,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | The worker retries a 400 or 401 completion for a minute and keeps scratch it should have freed. Prevented by INV-DISPATCH-012. | - |
 | - | Renewal runs every 30 seconds against a 15 second TTL and the lease lapses during a step. Prevented by INV-DISPATCH-013. | - |
 | - | launchd kills the worker before it deregisters, so its runs wait for the reaper TTL. Prevented by INV-DISPATCH-014. | - |
+| - | A worker that is stopped begins an agent's step, cuts it off nine seconds later, and the step is paid for once more after the restart. Prevented by INV-DISPATCH-114. | - |
 | - | systemd stops the agents and commands of a worker together with it, so their steps fail for good before the worker can hand back its runs. Prevented by INV-DISPATCH-083. | - |
 | - | A worker is killed, and its agents go on working and spending beside those of the next attempt, in the same folder. Prevented by INV-DISPATCH-084. | - |
 | - | An update fails half way and leaves workers that take no work, or a checkout that is neither the old version nor the new one. Prevented by INV-DISPATCH-058. | - |
@@ -214,7 +217,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | A cancel_other schedule starts its new run while the cancelled one is still publishing, and both write to one place. Prevented by INV-DISPATCH-021. | - |
 | - | An arm is added to a factory with 2,000 judged runs. It gets the next 223 runs in a row, though all of them are rejected. Prevented by INV-DISPATCH-109. | - |
 | - | A machine starts with its clock years ahead: every schedule waits for a slot in that year, also when the clock was put right, and all closed history is deleted as too old. Prevented by INV-DISPATCH-057. | - |
-| - | A lost lease is found while the clock is years ahead, and the run waits for a retry in that year after the clock was put right. Prevented by INV-DISPATCH-085. A workflow's timer that was started then would end in that year, too. Prevented by INV-DUR-021. | - |
+| - | A lost lease is found while the clock is years ahead, and the run waits for a retry in that year after the clock was put right. Prevented by INV-DISPATCH-085. A workflow's timer that was started then would end in that year, too. Prevented by INV-DUR-021. A worker that died then would keep its runs until that year. Prevented by INV-DISPATCH-110. | - |
 | - | Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024. | - |
 | - | The reply to an agent's answer is lost and the worker sends it again: the operator reads it twice, and the next step no longer finds the agent's own conversation. Prevented by INV-DISPATCH-060. | - |
 | - | A laptop sleeps while it answers an operator, wakes after another worker took the run, and adds a second answer. Prevented by INV-DISPATCH-063. | - |
