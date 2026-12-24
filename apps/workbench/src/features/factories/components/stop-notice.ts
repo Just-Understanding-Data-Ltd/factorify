@@ -21,7 +21,7 @@ export const StopNotice = <Msg>(
           h.span.class("text-xs font-normal text-muted-foreground").children(FromNow(h, at, now)),
         ],
         text: h.span.class("break-words whitespace-pre-line").children(
-          [reason && sentence(reason), "What is under way goes on. None that waits is started.", by === "operator" && "Its supervisor leaves it stopped until you start it."].filter((words) => words).join(" "),
+          [reason && sentence(reason), "What is under way goes on, and what waits is not started.", by === "operator" && "Its supervisor leaves it stopped until you start it."].filter((words) => words).join(" "),
         ),
       },
       changed === null

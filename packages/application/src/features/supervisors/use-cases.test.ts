@@ -151,7 +151,7 @@ describe("what a supervisor does through its worker", () => {
     yield* t.push("two", "films");
     expect(yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions run into each other" })).toEqual({ ok: true, byPerson: false });
     yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions run into each other" });
-    const change = { changeId: "c1", changed: "Numbers stay together", commit: "abc123" };
+    const change = { changeId: "c1", changed: "Numbers stay together.", commit: "abc123def456789012345678901234567890abcd" };
     expect(yield* recordChange.run(t.deps, { ...claimed, ...change })).toEqual({ ok: true, left: 2, elsewhere: [] });
     yield* addKeeper("laptop");
     expect(yield* recordChange.run(t.deps, { ...claimed, ...change })).toEqual({ ok: true, left: 2, elsewhere: ["laptop"] });
@@ -168,7 +168,7 @@ describe("what a supervisor does through its worker", () => {
     yield* again.judge("check", 95);
     expect(yield* again.finish()).toBe("passed");
     later(1000);
-    expect(yield* readNews.run(t.deps, claimed)).toMatchObject({ made: [{ run: "one", score: 95 }], stopped: { by: "you", changed: "Numbers stay together (commit abc123)", madeAgain: { run: "one", status: "passed" } } });
+    expect(yield* readNews.run(t.deps, claimed)).toMatchObject({ made: [{ run: "one", score: 95 }], stopped: { by: "you", changed: "Numbers stay together (commit abc123def456)", madeAgain: { run: "one", status: "passed" } } });
     yield* startSupervised.run(t.deps, claimed);
     yield* startSupervised.run(t.deps, claimed);
     expect((yield* t.claim())?.id).toBe("two");

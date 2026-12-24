@@ -38,9 +38,12 @@ const view = <Msg>(h: Html.H<Msg>, notification: NotificationRow, { busy, now, o
     h,
     {
       title: [
-        Icon(h, isOpen ? AlertCircleIcon : InfoIcon, { class: cn("size-4 shrink-0", colourOf(notification)) }),
-        title,
-        h.span.class("text-xs font-normal text-muted-foreground").children(FromNow(h, since, now)),
+        // In one piece, so that a long title does not leave the icon on a line of its own.
+        h.span.class("min-w-0").children(
+          Icon(h, isOpen ? AlertCircleIcon : InfoIcon, { class: cn("mr-1.5 inline size-4 align-text-bottom", colourOf(notification)) }),
+          title,
+          h.span.class("ml-1.5 text-xs font-normal text-muted-foreground").children(FromNow(h, since, now)),
+        ),
       ],
       text: h.span.class("break-words whitespace-pre-line").children(detail),
       control: isOpen ? Button(h, { variant: "outline", size: "xs", props: { disabled: busy } }).on("click", () => onDismiss(id)).children("Dismiss") : undefined,

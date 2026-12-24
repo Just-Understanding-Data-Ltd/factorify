@@ -36,7 +36,7 @@ describe("a factory", () => {
     const stopped = role("status", { name: "Stopped" });
     open().expect(stopped).toBeAbsent();
     open({ factory: { stopped: stop } })
-      .expect(stopped).toHaveText(/Stopped by its supervisor\s*20 minutes ago\s*Two outfits in one film\. What is under way goes on\. None that waits is started\..*The outfit is chosen once \(commit abc1234\)\s*Captions keep numbers together/)
+      .expect(stopped).toHaveText(/Stopped by its supervisor\s*20 minutes ago\s*Two outfits in one film\. What is under way goes on, and what waits is not started\..*The outfit is chosen once \(commit abc1234\)\s*Captions keep numbers together/)
       .click(link("See that run")).expectHas(navigatePush(runPage("run_9")));
     open({ factory: { stopped: { ...stop, by: "operator", reason: "", changed: null, trialRunId: null } } })
       .expect(stopped).toHaveText(/Stopped by a person.*Its supervisor leaves it stopped until you start it\./)

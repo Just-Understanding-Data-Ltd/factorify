@@ -104,6 +104,8 @@ type ActDeps = NoticeDeps & Pick<ControlPlaneDeps, "auditLog" | "instrumentation
 /** Something that people are only told: it asks nothing of them. */
 const report = (deps: NoticeDeps, { factoryId, runId }: Held, kind: string, title: string, detail: string) => notify(deps, { factoryId, runId, kind, title, detail, needsYou: false });
 
+/** As much of a commit's hash as names it to a person. */
+const SHORT_SHA = 12;
 const HOW_BACK = "To take it back, write to its supervisor, or undo the commit and restart the worker.";
 
 export const stopAsSupervisor = (deps: ActDeps, claimed: Claimed, reason: string) =>
@@ -141,7 +143,7 @@ export const recordChange = (deps: ActDeps, claimed: Claimed, { changeId, change
         return refuse("conflict", `You have loaded ${counted(tried, "change")} for this problem, which is as many as you may. Leave the factory stopped, and tell the person what you tried`);
       }
       const at = new Date().toISOString();
-      const words = commit === undefined ? changed : `${changed} (commit ${commit})`;
+      const words = commit === undefined ? changed : `${changed.replace(/\.$/, "")} (commit ${commit.slice(0, SHORT_SHA)})`;
       const { event } = appendFactoryEvent(
         tx,
         makeFactoryEventEnvelope({ eventType: "supervisor_change_loaded", actor: "supervisor", runId, factoryId, occurredAt: at, payload: { changeId, changed, commit: commit ?? null } }),
