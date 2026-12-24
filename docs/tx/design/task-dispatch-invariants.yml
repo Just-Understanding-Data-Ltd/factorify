@@ -137,7 +137,7 @@ invariants:
     subsystem: leases
     test_ref: packages/application/src/workflows/queues-andon.test.ts
   - id: INV-DISPATCH-012
-    rule: "When a control-plane call fails, the worker shall retry only network errors and HTTP 408, 425, 429 and 5xx, and shall stop at once on every other 4xx status."
+    rule: "When a control-plane call fails, the worker shall retry only network errors, HTTP 408, 425, 429 and 5xx, and, once it is registered, an answer that it cannot read: as a network error when that is not JSON, and else twice at most. It shall stop at once on every other 4xx status."
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/worker/src/client.test.ts
@@ -327,7 +327,7 @@ invariants:
     subsystem: schedules
     test_ref: packages/application/src/workflows/workflow-schedules.test.ts
   - id: INV-DISPATCH-058
-    rule: "When Factorify is updated without --now, no service shall be restarted until every worker that is to be restarted has been drained and holds no run and, when a control plane is to be restarted, its database has been copied. When a step before the first restart fails or is stopped, those workers shall take work again, the checkout shall be put back, and nothing shall have been restarted. An update that was cut off before the checkout was ready, as when the machine went down, shall be finished by the next one, whatever version the services say they run. When a restart fails, the workers that were not restarted shall take work again."
+    rule: "When Factorify is updated without --now, no service shall be restarted until every worker that is to be restarted has been drained and holds no run and, when a control plane is to be restarted, its database has been copied. When a step before the first restart fails or is stopped, those workers shall take work again, the checkout shall be put back, and nothing shall have been restarted. A service that ended by itself meanwhile and started with the newer version shall be named. When that changed the tables of a control plane's database, the checkout shall stay at the newer version, for the next update to finish. An update that was cut off before the checkout was ready, as when the machine went down, shall be finished by the next one, whatever version the services say they run. When a restart fails, the workers that were not restarted shall take work again."
     enforcement: integration_test
     subsystem: updates
     test_ref: apps/cli/src/commands/update.test.ts
@@ -392,7 +392,7 @@ invariants:
     subsystem: stopping
     test_ref: packages/domains/factories/src/factory-stops.test.ts
   - id: INV-DISPATCH-097
-    rule: "When the code of a factory was changed while it is stopped, its supervisor shall start it only after a run that was made again since the last change has passed or waits for a person. A person may start it at any time."
+    rule: "When the code of a factory was changed while it is stopped, or before that by the launch that stopped it, its supervisor shall start it only after a run that was made again since the last change has passed or waits for a person. A person may start it at any time."
     enforcement: integration_test
     subsystem: stopping
     test_ref: packages/domains/factories/src/factory-stops.test.ts
@@ -452,7 +452,7 @@ invariants:
     subsystem: worker-runtime
     test_ref: packages/worker/src/worker-loop.test.ts
   - id: INV-DISPATCH-076
-    rule: "When a worker cannot read an answer about a run it holds that a newer worker may be able to read, it shall not fail the run for good. If it is an answer about the run's journal, the worker shall give the run back without using up a try, and shall take no more runs (INV-DISPATCH-075)."
+    rule: "When a worker still cannot read an answer about a run it holds after it asked again (INV-DISPATCH-012), and a newer worker may be able to, it shall not fail the run for good. If it is an answer about the run's journal, the worker shall give the run back without using up a try, and shall take no more runs (INV-DISPATCH-075)."
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/worker/src/worker-loop.test.ts
@@ -556,6 +556,11 @@ invariants:
     enforcement: integration_test
     subsystem: runs
     test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
+  - id: INV-DISPATCH-109
+    rule: "When a run names no arm, an active arm that had less than its minimum share (10%) of the last 100 runs of the factory that went to its active arms shall get it, whatever became of those runs, so that a new arm gets about ten runs at first and a tenth of them from then on."
+    enforcement: integration_test
+    subsystem: arms
+    test_ref: packages/domains/bandit-arms/src/run-arm.test.ts
   - id: INV-DISPATCH-101
     rule: "If what the control plane or a worker prints cannot be written, because its disk is full or nobody reads it any more, then it shall go on with its work."
     enforcement: integration_test
@@ -585,8 +590,9 @@ failure_modes:
   - "A paused schedule fires once more because the ticker read it before the pause. Prevented by INV-DISPATCH-019."
   - "After a weekend outage a schedule fires a stale Friday slot on Monday, or leaves out Monday's because Friday's was too old. Prevented by INV-DISPATCH-020."
   - "A cancel_other schedule starts its new run while the cancelled one is still publishing, and both write to one place. Prevented by INV-DISPATCH-021."
+  - "An arm is added to a factory with 2,000 judged runs. It gets the next 223 runs in a row, though all of them are rejected. Prevented by INV-DISPATCH-109."
   - "A machine starts with its clock years ahead: every schedule waits for a slot in that year, also when the clock was put right, and all closed history is deleted as too old. Prevented by INV-DISPATCH-057."
-  - "A lost lease is found while the clock is years ahead, and the run waits for a retry in that year after the clock was put right. Prevented by INV-DISPATCH-085. A workflow's timer that was started then still ends in that year."
+  - "A lost lease is found while the clock is years ahead, and the run waits for a retry in that year after the clock was put right. Prevented by INV-DISPATCH-085. A workflow's timer that was started then would end in that year, too. Prevented by INV-DUR-021."
   - "Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024."
   - "The reply to an agent's answer is lost and the worker sends it again: the operator reads it twice, and the next step no longer finds the agent's own conversation. Prevented by INV-DISPATCH-060."
   - "A laptop sleeps while it answers an operator, wakes after another worker took the run, and adds a second answer. Prevented by INV-DISPATCH-063."

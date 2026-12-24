@@ -542,12 +542,12 @@ invariants:
     subsystem: supervision
     test_ref: packages/worker/src/supervision/factory-code.test.ts
   - id: INV-WF-112
-    rule: "A change of the code shall not be loaded when it also changes what only a person decides: what a factory, a rubric or an arm says as data, such as a pass mark, who approves, the settings of an arm, the name or the version of a workflow, or the supervisor's own settings. The refusal shall say what differs."
+    rule: "A change of the code shall not be loaded when it also changes what only a person decides: what a factory, a rubric or an arm says as data, such as a pass mark, who approves, the settings of an arm, the name or the version of a workflow, or the supervisor's own settings. Nor shall one that no longer has an earlier version of a workflow, which runs may still wait for. The refusal shall say what differs."
     enforcement: integration_test
     subsystem: supervision
     test_ref: packages/worker/src/supervision/factory-code.test.ts
   - id: INV-WF-113
-    rule: "The control plane shall start the supervisor of a factory every so often as its code says, when there is something new to look at, the last launch was cut short, or a run has been waiting or at work for long. One that is at work shall be left alone, so a factory never has two, and the times that it missed shall not be made up for."
+    rule: "The control plane shall start the supervisor of a factory every so often as its code says, when there is something new to look at, the last launch was cut short, or a run has been waiting or at work for long. One that is at work shall be left alone, so a factory never has two, and the times that it missed shall not be made up for. What a clock that was ahead dated later than now shall not hold it up."
     enforcement: integration_test
     subsystem: supervision
     test_ref: packages/application/src/workflows/supervision/launching.test.ts
@@ -652,7 +652,7 @@ invariants:
     subsystem: leaving
     test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-134
-    rule: "While a supervisor keeps its factory stopped after a change of its code, the run that it had made again, and those that this one starts, shall be given to no worker process that had the code from before when the change was loaded: only to the worker that it was loaded into, or to one that was started since."
+    rule: "After a supervisor changed the code of its factory, the run that it has made again, and those that this one starts, shall be given to no worker process that had the code from before when the change was loaded: only to the worker that it was loaded into, or to one that was started since. That holds whether or not the factory is stopped, for a week at least."
     enforcement: integration_test
     subsystem: supervision
     test_ref: packages/application/src/features/supervisors/use-cases.test.ts
@@ -667,7 +667,7 @@ invariants:
     subsystem: agents
     test_ref: packages/application/src/workflows/workflow-engine.test.ts
   - id: INV-WF-137
-    rule: "When a supervisor has ended and leaves its factory stopped, people shall be told once how that is: that the run it sent back is still being made and when it looks again, or that the factory waits for them. When that run does not come out for long, the supervisor shall be started to look at it. That no worker takes up a launch shall be told once for each time that it waits, however long."
+    rule: "When a supervisor has ended and leaves its factory stopped, people shall be told once how that is: that the run it sent back is still being made and when it looks again, or that the factory waits for them. When it broke off, they shall be told so for each stop that it leaves, however lately they were told of another failure. When a supervisor is turned off while it is away and keeps its factory stopped, people shall be told once that the factory now waits for them. When that run does not come out for long, the supervisor shall be started to look at it. That no worker takes up a launch shall be told once for each time that it waits, however long."
     enforcement: integration_test
     subsystem: supervision
     test_ref: packages/application/src/workflows/supervision/launching.test.ts
@@ -676,6 +676,11 @@ invariants:
     enforcement: integration_test
     subsystem: supervision
     test_ref: packages/worker/src/supervision/machine.test.ts
+  - id: INV-WF-140
+    rule: "When a workflow asks for a review whose `rewindTo` names nothing that the run has finished or has under way, the engine shall end the run as failed, as for any mistake in the workflow's code (INV-WF-004), with a message that names what there is, and shall ask nobody for the review. A review that was answered already it shall leave as it is."
+    enforcement: integration_test
+    subsystem: rewind
+    test_ref: packages/sdk/src/mistakes.test.ts
   - id: INV-WF-141
     rule: "What a job cost less than was noted for it shall be taken off the run's cost once: by the try whose note of it is saved, and not by one that could not save it because the control plane was away or its lease had moved on."
     enforcement: integration_test
@@ -691,6 +696,11 @@ invariants:
     enforcement: integration_test
     subsystem: files
     test_ref: packages/media/core/src/node.test.ts
+  - id: INV-WF-144
+    rule: "When a worker starts and a vertical does not load, it shall put back the files that a supervisor whose worker is gone had written or edited there and not loaded, as each was before, when the vertical loads then. A file that somebody else changed since shall stay as it is, and so shall all of them when that does not help. The person and the supervisor shall each be told once what was put back, and what was in it shall be kept."
+    enforcement: integration_test
+    subsystem: supervision
+    test_ref: packages/worker/src/supervision/factory-code.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test

@@ -3065,7 +3065,9 @@
           "spendCapMillicents": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
               },
               {
                 "type": "null"
@@ -3280,7 +3282,12 @@
                 "title",
                 "payloadJson"
               ],
-              "additionalProperties": true
+              "allOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              ]
             }
           }
         },
@@ -6422,6 +6429,12 @@
           },
           "armSlug": {
             "type": "string"
+          },
+          "unpricedProviders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "breadcrumb": {
             "type": "array",
@@ -15847,6 +15860,9 @@
               }
             ]
           },
+          "missingBaselineArmId": {
+            "type": "string"
+          },
           "winnerArmId": {
             "anyOf": [
               {
@@ -18934,7 +18950,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Other online workers that have the code of the factory. They go on with what they have until it is brought up to date there and they are started again."
+            "description": "The other workers that take runs of the factory, those that are away for now included. They go on with the code they have until it is brought up to date there and they are started again."
           }
         },
         "required": [
@@ -29841,7 +29857,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Select an active arm for a factory, as for a run that names none.",
-        "description": "An arm with less than `minShareFloor` of the runs (10% unless told otherwise) goes first; otherwise the choice is by Thompson sampling. While pacing is on (`[provider_pacing]`), what is left of the limits of each arm's agents counts too, and `pacing` says what that did. For operators: needs the operator token when the control plane has one.",
+        "description": "An arm that had less than `minShareFloor` (10% unless told otherwise) of the last 100 runs of the active arms goes first; otherwise the choice is by Thompson sampling. While pacing is on (`[provider_pacing]`), what is left of the limits of each arm's agents counts too, and `pacing` says what that did. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
