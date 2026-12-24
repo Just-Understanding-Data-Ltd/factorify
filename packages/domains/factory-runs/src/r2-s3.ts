@@ -13,7 +13,17 @@ export interface R2S3Config {
 export class R2S3Error extends Data.TaggedError("R2S3Error")<{
   readonly operation: string;
   readonly message: string;
+  /** Absent when no answer came. */
+  readonly status?: number;
 }> {}
+
+/** R2 answered, but not with what was asked. */
+const refusedByR2 = (operation: string, { bucket }: R2S3Config, status: number): R2S3Error =>
+  new R2S3Error({
+    operation,
+    status,
+    message: `R2 ${operation} returned HTTP ${status}${status === 401 || status === 403 ? `. Check the R2 key, and that it may use the bucket "${bucket}"` : ""}`,
+  });
 
 interface ListedR2Object {
   readonly key: string;
@@ -119,11 +129,17 @@ export const buildR2SignedRequest = (params: {
   return { url: fullUrl, headers };
 };
 
+/** fetch itself says only that it failed. Its cause says why, such as that there is no such address. */
+const whyFailed = <E>(err: E): string => {
+  if (!(err instanceof Error)) return String(err);
+  return err.cause instanceof Error && err.cause.message !== "" ? `${err.message}: ${err.cause.message}` : err.message;
+};
+
 /** Runs a request, with what goes wrong as the operation's own error. */
 const r2Attempt = <A>(operation: string, work: (interrupted: AbortSignal) => Promise<A>): Effect.Effect<A, R2S3Error> =>
   Effect.tryPromise({
     try: work,
-    catch: (err) => new R2S3Error({ operation, message: err instanceof Error ? err.message : String(err) }),
+    catch: (err) => new R2S3Error({ operation, message: whyFailed(err) }),
   });
 
 /** Lets go of a body nobody reads, so that its connection is free again. */
@@ -154,7 +170,7 @@ const putR2 = (
       open().then((body) => fetch(req.url, { method: "PUT", headers: req.headers, body, signal: transferSignal(interrupted, bytes) })),
     );
     drop(res);
-    if (!res.ok) return yield* new R2S3Error({ operation: "PUT", message: `R2 PUT returned HTTP ${res.status}` });
+    if (!res.ok) return yield* refusedByR2("PUT", cfg, res.status);
     return { key, uri: `r2://${cfg.bucket}/${key}` };
   });
 
@@ -196,7 +212,7 @@ export const sha256OfR2Object = (params: {
     );
     if (status === 200) return hash.digest("hex");
     if (status === 404) return undefined;
-    return yield* new R2S3Error({ operation: "GET", message: `R2 GET returned HTTP ${status}` });
+    return yield* refusedByR2("GET", params.cfg, status);
   });
 
 /** Open an object as a stream. Only the wait for its headers is timed, so a long video is never cut off. */
@@ -286,9 +302,7 @@ export const listR2Objects = (params: {
       const res = yield* r2Attempt("LIST", () =>
         fetch(req.url, { headers: req.headers, signal: AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS) }),
       );
-      if (!res.ok) {
-        return yield* new R2S3Error({ operation: "LIST", message: `R2 LIST returned HTTP ${res.status}` });
-      }
+      if (!res.ok) return yield* refusedByR2("LIST", params.cfg, res.status);
       const parsed = parseListObjectsV2Page(yield* r2Attempt("LIST", () => res.text()));
       all.push(...parsed.objects);
       if (!parsed.isTruncated || !parsed.nextContinuationToken) break;
@@ -308,7 +322,5 @@ export const deleteR2Object = (params: {
       fetch(req.url, { method: "DELETE", headers: req.headers, signal: AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS) }),
     );
     drop(res);
-    if (!res.ok && res.status !== 404) {
-      return yield* new R2S3Error({ operation: "DELETE", message: `R2 DELETE returned HTTP ${res.status}` });
-    }
+    if (!res.ok && res.status !== 404) return yield* refusedByR2("DELETE", params.cfg, res.status);
   });

@@ -1,4 +1,4 @@
-import { run } from "@factorify/testing/testing";
+import { failureOf, run } from "@factorify/testing/testing";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { buildR2SignedRequest, parseListObjectsV2Page, putR2Buffer } from "./r2-s3";
 
@@ -27,6 +27,14 @@ it("gives a body that is in memory more time the larger it is", async () => {
   onTestFinished(() => timeouts.mockRestore());
   await run(putR2Buffer({ cfg, key: "film.mp4", body: Buffer.alloc(5_000_000), contentType: "video/mp4" }));
   expect(timeouts.mock.calls).toEqual([[70_000]]);
+});
+
+it("says why R2 could not be reached, and what to do when it refuses the key", async () => {
+  const put = () => failureOf(putR2Buffer({ cfg, key: "a.txt", body: Buffer.from("a"), contentType: "text/plain" }));
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("fetch failed", { cause: new Error("getaddrinfo ENOTFOUND r2.example") })));
+  expect((await put()).message).toBe("fetch failed: getaddrinfo ENOTFOUND r2.example");
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response("", { status: 403 })));
+  expect(await put()).toMatchObject({ status: 403, message: 'R2 PUT returned HTTP 403. Check the R2 key, and that it may use the bucket "media"' });
 });
 
 it("reads the objects of a listing, and where a listing that was cut off goes on", () => {

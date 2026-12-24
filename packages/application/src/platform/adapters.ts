@@ -1,7 +1,8 @@
 import type { FactoryEventType } from "@domains/factory-runs";
-import { Effect } from "effect";
+import { Effect, Schedule } from "effect";
 import type { LiveEventName } from "./live-event-names";
 import type { SseEvent } from "./schemas";
+import { oneLine } from "./words";
 
 export interface EventBus {
   /** A factory event is also announced under its own type, for other subscribers: the workbench does not listen for those. */
@@ -53,31 +54,39 @@ export interface AlertNotifier {
   }) => Effect.Effect<void>;
 }
 
+/** Sending an email holds up whoever tells the alert, which may be a worker that waits 15 seconds for an answer. */
+const EMAIL_TIMEOUT = "12 seconds";
+
 export const makeResendNotifier = (apiKey?: string): AlertNotifier => ({
   sendAlert: (params) => {
     // No address is set by default: the alert is still recorded, just not emailed.
     if (!apiKey || !params.fromAddress || !params.toAddress) return Effect.void;
+    // Resend sends no second email for a request that has the key of an earlier one.
+    const key = crypto.randomUUID();
     return Effect.tryPromise({
-      try: () =>
+      try: (signal) =>
         fetch("https://api.resend.com/emails", {
           method: "POST",
           headers: {
             Authorization: `Bearer ${apiKey}`,
             "Content-Type": "application/json",
+            "Idempotency-Key": key,
           },
           body: JSON.stringify({
             from: params.fromAddress,
             to: [params.toAddress],
-            subject: `[Factorify Alert] ${params.title}`,
+            subject: `[Factorify Alert] ${oneLine(params.title)}`,
             text: `${params.title}\n\n${params.detail}\n`,
           }),
-          signal: AbortSignal.timeout(15_000),
+          signal,
         }).then((res) => res.text().then(() => res)),
-      // Only its name: the message can hold the Authorization header.
-      catch: (err) => (err instanceof Error ? err.name : "unknown error"),
+      // Only its name: the message can hold the Authorization header. What the network did wrong has a cause.
+      catch: (err) => ({ why: err instanceof Error ? err.name : "unknown error", passes: err instanceof Error && err.cause !== undefined }),
     }).pipe(
-      Effect.flatMap((res) => (res.ok ? Effect.void : Effect.fail(`HTTP ${res.status}`))),
-      Effect.catch((why) => Effect.logWarning(`Alert "${params.title}" could not be emailed: ${why}`)),
+      Effect.flatMap(({ ok, status }) => (ok ? Effect.void : Effect.fail({ why: `HTTP ${status}`, passes: status === 429 || status >= 500 }))),
+      Effect.retry({ while: ({ passes }) => passes, schedule: Schedule.exponential("500 millis"), times: 4 }),
+      Effect.timeoutOrElse({ duration: EMAIL_TIMEOUT, orElse: () => Effect.fail({ why: "no answer", passes: true }) }),
+      Effect.catch(({ why }) => Effect.logWarning(`Alert "${params.title}" could not be emailed: ${why}`)),
     );
   },
 });
