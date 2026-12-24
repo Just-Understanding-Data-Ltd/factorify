@@ -11,7 +11,8 @@ const product = {
       "@wb": fileURLToPath(new URL("./apps/workbench/src", import.meta.url)),
       "@verticals": fileURLToPath(new URL("./verticals", import.meta.url)),
     },
-    dedupe: ["effect", "@factorify/sdk"],
+    // A private vertical is a link to the main checkout in every other one, whose own copies its tests would load.
+    dedupe: ["effect", "@effect/vitest", "@factorify/sdk"],
   },
   test: {
     environment: "node",
