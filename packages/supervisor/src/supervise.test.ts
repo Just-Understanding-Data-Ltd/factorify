@@ -115,7 +115,7 @@ describe("a launch of a supervisor", () => {
     expect(run.asked().map(({ prompt }) => prompt.includes("Captions are right."))).toEqual([true, false]);
   }));
 
-  test("goes to a worker that has the code of the factory, and takes no room of other agents", () => Effect.gen(function* () {
+  test("goes to a worker that has the code of the factory and can ask its agent", () => Effect.gen(function* () {
     const asked: Array<ReadonlyArray<string>> = [];
     yield* testWorkflow(supervise(() => machine().host), {
       input: launch,
@@ -126,7 +126,7 @@ describe("a launch of a supervisor", () => {
           return "taken";
         }),
     });
-    expect(asked).toEqual([["code:films"]]);
+    expect(asked).toEqual([["code:films", "agent:claude-b"]]);
   }));
 
   test("tells its agent when a person ended the last launch, or it failed", () => Effect.gen(function* () {
