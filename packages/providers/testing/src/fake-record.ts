@@ -9,6 +9,8 @@ export type FakeFile =
   | "seen"
   /** The programs that must be gone once the turn is over. */
   | "pids"
+  /** The server of its turn's tools, as the program found it. */
+  | "server"
   // What a test wrote for fake-cli.ts.
   | "lines"
   | "stderr"
@@ -29,7 +31,7 @@ export type FakeFile =
 
 export const [, , folder = "", ...args] = process.argv;
 
-export const note = (file: "seen" | "pids", text: string): void => appendFileSync(join(folder, file), text);
+export const note = (file: "seen" | "pids" | "server", text: string): void => appendFileSync(join(folder, file), text);
 
 /** What a test wrote for this fake; undefined when it wrote no such file. */
 export const written = (file: FakeFile): string | undefined => {

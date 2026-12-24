@@ -16,7 +16,7 @@ import {
   type TurnTool,
   type WantedSettings,
 } from "@factorify/provider-core";
-import { Effect, Fiber, Result } from "effect";
+import { Effect, Fiber, Latch, Result, Schema } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { ANSWER, FORBIDDEN_SETTINGS, GIVEN_TOOL, type Scene, SOMETHING_BROKE, type StandIn } from "./stand-in";
 
@@ -60,14 +60,17 @@ export const temporaryFolder = (): string => {
   return folder;
 };
 
-export type RequestChanges = Partial<Omit<TurnRequest, "host">> & { readonly env?: Readonly<Record<string, string>> };
+export type RequestChanges = Partial<Omit<TurnRequest, "host">> & {
+  readonly env?: Readonly<Record<string, string>>;
+  /** The folder that holds the homes and the workspace, for turns on the same machine. */
+  readonly machine?: string;
+};
 
 /** A first turn that says hello, on a machine of its own. */
-export const turnRequest = ({ env, ...changes }: RequestChanges = {}): TurnRequest => {
-  const machine = temporaryFolder();
+export const turnRequest = ({ env, machine = temporaryFolder(), ...changes }: RequestChanges = {}): TurnRequest => {
   const host = { env: { ...env }, home: join(machine, "home"), isolatedHome: join(machine, "isolated") };
   const workspacePath = join(machine, "workspace");
-  for (const folder of [host.home, host.isolatedHome, workspacePath]) mkdirSync(folder);
+  for (const folder of [host.home, host.isolatedHome, workspacePath]) mkdirSync(folder, { recursive: true });
   return { turnId: "turn_1", model: "auto", prompt: "Say hello", workspacePath, setup: {}, onOutput: () => undefined, ...changes, host };
 };
 
@@ -92,12 +95,17 @@ export const limitsOf = (provider: AgentProvider, { instance }: TurnTrial): Prom
 
 const filesIn = (folder: string): ReadonlyArray<string> => readdirSync(folder, { recursive: true, encoding: "utf8" }).sort();
 
-/** All that the files of a folder say. */
-const textIn = (folder: string): string =>
-  filesIn(folder)
-    .map((name) => join(folder, name))
-    .flatMap((path) => (lstatSync(path).isFile() ? [readFileSync(path, "utf8")] : []))
-    .join("\n");
+/** Who may read each file of a turn's folders that holds a text, as chmod has it. */
+const readersOf = ({ home, instance, workspacePath }: TurnTrial, text: string): ReadonlyArray<string> =>
+  [home, instance.host.isolatedHome, workspacePath]
+    .flatMap((folder) => filesIn(folder).map((name) => join(folder, name)))
+    .filter((path) => lstatSync(path).isFile() && readFileSync(path, "utf8").includes(text))
+    .map((path) => (lstatSync(path).mode & 0o777).toString(8));
+
+const decodeStart = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ args: Schema.Array(Schema.String) })));
+/** The arguments its program was started with, which others on the machine can read. */
+const argumentsOf = (trial: TurnTrial): ReadonlyArray<string> =>
+  trial.seen().split("\n").filter((line) => line.startsWith('{"args":')).flatMap((line) => decodeStart(line).args);
 
 /** Every value a setting takes, each asked for the way a caller would. */
 const valuesOf = (option: OptionDescriptor): ReadonlyArray<{ readonly value: string | boolean; readonly wanted: WantedSettings }> => {
@@ -113,12 +121,14 @@ const valuesOf = (option: OptionDescriptor): ReadonlyArray<{ readonly value: str
 const takenBy = ({ options = [] }: ProviderModel): ReadonlySet<string> =>
   new Set(options.flatMap((option) => valuesOf(option).map(({ value }) => `${option.id}=${String(value)}`)));
 
-/** What is particular to a provider that passes turns on to other agents. */
+/** What is particular to some providers. */
 interface Particulars {
   /** How it names the models of another agent, when a name alone is not enough. */
   readonly modelPrefix?: string;
   /** False for one that is not told how many tokens a turn used. */
   readonly reportsUsage?: boolean;
+  /** False for one whose agent is given no server of the turn's tools: its calls are made for it. */
+  readonly connects?: boolean;
 }
 
 /**
@@ -129,7 +139,7 @@ export const describeProvider = (
   provider: AgentProvider,
   standIn: MakeStandIn,
   sent: (id: string, value: string | boolean) => string,
-  { modelPrefix = "", reportsUsage = true }: Particulars = {},
+  { modelPrefix = "", reportsUsage = true, connects = true }: Particulars = {},
 ): void => {
   const { info, capabilities } = provider;
   const attempt = (scene: Scene, changes?: RequestChanges) => tryTurn(provider, standIn, scene, changes);
@@ -263,28 +273,28 @@ export const describeProvider = (
       inputSchema: { type: "object", properties: { sku: { type: "string" } }, required: ["sku"] },
       call,
     });
-    /** Where the program found the server of its turn, and what it showed there. A service is given none. */
-    const serverOf = (trial: TurnTrial) => {
-      const variable = (name: string) => new RegExp(`"${name}":"([^"]+)"`).exec(trial.seen())?.[1];
-      const [url, token] = [variable("FACTORIFY_TOOLS_URL"), variable("FACTORIFY_TOOLS_TOKEN")];
-      return url !== undefined && token !== undefined ? { url, token } : undefined;
-    };
+    const costs = (price: string) => ({ text: `It costs ${price} euros`, isError: false });
+    /** Nothing answers at the address of the turn's server any more, and no file has its token. */
     const isGone = async (trial: TurnTrial) => {
-      const server = serverOf(trial);
-      expect(server === undefined).toBe(provider.signIn === undefined);
-      if (server) await expect(fetch(server.url)).rejects.toThrow("fetch failed");
+      const server = trial.toolServer?.();
+      expect(server !== undefined).toBe(connects);
+      if (server === undefined) return;
+      await expect(fetch(server.url)).rejects.toThrow("fetch failed");
+      expect(readersOf(trial, server.token)).toEqual([]);
     };
 
     // @spec INV-WF-057
-    it.runIf(capabilities.tools)("lends the agent the turn's tools, for as long as the turn lasts, and shows its calls", async () => {
+    it("lends the agent the turn's tools, for as long as the turn lasts, and shows its calls", async () => {
       const given: Array<string> = [];
-      /** What the agent's files say while it works: some go when the turn ends. */
-      let files = "";
+      const tokenOf = (turn: TurnTrial) => turn.toolServer?.()?.token;
+      /** Who may read the files that hold the token while the agent works: they go when the turn ends. */
+      let readers: ReadonlyArray<string> = [];
       const tool = toolThat((input) =>
         Effect.sync(() => {
           given.push(JSON.stringify(input));
-          files = [trial.home, trial.instance.host.isolatedHome, trial.workspacePath].map(textIn).join("");
-          return { text: "It costs 12 euros", isError: false };
+          const token = tokenOf(trial);
+          if (token !== undefined) readers = readersOf(trial, token);
+          return costs("12");
         }),
       );
       const trial = await attempt("uses a tool", { tools: [tool] });
@@ -296,15 +306,50 @@ export const describeProvider = (
       const kept = shown.reduce((before, event) => ({ ...before, ...event }));
       expect(kept).toMatchObject({ status: "completed", detailText: "It costs 12 euros" });
       expect(kept.payloadJson).toContain(`"input":${JSON.stringify(GIVEN_TOOL.input)}`);
-      // Others on the machine can read a program's arguments, but not its environment.
-      const token = serverOf(trial)?.token;
-      if (token !== undefined) expect(trial.seen().split(token)).toHaveLength(2);
-      if (token !== undefined) expect(files).not.toContain(token);
+      // Its token is for its agent alone: others on the machine can read a program's arguments, and the transcript is kept.
+      const token = tokenOf(trial) ?? "no server";
+      expect(argumentsOf(trial).filter((argument) => argument.includes(token))).toEqual([]);
+      expect(JSON.stringify(trial.outputs)).not.toContain(token);
+      expect(readers.filter((mode) => mode !== "600")).toEqual([]);
       await goneBy(trial);
       await isGone(trial);
     });
 
-    it.runIf(capabilities.tools)("stops a call under way when the turn is stopped", async () => {
+    // @spec INV-WF-057
+    it("keeps the tools of turns that run at the same time apart, and from a turn that has none", async () => {
+      const machine = temporaryFolder();
+      const bare = await attempt("answers", { machine, turnId: "turn_bare" });
+      const bothCall = Latch.makeUnsafe();
+      const bareEnded = Latch.makeUnsafe();
+      let calls = 0;
+      /** Answers when both calls are under way and the turn without tools has come and gone. */
+      const sells = (price: string) =>
+        toolThat(() =>
+          Effect.gen(function* () {
+            calls += 1;
+            if (calls === 2) yield* bothCall.open;
+            yield* bareEnded.await;
+            return costs(price);
+          }),
+        );
+      const sale = async (price: string) => {
+        const trial = await attempt("uses a tool", { machine, turnId: `turn_${price}`, tools: [sells(price)] });
+        expect(await trial.run()).toMatchObject({ _tag: "Success", success: { text: costs(price).text } });
+        await isGone(trial);
+      };
+      const without = bothCall.await.pipe(Effect.andThen(bare.turn), Effect.result, Effect.ensuring(bareEnded.open));
+      const [ended] = await Promise.all([Effect.runPromise(without), sale("12"), sale("15")]);
+      expect(ended).toMatchObject({ _tag: "Success", success: { text: ANSWER } });
+      expect(bare.toolServer?.()).toBeUndefined();
+    });
+
+    it.runIf(capabilities.resume)("gives a conversation that goes on the tools of its new turn", async () => {
+      const trial = await attempt("uses a tool", { conversation: { nativeSessionId: ORIGINAL }, tools: [toolThat(() => Effect.succeed(costs("12")))] });
+      expect(await trial.run()).toMatchObject({ _tag: "Success", success: { text: "It costs 12 euros" } });
+      expect(trial.seen()).toContain(ORIGINAL);
+    });
+
+    it("stops a call under way when the turn is stopped", async () => {
       let calls = 0;
       let stopped = 0;
       const tool = toolThat(() => Effect.andThen(Effect.sync(() => void (calls += 1)), Effect.onInterrupt(Effect.never, () => Effect.sync(() => void (stopped += 1)))));
@@ -318,19 +363,15 @@ export const describeProvider = (
     });
 
     // @spec INV-WF-056
-    it.runIf(capabilities.tools && provider.signIn !== undefined)("fails a turn whose agent never saw its tools", async () => {
-      const { failure } = await failureIn("answers", { tools: [toolThat(() => Effect.die("never called"))] });
+    it("fails a turn whose agent never saw its tools, and no other", async () => {
+      const trial = await attempt("answers", { tools: [toolThat(() => Effect.die("never called"))] });
+      const ended = await trial.run();
+      // It was told of them with its prompt.
+      if (!connects) return expect(ended).toMatchObject({ _tag: "Success", success: { text: ANSWER } });
+      const failure = failureOf(ended);
       expect(failure).toMatchObject({ reason: "failed", retryable: true });
       expect(failure.message).toContain("without connecting to its tools");
-    });
-
-    // @spec INV-WF-056
-    it.runIf(!capabilities.tools)("refuses a turn with tools, which it cannot give its agent", async () => {
-      const { trial, failure } = await failureIn("answers", { tools: [toolThat(() => Effect.die("never called"))] });
-      expect(failure).toMatchObject({ reason: "unsupported", retryable: false });
-      expect(failure.message).toContain(info.displayName);
-      expect(failure.message).toContain(GIVEN_TOOL.name);
-      expect(trial.seen()).toBe("");
+      return isGone(trial);
     });
 
     it.runIf(provider.signIn !== undefined)("reports a program that is not there as a failure no retry will mend", async () => {

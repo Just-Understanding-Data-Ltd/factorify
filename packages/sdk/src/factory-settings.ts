@@ -135,7 +135,7 @@ export const everyMs = (every: Every): number => Duration.toMillis(every);
  * the code and starts it again.
  */
 export const SupervisorSchema = Schema.Struct({
-  /** Who looks. Its provider must take tools: Claude Code, Codex, pi, OpenCode, or one that speaks OpenAI's API. */
+  /** Who looks. */
   agent: AgentSchema,
   /** How often it is started, unless it is at work still: "30 minutes", "2 hours". Without anything new it is not. */
   every: EverySchema,

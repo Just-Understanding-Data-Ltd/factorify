@@ -19,16 +19,31 @@ export const readStatus = (code: number, stdout: string): SignInStatus => {
   return { oauthStatus: "authenticated", oauthAccount: account?.email ?? account?.accountType ?? null };
 };
 
+/** The tool that a request for leave is about, as Kiro itself found it to be: https://kiro.dev/docs/cli/v3/acp-migration/. */
+const decodeAsked = Schema.decodeUnknownOption(
+  Schema.Struct({
+    kiro: Schema.Struct({
+      mcpTool: Schema.Struct({ version: Schema.Literal(1), identity: Schema.Struct({ serverName: Schema.String, toolName: Schema.String }) }),
+    }),
+  }),
+);
+
 const kiroAgent: AcpAgent = {
   info: kiroInfo,
   bin: "kiro-cli",
   // Only the v3 engine has the "autopilot" setting. With "cli", Kiro keeps its access tokens to itself.
   args: ["acp", "--agent-engine=v3", "--auth-method=cli"],
-  tools: false,
   homeVariable: "KIRO_HOME",
   keyVariable: "KIRO_API_KEY",
   // A Kiro session starts on autopilot, which asks nobody.
   safeguards: [{ id: "autopilot", value: "off" }],
+  tools: {
+    by: "session",
+    asked: (meta) => {
+      const identity = Option.getOrUndefined(decodeAsked(meta))?.kiro.mcpTool.identity;
+      return identity && { server: identity.serverName, tool: identity.toolName };
+    },
+  },
   signIn: {
     loginArgs: ["login", "--license", "free", "--use-device-flow"],
     hosts: ["kiro.dev", "awsapps.com"],

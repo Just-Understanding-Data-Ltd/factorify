@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { turnProcess } from "@factorify/provider-core/node";
-import { ANSWER, cliStandIn, describeProvider, failureOf, limitsOf, type Recording, SOMETHING_BROKE, tryTurn, turnRequest } from "@factorify/provider-testing";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { type ToolServer, turnProcess } from "@factorify/provider-core/node";
+import { ANSWER, cliStandIn, describeProvider, failureOf, GIVEN_TOOL, limitsOf, type Recording, SOMETHING_BROKE, tryTurn, turnRequest } from "@factorify/provider-testing";
 import { Result } from "effect";
 import { describe, expect, it } from "vitest";
 import { antigravityAgent, antigravityProvider, readStatus } from "./index";
@@ -19,8 +19,16 @@ const result = {
   },
 };
 
+/** A call as agy 1.6.3 tells of it, first as it starts and then as it ends. */
+const NAMED = `mcp_factorify_${GIVEN_TOOL.name}`;
+const toolStep = (state: string, came: object = {}) => ({
+  event: "step_update",
+  step_update: { ...step, step_type: "tool", text_delta: undefined, state, tool_name: NAMED, tool_info: { name: NAMED, parameters: GIVEN_TOOL.input, ...came } },
+});
+
 const recordings = {
   answers: { lines: [init, { event: "step_update", step_update: step }, result] },
+  "uses a tool": { lines: [init, toolStep("ACTIVE"), toolStep("DONE", { output: ANSWER }), { event: "step_update", step_update: { ...step, step_index: 2 } }, result] },
   fails: { lines: [init], stderr: `Error: ${SOMETHING_BROKE}\n`, exitCode: 1 },
   "is rate limited": { lines: [init, { type: "error", error: { message: "RESOURCE_EXHAUSTED: quota exceeded (429)" } }] },
   "is signed out": { lines: [], stderr: "Error: not logged in. Run agy login\n", exitCode: 1 },
@@ -60,6 +68,83 @@ describe("Antigravity's command", () => {
   });
 });
 
+describe("Antigravity's home for a turn with tools", () => {
+  const CLI = ".gemini/antigravity-cli";
+  const SIGN_IN = `${CLI}/antigravity-oauth-token`;
+  const SERVERS = ".gemini/config/mcp_config.json";
+  const tools: ToolServer = { url: "http://127.0.0.1:9/mcp", token: "of-this-turn", names: ["look_up_price"], within: (env) => env, wasAsked: () => true };
+
+  /** What the program finds in its home, with these files in the user's own. */
+  const opened = (files: Readonly<Record<string, string>> = {}) => {
+    const request = turnRequest();
+    const { home: usersHome, isolatedHome } = request.host;
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(usersHome, file)), { recursive: true });
+      writeFileSync(join(usersHome, file), text, { mode: 0o600 });
+    }
+    const { args, env, clear } = turnProcess(antigravityAgent, request, {}, tools);
+    const home = env["HOME"] ?? "";
+    const inHome = (file: string) => join(home, file);
+    return {
+      usersHome,
+      isolatedHome,
+      inHome,
+      read: (file: string) => readFileSync(inHome(file), "utf8"),
+      allowed: () => readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"),
+      clear: clear ?? expect.unreachable("a home of the turn's own should be cleared away"),
+    };
+  };
+
+  it("names the turn's server there and no other, in a file that only its owner can read", () => {
+    const cached = `${CLI}/mcp/mine/a_tool.json`;
+    const { inHome, read } = opened({ [SERVERS]: '{"mcpServers":{"mine":{"serverUrl":"https://mine.test"}}}', [cached]: "{}" });
+    expect(read(SERVERS)).toContain('"serverUrl":"http://127.0.0.1:9/mcp"');
+    expect(read(SERVERS)).not.toContain("mine");
+    // It keeps what it has read of a server by the server's name, which is the same in every turn.
+    expect(existsSync(inHome(cached))).toBe(false);
+    expect((lstatSync(inHome(SERVERS)).mode & 0o777).toString(8)).toBe("600");
+    expect((lstatSync(inHome("")).mode & 0o777).toString(8)).toBe("700");
+  });
+
+  it("allows the turn's tools besides what the user allows, and needs no settings of theirs", () => {
+    const allowed = (settings: Readonly<Record<string, string>>) => opened(settings).allowed();
+    const tool = "mcp(factorify/look_up_price)";
+    const own = { permissions: { allow: ["command(git status)"], deny: ["command(git push)"] } };
+    // What one turn is given takes the place of the user's own list, but not of the other settings.
+    expect(allowed({ [`${CLI}/settings.json`]: JSON.stringify(own) })).toBe(JSON.stringify({ permissions: { allow: ["command(git status)", tool] } }));
+    for (const settings of [{}, { [`${CLI}/settings.json`]: "not JSON" }, { [`${CLI}/settings.json`]: '{"permissions":{"allow":7}}' }]) {
+      expect(allowed(settings)).toBe(JSON.stringify({ permissions: { allow: [tool] } }));
+    }
+  });
+
+  it.each([
+    ["the user has used it", { [`${CLI}/settings.json`]: "{}" }],
+    ["nobody has used it", {}],
+  ])("leaves the conversation where the next turn finds it, on a machine where %s", (_, files) => {
+    const { isolatedHome, inHome, clear } = opened(files);
+    writeFileSync(inHome(`${CLI}/conversations/c1.db`), "what was said");
+    clear();
+    expect(readFileSync(join(isolatedHome, CLI, "conversations", "c1.db"), "utf8")).toBe("what was said");
+  });
+
+  it("keeps a sign-in that agy renewed, and nothing else of the turn's own", () => {
+    const { usersHome, isolatedHome, inHome, read, clear } = opened({ [SIGN_IN]: "the old one", ".gemini/GEMINI.md": "mine" });
+    expect(read(SIGN_IN)).toBe("the old one");
+    // As agy writes it: a new file, moved to where the link was.
+    writeFileSync(inHome(`${SIGN_IN}.tmp`), "a new one", { mode: 0o600 });
+    renameSync(inHome(`${SIGN_IN}.tmp`), inHome(SIGN_IN));
+    mkdirSync(inHome(`${CLI}/mcp/factorify`), { recursive: true });
+    // It would be written over what another turn has in use by now.
+    writeFileSync(inHome(`${CLI}/conversation_summaries.db`), "a list of its own");
+    clear();
+    expect(readFileSync(join(usersHome, SIGN_IN), "utf8")).toBe("a new one");
+    expect((lstatSync(join(usersHome, SIGN_IN)).mode & 0o777).toString(8)).toBe("600");
+    expect(existsSync(inHome(""))).toBe(false);
+    expect(readdirSync(join(isolatedHome, ".gemini", "config"))).toEqual(["projects"]);
+    expect(readdirSync(join(usersHome, CLI)).sort()).toEqual(["antigravity-oauth-token", "brain", "conversations"]);
+  });
+});
+
 describe("Antigravity's sign-in", () => {
   // Without --no-browser, agy waits for a browser on the worker's own machine and never reads a code: the sign-in did not end.
   it("shows a link and waits for the code, whatever browser the worker's machine has", () => {
@@ -91,6 +176,17 @@ describe("Antigravity's output", () => {
     const ended = read(result);
     expect(ended.finalAssistantText).toBe(ANSWER);
     expect(ended.events).toContainEqual(expect.objectContaining({ itemType: "token_usage", usedTokens: 1245, reasoningTokens: 30 }));
+  });
+
+  it("reads what a tool was asked and what came of it, also when the call was refused", () => {
+    const shown = (line: object) => read(line).events;
+    const call = { itemId: "turn_1_tool_1", itemType: "mcp_tool_call", title: NAMED };
+    const [started] = shown(toolStep("ACTIVE"));
+    expect(started).toMatchObject({ ...call, status: "inProgress", detailText: "" });
+    expect(started?.payloadJson).toContain(`"input":${JSON.stringify(GIVEN_TOOL.input)}`);
+    expect(shown(toolStep("DONE", { output: "It costs 12 euros" }))).toMatchObject([{ ...call, status: "completed", detailText: "It costs 12 euros" }]);
+    const refused = { error: { type: "TOOL_ERROR", message: "permission check failed" } };
+    expect(shown(toolStep("ERROR", refused))).toMatchObject([{ ...call, status: "failed", detailText: "permission check failed" }]);
   });
 
   it("does not take what it said before an error for its answer", async () => {

@@ -1,16 +1,20 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { acpSetting, acpStandIn, ANSWER, describeProvider, failureOf, type RequestChanges, type SessionConfigOption, type SessionUpdate, type ToolCallUpdate, tryTurn } from "@factorify/provider-testing";
-import { boundedTurn } from "@factorify/provider-core";
-import { Effect } from "effect";
+import { acpSetting, acpStandIn, ANSWER, describeProvider, failureOf, GIVEN_TOOL, type RequestChanges, type SessionConfigOption, type SessionUpdate, type ToolCallUpdate, tryTurn } from "@factorify/provider-testing";
+import { boundedTurn, type TurnTool } from "@factorify/provider-core";
+import { Effect, Option, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { type AcpAgent, acpProvider } from "./index";
+
+const decodeAsked = Schema.decodeUnknownOption(Schema.Struct({ example: Schema.Struct({ server: Schema.String, tool: Schema.String }) }));
+/** How this agent says which tool it asks leave for. */
+const about = (server: string, tool: string) => ({ _meta: { example: { server, tool } } });
 
 const agent: AcpAgent = {
   info: { id: "example", displayName: "Example", protocol: "example-acp", defaultModel: "auto" },
   bin: "example",
   args: ["acp"],
-  tools: false,
+  tools: { by: "session", asked: (meta) => Option.getOrUndefined(decodeAsked(meta))?.example },
   homeVariable: undefined,
   safeguards: [],
   signIn: { hosts: [], command: "example login", status: () => Effect.succeed({ oauthStatus: "unknown", oauthAccount: null }) },
@@ -20,36 +24,55 @@ type Plan = Parameters<typeof acpStandIn>[0];
 /** What the agent does that the protocol does not have. */
 type Odd = Parameters<typeof acpStandIn>[1];
 
-const turn = (plan: Plan, changes?: RequestChanges, odd?: Odd) => tryTurn(provider, acpStandIn(plan, odd), "answers", changes);
+const standIn = (plan: Plan = {}, odd?: Odd) => acpStandIn({ toolAsk: { toolCall: { title: "Look up a price" }, ...about("factorify", GIVEN_TOOL.name) }, ...plan }, odd);
+const turn = (plan: Plan, changes?: RequestChanges, odd?: Odd) => tryTurn(provider, standIn(plan, odd), "answers", changes);
 const endOf = async (plan: Plan, changes?: RequestChanges) => (await turn(plan, changes)).run();
 const say = (text: string, messageId?: string): SessionUpdate => ({ sessionUpdate: "agent_message_chunk", ...(messageId ? { messageId } : {}), content: { type: "text", text } });
 const cost = (amount: number): SessionUpdate => ({ sessionUpdate: "usage_update", used: 100, size: 1000, cost: { amount, currency: "USD" } });
 
-describeProvider(provider, acpStandIn(), acpSetting);
+describeProvider(provider, standIn(), acpSetting);
+
+const OPTIONS = (["allow_once", "allow_always", "reject_once"] as const).map((kind) => ({ optionId: `id-${kind}`, name: kind, kind }));
+const leave = (toolCall: ToolCallUpdate, besides: Partial<ReturnType<typeof about>> & { readonly options?: typeof OPTIONS } = {}) => ({
+  method: "session/request_permission" as const,
+  params: { toolCall: { title: "x", ...toolCall }, options: OPTIONS, ...besides },
+});
+/** What it was told of each thing it asked, by the option that was chosen. */
+const chosen = (seen: string): ReadonlyArray<string | undefined> =>
+  [...seen.matchAll(/"id":"ask-\d+","result":\{"outcome":\{"outcome":"\w+"(?:,"optionId":"id-(\w+)")?/g)].map(([, option]) => option);
 
 // Each test starts several programs, which takes long on a busy machine.
 describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, () => {
-  it("is answered at once when it asks for leave, and offered no tools of ours", async () => {
-    const options = (["allow_once", "allow_always", "reject_once"] as const).map((kind) => ({ optionId: `id-${kind}`, name: kind, kind }));
-    const leave = (toolCall: ToolCallUpdate, offered = options) => ({
-      method: "session/request_permission" as const,
-      params: { toolCall: { title: "x", ...toolCall }, options: offered },
-    });
+  it("is answered at once when it asks for leave, and is not lent our own view of the files", async () => {
     const trial = await turn({
       asks: [
         leave({ toolCallId: "a", kind: "read", locations: [{ path: "notes.md" }] }),
         leave({ toolCallId: "b", kind: "execute" }),
-        leave({ toolCallId: "c", kind: "execute" }, []),
+        leave({ toolCallId: "c", kind: "execute" }, { options: [] }),
         { method: "fs/read_text_file", params: { path: "/etc/hosts" } },
       ],
     });
     writeFileSync(join(trial.workspacePath, "notes.md"), "mine");
     expect(await trial.run()).toMatchObject({ _tag: "Success" });
-    const seen = trial.seen();
-    expect(seen).toContain('"id":"ask-0","result":{"outcome":{"outcome":"selected","optionId":"id-allow_once"}}');
-    expect(seen).toContain('"id":"ask-1","result":{"outcome":{"outcome":"selected","optionId":"id-reject_once"}}');
-    expect(seen).toContain('"id":"ask-2","result":{"outcome":{"outcome":"cancelled"}}');
-    expect(seen).toMatch(/"id":"ask-3","error":\{"code":-32601/);
+    expect(chosen(trial.seen())).toEqual(["allow_once", "reject_once", undefined]);
+    expect(trial.seen()).toMatch(/"id":"ask-3","error":\{"code":-32601/);
+  });
+
+  it("can be lent tools by message, all in one conversation, and does not answer with what it said before", async () => {
+    const byMessage = acpProvider({ ...agent, tools: { by: "messages" } });
+    const lent = async (answer: string) => {
+      let calls = 0;
+      const tool: TurnTool = { name: GIVEN_TOOL.name, description: "", inputSchema: { type: "object" }, call: () => Effect.sync(() => ({ text: answer, isError: (calls += 1) > 1 })) };
+      const trial = await tryTurn(byMessage, standIn(), "uses a tool", { tools: [tool] });
+      const ended = await trial.run();
+      expect(trial.seen().match(/"method":"session\/(?:new|prompt)"/g)).toEqual(['"method":"session/new"', '"method":"session/prompt"', '"method":"session/prompt"']);
+      expect(trial.seen()).toContain('"mcpServers":[]');
+      expect(calls).toBe(1);
+      return ended;
+    };
+    expect(await lent("It costs 12 euros")).toMatchObject({ success: { text: "It costs 12 euros", nativeSessionId: "conv-new" } });
+    // It says nothing to that, and what it said before was a call.
+    expect(failureOf(await lent(""))).toMatchObject({ reason: "failed", message: "Example ended without an answer" });
   });
 
   it("answers with its last message, not with what it said between its tools", async () => {
@@ -238,5 +261,72 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
 
   it("is signed out when it wants a sign-in that was never named", async () => {
     expect(await endOf({ wantsAuthentication: true })).toMatchObject({ failure: { reason: "signed_out", retryable: false } });
+  });
+});
+
+describe("the tools of a turn, for an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, () => {
+  const tools: ReadonlyArray<TurnTool> = [
+    { name: GIVEN_TOOL.name, description: "The price of a product", inputSchema: { type: "object" }, call: () => Effect.succeed({ text: "12 euros", isError: false }) },
+  ];
+  const using = (plan: Plan, changes?: RequestChanges) => tryTurn(provider, standIn(plan), "uses a tool", { tools, ...changes });
+
+  // @spec INV-WF-057
+  it("are at a server that it is told of when its conversation opens, whichever way that is, and in no other turn", async () => {
+    const conversation = { nativeSessionId: "conv-1" };
+    const resumes = { loadSession: true, mcpCapabilities: { http: true }, sessionCapabilities: { resume: {} } };
+    const ways: ReadonlyArray<readonly [string, Plan, RequestChanges]> = [["session/new", {}, {}], ["session/load", {}, { conversation }], ["session/resume", { capabilities: resumes }, { conversation }]];
+    for (const [method, plan, changes] of ways) {
+      const trial = await using(plan, changes);
+      expect(await trial.run(), method).toMatchObject({ _tag: "Success", success: { text: "12 euros" } });
+      const { url, token } = trial.toolServer?.() ?? expect.unreachable();
+      const server = { type: "http", name: "factorify", url, headers: [{ name: "Authorization", value: `Bearer ${token}` }] };
+      const opening = trial.seen().split("\n").filter((line) => line.includes(`"method":"${method}"`));
+      expect(opening).toHaveLength(1);
+      expect(opening[0]).toContain(`"mcpServers":${JSON.stringify([server])}`);
+      const without = await turn(plan, changes);
+      expect(await without.run()).toMatchObject({ _tag: "Success" });
+      expect(without.seen()).toContain('"mcpServers":[]');
+    }
+  });
+
+  it("are the only ones it may call, and only while they are lent", async () => {
+    const title = "factorify: look_up_price";
+    const asks = [
+      leave({ toolCallId: "a", title }, about("factorify", "look_up_price")),
+      leave({ toolCallId: "b", title }, about("factorify", "delete_everything")),
+      leave({ toolCallId: "c", title }, about("elsewhere", "look_up_price")),
+      // The words are for a person. A command can be worded like this too.
+      leave({ toolCallId: "d", title, kind: "other" }),
+      leave({ toolCallId: "e", title: "rm notes.md", kind: "execute" }),
+    ];
+    const trial = await using({ asks });
+    expect(await trial.run()).toMatchObject({ _tag: "Success", success: { text: "12 euros" } });
+    expect(chosen(trial.seen())).toEqual(["allow_once", "reject_once", "reject_once", "reject_once", "reject_once"]);
+    const without = await turn({ asks });
+    await without.run();
+    expect(chosen(without.seen())).toEqual(asks.map(() => "reject_once"));
+  });
+
+  // @spec INV-WF-056
+  it("are refused before it is asked anything when it does not say that it takes them", async () => {
+    for (const capabilities of [{ loadSession: true }, { loadSession: true, mcpCapabilities: { sse: true } }]) {
+      const trial = await using({ capabilities });
+      const failure = failureOf(await trial.run());
+      expect(failure).toMatchObject({ reason: "unsupported", retryable: false });
+      expect(failure.message).toContain("Example");
+      expect(trial.seen()).not.toContain("session/new");
+      expect(await endOf({ capabilities })).toMatchObject({ _tag: "Success" });
+    }
+  });
+
+  it("are reached past a proxy, which would be given their token", async () => {
+    const env = { HTTP_PROXY: "http://proxy.test:8080", NO_PROXY: "intranet.test" };
+    const trial = await using({}, { env });
+    await trial.run();
+    expect(trial.seen()).toContain('"NO_PROXY":"intranet.test,127.0.0.1"');
+    expect(trial.seen()).not.toContain("FACTORIFY_TOOLS");
+    const without = await turn({}, { env });
+    await without.run();
+    expect(without.seen()).toContain('"NO_PROXY":"intranet.test"');
   });
 });

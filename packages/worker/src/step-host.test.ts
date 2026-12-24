@@ -565,20 +565,6 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect(ledger.total()).toBe(42);
   }));
 
-  // @spec INV-WF-056
-  it.effect("asks nothing of an agent that cannot be given the step's tools, and says which one it is", () => Effect.gen(function* () {
-    const bin = tempDir();
-    fakeProgram(bin, "agy", [`touch "${bin}/started"`]);
-    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
-    const { step } = yield* claimed({ agents: ["agent:agy"] });
-    const { askAgent } = yield* step("draft");
-    const lookUp = { name: "look_up", description: "", inputSchema: { type: "object" }, call: () => Effect.die("never called") };
-    const refused = yield* Effect.flip(askAgent({ instanceId: "agy", prompt: "Go", tools: [lookUp] }));
-    expect(refused).toMatchObject({ signature: "agent_setting_unsupported", message: "Antigravity (agy) cannot be given the tools of a step (look_up)" });
-    expect(refused.retryable).toBeUndefined();
-    expect(existsSync(join(bin, "started"))).toBe(false);
-  }));
-
   it.live("stops the agent, and writes nothing more, once the step is interrupted", () => Effect.gen(function* () {
     const mark = join(tempDir(), "late");
     fakeClaude(`sleep 5; touch "${mark}"`);

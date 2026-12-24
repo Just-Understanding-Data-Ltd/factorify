@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import type { AgentProcess, AgentProvider, ProviderCapabilities, ProviderInfo, ProviderInstance, TurnRequest, TurnResult } from "./contract";
 import { TurnFailure } from "./contract";
 import { type AgentVariables, agentEnvironment, configuredKey, type IsolatedHome, noOtherAddress, type ProgramSignIn, programSignIn } from "./environment";
-import { reasonOf, toolsRefused, turnFailure } from "./failure";
+import { reasonOf, turnFailure } from "./failure";
 import { isInstalled, modelsFolder } from "./files";
 import { modelsPerInstance } from "./instance";
 import { type OptionDescriptor, type ProviderLimit, type ProviderModel, settingsFor, type TurnSettings } from "./model";
@@ -47,6 +47,12 @@ interface Question<Answer> {
   readonly read: (stdout: string) => Answer | undefined;
 }
 
+/** The home of an agent for one turn, which may be the turn's own. */
+export interface TurnHome extends IsolatedHome {
+  /** Does away with what was made for this turn alone, once its program is gone. */
+  readonly clear?: (() => void) | undefined;
+}
+
 interface AgentProgram extends AgentVariables, ProgramFacts {
   /** Which models it has. */
   readonly listModels?: Question<ReadonlyArray<ProviderModel>>;
@@ -54,7 +60,7 @@ interface AgentProgram extends AgentVariables, ProgramFacts {
   readonly limits?: Question<ReadonlyArray<ProviderLimit>>;
   readonly turn: (turn: CliTurn) => Pick<AgentProcess, "args" | "stdinText">;
   /** A home for background use, seeded from the user's own; absent when the program needs the real one. */
-  readonly isolateHome?: (realHome: string, isolatedHome: string) => IsolatedHome;
+  readonly isolateHome?: (realHome: string, isolatedHome: string, tools?: ToolServer) => TurnHome;
 }
 
 /** A program whose turn is over when it exits. */
@@ -76,9 +82,9 @@ export interface TalkingAgent extends AgentProgram {
 }
 
 /** The program that runs one turn, with settings its model is known to take. */
-export const turnProcess = (agent: AgentProgram, request: TurnRequest, settings: TurnSettings = {}, tools?: ToolServer): AgentProcess => {
+export const turnProcess = (agent: AgentProgram, request: TurnRequest, settings: TurnSettings = {}, tools?: ToolServer): AgentProcess & Pick<TurnHome, "clear"> => {
   const { setup, host, model, prompt, conversation } = request;
-  const isolated = agent.isolateHome?.(host.home, host.isolatedHome);
+  const isolated = agent.isolateHome?.(host.home, host.isolatedHome, tools);
   const command = agent.turn({
     model: agent.chosenModel(model),
     settings,
@@ -91,7 +97,7 @@ export const turnProcess = (agent: AgentProgram, request: TurnRequest, settings:
     toolConfig: isolated?.toolConfig,
   });
   const env = agentEnvironment(agent, setup, host.env, isolated);
-  return { bin: setup.binaryPath || agent.bin, ...command, env: tools ? tools.within(env) : env };
+  return { bin: setup.binaryPath || agent.bin, ...command, env: tools ? tools.within(env) : env, clear: isolated?.clear };
 };
 
 /** Why a program that could not be started or that ended early failed its turn. */
@@ -192,13 +198,40 @@ export const programProvider = (
     fallbackOptions,
     runTurn: (request) =>
       Effect.gen(function* () {
-        const refused = capabilities.tools ? undefined : toolsRefused(displayName, request.tools);
-        if (refused) return yield* refused;
         const settings = yield* settingsFor({ displayName, models: models(request), fallbackOptions }, program.chosenModel(request.model), request);
         return yield* withTools(displayName, request.tools, (tools) => program.converse(request, settings, tools));
       }),
   };
 };
+
+/** Run a turn's program to its end, making out what it says. */
+const converseWith = (agent: CliAgent | TalkingAgent, request: TurnRequest, process: AgentProcess): Effect.Effect<TurnResult, TurnFailure> =>
+  Effect.gen(function* () {
+    const { displayName } = agent.info;
+    const log = makeTurnLog(request.onOutput);
+    let seq = 0;
+    let input: ProcessInput | undefined;
+    let isOver = false;
+    const lines = lineReader((line) => {
+      seq += 1;
+      if ("readLine" in agent) return log.add(agent.readLine(line, request.turnId, seq));
+      const { reply, isOver: ends, ...output } = agent.hear(line, request.turnId, seq);
+      log.add(output);
+      if (reply !== undefined) input?.write(reply);
+      if (!ends) return;
+      isOver = true;
+      input?.end();
+    });
+    const end = yield* runProcess({
+      process,
+      cwd: request.workspacePath,
+      onStdout: lines.push,
+      onStart: "hear" in agent ? (opened) => (input = opened) : undefined,
+    });
+    lines.end();
+    const outcome = "hear" in agent ? talkOutcome(displayName, process.bin, end, log, isOver) : turnOutcome(displayName, process.bin, end, log);
+    return outcome instanceof TurnFailure ? yield* outcome : outcome;
+  });
 
 export const cliProvider = (agent: CliAgent | TalkingAgent): AgentProvider => {
   const { displayName } = agent.info;
@@ -208,31 +241,10 @@ export const cliProvider = (agent: CliAgent | TalkingAgent): AgentProvider => {
     listModels: agent.listModels ? askProgram(agent, agent.listModels, "did not list its models") : () => Effect.succeed([]),
     limits: agent.limits && askProgram(agent, agent.limits, "did not say what is left of its limits"),
     converse: (request, settings, tools) =>
-      Effect.gen(function* () {
-        const process = yield* prepared(displayName, () => turnProcess(agent, request, settings, tools));
-        const log = makeTurnLog(request.onOutput);
-        let seq = 0;
-        let input: ProcessInput | undefined;
-        let isOver = false;
-        const lines = lineReader((line) => {
-          seq += 1;
-          if ("readLine" in agent) return log.add(agent.readLine(line, request.turnId, seq));
-          const { reply, isOver: ends, ...output } = agent.hear(line, request.turnId, seq);
-          log.add(output);
-          if (reply !== undefined) input?.write(reply);
-          if (!ends) return;
-          isOver = true;
-          input?.end();
-        });
-        const end = yield* runProcess({
-          process,
-          cwd: request.workspacePath,
-          onStdout: lines.push,
-          onStart: "hear" in agent ? (opened) => (input = opened) : undefined,
-        });
-        lines.end();
-        const outcome = "hear" in agent ? talkOutcome(displayName, process.bin, end, log, isOver) : turnOutcome(displayName, process.bin, end, log);
-        return outcome instanceof TurnFailure ? yield* outcome : outcome;
-      }),
+      Effect.acquireUseRelease(
+        prepared(displayName, () => turnProcess(agent, request, settings, tools)),
+        (process) => converseWith(agent, request, process),
+        ({ clear }) => Effect.ignore(Effect.try(() => clear?.()), { log: "Warn" }),
+      ),
   });
 };

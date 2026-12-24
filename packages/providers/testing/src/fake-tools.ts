@@ -1,18 +1,19 @@
 /** Has a fake program use the tools of its turn, found where the real program is told of them. */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as Schema from "effect/Schema";
-import { args, written } from "./fake-record.ts";
+import type { SessionServer } from "./acp-plan.ts";
+import { args, note, written } from "./fake-record.ts";
 
 const NAME = "factorify";
 
-interface Given {
+export interface Given {
   readonly url: string;
   readonly authorization: string;
-  /** Whether the agent may call a tool without asking. */
-  readonly allows: (tool: string) => boolean;
+  /** Whether the agent may call a tool: its settings say so, or whoever it asks. */
+  readonly allows: (tool: string) => boolean | Promise<boolean>;
 }
 
 const decode = <A, I>(schema: Schema.Codec<A, I>) => Schema.decodeUnknownSync(Schema.fromJsonString(schema));
@@ -75,10 +76,31 @@ const fromOpenCode = (): Given | undefined => {
   );
 };
 
-const given = (): Given | undefined => {
+const AntigravityServers = Schema.Struct({
+  mcpServers: Schema.Record(Schema.String, Schema.Struct({ serverUrl: Schema.String, headers: Schema.Struct({ Authorization: Schema.String }) })),
+});
+const AntigravitySettings = Schema.Struct({ permissions: Schema.Struct({ allow: Schema.Array(Schema.String) }) });
+/** Antigravity reads one from a file in its home, and fills in nothing. A call that its settings do not allow is refused. */
+const fromAntigravity = (): Given | undefined => {
+  const file = join(variable("HOME"), ".gemini", "config", "mcp_config.json");
+  const server = existsSync(file) ? decode(AntigravityServers)(readFileSync(file, "utf8")).mcpServers[NAME] : undefined;
+  if (server === undefined) return undefined;
+  const settings = after("--settings");
+  const allowed = settings === undefined ? [] : decode(AntigravitySettings)(readFileSync(settings, "utf8")).permissions.allow;
+  return { url: server.serverUrl, authorization: server.headers.Authorization, allows: (tool) => allowed.includes(`mcp(${NAME}/${tool})`) };
+};
+
+/** The server a conversation was opened with, as the Agent Client Protocol has it. Such an agent asks before each call. */
+export const fromSession = (servers: ReadonlyArray<SessionServer>, allows: Given["allows"]): Given | undefined => {
+  const server = servers.find(({ name }) => name === NAME);
+  return server && { url: server.url, authorization: server.headers.find(({ name }) => name === "Authorization")?.value ?? "", allows };
+};
+
+/** The server that the program was told of as it was started. */
+export const given = (): Given | undefined => {
   const config = after("--mcp-config");
   if (config !== undefined) return fromClaude(config);
-  return fromCodex() ?? fromPi() ?? (variable("XDG_CONFIG_HOME") ? fromOpenCode() : undefined);
+  return fromCodex() ?? fromPi() ?? (variable("XDG_CONFIG_HOME") ? fromOpenCode() : fromAntigravity());
 };
 
 const Reply = Schema.Struct({
@@ -100,14 +122,16 @@ export const wantedTool = () => {
   return wanted === undefined ? undefined : decode(Schema.Struct({ name: Schema.String, input: Schema.JsonObject }))(wanted);
 };
 
-/** What the wanted tool told the agent, or why it could not be called. Undefined when none is wanted. */
-export const answerOfTool = async (): Promise<string | undefined> => {
+/**
+ * What the wanted tool told the agent, or why it could not be called. Undefined when none is wanted. `server` is
+ * one that the agent was told of since it was started.
+ */
+export const answerOfTool = async (server = given()): Promise<string | undefined> => {
+  if (server !== undefined) note("server", `${JSON.stringify({ url: server.url, token: server.authorization.replace(/^Bearer /, "") })}\n`);
   const wanted = wantedTool();
   if (wanted === undefined) return undefined;
   const { name, input } = wanted;
-  const server = given();
   if (server === undefined) return "It was given no tools";
-  if (!server.allows(name)) return `It may not call ${name}`;
 
   let session: string | null = null;
   const send = async (message: Schema.JsonObject): Promise<string> => {
@@ -134,6 +158,7 @@ export const answerOfTool = async (): Promise<string | undefined> => {
   await send({ method: "notifications/initialized" });
   const { tools = [] } = await ask(2, "tools/list", {});
   if (!tools.some((tool) => tool.name === name)) return `There is no tool ${name}`;
+  if (!(await server.allows(name))) return `It may not call ${name}`;
   const { content = [] } = await ask(3, "tools/call", { name, arguments: input });
   return content.map(({ text }) => text).join("");
 };

@@ -77,7 +77,7 @@ const serve = async (respond: Respond, models: (response: ServerResponse) => voi
   return { setup: { baseUrl: `${url}/v1/` }, seen: () => seen, starts: () => starts, isRunning: () => open.size > 0 };
 };
 
-describeProvider(openAiCompatProvider, (scene) => serve(SCENES[scene]), (_id, value) => `"reasoning_effort":"${String(value)}"`);
+describeProvider(openAiCompatProvider, (scene) => serve(SCENES[scene]), (_id, value) => `"reasoning_effort":"${String(value)}"`, { connects: false });
 
 describe("an OpenAI-compatible service", () => {
   // Its turns used to run pi with the key and without the address, so a key meant for one
@@ -196,8 +196,8 @@ describe("an OpenAI-compatible service", () => {
     it("stops a model that never stops calling them", async () => {
       const respond: Respond = (response) => response.end(data(...calls("c1", "one", "{}"), ended("tool_calls")) + DONE);
       const trial = await tryTurn(openAiCompatProvider, () => serve(respond), "answers", { tools: [says("one")] });
-      expect(await trial.run()).toMatchObject({ failure: { reason: "failed", message: "The model was still calling tools after 50 answers" } });
-      expect(trial.starts()).toBe(50);
+      expect(await trial.run()).toMatchObject({ failure: { reason: "failed", message: "The model was still calling tools after 300 answers" } });
+      expect(trial.starts()).toBe(300);
     });
   });
 

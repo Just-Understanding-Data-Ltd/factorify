@@ -17,12 +17,13 @@ const cursorAgent: AcpAgent = {
   info: cursorInfo,
   bin: "cursor-agent",
   args: ["acp"],
-  tools: false,
   homeVariable: "CURSOR_CONFIG_DIR",
   keyVariable: "CURSOR_API_KEY",
   authMethodId: "cursor_login",
   // Its default mode edits files and runs allowed commands without asking.
   safeguards: [{ id: "mode", value: "ask" }],
+  // In that mode it sees the tools of a server and cannot call them: it would answer without them, as if it had looked.
+  tools: { by: "messages" },
   signIn: {
     loginArgs: ["login"],
     hosts: ["cursor.com"],

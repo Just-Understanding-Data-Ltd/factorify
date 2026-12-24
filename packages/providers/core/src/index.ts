@@ -7,4 +7,5 @@ export * from "./limits";
 export * from "./model";
 export * from "./stop";
 export * from "./stream-line";
+export * from "./tool-calls";
 export * from "./turn-log";

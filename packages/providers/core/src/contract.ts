@@ -27,8 +27,6 @@ export interface ProviderCapabilities {
   readonly resume: boolean;
   /** Continues a copy and leaves the original alone. One that cannot starts a new conversation instead. */
   readonly fork: boolean;
-  /** Lets the agent call the tools a turn brings, and nothing more than before. One that cannot fails a turn that has some. */
-  readonly tools: boolean;
 }
 
 /** What the operator set for a provider. */
@@ -88,6 +86,7 @@ export interface TurnRequest extends ProviderInstance, WantedSettings {
   readonly conversation?: { readonly nativeSessionId: string; readonly fork?: boolean | undefined; readonly total?: ConversationTotal | undefined } | undefined;
   /** What was said before, oldest first, for a provider that keeps no conversation itself. */
   readonly history?: ReadonlyArray<ChatMessage> | undefined;
+  /** What the agent may call besides, and nothing more than without them. */
   readonly tools?: ReadonlyArray<TurnTool> | undefined;
   /** The folder the agent works in. It must exist. */
   readonly workspacePath: string;
@@ -123,7 +122,7 @@ export type TurnFailureReason =
   | "signed_out"
   /** The model or its service would not do what was asked. */
   | "refused"
-  /** The model does not take a setting the turn asked for, or the agent takes no tools. The message names what it takes. */
+  /** The model does not take a setting the turn asked for, or this version of the agent takes no tools. The message says what would do. */
   | "unsupported"
   /** The program ended early, or could not be started. */
   | "crashed"

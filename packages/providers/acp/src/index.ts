@@ -6,12 +6,12 @@
 import {
   type AgentProvider,
   checkSettings,
+  lendByMessage,
   makeTurnLog,
   modelsPerInstance,
   type ProviderInfo,
   type ProviderInstance,
   type ProviderModel,
-  toolsRefused,
   type TurnFailure,
   turnFailure,
   type TurnLog,
@@ -28,14 +28,16 @@ import {
   type IsolatedHome,
   modelsFolder,
   noOtherAddress,
+  pastProxies,
   prepared,
   type ProgramSignIn,
   programSignIn,
+  TOOL_SERVER,
   type ToolServer,
   withConnection,
   withTools,
 } from "@factorify/provider-core/node";
-import { Clock, Effect, Fiber, Option } from "effect";
+import { Clock, Effect, Fiber, Option, type Schema } from "effect";
 import { type Connection, type Listener, makeConnection } from "./connection";
 import { optionFor, type PermissionPolicy, readWorkspaceOnly } from "./permissions";
 import { sessionsOf } from "./session";
@@ -45,17 +47,25 @@ import { decodePermission, decodePromptEnd } from "./wire";
 
 export { type PermissionAsk, type PermissionPolicy, readWorkspaceOnly } from "./permissions";
 
+/** How an agent comes by the tools of its turn. */
+export type ToolAccess =
+  /** It connects to their server by settings of its own, which also allow them: see `isolateHome`. */
+  | { readonly by: "settings" }
+  /**
+   * It is told of their server when its conversation opens, and asks for leave before each call. `asked` finds the tool
+   * that a request is about in its `_meta`, where the agent's program says it. The title is no proof of anything: it is
+   * words for a person, and those of a command can be the command itself.
+   */
+  | { readonly by: "session"; readonly asked: (meta: Schema.Json | undefined) => { readonly server: string; readonly tool: string } | undefined }
+  /** It calls no tool of a server, or not in the mode it has to work in: it asks for each call in what it says. */
+  | { readonly by: "messages" };
+
 export interface AcpAgent {
   readonly info: ProviderInfo;
   readonly bin: string;
   /** What starts it as an Agent Client Protocol server. */
   readonly args: ReadonlyArray<string>;
-  /**
-   * Whether it can be lent tools. The protocol has a way to, but a request for permission names a tool only
-   * in words for a person, so an agent that asks before each call cannot be allowed ours and nothing more.
-   * One that can connects to them by its own settings, which allow them: see `isolateHome`.
-   */
-  readonly tools: boolean;
+  readonly tools: ToolAccess;
   readonly signIn: ProgramSignIn;
   /** The variable that points it at another settings folder. */
   readonly homeVariable: string | undefined;
@@ -86,10 +96,20 @@ const stoppedShort = (stopReason: string, log: TurnLog): TurnFailure | undefined
   return turnFailure("failed", `The agent stopped before it was done (${stopReason})`, { ...log.facts(), said });
 };
 
+/** Whether a request for leave is about a tool of the server that its conversation was told of. */
+const isAboutLentTool = ({ tools }: AcpAgent, lent: ToolServer | undefined, meta: Schema.Json | undefined): boolean => {
+  const asked = tools.by === "session" ? tools.asked(meta) : undefined;
+  return lent !== undefined && asked?.server === TOOL_SERVER && lent.names.includes(asked.tool);
+};
+
 /** Open the conversation, set it up and put the prompt to it. */
-const converse = (agent: AcpAgent, request: TurnRequest, link: Connection, updates: UpdateReader, log: TurnLog): Effect.Effect<TurnResult, TurnFailure> => {
+const converse = (
+  agent: AcpAgent,
+  request: TurnRequest,
+  { link, updates, log, lent }: { readonly link: Connection; readonly updates: UpdateReader; readonly log: TurnLog; readonly lent: ToolServer | undefined },
+): Effect.Effect<TurnResult, TurnFailure> => {
   const { displayName } = agent.info;
-  const { ask, understood, greet, start, reopen, chooseModel, applySettings, applySafeguards } = sessionsOf(agent, link, log);
+  const { ask, understood, greet, start, reopen, chooseModel, applySettings, applySafeguards } = sessionsOf(agent, link, log, lent);
 
   const prepare = gettingReady(displayName, Effect.gen(function* () {
     const can = yield* greet;
@@ -117,17 +137,20 @@ const converse = (agent: AcpAgent, request: TurnRequest, link: Connection, updat
     const { id, isNew } = yield* prepare;
     updates.begin({ id, isNew });
     log.add({ nativeSessionId: id, events: [] });
-    const answering = yield* Effect.forkChild(ask("session/prompt", { sessionId: id, prompt: [{ type: "text", text: request.prompt }] }));
-    const answered = yield* Fiber.join(answering).pipe(
-      Effect.onInterrupt(() => {
-        link.notify("session/cancel", { sessionId: id });
-        return Fiber.await(answering).pipe(Effect.timeoutOption(GOODBYE));
-      }),
-    );
-    const { stopReason } = yield* understood("session/prompt", decodePromptEnd(answered));
-    const short = stoppedShort(stopReason, log);
-    if (short) return yield* short;
-    const text = log.answer();
+    const say = (prompt: string) =>
+      Effect.gen(function* () {
+        const answering = yield* Effect.forkChild(ask("session/prompt", { sessionId: id, prompt: [{ type: "text", text: prompt }] }));
+        const answered = yield* Fiber.join(answering).pipe(
+          Effect.onInterrupt(() => {
+            link.notify("session/cancel", { sessionId: id });
+            return Fiber.await(answering).pipe(Effect.timeoutOption(GOODBYE));
+          }),
+        );
+        const { stopReason } = yield* understood("session/prompt", decodePromptEnd(answered));
+        const short = stoppedShort(stopReason, log);
+        return short ? yield* short : updates.takeAnswer();
+      });
+    const text = yield* agent.tools.by === "messages" ? lendByMessage(request, log, say) : say(request.prompt);
     return text ? { ...log.facts(), text } : yield* turnFailure("failed", `${displayName} ended without an answer`, log.facts());
   });
 };
@@ -142,8 +165,9 @@ const withProgram = <A>(
 ): Effect.Effect<A, TurnFailure> =>
   Effect.gen(function* () {
     const { info, keyVariable } = agent;
+    const { tools } = place;
     const { isolated, cwd } = yield* prepared(info.displayName, () => ({
-      isolated: agent.isolateHome?.(host.home, host.isolatedHome, place.tools !== undefined),
+      isolated: agent.isolateHome?.(host.home, host.isolatedHome, tools !== undefined),
       cwd: place.cwd(),
     }));
     const env = agentEnvironment(
@@ -152,7 +176,8 @@ const withProgram = <A>(
       host.env,
       isolated,
     );
-    const process = { bin: setup.binaryPath || agent.bin, args: agent.args, env: place.tools ? place.tools.within(env) : env };
+    const connected = tools === undefined ? env : agent.tools.by === "settings" ? tools.within(env) : pastProxies(env);
+    const process = { bin: setup.binaryPath || agent.bin, args: agent.args, env: connected };
     const link = makeConnection(listener);
     return yield* withConnection({ displayName: info.displayName, process, cwd, log: place.log, link }, use(link, cwd));
   });
@@ -161,6 +186,7 @@ const answerTurn = (agent: AcpAgent, request: TurnRequest, tools: ToolServer | u
   Effect.suspend(() => {
     const { workspacePath } = request;
     const { permissions = readWorkspaceOnly } = agent;
+    const lent = agent.tools.by === "session" ? tools : undefined;
     const log = makeTurnLog(request.onOutput);
     const updates = makeUpdateReader(request.turnId);
     return withProgram(
@@ -176,19 +202,21 @@ const answerTurn = (agent: AcpAgent, request: TurnRequest, tools: ToolServer | u
           const asked = Option.getOrUndefined(decodePermission(params));
           if (asked === undefined) return { outcome: { outcome: "cancelled" } };
           const tool = { ...updates.toolCall(asked.toolCall.toolCallId), ...asked.toolCall };
-          const allowed = permissions({ kind: tool.kind, paths: (tool.locations ?? []).map(({ path }) => path), workspacePath });
+          const allowed =
+            isAboutLentTool(agent, lent, asked._meta) ||
+            permissions({ kind: tool.kind, paths: (tool.locations ?? []).map(({ path }) => path), workspacePath });
           const optionId = optionFor(allowed, asked.options);
           return { outcome: optionId === undefined ? { outcome: "cancelled" } : { outcome: "selected", optionId } };
         },
       },
-      (link) => converse(agent, request, link, updates, log),
+      (link) => converse(agent, request, { link, updates, log, lent }),
     );
   });
 
-const runTurn = (agent: AcpAgent, request: TurnRequest): Effect.Effect<TurnResult, TurnFailure> => {
-  const { displayName } = agent.info;
-  return (agent.tools ? undefined : toolsRefused(displayName, request.tools)) ?? withTools(displayName, request.tools, (tools) => answerTurn(agent, request, tools));
-};
+const runTurn = (agent: AcpAgent, request: TurnRequest): Effect.Effect<TurnResult, TurnFailure> =>
+  agent.tools.by === "messages"
+    ? answerTurn(agent, request, undefined)
+    : withTools(agent.info.displayName, request.tools, (tools) => answerTurn(agent, request, tools));
 
 /**
  * The models a new conversation offers. An agent tells a model's settings only once it is chosen, so
@@ -232,7 +260,7 @@ export const acpProvider = (agent: AcpAgent): AgentProvider => ({
   isPresent: isProgramHere(agent.bin),
   models: modelsPerInstance((instance) => listModels(agent, instance)),
   info: agent.info,
-  capabilities: { resume: true, fork: false, tools: agent.tools },
+  capabilities: { resume: true, fork: false },
   signIn: programSignIn(agent.bin, agent.homeVariable, agent.signIn),
   missingSetup: (setup) =>
     agent.keyVariable === undefined && configuredKey(setup) !== undefined

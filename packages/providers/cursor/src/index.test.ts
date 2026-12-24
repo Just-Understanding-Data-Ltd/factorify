@@ -5,7 +5,7 @@ import { cursorProvider, readStatus } from "./index";
 const modes = (...ids: ReadonlyArray<string>) => ({ modes: { currentModeId: "agent", availableModes: ids.map((id) => ({ id, name: id })) } });
 const standIn = acpStandIn({ session: modes("agent", "plan", "ask"), wantsAuthentication: true });
 
-describeProvider(cursorProvider, standIn, acpSetting);
+describeProvider(cursorProvider, standIn, acpSetting, { connects: false });
 
 describe("Cursor", { timeout: 30_000 }, () => {
   it("names its sign-in when asked, and works in the mode that changes nothing", async () => {
