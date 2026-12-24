@@ -51,20 +51,6 @@ export const toBanditState = (arm: FactoryArm): TwoLevelArmState => {
   };
 };
 
-/**
- * A pinned arm of this factory, found by id or slug, with its config (the run's treatment).
- * "default", "auto" and unknown arms give undefined.
- */
-const lookupPinnedArm = (
-  db: ControlPlaneSqlite,
-  factoryId: string,
-  armRef: string,
-): { readonly id: string; readonly config: Schema.JsonObject } | undefined => {
-  if (armRef === "default" || armRef === "auto") return undefined;
-  const row = db.select({ id: banditArms.id, config_json: banditArms.config_json }).from(banditArms).where(armNamed(factoryId, armRef)).limit(1).get();
-  return row ? { id: row.id, config: parseJsonObject(row.config_json) } : undefined;
-};
-
 /** An arm has its minimum share of so many runs. */
 const RUNS_THAT_SHARE = 100;
 
@@ -150,8 +136,8 @@ export const resolveRunArm = (
   recent?: ReadonlyArray<string>,
 ): RunArm => {
   if (armRef !== "auto") {
-    const pinned = lookupPinnedArm(db, factoryId, armRef);
-    return { armId: pinned?.id ?? armRef, config: pinned?.config ?? {}, why: { armSelectionReason: "pinned" } };
+    const pinned = armRef === "default" ? undefined : db.select(ARM).from(banditArms).where(armNamed(factoryId, armRef)).get();
+    return { armId: pinned?.id ?? armRef, config: parseJsonObject(pinned?.config_json), why: { armSelectionReason: "pinned" } };
   }
   const chosen = chooseArm(db, factoryId, pacing, { seed }, recent);
   if (!chosen) return { armId: "default", config: {}, why: { armSelectionReason: "fallback-no-active-arms" } };
@@ -248,19 +234,24 @@ export interface ArmEvidence {
 }
 
 /**
- * The part of an arm's evidence that some of its runs brought. Decay leaves an arm with less than its runs
- * earned, so the part is a share of what is left. As with decay, trials are whole, and the rest keeps its ratio to them.
+ * The evidence of an arm with only this many of its trials, which are whole. The rest keeps its ratio to them, so there are
+ * never more successes or rewards than trials, and a success costs what it did.
  */
-export const shareOfEvidence = ({ trials, successes, rewardSum, costMillicents }: ArmEvidence, share: number): ArmEvidence => {
-  const part = Math.round(trials * share);
-  const ratio = trials > 0 ? part / trials : 0;
+export const withTrials = ({ trials, successes, rewardSum, costMillicents }: ArmEvidence, left: number): ArmEvidence => {
+  const ratio = trials > 0 ? left / trials : 0;
   return {
-    trials: part,
-    successes: Math.min(part, Math.round(successes * ratio)),
-    rewardSum: Math.min(part, Math.round(rewardSum * ratio * 10_000) / 10_000),
-    costMillicents: Math.round(costMillicents * share),
+    trials: left,
+    successes: Math.min(left, Math.round(successes * ratio)),
+    rewardSum: Math.min(left, Math.round(rewardSum * ratio * 10_000) / 10_000),
+    costMillicents: Math.round(costMillicents * ratio),
   };
 };
+
+/** The part of an arm's evidence that some of its runs brought. Decay leaves an arm with less than its runs earned, so the part is a share of what is left. */
+export const shareOfEvidence = (evidence: ArmEvidence, share: number): ArmEvidence => ({
+  ...withTrials(evidence, Math.round(evidence.trials * share)),
+  costMillicents: Math.round(evidence.costMillicents * share),
+});
 
 /** Add to an arm what runs counted for it on another control plane. */
 export const addArmEvidence = (db: ControlPlaneSqlite, armId: string, { trials, successes, rewardSum, costMillicents }: ArmEvidence, at: string): void => {

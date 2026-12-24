@@ -25,7 +25,7 @@ export const listAnnotations = contract({
     /** How many match, on all pages. */
     total: Schema.Finite,
     ...PageEndFields,
-    /** Of everything that matches, not of this page. */
+    /** Of everything that matches, not of this page. A verdict that its reviewer changed since does not count. */
     alignment: JudgeAlignmentSchema,
   }),
 });

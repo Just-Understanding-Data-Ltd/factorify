@@ -343,6 +343,7 @@ CREATE INDEX IF NOT EXISTS idx_external_refs_system ON run_external_refs(system,
 CREATE INDEX IF NOT EXISTS idx_runs_lease ON factory_runs(status, lease_expires_at);
 CREATE INDEX IF NOT EXISTS idx_runs_status_keyset ON factory_runs(status, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_fac_keyset ON factory_runs(factory_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_arm ON factory_runs(factory_id, arm_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_journal_run ON workflow_journal(run_id, created_at ASC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_approvals_pending_unique
   ON approval_gates(run_id, gate_id) WHERE status = 'pending';

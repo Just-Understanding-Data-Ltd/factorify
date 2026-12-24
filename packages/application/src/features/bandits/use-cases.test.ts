@@ -141,7 +141,9 @@ describe("bandit use cases", () => {
     const ofThree = plans();
     for (const id of ["f4", "f5", "f6"]) await run(createBanditArm.run(deps, arm(id, "a")));
     expect(plans()).toEqual(ofThree);
-    expect(ofThree.filter((plan) => /^SCAN (?!(?:a|bandit_arms|factories) )/.test(plan))).toEqual([]);
+    expect(ofThree.filter((plan) => /^SCAN (?!(?:a|bandit_arms|factories|\(subquery-\d+\))(?: |$))/.test(plan))).toEqual([]);
+    // An arm with few runs must not cost a walk through all runs of its factory.
+    expect(new Set(ofThree.filter((plan) => plan.startsWith("SEARCH factory_runs ")))).toEqual(new Set(["SEARCH factory_runs USING INDEX idx_runs_arm (factory_id=? AND arm_id=?)"]));
   });
 
   it("selects only active arms and reports not_found when there are none", async () => {

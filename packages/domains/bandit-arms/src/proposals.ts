@@ -196,6 +196,12 @@ export const countUndecidedProposals = (db: ControlPlaneSqlite, factoryId: strin
 /** What a run has when it has ended with its work done or given up. */
 export const ENDING_EVENTS = ["passed", "failed", "rejected"].flatMap((status) => CLOSING_EVENTS[status] ?? []);
 
+/**
+ * The factory of an event, for a query of events that a factory has few of. The plus keeps SQLite from the index on
+ * factories: these queries are asked all the time, and would go through all that the factory ever did.
+ */
+const factoryOfEvent = sql`+${factoryEvents.factory_id}`;
+
 /** When a proposal was last made for this factory, or was last looked for and found to have nothing to learn from. */
 const lastLookedAt = (db: ControlPlaneSqlite, factoryId: string): string => {
   const made = db.select({ at: max(factoryRuns.created_at) }).from(factoryRuns).where(and(isProposal, asked("targetFactoryId", factoryId))).get()?.at ?? "";
@@ -203,8 +209,7 @@ const lastLookedAt = (db: ControlPlaneSqlite, factoryId: string): string => {
     db
       .select({ at: max(factoryEvents.occurred_at) })
       .from(factoryEvents)
-      // The plus keeps SQLite from the index on factories: this is asked all the time, and a factory has far more events than there are of these.
-      .where(and(eq(sql`+${factoryEvents.factory_id}`, factoryId), eq(factoryEvents.event_type, "gepa_proposal_skipped")))
+      .where(and(eq(factoryOfEvent, factoryId), eq(factoryEvents.event_type, "gepa_proposal_skipped")))
       .get()?.at ?? "";
   return made > skipped ? made : skipped;
 };
@@ -220,9 +225,10 @@ export const countRunsSinceProposal = (db: ControlPlaneSqlite, factoryId: string
     .from(factoryEvents)
     .where(
       and(
-        eq(factoryEvents.factory_id, factoryId),
         gt(factoryEvents.occurred_at, lastLookedAt(db, factoryId)),
-        reward ? recordedFor(reward) : inArray(factoryEvents.event_type, ENDING_EVENTS),
+        ...(reward
+          ? [eq(factoryOfEvent, factoryId), eq(factoryEvents.event_type, "metric_recorded"), recordedFor(reward)]
+          : [eq(factoryEvents.factory_id, factoryId), inArray(factoryEvents.event_type, ENDING_EVENTS)]),
       ),
     )
     .limit(most)

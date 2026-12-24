@@ -130,12 +130,9 @@ export const measuredRuns = (db: ControlPlaneSqlite, { factoryId, arm, formula, 
   }
 };
 
-/** The events of something being recorded that a formula counts. */
-export const recordedFor = (formula: RewardFormula): SQL | undefined =>
-  and(
-    eq(eventTypeInRun, "metric_recorded"),
-    inArray(inPayload("metricKey"), [...countedKeys(formula), ...(formula.scoreWeight > 0 ? [SCORE_METRIC] : [])]),
-  );
+/** Of the events of something being recorded (`metric_recorded`), those of what a formula counts. */
+export const recordedFor = (formula: RewardFormula): SQL =>
+  inArray(inPayload("metricKey"), [...countedKeys(formula), ...(formula.scoreWeight > 0 ? [SCORE_METRIC] : [])]);
 
 /**
  * When something was last recorded that these runs earn by. It goes by the event, since a measurement can be
@@ -151,6 +148,7 @@ export const lastRecordedFor = (db: ControlPlaneSqlite, formula: RewardFormula, 
       .where(
         and(
           inArray(factoryEvents.run_id, runs.map(({ id }) => id)),
+          eq(eventTypeInRun, "metric_recorded"),
           recordedFor(formula),
           // A score has no measurement to go by, and an event from before does not say which one it was.
           or(eq(inPayload("metricKey"), SCORE_METRIC), isNull(metricId), inArray(metricId, measurements)),

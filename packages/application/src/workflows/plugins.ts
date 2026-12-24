@@ -296,7 +296,7 @@ const withoutUnusableArms = (
     const warnings: Array<string> = [];
     const arms = yield* Effect.filter(plugin.arms, (arm) => {
       const factory = plugin.factories.find(({ id }) => id === arm.factoryId);
-      if (!factory?.workflow) return Effect.succeed(true);
+      if (!factory) return Effect.succeed(true);
       const config = parseJsonObject(arm.configJson);
       return checkArmAgents(factory.agents ?? [], config, providers).pipe(
         Effect.match({

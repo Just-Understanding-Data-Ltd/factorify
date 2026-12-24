@@ -276,7 +276,7 @@ export const runComparisons = sqliteTable(
     factory_id: text("factory_id").notNull(),
     a_run_id: text("a_run_id").notNull(),
     b_run_id: text("b_run_id").notNull(),
-    /** How many attempts each run had made by then, which tells whether it has gone on since. Null when it has, for a comparison from before this was kept. */
+    /** How many attempts each run had made by then, which tells whether it has gone on since. Null, in an older comparison, says that it has. */
     a_attempts: integer("a_attempts"),
     b_attempts: integer("b_attempts"),
     /** Null, like the two below, until it has been answered. */
@@ -363,6 +363,7 @@ export const factoryRuns = sqliteTable(
     index("idx_runs_lease").on(t.status, t.lease_expires_at),
     index("idx_runs_status_keyset").on(t.status, t.created_at, t.id),
     index("idx_runs_fac_keyset").on(t.factory_id, t.created_at, t.id),
+    index("idx_runs_arm").on(t.factory_id, t.arm_id, t.created_at, t.id),
     index("idx_runs_parent").on(t.parent_run_id, t.created_at),
     index("idx_runs_root").on(t.root_run_id, t.depth, t.created_at),
     // The DDL has COLLATE NOCASE here, which a Drizzle baseline migration would have to add.

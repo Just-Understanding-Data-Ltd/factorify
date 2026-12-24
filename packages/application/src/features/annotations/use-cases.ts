@@ -23,7 +23,6 @@ export const listAnnotations = useCase({
         total,
         hasMore,
         nextCursor: hasMore && last ? encodeKeysetCursor(last.createdAt, last.id) : null,
-        // Of everything that matches, not of this page.
         alignment: computeJudgeAlignment(judged),
       };
     }),

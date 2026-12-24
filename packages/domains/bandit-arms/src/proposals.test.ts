@@ -65,5 +65,10 @@ it("asks when a factory was last looked at, and what became of a proposal, witho
     "SEARCH factory_events USING INDEX idx_events_type (event_type=?)",
     "SEARCH factory_events USING INDEX idx_events_factory (factory_id=? AND occurred_at>?)",
   ]);
+  // Most of what a factory did is no metric, and it may never have had one.
+  expect(lookups(() => countRunsSinceProposal(db, "news", 10, { scoreWeight: 1, metrics: [{ metric: "hold", weight: 1 }] }))).toEqual([
+    "SEARCH factory_events USING INDEX idx_events_type (event_type=?)",
+    "SEARCH factory_events USING INDEX idx_events_type (event_type=? AND occurred_at>?)",
+  ]);
   expect(lookups(() => proposalsToCollect(db)).every((plan) => plan.includes("idx_events_run (run_id=?"))).toBe(true);
 });

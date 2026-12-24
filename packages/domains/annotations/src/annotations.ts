@@ -3,7 +3,8 @@
  * run did beside another one, or a remark. Every row has the same verdict, note and tags. What else a review
  * page asked for is in `data`, so each factory can have fields of its own.
  */
-import { and, desc, eq, gt, inArray, isNotNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, notExists, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Effect, Option } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeStrings, newId, parseJsonObject } from "@factorify/runtime";
 import type { Annotation, AnnotationVerdict, Remarks } from "@factorify/sdk/protocol";
@@ -111,6 +112,31 @@ export const lastVerdictOn = (
     .limit(1)
     .get();
 
+const later = alias(annotations, "later");
+
+/**
+ * Whether this is still what the person thinks. Each answer at a review is about work of its own, and only a verdict on
+ * the run once it was over changes it. What was sent back had been judged too, and was then done again.
+ */
+const stands = (db: ControlPlaneSqlite): SQL | undefined =>
+  or(
+    eq(annotations.verdict, "rewind"),
+    notExists(
+      db
+        .select({ id: later.id })
+        .from(later)
+        .where(
+          and(
+            eq(later.run_id, annotations.run_id),
+            eq(later.reviewer, annotations.reviewer),
+            isNull(later.review),
+            inArray(later.verdict, JUDGES_THE_RUN),
+            sql`(${later.created_at}, later.rowid) > (${annotations.created_at}, annotations.rowid)`,
+          ),
+        ),
+    ),
+  );
+
 /** The annotations service on the control-plane database. */
 export const makeAnnotations = (db: ControlPlaneSqlite) => ({
   /** A page of the annotations that match, newest first. */
@@ -145,7 +171,7 @@ export const makeAnnotations = (db: ControlPlaneSqlite) => ({
       };
     }),
 
-  /** How many match, and beside each verdict on a run by itself the judge's. */
+  /** How many match, and beside each verdict on a run by itself the judge's. One that its reviewer changed since is left out of these. */
   summary: (
     filter: AnnotationFilter,
   ): Effect.Effect<
@@ -157,7 +183,7 @@ export const makeAnnotations = (db: ControlPlaneSqlite) => ({
       judged: db
         .select({ runId: annotations.run_id, aiPassed: annotations.ai_passed, verdict: annotations.verdict })
         .from(annotations)
-        .where(and(matches(filter), isNotNull(annotations.ai_passed), inArray(annotations.verdict, JUDGES_THE_RUN)))
+        .where(and(matches(filter), isNotNull(annotations.ai_passed), inArray(annotations.verdict, JUDGES_THE_RUN), stands(db)))
         .all()
         .map(({ runId, aiPassed, verdict }) => ({ runId, aiPass: aiPassed === 1, humanPass: verdict === "good" })),
     })),

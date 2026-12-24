@@ -2,19 +2,17 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { factoryRuns, runActivities } from "@domains/factory-runs/schema";
 import { createRunActivitiesFactory, insertRuns } from "@domains/factory-runs/testing";
-import { rowBuilder } from "@factorify/testing";
 import { failureOf, openTestDb, run } from "@factorify/testing/testing";
 import { addArm, makeArms } from "./arms";
 import { measureArms } from "./proposal-evidence";
 import { recordArmTrial } from "./run-arm";
 import { banditArms } from "./schema";
-
-const buildArm = rowBuilder(banditArms);
+import { createBanditArmsFactory } from "./testing";
 
 const setup = (...given: ReadonlyArray<Partial<typeof banditArms.$inferInsert>>) => {
   const { raw, db } = openTestDb(banditArms, factoryRuns, runActivities);
   raw.exec("CREATE TABLE factories (id TEXT PRIMARY KEY, default_rubric_id TEXT); CREATE TABLE rubrics (id TEXT PRIMARY KEY, pass_threshold REAL)");
-  for (const row of given) db.insert(banditArms).values(buildArm({ factory_id: "news", ...row })).run();
+  for (const row of given) db.insert(banditArms).values(createBanditArmsFactory({ factory_id: "news", ...row })).run();
   const arm = (id: string) => db.select().from(banditArms).where(eq(banditArms.id, id)).get();
   return { raw, db, arms: makeArms(db), arm };
 };

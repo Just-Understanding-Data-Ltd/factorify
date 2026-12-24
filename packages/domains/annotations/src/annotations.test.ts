@@ -106,12 +106,12 @@ describe("annotations", () => {
     expect(second.annotations.at(-1)?.id).toBe(ids[3]);
   });
 
-  it("counts them, and compares every verdict with the judge's, whatever the page holds", async () => {
+  it("counts them, and compares verdicts with the judge's, whatever the page holds", async () => {
     const { service, say } = setup();
     say({ aiPassed: 1 });
-    say({ verdict: "rewind", aiPassed: 1 });
-    say({ verdict: "bad", aiPassed: 0 });
-    say({ verdict: "bad", aiPassed: null });
+    say({ verdict: "rewind", review: "cut", aiPassed: 1 });
+    say({ runId: "r2", verdict: "bad", aiPassed: 0 });
+    say({ runId: "r3", verdict: "bad", aiPassed: null });
     // These say nothing about whether the run is good.
     say({ verdict: "note", aiPassed: 1 });
     say({ verdict: "worse", comparison: "cmp_1", aiPassed: 1 });
@@ -120,5 +120,22 @@ describe("annotations", () => {
     expect(films.total).toBe(6);
     expect(films.judged.map(({ aiPass, humanPass }) => [aiPass, humanPass]).sort()).toEqual([[false, false], [true, false], [true, true]]);
     expect(await run(service.summary({}))).toMatchObject({ total: 7 });
+  });
+
+  it("compares the judge with what each person last said of a run, and with what was sent back before it was done again", async () => {
+    const { service, say } = setup();
+    const judged = async (filter: AnnotationFilter = {}) => (await run(service.summary(filter))).judged.map(({ humanPass }) => humanPass);
+    say({ verdict: "rewind", review: "cut", aiPassed: 1 });
+    say({ review: "cut", aiPassed: 1 });
+    expect(await judged()).toEqual([false, true]);
+    say({ verdict: "bad", aiPassed: 1 });
+    say({ verdict: "note", aiPassed: 1 });
+    say({ runId: "r2", aiPassed: 1 });
+    say({ reviewer: "bob", aiPassed: 1 });
+    expect(await judged({ runId: "r1", reviewer: "ann" })).toEqual([false, false]);
+    expect(await judged()).toEqual([false, false, true, true]);
+    say({ aiPassed: 1, createdAt: "2026-12-21T00:03:00.000Z" });
+    expect(await judged({ runId: "r1", reviewer: "ann" })).toEqual([false, true]);
+    expect(await judged({ verdict: "bad" })).toEqual([]);
   });
 });

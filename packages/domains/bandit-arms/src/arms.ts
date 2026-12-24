@@ -3,7 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, refuse } from "@factorify/runtime";
 import type { TwoLevelArmState } from "./arm-schema";
-import { armNamed, setArmStatus } from "./run-arm";
+import { armNamed, setArmStatus, withTrials } from "./run-arm";
 import { banditArms } from "./schema";
 
 export type BanditArmRow = typeof banditArms.$inferSelect;
@@ -85,18 +85,12 @@ export const makeArms = (db: ControlPlaneSqlite) => ({
         // Rounding alone left an arm with 10 or fewer trials unchanged at 0.95, so below a factor
         // of 1 every arm with trials loses at least one.
         const rounded = Math.round(arm.trials * factor);
-        const trials = Math.max(0, factor < 1 && arm.trials > 0 ? Math.min(rounded, arm.trials - 1) : rounded);
-        // The rest shrinks by what the whole trials really lost. So successes and rewards keep their share, which never passes 1,
-        // and a success costs what it did.
-        const ratio = arm.trials > 0 ? trials / arm.trials : 0;
+        const { trials, successes, rewardSum, costMillicents } = withTrials(
+          { ...arm, rewardSum: arm.reward_sum, costMillicents: arm.total_cost_millicents },
+          factor < 1 && arm.trials > 0 ? Math.min(rounded, arm.trials - 1) : rounded,
+        );
         tx.update(banditArms)
-          .set({
-            trials,
-            successes: Math.min(trials, Math.max(0, Math.round(arm.successes * ratio))),
-            reward_sum: Math.min(trials, Math.max(0, Math.round(arm.reward_sum * ratio * 10000) / 10000)),
-            total_cost_millicents: Math.round(arm.total_cost_millicents * ratio),
-            updated_at: at,
-          })
+          .set({ trials, successes, reward_sum: rewardSum, total_cost_millicents: costMillicents, updated_at: at })
           .where(eq(banditArms.id, arm.id))
           .run();
       }
