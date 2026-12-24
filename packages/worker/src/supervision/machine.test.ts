@@ -2,14 +2,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { StepContext, workflow } from "@factorify/sdk";
-import { type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
+import { LayerFailed, type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
 import { failureOf, git, must, parseJson, run, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeControlPlaneClient } from "../client";
 import { type Answers, fakeControlPlane } from "../testing";
 import type { SupervisedFactory } from "./factory-code";
-import { supervisionHost } from "./machine";
+import { type MakeReady, supervisionHost } from "./machine";
 import { putBackUnloaded } from "./unloaded";
 
 const films = (says: string) => workflow("films", { version: 1, input: Schema.Struct({}) }, () => Effect.succeed(says));
@@ -34,7 +34,7 @@ const asStep = Effect.provideService(StepContext, {
   },
 });
 
-const open = async ({ answers, factory = {} }: { readonly answers?: Answers; readonly factory?: Partial<SupervisedFactory> } = {}) => {
+const open = async ({ answers, factory = {}, makeReady }: { readonly answers?: Answers; readonly factory?: Partial<SupervisedFactory>; readonly makeReady?: MakeReady } = {}) => {
   const folder = tempDir();
   const cp = await fakeControlPlane(answers);
   const registry: WorkflowRegistry = await run(workflowRegistry([films("old")]));
@@ -44,6 +44,7 @@ const open = async ({ answers, factory = {} }: { readonly answers?: Answers; rea
       { id, folder, tools: () => [], check: Effect.void, load: Effect.sync(() => ({ workflows: [films("new")], use: () => undefined })), ...factory },
       makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "t", workerId: "desk-supervisor" }),
       registry,
+      makeReady,
     );
   return { folder, host: again("films"), again, cp, inUse: () => registry.find({ name: "films", version: 1 }), before: registry.find({ name: "films", version: 1 }) };
 };
@@ -196,6 +197,13 @@ describe("a change that a supervisor loads", () => {
     expect((await failureOf(asStep(host.load({ changed: "x" })))).message).toBe("The code from before stays in use, because this cannot be used: Two workflows are films@1. Rename one, or raise its version");
     expect(cp.sent("record-change")).toEqual([]);
     expect([inUseNow, inUse()]).toEqual([0, before]);
+  });
+
+  it("is neither used nor counted when the layer of one of its workflows cannot be built", async () => {
+    const { host, cp, inUse, before } = await open({ makeReady: () => Effect.fail(new LayerFailed({ workflow: "films@1", message: "The layer of films@1 could not be built: Refused" })) });
+    expect((await failureOf(asStep(host.load({ changed: "x" })))).message).toBe("The code from before stays in use, because this cannot be used: The layer of films@1 could not be built: Refused");
+    expect(cp.sent("record-change")).toEqual([]);
+    expect(inUse()).toBe(before);
   });
 
   it("is not used when the control plane refuses it, which is told in its own words", async () => {

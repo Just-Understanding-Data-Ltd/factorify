@@ -382,6 +382,24 @@ describe("another workflow's execute", () => {
       }),
     ));
 
+  it("is the same child when it is asked for twice, also at the same time", () =>
+    run(
+      Effect.gen(function* () {
+        const Scene = Workflow.make("scene", { payload: { n: Schema.Number }, success: Schema.String, idempotencyKey: ({ n }) => `${n}` });
+        const Film = Workflow.make("film", { payload: {}, success: Schema.Array(Schema.String), idempotencyKey: () => "one" });
+        const layer = Film.toLayer(() =>
+          Effect.gen(function* () {
+            const [first, second] = yield* Effect.all([Scene.execute({ n: 1 }), Scene.execute({ n: 1 })], { concurrency: 2 });
+            return [first, second, yield* Scene.execute({ n: 1 })];
+          }),
+        );
+        const test = yield* testFactory(defineFactory({ workflow: Film, layer }), { input: {} });
+        expect(test.state()).toEqual({ status: "waiting", waitingFor: ["scene/1"] });
+        expect(yield* test.finishChild("scene/1", "clip")).toEqual({ status: "finished", value: ["clip", "clip", "clip"] });
+        expect(test.entries()).toHaveLength(1);
+      }),
+    ));
+
   it("is also what runChild starts, from a workflow of ours", () =>
     run(
       Effect.gen(function* () {

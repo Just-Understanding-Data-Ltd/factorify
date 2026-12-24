@@ -120,7 +120,9 @@ export const makeWorkflowEngine = (attempt: Attempt, info: RunInfo): WorkflowEng
       return exitWith(yield* Effect.interruptible(Effect.raceFirst(attempt.wait(asked), Deferred.await(fromInside))));
     });
 
-  /** How each child run ended, by its execution id, for the one call that asks. */
+  /** The names of the child runs that were asked for. Asked for once more, one is the same run. */
+  const childNames = new Set<string>();
+  /** How each ended, by its execution id. */
   const children = new Map<string, Ended>();
 
   const made = WorkflowEngine.makeUnsafe({
@@ -169,7 +171,8 @@ export const makeWorkflowEngine = (attempt: Attempt, info: RunInfo): WorkflowEng
         const name = isEntryName(byKey) && !isNote(byKey) ? byKey : `${child._tag}/${executionId}`;
         const as = { ...Context.get(child.annotations, RunAs), ...(yield* RunAs) };
         const input = yield* Effect.orDie(writtenAs(child.payloadSchema, payload));
-        yield* attempt.claim(name);
+        if (!childNames.has(name)) yield* attempt.claim(name);
+        childNames.add(name);
         const outcome = yield* attempt.wait({ ...as, kind: "child", name, factoryId: as.factoryId ?? child._tag, title: as.title ?? (key || child._tag), input });
         const exit = outcome.ok
           ? Exit.succeed(yield* Effect.orDie(readFrom(child.successSchema, outcome.value, name)))
