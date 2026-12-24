@@ -4,7 +4,7 @@ import { standingSessionId } from "@factorify/sdk/protocol";
 import type { Html } from "effect/ui/html";
 import { Folded } from "@wb/components/shared/folded";
 import { PageLink } from "@wb/components/shared/page-link";
-import { Section } from "@wb/components/shared/section";
+import { Section, SectionNote } from "@wb/components/shared/section";
 import { SettingsRow } from "@wb/components/shared/settings-section";
 import { DayAndTime, FromNow } from "@wb/components/shared/when";
 import { Button } from "@wb/components/ui/button";
@@ -34,9 +34,12 @@ export const SupervisorPanel = <Msg>(h: Html.H<Msg>, { busy, message, now, onEnd
     return Section(
       h,
       { title: "Supervisor" },
-      h.div.class("space-y-1 px-4 py-6 text-center text-xs text-muted-foreground").children(
-        h.p.class("text-sm text-foreground").children("Nobody looks after this factory"),
-        h.p.children("Give it a ", h.code.class("font-mono text-foreground").children("supervisor"), " in its code: an agent that looks at what it makes as often as you say, and puts right what goes wrong."),
+      SectionNote(
+        h,
+        "Nobody looks after this factory",
+        "Give it a ",
+        h.code.class("font-mono text-foreground").children("supervisor"),
+        " in its code: an agent that looks at what it makes as often as you say, and puts right what goes wrong.",
       ),
     );
   }

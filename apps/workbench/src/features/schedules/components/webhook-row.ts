@@ -70,14 +70,7 @@ export const WebhookRow = <Msg, R = never>(
         },
       ],
     },
-    obstacle
-      ? RowWarning(
-          h,
-          { stopped: true },
-          `Every call is refused. ${obstacle.text}. `,
-          Button(h, { variant: "link", class: "h-auto p-0 text-xs font-medium text-foreground underline" }).on("click", () => opts.onAction("edit")).children(obstacle.remedy),
-        )
-      : null,
+    obstacle ? RowWarning(h, { remedy: obstacle.remedy, onEdit: opts.onAction("edit") }, `Every call is refused. ${obstacle.text}. `) : null,
     calls,
   );
 };

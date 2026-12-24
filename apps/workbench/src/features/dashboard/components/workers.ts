@@ -5,7 +5,7 @@ import { Button } from "@wb/components/ui/button";
 import { Meter } from "@wb/components/ui/meter";
 import { caution } from "@wb/features/dashboard/components/caution";
 import { Folded } from "@wb/components/shared/folded";
-import { Section } from "@wb/components/shared/section";
+import { Section, SectionNote } from "@wb/components/shared/section";
 import { roomText, workerQueueText } from "@wb/features/dashboard/queue-room";
 import { fmtAgo, fmtDateTime, inPercent } from "@wb/lib/format";
 import type { WorkerRow } from "@wb/lib/types";
@@ -83,7 +83,7 @@ export const WorkersSection = <Msg>(
     return Section(
       h,
       { title: "Workers" },
-      h.p.class("px-4 py-6 text-center text-xs text-muted-foreground").children("No worker yet, so nothing can run. Start one with ", h.code.class("font-mono text-foreground").children("pnpm factorify worker start"), "."),
+      SectionNote(h, null, "No worker yet, so nothing can run. Start one with ", h.code.class("font-mono text-foreground").children("pnpm factorify worker start"), "."),
     );
   }
   return Section(

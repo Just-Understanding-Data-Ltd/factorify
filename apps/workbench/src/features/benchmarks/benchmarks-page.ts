@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ChoiceCard } from "@wb/components/shared/choice-card";
 import { PageHeader } from "@wb/components/shared/page-title";
-import { chosenFactory, factoryChoices } from "@wb/lib/factory-choice";
+import { chosenFactory } from "@wb/lib/factory-choice";
 import { Busy } from "@wb/lib/field-schemas";
 import { QueryView } from "@wb/components/shared/query-view";
 import { Badge } from "@wb/components/ui/badge";
@@ -389,7 +389,7 @@ export const BenchmarksPage = Html.component({
                 LabelledField(
                   h,
                   { label: "Factory" },
-                  NativeSelect(h, { class: "w-full", value: factory?.id ?? "", onChange: BenchMsg.FactoryChanged }).children(nativeSelectOptions(h, factoryChoices(factories))),
+                  NativeSelect(h, { class: "w-full", value: factory?.id ?? "", onChange: BenchMsg.FactoryChanged }).children(nativeSelectOptions(h, factories.map(({ id, name }) => ({ value: id, label: `${name} (${id})` })))),
                 ),
                 LabelledField(h, { label: "Description" }, Input(h, { props: { value: model.description }, onUpdate: BenchMsg.DescChanged }).attr("placeholder", "What it shows about an arm")),
               ),

@@ -254,8 +254,8 @@ export const WorkflowDetailPage = Html.component({
       },
     });
   },
-  view: (h, model) => {
-    return QueryView(h, h.queries.hierarchy, {
+  view: (h, model) =>
+    QueryView(h, h.queries.hierarchy, {
       errorTitle: "This run can't be shown",
       onRetry: DetailMsg.Refresh(),
       render: (data) => {
@@ -414,6 +414,5 @@ export const WorkflowDetailPage = Html.component({
           }),
         );
       },
-    });
-  },
+    }),
 });

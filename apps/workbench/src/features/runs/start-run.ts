@@ -12,7 +12,7 @@ import { BanditsQuery } from "@wb/features/bandits/queries";
 import { PushRunCommand, QueuesQuery } from "@wb/features/queues/queries";
 import { ReviewQuery } from "@wb/features/review/queries";
 import { RunsListQuery } from "@wb/features/runs/queries";
-import { chosenFactory } from "@wb/lib/factory-choice";
+import { chosenFactory, factoryChoices } from "@wb/lib/factory-choice";
 import { Busy, NullableString, optStr } from "@wb/lib/field-schemas";
 import { fmtList } from "@wb/lib/format";
 import { FactoriesQuery } from "@wb/lib/queries";
@@ -206,7 +206,7 @@ export const StartRun = Html.component({
                 ],
         },
         h.div.class("space-y-5").children(
-          select("Factory", factory?.id ?? "", factories.map(({ id, name }) => ({ value: id, label: name })), ({ value }) => Message.PickedFactory({ value })),
+          select("Factory", factory?.id ?? "", factoryChoices(factories), ({ value }) => Message.PickedFactory({ value })),
           LabelledField(h, { label: "Title" }, Input(h, { props: { value: title }, onUpdate: ({ value }) => Message.TypedTitle({ value }) }).attr("placeholder", "What this run makes")),
           factory
             ? h.div

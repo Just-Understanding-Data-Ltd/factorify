@@ -2,17 +2,17 @@ import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { counted, isTerminalRunStatus } from "@factorify/application/control-plane/schemas";
-import { chosenFactory } from "@wb/lib/factory-choice";
+import { chosenFactory, factoryChoices } from "@wb/lib/factory-choice";
 import { Busy } from "@wb/lib/field-schemas";
 import { QueryView } from "@wb/components/shared/query-view";
-import { FactoryFilter, factoryOptions, SearchFilter } from "@wb/components/shared/factory-filter";
+import { FactoryFilter, SearchFilter } from "@wb/components/shared/factory-filter";
 import { PageHeader } from "@wb/components/shared/page-title";
 import { runColumns } from "@wb/components/shared/run-columns";
 import { Button, ButtonLink } from "@wb/components/ui/button";
 import { DataTable } from "@wb/components/ui/data-table";
 import { FormDialog } from "@wb/components/ui/dialog";
 import { LabelledField } from "@wb/components/ui/labelled-field";
-import { NativeSelect } from "@wb/components/ui/native-select";
+import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/lib/table-url-state";
 import { Textarea } from "@wb/components/ui/textarea";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
@@ -168,7 +168,7 @@ export const QueuePage = Html.component({
           LabelledField(
             h,
             { label: "Factory" },
-            NativeSelect(h, { class: "w-full", value: factory?.id ?? "", onChange: ({ value }) => QueueMsg.CsvFactoryChanged({ value }) }).children(factoryOptions(h, factories)),
+            NativeSelect(h, { class: "w-full", value: factory?.id ?? "", onChange: ({ value }) => QueueMsg.CsvFactoryChanged({ value }) }).children(nativeSelectOptions(h, factoryChoices(factories))),
           ),
           LabelledField(
             h,

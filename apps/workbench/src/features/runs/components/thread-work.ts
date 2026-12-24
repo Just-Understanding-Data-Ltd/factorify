@@ -27,7 +27,6 @@ const ICONS: Readonly<Record<WorkKind, IconData>> = {
 /** How many steps of an opened group show before a person asks for the others. */
 const SHOWN_AT_FIRST = 8;
 
-
 /** As the timer of a watch: whole seconds, but for what took only a few. */
 const spent = (ms: number) => (ms >= 10_000 && ms < 59_500 ? `${Math.round(ms / 1000)}s` : fmtDuration(ms));
 

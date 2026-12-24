@@ -4,27 +4,6 @@ import { spanStatus } from "../../lib/run-status";
 import { currentEntries, entryDurationMs, entryKey } from "../../lib/run-entries";
 import type { ChildWorkflowNode, FactoryEventRow, RunActivityRow, WorkflowHierarchyData } from "../../lib/types";
 
-export interface CompactActivityGroup {
-  readonly id: string;
-  readonly stageId: string;
-  readonly name: string;
-  readonly category: "activity" | "agent" | "child_workflow" | "approval" | "timer";
-  readonly status: string;
-  readonly totalAttempts: number;
-  /** One of its attempts failed, and it was tried again. */
-  readonly isAfterFailure: boolean;
-  readonly workerId: string | null;
-  readonly sessionId: string | null;
-  readonly childRunId: string | null;
-  readonly startedAt: string;
-  readonly completedAt: string | null;
-  readonly durationMs: number;
-  readonly costMillicents: number;
-  readonly inputJson: string;
-  readonly outputJson: string | null;
-  readonly failureJson: string | null;
-}
-
 /** What the timeline needs of anything it draws a bar for. */
 export interface TimelineItem {
   readonly id: string;
@@ -37,6 +16,18 @@ export interface TimelineItem {
   readonly durationMs: number;
   readonly sessionId: string | null;
   readonly childRunId: string | null;
+}
+
+export interface CompactActivityGroup extends TimelineItem {
+  readonly category: "activity" | "agent" | "child_workflow" | "approval" | "timer";
+  readonly totalAttempts: number;
+  /** One of its attempts failed, and it was tried again. */
+  readonly isAfterFailure: boolean;
+  readonly workerId: string | null;
+  readonly costMillicents: number;
+  readonly inputJson: string;
+  readonly outputJson: string | null;
+  readonly failureJson: string | null;
 }
 
 interface TimelineBar {

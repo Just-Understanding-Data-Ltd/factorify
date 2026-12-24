@@ -174,10 +174,7 @@ export const WorkbenchShell = <Msg, R>(
             .on("click", () => opts.onCloseMobileDrawer),
           h.div.class("relative z-10 w-72 max-w-[85vw] h-full bg-zinc-950 border-r border-border flex flex-col shadow-2xl").children(
             h.div.class("h-13 px-4 flex items-center justify-between border-b border-border/60").children(
-              h.span.class("font-semibold text-sm flex items-center gap-2").children(
-                h.span.class("size-2 rounded-full bg-emerald-400"),
-                "Factorify Navigation",
-              ),
+              h.span.class("font-semibold text-sm").children("Factorify"),
               Button(h, { variant: "ghost", size: "icon-sm" })
                 .attr("aria-label", "Close navigation menu")
                 .on("click", () => opts.onCloseMobileDrawer)

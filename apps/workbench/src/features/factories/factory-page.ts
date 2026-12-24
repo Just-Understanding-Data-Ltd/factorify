@@ -1,11 +1,10 @@
 /** One factory: whether its runs start, who looks after it and what was told of it. */
-import { workflowKey } from "@factorify/sdk/protocol";
 import { Schema } from "effect";
 import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { besideIt, focusBeside, NotificationRows } from "@wb/components/shared/notification-rows";
 import { PageLink } from "@wb/components/shared/page-link";
-import { PageHeading } from "@wb/components/shared/page-title";
+import { PageName } from "@wb/components/shared/page-title";
 import { LoadProblem, QueryView } from "@wb/components/shared/query-view";
 import { Section } from "@wb/components/shared/section";
 import { Button } from "@wb/components/ui/button";
@@ -15,11 +14,11 @@ import { SupervisorHistory, SupervisorPanel } from "@wb/features/factories/compo
 import { EndSupervisorCommand, LookNowCommand, StartFactoryCommand, StopFactoryCommand, SupervisorQuery, TurnSupervisorCommand } from "@wb/features/factories/queries";
 import { DismissCommand, NotificationsQuery } from "@wb/features/notifications/queries";
 import { clock } from "@wb/lib/clock";
+import { workflowOf } from "@wb/lib/factory-choice";
 import { Busy } from "@wb/lib/field-schemas";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded, lastRead, whyNotLoaded } from "@wb/lib/results";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
-import type { FactoryRow } from "@wb/lib/types";
 
 const Message = UiSchema.TaggedEnum({
   Ticked: { now: Schema.Number },
@@ -43,8 +42,6 @@ const did = (what: string) => ends(() => Message.Did({ what }));
 
 /** How many notifications are in view. */
 const IN_VIEW = 5;
-
-const workflowOf = ({ workflow_name: name, workflow_version: version }: FactoryRow): string | null => (name && version ? workflowKey({ name, version }) : null);
 
 export const FactoryPage = Html.component({
   name: "FactoryPage",
@@ -105,7 +102,7 @@ export const FactoryPage = Html.component({
         return h.div.class("mx-auto max-w-4xl space-y-6").children(
           h.header.class("flex flex-wrap items-start justify-between gap-x-4 gap-y-3").children(
             h.div.class("min-w-0 space-y-1").children(
-              h.h1.ref(PageHeading).attr("tabindex", "-1").class("text-xl font-semibold tracking-tight break-words outline-none").children(factory?.name),
+              PageName(h, factory?.name),
               h.p.class("font-mono text-xs break-all text-muted-foreground").children((factory && workflowOf(factory)) ?? "No workflow, so it can take no runs"),
               h.div.class("flex flex-wrap gap-x-4 gap-y-1 text-xs").children(
                 PageLink(h, WorkbenchRoute.Workflows({ search: { factory: factoryId } }), onGo).children("Its runs"),

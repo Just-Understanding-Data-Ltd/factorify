@@ -1,7 +1,6 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { workflowKey } from "@factorify/sdk/protocol";
 import { entryDrawing } from "@wb/components/shared/entry-drawing";
 import { GraphCanvas } from "@wb/components/shared/graph-canvas";
 import { StatusBadge } from "@wb/components/shared/status-badge";
@@ -9,6 +8,7 @@ import { FromNow } from "@wb/components/shared/when";
 import { PageLink } from "@wb/components/shared/page-link";
 import { Section } from "@wb/components/shared/section";
 import { FactoryShapeQuery } from "@wb/features/dashboard/queries";
+import { workflowOf } from "@wb/lib/factory-choice";
 import { Icon } from "@wb/lib/icon";
 import { ChevronDownIcon } from "@wb/lib/icons";
 import { lastLoaded } from "@wb/lib/results";
@@ -63,8 +63,9 @@ export const FactoriesSection = <Msg>(
     : Section(
         h,
         { title: "Factories" },
-        ...opts.factories.map(({ id, name, stopped, workflow_name, workflow_version: version }) => {
-          const workflow = workflow_name && version ? workflowKey({ name: workflow_name, version }) : null;
+        ...opts.factories.map((factory) => {
+          const { id, name, stopped } = factory;
+          const workflow = workflowOf(factory);
           const isOpen = opts.opened === id;
           return h.div.key(id).children(
             h.div.class("flex w-full items-center gap-4 px-3 py-3 sm:px-4").children(

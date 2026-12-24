@@ -3,7 +3,7 @@ import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { DateRangePicker } from "@wb/components/shared/date-range-picker";
 import { besideIt, focusBeside } from "@wb/components/shared/notification-rows";
-import { PageHeading } from "@wb/components/shared/page-title";
+import { PageName } from "@wb/components/shared/page-title";
 import { LoadProblem } from "@wb/components/shared/query-view";
 import { Skeleton } from "@wb/components/ui/skeleton";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
@@ -142,7 +142,7 @@ export const DashboardPage = Html.component({
 
     return h.div.class("space-y-6").children(
       h.header.class("flex flex-wrap items-center justify-between gap-x-4 gap-y-3").children(
-        h.h1.ref(PageHeading).attr("tabindex", "-1").class("text-xl font-semibold tracking-tight outline-none").children("Dashboard"),
+        PageName(h, "Dashboard"),
         h.div.class("min-h-8").children(days && DateRangePicker(h, { props: { range: days.range, today: days.today }, onEmit: { Chose: ({ range }) => DashboardMsg.ChoseRange({ range }) } })),
       ),
       data ? RightNow(h, { ...data, onGo }) : snapshot._tag === "Initial" ? Skeleton(h, { class: "h-5 w-80 max-w-full" }) : null,

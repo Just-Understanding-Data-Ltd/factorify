@@ -61,6 +61,12 @@ describe("starting a run by hand", () => {
       .expectExact(push("Moons", { topic: "The sea", words: 120, urgent: true }, { armId: "arm_dry", queueId: "default" }));
   });
 
+  it("tells two factories apart that have the same name", () => {
+    HtmlScene.start(StartRun, { factoryId: "articles" })
+      .loaded("factories", [...factories, factoryRow("essays", { name: "Articles", workflow_name: "essay", workflow_version: 1 })])
+      .expect(choice("essays")).toHaveText(/^Articles \(articles\)\s*Clips\s*Articles \(essays\)$/);
+  });
+
   it("goes to the run once there is one", () => {
     // What makes a click on it, and Enter in a field, send the form.
     open().expect(start).toHaveAttribute("type", "submit");

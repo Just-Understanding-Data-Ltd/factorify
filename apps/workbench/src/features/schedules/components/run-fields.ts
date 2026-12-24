@@ -4,6 +4,7 @@ import { Input } from "@wb/components/ui/input";
 import { controlClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ANY_ARM, DEFAULT_QUEUE } from "@wb/features/schedules/run-target";
+import { factoryChoices } from "@wb/lib/factory-choice";
 import { WorkbenchRoute } from "@wb/lib/routes";
 import type { BanditArmRow, FactoryRow, QueueRow } from "@wb/lib/types";
 
@@ -17,9 +18,6 @@ const GONE = "(gone)";
 /** The choices, with the chosen one also when there is none of it any more. */
 const withChosen = (choices: ReadonlyArray<Choice>, chosen: string): ReadonlyArray<Choice> =>
   choices.some(({ value }) => value === chosen) ? choices : [...choices, { value: chosen, label: `${chosen} ${GONE}` }];
-
-const factoryChoices = (factories: ReadonlyArray<FactoryRow>): ReadonlyArray<Choice> =>
-  factories.map(({ id, name }) => ({ value: id, label: factories.some((other) => other.id !== id && other.name === name) ? `${name} (${id})` : name }));
 
 /** The arms of a factory that its runs can stay with. A retired one is only shown to who has it. */
 const armChoices = (arms: ReadonlyArray<BanditArmRow>, factoryId: string, chosen: string): ReadonlyArray<Choice> => [

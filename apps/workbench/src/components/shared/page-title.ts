@@ -7,6 +7,9 @@ import { RefreshCcwIcon } from "@wb/lib/icons";
 /** The title of a page, to which the focus can go when what had it is gone. */
 export const PageHeading = Html.ref("PageHeading", "h1");
 
+export const PageName = <Msg>(h: Html.H<Msg>, name: string | undefined) =>
+  h.h1.ref(PageHeading).attr("tabindex", "-1").class("text-xl font-semibold tracking-tight break-words outline-none").children(name);
+
 interface PageTitleOptions {
   readonly title: string;
   readonly text: string;
@@ -15,7 +18,7 @@ interface PageTitleOptions {
 /** What a page is called and is for, at its top. */
 export const PageTitle = <Msg>(h: Html.H<Msg>, opts: PageTitleOptions) =>
   h.div.class("space-y-0.5").children(
-    h.h1.ref(PageHeading).attr("tabindex", "-1").class("text-xl font-semibold tracking-tight outline-none").children(opts.title),
+    PageName(h, opts.title),
     h.p.class("text-xs text-muted-foreground").children(opts.text),
   );
 

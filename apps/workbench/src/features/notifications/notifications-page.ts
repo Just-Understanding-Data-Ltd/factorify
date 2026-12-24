@@ -6,7 +6,7 @@ import { Html } from "effect/ui/html";
 import { besideIt, focusBeside, NotificationRows } from "@wb/components/shared/notification-rows";
 import { PageTitle } from "@wb/components/shared/page-title";
 import { QueryView } from "@wb/components/shared/query-view";
-import { Section } from "@wb/components/shared/section";
+import { Section, SectionNote } from "@wb/components/shared/section";
 import { Button } from "@wb/components/ui/button";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { DismissAllCommand, DismissCommand, NotificationsQuery } from "@wb/features/notifications/queries";
@@ -72,7 +72,7 @@ export const NotificationsPage = Html.component({
                 title: "Needs you",
                 action: open.length > 1 && Button(h, { variant: "outline", size: "xs", props: { disabled: busy, focusableWhenDisabled: true }, onPress: Message.DismissesAll() }).children("Dismiss all"),
               },
-              open.length === 0 ? h.p.class("px-4 py-6 text-center text-xs text-muted-foreground").children("Nothing waits for you.") : NotificationRows(h, { ...rows, notifications: open, inView: open.length }),
+              open.length === 0 ? SectionNote(h, null, "Nothing waits for you.") : NotificationRows(h, { ...rows, notifications: open, inView: open.length }),
             ),
             others.length === 0 ? null : Section(h, { title: "For you to know" }, NotificationRows(h, { ...rows, notifications: others, inView: IN_VIEW })),
           );

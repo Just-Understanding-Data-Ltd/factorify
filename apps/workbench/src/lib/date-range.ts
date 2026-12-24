@@ -73,12 +73,7 @@ export type DateRange = typeof DateRange.Type;
 /** What a page with a range keeps in its address. */
 export const RANGE_URL_SEARCH_FIELDS = { range: optStr, from: optStr, to: optStr, compare: optStr } as const;
 
-interface RangeSearch {
-  readonly range?: string | undefined;
-  readonly from?: string | undefined;
-  readonly to?: string | undefined;
-  readonly compare?: string | undefined;
-}
+type RangeSearch = Schema.Struct.Type<typeof RANGE_URL_SEARCH_FIELDS>;
 
 /** No control plane was there before, so an earlier day is a slip of the keyboard. */
 export const EARLIEST_DAY = "2000-01-01";

@@ -87,8 +87,8 @@ export const EntryTable = <Msg>(
       rows: opts.newestFirst ? [...entries].reverse() : entries,
       idOf: entryKey,
       openIds: opts.expandedIds,
-      row: (entry, { id, open }) => {
-        return TableRow(h, { class: "scroll-mt-9 cursor-pointer" })
+      row: (entry, { id, open }) =>
+        TableRow(h, { class: "scroll-mt-9 cursor-pointer" })
           .key(id)
           .ref(HistoryRow.at(id))
           .attrs({ "data-entry": id, ...(opts.selected === id ? { "data-state": "selected" } : {}) })
@@ -105,8 +105,7 @@ export const EntryTable = <Msg>(
             cell(ROOMY).children(entry.costMillicents === null ? "-" : fmtUsd(entry.costMillicents)),
             cell(ROOMY).children(verdict(entry)),
             cell(WIDE, "text-muted-foreground").children(fmtShortTime(entry.startedAt)),
-          );
-      },
+          ),
       detail: (entry) => EntryDetail(h, { runId: opts.runId, entries: opts.entries, entry, actions: opts.actions }),
     });
 

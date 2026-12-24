@@ -1,7 +1,6 @@
 /** A schedule in the list: what it starts and when, how it went last, what stands in its way, and what can be done with it. */
 import { counted } from "@factorify/application/control-plane/schemas";
 import type { Html } from "effect/ui/html";
-import { Button } from "@wb/components/ui/button";
 import type { MenuAction } from "@wb/components/ui/menu";
 import { FactoryLine, ListRow, type RowControls, RowWarning } from "@wb/features/schedules/components/list-row";
 import { RunLink } from "@wb/features/schedules/components/run-link";
@@ -45,14 +44,12 @@ interface Shown {
 const Obstacle = <Msg>(h: Html.H<Msg>, { schedule, factory, now, onEdit }: Shown & { readonly onEdit: Msg }) => {
   const { obstacle, openRuns, skipped_runs: skipped } = schedule;
   if (!obstacle) return null;
-  const remedy = remedyFor(schedule);
   const run = obstacle.kind === "skipping" || obstacle.kind === "waiting" ? openRuns?.oldest : undefined;
   return RowWarning(
     h,
-    { stopped: remedy !== undefined },
+    { remedy: remedyFor(schedule), onEdit },
     `${obstacleInWords(schedule, factory) ?? obstacle.message}.${obstacle.kind === "skipping" && skipped > 0 ? ` ${counted(skipped, "time")} so far.` : ""} `,
     run ? RunLink(h, { class: "font-medium text-foreground underline", runId: run.id }).children(`Open that run, from ${fmtAgo(run.created_at, now)}`) : null,
-    remedy === undefined ? null : Button(h, { variant: "link", class: "h-auto p-0 text-xs font-medium text-foreground underline" }).on("click", () => onEdit).children(remedy),
   );
 };
 

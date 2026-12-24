@@ -2,6 +2,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/components/ui/native-select";
+import { factoryChoices } from "@wb/lib/factory-choice";
 import { Icon } from "@wb/lib/icon";
 import { SearchIcon } from "@wb/lib/icons";
 import type { FactoryRow } from "@wb/lib/types";
@@ -47,16 +48,13 @@ export const ChoiceFilter = <Msg>(
   );
 };
 
-export const factoryOptions = <Msg>(h: Html.H<Msg>, factories: ReadonlyArray<FactoryRow>) =>
-  nativeSelectOptions(h, factories.map(({ id, name }) => ({ value: id, label: name })));
-
 /** Which factory's rows a list shows. */
 export const FactoryFilter = <Msg>(
   h: Html.H<Msg>,
   factories: ReadonlyArray<FactoryRow>,
   value: string | undefined,
   onChange: (event: { readonly value: string }) => Msg,
-) => ChoiceFilter(h, { label: "Factory", all: "All factories", choices: factories.map(({ id, name }) => ({ value: id, label: name })), value, onChange, class: "w-44" });
+) => ChoiceFilter(h, { label: "Factory", all: "All factories", choices: factoryChoices(factories), value, onChange, class: "w-44" });
 
 /** The words the rows of a list have to hold. The browser gives it a cross that empties it, and so does Escape. */
 export const SearchFilter = <Msg>(h: Html.H<Msg>, placeholder: string, value: string | undefined, onUpdate: (event: { readonly value: string }) => Msg) =>

@@ -1,6 +1,7 @@
 /** A row in the lists of what starts runs: what it is, two facts about it, whether it is on, and what can be done with it. */
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
+import { Button } from "@wb/components/ui/button";
 import { ActionsMenu, type MenuAction } from "@wb/components/ui/menu";
 import { Switch } from "@wb/components/ui/switch";
 import { Icon } from "@wb/lib/icon";
@@ -37,11 +38,14 @@ const FactView = <Msg>(h: Html.H<Msg>, { text, detail, quiet = false, dot }: Fac
 export const FactoryLine = <Msg>(h: Html.H<Msg>, name: string, factory: string) =>
   name.toLowerCase().includes(factory.toLowerCase()) ? null : h.p.class(cn(detailClass, "wrap-anywhere")).children(factory);
 
-/** What stands in its way, across the whole row. In red when it cannot start anything until that is put right. */
-export const RowWarning = <Msg>(h: Html.H<Msg>, { stopped }: { readonly stopped: boolean }, ...text: ReadonlyArray<View.Input<Msg>>) =>
-  h.div.class(cn("mt-2 flex items-start gap-2 text-xs leading-relaxed", stopped ? "text-red-300" : "text-amber-300")).children(
+/** What stands in its way, across the whole row. In red when it cannot start anything until `remedy` is done in its form. */
+export const RowWarning = <Msg>(h: Html.H<Msg>, { remedy, onEdit }: { readonly remedy: string | undefined; readonly onEdit: Msg }, ...text: ReadonlyArray<View.Input<Msg>>) =>
+  h.div.class(cn("mt-2 flex items-start gap-2 text-xs leading-relaxed", remedy === undefined ? "text-amber-300" : "text-red-300")).children(
     Icon(h, TriangleAlertIcon, { class: "mt-0.5 size-3.5 shrink-0" }),
-    h.p.class("min-w-0 wrap-anywhere").children(...text),
+    h.p.class("min-w-0 wrap-anywhere").children(
+      ...text,
+      remedy === undefined ? null : Button(h, { variant: "link", class: "h-auto p-0 text-xs font-medium text-foreground underline" }).on("click", () => onEdit).children(remedy),
+    ),
   );
 
 /** What a person does with a row, and whether something is being done with it now. */
