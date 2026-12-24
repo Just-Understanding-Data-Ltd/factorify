@@ -305,6 +305,24 @@ describe("vertical plugin loading", () => {
     ]);
   });
 
+  // Nothing said why a factory that got another id, or was copied with its arms, had none: its runs were made without the settings of any.
+  it("says which arms are not stored, because an arm of another factory has their id", async () => {
+    const db = await Effect.runPromise(openTestDb());
+    const load = async (factoryId: string) => {
+      const root = tempDir();
+      const arms = [{ id: "arm-dry", factoryId, slug: "dry", status: "active", configJson: "{}" }];
+      writeVertical(root, "news", `export default ${JSON.stringify({ id: "v", name: "V", version: "1", rubrics: [], arms, factories: [factory(factoryId)] })}`);
+      const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+      return loaded?.warnings;
+    };
+    expect(await load("article")).toEqual([]);
+    expect(await load("article")).toEqual([]);
+    expect(await load("short-article")).toEqual([
+      'verticals/news: arm arm-dry of factory short-article was skipped: an arm of factory article has this id, with the results of its runs. Give it an id of its own',
+    ]);
+    expect(db.raw.prepare(`SELECT factory_id FROM bandit_arms`).all()).toEqual([{ factory_id: "article" }]);
+  });
+
   // Earlier versions are code that only workers use, and code need not fit into JSON.
   it("takes no notice of a factory's earlier workflows", () => {
     const earlier: { name: string; version: number; self?: object } = { name: "article", version: 1 };
@@ -402,6 +420,27 @@ describe("vertical plugin loading", () => {
     ]);
     expect(loaded.flatMap(({ warnings }) => warnings)).toEqual([]);
     expect(db.raw.prepare(`SELECT id, name FROM factories WHERE id = 'article'`).all()).toMatchObject([{ id: "article", name: "Long notes" }]);
+  });
+
+  // A copy that keeps the id of the rubric it was copied with was judged by the other's criteria and pass mark, and nothing said so.
+  it("names a rubric that takes the place of another one with its id, and says nothing of one that is shared", async () => {
+    const vertical = (id: string, passThreshold: number, name = "House style") => {
+      const rubrics = [{ id: "house-style", name, version: "1", passThreshold, criteriaJson: "[]" }];
+      return `export default ${JSON.stringify({ id, name: id, version: "1", rubrics, arms: [], factories: [factory(id, { defaultRubricId: "house-style" })] })}`;
+    };
+    const root = tempDir();
+    writeVertical(root, "a-news", vertical("news", 95));
+    writeVertical(root, "b-notes", vertical("notes", 95, "Notes rubric"));
+    writeVertical(root, "c-example", vertical("example", 60));
+    const db = await Effect.runPromise(openTestDb());
+    const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+    expect(loaded.map(({ hints }) => hints)).toEqual([
+      [],
+      [],
+      ['verticals/c-example: the rubric "house-style" has another pass mark or other criteria than an earlier one with this id. This one now counts for the factories of both. Give one an id of its own, or none'],
+    ]);
+    expect(loaded.flatMap(({ warnings }) => warnings)).toEqual([]);
+    expect(db.raw.prepare(`SELECT pass_threshold FROM rubrics WHERE id = 'house-style'`).all()).toEqual([{ pass_threshold: 60 }]);
   });
 
   // Otherwise a syntax error in one vertical would keep the whole control plane from starting.

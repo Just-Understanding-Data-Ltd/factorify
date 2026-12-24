@@ -1,7 +1,7 @@
 import { Effect, Option, Result, Schema, Struct } from "effect";
 import type { PublicProviderView } from "@domains/agents";
 import { applyVerticalReviewSettings } from "@domains/annotations";
-import { addArm, armMisfit, makeArms, reservedNames, settingNames, strayNames } from "@domains/bandit-arms";
+import { addArm, armMisfit, findArmFactoryId, makeArms, reservedNames, settingNames, strayNames } from "@domains/bandit-arms";
 import { upsertFactory } from "@domains/factories";
 import { upsertRubric } from "@domains/rubrics";
 import {
@@ -24,7 +24,7 @@ import { ReviewSettingsSchema, WorkflowSchemasSchema } from "@factorify/sdk/prot
 import { choose } from "@factorify/sdk/settings";
 import { PROVIDER_CATALOG, settingsForProtocol } from "@factorify/provider-registry/catalog";
 import { checkArmAgents } from "./arm-agents";
-import { inTransaction, isJsonObject, parseJsonObject } from "@factorify/runtime";
+import { attempt, inTransaction, isJsonObject, parseJsonObject } from "@factorify/runtime";
 import type { SqliteDb } from "../platform/db/sqlite";
 import { ControlPlaneError } from "../platform/schemas";
 import { refuse } from "../platform/use-case";
@@ -149,7 +149,7 @@ interface CheckedVertical {
  * it, and a setting that makes no sense is left out, so one typo never hides a whole vertical or stores
  * what cannot be used.
  *
- * `taken` says who has each factory id. Verticals that are loaded together share it. `providers` are those that are set up.
+ * `taken` says who has each factory id, and by what each rubric judges. Verticals that are loaded together share it. `providers` are those that are set up.
  */
 export const checkVerticalPlugin = (source: string, candidate: object | undefined, taken = new Map<string, string>(), providers: SetUp = []): CheckedVertical => {
   const header = decodeHeader(definitionOf(candidate));
@@ -210,10 +210,17 @@ export const checkVerticalPlugin = (source: string, candidate: object | undefine
     taken.set(factory.id, `"${factory.name}" in ${source}`);
     return first === undefined ? [] : [`${source}: ${sharedId(factory.id, first, `"${factory.name}"`)}`];
   });
+  const replaced = checkedRubrics.flatMap((rubric) => {
+    const [key, judges] = [`rubric ${rubric.id}`, `${rubric.passThreshold} ${rubric.criteriaJson}`];
+    const first = taken.get(key);
+    taken.set(key, judges);
+    if (first === undefined || first === judges) return [];
+    return [`${source}: the rubric "${rubric.id}" has another pass mark or other criteria than an earlier one with this id. This one now counts for the factories of both. Give one an id of its own, or none`];
+  });
   return {
     plugin: { id, name, version, factories: checkedFactories, rubrics: checkedRubrics, arms: readable.arms },
     warnings: [...warnings, ...readable.warnings],
-    hints: [...shared, ...readable.hints],
+    hints: [...shared, ...replaced, ...readable.hints],
   };
 };
 
@@ -305,6 +312,15 @@ const outdatedArms = (db: SqliteDb, source: string, { factories }: FactorifyVert
     return found;
   });
 
+/** What to say of the arms that were not stored, as after their factory got another id or was copied with them. */
+const armsOfOthers = (db: SqliteDb, source: string, { arms }: FactorifyVerticalPlugin): Effect.Effect<ReadonlyArray<string>, ControlPlaneError> =>
+  attempt("get", () =>
+    arms.flatMap(({ id, factoryId }) => {
+      const owner = findArmFactoryId(db.orm, id);
+      return owner === factoryId ? [] : [`${source}: arm ${id} of factory ${factoryId} was skipped: an arm of factory ${owner} has this id, with the results of its runs. Give it an id of its own`];
+    }),
+  );
+
 /** `providers` says which models and settings each provider offers, to check the arms and the supervisors with. */
 export const loadVerticalPluginsFromDir = (
   db: SqliteDb,
@@ -325,9 +341,9 @@ export const loadVerticalPluginsFromDir = (
       for (const warning of [...warnings, ...hints]) yield* Effect.logWarning(warning);
       if (!usable) continue;
       const stored = yield* registerVerticalPlugin(db, usable.plugin);
-      const outdated = yield* outdatedArms(db, source, usable.plugin);
-      for (const warning of outdated) yield* Effect.logWarning(warning);
-      loaded.push({ ...stored, warnings: [...warnings, ...outdated], hints });
+      const unfit = [...(yield* armsOfOthers(db, source, usable.plugin)), ...(yield* outdatedArms(db, source, usable.plugin))];
+      for (const warning of unfit) yield* Effect.logWarning(warning);
+      loaded.push({ ...stored, warnings: [...warnings, ...unfit], hints });
     }
     return loaded;
   });
