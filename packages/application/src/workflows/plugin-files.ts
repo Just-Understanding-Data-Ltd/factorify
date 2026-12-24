@@ -69,7 +69,7 @@ const holdsTypeScript = (folder: string): boolean => {
 export const foldersWithoutPlugin = (verticalsDir: string): ReadonlyArray<Pick<PluginFile, "source"> & { readonly hint: string }> =>
   foldersIn(verticalsDir)
     .filter(({ folder, entryFile }) => entryFile === undefined && !isOthers(basename(folder)) && statSync(folder, { throwIfNoEntry: false })?.isDirectory() && holdsTypeScript(folder))
-    .map(({ source }) => ({ source, hint: `${source} has no index.ts, so nothing in it is loaded. A vertical exports its factories there: export default definePlugin({ id, factories })` }));
+    .map(({ source }) => ({ source, hint: `${source} has no index.ts, so it is no vertical. That is fine for code that others share. A vertical exports its factories there: export default definePlugin({ id, factories })` }));
 
 /**
  * A workflow is code; only its name and version are data. Earlier versions are for workers, as are the tools of a
