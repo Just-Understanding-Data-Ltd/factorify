@@ -9,7 +9,7 @@ import { ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { isNote, VALUE_UNREADABLE, type Wait } from "@factorify/sdk/protocol";
 import { endedAttempts } from "./run-attempts";
 import { cancelRunInTransaction } from "./run-cancellation";
-import { approvedByPerson, asEntryRow, entriesFrom, entryOutcome, forgetEntries, lastForgotten, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
+import { approvedByPerson, asEntryRow, entriesFrom, entryOutcome, failedEntries, forgetEntries, lastForgotten, lastVerdict, listRunEntries, liveEntries, placeToGoBack, type RunEntryRow } from "./run-entries";
 import { supersedeExternalRefs } from "./run-external-refs";
 import { supersedePendingApprovals } from "./run-scope";
 import { CLEAR_RUN_LEASE, isLegalRunTransition, transitionRun, type RunColumnPatch } from "./run-state-machine";
@@ -63,16 +63,17 @@ const planAgain = (
   // A note belongs to its step, and is no place to go back to.
   if (toStage !== undefined && isNote(toStage)) return undefined;
   const live = liveEntries(db, run.runId);
-  const target = live.find((entry) => entry.activity_name === toStage);
+  const place = (name: string | undefined) => name && placeToGoBack(live, name);
+  const target = live.find((entry) => entry.activity_name === place(toStage));
   const wasStarted = (name: string): boolean => listRunEntries(db, run.runId).some((entry) => entry.name === name);
   // A step the run was already sent back past, and has not done again yet, may be named once more.
   if (toStage !== undefined && !target && !wasStarted(toStage)) return undefined;
   const unread = run.status === "failed" ? unreadSignal(db, run.runId, live) : undefined;
-  const failed = isTerminalRunStatus(run.status) && run.status !== "passed" ? live.filter((entry) => entry.status === "failed" || entry === unread) : [];
+  const failed = isTerminalRunStatus(run.status) && run.status !== "passed" ? [...failedEntries(live), ...(unread ? [unread] : [])] : [];
   const again = new Set([...failed, ...(target ? (params.invalidateDownstream ? entriesFrom(live, target) : [target]) : [])]);
   const isUnderWay = !live.some((entry) => entry.activity_name === run.currentStage && entry.finished_seq !== null) && wasStarted(run.currentStage);
   // The run may have got over the failures before the last one. With none it was stopped, maybe in the middle of a step.
-  const sentBackTo = toStage ?? failed.at(-1)?.activity_name ?? (isUnderWay ? run.currentStage : undefined);
+  const sentBackTo = place(toStage ?? failed.at(-1)?.activity_name ?? (isUnderWay ? run.currentStage : undefined));
   return { toStage: sentBackTo ?? run.currentStage, entries: live.filter((entry) => again.has(entry)), sentBackTo };
 };
 

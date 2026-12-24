@@ -2,7 +2,7 @@
 import { Effect, type Schema } from "effect";
 import type { JournalError, RunJournal } from "../../journal";
 import { type MemoryRun, memoryRun, type MemoryRunOptions, type MemoryRunStatus } from "../../memory-run";
-import type { EntryOutcome } from "../../protocol";
+import type { EntryOutcome, OpenRun } from "../../protocol";
 
 /** One queued run in the journal that is tried, and what happens to it from outside. */
 export interface JournalTrial {
@@ -60,9 +60,24 @@ export const openMemoryTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial
     };
   });
 
+export interface JournalRule {
+  readonly rule: string;
+  /** `same` compares by value and ends the test when the two differ. */
+  readonly check: (
+    open: (rule?: ApprovalRule) => Effect.Effect<JournalTrial>,
+    same: <A>(actual: A, expected: A, about?: string) => void,
+  ) => Effect.Effect<void, JournalError>;
+}
+
+export const failed = (signature: string): EntryOutcome => ({ ok: false, error: { signature, message: `It is ${signature}` } });
 export const ok = (value: Schema.Json = null): EntryOutcome => ({ ok: true, value });
 
 export const start = (journal: RunJournal, name: string) => journal.startStep({ name, kind: "step" });
 export const finish = (journal: RunJournal, name: string, outcome: EntryOutcome, costMillicents?: number) =>
   journal.finishStep({ name, kind: "step", outcome, durationMs: 1, costMillicents });
 export const done = (journal: RunJournal, name: string, value: Schema.Json = name) => Effect.andThen(start(journal, name), finish(journal, name, ok(value)));
+export const namesIn = ({ finished }: OpenRun): ReadonlyArray<string> => finished.map(({ name }) => name);
+export const review = (name: string) => ({ kind: "review", name }) as const;
+export const waitFor = (journal: RunJournal, ...names: ReadonlyArray<string>) => journal.leave({ reason: "waiting", names });
+/** Ask for a review and put the run down for it. */
+export const putDown = (journal: RunJournal, name: string) => Effect.andThen(journal.askWait(review(name)), waitFor(journal, name));

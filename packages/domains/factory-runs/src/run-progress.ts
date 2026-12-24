@@ -13,6 +13,7 @@ import { type FailedTry, type Feedback, NOTE_MARK, triesUsed } from "@factorify/
 import { RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
 import { eventTypeInRun } from "./factory-event-log";
 import { ATTEMPT_ACTIVITY_KIND, decodeFailure } from "./run-attempts";
+import { isTryOf } from "./run-entries";
 import { approvalGates, factoryEvents, factoryRuns, runActivities, workflowJournal } from "./schema";
 
 interface DecidedGate {
@@ -64,7 +65,7 @@ export const lastSentBack = (db: ControlPlaneSqlite, runId: string, step?: strin
     .where(
       and(
         eq(workflowJournal.run_id, approvalGates.run_id),
-        eq(workflowJournal.activity_name, approvalGates.rewind_to_stage),
+        isTryOf(approvalGates.rewind_to_stage),
         gt(workflowJournal.finished_at, approvalGates.resolved_at),
         sql`json_extract(${workflowJournal.result_json}, '$.ok') = 1`,
       ),

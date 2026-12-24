@@ -57,6 +57,12 @@ export const WORKER_LOST = "worker_lost";
 
 /** Room can take hours to come back, and a run that waits for it has done nothing wrong. A day later its tries count after all. */
 const NO_ROOM_LIMIT_MS = 86_400_000;
+/** What a paid call fails with that a cap refused. The name of the cap follows. */
+export const SPEND_REFUSED = "spend_refused:";
+/** Whether a paid call was refused by a cap that counts anew each day, so that the run can go on tomorrow. */
+export const isRefusedForToday = (signature: string): boolean => signature === `${SPEND_REFUSED}daily` || signature === `${SPEND_REFUSED}queue`;
+/** Whether a step was turned away before it did its work: there was no room for it, or no money left today. The run asks again, whoever else would try it again. */
+export const isTurnedAway = (signature: string): boolean => isRateLimitSignature(signature) || isRefusedForToday(signature);
 /** An attempt that failed for now, and whether its step had a cost by then. */
 export interface FailedTry {
   readonly at: number;
@@ -83,6 +89,14 @@ export const noteName = (step: string, key: string): string => `${step}${NOTE_MA
 export const isNote = (name: string): boolean => name.includes(NOTE_MARK);
 /** The step an entry is, or is a note of. */
 export const stepOfEntry = (name: string): string => name.split(NOTE_MARK)[0] ?? name;
+
+/**
+ * The entry of the nth try that `Activity.retry` makes: `post`, `post#2`, `post#3`. Each keeps its own outcome, and to
+ * whoever sends the run back or is paid for the work they are one activity.
+ */
+export const tryName = (activity: string, nth: number): string => (nth === 1 ? activity : `${activity}#${nth}`);
+/** The name of the first try, for an entry that is called like a later one. */
+export const firstTryOf = (name: string): string => name.replace(/(?<=[^#])#\d+$/, "");
 
 const EntryKindSchema = Schema.Literals(["step", "eval", "review", "timer", "signal", "child"]);
 export type EntryKind = typeof EntryKindSchema.Type;

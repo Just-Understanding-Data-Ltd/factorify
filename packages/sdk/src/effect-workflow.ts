@@ -4,14 +4,14 @@
  * same on a replay.
  */
 import { Cause, Context, Deferred, Duration, Effect, Exit, Option, Predicate, Schema, type Scope } from "effect";
-import { type Activity, type DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow";
+import { Activity, type DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow";
 import { acceptedBy } from "./accepted-value";
 import { capabilitiesFor } from "./agent";
 import { ForReview, Needs, RunAs, standsFor, Timeout } from "./annotations";
 import type { Attempt } from "./attempt";
 import { describeFailure, failedAt, foreseen, type TypedFailure, typedFailure } from "./failure";
 import { StepError } from "./journal";
-import { EntryNameSchema, type EntryOutcome, isNote } from "./protocol";
+import { EntryNameSchema, type EntryOutcome, isNote, tryName } from "./protocol";
 import type { Produced, RunInfo } from "./runtime";
 import { isJson, outcomeOf, readFrom, unreadable, writtenAs } from "./values";
 
@@ -70,7 +70,7 @@ export const makeWorkflowEngine = (attempt: Attempt, info: RunInfo): WorkflowEng
   const activityExecute = (activity: EncodedActivity, tries: number) =>
     Effect.gen(function* () {
       const { workflow } = yield* WorkflowEngine.WorkflowInstance;
-      const name = tries === 1 ? activity.name : `${activity.name}#${tries}`;
+      const name = tryName(activity.name, tries);
       const isVerdict = standsFor(schemaOf(activity, "successSchema")) === "verdict";
       yield* attempt.claim(name);
       const outcome = yield* attempt.step({
@@ -78,8 +78,9 @@ export const makeWorkflowEngine = (attempt: Attempt, info: RunInfo): WorkflowEng
         kind: isVerdict ? "eval" : "step",
         needs: capabilitiesFor(info.arm, Context.get(activity.annotations, Needs)),
         timeout: Context.get(activity.annotations, Timeout),
-        // Every try of `Activity.retry` is the same work to whoever is paid for it.
-        keyName: activity.name,
+        tryOf: tries === 1 ? undefined : activity.name,
+        // `Activity.retry` says which try each is, also of the first. Without it nobody does.
+        isRetried: Context.getOrUndefined(yield* Effect.context<never>(), Activity.CurrentAttempt) !== undefined,
         perform: activity.executeEncoded.pipe(
           Effect.provideService(WorkflowEngine.WorkflowInstance, WorkflowEngine.WorkflowInstance.initial(workflow, runId)),
           Effect.catchCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.interrupt : failWith(cause))),

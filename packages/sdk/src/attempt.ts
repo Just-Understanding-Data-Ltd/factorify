@@ -33,6 +33,7 @@ import {
   EntryNameSchema,
   type EntryOutcome,
   isNote,
+  isTurnedAway,
   type LeaveRunInput,
   noteName,
   type OpenRun,
@@ -426,6 +427,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
   const perform = (step: NamedStep, { runSpentMillicents, spendLimit, unpriced, startedBefore = false, feedback: told }: Begun): Effect.Effect<Next, JournalError> =>
     Effect.gen(function* () {
       const { name, kind } = step;
+      const first = step.tryOf ?? name;
       const startedAt = yield* Clock.currentTimeMillis;
       let costMillicents: number | undefined;
       let providerId: string | undefined;
@@ -456,16 +458,16 @@ export const makeAttempt = Effect.fnUntraced(function* (
           }),
       };
       // An older control plane only says it when the run is opened.
-      const feedback = told ?? (open.feedback?.step === name ? open.feedback : undefined);
-      const exit = yield* host.tools({ name, needs: step.needs, run: open, runSpentMillicents, spendLimit, unpriced, feedback, report, notes: notesOf(name) }).pipe(
+      const feedback = told ?? (open.feedback?.step === first ? open.feedback : undefined);
+      const exit = yield* host.tools({ name, needs: step.needs, run: open, runSpentMillicents, spendLimit, unpriced, feedback, report, notes: notesOf(first) }).pipe(
         Effect.flatMap((tools) =>
           Effect.provideService(inTime(step, () => calls > 0), StepContext, {
             runId,
             step: name,
             attempt,
             arm: open.arm,
-            idempotencyKey: `${runId}/${step.keyName ?? name}`,
-            startedBefore,
+            idempotencyKey: `${runId}/${first}`,
+            startedBefore: startedBefore || first !== name,
             feedback,
             addCost: numbered(tools.addCost),
             publishRef: (ref) =>
@@ -515,7 +517,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
         const hasMore = stopped.costMillicents !== 0 || step.needs.length > 0;
         yield* Effect.interruptible(Effect.void).pipe(Effect.onInterrupt(() => (hasMore ? Effect.ignore(journal.stopStep(stopped)) : Effect.void)));
       }
-      const needs = Exit.isFailure(exit) ? exit.cause.reasons.flatMap((reason) => (Cause.isFailReason(reason) ? (reason.error.needs ?? []) : [])) : [];
+      const failures = Exit.isFailure(exit) ? exit.cause.reasons.flatMap((reason) => (Cause.isFailReason(reason) && reason.error._tag === "StepError" ? [reason.error] : [])) : [];
+      const needs = failures.flatMap((failure) => failure.needs ?? []);
       // Nothing is saved, so the step starts again where it can be done.
       if (needs.length > 0) return { blocked: { reason: "elsewhere", step: name, needs } } satisfies Next;
       const outcome: EntryOutcome = Exit.isSuccess(exit) ? outcomeOf(exit.value.value) : { ok: false, error: describeFailure(exit.cause) };
@@ -524,7 +527,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
         name,
         kind,
         outcome,
-        retryable: Exit.isFailure(exit) && exit.cause.reasons.some((reason) => Cause.isFailReason(reason) && reason.error.retryable === true),
+        retryable: failures.some(({ retryable, signature }) => retryable === true && (step.isRetried !== true || isTurnedAway(signature))),
         durationMs,
         costMillicents,
         providerId,

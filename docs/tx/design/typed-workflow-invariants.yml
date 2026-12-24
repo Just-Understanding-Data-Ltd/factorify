@@ -741,6 +741,26 @@ invariants:
     enforcement: integration_test
     subsystem: reviews
     test_ref: apps/workbench/src/features/review/review.play.test.ts
+  - id: INV-WF-153
+    rule: "An activity that the workflow's code tries again with `Activity.retry` shall be tried as often as that policy says, and the platform shall add no try of its own for a failure of the activity, whatever that says of itself. When the activity was turned away, because a provider has no room or a cap is spent for today, the run shall wait and do the same try again, which uses up none of the policy's. An activity without such a policy shall be tried again by the platform (INV-WF-008)."
+    enforcement: integration_test
+    subsystem: retries
+    test_ref: packages/sdk/src/activity-retry.test.ts
+  - id: INV-WF-154
+    rule: "Every try of an activity shall have an entry of its own, `<name>` and then `<name>#2`, `<name>#3`, and be given the idempotency key and the notes of the first; each after the first shall be told that an earlier one began."
+    enforcement: integration_test
+    subsystem: retries
+    test_ref: packages/sdk/src/activity-retry.test.ts
+  - id: INV-WF-155
+    rule: "The tries of an activity shall be one place to go back to: a run that is sent back to any of them shall begin with the first, and each try shall be given what was asked for until one has finished well. A failed run that is run again shall keep the tries of an activity that a later one made good, and forget all of one whose tries all failed."
+    enforcement: integration_test
+    subsystem: rewind
+    test_ref: packages/sdk/src/activity-retry.test.ts
+  - id: INV-WF-156
+    rule: "Only a `StepError` shall tell the platform to try a step again (`retryable`) or to do it on another worker (`needs`). A failure of a type that the author of an Activity made shall be given to the workflow's code as it is, whatever its fields are called."
+    enforcement: integration_test
+    subsystem: retries
+    test_ref: packages/sdk/src/activity-retry.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test

@@ -11,6 +11,7 @@ import {
   type EntryOutcome,
   type FailedTry,
   type Feedback,
+  firstTryOf,
   HUMAN_APPROVAL_SIGNAL,
   isNote,
   MAX_ENTRY_VALUE_CHARS,
@@ -19,6 +20,7 @@ import {
   passesByRule,
   type PublishedRef,
   type Remarks,
+  stepOfEntry,
   triesUsed,
   turnedDown,
   VALUE_UNREADABLE,
@@ -149,11 +151,16 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   /** What the outcomes of the entries take together. */
   let bytes = 0;
 
+  const isFailed = (entry: MemoryEntry | undefined): boolean => entry?.outcome?.ok === false;
+  /** The step that an entry stands for: the first try, where that failed and this is a later one. */
+  const placeOf = (name: string): string => (isFailed(entries.get(firstTryOf(name))) ? firstTryOf(name) : name);
+  /** Whether a later try of the same activity finished well. */
+  const isMadeGood = ({ name }: MemoryEntry): boolean => [...entries.values()].some((other) => other.outcome?.ok && placeOf(other.name) === placeOf(name));
   const finish = (entry: MemoryEntry, outcome: EntryOutcome) => {
     entry.outcome = copy(outcome);
     bytes += bytesOf(outcome);
     entry.finishedSeq = ++seq;
-    if (outcome.ok) sentBack.delete(entry.name);
+    if (outcome.ok) sentBack.delete(placeOf(entry.name));
     // What a step only noted is no progress.
     if (isWork(entry)) failures = [];
   };
@@ -176,8 +183,9 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     const unread = status === "failed" && ended && !ended.ok && ended.error.signature === VALUE_UNREADABLE ? ended.error.step : undefined;
     // An operator gives the run its tries again. A reviewer who sends it back does not.
     const underReview = status === "waiting" && waitingFor.some((name) => entries.get(name)?.kind === "review");
+    const goodAfterAll = new Set([...entries.values()].filter((entry) => isFailed(entry) && isMadeGood(entry)));
     for (const [name, entry] of entries) {
-      const undone = entry.outcome ? failed && (!entry.outcome.ok || (entry.kind === "signal" && name === unread)) : failed || status === "completed";
+      const undone = entry.outcome ? failed && ((!entry.outcome.ok && !goodAfterAll.has(entry)) || (entry.kind === "signal" && name === unread)) : failed || status === "completed";
       if (!undone && !which(entry)) continue;
       forgotten.push(entry);
       entries.delete(name);
@@ -190,9 +198,9 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     status = "queued";
   };
   const feedback = (step = [...sentBack.keys()].at(-1)): Feedback | undefined => {
-    const asked = step === undefined || entries.get(step)?.outcome ? undefined : sentBack.get(step);
+    const asked = step === undefined || entries.get(step)?.outcome ? undefined : sentBack.get(placeOf(step));
     if (!asked) return undefined;
-    const previous = forgotten.flatMap(({ name, outcome }) => (name === step && outcome?.ok ? [outcome.value] : [])).at(-1);
+    const previous = forgotten.flatMap(({ name, outcome }) => ((name === asked.step || firstTryOf(name) === asked.step) && outcome?.ok ? [outcome.value] : [])).at(-1);
     return { ...asked, ...(previous === undefined ? {} : { previous }) };
   };
   /** The last verdict on the work, and whether a review passed it since. */
@@ -409,13 +417,14 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     },
     passTime: (duration) => passTime(Duration.toMillis(duration)),
     untilNextTimer: () => timers()[0]?.inMs,
-    rewind: (to, note, more) => {
+    rewind: (named, note, more) => {
+      const to = placeOf(named);
       const finishedSeq = entries.get(to)?.finishedSeq;
       if (finishedSeq === undefined || isNote(to)) return false;
       sentBack.delete(to);
       sentBack.set(to, { step: to, note, ...more });
       // What started before the step finished cannot depend on what it produced.
-      again((entry) => entry.name === to || entry.startedSeq > finishedSeq);
+      again((entry) => entry.name === to || (entry.startedSeq > finishedSeq && !(isNote(entry.name) && stepOfEntry(entry.name) === to)));
       return true;
     },
     rerun: () => again(() => false),

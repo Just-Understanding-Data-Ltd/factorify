@@ -76,7 +76,9 @@ import {
   type FinishRunReply,
   type FinishStepInput,
   type FinishStepReply,
+  firstTryOf,
   HUMAN_APPROVAL_SIGNAL,
+  isRefusedForToday,
   type LeaveRunInput,
   type LeaveRunReply,
   MAX_ENTRY_VALUE_CHARS,
@@ -108,7 +110,6 @@ import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../../platform/schemas";
 import { adaptQueueLimit } from "../queue-limit";
 import { refuse } from "../../platform/use-case";
-import { isRefusedForToday } from "../worker-runtime";
 
 const tooLarge = (outcome: EntryOutcome, what: string): ControlPlaneError | undefined => {
   const size = JSON.stringify(outcome.ok ? outcome.value : outcome.error).length;
@@ -186,9 +187,12 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
 
   /** What was asked for when the run was last sent back, or sent back to `step`, until that step has finished again. */
   const feedbackFor = (runId: string, step?: string): Feedback | undefined => {
-    const sentBack = lastSentBack(orm, runId, step);
+    const first = step === undefined ? undefined : firstTryOf(step);
+    // A later try is told what the first was, which has failed by then.
+    const isLaterTry = first !== undefined && first !== step && findEntry(orm, runId, first)?.status === "failed";
+    const sentBack = lastSentBack(orm, runId, isLaterTry ? first : step);
     if (!sentBack) return undefined;
-    const again = findEntry(orm, runId, sentBack.step);
+    const again = isLaterTry ? undefined : findEntry(orm, runId, sentBack.step);
     if (again && again.finished_seq !== null) return undefined;
     const previous = forgottenValue(orm, runId, sentBack.step);
     return { ...sentBack, ...(previous === undefined ? {} : { previous }) };

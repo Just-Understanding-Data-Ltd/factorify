@@ -1,7 +1,7 @@
 /** What the functions authors call ask of the engine that runs the workflow. */
-import { Context, type Duration, type Effect, type Schema, type Scope } from "effect";
+import { Context, type Duration, Effect, Option, type Schema, type Scope } from "effect";
 import type { Settings } from "./arm-settings";
-import type { StepFailed, TypedFailure } from "./failure";
+import { type StepFailed, type TypedFailure, WorkflowMistake } from "./failure";
 import type { StepError, StepReport, StepTools } from "./journal";
 import type { Feedback, PublishedRef, Wait } from "./protocol";
 
@@ -52,7 +52,7 @@ export class StepContext extends Context.Service<
      * step should then do new work, add a hash of what it sends and of `feedback`.
      */
     readonly idempotencyKey: string;
-    /** An earlier attempt started this step and did not finish it: files it made and things it did may remain. */
+    /** An earlier attempt or try started this work and did not finish it: files it made and things it did may remain. */
     readonly startedBefore: boolean;
     /** Present when the run was sent back to this step: what was asked for, and what the step made before. */
     readonly feedback: Feedback | undefined;
@@ -63,6 +63,21 @@ export class StepContext extends Context.Service<
     readonly tools: StepTools;
   }
 >()("@factorify/sdk/runtime/StepContext") {}
+
+/**
+ * Lets an Activity that is written out inside `workflow()` use the tools of a step, as the handler of `step` does:
+ *
+ *     Activity.make({ name: "draft", success: Schema.String, error: StepError, execute: inStep(command("draft")) }).pipe(Activity.retry({ times: 3 }));
+ *
+ * One in the layer of a workflow made with `Workflow.make` has them already.
+ */
+export const inStep = <A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E, Exclude<R, StepContext>> =>
+  Effect.contextWith((given: Context.Context<never>) =>
+    Option.match(Context.getOption(given, StepContext), {
+      onNone: () => Effect.die(new WorkflowMistake({ message: "Agents, commands and files belong inside a step: give this to `step`, or to the `execute` of an Activity" })),
+      onSome: (step) => Effect.provideService(work, StepContext, step),
+    }),
+  );
 
 export interface Produced {
   readonly value: Schema.Json;
@@ -76,8 +91,13 @@ export interface NamedStep {
   readonly needs: ReadonlyArray<string>;
   /** How long `perform` may take. */
   readonly timeout?: Duration.Input | undefined;
-  /** Its name in the idempotency key, for something that has a name of its own for each try. */
-  readonly keyName?: string | undefined;
+  /**
+   * The first try of the same work, when this is a later one that `Activity.retry` makes. Whoever is paid for the work
+   * is given the same key, and what one try noted is there for the next.
+   */
+  readonly tryOf?: string | undefined;
+  /** The code tries it again by a policy of its own. The platform then does so only when the step was turned away. */
+  readonly isRetried?: boolean | undefined;
   readonly perform: Effect.Effect<Produced, StepError | TypedFailure, StepContext | Scope.Scope>;
 }
 

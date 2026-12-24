@@ -51,10 +51,10 @@ const waitingReviews = (db: ControlPlaneSqlite, factoryId: string | undefined) =
     .where(and(eq(approvalGates.status, "pending"), eq(factoryRuns.status, "waiting-human-review"), factoryId === undefined ? undefined : eq(approvalGates.factory_id, factoryId)))
     .orderBy(asc(approvalGates.created_at), asc(sql`${approvalGates}.rowid`))
     .all();
-  const { run_id, activity_name, kind, started_seq, finished_seq, wait_json } = workflowJournal;
+  const { run_id, activity_name, kind, status, started_seq, finished_seq, wait_json } = workflowJournal;
   const waiting = db.select({ id: approvalGates.run_id }).from(approvalGates).where(eq(approvalGates.status, "pending"));
   // Without what each step gave, which can be megabytes.
-  const entries = db.select({ run_id, activity_name, kind, started_seq, finished_seq, wait_json }).from(workflowJournal).where(and(inArray(run_id, waiting), LIVE_ENTRY)).orderBy(asc(started_seq)).all();
+  const entries = db.select({ run_id, activity_name, kind, status, started_seq, finished_seq, wait_json }).from(workflowJournal).where(and(inArray(run_id, waiting), LIVE_ENTRY)).orderBy(asc(started_seq)).all();
   const byRun = Arr.groupBy(entries.flatMap((row) => asEntryRow(row) ?? []), (entry) => entry.run_id);
   return reviews.map((review) => {
     const live = byRun[review.runId] ?? [];

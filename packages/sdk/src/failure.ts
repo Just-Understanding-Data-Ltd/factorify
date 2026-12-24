@@ -20,8 +20,6 @@ export const failedAt = (step: string, { signature, message }: EntryError): Step
 export class TypedFailure extends Schema.TaggedError<TypedFailure>()("TypedFailure", {
   signature: Schema.String,
   message: Schema.String,
-  retryable: Schema.optional(Schema.Boolean),
-  needs: Schema.optional(Schema.Array(Schema.String)),
   failure: Schema.Json,
 }) {}
 
@@ -76,10 +74,13 @@ const readSaid = Schema.decodeUnknownOption(SaidSchema);
 /** A failure of the author's own type, given as its schema writes it: what is told of it, and itself when these words do not say it all. */
 export const typedFailure = (written: Schema.Json): StepError | TypedFailure => {
   const { _tag = "failed", message, step }: Said = Option.getOrElse(readSaid(written), () => (typeof written === "string" ? { message: written } : {}));
-  const more = { ...(isRetryable(written) ? { retryable: true } : {}), ...(isNeedy(written) ? { needs: written.needs } : {}) };
   const said = isSigned(written) ? { signature: written.signature, message: written.message } : { signature: _tag, message: message || _tag };
   // These are told whole by their signature and message, as the failure of any step is.
-  if (isSigned(written) && (_tag === "StepError" || _tag === "StepFailed")) return new StepError({ ...said, ...more, ...(step === undefined ? {} : { step }) });
+  if (isSigned(written) && _tag === "StepFailed") return new StepError({ ...said, ...(step === undefined ? {} : { step }) });
+  // Only this one says to the platform what is to be done about it. Fields of the author's own mean what the author means by them.
+  if (isSigned(written) && _tag === "StepError") {
+    return new StepError({ ...said, ...(step === undefined ? {} : { step }), ...(isRetryable(written) ? { retryable: true } : {}), ...(isNeedy(written) ? { needs: written.needs } : {}) });
+  }
   const size = JSON.stringify(written).length;
   // Cut short it could not be read again, and the workflow could not catch it.
   return size > MAX_MESSAGE_CHARS
@@ -87,7 +88,7 @@ export const typedFailure = (written: Schema.Json): StepError | TypedFailure => 
         signature: "value_too_large",
         message: `The typed failure is ${size} characters as JSON; at most ${MAX_MESSAGE_CHARS} are kept. Fail with less, and put large output in a file`,
       })
-    : new TypedFailure({ ...said, ...more, failure: written });
+    : new TypedFailure({ ...said, failure: written });
 };
 
 /** The signature that typed failures were kept with before `failure` held them. Their JSON was the message. */
