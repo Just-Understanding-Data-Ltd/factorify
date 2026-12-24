@@ -18,7 +18,7 @@ export const readStatus = ({ code, stdout, stderr }: QuickAnswer): SignInStatus 
 
 export const antigravityAgent: CliAgent = {
   info: antigravityInfo,
-  capabilities: { resume: true, fork: false, tools: true },
+  capabilities: { resume: true, fork: false },
   bin: "agy",
   homeVariable: undefined,
   chosenModel: (model) => chosenModel(model, /^(?:acp|agy|gemini):/, "gemini-2.5-pro"),

@@ -74,11 +74,8 @@ export interface Recording {
   readonly exitCode?: number;
 }
 
-/** What a program that runs once per turn prints in each scene. */
-export type CliRecordings = Readonly<Record<"answers" | "fails" | "is rate limited" | "is signed out", Recording>> & {
-  /** Left out for a program that cannot be given tools. ANSWER stands for what the tool told it. */
-  readonly "uses a tool"?: Recording;
-};
+/** What a program that runs once per turn prints in each scene. When it uses a tool, ANSWER stands for what that told it. */
+export type CliRecordings = Readonly<Record<"answers" | "uses a tool" | "fails" | "is rate limited" | "is signed out", Recording>>;
 
 const GARBAGE = ["\u0000\u0007not json", '{"type":"assistant","message":', "null", "42", '{"type":7,"message":[{}],"result":[],"error":3}', "{}"];
 
@@ -87,7 +84,7 @@ export const cliStandIn =
   (recordings: CliRecordings) =>
   (scene: Scene, dir: string): StandIn => {
     const recording: Recording =
-      scene === "says nothing" ? { lines: [] } : scene === "hangs" || scene === "answers among garbage" ? recordings.answers : (recordings[scene] ?? { lines: [] });
+      scene === "says nothing" ? { lines: [] } : scene === "hangs" || scene === "answers among garbage" ? recordings.answers : recordings[scene];
     const printed = recording.lines.map((line) => JSON.stringify(line));
     return program(dir, "fake-cli.ts", {
       lines: (scene === "answers among garbage" ? printed.flatMap((line) => [...GARBAGE, line]) : printed).map((line) => `${line}\n`).join(""),

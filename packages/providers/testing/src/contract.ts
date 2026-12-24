@@ -284,7 +284,7 @@ export const describeProvider = (
     };
 
     // @spec INV-WF-057
-    it.runIf(capabilities.tools)("lends the agent the turn's tools, for as long as the turn lasts, and shows its calls", async () => {
+    it("lends the agent the turn's tools, for as long as the turn lasts, and shows its calls", async () => {
       const given: Array<string> = [];
       const tokenOf = (turn: TurnTrial) => turn.toolServer?.()?.token;
       /** Who may read the files that hold the token while the agent works: they go when the turn ends. */
@@ -316,7 +316,7 @@ export const describeProvider = (
     });
 
     // @spec INV-WF-057
-    it.runIf(capabilities.tools)("keeps the tools of turns that run at the same time apart, and from a turn that has none", async () => {
+    it("keeps the tools of turns that run at the same time apart, and from a turn that has none", async () => {
       const machine = temporaryFolder();
       const bare = await attempt("answers", { machine, turnId: "turn_bare" });
       const bothCall = Latch.makeUnsafe();
@@ -343,13 +343,13 @@ export const describeProvider = (
       expect(bare.toolServer?.()).toBeUndefined();
     });
 
-    it.runIf(capabilities.tools && capabilities.resume)("gives a conversation that goes on the tools of its new turn", async () => {
+    it.runIf(capabilities.resume)("gives a conversation that goes on the tools of its new turn", async () => {
       const trial = await attempt("uses a tool", { conversation: { nativeSessionId: ORIGINAL }, tools: [toolThat(() => Effect.succeed(costs("12")))] });
       expect(await trial.run()).toMatchObject({ _tag: "Success", success: { text: "It costs 12 euros" } });
       expect(trial.seen()).toContain(ORIGINAL);
     });
 
-    it.runIf(capabilities.tools)("stops a call under way when the turn is stopped", async () => {
+    it("stops a call under way when the turn is stopped", async () => {
       let calls = 0;
       let stopped = 0;
       const tool = toolThat(() => Effect.andThen(Effect.sync(() => void (calls += 1)), Effect.onInterrupt(Effect.never, () => Effect.sync(() => void (stopped += 1)))));
@@ -363,7 +363,7 @@ export const describeProvider = (
     });
 
     // @spec INV-WF-056
-    it.runIf(capabilities.tools)("fails a turn whose agent never saw its tools, and no other", async () => {
+    it("fails a turn whose agent never saw its tools, and no other", async () => {
       const trial = await attempt("answers", { tools: [toolThat(() => Effect.die("never called"))] });
       const ended = await trial.run();
       // It was told of them with its prompt.
@@ -372,15 +372,6 @@ export const describeProvider = (
       expect(failure).toMatchObject({ reason: "failed", retryable: true });
       expect(failure.message).toContain("without connecting to its tools");
       return isGone(trial);
-    });
-
-    // @spec INV-WF-056
-    it.runIf(!capabilities.tools)("refuses a turn with tools, which it cannot give its agent", async () => {
-      const { trial, failure } = await failureIn("answers", { tools: [toolThat(() => Effect.die("never called"))] });
-      expect(failure).toMatchObject({ reason: "unsupported", retryable: false });
-      expect(failure.message).toContain(info.displayName);
-      expect(failure.message).toContain(GIVEN_TOOL.name);
-      expect(trial.seen()).toBe("");
     });
 
     it.runIf(provider.signIn !== undefined)("reports a program that is not there as a failure no retry will mend", async () => {

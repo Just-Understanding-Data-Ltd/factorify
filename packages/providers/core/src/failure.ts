@@ -1,4 +1,4 @@
-import { TurnFailure, type TurnFailureReason, type TurnTool } from "./contract";
+import { TurnFailure, type TurnFailureReason } from "./contract";
 
 /** 429 counts only as a number of its own: a time, a size, a line of a program or an id may have the same digits. */
 export const isRateLimitMsg = (text: string): boolean =>
@@ -19,7 +19,3 @@ type Details = Partial<Pick<TurnFailure, "retryable" | "said" | "exitCode" | "na
 
 export const turnFailure = (reason: TurnFailureReason, message: string, details: Details = {}): TurnFailure =>
   new TurnFailure({ reason, message, retryable: MAY_WORK_LATER.has(reason), ...details });
-
-/** Why an agent that cannot be lent tools cannot run a turn that has some. Without them it would answer as if it had looked. */
-export const toolsRefused = (displayName: string, tools: ReadonlyArray<TurnTool> | undefined): TurnFailure | undefined =>
-  tools?.length ? turnFailure("unsupported", `${displayName} cannot be given the tools of a step (${tools.map(({ name }) => name).join(", ")})`) : undefined;

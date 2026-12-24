@@ -136,7 +136,7 @@ const ACCOUNT = ["tokens", "personal_access_token", "agent_identity"];
 
 export const codexProvider = programProvider({
   info: codexInfo,
-  capabilities: { resume: true, fork: true, tools: true },
+  capabilities: { resume: true, fork: true },
   bin: BIN,
   homeVariable: HOME_VARIABLE,
   chosenModel: chosenCodexModel,

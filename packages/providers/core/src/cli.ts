@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import type { AgentProcess, AgentProvider, ProviderCapabilities, ProviderInfo, ProviderInstance, TurnRequest, TurnResult } from "./contract";
 import { TurnFailure } from "./contract";
 import { type AgentVariables, agentEnvironment, configuredKey, type IsolatedHome, noOtherAddress, type ProgramSignIn, programSignIn } from "./environment";
-import { reasonOf, toolsRefused, turnFailure } from "./failure";
+import { reasonOf, turnFailure } from "./failure";
 import { isInstalled, modelsFolder } from "./files";
 import { modelsPerInstance } from "./instance";
 import { type OptionDescriptor, type ProviderLimit, type ProviderModel, settingsFor, type TurnSettings } from "./model";
@@ -198,8 +198,6 @@ export const programProvider = (
     fallbackOptions,
     runTurn: (request) =>
       Effect.gen(function* () {
-        const refused = capabilities.tools ? undefined : toolsRefused(displayName, request.tools);
-        if (refused) return yield* refused;
         const settings = yield* settingsFor({ displayName, models: models(request), fallbackOptions }, program.chosenModel(request.model), request);
         return yield* withTools(displayName, request.tools, (tools) => program.converse(request, settings, tools));
       }),

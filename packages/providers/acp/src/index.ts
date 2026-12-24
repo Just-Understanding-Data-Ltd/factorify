@@ -260,7 +260,7 @@ export const acpProvider = (agent: AcpAgent): AgentProvider => ({
   isPresent: isProgramHere(agent.bin),
   models: modelsPerInstance((instance) => listModels(agent, instance)),
   info: agent.info,
-  capabilities: { resume: true, fork: false, tools: true },
+  capabilities: { resume: true, fork: false },
   signIn: programSignIn(agent.bin, agent.homeVariable, agent.signIn),
   missingSetup: (setup) =>
     agent.keyVariable === undefined && configuredKey(setup) !== undefined

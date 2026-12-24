@@ -53,13 +53,11 @@ export interface ProviderSettings {
   readonly takesApiKey: boolean;
   /** False for a service that has no accounts to sign in to, only keys. */
   readonly takesSignIn: boolean;
-  /** Whether its agents can use the tools that a workflow lends them. */
-  readonly takesTools: boolean;
   /** Where it keeps its account and settings, unless it is told of another folder. Absent when it takes no other. */
   readonly settingsFolder?: string;
 }
 
-const EITHER: ProviderSettings = { takesApiKey: true, takesSignIn: true, takesTools: true };
+const EITHER: ProviderSettings = { takesApiKey: true, takesSignIn: true };
 
 const SETTINGS: Readonly<Record<ProviderId, ProviderSettings>> = {
   claude: { ...EITHER, settingsFolder: "~/.claude" },
