@@ -1,7 +1,7 @@
-import { QueueSchema } from "@domains/queues/api";
+import { QueueSaturationReportSchema, QueueSchema } from "@domains/queues/api";
 import { Schema } from "effect";
 import { MAX_BATCH_ITEMS, QueueCreateInputSchema, QueuePushBodySchema, TopicProposalInputSchema } from "../../platform/schemas";
-import { contract, QueryText, SPENDS, WRITE } from "../../platform/contract";
+import { contract, QueryText, QueryWholeNumber, SPENDS, WRITE } from "../../platform/contract";
 
 const QueueIdInput = Schema.Struct({ queueId: Schema.String });
 const QueueStatusChanged = Schema.Struct({ ok: Schema.Literal(true), queueId: Schema.String, status: Schema.Literals(["active", "paused", "draining"]) });
@@ -138,4 +138,17 @@ export const drainQueue = contract({
   effects: WRITE,
 });
 
-export const contracts = [listQueues, createQueue, pushToQueue, pushCsvToQueue, proposeTopics, pauseQueue, resumeQueue, drainQueue] as const;
+export const queueSaturation = contract({
+  id: "queues.saturation",
+  summary: "Report host GPU/CPU/RAM utilisation, worker resource queues, intake queue shares, and watermark replenishment deficits.",
+  details: "Computes fair round-robin top-up counts per active intake queue so GPU and resource workers stay fed without piling onto paused, draining, or Andon-slowed queues.",
+  auth: "tailscale-operator",
+  alsoFor: "workers",
+  http: { method: "GET", path: "/v1/queues/saturation" },
+  input: Schema.Struct({
+    watermark: QueryWholeNumber(4, "Target active plus queued depth per intake queue.", 100),
+  }),
+  output: QueueSaturationReportSchema,
+});
+
+export const contracts = [listQueues, queueSaturation, createQueue, pushToQueue, pushCsvToQueue, proposeTopics, pauseQueue, resumeQueue, drainQueue] as const;

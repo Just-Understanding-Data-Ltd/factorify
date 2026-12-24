@@ -66,6 +66,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | Route | Auth | |
 | --- | --- | --- |
 | `GET /v1/queues` | operator | List every queue: how many of its runs run now and how many may (limit), whether that limit adapts, its status and spend cap |
+| `GET /v1/queues/saturation` | operator or worker | Report host GPU/CPU/RAM utilisation, worker resource queues, intake queue shares, and watermark replenishment deficits |
 | `POST /v1/queues` | operator | Create a queue, or update one, and write it to config.toml. Omitted fields keep their current values |
 | `POST /v1/queues/{queueId}/push` | operator | Push a batch of up to 500 items onto a queue as new runs of a factory |
 | `POST /v1/queues/{queueId}/push-csv` | operator | Push a CSV of up to 500 rows (one run per data row, titled by its title, topic or name column) onto a queue |

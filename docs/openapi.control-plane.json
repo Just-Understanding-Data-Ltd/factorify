@@ -3184,6 +3184,159 @@
         ],
         "additionalProperties": true
       },
+      "QueuesSaturationOutput": {
+        "type": "object",
+        "properties": {
+          "watermark": {
+            "type": "number"
+          },
+          "totalRunning": {
+            "type": "number"
+          },
+          "totalQueued": {
+            "type": "number"
+          },
+          "onlineWorkers": {
+            "type": "number"
+          },
+          "maxGpuBusy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxCpuBusy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minRamFreeGb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "resource": {
+                  "type": "string"
+                },
+                "running": {
+                  "type": "number"
+                },
+                "limit": {
+                  "type": "number"
+                },
+                "slots": {
+                  "type": "number"
+                },
+                "waiting": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "resource",
+                "running",
+                "limit",
+                "slots",
+                "waiting"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "queues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "running": {
+                  "type": "number"
+                },
+                "queued": {
+                  "type": "number"
+                },
+                "depth": {
+                  "type": "number"
+                },
+                "limit": {
+                  "type": "number"
+                },
+                "maxConcurrency": {
+                  "type": "number"
+                },
+                "sharePct": {
+                  "type": "number"
+                },
+                "andonSlowed": {
+                  "type": "boolean"
+                },
+                "deficit": {
+                  "type": "number"
+                },
+                "plannedEnqueue": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "status",
+                "running",
+                "queued",
+                "depth",
+                "limit",
+                "maxConcurrency",
+                "sharePct",
+                "andonSlowed",
+                "deficit",
+                "plannedEnqueue"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "watermark",
+          "totalRunning",
+          "totalQueued",
+          "onlineWorkers",
+          "maxGpuBusy",
+          "maxCpuBusy",
+          "minRamFreeGb",
+          "resources",
+          "queues"
+        ],
+        "additionalProperties": true
+      },
       "QueuesCreateInput": {
         "type": "object",
         "properties": {
@@ -23500,6 +23653,59 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/QueuesCreateOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/queues/saturation": {
+      "get": {
+        "tags": [
+          "Queues"
+        ],
+        "summary": "Report host GPU/CPU/RAM utilisation, worker resource queues, intake queue shares, and watermark replenishment deficits.",
+        "description": "Computes fair round-robin top-up counts per active intake queue so GPU and resource workers stay fed without piling onto paused, draining, or Andon-slowed queues. For operators: needs the operator token when the control plane has one. Workers may call it too, with their own token.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {
+            "workerBearer": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "watermark",
+            "in": "query",
+            "required": false,
+            "description": "Target active plus queued depth per intake queue. By default 4.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuesSaturationOutput"
                 }
               }
             }
