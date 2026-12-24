@@ -13,7 +13,7 @@ import { queueRules } from "../queue-limit";
 import type { Finding, SystemDiagnosis } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { ago, BUILD_PAGE, counted, listed, loweredBy, oneLine, sentence, START_WORKER, whySlowed } from "../../platform/words";
-import { factoryStopped, isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
+import { BRING_WORKFLOW, factoryStopped, isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
 
 type Deps = Pick<
   ControlPlaneDeps,
@@ -25,8 +25,8 @@ const HOUR = 3_600_000;
 const WEEK = 7 * 24 * HOUR;
 
 /** At most `most` lines, and how many more there are. */
-const lines = (all: ReadonlyArray<string>, most = 10): ReadonlyArray<string> =>
-  all.length > most ? [...all.slice(0, most), `and ${all.length - most} more`] : all;
+const lines = (all: ReadonlyArray<string>, most = 10, inAll = all.length): ReadonlyArray<string> =>
+  inAll > most ? [...all.slice(0, most), `and ${inAll - most} more`] : all;
 
 const itself = ({ version, pageBuilt }: Deps["build"]): ReadonlyArray<Finding> => [
   { code: "version", text: `The control plane runs ${version}${version.endsWith(".changed") ? ": files were changed after that commit." : "."}` },
@@ -40,7 +40,7 @@ const itself = ({ version, pageBuilt }: Deps["build"]): ReadonlyArray<Finding> =
 ];
 
 const settings = (warnings: ReadonlyArray<ConfigWarning>, isOutdated: boolean): ReadonlyArray<Finding> => {
-  const dead = warnings.length === 1 ? "1 setting in config.toml does nothing, or not what it says." : `${warnings.length} settings in config.toml do nothing, or not what they say.`;
+  const dead = counted(warnings.length, "setting in config.toml does nothing, or not what it says.", "settings in config.toml do nothing, or not what they say.");
   return [
     warnings.length === 0
       ? { code: "settings", text: "Every setting in config.toml is in use." }
@@ -55,6 +55,18 @@ const settings = (warnings: ReadonlyArray<ConfigWarning>, isOutdated: boolean): 
       : []),
   ];
 };
+
+const verticals = (problems: ReadonlyArray<string>): ReadonlyArray<Finding> =>
+  problems.length === 0
+    ? []
+    : [
+        {
+          code: "verticals",
+          text: `When the control plane started, ${counted(problems.length, "part")} of the verticals could not be used.`,
+          details: lines(problems.map((problem) => problem.trim().replace(/\s*\n\s*/g, " "))),
+          todo: "Put it right, see that pnpm factorify verticals finds nothing wrong, and restart the control plane.",
+        },
+      ];
 
 const oneWorker = (worker: Worker, version: string, now: number): Finding => {
   const name = nameOf(worker);
@@ -115,9 +127,9 @@ const withoutWorkflow = (missing: ReadonlyArray<readonly [string, ReadonlyArray<
   return [
     {
       code: "workflow_missing",
-      text: `${counted(count, "run")} that ${count === 1 ? "waits needs" : "wait need"} a workflow that no online worker has.`,
+      text: `${counted(count, "run that waits needs", "runs that wait need")} a workflow that no online worker has.`,
       details: lines(waiting.map(({ workflow, ids }) => `${workflow}: ${listed(ids, 3)}`)),
-      todo: "Start a worker that has it. If a new version took its place, name the old one in previousWorkflows of its factory until those runs are over, and start the workers again.",
+      todo: BRING_WORKFLOW,
     },
   ];
 };
@@ -128,10 +140,9 @@ const oneQueue = (queue: Queue, repeatedFailures: number): Finding | undefined =
   const its = `The queue "${id}"`;
   if (status !== "active") {
     const code = `queue_${status}`;
-    const waits = `${counted(queued, "run")} ${queued === 1 ? "waits" : "wait"} in it`;
     return queued === 0
       ? { code, text: `${its} is ${status}. No run waits in it.` }
-      : { code, text: `${its} is ${status}, and ${waits}.`, todo: resumeQueue(id) };
+      : { code, text: `${its} is ${status}, and ${counted(queued, "run waits", "runs wait")} in it.`, todo: resumeQueue(id) };
   }
   const slowed = whySlowed(queue, repeatedFailures);
   if (slowed !== undefined) return { code: "queue_slowed", text: `${its} takes one run at a time: ${slowed}`, todo: WHY_THEY_FAIL };
@@ -149,16 +160,17 @@ const allQueues = (queues: ReadonlyArray<Queue>, repeatedFailures: number): Read
   return [{ code: "queues", text: `Every queue is open, with ${running === 0 ? "no run" : counted(running, "run")} under way and ${queued === 0 ? "none" : queued} waiting.` }];
 };
 
-const openAlerts = (alerts: ReadonlyArray<Alert>, now: number): Finding => {
+const openAlerts = (alerts: ReadonlyArray<Alert>, inAll: number, now: number): Finding => {
   const open = alerts.filter(waitsForYou);
   const [latest] = open;
   if (latest === undefined) return { code: "alerts", text: "No alert is open." };
   return {
     code: "alerts",
-    text: `${counted(open.length, "alert")} ${open.length === 1 ? "is" : "are"} open.`,
+    text: `${counted(inAll, "alert is", "alerts are")} open.`,
     details: lines(
       open.map(({ id, title, detail, created_at }) => `${title}: ${sentence(oneLine(detail))} (${ago(created_at, now)}, ${id})`),
       NAMED,
+      inAll,
     ),
     todo: `Once one is dealt with: pnpm factorify cp alerts.acknowledge --alertId ${latest.id}`,
   };
@@ -210,7 +222,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
   const backup = yield* newestBackup(deps, new Date(now));
   const waiting: Finding = {
     code: "runs_without_worker",
-    text: `${counted(queued, "run")} ${queued === 1 ? "is" : "are"} queued, and no worker is online to take ${queued === 1 ? "it" : "them"}.`,
+    text: `${counted(queued, "run is", "runs are")} queued, and no worker is online to take ${queued === 1 ? "it" : "them"}.`,
     todo: `Start a worker: ${START_WORKER}`,
   };
   return {
@@ -219,6 +231,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
     checks: [
       ...itself(deps.build),
       ...settings(yield* configWarnings(deps), deps.configStore.isOutdated()),
+      ...verticals(deps.build.verticalProblems),
       ...workers.map((worker) => oneWorker(worker, version, now)),
       ...(workers.length > 0 ? [] : [{ code: "no_worker", text: "No worker is registered, so no run is carried out.", todo: `Start one: ${START_WORKER}` }]),
       ...(online.length > 0 ? withoutWorker(yield* deps.dispatch.unservedRuns(online)) : workers.length > 0 && queued > 0 ? [waiting] : []),
@@ -227,7 +240,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
       ...allQueues(queues, rules.repeatedFailures),
       ...(dailyCap ? [reachedDailyCap(dailyCap, now)] : []),
       ...[...refusals].flatMap(([id, refusal]) => (refusal.reason === "spent" ? [spentQueue(`The queue "${id}"`, id, refusal, now)] : [])),
-      openAlerts(yield* deps.alerts.list(), now),
+      openAlerts(yield* deps.alerts.list(), yield* deps.alerts.countWaiting(), now),
       lastBackup(backup, { hasR2: deps.r2Config !== undefined, everyHours: config.backups.everyHours, upMs: deps.runtimeMetrics.snapshot().uptimeSec * 1000 }, now),
     ],
     workers: workers.map((worker) => ({

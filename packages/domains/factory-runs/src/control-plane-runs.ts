@@ -3,17 +3,16 @@
  * the run hierarchy need. They take the caller's Drizzle handle, so they join its transaction.
  */
 import { createHash } from "node:crypto";
-import { and, count, eq, inArray, like, sql } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { DEFAULT_PASS_MARK } from "@factorify/sdk/protocol";
 import { CLEAR_RUN_LEASE, transitionRun, type RunTransitionResult } from "./run-state-machine";
 import { topicTitle } from "./run-inputs";
 import { OPEN_RUN_STATUSES, type RunPriority } from "./run-status";
 import { DescendantRun, RunBreadcrumbNode } from "./run-tree-schema";
-import { DEFAULT_RUBRIC_PASS_THRESHOLD, pinRunManifest } from "./run-version-pin";
+import { pinRunManifest } from "./run-version-pin";
 import { factoryRuns } from "./schema";
-
-const isOpen = inArray(factoryRuns.status, [...OPEN_RUN_STATUSES]);
 
 /**
  * Every open run a schedule created (any status that is not terminal, sleeping and paused
@@ -23,7 +22,7 @@ export const activeScheduleRunIds = (db: ControlPlaneSqlite, scheduleId: string)
   db
     .select({ id: factoryRuns.id })
     .from(factoryRuns)
-    .where(and(like(factoryRuns.id, "run_sched_%"), sql`json_extract(${factoryRuns.manifest_json}, '$.scheduleId') = ${scheduleId}`, isOpen))
+    .where(and(like(factoryRuns.id, "run_sched_%"), sql`json_extract(${factoryRuns.manifest_json}, '$.scheduleId') = ${scheduleId}`, inArray(factoryRuns.status, [...OPEN_RUN_STATUSES])))
     .all()
     .map(({ id }) => id);
 
@@ -41,18 +40,6 @@ export const runExistsForInput = (db: ControlPlaneSqlite, factoryId: string, inp
     .where(and(eq(factoryRuns.factory_id, factoryId), eq(factoryRuns.input_sha256, inputSha256)))
     .limit(1)
     .get() !== undefined;
-
-/** Runs handed out but not finished, per arm of a factory: they count toward each arm's share. */
-export const inFlightRunsByArm = (db: ControlPlaneSqlite, factoryId: string): ReadonlyMap<string, number> =>
-  new Map(
-    db
-      .select({ armId: factoryRuns.arm_id, runs: count() })
-      .from(factoryRuns)
-      .where(and(eq(factoryRuns.factory_id, factoryId), isOpen))
-      .groupBy(factoryRuns.arm_id)
-      .all()
-      .map(({ armId, runs }) => [armId, runs]),
-  );
 
 interface QueuedRootRun {
   readonly id: string;
@@ -161,13 +148,17 @@ export const descendantRuns = (db: ControlPlaneSqlite, runId: string, maxHops: n
 
 /** How many runs name this run as their parent. */
 export const countChildRuns = (db: ControlPlaneSqlite, runId: string): number =>
-  db.select({ n: count() }).from(factoryRuns).where(eq(factoryRuns.parent_run_id, runId)).get()?.n ?? 0;
+  db.$count(factoryRuns, eq(factoryRuns.parent_run_id, runId)).sync();
+
+/** SQL for the pass mark that a factory has now, given SQL for its id. `factoryPassMark` reads that of one. */
+export const factoryPassThresholdSql = (factoryId: string): string =>
+  `COALESCE((SELECT rb.pass_threshold FROM factories f JOIN rubrics rb ON rb.id = f.default_rubric_id WHERE f.id = ${factoryId}), ${DEFAULT_PASS_MARK})`;
 
 /**
  * SQL for the pass mark of the factory_runs row in scope: the one it was created with, or that of its factory's
  * rubric for a run from before runs kept their own. A manifest that cannot be read must not make a list fail.
  */
-export const RUN_PASS_THRESHOLD_SQL = `COALESCE(CASE WHEN json_valid(factory_runs.manifest_json) THEN json_extract(factory_runs.manifest_json, '$.rubric.passMark') END, (SELECT rb.pass_threshold FROM factories f JOIN rubrics rb ON rb.id = f.default_rubric_id WHERE f.id = factory_runs.factory_id), ${DEFAULT_RUBRIC_PASS_THRESHOLD})`;
+export const RUN_PASS_THRESHOLD_SQL = `COALESCE(CASE WHEN json_valid(factory_runs.manifest_json) THEN json_extract(factory_runs.manifest_json, '$.rubric.passMark') END, ${factoryPassThresholdSql("factory_runs.factory_id")})`;
 
 /**
  * SQL for "did the judge pass the factory_runs row in scope": its score reaches the pass mark and nothing blocks
@@ -190,7 +181,7 @@ export const runStatus = (db: ControlPlaneSqlite, runId: string): string | null 
 export const runAiPassed = (db: ControlPlaneSqlite, runId: string): number | null =>
   db.select({ aiPassed: sql.raw(RUN_AI_PASSED_SQL).mapWith(Number) }).from(factoryRuns).where(eq(factoryRuns.id, runId)).get()?.aiPassed ?? null;
 
-/** Suspend a running run for human review at `stageId`, releasing its lease so no worker holds it while it waits. */
+/** Suspend a running run for human review at `stageId`, releasing its lease so no worker holds it while it waits. It has got over what an earlier attempt failed with. */
 export const holdRunForReview = (db: ControlPlaneSqlite, runId: string, stageId: string, at: string): RunTransitionResult =>
   transitionRun(db, {
     runId,
@@ -198,6 +189,6 @@ export const holdRunForReview = (db: ControlPlaneSqlite, runId: string, stageId:
     to: "waiting-human-review",
     kind: "hold",
     actor: "workflow",
-    set: { ...CLEAR_RUN_LEASE, current_stage: stageId },
+    set: { ...CLEAR_RUN_LEASE, current_stage: stageId, last_error: null },
     at,
   });

@@ -4,7 +4,7 @@
  * runs and decides nothing about them: what becomes of them is decided afterwards, through their reviews.
  */
 import { randomInt } from "node:crypto";
-import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, ne, not, notInArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, ne, not, notInArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { type Effect, Schema } from "effect";
 import { insertAnnotation } from "@domains/annotations";
@@ -23,7 +23,7 @@ import {
 import { runAiPassed } from "./control-plane-runs";
 import { type FactoryRunRow, findRunRow, PASSED_UNJUDGED } from "./run-list";
 import { findRunUnderReview, type RunUnderReview, waitingGate } from "./run-reviews";
-import { isTerminalRunStatus, TERMINAL_RUN_STATUSES } from "./run-status";
+import { isMade, isTerminalRunStatus, TERMINAL_RUN_STATUSES } from "./run-status";
 import { madeWith } from "./run-version-pin";
 import { approvalGates, factoryRuns, runComparisons } from "./schema";
 
@@ -37,6 +37,17 @@ const isPairOf = (one: string | typeof factoryRuns.id, other: string) => {
   return or(and(eq(a, one), eq(b, other)), and(eq(a, other), eq(b, one)));
 };
 
+/** Whether a run is still as it was when it had made this many attempts: it makes nothing more without another. */
+const isAsCompared = (run: FactoryRunRow, attempts: number | null): boolean => isMade(run) && run.attempts === attempts;
+
+/** Why a comparison that waits for its answer cannot get one any more. It names neither run, nor which side it is about. */
+const whyNotJudged = (db: ControlPlaneSqlite, row: ComparisonRow): ControlPlaneError | undefined => {
+  const [a, b] = [findRunRow(db, row.a_run_id), findRunRow(db, row.b_run_id)];
+  return row.better !== null || !a || !b || (isAsCompared(a, row.a_attempts) && isAsCompared(b, row.b_attempts))
+    ? undefined
+    : refuse("conflict", "One of these two has gone on since they were put side by side. Compare them again, as they are now");
+};
+
 /** The comparison of two runs that waits for its answer, or a new one with the sides drawn by lot. */
 const openComparison = (
   db: ControlPlaneSqlite,
@@ -47,17 +58,16 @@ const openComparison = (
   const [one, other] = [findRunRow(db, runId), findRunRow(db, withRunId)];
   if (!one || !other) return refuse("not_found", `Run ${one ? withRunId : runId} not found`);
   if (one.factory_id !== other.factory_id) return refuse("bad_request", `Run ${runId} belongs to factory ${one.factory_id} and run ${withRunId} to ${other.factory_id}. Compare two runs of one factory`);
-  const unfinished = [one, other].find(({ status }) => !isTerminalRunStatus(status) && status !== "waiting-human-review");
+  const unfinished = [one, other].find((run) => !isMade(run));
   if (unfinished) return refuse("conflict", `Run ${unfinished.id} is ${unfinished.status}, so there is nothing to compare yet`);
-  const waits = db
-    .select()
-    .from(runComparisons)
-    .where(and(isNull(runComparisons.better), isPairOf(runId, withRunId)))
-    .get();
+  const unanswered = db.select().from(runComparisons).where(and(isNull(runComparisons.better), isPairOf(runId, withRunId))).all();
+  const waits = unanswered.find((row) => !whyNotJudged(db, row));
   if (waits) return { id: waits.id, created: false };
   const id = newId("cmp");
-  const [a, b] = randomInt(2) === 0 ? [runId, withRunId] : [withRunId, runId];
-  db.insert(runComparisons).values({ id, factory_id: one.factory_id, a_run_id: a, b_run_id: b, created_at: at }).run();
+  const before = unanswered.at(-1);
+  // Each keeps its side, because a reviewer may have written about A and B already.
+  const [a, b] = (before ? before.a_run_id === runId : randomInt(2) === 0) ? [one, other] : [other, one];
+  db.insert(runComparisons).values({ id, factory_id: one.factory_id, a_run_id: a.id, b_run_id: b.id, a_attempts: a.attempts, b_attempts: b.attempts, created_at: at }).run();
   return { id, created: true };
 };
 
@@ -100,7 +110,7 @@ const weigh = (name: string, a: Schema.Json, b: Schema.Json): { readonly same: R
   return { same: same.length > 0 ? [Object.fromEntries(same)] : [], differences: fields.flatMap(({ differences }) => differences) };
 };
 
-const comparedRun = (db: ControlPlaneSqlite, run: FactoryRunRow): ComparedRun => ({
+const comparedRun = (db: ControlPlaneSqlite, run: FactoryRunRow, wentOn: boolean): ComparedRun => ({
   id: run.id,
   status: run.status,
   ended: isTerminalRunStatus(run.status),
@@ -109,8 +119,9 @@ const comparedRun = (db: ControlPlaneSqlite, run: FactoryRunRow): ComparedRun =>
   score: run.rubric_score,
   costMillicents: run.cost_millicents,
   createdAt: run.created_at,
-  approvalId: waitingGate(db, run.id)?.id ?? null,
+  approvalId: wentOn ? null : (waitingGate(db, run.id)?.id ?? null),
   verdict: run.human_verdict,
+  wentOn,
 });
 
 /** A run that waits for a person, at the review `gateId` or at any. */
@@ -123,17 +134,17 @@ const waitsForReview = (db: ControlPlaneSqlite, gateId?: string): SQL =>
   );
 
 const countRuns = (db: ControlPlaneSqlite, ...conditions: ReadonlyArray<SQL | undefined>): number =>
-  db.select({ n: count() }).from(factoryRuns).where(and(...conditions)).get()?.n ?? 0;
+  db.$count(factoryRuns, and(...conditions)).sync();
 
 /** Which side was which run, what each was made with and what the reviewer said; null until they have answered. */
-const outcomeOf = (db: ControlPlaneSqlite, { better, reviewer, answered_at }: ComparisonRow, a: FactoryRunRow, b: FactoryRunRow, asked: ComparisonOutcome["differences"]): ComparisonOutcome | null => {
+const outcomeOf = (db: ControlPlaneSqlite, { better, reviewer, answered_at, a_attempts, b_attempts }: ComparisonRow, a: FactoryRunRow, b: FactoryRunRow, asked: ComparisonOutcome["differences"]): ComparisonOutcome | null => {
   if (better === null || reviewer === null || answered_at === null) return null;
   return {
     better,
     reviewer,
     answeredAt: answered_at,
-    a: comparedRun(db, a),
-    b: comparedRun(db, b),
+    a: comparedRun(db, a, !isAsCompared(a, a_attempts)),
+    b: comparedRun(db, b, !isAsCompared(b, b_attempts)),
     differences: [...asked, ...weigh("settings", madeWith(a.manifest_json).settings, madeWith(b.manifest_json).settings).differences],
     toJudge: countRuns(
       db,
@@ -148,11 +159,13 @@ const outcomeOf = (db: ControlPlaneSqlite, { better, reviewer, answered_at }: Co
 /** What the runs domain knows of a comparison. The settings of the factory's review page go with it. */
 type ComparedRuns = Omit<Comparison, "settings">;
 
-const readComparison = (db: ControlPlaneSqlite, id: string): ComparedRuns | undefined => {
+const readComparison = (db: ControlPlaneSqlite, id: string): ComparedRuns | ControlPlaneError | undefined => {
   const row = findComparison(db, id);
   const [a, b] = row ? [findRunUnderReview(db, row.a_run_id), findRunUnderReview(db, row.b_run_id)] : [];
   const [runA, runB] = row ? [findRunRow(db, row.a_run_id), findRunRow(db, row.b_run_id)] : [];
   if (!row || !a || !b || !runA || !runB) return undefined;
+  const refused = whyNotJudged(db, row);
+  if (refused) return refused;
   const asked = weigh("input", a.run.input, b.run.input);
   return {
     id,
@@ -170,6 +183,8 @@ const runOn = (row: ComparisonRow, side: Side): string => (side === "a" ? row.a_
 
 const findFile = (db: ControlPlaneSqlite, id: string, side: Side, n: number): { readonly runId: string; readonly filename: string } | ControlPlaneError => {
   const row = findComparison(db, id);
+  const refused = row && whyNotJudged(db, row);
+  if (refused) return refused;
   const filename = row && findRunUnderReview(db, runOn(row, side))?.main[n - 1]?.name;
   return row && filename !== undefined ? { runId: runOn(row, side), filename } : refuse("not_found", `Comparison ${id} has no file ${side}/${n}`);
 };
@@ -195,6 +210,8 @@ const answerComparison = (db: ControlPlaneSqlite, { id, better, reviewer, ...sai
   const row = findComparison(db, id);
   if (!row) return refuse("not_found", `Comparison ${id} not found`);
   if (row.better !== null) return refuse("conflict", `Comparison ${id} was answered already, by ${row.reviewer ?? "somebody"}`);
+  const refused = whyNotJudged(db, row);
+  if (refused) return refused;
   db.update(runComparisons).set({ better, reviewer, answered_at: at }).where(eq(runComparisons.id, id)).run();
   return (["a", "b"] as const).map((side) => {
     const runId = runOn(row, side);
@@ -299,10 +316,10 @@ export const makeRunComparisons = (db: ControlPlaneSqlite) => ({
   open: ({ runId, withRunId }: { readonly runId: string; readonly withRunId: string }): Effect.Effect<{ readonly id: string; readonly created: boolean }, ControlPlaneError> =>
     inTransaction(db, (tx) => openComparison(tx, [runId, withRunId], new Date().toISOString())),
 
-  /** What a reviewer may see of a comparison, or undefined when there is none. */
+  /** What a reviewer may see of a comparison, or undefined when there is none. `conflict` when it waits for an answer and one of the two has gone on. */
   get: (id: string): Effect.Effect<ComparedRuns | undefined, ControlPlaneError> => inTransaction(db, (tx) => readComparison(tx, id), "deferred"),
 
-  /** Keep a reviewer's answer. `conflict` when there is one already. */
+  /** Keep a reviewer's answer. `conflict` when there is one already, or one of the two has gone on since they were put side by side. */
   answer: (answer: ComparisonAnswer): Effect.Effect<ReadonlyArray<SaidOfRun>, ControlPlaneError> =>
     inTransaction(db, (tx) => answerComparison(tx, answer, new Date().toISOString())),
 

@@ -39,38 +39,33 @@ const nextAttempt = (db: ControlPlaneSqlite, runId: string, stageId: string): nu
     )
     .get()?.m ?? 0) + 1;
 
-interface ScheduledActivity {
+/** A parent run's wait, at one of its stages, for a child run of this factory. */
+interface ChildWait {
   readonly runId: string;
   readonly stageId: string;
-  readonly activityName: string;
-  readonly activityKind: string;
-  readonly sessionId?: string | null | undefined;
-  readonly childRunId?: string | undefined;
+  readonly factoryId: string;
+  readonly childRunId: string;
   readonly inputJson: string;
   readonly at: string;
 }
 
-/**
- * Schedule the next attempt of an activity on a run's stage, in the caller's transaction.
- * Returns the activity's id.
- */
-const scheduleActivity = (db: ControlPlaneSqlite, activity: ScheduledActivity): string => {
+/** Schedule the activity that waits on a child run, in the caller's transaction. Returns its id. */
+const scheduleChild = (db: ControlPlaneSqlite, { runId, stageId, factoryId, childRunId, inputJson, at }: ChildWait): string => {
   const id = newHexId("act");
   db.insert(runActivities)
     .values({
       id,
-      run_id: activity.runId,
-      stage_id: activity.stageId,
-      activity_name: activity.activityName,
-      activity_kind: activity.activityKind,
-      attempt: nextAttempt(db, activity.runId, activity.stageId),
+      run_id: runId,
+      stage_id: stageId,
+      activity_name: `subworkflow:${factoryId}`,
+      activity_kind: "child_workflow",
+      attempt: nextAttempt(db, runId, stageId),
       status: "scheduled",
-      session_id: activity.sessionId ?? null,
-      child_run_id: activity.childRunId ?? null,
-      scheduled_at: activity.at,
-      input_json: activity.inputJson,
-      created_at: activity.at,
-      updated_at: activity.at,
+      child_run_id: childRunId,
+      scheduled_at: at,
+      input_json: inputJson,
+      created_at: at,
+      updated_at: at,
     })
     .run();
   return id;
@@ -247,11 +242,10 @@ export const spawnChildRun = (
     })
     .run();
 
-  const activityId = scheduleActivity(db, {
+  const activityId = scheduleChild(db, {
     runId: spawn.parentRunId,
     stageId: spawn.parentStageId,
-    activityName: `subworkflow:${spawn.factoryId}`,
-    activityKind: "child_workflow",
+    factoryId: spawn.factoryId,
     childRunId,
     inputJson: spawn.payloadJson,
     at: spawn.at,
@@ -260,16 +254,13 @@ export const spawnChildRun = (
 };
 
 /** Show that a parent waits again for a child run it already has. The activity that says how it ended before is kept. */
-export const awaitChildAgain = (
-  db: ControlPlaneSqlite,
-  { childRunId, ...wait }: { readonly runId: string; readonly stageId: string; readonly factoryId: string; readonly childRunId: string; readonly inputJson: string; readonly at: string },
-): void => {
+export const awaitChildAgain = (db: ControlPlaneSqlite, wait: ChildWait): void => {
   const open = db
     .select({ id: runActivities.id })
     .from(runActivities)
-    .where(and(eq(runActivities.child_run_id, childRunId), eq(runActivities.activity_kind, "child_workflow"), inArray(runActivities.status, ["scheduled", "running"])))
+    .where(and(eq(runActivities.child_run_id, wait.childRunId), eq(runActivities.activity_kind, "child_workflow"), inArray(runActivities.status, ["scheduled", "running"])))
     .get();
-  if (!open) scheduleActivity(db, { ...wait, childRunId, activityName: `subworkflow:${wait.factoryId}`, activityKind: "child_workflow" });
+  if (!open) scheduleChild(db, wait);
 };
 
 const buildChildTree = (

@@ -1,7 +1,7 @@
 import { Effect, Option, type Schema } from "effect";
 import { closeWaitingMessages } from "@domains/agents";
 import { raiseAlert } from "@domains/audit";
-import { currentPacing, recordArmTrial, resolveRunArm } from "@domains/bandit-arms";
+import { currentPacing, recordArmTrial, resolveRunArm, runArms } from "@domains/bandit-arms";
 import type { FactorifyConfig } from "@factorify/config";
 import { hashRunConfig } from "@domains/factories";
 import { clearQueueFailures, countQueueFailure, ensureIntakeQueue } from "@domains/queues";
@@ -16,8 +16,8 @@ import {
   closeAttempt,
   closeRunScope,
   computeTopicHash,
-  findCompletingRun,
   findRunInput,
+  findRunRow,
   findTwin,
   hadCost,
   twinRefusal,
@@ -41,20 +41,40 @@ import {
 } from "@domains/factory-runs";
 import { type ControlPlaneError, decodeJson, inTransaction, newId, parseJsonObject, refuse } from "@factorify/runtime";
 import type { Artifact } from "@factorify/sdk/protocol";
+import { SUPERVISOR_QUEUE_ID } from "@factorify/supervisor/launch";
 import type { AlertNotifier, EventBus } from "../platform/adapters";
 import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { Instrumentation } from "../platform/instrumentation";
 import type { SqliteDb } from "../platform/db/sqlite";
+import { oneLine } from "../platform/words";
 import { adaptQueueLimit, overloadSignal } from "./queue-limit";
 import { completionFailureKind, SHUTDOWN_SIGNATURE } from "./worker-runtime";
 import { MAX_BATCH_ITEMS, type QueuePushBody, type WorkerCompleteInput } from "../platform/schemas";
 
-/** Splits CSV text into rows of fields: quoted fields may hold commas, doubled quotes and line breaks. */
-const parseCsvRows = (csvText: string): ReadonlyArray<ReadonlyArray<string>> => {
-  const rows: Array<Array<string>> = [];
+/** What may stand between the fields of a CSV. A spreadsheet writes semicolons where commas are for decimals. */
+const SEPARATORS = [",", ";", "\t"];
+
+/**
+ * Splits CSV text into rows of cells, without the empty ones, each with where it starts. Quoted cells may hold
+ * separators, doubled quotes and line breaks. The first separator in the first line is the one of the whole text. Where
+ * that has none, there is one column, and each line is one cell (INV-DISPATCH-100).
+ */
+const parseCsvRows = (csvText: string) => {
+  const rows: Array<{ readonly start: number; readonly cells: ReadonlyArray<string> }> = [];
+  let start = 0;
   let row: Array<string> = [];
   let field = "";
   let quoted = false;
+  let separator: string | undefined;
+  const endField = () => {
+    row.push(field.trim());
+    field = "";
+  };
+  const endRow = () => {
+    endField();
+    if (row.some((cell) => cell !== "")) rows.push({ start, cells: row });
+    row = [];
+  };
   for (let i = 0; i < csvText.length; i += 1) {
     const ch = csvText.charAt(i);
     if (quoted) {
@@ -63,23 +83,18 @@ const parseCsvRows = (csvText: string): ReadonlyArray<ReadonlyArray<string>> => 
         field += '"';
         i += 1;
       } else quoted = false;
-    } else if (ch === '"') quoted = true;
-    else if (ch === ",") {
-      row.push(field);
-      field = "";
-    } else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && csvText[i + 1] === "\n") i += 1;
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = "";
-    } else field += ch;
+    } else if (ch === '"' && field.trim() === "") quoted = true;
+    else if (ch === "\n" || ch === "\r") {
+      endRow();
+      start = i + 1;
+    } else {
+      if (rows.length === 0 && SEPARATORS.includes(ch)) separator ??= ch;
+      if (ch === separator) endField();
+      else field += ch;
+    }
   }
-  row.push(field);
-  rows.push(row);
-  return rows
-    .map((r) => r.map((c) => c.trim()))
-    .filter((r) => r.some((c) => c.length > 0));
+  endRow();
+  return rows;
 };
 
 /**
@@ -89,22 +104,26 @@ const parseCsvRows = (csvText: string): ReadonlyArray<ReadonlyArray<string>> => 
 export const parseCsvToItems = (
   csvText: string,
   inputOf: (cells: ReadonlyMap<string, string>) => Schema.JsonObject = Object.fromEntries,
-): ReadonlyArray<{ readonly title: string; readonly payloadJson: string }> => {
-  const [headers, ...dataRows] = parseCsvRows(csvText);
-  if (headers === undefined) return [];
-  const out: Array<{ readonly title: string; readonly payloadJson: string }> = [];
-  for (const [index, cols] of dataRows.entries()) {
+): Effect.Effect<ReadonlyArray<{ readonly title: string; readonly payloadJson: string }>, ControlPlaneError> => {
+  const [first, ...dataRows] = parseCsvRows(csvText);
+  const headings = first?.cells ?? [];
+  return Effect.forEach(dataRows, ({ start, cells }, index) => {
+    // Beyond the last heading, as when a cell with a comma in it has no quotes.
+    const lost = cells.find((cell, column) => cell !== "" && headings.slice(column).every((heading) => heading === ""));
+    if (lost !== undefined) {
+      const line = csvText.slice(0, start).split(/\r\n|\r|\n/).length;
+      return Effect.fail(refuse("bad_request", `Line ${line} has a cell under no heading ("${oneLine(lost)}"). A cell that holds a separator goes in quotes. Nothing in this CSV was queued`));
+    }
     // A Map, not an object: a header named "__proto__" or "constructor" is just a column.
     const record = new Map<string, string>();
-    headers.forEach((h, idx) => {
-      if (h && h !== "__proto__" && h !== "constructor" && h !== "prototype") {
-        record.set(h, cols[idx] ?? "");
+    headings.forEach((heading, column) => {
+      if (heading && heading !== "__proto__" && heading !== "constructor" && heading !== "prototype") {
+        record.set(heading, cells[column] ?? "");
       }
     });
-    const title = record.get("title") || record.get("topic") || record.get("name") || `Item ${index + 1}`;
-    out.push({ title, payloadJson: JSON.stringify(inputOf(record)) });
-  }
-  return out;
+    const under = (name: string) => [...record].find(([heading, cell]) => heading.toLowerCase() === name && cell !== "")?.[1];
+    return Effect.succeed({ title: under("title") ?? under("topic") ?? under("name") ?? `Item ${index + 1}`, payloadJson: JSON.stringify(inputOf(record)) });
+  });
 };
 
 interface QueueAndonDeps {
@@ -236,6 +255,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           const enqueued: Array<{ readonly runId: string; readonly title: string; readonly runConfigSha256: string; readonly armId: string }> = [];
           const duplicateRunIds: Array<string> = [];
 
+          const nextArm = runArms(tx, body.factoryId, armRef, pacing);
           for (const item of items) {
             const { hash } = item;
             const existing = duplicateOf(item);
@@ -245,7 +265,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             }
             const runId = item.runId ?? newId("run");
             // The arm's config travels with the run so the worker applies the arm's treatment.
-            const { armId, config: armConfig, why } = resolveRunArm(tx, body.factoryId, armRef, pacing);
+            const { armId, config: armConfig, why } = nextArm();
             // Payload fields first: the run's own factory, arm and priority always win.
             const runConfig = {
               ...parseJsonObject(item.payloadJson),
@@ -280,27 +300,23 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             });
             enqueued.push({ runId, title: item.title, runConfigSha256, armId });
           }
-          return { enqueued, duplicateRunIds };
+          // With the runs, because the disk is waited for once for each transaction: the control plane does nothing else meanwhile.
+          const push = { actor: "operator", factoryId: body.factoryId, queueId };
+          const events = [
+            ...enqueued.map(({ runId, armId, title, runConfigSha256 }) =>
+              makeFactoryEventEnvelope({ ...push, eventType: "run_created", runId, payload: { armId, priority, title, runConfigSha256 } }),
+            ),
+            makeFactoryEventEnvelope({
+              ...push,
+              eventType: "queue_batch_pushed",
+              payload: { count: enqueued.length, skippedDuplicates: duplicateRunIds.length },
+            }),
+          ].map((event) => appendFactoryEvent(tx, event).event);
+          return { enqueued, duplicateRunIds, events };
         });
         const skippedDuplicates = result.duplicateRunIds.length;
 
-        for (const item of result.enqueued) {
-          yield* deps.instrumentation.emit({
-            eventType: "run_created",
-            actor: "operator",
-            runId: item.runId,
-            factoryId: body.factoryId,
-            queueId,
-            payload: { armId: item.armId, priority, title: item.title, runConfigSha256: item.runConfigSha256 },
-          });
-        }
-        yield* deps.instrumentation.emit({
-          eventType: "queue_batch_pushed",
-          actor: "operator",
-          factoryId: body.factoryId,
-          queueId,
-          payload: { count: result.enqueued.length, skippedDuplicates },
-        });
+        for (const event of result.events) deps.instrumentation.announce(event);
         deps.bus.emit("queue.pushed", { queueId, count: result.enqueued.length });
         return { enqueued: result.enqueued.map((e) => e.runId), skippedDuplicates, duplicateRunIds: result.duplicateRunIds };
       }),
@@ -339,7 +355,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
         const { artifact } = input;
 
         const { status, event, relatedEvents, attemptClosed, andon } = yield* inTransaction(deps.db.orm, (tx) => {
-          const run = findCompletingRun(tx, input.runId);
+          const run = findRunRow(tx, input.runId);
           if (!run) return refuse("not_found", `Run "${input.runId}" not found`);
           // A run asked to cancel while this attempt ran ends cancelled, whatever it reports (INV-DUR-007).
           const cancelRequest = pendingCancelRequest(tx, input.runId);
@@ -353,9 +369,10 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           const retryAt = mayRetry && !isReleased && used < retry.maxAttempts ? nextNotBefore(made, retry, new Date(ts)) : null;
           const nextStatus =
             cancelRequest !== undefined ? "cancelled" : input.ok ? "passed" : isReleased || retryAt !== null ? "queued" : "failed";
-          // Only a run that passed or failed is a trial of its arm. A requeued run has not finished,
-          // and a cancelled one was stopped from outside, as was one whose worker stopped or whose
-          // spend was refused: each records the attempt's cost only.
+          // Of the runs that end here, only one that passed or failed is a trial of its arm. A requeued run
+          // has not finished, and a cancelled one was stopped from outside, as was one whose worker stopped or
+          // whose spend was refused: each records the attempt's cost only. One that a person rejects at its
+          // review is a trial too, which `applyApprovalDecision` counts.
           const failureKind = input.ok ? undefined : completionFailureKind(input.errorSignature);
           const armReward =
             nextStatus === "passed"
@@ -448,7 +465,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           recordArmTrial(tx, { factoryId: run.factory_id, armId: run.arm_id, armReward, passed: nextStatus === "passed", at: ts });
 
           // One stopped from outside, or refused its spend, says nothing about how much room there is.
-          const saysHowMuch = nextStatus !== "cancelled" && (failureKind === undefined || failureKind === "stage");
+          const isNeverSlowed = run.queue_id === SUPERVISOR_QUEUE_ID;
+          const saysHowMuch = !isNeverSlowed && nextStatus !== "cancelled" && (failureKind === undefined || failureKind === "stage");
           const signal =
             adaptiveQueues.enabled && saysHowMuch && !input.ok
               ? overloadSignal(tx, {
@@ -465,7 +483,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           } else if (nextStatus === "queued" && signal !== undefined) {
             // The queue runs less at once and tries this again. Several runs meet one rate limit together, so
             // counting them would slow the queue to one run before that can help. The last try of each still counts.
-          } else if (nextStatus !== "cancelled" && failureKind !== "aborted") {
+          } else if (!isNeverSlowed && nextStatus !== "cancelled" && failureKind !== "aborted") {
             // An attempt stopped by a cancellation, a lost lease or a worker restart is not a stage
             // failure, so it never slows the queue. Repeated spend refusals do: each would fail the
             // next run too, and one run at a time keeps the rest of the queue from burning down.

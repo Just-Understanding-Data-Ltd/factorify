@@ -50,8 +50,8 @@ export const costOfTry = ({ billed, usage, told }: Try): Cost => {
   const unnamed = usage.filter(({ listPriceMillicents }) => listPriceMillicents === null);
   const hidesBill = (!told && billed === undefined) || unnamed.some(({ authMode }) => authMode === "api_key" || authMode === "unknown");
   const hidesPrice = (!told && usage.length === 0) || unnamed.length > 0;
-  // What a key paid is in the ledger already.
-  const saved = usage.flatMap(({ authMode, listPriceMillicents: price }) => (price !== null && (authMode === "oauth" || authMode === "none") ? [price] : []));
+  // What anybody else named is in the ledger already: only a sign-in has its answers priced and not billed.
+  const saved = usage.flatMap(({ authMode, listPriceMillicents: price }) => (price !== null && authMode === "oauth" ? [price] : []));
   return {
     known: { billed: amount(paid, hidesBill), listPrice: amount([...paid, ...saved], hidesPrice), machine: Option.none() },
     tries: 1,

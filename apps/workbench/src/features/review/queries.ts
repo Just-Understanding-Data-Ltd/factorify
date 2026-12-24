@@ -3,7 +3,9 @@ import { AnnotationVerdictSchema, ContestSchema, PreferenceSchema, RemarksSchema
 import { Effect, Layer, Schema } from "effect";
 import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
+import { outlastsDoubleClick } from "@wb/lib/double-click";
 import { WorkbenchApiError } from "@wb/lib/errors";
+import { asking } from "@wb/lib/queries";
 import { optStr } from "@wb/lib/field-schemas";
 import { AnnotateTag, DashboardTag, FactoriesTag, QueueTag, RunDetailTag, WorkflowsTag } from "@wb/lib/tags";
 
@@ -13,7 +15,7 @@ export class ApprovalsQuery extends Query.Service<ApprovalsQuery>()("workbench/A
   staleTime: "10 seconds",
   tags: [AnnotateTag, QueueTag, DashboardTag],
 }) {
-  static readonly layer = this.toLayer(api.listApprovals);
+  static readonly layer = this.toLayer(() => Effect.map(api.ask(cp.approvals.listApprovals, {}), ({ approvals }) => approvals));
 }
 
 /** Everything a person needs to judge a run. */
@@ -78,7 +80,7 @@ export class SubmitReviewCommand extends Command.Service<SubmitReviewCommand>()(
   error: WorkbenchApiError,
   invalidates: () => [AnnotateTag, QueueTag, WorkflowsTag, DashboardTag, RunDetailTag],
 }) {
-  static readonly layer = this.toLayer(api.submitReview);
+  static readonly layer = this.toLayer((answer) => outlastsDoubleClick(api.submitReview(answer)));
 }
 
 /** Puts two results side by side for the reviewer. */
@@ -97,7 +99,7 @@ export class AnswerComparisonCommand extends Command.Service<AnswerComparisonCom
   error: WorkbenchApiError,
   invalidates: () => [AnnotateTag, RunDetailTag],
 }) {
-  static readonly layer = this.toLayer(api.answerComparison);
+  static readonly layer = this.toLayer((answer) => outlastsDoubleClick(api.answerComparison(answer)));
 }
 
 /** Decides what becomes of the runs that were compared, one after the other. */
@@ -109,7 +111,7 @@ export class DecideComparedCommand extends Command.Service<DecideComparedCommand
   error: WorkbenchApiError,
   invalidates: () => [AnnotateTag, QueueTag, WorkflowsTag, DashboardTag, RunDetailTag],
 }) {
-  static readonly layer = this.toLayer(({ decisions }) => Effect.as(Effect.forEach(decisions, api.submitReview, { discard: true }), { ok: true }));
+  static readonly layer = this.toLayer(({ decisions }) => outlastsDoubleClick(Effect.as(Effect.forEach(decisions, api.submitReview, { discard: true }), { ok: true })));
 }
 
 export class SaveReviewSettingsCommand extends Command.Service<SaveReviewSettingsCommand>()("workbench/SaveReviewSettings", {
@@ -121,12 +123,7 @@ export class SaveReviewSettingsCommand extends Command.Service<SaveReviewSetting
   static readonly layer = this.toLayer(({ factoryId, settings }) => api.ask(cp.factories.saveReviewSettings, { ...settings, factoryId }));
 }
 
-export class ResetReviewSettingsCommand extends Command.Service<ResetReviewSettingsCommand>()("workbench/ResetReviewSettings", {
-  args: cp.factories.resetReviewSettings.input.fields,
-  success: cp.factories.resetReviewSettings.output,
-  error: WorkbenchApiError,
-  invalidates: () => [AnnotateTag],
-}) {
+export class ResetReviewSettingsCommand extends Command.Service<ResetReviewSettingsCommand>()("workbench/ResetReviewSettings", asking(cp.factories.resetReviewSettings, [AnnotateTag])) {
   static readonly layer = this.toLayer((factory) => api.ask(cp.factories.resetReviewSettings, factory));
 }
 

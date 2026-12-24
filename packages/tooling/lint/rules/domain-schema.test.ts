@@ -1,14 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./domain-schema.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-const root = process.cwd();
 const schema = resolve(root, "packages/domains/notes/src/schema.ts");
 
-new RuleTester({ cwd: root }).run("domain-schema", rule, {
+tester.run("domain-schema", rule, {
   valid: [
     {
       filename: schema,

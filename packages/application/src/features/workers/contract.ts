@@ -24,7 +24,7 @@ import {
   WorkerCompleteInputSchema,
   WorkerRenewLeaseInputSchema,
 } from "../../platform/schemas";
-import { contract, SPENDS, WRITE } from "../../platform/contract";
+import { contract, Done, SPENDS, WRITE } from "../../platform/contract";
 
 const WorkerIdInput = Schema.Struct({ workerId: Schema.String });
 const WorkerProcessInput = Schema.Struct({ ...WorkerIdInput.fields, instanceId: WorkerInstanceId });
@@ -69,7 +69,7 @@ export const heartbeatWorker = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/heartbeat" },
   input: Schema.Struct({ ...WorkerHeartbeatInputSchema.fields, ...WorkerIdInput.fields }),
-  output: Schema.Struct({ ok: Schema.Literal(true) }),
+  output: Done,
   effects: WRITE,
 });
 
@@ -134,7 +134,7 @@ export const claimRun = contract({
   summary: "Lease the next runnable job to a worker, within the daily spend cap; the job is null when none is ready.",
   details: "A run goes to one worker only, which has registered its workflow at that version and every capability its next step needs. `leaseTtlSec` says how long the run is leased, counted from when the worker asked: stop it when that has passed without a renewal. `job` is null when no queue with room has such a run, and when the worker is full, draining or offline. While `[spend] enforced` is on, it is also null once today's billed spend has reached the cap, and `spendLimits` says what the run may spend and has spent, and with which providers: check it before every paid call. `noRoomFor` names sets of capabilities that the worker has room for one by one but not together: no run is given whose next step needs all of one of them. `passedOver` is what the first run in line needs that the worker registered but has no room for: a worker that hears it for long should keep room for that run.",
   auth: "worker-bearer",
-  http: { method: "POST", path: "/v1/workers/:workerId/claim" },
+  http: { method: "POST", path: "/v1/workers/:workerId/claim", onlyWhileConnected: true },
   input: Schema.Struct({ ...WorkerClaimInputSchema.fields, ...WorkerIdInput.fields }),
   output: Schema.Struct({
     job: Schema.NullOr(Schema.Struct(RunFields)),
@@ -206,7 +206,7 @@ export const recordFile = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/record-file", otherStatuses: NOT_HELD },
   input: Schema.Struct({ runId: Schema.String, attempt: Schema.Finite, ...ArtifactSchema.fields, ...WorkerIdInput.fields }),
-  output: Schema.Struct({ ok: Schema.Literal(true) }),
+  output: Done,
   effects: WRITE,
 });
 

@@ -10,7 +10,7 @@ import { readDateRange, usualRange } from "../../lib/date-range";
 import { factoryPage, navigatePush, openRun, WorkbenchRoute } from "../../lib/routes";
 import type { DashboardSnapshotData, NotificationRow, WorkerRow } from "../../lib/types";
 import { anyAnswer, button } from "../../testing";
-import { busy, factoryRow, notification, outcomes, outcomesOfDay, runRow, worker } from "../../testing/fixtures";
+import { busy, factoryRow, notification, outcomes, outcomesOfDay, queueRow, runRow, worker } from "../../testing/fixtures";
 import { DismissCommand } from "../notifications/queries";
 import { FactoryShape } from "./components/factories";
 import { NameField, NewQueueButton } from "./components/queues";
@@ -25,10 +25,7 @@ const CLOCK = "workbench/DashboardClock";
 /** Twenty past three on the day that the outcomes are of. */
 const now = { _tag: "Ticked" as const, now: Date.parse(outcomes.until), timeZone };
 
-const queue = {
-  id: "default", kind: "intake", status: "active", min_concurrency: 1, max_concurrency: 4, cwnd: 2, ssthresh: 3,
-  rtt_ewma_ms: null, consecutive_failures: 0, last_failure_sig: null, spend_cap_millicents: null, healthy_streak: 0, shrunk_at: null, updated_at: "2026-12-23T03:00:00Z", running: 1, limit: 4, adapting: false, last_signal: null,
-};
+const queue = queueRow("default", { running: 1 });
 const snapshot: DashboardSnapshotData = {
   queues: [queue, { ...queue, id: "gpu", status: "paused" }],
   workers: [worker("studio-1"), worker("studio-2", { status: "draining" })],
@@ -57,14 +54,15 @@ describe("what is true now", () => {
   const list = role("list", { name: "Right now" });
 
   it("is told apart from any range, with the way to each", () => {
-    open().expect(list).toHaveText(/^2 running\s*1,300 queued\s*7 waiting for you\s*1 of 2 workers online\s*\$1\.00 of today's \$5\.00 spent$/);
+    open().expect(list).toHaveText(/^2 running\s*1,300 queued or waiting\s*7 waiting for you\s*1 of 2 workers online\s*\$1\.00 of \$5\.00 spent today \(UTC\)$/);
     open().click(role("link", { name: "7 waiting for you" })).expectHas(navigatePush(WorkbenchRoute.Annotate({ search: {} })));
     open().click(role("link", { name: "2 running" })).expectHas(navigatePush(WorkbenchRoute.Queue({ search: { bucket: "in-flight" } })));
-    open().click(role("link", { name: "1,300 queued" })).expectHas(navigatePush(WorkbenchRoute.Queue({ search: { bucket: "queued" } })));
+    open().click(role("link", { name: "1,300 queued or waiting" })).expectHas(navigatePush(WorkbenchRoute.Queue({ search: { bucket: "queued" } })));
   });
 
   it("says nothing of a limit that does not count", () => {
     open({ config: { ...snapshot.config, spend: { ...snapshot.config.spend, enforced: false } } }).expect(list).toHaveText(/workers online$/).expect(text("Spending has no daily limit")).toExist();
+    open({ config: { ...snapshot.config, spend: { ...snapshot.config.spend, perRunMaxMillicents: 100_000, dailyUtcMaxMillicents: null } } }).expect(text("Spending has no daily limit")).toExist();
     open().expect(text("Spending has no daily limit")).toBeAbsent();
   });
 
@@ -140,7 +138,7 @@ describe("what came of the runs", () => {
 
   it("says why it cannot be read, above what was read before", () => {
     const failed = opened().loadFailed("outcomes", busy);
-    failed.expect(role("alert")).toHaveText(/Busy/).click(button("Retry")).expectHas(readAgain);
+    failed.expect(role("alert")).toHaveText(/Busy/).click(button("Try again")).expectHas(readAgain);
     open().loadFailed("outcomes", busy).expect(role("alert")).toHaveText(/Busy/).expect(section("Today")).toHaveText(/Runs finished/);
     open().loadFailed("snapshot", busy).expect(role("alert")).toHaveText(/Busy/).expect(text("2 running")).toExist();
   });
@@ -159,6 +157,11 @@ describe("the latest runs", () => {
     // The events that say when it began are cleaned up after a while.
     madeAt(1, "passed").toHaveText(/^(?!.*Queued).*5 minutes ago$/s);
     open().click(role("link", { name: "All 1,042 runs" })).expectHas(navigatePush(WorkbenchRoute.Workflows({ search: {} })));
+  });
+
+  // A judge in code that takes a mean gave "86.66666666666667/100".
+  it("have a score to one decimal", () => {
+    open({ recentRuns: [runRow({ rubric_score: 260 / 3 })] }).expect(text("86.7/100")).toExist();
   });
 
   it("are missed only until there is one", () => {
@@ -216,7 +219,9 @@ describe("the queues", () => {
       .type(name, "renders")
       .click(button("Dismiss"))
       .resolve(DismissCommand, { ok: true, id: "alert-1" })
+      .loaded("notifications", [])
       .sent(ToastProvider, toast.success({ id: "dash-Dismissed", title: "Dismissed" }))
+      .resolve(HtmlCommand.Focus, { found: true })
       .expect(name).toHaveValue("renders")
       .click(button("Create queue"))
       .resolve(CreateQueueCommand, { ok: true, queue, configSynced: true, configPath: "config.toml" })

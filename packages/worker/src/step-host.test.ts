@@ -34,7 +34,7 @@ const Hierarchy = Schema.Struct({
 });
 
 const Enrichments = Schema.Struct({
-  enrichments: Schema.Array(Schema.Struct({ enricher_id: Schema.String, artifact_sha256: Schema.String, tags_json: Schema.String, items_json: Schema.String })),
+  enrichments: Schema.Array(Schema.Struct({ enricher_id: Schema.String, artifact_sha256: Schema.String, tags_json: Schema.String, items_json: Schema.String, features_json: Schema.String })),
 });
 
 const sha256Hex = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
@@ -762,7 +762,7 @@ describe("carrying on a conversation", { timeout: 30_000 }, () => {
 
   // @spec INV-DISPATCH-061
   it.each([
-    ["cannot be reached, so the step may be tried again", 503, { sent: 7, retryable: true }],
+    ["cannot be reached, so the step may be tried again", 503, { sent: 11, retryable: true }],
     ["refuses it for good, so another try would only be paid for too", 413, { sent: 1, retryable: undefined }],
   ])("does not finish a step whose answer is not stored, and says what it cost: the control plane %s", async (_, status, expected) => {
     talking(priced);
@@ -937,6 +937,23 @@ describe("a conversation that outlasts its run", { timeout: 30_000 }, () => {
     expect(text).toContain("Newest");
     expect(text).toContain("And now?");
     expect(text.length).toBeLessThan(140_000);
+  });
+
+  // @spec INV-WF-130
+  it("is told of all of it that fits, and not only of what was said in the run before", async () => {
+    const folder = keeping();
+    const first = await claimed();
+    let goesOnFrom: string | undefined;
+    const look = async (of: Awaited<ReturnType<typeof claimed>>, prompt: string) => {
+      const { text } = await run((await of.step("look-1")).askAgent({ ...ask, prompt, standing: { folder, goesOnFrom } }));
+      goesOnFrom = of.runId;
+      return text;
+    };
+    await look(first, "One");
+    for (const prompt of ["Two", "Three"]) await look(await claimed({ on: first.plane }), prompt);
+    for (const kept of readdirSync(folder)) rmSync(join(folder, kept));
+    const text = await look(await claimed({ on: first.plane }), "Four");
+    expect(text.match(/(?<=<question>\n)\w+/g)).toEqual(["One", "Two", "Three"]);
   });
 
   it("is left alone by an operator's messages to the step, which its next question does not answer", async () => {
@@ -1137,7 +1154,7 @@ describe("publishing a file", { timeout: 30_000 }, () => {
     writeFileSync(join(folder, "page.md"), "# Tea");
     const asked = refusing(/\/record-file$/, 503);
     expect(await failureOf(publishFile("page.md"))).toMatchObject({ signature: "artifact_not_recorded", retryable: true });
-    expect(asked.times).toBe(7);
+    expect(asked.times).toBe(11);
   });
 
   it("goes on with a control plane that has no records of files to add to", async () => {
@@ -1176,11 +1193,41 @@ describe("publishing a file", { timeout: 30_000 }, () => {
     const r2 = await openFakeR2();
     r2.behaviour.refuse = () => 503;
     vi.stubGlobal("fetch", r2.fetch);
-    const { step } = await claimed({ r2: true });
+    const { step } = await claimed({ r2: true, retryBaseMs: 1 });
     const { publishFile, folder } = await step("page");
     writeFileSync(join(folder, "page.md"), "# Tea");
     expect(await failureOf(publishFile("page.md"))).toMatchObject({ signature: "r2_backup_failed", retryable: true });
     expect(readFileSync(join(folder, "page.md"), "utf8")).toBe("# Tea");
+  });
+
+  // Another try does the whole step again, and what an agent or a program in it was paid for.
+  // @spec INV-WF-142
+  it("is sent again when R2 is away for a moment, and not when R2 refuses the key", async () => {
+    const r2 = await openFakeR2();
+    vi.stubGlobal("fetch", r2.fetch);
+    const { step } = await claimed({ r2: true, retryBaseMs: 1 });
+    const { publishFile, folder } = await step("page");
+    writeFileSync(join(folder, "page.md"), "# Tea");
+    r2.behaviour.refuse = () => (r2.requests.length < 4 ? 503 : undefined);
+    expect((await run(publishFile("page.md"))).uri).toMatch(/^r2:/);
+    expect(r2.uploads()).toHaveLength(4);
+
+    r2.behaviour.refuse = () => 403;
+    const refused = await failureOf(publishFile("page.md"));
+    expect(refused.message).toBe('Could not upload "page.md": R2 PUT returned HTTP 403. Check the R2 key, and that it may use the bucket "media"');
+    expect(refused.retryable).toBeUndefined();
+    expect(r2.uploads()).toHaveLength(5);
+  });
+
+  // @spec INV-WF-142
+  it("is sent again for as long as a step's outcome is, when the control plane is away", async () => {
+    const { step } = await claimed({ retryBaseMs: 1 });
+    const { publishFile, folder } = await step("page");
+    writeFileSync(join(folder, "page.md"), "# Tea");
+    let sent = 0;
+    interceptFetch((url) => (url.includes("/files/") && (sent += 1) <= 6 ? new Response("", { status: 503 }) : undefined));
+    expect((await run(publishFile("page.md"))).bytes).toBe(5);
+    expect(sent).toBe(7);
   });
 
   // An attempt that has lost its lease may still be uploading when its replacement publishes.
@@ -1248,6 +1295,7 @@ describe("the labels of a published file", () => {
     const [clip, still, ...others] = await labels(base, runId);
     expect(others).toEqual([]);
     expect(clip).toMatchObject({ enricher_id: "core-media-probe", tags_json: '["video","9:16"]' });
+    expect(clip?.features_json).toMatch(/^{"itemCount":1,"totalBytes":\d+,"totalDurationSeconds":12.5,"mediaKinds":\["video"],"aspectRatios":\["9:16"],"hasAnyVideo":true,"hasAnyAudio":false}$/);
     const Items = Schema.fromJsonString(Schema.Array(Schema.Struct({ filename: Schema.String, width: Schema.Number, durationSeconds: Schema.optional(Schema.Number) })));
     const [video] = Schema.decodeSync(Items)(clip?.items_json ?? "");
     expect(video).toMatchObject({ width: 1080, durationSeconds: 12.5 });

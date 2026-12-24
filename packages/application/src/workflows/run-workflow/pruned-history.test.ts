@@ -1,4 +1,5 @@
 import { pruneClosedRunHistory } from "@domains/factory-runs";
+import { DAY_MS } from "@factorify/runtime";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { locateRunArtifact } from "../artifacts";
@@ -7,7 +8,6 @@ import { failed, later, ok, t, useWorkflowTest } from "./testing";
 
 useWorkflowTest();
 
-const DAY_MS = 86_400_000;
 const prune = () => pruneClosedRunHistory(t.db.orm, { now: new Date(), retainDays: 90, batchSize: 50 });
 const row = (runId: string) => ({ ...t.db.raw.prepare(`SELECT * FROM factory_runs WHERE id = ?`).get(runId) });
 

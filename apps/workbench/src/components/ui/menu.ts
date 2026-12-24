@@ -53,9 +53,8 @@ export const ActionsMenu = <Msg, Value extends string>(
               menu
                 .item({
                   element: h.div.class(
-                    destructive
-                      ? "flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm text-destructive outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-destructive/15 sm:min-h-7"
-                      : "flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-accent sm:min-h-7",
+                    "flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-50 sm:min-h-7",
+                    destructive ? "text-destructive data-highlighted:bg-destructive/15" : "data-highlighted:bg-accent",
                   ),
                   value,
                 })

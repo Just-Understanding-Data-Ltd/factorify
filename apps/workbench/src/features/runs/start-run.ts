@@ -12,7 +12,8 @@ import { BanditsQuery } from "@wb/features/bandits/queries";
 import { PushRunCommand, QueuesQuery } from "@wb/features/queues/queries";
 import { ReviewQuery } from "@wb/features/review/queries";
 import { RunsListQuery } from "@wb/features/runs/queries";
-import { NullableString, optStr } from "@wb/lib/field-schemas";
+import { chosenFactory, factoryChoices } from "@wb/lib/factory-choice";
+import { Busy, NullableString, optStr } from "@wb/lib/field-schemas";
 import { fmtList } from "@wb/lib/format";
 import { FactoriesQuery } from "@wb/lib/queries";
 import { answeredBy, loadedOr } from "@wb/lib/results";
@@ -45,7 +46,7 @@ const decodeInput = Schema.decodeUnknownOption(Schema.JsonObject);
 
 /** The factories that runs can be started of: one without a workflow has nothing to carry them out. */
 export const startable = (factories: ReadonlyArray<FactoryRow>) => factories.filter(({ workflow_name: workflow }) => workflow !== null);
-const factoryAt = (factories: ReadonlyArray<FactoryRow>, id: string) => startable(factories).find((factory) => factory.id === id) ?? startable(factories)[0];
+const factoryAt = (factories: ReadonlyArray<FactoryRow>, id: string) => chosenFactory(id, startable(factories));
 
 /** What would be sent. As JSON that is what it says, and not what was half typed into a field before. */
 const asSent = (start: StartValues): StartValues => (start.way === "json" ? { ...start, typed: {} } : start);
@@ -76,7 +77,7 @@ export const StartRun = Html.component({
     seen: Schema.JsonObject,
     /** The last run of the factory, and how much is known of what that was given. */
     like: Schema.NullOr(Schema.Struct({ title: Schema.String, queueId: Schema.String, given: Schema.Literals(["something", "nothing", "unknown"]) })),
-    isStarting: Schema.Boolean,
+    isStarting: Busy,
     /** Why nothing was started the last time. */
     refusal: NullableString,
     /** The run that there is already with this title and input. */
@@ -205,7 +206,7 @@ export const StartRun = Html.component({
                 ],
         },
         h.div.class("space-y-5").children(
-          select("Factory", factory?.id ?? "", factories.map(({ id, name }) => ({ value: id, label: name })), ({ value }) => Message.PickedFactory({ value })),
+          select("Factory", factory?.id ?? "", factoryChoices(factories), ({ value }) => Message.PickedFactory({ value })),
           LabelledField(h, { label: "Title" }, Input(h, { props: { value: title }, onUpdate: ({ value }) => Message.TypedTitle({ value }) }).attr("placeholder", "What this run makes")),
           factory
             ? h.div

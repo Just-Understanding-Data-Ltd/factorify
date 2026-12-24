@@ -14,7 +14,8 @@ export const PanelMessage = UiSchema.TaggedEnum({
   ModelPicked: { model: Schema.NullOr(Schema.String) },
   Discarded: {},
   SaveAsked: {},
-  Saved: {},
+  /** What was typed when it was sent. More may have been since. */
+  Saved: { sent: ProviderDraftSchema },
   KeyRemovalAsked: {},
   MachinePicked: { workerId: Schema.String },
   SignInAsked: {},

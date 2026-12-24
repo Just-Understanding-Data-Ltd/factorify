@@ -3,16 +3,12 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import type { StartField } from "../../lib/start-values";
 import type { WebhookTriggerView } from "../../lib/types";
+import { webhookView as webhook } from "../../testing/fixtures";
 import { addressAt, callInWords, callsInWords, exampleBody, exampleRequest, filterInWords, isOnlyHere, lastCallInWords, verdictOn, whatToSend, type Words } from "./webhook-words";
 
 type Rule = WebhookTriggerView["filterRules"][number];
 
 const now = Date.parse("2026-12-21T15:30:00Z");
-const webhook = (over: Partial<WebhookTriggerView> = {}): WebhookTriggerView => ({
-  id: "wh-1", name: "Site", factoryId: "articles", queueId: "default", armId: "auto", secretHint: "whse••••85bb", signatureHeader: "x-factorify-signature", idempotencyHeader: "x-delivery-id",
-  filterRules: [], payloadMap: [], enabled: true, totalDeliveries: 0, matchedDeliveries: 0, lastDeliveryAt: null, ingestPath: "/v1/webhooks/wh-1/ingest", createdAt: "2026-12-01T07:00:00Z", updatedAt: "2026-12-01T07:00:00Z",
-  ...over,
-});
 
 /** As it reads, with what is set in code between backquotes. */
 const read = (words: Words): string => words.map((word) => (typeof word === "string" ? word : `\`${word.code}\``)).join("");

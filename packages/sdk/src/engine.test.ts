@@ -172,7 +172,7 @@ describe("branches that cannot go on", () => {
         }
         expect(left.map((line) => parseJson(line))).toEqual([
           { reason: "waiting", names: ["approve", "nap"] },
-          { reason: "elsewhere", step: "render", needs: ["gpu"] },
+          { reason: "elsewhere", step: "render", needs: ["gpu"], waits: ["approve", "nap"] },
           { reason: "retry", step: "flaky", error: { signature: "broke", message: "flaky broke" } },
         ]);
       }),

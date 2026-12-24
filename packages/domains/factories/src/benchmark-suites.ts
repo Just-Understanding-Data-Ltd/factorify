@@ -4,7 +4,7 @@
  * do not change. Runs and arms are read, and the promoted arm written, through their owning
  * domains inside the same BEGIN IMMEDIATE transaction.
  */
-import { and, asc, count, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { type Effect, Schema } from "effect";
 import { findArmFactoryId, listFactoryArms, setArmStatus } from "@domains/bandit-arms";
 import { factoryPassMark, findRunForBenchmark } from "@domains/factory-runs";
@@ -29,12 +29,20 @@ const decodeMatrix = Schema.decodeUnknownSync(Schema.fromJsonString(BenchmarkCom
 const selectSuite = (db: ControlPlaneSqlite, id: string): BenchmarkSuite | undefined =>
   db.select().from(benchmarkSuites).where(eq(benchmarkSuites.id, id)).get();
 
-const countWhere = (db: ControlPlaneSqlite, table: typeof benchmarkCases | typeof benchmarkRuns, suiteId: string) =>
-  db.select({ n: count() }).from(table).where(eq(table.suite_id, suiteId)).get()?.n ?? 0;
-
 const touchSuite = (db: ControlPlaneSqlite, suiteId: string, at: string): void => {
   db.update(benchmarkSuites).set({ updated_at: at }).where(eq(benchmarkSuites.id, suiteId)).run();
 };
+
+const insertSuite = (
+  tx: ControlPlaneSqlite,
+  suite: Pick<BenchmarkSuite, "name" | "factory_id" | "description" | "baseline_arm_id">,
+  at: string,
+): BenchmarkSuite =>
+  tx
+    .insert(benchmarkSuites)
+    .values({ ...suite, id: newHexId("bench", 10), created_at: at, updated_at: at })
+    .returning()
+    .get();
 
 /** The suite a run is added to: the named one, or for "auto" the factory's oldest suite, created when it has none. */
 const resolveSuite = (
@@ -52,19 +60,8 @@ const resolveSuite = (
     .limit(1)
     .get();
   if (existing) return existing;
-  return tx
-    .insert(benchmarkSuites)
-    .values({
-      id: newHexId("bench", 10),
-      name: `${run.factory_id} Golden Benchmark`,
-      factory_id: run.factory_id,
-      description: "Past runs that arms are compared on.",
-      baseline_arm_id: run.arm_id || null,
-      created_at: at,
-      updated_at: at,
-    })
-    .returning()
-    .get();
+  const { factory_id } = run;
+  return insertSuite(tx, { name: `${factory_id} Golden Benchmark`, factory_id, description: "Past runs that arms are compared on.", baseline_arm_id: run.arm_id || null }, at);
 };
 
 /** The benchmarks service on the control-plane database. */
@@ -80,8 +77,8 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
           .all()
           .map((suite) => ({
             ...suite,
-            caseCount: countWhere(tx, benchmarkCases, suite.id),
-            runCount: countWhere(tx, benchmarkRuns, suite.id),
+            caseCount: tx.$count(benchmarkCases, eq(benchmarkCases.suite_id, suite.id)).sync(),
+            runCount: tx.$count(benchmarkRuns, eq(benchmarkRuns.suite_id, suite.id)).sync(),
             lastWinnerArmId:
               tx
                 .select({ winner_arm_id: benchmarkRuns.winner_arm_id })
@@ -129,22 +126,18 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
     readonly description?: string;
     readonly baselineArmId?: string;
   }): Effect.Effect<BenchmarkSuite, ControlPlaneError> =>
-    inTransaction(db, (tx) => {
-      const now = new Date().toISOString();
-      return tx
-        .insert(benchmarkSuites)
-        .values({
-          id: newHexId("bench", 10),
+    inTransaction(db, (tx) =>
+      insertSuite(
+        tx,
+        {
           name: input.name.trim(),
           factory_id: input.factoryId.trim(),
           description: input.description?.trim() ?? "",
           baseline_arm_id: input.baselineArmId?.trim() || null,
-          created_at: now,
-          updated_at: now,
-        })
-        .returning()
-        .get();
-    }),
+        },
+        new Date().toISOString(),
+      ),
+    ),
 
   /** Delete a suite with its cases and comparisons. Whether the suite existed. */
   deleteSuite: (suiteId: string): Effect.Effect<boolean, ControlPlaneError> =>

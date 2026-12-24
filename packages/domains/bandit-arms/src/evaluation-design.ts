@@ -1,5 +1,7 @@
+import { Array as Arr, Order } from "effect";
+import { round3 } from "@factorify/runtime";
 import type { BetaCredibleInterval, TwoLevelArmState } from "./arm-schema";
-import { argMax, makePrng, round3, sampleBeta } from "./sampling";
+import { makePrng, sampleBeta } from "./sampling";
 
 /** 95% credible interval for Beta(alpha, beta). */
 export const computeBetaCredibleInterval95 = (alpha: number, beta: number): BetaCredibleInterval => {
@@ -21,7 +23,7 @@ export interface ArmSelection {
   readonly arms: ReadonlyArray<TwoLevelArmState>;
   readonly minShareFloor?: number | undefined;
   /** The same seed makes the same choice between the same arms. */
-  readonly seed?: number | undefined;
+  readonly seed: number;
   /** What the draws of arms are multiplied by, by their ids: 1 for one that is not here. An arm with 0 is left out while another can be chosen. */
   readonly multipliers?: ReadonlyMap<string, number>;
 }
@@ -33,8 +35,8 @@ export interface SelectedArm {
   readonly draw: number;
 }
 
-/** Thompson sampling in which an arm below its minimum share of posts (10%) goes first, so none starves early. */
-export const selectOuterLoopArm = ({ arms, minShareFloor = 0.1, seed = Date.now(), multipliers = new Map() }: ArmSelection): SelectedArm | null => {
+/** Thompson sampling in which an arm below its minimum share of the last runs (10%) goes first, so none starves early. */
+export const selectOuterLoopArm = ({ arms, minShareFloor = 0.1, seed, multipliers = new Map() }: ArmSelection): SelectedArm | null => {
   const active = arms.filter((a) => a.status === "active");
   // Queues never stop, so when every arm would be left out the choice is made as if nothing was multiplied.
   const canChoose = active.some(({ id }) => multipliers.get(id) !== 0);
@@ -54,7 +56,8 @@ export const selectOuterLoopArm = ({ arms, minShareFloor = 0.1, seed = Date.now(
   const rng = makePrng(seed);
   const draws = new Map(active.map((arm) => [arm.id, sampleBeta(arm.alpha, arm.beta, rng)]));
   const drawOf = ({ id }: TwoLevelArmState): number => draws.get(id) ?? 0;
-  const { best } = argMax(first, rest, (arm) => drawOf(arm) * multiplierOf(arm));
+  // Of two that drew the same, the first.
+  const best = Arr.max([first, ...rest], Order.mapInput(Order.Number, (arm) => drawOf(arm) * multiplierOf(arm)));
   return { arm: best, reason: "thompson", draw: round3(drawOf(best)) };
 };
 

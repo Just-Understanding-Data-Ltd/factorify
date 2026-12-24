@@ -17,6 +17,7 @@ import { DeleteScheduleCommand, SchedulesQuery, TriggerScheduleCommand, UpdateSc
 import { NEW_TIMING, type TimingChoice, TimingChoiceSchema } from "@wb/features/schedules/timing-choice";
 import { WebhooksSection } from "@wb/features/schedules/webhooks-section";
 import { clock } from "@wb/lib/clock";
+import { untilAnswered } from "@wb/lib/field-schemas";
 import { Icon } from "@wb/lib/icon";
 import { CalendarDaysIcon, PlusIcon } from "@wb/lib/icons";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
@@ -93,7 +94,7 @@ export const SchedulesPage = Html.component({
     /** The one that somebody is asked about before it is deleted, and why it was not when they said so. */
     deleting: Schema.NullOr(Schema.Struct({ schedule: ScheduleSchema, refusal: Schema.NullOr(Schema.String) })),
     /** Those that something is being done with. */
-    busy: Schema.Array(Schema.String),
+    busy: untilAnswered(Schema.Array(Schema.String), []),
   }),
   message: Message,
   queries: {

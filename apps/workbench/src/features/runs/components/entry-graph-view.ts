@@ -62,6 +62,7 @@ export const EntryGraph = Html.component({
         ],
       },
       GraphCanvas(h, {
+        name: "Steps of the run",
         class: "max-h-[30vh] overflow-y-auto rounded-none border-x-0 border-b-0",
         drawing: entryDrawing(currentEntries(h.props.entries)),
         zoomPct,

@@ -1,7 +1,7 @@
 import { Effect, Option, Result, Schema, Struct } from "effect";
 import type { PublicProviderView } from "@domains/agents";
 import { applyVerticalReviewSettings } from "@domains/annotations";
-import { addArm, armMisfit, makeArms, reservedNames, settingNames, strayNames } from "@domains/bandit-arms";
+import { addArm, armMisfit, findArmFactoryId, makeArms, reservedNames, settingNames, strayNames } from "@domains/bandit-arms";
 import { upsertFactory } from "@domains/factories";
 import { upsertRubric } from "@domains/rubrics";
 import {
@@ -21,15 +21,15 @@ import {
   VerticalRubricSpecSchema,
 } from "@factorify/sdk/factory-settings";
 import { ReviewSettingsSchema, WorkflowSchemasSchema } from "@factorify/sdk/protocol";
-import { choose } from "@factorify/sdk/settings";
+import { choicesSetBy, choose } from "@factorify/sdk/settings";
 import { PROVIDER_CATALOG, settingsForProtocol } from "@factorify/provider-registry/catalog";
 import { checkArmAgents } from "./arm-agents";
-import { inTransaction, isJsonObject, parseJsonObject } from "@factorify/runtime";
+import { attempt, inTransaction, isJsonObject, parseJsonObject } from "@factorify/runtime";
 import type { SqliteDb } from "../platform/db/sqlite";
 import { ControlPlaneError } from "../platform/schemas";
 import { refuse } from "../platform/use-case";
 import { oneLine, quoted } from "../platform/words";
-import { definitionOf, importPluginFiles } from "./plugin-files";
+import { definitionOf, foldersWithoutPlugin, importPluginFiles } from "./plugin-files";
 
 const PluginHeaderSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -124,8 +124,10 @@ const readableArms = (source: string, factories: FactorifyVerticalPlugin["factor
   }
   const readable = arms.filter(({ id, factoryId, configJson }) => {
     const [schemas, config] = [schemasOf.get(factoryId) ?? {}, parseJsonObject(configJson)];
-    const why = armMisfit(schemas, config);
-    if (why !== undefined) warnings.push(`${source}: arm ${id} was skipped: its settings do not fit its workflow: ${why}`);
+    const factory = factories.find((one) => one.id === factoryId);
+    const misfit = armMisfit(schemas, config);
+    const why = misfit === undefined ? factory && Option.getOrUndefined(Result.getFailure(choicesSetBy(config, factory.agents ?? []))) : `its settings do not fit its workflow: ${misfit}`;
+    if (why !== undefined) warnings.push(`${source}: arm ${id} was skipped: ${why}`);
     const stray = strayNames(schemas, config);
     if (why === undefined && stray.length > 0) {
       hints.push(`${source}: arm ${id} sets ${quoted(stray)}, which its workflow does not have. It has: ${settingNames(schemas).join(", ") || "none"}`);
@@ -141,6 +143,8 @@ interface CheckedVertical {
   readonly warnings: ReadonlyArray<string>;
   /** What works, but is likely a mistake. */
   readonly hints: ReadonlyArray<string>;
+  /** The ids of the arms in the code, also of those that had to be left out. */
+  readonly namedArms: ReadonlyArray<string>;
 }
 
 /**
@@ -149,20 +153,21 @@ interface CheckedVertical {
  * it, and a setting that makes no sense is left out, so one typo never hides a whole vertical or stores
  * what cannot be used.
  *
- * `taken` says who has each factory id. Verticals that are loaded together share it. `providers` are those that are set up.
+ * `taken` says who has each factory id, and by what each rubric judges. Verticals that are loaded together share it. `providers` are those that are set up.
  */
 export const checkVerticalPlugin = (source: string, candidate: object | undefined, taken = new Map<string, string>(), providers: SetUp = []): CheckedVertical => {
   const header = decodeHeader(definitionOf(candidate));
   if (Option.isNone(header)) {
     return {
       plugin: null,
-      warnings: [`${source}: export a plugin with id, name, version, factories, rubrics and arms`],
+      warnings: [`${source}: it needs \`export default definePlugin({ id, factories })\``],
       hints: [],
+      namedArms: [],
     };
   }
   const { id, name, version, factories, rubrics, arms } = header.value;
   const warnings: Array<string> = [];
-  const checkedFactories = decodeItems(
+  const readFactories = decodeItems(
     factories,
     (item) =>
       Result.map(decodeFactory(item), (core): VerticalFactorySpec => {
@@ -198,6 +203,13 @@ export const checkVerticalPlugin = (source: string, candidate: object | undefine
     (item, index, why) => `${source}: rubric ${itemId(item, index)} is not a valid rubric and was skipped: ${why}`,
     warnings,
   );
+  const skipped = new Set(rubrics.map(itemId));
+  for (const { id } of checkedRubrics) skipped.delete(id);
+  // Its work would pass by a mark that nobody chose.
+  const checkedFactories = readFactories.filter(({ id, defaultRubricId }) => {
+    if (skipped.has(defaultRubricId)) warnings.push(`${source}: factory ${id} was skipped as well, because it is judged by the rubric ${defaultRubricId}`);
+    return !skipped.has(defaultRubricId);
+  });
   const checkedArms = decodeItems(
     arms,
     decodeArm,
@@ -210,10 +222,18 @@ export const checkVerticalPlugin = (source: string, candidate: object | undefine
     taken.set(factory.id, `"${factory.name}" in ${source}`);
     return first === undefined ? [] : [`${source}: ${sharedId(factory.id, first, `"${factory.name}"`)}`];
   });
+  const replaced = checkedRubrics.flatMap((rubric) => {
+    const [key, judges] = [`rubric ${rubric.id}`, `${rubric.passThreshold} ${rubric.criteriaJson}`];
+    const first = taken.get(key);
+    taken.set(key, judges);
+    if (first === undefined || first === judges) return [];
+    return [`${source}: the rubric "${rubric.id}" has another pass mark or other criteria than an earlier one with this id. This one now counts for the factories of both. Give one an id of its own, or none`];
+  });
   return {
     plugin: { id, name, version, factories: checkedFactories, rubrics: checkedRubrics, arms: readable.arms },
     warnings: [...warnings, ...readable.warnings],
-    hints: [...shared, ...readable.hints],
+    hints: [...shared, ...replaced, ...readable.hints],
+    namedArms: arms.map(itemId),
   };
 };
 
@@ -260,9 +280,11 @@ export const registerVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPl
 };
 
 interface LoadedVerticalPlugin extends Pick<CheckedVertical, "warnings" | "hints"> {
-  readonly pluginId: string;
+  /** Null when nothing of it could be used. */
+  readonly pluginId: string | null;
   readonly factoriesCount: number;
 }
+const NOT_LOADED = { pluginId: null, factoriesCount: 0 };
 
 /** The plugin without the arms that its factories' agents cannot run with, each named in a warning. */
 const withoutUnusableArms = (
@@ -274,7 +296,7 @@ const withoutUnusableArms = (
     const warnings: Array<string> = [];
     const arms = yield* Effect.filter(plugin.arms, (arm) => {
       const factory = plugin.factories.find(({ id }) => id === arm.factoryId);
-      if (!factory?.workflow) return Effect.succeed(true);
+      if (!factory) return Effect.succeed(true);
       const config = parseJsonObject(arm.configJson);
       return checkArmAgents(factory.agents ?? [], config, providers).pipe(
         Effect.match({
@@ -305,6 +327,25 @@ const outdatedArms = (db: SqliteDb, source: string, { factories }: FactorifyVert
     return found;
   });
 
+/** What to say of the arms that an earlier version of the code named, such as one that has another name now. The bandit still gives them runs. */
+const armsLeftBehind = (db: SqliteDb, source: string, { factories }: FactorifyVerticalPlugin, namedArms: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<string>, ControlPlaneError> =>
+  Effect.map(Effect.forEach(factories, ({ id }) => makeArms(db.orm).list(id)), (stored) =>
+    stored
+      .flat()
+      // An arm that a person or a proposal made says so, and was never in the code.
+      .filter(({ id, status, optimizer }) => status === "active" && optimizer === null && !namedArms.includes(id))
+      .map(({ id, factory_id }) => `${source}: the arm ${id} of factory ${factory_id} is no longer in the code, but it is stored and active, so it still gets runs. To stop that: pnpm factorify cp bandits.setArmStatus --armId ${id} --status retired`),
+  );
+
+/** What to say of the arms that were not stored, as after their factory got another id or was copied with them. */
+const armsOfOthers = (db: SqliteDb, source: string, { arms }: FactorifyVerticalPlugin): Effect.Effect<ReadonlyArray<string>, ControlPlaneError> =>
+  attempt("get", () =>
+    arms.flatMap(({ id, factoryId }) => {
+      const owner = findArmFactoryId(db.orm, id);
+      return owner === factoryId ? [] : [`${source}: arm ${id} of factory ${factoryId} was skipped: an arm of factory ${owner} has this id, with the results of its runs. Give it an id of its own`];
+    }),
+  );
+
 /** `providers` says which models and settings each provider offers, to check the arms and the supervisors with. */
 export const loadVerticalPluginsFromDir = (
   db: SqliteDb,
@@ -317,17 +358,27 @@ export const loadVerticalPluginsFromDir = (
     for (const { source, exported, problem } of yield* importPluginFiles(verticalsDir)) {
       if (problem !== undefined) {
         yield* Effect.logError(problem);
+        loaded.push({ ...NOT_LOADED, warnings: [problem], hints: [] });
         continue;
       }
-      const { hints, ...checked } = checkVerticalPlugin(source, exported, taken, providers);
+      const { namedArms, ...checked } = checkVerticalPlugin(source, exported, taken, providers);
       const usable = checked.plugin ? yield* withoutUnusableArms(source, checked.plugin, providers) : undefined;
       const warnings = [...checked.warnings, ...(usable?.warnings ?? [])];
+      const hints = [...checked.hints, ...(usable ? yield* armsLeftBehind(db, source, usable.plugin, namedArms) : [])];
       for (const warning of [...warnings, ...hints]) yield* Effect.logWarning(warning);
-      if (!usable) continue;
+      if (!usable) {
+        loaded.push({ ...NOT_LOADED, warnings, hints });
+        continue;
+      }
       const stored = yield* registerVerticalPlugin(db, usable.plugin);
-      const outdated = yield* outdatedArms(db, source, usable.plugin);
-      for (const warning of outdated) yield* Effect.logWarning(warning);
-      loaded.push({ ...stored, warnings: [...warnings, ...outdated], hints });
+      const unfit = [...(yield* armsOfOthers(db, source, usable.plugin)), ...(yield* outdatedArms(db, source, usable.plugin))];
+      for (const warning of unfit) yield* Effect.logWarning(warning);
+      loaded.push({ ...stored, warnings: [...warnings, ...unfit], hints });
     }
+    for (const { hint } of foldersWithoutPlugin(verticalsDir)) {
+      yield* Effect.logWarning(hint);
+      loaded.push({ ...NOT_LOADED, warnings: [], hints: [hint] });
+    }
+    if (loaded.every(({ pluginId }) => pluginId === null)) yield* Effect.logWarning(`No factory was found in ${verticalsDir}. FACTORIFY_VERTICALS_DIR says where they are, each in <name>/index.ts`);
     return loaded;
   });

@@ -1,16 +1,16 @@
 /** Updating a machine whose control plane and worker are real, and answer over HTTP. Only pnpm and systemd are stand-ins. */
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { closeWithTest, git, interceptFetch, must, parseJson, writeFiles } from "@factorify/testing/testing";
+import { closeWithTest, git, interceptFetch, must, parseJson, tempDir, writeFiles } from "@factorify/testing/testing";
 import { codeVersion } from "@factorify/config";
+import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { runFactorifyCli } from "../factorify-cli";
 import { MIGRATIONS } from "../machine/checkout";
 import type { Machine } from "../machine/machine";
 import { systemdFile } from "../machine/service-files";
-import { factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
-import { open } from "./testing";
+import { carryOut, factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
+import { cliOn, open } from "./testing";
 import type { Vertical } from "./verticals";
 
 // Each test clones checkouts and starts services, which a busy machine takes a while over.
@@ -22,12 +22,12 @@ interface Setup {
   /** Programs that do something else here than they do by default. */
   readonly programs?: Readonly<Record<string, StandInProgram>>;
   readonly about?: Partial<Machine>;
-  /** What the code in the checkout says of its verticals. */
-  readonly verticals?: (commit: string) => ReadonlyArray<Vertical> | undefined;
+  /** What the code in the checkout says of the verticals in a folder. */
+  readonly verticals?: (commit: string, from: string) => ReadonlyArray<Vertical> | undefined;
   /** The control plane has no place for copies of its database. */
   readonly noCopies?: true;
-  /** Every workflow that a worker of that code has. */
-  readonly workflows?: () => ReadonlyArray<string>;
+  /** Every workflow that a worker of that code has with that folder. */
+  readonly workflows?: (from: string) => ReadonlyArray<string>;
 }
 
 /** The file that says which tables a version knows. */
@@ -41,9 +41,17 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [], noCopies
   writeFiles(folder, { "apps/workbench/dist/index.html": "page 1" });
   const head = () => git(folder, "rev-parse", "HEAD");
   const webDistDir = join(folder, "apps/workbench/dist");
-  let plane = await open({ version: codeVersion(folder), webDistDir });
+  /** Starts the control plane as the code in the checkout would, which makes the tables that this knows. */
+  const start = async (at: { readonly port?: number; readonly dir?: string } = {}) => {
+    const started = await open({ version: codeVersion(folder), webDistDir, ...at });
+    const known = /\d+/.exec(readFileSync(join(folder, MIGRATIONS), "utf8"))?.[0];
+    started.srv.db.raw.exec(`PRAGMA user_version = ${must(known, "a version")}`);
+    return started;
+  };
+  let plane = await start();
   const { port } = plane.srv;
   const { dir, base } = plane;
+  const database = join(dir, "control-plane.db");
   if (noCopies) writeFiles(dir, { backups: "a file" });
   const take = async () => (await plane.worker("w1", "studio", codeVersion(folder))).take();
   await plane.worker("w1", "studio", codeVersion(folder));
@@ -60,8 +68,9 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [], noCopies
       },
       node: (args) => {
         expect(args.slice(0, 4)).toEqual(["--import", "tsx", "apps/cli/src/factorify-cli.ts", "verticals"]);
-        const found = verticals(head());
-        return found ? said(JSON.stringify({ verticals: found, workflows: workflows?.() })) : said("", 2, "Unknown factorify command: verticals");
+        const from = must(args[5], "a folder");
+        const found = verticals(head(), from);
+        return found ? said(JSON.stringify({ verticals: found, workflows: workflows?.(from) })) : said("", 2, "Unknown factorify command: verticals");
       },
       systemctl: ([, verb, id = ""]) => {
         if (verb === "show") return said(Object.entries(pids).map(([name, pid]) => `Id=${name}\nMainPID=${pid}`).join("\n\n"));
@@ -69,7 +78,7 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [], noCopies
         setTimeout(() => {
           pids[id] = (pids[id] ?? 0) + 100;
           const version = codeVersion(folder);
-          if (id === PLANE) void plane.close().then(async () => (plane = await open({ version, port, dir, webDistDir })));
+          if (id === PLANE) void plane.close().then(async () => (plane = await start({ port, dir })));
           // Its process is there for a while before it registers.
           else setTimeout(() => void plane.worker("w1", "studio", version), 150);
         }, 10);
@@ -81,32 +90,23 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [], noCopies
   );
   const envFile = (role: string) => join(machine.home, `${role}.env`);
   writeFiles("/", {
-    [envFile("control-plane")]: `FACTORIFY_PORT=${port}\n`,
+    [envFile("control-plane")]: `FACTORIFY_PORT=${port}\nFACTORIFY_SQLITE_PATH=${database}\n`,
     [envFile("worker")]: `FACTORIFY_URL=${base}\nFACTORIFY_WORKER_ID=w1\n`,
   });
   const install = (id: string, role: "control-plane" | "worker", checkout = folder) =>
     writeFiles(machine.home, { [`.config/systemd/user/${id}`]: systemdFile({ role, checkout, envFile: envFile(role), node: "node", path: "/bin" }) });
   install(PLANE, "control-plane");
   install(WORKER, "worker");
+  const configure = (role: string, line: string) => appendFileSync(envFile(role), `${line}\n`);
 
-  /** `factorify update` under way: what it printed so far, and how it ends. */
-  const updating = (...args: ReadonlyArray<string>) => {
-    const stopping = new AbortController();
-    const lines: Array<string> = [];
-    const done = runFactorifyCli(["update", ...args], { machine, env: {}, print: (line) => void lines.push(line), stop: stopping.signal });
-    return { lines, done, stop: () => stopping.abort() };
-  };
-  const update = async (...args: ReadonlyArray<string>) => {
-    const { lines, done } = updating(...args);
-    return { ...(await done), lines };
-  };
+  const { running: updating, cli: update } = cliOn(machine, {}, "update");
   const page = () => readFileSync(join(folder, "apps/workbench/dist/index.html"), "utf8");
   const statusOf = async () => /w1 \(studio\) +(\S+) +(\S+)/.exec((await plane.cli("status")).stdout)?.slice(1);
-  return { ...remote, folder, head, take, happened, pids, machine, ran, install, updating, update, page, statusOf, base, plane: () => plane, push: (runId: string, title?: string) => plane.push(runId, title) };
+  return { ...remote, folder, database, head, take, happened, pids, machine, ran, install, configure, updating, update, page, statusOf, base, plane: () => plane, push: (runId: string, title?: string) => plane.push(runId, title) };
 };
 
-/** Where the copy of the database is, from what was printed. */
-const copyIn = (lines: ReadonlyArray<string>) => /^Copied the database to (.+)$/m.exec(lines.join("\n"))?.[1] ?? "no copy";
+/** Where the newest copy of the database is, from what was printed. */
+const copyIn = (lines: ReadonlyArray<string>) => lines.flatMap((line) => /^Copied the database to (.+)$/.exec(line)?.[1] ?? []).at(-1) ?? "no copy";
 
 describe("factorify update", { timeout: 30_000 }, () => {
   // @spec INV-DISPATCH-058, INV-DUR-054
@@ -156,7 +156,7 @@ describe("factorify update", { timeout: 30_000 }, () => {
 
   // @spec INV-DUR-054
   it("says that going back needs the copy of the database when its tables are newer, before it stops anything", async () => {
-    const { first, publish, head, update, happened, pids, statusOf } = await setup();
+    const { first, publish, head, update, happened, pids, statusOf, plane, database } = await setup();
     const newest = publish("second", tables(2));
     const { stdout, lines } = await update();
     const copy = copyIn(lines);
@@ -169,17 +169,92 @@ describe("factorify update", { timeout: 30_000 }, () => {
 
     happened.length = 0;
     const why = `1.4.0+${first.slice(0, 7)} knows the tables of the database up to version 1, and those that this one uses are of version 2, so its control plane would not start. Put back the copy of the database from before the update first: ${HOW_TO_RESTORE}`;
-    expect(await update("--to", first)).toMatchObject({ exitCode: 1, lines: [], stderr: `${why}\nTo restart it all the same: --now\n` });
+    for (const now of [[], ["--now"]]) expect(await update("--to", first, ...now)).toMatchObject({ exitCode: 1, lines: [], stderr: `${why}\n` });
     expect([head(), happened, (await statusOf())?.[0]]).toEqual([newest, [], "online"]);
-    // As when the new version never got as far as to change it.
-    expect((await update("--to", first, "--now")).lines).toContain(why);
-    expect(head()).toBe(first);
+
+    // One that keeps ending has no process between two tries, and its database is what it is all the same.
+    await plane().close();
+    for (const id of [PLANE, WORKER]) pids[id] = 0;
+    expect(await update("--to", first)).toMatchObject({ exitCode: 1, lines: [], stderr: `${why}\n` });
+    expect(head()).toBe(newest);
 
     // With the services stopped and the copy in its place, nothing is in the way.
-    await update();
-    for (const id of [PLANE, WORKER]) pids[id] = 0;
+    copyFileSync(copy, database);
     expect(await update("--to", first)).toMatchObject({ exitCode: 0 });
     expect(head()).toBe(first);
+  });
+
+  // @spec INV-DUR-054
+  it("goes back without the copy when the newer version never got as far as to change the tables", async () => {
+    const { first, publish, head, update, plane, database } = await setup();
+    publish("second", tables(2));
+    await update();
+    await plane().close();
+    closeWithTest(new DatabaseSync(database)).exec("PRAGMA user_version = 1");
+    const { exitCode, lines } = await update("--to", first, "--now");
+    expect([exitCode, head(), lines.filter((line) => line.includes("knows the tables"))]).toEqual([0, first, []]);
+  });
+
+  // @spec INV-DUR-054
+  it("says what it could not check before it goes back to older tables", async () => {
+    const { first, publish, update, pids, machine, database } = await setup();
+    publish("second", tables(2));
+    await update();
+    // Its file cannot be read, but it answers, and has the tables of the version that it runs.
+    writeFiles(machine.home, { "control-plane.env": readFileSync(join(machine.home, "control-plane.env"), "utf8").replace(database, "/nowhere.db") });
+    const knows = "knows the tables of the database up to version 1, and those that this one uses are of version 2,";
+    expect((await update("--to", first)).stderr).toMatch(new RegExp(`${knows}[^]+\nTo restart it all the same: --now\n$`));
+
+    // Somebody's own file names only a script, and the process of that is gone.
+    for (const id of [PLANE, WORKER]) pids[id] = 0;
+    writeFiles(machine.home, { [`.config/systemd/user/${PLANE}`]: "[Service]\nExecStart=/opt/start\n" });
+    const { exitCode, lines } = await update("--to", first);
+    expect(exitCode).toBe(0);
+    expect(lines).toContain(
+      `Not checked, as nothing says what they run while they have no process: ${PLANE}. A control plane among them does not start with 1.4.0+${first.slice(0, 7)} until the copy of its database from before the update is back: ${HOW_TO_RESTORE}`,
+    );
+  });
+
+  /** An update that waits for a worker, while the control plane goes down by itself and comes back from the code that is there now. */
+  const overtaken = async (newer: Readonly<Record<string, string>>) => {
+    const all = await setup();
+    const newest = all.publish("second", newer);
+    await all.push("run_rivers");
+    await (await all.take()).start("write");
+    const under = all.updating();
+    await vi.waitFor(() => expect(under.lines.at(-1)).toContain("run_rivers"), 10_000);
+    await carryOut(all.machine.run("systemctl", ["--user", "restart", PLANE]));
+    await vi.waitFor(async () => expect((await all.update("--check")).stdout).toMatch(new RegExp(`${PLANE} +1\\.4\\.0\\+${newest.slice(0, 7)}`)), 10_000);
+    under.stop();
+    expect((await under.done).exitCode).toBe(130);
+    return { ...all, newest, lines: under.lines, versions: [`1.4.0+${all.first.slice(0, 7)}`, `1.4.0+${newest.slice(0, 7)}`] };
+  };
+
+  // @spec INV-DISPATCH-058, INV-DUR-054
+  it("stays at the new version when it is stopped after the control plane went down and changed the tables with that", async () => {
+    const { first, newest, head, lines, versions, statusOf, update } = await overtaken(tables(2));
+    expect(lines.at(-1)?.split("\n")).toEqual([
+      `${PLANE} started with ${versions[1]} by itself and changed the tables of its database, so the checkout stays at that version. To go on: pnpm factorify update`,
+      `To go back: pnpm factorify update --to ${first.slice(0, 12)}`,
+      "The older version cannot open the database once it has been used with this one, so put back the copy from before this update first.",
+      `The copy: ${copyIn(lines)}. How: ${HOW_TO_RESTORE}`,
+    ]);
+    expect([head(), (await statusOf())?.[0]]).toEqual([newest, "online"]);
+
+    const { exitCode, lines: more } = await update("--now");
+    expect([exitCode, more[0], await statusOf()]).toEqual([0, "The last update was cut off, so this one finishes it.", ["online", versions[1]]]);
+  });
+
+  // @spec INV-DISPATCH-058
+  it("says which service runs the new version already when it is stopped and the checkout is put back", async () => {
+    const { first, head, lines, versions, update, plane } = await overtaken({ "a.ts": "2" });
+    expect(lines.slice(-2)).toEqual([
+      `Putting the checkout back to ${versions[0]}`,
+      `The checkout is as it was, but ${PLANE} started with ${versions[1]} by itself. To go on: pnpm factorify update\nTo go back: pnpm factorify update --to ${first.slice(0, 12)}`,
+    ]);
+    expect(head()).toBe(first);
+    expect((await update("--to", first.slice(0, 12), "--now")).exitCode).toBe(0);
+    expect((await plane().cli("status")).stdout).toContain(`Factorify ${versions[0]} at`);
   });
 
   // @spec INV-DISPATCH-052
@@ -257,6 +332,7 @@ describe("factorify update", { timeout: 30_000 }, () => {
     expect(stopped.lines.slice(-2)).toEqual([`Putting the checkout back to 1.4.0+${first.slice(0, 7)}`, "Everything is as it was, and nothing was restarted."]);
     expect([head(), page(), (await statusOf())?.[0]]).toEqual([first, "page 1", "online"]);
     expect(happened).toEqual(["install", "build", "install"]);
+    expect((await update("--check")).stdout).toContain("The workbench's page is built.");
 
     const waits = updating();
     await vi.waitFor(() => expect(waits.lines.at(-1)).toContain("run_rivers"), 10_000);
@@ -306,6 +382,12 @@ describe("factorify update", { timeout: 30_000 }, () => {
         return () => [{ name: "news", holds: asked++ === 0 ? ["factory films", "rubric rb"] : ["rubric rb"], problems: ["verticals/news: factory films was skipped"] }];
       })() },
       "The new version does not take factory films of verticals/news:\n  verticals/news: factory films was skipped\n",
+      ["Everything is as it was, and nothing was restarted."],
+    ],
+    [
+      "no worker would start with the verticals",
+      { workflows: () => ["film@1", "page@1", "film@1"] },
+      "No worker starts with these: two workflows are film@1. Rename one, or raise its version.\n",
       ["Everything is as it was, and nothing was restarted."],
     ],
     [
@@ -366,6 +448,115 @@ describe("factorify update", { timeout: 30_000 }, () => {
     expect([(await update("--check")).exitCode, happened]).toEqual([0, []]);
   });
 
+  // @spec INV-DISPATCH-052
+  it("tries the new version with the folders that the services here take their verticals from, each once", async () => {
+    const work = tempDir();
+    writeFiles(work, { "news/index.mjs": "" });
+    const tried: Array<string> = [];
+    const news = { name: "news", holds: ["factory films"], problems: [] };
+    let isLost = false;
+    const { first, publish, folder, machine, head, update, push, take, configure, pids } = await setup({
+      verticals: (commit, from) => {
+        tried.push(from);
+        return [isLost && from === work && commit !== first ? { ...news, holds: [], problems: ["verticals/news: factory films was skipped"] } : news];
+      },
+      workflows: (from) => (from === work ? ["article@2"] : ["article@1"]),
+    });
+    const own = join(folder, "verticals");
+    await push("r1");
+    await (await take()).askFor("approve");
+    configure("worker", `FACTORIFY_VERTICALS_DIR=${work}`);
+
+    publish("second", { "a.ts": "2" });
+    isLost = true;
+    expect(await update()).toMatchObject({ exitCode: 1, stderr: `The new version does not take factory films of ${work}/news:\n  verticals/news: factory films was skipped\n` });
+    expect([head(), tried.splice(0)]).toEqual([first, [own, work, own, work]]);
+
+    isLost = false;
+    const { exitCode, lines } = await update();
+    expect([exitCode, tried.splice(0)]).toEqual([0, [own, work, own, work]]);
+    expect(lines).toEqual(expect.arrayContaining(["Checking the verticals", `Checking the verticals in ${work}`, expect.stringMatching(/^Warning: no worker will have article@1 after this/)]));
+
+    // Nothing here loads the checkout's own, until somebody says that one of those was changed.
+    configure("control-plane", `FACTORIFY_VERTICALS_DIR=${work}`);
+    publish("third", { "a.ts": "3" });
+    expect([(await update()).exitCode, tried.splice(0)]).toEqual([0, [work, work]]);
+    expect([(await update("--verticals", "example")).exitCode, tried.splice(0)]).toEqual([0, [own, work, own, work]]);
+
+    // A worker would not start without its folder.
+    rmSync(work, { recursive: true });
+    publish("fourth", { "a.ts": "4" });
+    expect(await update()).toMatchObject({ exitCode: 1, stderr: `There is no folder ${work} to take verticals from.\n` });
+
+    // Without a service it is what a control plane or a worker from this shell would load.
+    for (const id of [PLANE, WORKER]) delete pids[id];
+    writeFiles(work, { "news/index.mjs": "" });
+    tried.length = 0;
+    expect((await cliOn(machine, { FACTORIFY_VERTICALS_DIR: work }, "update").cli()).exitCode).toBe(0);
+    expect(tried.splice(0)).toEqual([work, work]);
+    publish("fifth", { "a.ts": "5" });
+    expect([(await update()).exitCode, tried]).toEqual([0, [own, own]]);
+  });
+
+  // @spec INV-DUR-054
+  it("copies the database itself when the control plane does not answer, before the newer version can change the tables", async () => {
+    const { first, publish, head, update, plane, push, database } = await setup();
+    await push("run_before");
+    await plane().close();
+    const newest = publish("second", tables(2));
+    const { exitCode, lines, stdout } = await update("--now");
+    expect([exitCode, head()]).toEqual([0, newest]);
+    const copy = copyIn(lines);
+    expect(lines.filter((line) => line.includes("database"))).toEqual([`Copied the database to ${copy}`]);
+    expect(lines.indexOf(`Copied the database to ${copy}`)).toBeLessThan(lines.indexOf("Installing the packages"));
+    expect(dirname(copy)).toBe(join(dirname(database), "backups"));
+    expect(stdout).toContain(`The copy: ${copy}. How: ${HOW_TO_RESTORE}\n`);
+
+    await plane().close();
+    copyFileSync(copy, database);
+    expect((await update("--to", first, "--now")).exitCode).toBe(0);
+    expect((await plane().cli("runs", "list")).stdout).toContain("run_before");
+  });
+
+  // @spec INV-DUR-054
+  it("says once that no such copy can be made, and goes on without it only with --now", async () => {
+    const { publish, head, first, update, plane, pids, happened } = await setup({ noCopies: true });
+    await plane().close();
+    const newest = publish("second", tables(2));
+    const why = new RegExp(`No copy of the database of ${PLANE} was made: Local backup failed: .*EEXIST`);
+    // With the services stopped, nobody has to be asked what they hold.
+    for (const id of [PLANE, WORKER]) pids[id] = 0;
+    const refused = await update();
+    expect([refused.exitCode, head()]).toEqual([1, first]);
+    expect(refused.stderr).toMatch(new RegExp(`^${why.source}.*\nPut that right, or go on without one: --now\n$`));
+    // The checkout never went anywhere, so nothing in it is put back.
+    expect([refused.lines.at(-1), refused.lines.filter((line) => line.startsWith("Putting")), happened]).toEqual(["Everything is as it was, and nothing was restarted.", [], []]);
+    for (const id of [PLANE, WORKER]) pids[id] = 11;
+    const { exitCode, lines } = await update("--now");
+    expect([exitCode, head(), lines.filter((line) => line.includes("copy of the database"))]).toEqual([0, newest, [expect.stringMatching(why)]]);
+  });
+
+  // @spec INV-DUR-054
+  it("says which services are stopped when it restarts none, and copies their database when the tables change", async () => {
+    const { publish, update, plane, pids, database } = await setup();
+    await plane().close();
+    for (const id of [PLANE, WORKER]) pids[id] = 0;
+    publish("second", { "a.ts": "2" });
+    const same = await update();
+    expect([same.exitCode, copyIn(same.lines)]).toEqual([0, "no copy"]);
+    expect(same.stdout).toContain(`\nNothing was restarted, as ${PLANE} and ${WORKER} are stopped. They run the new version once started.\n`);
+
+    publish("third", tables(2));
+    const { exitCode, stdout, lines } = await update();
+    expect([exitCode, dirname(copyIn(lines))]).toEqual([0, join(dirname(database), "backups")]);
+    expect(stdout).toContain(`The copy: ${copyIn(lines)}. How: ${HOW_TO_RESTORE}\n`);
+
+    // One that never started has none.
+    for (const end of ["", "-wal", "-shm"]) rmSync(`${database}${end}`, { force: true });
+    publish("fourth", tables(3));
+    expect((await update()).lines).toContain(`${PLANE} has no database to copy: there is no ${database}`);
+  });
+
   it("changes nothing that somebody changed, and restarts nothing that it cannot ask", async () => {
     const { folder, publish, head, first, update, happened, plane } = await setup();
     publish("second", { "a.ts": "2" });
@@ -395,6 +586,38 @@ describe("factorify update", { timeout: 30_000 }, () => {
     other.isThere = false;
     expect((await update()).exitCode).toBe(0);
     expect([head(), existsSync(join(folder, ".factorify/updating"))]).toEqual([newest, false]);
+  });
+
+  // The services start by themselves with the machine, from the new code, so no version tells that something is missing.
+  // @spec INV-DISPATCH-058
+  it("finishes an update in which the machine went down, however many tries that takes", async () => {
+    let pnpm: "never ends" | "fails" | "works" = "never ends";
+    const { machine, publish, head, update, updating, happened, page } = await setup({
+      programs: {
+        corepack: (args, options) => (pnpm === "never ends" ? Effect.never : pnpm === "fails" ? said("", 1, "ERR_PNPM_FETCH") : pagePnpm(() => `page of ${head()}`)(args, options)),
+      },
+    });
+    const newest = publish("second", { "a.ts": "2" });
+    const cutOff = updating();
+    await vi.waitFor(() => expect(cutOff.lines.at(-1)).toBe("Installing the packages"), 10_000);
+    for (const id of [PLANE, WORKER]) {
+      await carryOut(machine.run("systemctl", ["--user", "restart", id]));
+      await vi.waitFor(async () => expect((await update("--check")).stdout).toMatch(new RegExp(`${id} +1\\.4\\.0\\+${newest.slice(0, 7)}`)), 10_000);
+    }
+    expect([head(), page()]).toEqual([newest, "page 1"]);
+
+    pnpm = "fails";
+    for (const _ of [1, 2]) {
+      const check = await update("--check");
+      expect([check.exitCode, check.stdout]).toEqual([1, expect.stringContaining("The workbench's page is not built.")]);
+      expect(await update()).toMatchObject({ exitCode: 1, stderr: "Installing the packages failed:\n  ERR_PNPM_FETCH\n" });
+    }
+    pnpm = "works";
+    happened.length = 0;
+    const done = await update();
+    expect([done.exitCode, done.lines[0]]).toEqual([0, "The last update was cut off, so this one finishes it."]);
+    expect([page(), happened]).toEqual([`page of ${newest}`, [`restart ${PLANE}`, `restart ${WORKER}`]]);
+    expect((await update("--check")).exitCode).toBe(0);
   });
 
   it("says why a service did not come back, and how to go back", async () => {

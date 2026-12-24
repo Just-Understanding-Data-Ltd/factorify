@@ -5,6 +5,7 @@ import { CopyIdButton } from "@wb/components/shared/copyable-id";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { DayAndTime, FromNow } from "@wb/components/shared/when";
 import type { DataTableColumn } from "@wb/components/ui/data-table";
+import { fmtNumber } from "@wb/lib/format";
 import { currentStep, RUN_WAITING_FOR_HUMAN, statusWords, stepWords } from "@wb/lib/run-status";
 import type { FactoryRow, RunRow } from "@wb/lib/types";
 import { runHref } from "@wb/lib/routes";
@@ -31,7 +32,7 @@ export const RunTitle = <Msg>(
 ) =>
   h.div.class("@min-[44rem]/table:min-h-11").children(
     link,
-    CopyIdButton(h, run.id, "-my-1 ml-0.5 align-middle opacity-60 hover:opacity-100 focus-visible:opacity-100"),
+    CopyIdButton(h, run.id),
     h.div.class("flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground").children(
       h.span.children(factoryName(factories, run.factory_id)),
       arm ? h.span.attr("title", "The arm it was made with").class("rounded-md bg-muted px-1.5 text-[11px] text-foreground/80 wrap-anywhere").children(arm) : null,
@@ -69,7 +70,7 @@ export const runColumns = <Msg>(h: Html.H<Msg>, factories: ReadonlyArray<Factory
       header: "Score",
       align: "right",
       sortValue: (r) => r.rubric_score,
-      render: (r) => (r.rubric_score === null ? null : `${r.rubric_score}/100`),
+      render: (r) => (r.rubric_score === null ? null : `${fmtNumber(r.rubric_score)}/100`),
     }),
     started: (now: number | null) =>
       column({

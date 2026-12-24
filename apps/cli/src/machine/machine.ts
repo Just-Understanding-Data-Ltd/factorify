@@ -77,13 +77,16 @@ export const thisMachine = (): Machine => ({
   run: runProgram,
 });
 
-/** How much of what a program said goes into a refusal. */
-const LAST_LINES = 15;
+/** How much of what a program printed is shown. */
+export const LAST_LINES = 15;
+
+/** The end of what a program printed. */
+export const endOf = (text: string): string => text.trimEnd().split("\n").slice(-LAST_LINES).map((line) => `  ${line}`).join("\n");
 
 /** The end of what a program said, for a refusal. */
 export const lastWords = ({ exitCode, stdout, stderr }: Ran): string => {
-  const said = (stderr.trim() || stdout.trim()).split("\n").slice(-LAST_LINES);
-  return said.join("") === "" ? `  it ended with ${exitCode} and did not say why` : said.map((line) => `  ${line}`).join("\n");
+  const said = stderr.trim() || stdout.trim();
+  return said === "" ? `  it ended with ${exitCode} and did not say why` : endOf(said);
 };
 
 /** What a program printed, or a refusal when it failed. `what` is what it was run for, such as "Building the page". */

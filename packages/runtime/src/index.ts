@@ -79,6 +79,8 @@ const decodeCountRows = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ n:
 /** The number that a `SELECT COUNT(*) AS n` answers with. */
 export const countOf = (db: ControlPlaneSqlite, query: SQL): number => decodeCountRows(db.all(query))[0]?.n ?? 0;
 
+export const DAY_MS = 86_400_000;
+
 /** When the UTC day of `now` began, as every daily limit counts it. */
 export const utcDayStart = (now: Date): string => `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
 
@@ -93,6 +95,9 @@ export const median = (values: ReadonlyArray<number>): number => {
   return sorted.length % 2 === 1 ? at(half) : (at(half - 1) + at(half)) / 2;
 };
 
+/** To three decimals, as rates and draws are shown. */
+export const round3 = (value: number): number => Math.round(value * 1000) / 1000;
+
 /** A new row id, such as `sig_1b9d6bcd-bbf`. */
 export const newId = (prefix: string, length = 12): string => `${prefix}_${crypto.randomUUID().slice(0, length)}`;
 
@@ -105,6 +110,9 @@ export const decodeStrings = Schema.decodeUnknownOption(Schema.fromJsonString(Sc
 
 export const isJsonObject = Schema.is(Schema.JsonObject);
 const decodeJsonObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
+
+/** A list of texts stored as JSON, such as what a worker offers; anything else reads as []. */
+export const parseStrings = (raw: string | null | undefined): ReadonlyArray<string> => Option.getOrElse(decodeStrings(raw), () => []);
 
 /** A JSON object stored as text, such as an arm's config or a payload; anything else reads as {}. */
 export const parseJsonObject = (raw: string | null | undefined): Schema.JsonObject => Option.getOrElse(decodeJsonObject(raw), () => ({}));

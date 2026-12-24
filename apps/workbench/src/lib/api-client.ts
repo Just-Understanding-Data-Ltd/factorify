@@ -88,7 +88,7 @@ export const uploadAttachment = (runId: string, file: File): Effect.Effect<Attac
 /** The run list's filters as the pages hold them; a query string carries its flags and limit as text. */
 type RunListParams = Omit<Input<typeof cp.runTelemetry.listRuns>, "rootsOnly" | "limit"> & {
   readonly rootsOnly?: boolean | undefined;
-  readonly limit?: number | undefined;
+  readonly limit: number;
 };
 
 /** What a reviewer says of a run. */
@@ -107,7 +107,6 @@ const REVIEWER = "operator";
 const DECISIONS = { good: "approved", bad: "rejected", rewind: "rewind" } as const;
 
 export const listFactories = () => ask(cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
-export const listApprovals = () => ask(cp.approvals.listApprovals, {}).pipe(Effect.map((r) => r.approvals));
 const listRunEntries = (runId: string) => ask(cp.runs.listRunEntries, { runId }).pipe(Effect.map((r) => r.entries));
 
 export const loadDashboard = () =>
@@ -137,7 +136,7 @@ export const loadDashboard = () =>
     })),
   );
 
-export const listRuns = ({ rootsOnly, limit = 30, ...filters }: RunListParams) =>
+export const listRuns = ({ rootsOnly, limit, ...filters }: RunListParams) =>
   ask(cp.runTelemetry.listRuns, {
     ...filters,
     rootsOnly: rootsOnly ? "true" : undefined,

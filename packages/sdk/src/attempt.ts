@@ -551,11 +551,24 @@ export const makeAttempt = Effect.fnUntraced(function* (
       ),
     );
 
+  /** Ends the run when a review names a step to go back to that there is none of, before anybody is asked. */
+  const checkRewind = (asked: Wait): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      if (asked.kind !== "review" || asked.rewindTo === undefined) return;
+      // A step that begins beside the review may be asked for after it.
+      yield* FiberDiagnostics.settle(fibers);
+      const there = [...new Set([...kept.keys(), ...names])].filter((name) => name !== asked.name && !isNote(name));
+      if (there.includes(asked.rewindTo)) return;
+      const which = there.length === 0 ? "It has none yet" : `It has: "${there.join('", "')}"`;
+      return yield* mistake(`The review "${asked.name}" goes back to "${asked.rewindTo}" (rewindTo), and the run has no step of that name. ${which}`);
+    });
+
   const wait: Attempt["wait"] = (asked) =>
     Effect.suspend(() => {
       const { name } = asked;
       const mine = { asked, isOpen: false, told: Deferred.makeUnsafe<EntryOutcome>() };
       const ask = Effect.gen(function* () {
+        yield* checkRewind(asked);
         const reply = yield* journal.askWait(asked, leftOut().insteadOf);
         if (reply.state === "ready") {
           yield* tellEarlier(name);
@@ -584,9 +597,9 @@ export const makeAttempt = Effect.fnUntraced(function* (
     if (broken) return Effect.fail(broken);
     const reasons = [...blocked];
     const because = reasons.find((each) => each.reason === "retry") ?? reasons.find((each) => each.reason === "elsewhere");
-    if (because) return Effect.succeed({ stop: "leave", because });
-    const waits = new Set(reasons.flatMap((each) => (each.reason === "waiting" ? [each.name] : [])));
-    return waits.size > 0 ? Effect.succeed({ stop: "leave", because: { reason: "waiting", names: [...waits] } }) : undefined;
+    const waits = [...new Set(reasons.flatMap((each) => (each.reason === "waiting" ? [each.name] : [])))];
+    if (because) return Effect.succeed({ stop: "leave", because: because.reason === "elsewhere" && waits.length > 0 ? { ...because, waits } : because });
+    return waits.length > 0 ? Effect.succeed({ stop: "leave", because: { reason: "waiting", names: waits } }) : undefined;
   };
 
   /** Since when the workflow has waited for something the engine does not know of, and since when all of its code was blocked as well. */

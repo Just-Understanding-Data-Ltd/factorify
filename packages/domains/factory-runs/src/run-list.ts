@@ -55,7 +55,7 @@ const BUCKETS = {
 };
 
 export const RUN_BUCKETS = ["all", ...Struct.keys(BUCKETS)] as const;
-export type RunBucket = (typeof RUN_BUCKETS)[number];
+type RunBucket = (typeof RUN_BUCKETS)[number];
 export const isRunBucket = Schema.is(Schema.Literals(RUN_BUCKETS));
 
 export interface RunListFilter {
@@ -173,7 +173,7 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
               working_since: run.working_since || null,
               usual_step_count: run.usual_step_count || null,
             })),
-          totalCount: db.select({ n: count() }).from(factoryRuns).where(where).get()?.n ?? 0,
+          totalCount: db.$count(factoryRuns, where).sync(),
           statusCounts: Object.fromEntries(byStatus.map(({ status, n }) => [status, n])),
         };
       }),
@@ -198,6 +198,8 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
           .where(
             and(
               inArray(factoryEvents.event_type, [...PASSED, ...NOT_PASSED, "run_stage_completed"]),
+              // Not one that a program outside reported.
+              eq(factoryEvents.source, "control-plane"),
               gte(factoryEvents.occurred_at, from),
               lt(factoryEvents.occurred_at, until),
               notInArray(factoryEvents.factory_id, [...BUILT_IN_FACTORIES]),

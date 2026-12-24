@@ -7,11 +7,10 @@ import { improveInstructions } from "@factorify/optimizer";
 import type { AnyWorkflow } from "@factorify/sdk";
 import { runWorkflow, type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
 import { workflowKey } from "@factorify/sdk/protocol";
-import { codeCapability, supervise } from "@factorify/supervisor";
+import { codeCapability, supervise, supervisorIdOf } from "@factorify/supervisor";
 import { Effect, Schema } from "effect";
 import { makeOffer } from "./agent-instances";
 import { makeControlPlaneClient, type WorkerClientError } from "./client";
-import type { WorkerRuntimeConfig } from "./runtime-config";
 import { mediaCapabilities } from "./media";
 import { thisHost } from "./oauth-driver";
 import type { SupervisedFactory } from "./supervision/factory-code";
@@ -66,7 +65,7 @@ export interface WorkerOptions {
   readonly r2?: R2S3Config | undefined;
   /** The providers of images, video and audio its steps can use, each with its key. `mediaFromEnv` finds them in an environment. */
   readonly media?: ReadonlyArray<MediaProvider> | undefined;
-  /** Told once the worker is registered and takes work; a line is logged when nobody asks. */
+  /** Told once the worker is registered and takes work. Without it that is logged, and so is why the worker ended by itself. */
   readonly onStarted?: ((worker: StartedWorker) => void) | undefined;
 }
 
@@ -102,26 +101,19 @@ const startError =
         ? new WorkerStartError({ reason: "token_refused", message: `The control plane at ${url} refused the worker token` })
         : new WorkerStartError({ reason: "refused", message: `The control plane at ${url} did not register this worker: ${message}` });
 
-const runtimeOf = ({ artifactsRoot, r2, media }: WorkerOptions): WorkerRuntimeConfig => ({
-  ...(artifactsRoot ? { artifactsRoot } : {}),
-  ...(media ? { media } : {}),
-  ...(r2 ? { r2 } : {}),
-});
-
 const registryOf = (workflows: ReadonlyArray<AnyWorkflow>): Effect.Effect<WorkflowRegistry, WorkerStartError> =>
   Effect.mapError(workflowRegistry(workflows), ({ message }) => new WorkerStartError({ reason: "duplicate_workflow", message }));
 
 /** One worker, which carries out what is in this registry. */
 const work = (options: WorkerOptions, registry: WorkflowRegistry, engine: typeof runWorkflow): Effect.Effect<never, WorkerStartError> =>
   Effect.gen(function* () {
-    const { url, workflows, name, capabilities = [] } = options;
+    const { url, workflows, name, capabilities = [], artifactsRoot, media, r2, leaseRenewIntervalMs, shutdownGraceMs } = options;
     const read = readWorkerQueues(options.queues ?? DEFAULT_QUEUES);
     if (!read.ok) return yield* new WorkerStartError({ reason: "invalid_queues", message: `Worker queues: ${read.message}` });
     const { queues } = read;
     const host = options.hostSlug ?? hostname();
     const workerId = options.id ?? workerIdOf(host, name);
     const version = options.version ?? codeVersion();
-    const runtime = runtimeOf(options);
     const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 15_000;
 
     const client = makeControlPlaneClient({ baseUrl: url, bearerToken: options.token ?? "", workerId });
@@ -140,7 +132,7 @@ const work = (options: WorkerOptions, registry: WorkflowRegistry, engine: typeof
       client,
       host: thisHost(),
       queues,
-      others: [...new Set([...capabilities, ...mediaCapabilities(options.media)])],
+      others: [...new Set([...capabilities, ...mediaCapabilities(media)])],
       registerAgain: (offered) => register(offered, true),
     });
     yield* offer.look;
@@ -159,9 +151,9 @@ const work = (options: WorkerOptions, registry: WorkflowRegistry, engine: typeof
             workflows: registry,
             pollIntervalMs: options.pollIntervalMs ?? 3000,
             heartbeatIntervalMs,
-            runtime,
-            ...(options.leaseRenewIntervalMs === undefined ? {} : { leaseRenewIntervalMs: options.leaseRenewIntervalMs }),
-            ...(options.shutdownGraceMs === undefined ? {} : { shutdownGraceMs: options.shutdownGraceMs }),
+            runtime: { artifactsRoot: artifactsRoot || undefined, media, r2 },
+            leaseRenewIntervalMs,
+            shutdownGraceMs,
             runWorkflow: engine,
           }).pipe(Effect.mapError(startError(url))),
           (worker) => worker.stop(),
@@ -188,7 +180,7 @@ const SUPERVISOR_RENEW_MS = 5_000;
 const workOfSupervisors = (options: WorkerOptions, supervised: ReadonlyArray<SupervisedFactory>, code: WorkflowRegistry, engine: typeof runWorkflow) =>
   Effect.gen(function* () {
     const { url, token, hostSlug, version, pollIntervalMs, heartbeatIntervalMs, shutdownGraceMs } = options;
-    const id = `${options.id ?? workerIdOf(hostSlug ?? hostname(), options.name)}-supervisor`;
+    const id = supervisorIdOf(options.id ?? workerIdOf(hostSlug ?? hostname(), options.name));
     const name = options.name === undefined ? "Supervisor" : `${options.name} supervisor`;
     const client = makeControlPlaneClient({ baseUrl: url, bearerToken: token ?? "", workerId: id });
     const hosts = new Map(supervised.map((factory) => [factory.id, supervisionHost(factory, client, code)]));
@@ -216,20 +208,17 @@ const workOfSupervisors = (options: WorkerOptions, supervised: ReadonlyArray<Sup
   );
 
 /** A worker on another engine than the SDK's, for tests. */
-export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): Worker => ({
-  run: () =>
-    Effect.gen(function* () {
-      const { supervised = [] } = options;
-      const registry = yield* registryOf([...options.workflows, ...BUILT_IN_WORKFLOWS]);
-      const main = work(options, registry, engine);
-      // Either one that cannot start ends both.
-      return yield* supervised.length === 0 ? main : Effect.raceFirst(main, workOfSupervisors(options, supervised, registry, engine));
-    }),
-});
+export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): Worker => {
+  const running = Effect.gen(function* () {
+    const { supervised = [] } = options;
+    const registry = yield* registryOf([...options.workflows, ...BUILT_IN_WORKFLOWS]);
+    const main = work(options, registry, engine);
+    // Either one that cannot start ends both.
+    return yield* supervised.length === 0 ? main : Effect.raceFirst(main, workOfSupervisors(options, supervised, registry, engine));
+  });
+  // A script runs it in a fiber, which would end without a word.
+  return { run: () => (options.onStarted ? running : Effect.tapError(running, ({ message }) => Effect.logError(message))) };
+};
 
-/**
- * A worker for these workflows:
- *
- *     NodeRuntime.runMain(createWorker({ url, token, workflows: [article] }).run());
- */
+/** A worker for these workflows. docs/WORKFLOWS.md shows how a script starts and stops it. */
 export const createWorker = (options: WorkerOptions): Worker => makeWorker(options, runWorkflow);

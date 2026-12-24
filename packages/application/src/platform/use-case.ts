@@ -34,6 +34,8 @@ export interface ControlPlaneBuild {
   readonly version: string;
   /** Whether the workbench's page is there to serve. It can be built while the control plane runs, so this looks each time. */
   readonly pageBuilt: () => boolean;
+  /** What of the verticals it could not use when it started, and why. */
+  readonly verticalProblems: ReadonlyArray<string>;
 }
 
 /**

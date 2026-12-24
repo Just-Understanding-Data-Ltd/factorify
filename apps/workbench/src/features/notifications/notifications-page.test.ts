@@ -37,7 +37,7 @@ describe("the notifications", () => {
   });
 
   it("are dismissed one by one or all at once, and say why they were not", () => {
-    open(notification()).click(button("Dismiss")).expectHas(DismissCommand.make({ alertId: "alert-1" }).pipe(anyAnswer)).expect(button("Dismiss")).toBeDisabled();
+    open(notification()).click(button("Dismiss")).expectHas(DismissCommand.make({ alertId: "alert-1" }).pipe(anyAnswer)).expect(button("Dismiss")).toHaveAttribute("aria-disabled", "true");
     open(notification(), notification({ id: "alert-2" }))
       .click(button("Dismiss all")).fail(DismissAllCommand, busy)
       .sent(ToastProvider, toast.error({ id: "notifications", title: "That did not work", description: "Busy" }))

@@ -23,11 +23,10 @@ export const Textarea = <Msg>(
   options: ClassOption & {
     readonly props: { readonly value: string; readonly disabled?: boolean | undefined }
     /** The message an edit sends, with the text the user left in the field. */
-    readonly onUpdate?: ((event: { readonly value: string }) => NoInfer<Msg> | undefined) | undefined
+    readonly onUpdate: (event: { readonly value: string }) => NoInfer<Msg> | undefined
   }
 ): TextareaElement<Msg> => {
   const disabled = options.props.disabled === true
-  const { onUpdate } = options
   return h.textarea
     .class(cn(textareaClass, options.class))
     .attr("data-slot", "textarea")
@@ -36,8 +35,6 @@ export const Textarea = <Msg>(
         .value(options.props.value)
         .attr("data-disabled", disabled ? "" : undefined)
         .disabled(disabled)
-      return !disabled && onUpdate !== undefined
-        ? textarea.on("input", ({ value }) => onUpdate({ value }))
-        : textarea
+      return disabled ? textarea : textarea.on("input", ({ value }) => options.onUpdate({ value }))
     })
 }

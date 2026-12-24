@@ -27,12 +27,16 @@ export interface ProviderAnswer {
 }
 
 const MAX_TOLD_CHARS = 500;
-/** The request never left this machine. */
-const neverSent = Schema.is(
-  Schema.Struct({
-    cause: Schema.Struct({ code: Schema.Literals(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"]) }),
-  }),
-);
+/** The request was never sent: there was no connection, or no proof of who was at the other end. */
+const NEVER_SENT = [
+  "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT",
+  "CERT_HAS_EXPIRED", "CERT_NOT_YET_VALID", "DEPTH_ZERO_SELF_SIGNED_CERT", "SELF_SIGNED_CERT_IN_CHAIN", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "ERR_TLS_CERT_ALTNAME_INVALID", "ERR_SSL_WRONG_VERSION_NUMBER",
+] as const;
+const neverSent = Schema.is(Schema.Struct({ cause: Schema.Struct({ code: Schema.Literals(NEVER_SENT) }) }));
+/** fetch itself says only that it failed. Its cause says why, such as that there is no such address. */
+const reasonsOf = <E>(error: E): string =>
+  error instanceof Error ? [error, error.cause].flatMap((each) => (each instanceof Error && each.message !== "" ? [each.message.trim()] : [])).join(": ") : String(error);
 /** A gateway that lost the answer, or gave up waiting for it, says nothing about the work behind it. */
 const ANSWER_LOST: ReadonlySet<number> = new Set([502, 504, 520, 522, 524]);
 
@@ -54,14 +58,14 @@ export const callProvider = (call: ProviderCall): Effect.Effect<ProviderAnswer, 
           ...(secret && key !== undefined ? { [secret.header]: key } : {}),
         },
         ...(json === undefined ? {} : { body: JSON.stringify(json) }),
-        // A redirect would take the key along to wherever it points.
-        redirect: secret ? "error" : "follow",
+        // A redirect would take the key along to wherever it points. Not followed, it is an answer that did nothing.
+        redirect: secret ? "manual" : "follow",
         signal: AbortSignal.any([interrupted, AbortSignal.timeout(timeoutMs)]),
       }).then((response) => response.arrayBuffer().then((body) => ({ response, bytes: new Uint8Array(body) }))),
     catch: (error) =>
       new MediaProviderError({
         signature: `${provider}_unreachable`,
-        message: withoutKey(`${provider} gave no answer: ${error instanceof Error ? error.message : String(error)}`),
+        message: withoutKey(`${provider} gave no answer: ${reasonsOf(error)}`),
         retryable: true,
         charged: neverSent(error) ? "no" : maybeCharged,
       }),

@@ -10,10 +10,10 @@ import { envFileOf, SETTINGS, writeEnvFile } from "../machine/env-file";
 import { isThere } from "../machine/files";
 import { type Machine, mustRun } from "../machine/machine";
 import { readSettings, type Role, type Settings } from "../machine/processes";
-import { bringUp, drain, giveBack, resume, type Running, type RunningWorker, runningOf, signOf, untilIdle } from "../machine/running";
+import { bringUp, makeDrain, type Running, runningOf, signOf, untilIdle } from "../machine/running";
 import { readServiceFile } from "../machine/service-files";
 import { findServices, serviceManager } from "../machine/services";
-import { type Command, type CommandContext, type CommandFailure, misuse, printed, refuse } from "./command";
+import { type Command, type CommandContext, misuse, printed, refuse } from "./command";
 import { describeFleet } from "./status";
 import { table } from "./table";
 
@@ -213,18 +213,6 @@ export const install: Command = {
   }),
 };
 
-/** Lets a worker finish what it holds. When that is given up, or `then` does not work, it takes runs again. */
-const afterItsWork = <E, R>(id: string, worker: RunningWorker, context: CommandContext, then: Effect.Effect<void, E, R>) =>
-  Effect.uninterruptibleMask((restore) => {
-    context.print(`Letting ${worker.workerId} finish what it holds. --now would not wait.`);
-    const asked = Effect.mapError(({ message }: CommandFailure) => refuse(`${id} cannot be asked what it holds: ${message} To remove it all the same: --now`));
-    return restore(asked(drain(worker))).pipe(
-      // It may have been heard, and only its answer lost.
-      Effect.onError(() => Effect.ignore(resume(worker))),
-      Effect.andThen(restore(Effect.andThen(asked(untilIdle([worker], context)), then)).pipe(Effect.onError(() => giveBack(worker, context.print)))),
-    );
-  });
-
 export const uninstall: Command = {
   usage: [
     "Usage: factorify uninstall control-plane",
@@ -249,8 +237,17 @@ export const uninstall: Command = {
     if (ours === undefined) return yield* refuse(`factorify install did not write ${manager.fileOf(id)}, so it is left alone.`);
 
     const services = (yield* findServices(machine)).filter((service) => service.id === id && service.pid !== undefined);
-    const worker = (yield* runningOf(services, context)).flatMap((running) => (running.role === "worker" ? [running] : []))[0];
-    yield* worker === undefined || line.switches.has("now") ? manager.remove(id) : afterItsWork(id, worker, context, manager.remove(id));
+    const worker = (yield* runningOf(services, context)).find((running) => running.role === "worker");
+    if (worker === undefined || line.switches.has("now")) yield* manager.remove(id);
+    else {
+      context.print(`Letting ${worker.workerId} finish what it holds. --now would not wait.`);
+      const draining = makeDrain(context.print);
+      yield* Effect.andThen(draining.begin(worker), untilIdle([worker], context)).pipe(
+        Effect.mapError(({ message }) => refuse(`${id} cannot be asked what it holds: ${message} To remove it all the same: --now`)),
+        Effect.andThen(manager.remove(id)),
+        Effect.onError(() => draining.undo),
+      );
+    }
     const database = role === "worker" ? "" : `, and its database in ${databaseOf({ ...machine, checkout: ours.checkout }, yield* readSettings(ours.envFile))}`;
     return printed(`Removed ${id}. Its settings stay in ${ours.envFile}${database}.`);
   }),

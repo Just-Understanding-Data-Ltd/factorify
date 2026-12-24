@@ -120,6 +120,16 @@ describe("the failures of a queue", () => {
     expect(fail("render:boom")).toBe(1);
   });
 
+  it("slow no other queue, and one that passes ends only its own", () => {
+    const db = open();
+    for (const id of ["q", "other"]) ensureIntakeQueue(db, { id, updatedAt: AT });
+    const untouched = findQueue(db, "other");
+    countQueueFailure(db, { queueId: "q", signature: "render:boom", at: LATER });
+    expect(findQueue(db, "other")).toEqual(untouched);
+    clearQueueFailures(db, "other", LATER);
+    expect(findQueue(db, "q")).toMatchObject({ consecutive_failures: 1, last_failure_sig: "render:boom" });
+  });
+
   it("are one for a queue that is gone, which is not made again", () => {
     const db = open();
     expect(countQueueFailure(db, { queueId: "gone", signature: "render:boom", at: AT })).toBe(1);

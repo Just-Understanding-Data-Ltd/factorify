@@ -35,6 +35,11 @@ export const makeStepHost = (job: {
   const { room: takeRoom, end } = queues.forRun();
   /** The worker queues this run's steps hold now, one entry for each hold. */
   const holding: Array<ReadonlyArray<string>> = [];
+  /** Why the run may not pay for this call; undefined when it may. */
+  const refusalOf = (call: Parameters<typeof paidCallRefusal>[1]): StepError | undefined => {
+    const refusal = paidCallRefusal(ledger.limits(spendLimits), call);
+    return refusal && new StepError({ signature: refusal.errorSignature, message: refusal.errorMessage, retryable: refusal.retryable });
+  };
   const answering = new Set<string>();
 
   const toolsFor = ({ name, needs, feedback, report, notes }: Parameters<StepHost["tools"]>[0], folder: string): HostTools => {
@@ -111,11 +116,11 @@ export const makeStepHost = (job: {
         ),
       runCommand: ({ command, stdin, timeoutSec, spends }) =>
         Effect.suspend(() => {
-          const refusal = spends === undefined ? undefined : paidCallRefusal(ledger.limits(spendLimits), { providerId: spends, estimatedMillicents: 1 });
-          if (refusal) return new StepError({ signature: refusal.errorSignature, message: refusal.errorMessage, retryable: refusal.retryable });
+          const refusal = spends === undefined ? undefined : refusalOf({ providerId: spends, estimatedMillicents: 1 });
+          if (refusal) return refusal;
           return Effect.flatMap(runCommand(site, { command, stdin, timeoutSec, spends, onCutShort: record, onUsed }), (work) => settle(work, record));
         }),
-      generateMedia: mediaTool({ runtime, run, client, step: name, folder, feedback, notes, spendLimits, ledger, onRateLimit }),
+      generateMedia: mediaTool({ runtime, run, client, step: name, folder, feedback, notes, refusalOf, ledger, onRateLimit }),
       publishFile: (path) =>
         Effect.flatMap(publishFile(site, path), (work) => settle(work, record)).pipe(Effect.tap((artifact) => labelMedia(site, path, artifact))),
     };

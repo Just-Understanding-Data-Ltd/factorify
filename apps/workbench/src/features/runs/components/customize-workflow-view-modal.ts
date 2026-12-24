@@ -10,6 +10,7 @@ import { FormDialog } from "@wb/components/ui/dialog";
 import { CheckField, fieldLabelClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
+import { Busy } from "@wb/lib/field-schemas";
 
 const ALL_TABS: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: string }> = [
   { id: "compact", label: "Entries" },
@@ -73,7 +74,7 @@ export const CustomizeViewModalStateSchema = Schema.Struct({
   open: Schema.Boolean,
   draft: Schema.NullOr(WorkflowDetailViewConfigSchema),
   metaFieldsText: Schema.String,
-  saving: Schema.Boolean,
+  saving: Busy,
   /** Why it was not saved, until something is changed. */
   error: Schema.NullOr(Schema.String),
 });

@@ -1,7 +1,6 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { workflowKey } from "@factorify/sdk/protocol";
 import { entryDrawing } from "@wb/components/shared/entry-drawing";
 import { GraphCanvas } from "@wb/components/shared/graph-canvas";
 import { StatusBadge } from "@wb/components/shared/status-badge";
@@ -9,14 +8,15 @@ import { FromNow } from "@wb/components/shared/when";
 import { PageLink } from "@wb/components/shared/page-link";
 import { Section } from "@wb/components/shared/section";
 import { FactoryShapeQuery } from "@wb/features/dashboard/queries";
+import { workflowOf } from "@wb/lib/factory-choice";
 import { Icon } from "@wb/lib/icon";
 import { ChevronDownIcon } from "@wb/lib/icons";
-import { factoryPage, navigatePush, WorkbenchRoute, type WorkbenchRouteValue } from "@wb/lib/routes";
+import { lastLoaded } from "@wb/lib/results";
+import { factoryPage, navigatePush, runPage, WorkbenchRoute, type WorkbenchRouteValue } from "@wb/lib/routes";
 import type { FactoryRow } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
 
 const ShapeMsg = UiSchema.TaggedEnum({ WentTo: { route: WorkbenchRoute } });
-const runPage = (runId: string, stage?: string) => WorkbenchRoute.WorkflowDetail({ params: { runId }, search: stage === undefined ? {} : { stage } });
 
 /** What a workflow does, as its factory's latest run shows it: code has no list of steps to draw. */
 export const FactoryShape = Html.component({
@@ -29,11 +29,10 @@ export const FactoryShape = Html.component({
   init: () => ({}),
   update: { WentTo: ($, { route }) => $.run(navigatePush(route)) },
   view: (h) => {
-    const { shape } = h.queries;
+    const shape = lastLoaded(h.queries.shape);
     const line = h.p.class("text-xs text-muted-foreground");
-    if (shape._tag === "Failure") return line.children("Its latest run could not be loaded.");
-    if (shape._tag !== "Success") return line.children("Loading its latest run...");
-    const { latest } = shape.value;
+    if (shape === null) return line.children(h.queries.shape._tag === "Failure" ? "Its latest run could not be loaded." : "Loading its latest run...");
+    const { latest } = shape;
     if (latest === null) return line.children("No run of its workflow yet. The first one will show its steps.");
     const { run, entries } = latest;
     return h.div.class("space-y-2").children(
@@ -42,7 +41,7 @@ export const FactoryShape = Html.component({
         StatusBadge(h, run.status),
         FromNow(h, run.created_at, h.props.now),
       ),
-      entries.length === 0 ? null : GraphCanvas(h, { drawing: entryDrawing(entries), zoomPct: 85, selectedId: null, onSelect: (name) => ShapeMsg.WentTo({ route: runPage(run.id, name) }) }),
+      entries.length === 0 ? null : GraphCanvas(h, { name: `Steps of ${run.title || run.id}`, drawing: entryDrawing(entries), zoomPct: 85, selectedId: null, onSelect: (name) => ShapeMsg.WentTo({ route: runPage(run.id, name) }) }),
     );
   },
 });
@@ -64,8 +63,9 @@ export const FactoriesSection = <Msg>(
     : Section(
         h,
         { title: "Factories" },
-        ...opts.factories.map(({ id, name, stopped, workflow_name, workflow_version: version }) => {
-          const workflow = workflow_name && version ? workflowKey({ name: workflow_name, version }) : null;
+        ...opts.factories.map((factory) => {
+          const { id, name, stopped } = factory;
+          const workflow = workflowOf(factory);
           const isOpen = opts.opened === id;
           return h.div.key(id).children(
             h.div.class("flex w-full items-center gap-4 px-3 py-3 sm:px-4").children(

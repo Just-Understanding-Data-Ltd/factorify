@@ -52,9 +52,9 @@ export interface WorkerLoopOptions {
   readonly heartbeatIntervalMs: number;
   readonly runtime: WorkerRuntimeConfig;
   /** How long stop() lets in-flight jobs finish before aborting them (at most what shutdownBudget allows). */
-  readonly shutdownGraceMs?: number;
+  readonly shutdownGraceMs?: number | undefined;
   /** How often a held lease is renewed (default 30 s); never less often than a third of the granted TTL. */
-  readonly leaseRenewIntervalMs?: number;
+  readonly leaseRenewIntervalMs?: number | undefined;
   /** First completion retry delay; it doubles for 6 retries, about 63 s at the 1 s default. */
   readonly completeRetryBaseMs?: number;
 }
@@ -116,7 +116,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           return Effect.logWarning(`${opts.controlPlaneUrl} does not answer yet (${error.message}); trying for about two minutes`);
         }),
       ),
-      { times: 8 },
+      { times: 33, whenUnreadable: "fail" },
     );
     yield* client
       .emitEvent({
@@ -138,30 +138,30 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     const sendHeartbeat = () => {
       if (heartbeatRunning) return Effect.void;
       heartbeatRunning = true;
-      const load = readHostLoad();
-      queues.look(load);
-      return client
-        .heartbeat({
-          inFlight,
-          cwnd: queues.limit(),
-          ramFreeGb: load.ramFreeGb,
-          swapUsedMb: load.swapUsedMb,
-          diskFreeGb: load.diskFreeGb,
-          load: {
-            queues: queues.report(),
-            cpuBusy: load.cpuBusy,
-            gpuBusy: load.gpuBusy,
-            gpuMemoryFull: load.gpuMemoryFull,
-            gpuMemoryTotalGb: load.gpuMemoryTotalGb,
-          },
-        })
-        .pipe(
-          // Only auto-re-register on HTTP 404 (never un-drain a worker on transient 5xx!), and not when it is
-          // this worker that has just deregistered.
-          Effect.catch((err) => (err.status === 404 && !draining ? registerAgain : Effect.void)),
-          Effect.ensuring(Effect.sync(() => { heartbeatRunning = false; })),
-          Effect.ignore,
-        );
+      return readHostLoad.pipe(
+        Effect.flatMap((load) => {
+          queues.look(load);
+          return client.heartbeat({
+            inFlight,
+            cwnd: queues.limit(),
+            ramFreeGb: load.ramFreeGb,
+            swapUsedMb: load.swapUsedMb,
+            diskFreeGb: load.diskFreeGb,
+            load: {
+              queues: queues.report(),
+              cpuBusy: load.cpuBusy,
+              gpuBusy: load.gpuBusy,
+              gpuMemoryFull: load.gpuMemoryFull,
+              gpuMemoryTotalGb: load.gpuMemoryTotalGb,
+            },
+          });
+        }),
+        // Only auto-re-register on HTTP 404 (never un-drain a worker on transient 5xx!), and not when it is
+        // this worker that has just deregistered.
+        Effect.catch((err) => (err.status === 404 && !draining ? registerAgain : Effect.void)),
+        Effect.ensuring(Effect.sync(() => { heartbeatRunning = false; })),
+        Effect.ignore,
+      );
     };
 
     const owedSpend = makeOwedSpendStore(opts.controlPlaneUrl, opts.workerId);
@@ -283,7 +283,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           if (!renewing || grantedTtlSec === undefined) return;
           // A lease that has run out cannot be renewed: another worker may have the run by then.
           clearTimeout(expiryTimer);
-          expiryTimer = setTimeout(() => abortAttempt("lease_lost"), askedAt + grantedTtlSec * 1000 - Date.now());
+          expiryTimer = setTimeout(() => abortAttempt("lease_lost"), Math.max(0, askedAt + grantedTtlSec * 1000 - Date.now()));
         };
         const renewLease = (): void => {
           const askedAt = Date.now();
@@ -440,6 +440,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           oauthManager.stopAll();
           clearInterval(heartbeatTimer);
           queues.takeNoRuns();
+          queues.beginNoStep();
           // Every step is bounded so the whole stop fits the service manager's stop timeout.
           const budget = shutdownBudget(opts.shutdownGraceMs);
           yield* client.drain(budget.drainTimeoutMs).pipe(Effect.ignore);

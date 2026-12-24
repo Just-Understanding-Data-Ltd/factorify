@@ -1,9 +1,9 @@
 /** A factory's arms, for whoever looks after them: list, add, switch on or off, and let old trials count for less. */
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, refuse } from "@factorify/runtime";
 import type { TwoLevelArmState } from "./arm-schema";
-import { armNamed, setArmStatus } from "./run-arm";
+import { armNamed, setArmStatus, withTrials } from "./run-arm";
 import { banditArms } from "./schema";
 
 export type BanditArmRow = typeof banditArms.$inferSelect;
@@ -80,29 +80,19 @@ export const makeArms = (db: ControlPlaneSqlite) => ({
         .from(banditArms)
         .where(params.factoryId ? and(active, eq(banditArms.factory_id, params.factoryId)) : active)
         .all();
-      const update = tx
-        .update(banditArms)
-        .set({
-          trials: sql.placeholder("trials"),
-          successes: sql.placeholder("successes"),
-          reward_sum: sql.placeholder("rewardSum"),
-          updated_at: new Date().toISOString(),
-        })
-        .where(eq(banditArms.id, sql.placeholder("id")))
-        .prepare();
+      const at = new Date().toISOString();
       for (const arm of arms) {
         // Rounding alone left an arm with 10 or fewer trials unchanged at 0.95, so below a factor
         // of 1 every arm with trials loses at least one.
         const rounded = Math.round(arm.trials * factor);
-        const trials = Math.max(0, factor < 1 && arm.trials > 0 ? Math.min(rounded, arm.trials - 1) : rounded);
-        // Successes and rewards shrink by what the whole trials really lost, so their share stays the same and never passes 1.
-        const ratio = arm.trials > 0 ? trials / arm.trials : 0;
-        update.run({
-          id: arm.id,
-          trials,
-          successes: Math.min(trials, Math.max(0, Math.round(arm.successes * ratio))),
-          rewardSum: Math.min(trials, Math.max(0, Math.round(arm.reward_sum * ratio * 10000) / 10000)),
-        });
+        const { trials, successes, rewardSum, costMillicents } = withTrials(
+          { ...arm, rewardSum: arm.reward_sum, costMillicents: arm.total_cost_millicents },
+          factor < 1 && arm.trials > 0 ? Math.min(rounded, arm.trials - 1) : rounded,
+        );
+        tx.update(banditArms)
+          .set({ trials, successes, reward_sum: rewardSum, total_cost_millicents: costMillicents, updated_at: at })
+          .where(eq(banditArms.id, arm.id))
+          .run();
       }
       return { updatedArms: arms.length, decayFactor: factor };
     }),

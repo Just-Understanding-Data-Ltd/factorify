@@ -5,7 +5,7 @@
 ## Ways to call it
 
 - **HTTP**: the routes below. An error is `{"error": "...", "code": "bad_request | unauthorized | not_found | conflict | payload_too_large | db_error | external_error"}`.
-- **CLI**: `pnpm factorify cp list` lists every use case, and `pnpm factorify cp <id> --field value --json '{...}'` calls one, such as `cp schedules.get --scheduleId sch_123`.
+- **CLI**: `pnpm factorify cp list` lists every use case, and `pnpm factorify cp <id> --field value --json '{...}'` calls one, such as `cp schedules.get --scheduleId sch_123`. `pnpm factorify cp <id> --help` lists its fields.
 - **MCP**: `POST /v1/mcp` has a tool for each use case, such as `schedules_get`, with the same rules as its route.
 
 ## Who may call it

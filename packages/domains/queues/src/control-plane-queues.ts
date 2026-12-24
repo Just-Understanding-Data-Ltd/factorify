@@ -14,6 +14,8 @@ export interface QueueRules {
   readonly adaptive: boolean;
   /** After this many identical failures in a row a queue runs one at a time, until one passes or fails otherwise. */
   readonly repeatedFailures: number;
+  /** A queue whose runs each work for another factory. How one of them ends says nothing of the others, so it always takes its maximum. */
+  readonly neverSlowed?: string;
 }
 
 /**
@@ -22,9 +24,10 @@ export interface QueueRules {
  * broken does not cost all the runs behind it, and the first one that passes brings it back.
  */
 export const queueLimit = (
-  queue: { readonly min_concurrency: number; readonly max_concurrency: number; readonly cwnd: number; readonly consecutive_failures: number },
-  { adaptive, repeatedFailures }: QueueRules,
+  queue: { readonly id: string; readonly min_concurrency: number; readonly max_concurrency: number; readonly cwnd: number; readonly consecutive_failures: number },
+  { adaptive, repeatedFailures, neverSlowed }: QueueRules,
 ): number => {
+  if (queue.id === neverSlowed) return queue.max_concurrency;
   if (isSlowed(queue, repeatedFailures)) return Math.min(1, queue.max_concurrency);
   return adaptive
     ? currentLimit({ minConcurrency: queue.min_concurrency, maxConcurrency: queue.max_concurrency, cwnd: queue.cwnd })

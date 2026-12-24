@@ -1,8 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { signWebhookPayload } from "@domains/factories/testing";
 import { must } from "@factorify/testing/testing";
-import { addFactories, boot, Enqueued, postJson, readJson, WebhookCreated } from "./testing";
+import { addArms, addFactories, boot, deliver, Enqueued, postJson, readJson, WebhookCreated } from "./testing";
 
 const ManifestConfig = Schema.fromJsonString(
   Schema.Struct({ config: Schema.optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number]))) }),
@@ -13,12 +12,7 @@ describe("arm config reaches the run", () => {
   it("queue push and webhook runs carry the arm's config", async () => {
     const { srv, base } = await boot({ dbPath: ":memory:" });
     await addFactories(srv.db, "arm-fac");
-    srv.db.raw
-      .prepare(
-        `INSERT INTO bandit_arms (id, factory_id, slug, status, trials, reward_sum, config_json, updated_at)
-         VALUES ('arm-eight', 'arm-fac', 'eight-slides', 'active', 0, 0, '{"role":"explore","slideCount":8}', datetime('now'))`,
-      )
-      .run();
+    addArms(srv.db, "arm-fac", { id: "arm-eight", slug: "eight-slides", config: { role: "explore", slideCount: 8 } });
     const configOf = async (runId: string) =>
       Schema.decodeUnknownSync(ManifestConfig)((await Effect.runPromise(srv.dispatch.getRun(runId)))?.manifest_json ?? "{}")
         .config;
@@ -30,13 +24,7 @@ describe("arm config reaches the run", () => {
 
     const wh = await postJson(`${base}/v1/webhooks`, { name: "Hook", factoryId: "arm-fac", queueId: "default", armId: "arm-eight" });
     expect(wh.status).toBe(201);
-    const { trigger, signingSecretOnce } = await readJson(wh, WebhookCreated);
-    const body = JSON.stringify({ topic: "Fractions" });
-    const delivered = await fetch(`${base}${trigger.ingestPath}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-factorify-signature": signWebhookPayload(body, signingSecretOnce), "x-delivery-id": "d1" },
-      body,
-    });
+    const delivered = await deliver(base, await readJson(wh, WebhookCreated), { topic: "Fractions" }, { "x-delivery-id": "d1" });
     expect(delivered.status).toBeLessThan(300);
     const { runId } = await readJson(delivered, Schema.Struct({ runId: Schema.String }));
     expect((await configOf(runId))?.slideCount).toBe(8);

@@ -14,9 +14,7 @@ import {
   BanditSelectInputSchema,
 } from "../../platform/schemas";
 import { BanditArmCreateInputSchema } from "../../platform/schemas-execution";
-import { contract, QueryText, WRITE, WRITE_IDEMPOTENT } from "../../platform/contract";
-
-const Done = Schema.Struct({ ok: Schema.Literal(true) });
+import { contract, Done, QueryText, WRITE, WRITE_IDEMPOTENT } from "../../platform/contract";
 
 const ListedArm = Schema.Struct({
   ...BanditArmSchema.fields,
@@ -81,7 +79,7 @@ export const selectBanditArm = contract({
   id: "bandits.select",
   summary: "Select an active arm for a factory, as for a run that names none.",
   details:
-    "An arm with less than `minShareFloor` of the runs (10% unless told otherwise) goes first; otherwise the choice is by Thompson sampling. While pacing is on (`[provider_pacing]`), what is left of the limits of each arm's agents counts too, and `pacing` says what that did.",
+    "An arm that had less than `minShareFloor` (10% unless told otherwise) of the last 100 runs of the active arms goes first; otherwise the choice is by Thompson sampling. While pacing is on (`[provider_pacing]`), what is left of the limits of each arm's agents counts too, and `pacing` says what that did.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/bandits/select" },
   input: BanditSelectInputSchema,

@@ -1,11 +1,12 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { copyFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Cause, Clock, Effect, Option, Schedule, Schema, Semaphore } from "effect";
 import type { AuditLog } from "@domains/audit";
-import { deleteR2Object, keepFile, keysOfBackups, listR2Objects, putR2File, type R2S3Config, sha256OfFile } from "@domains/factory-runs";
+import { deleteR2Object, isPartial, keepFile, keysOfBackups, listR2Objects, putR2File, type R2S3Config, sha256OfFile } from "@domains/factory-runs";
 import type { Instrumentation } from "../platform/instrumentation";
-import type { SqliteDb } from "../platform/db/sqlite";
+import { copyAndCheck, type SqliteDb } from "../platform/db/sqlite";
 import type { ControlPlaneDeps } from "../platform/use-case";
 import { attempt, type ControlPlaneError, isRecent, refuse } from "@factorify/runtime";
 
@@ -61,8 +62,23 @@ const emptyFolder = (dbPath: string) =>
     return folder;
   });
 
+/** Makes a copy of the database in a folder of its own, and hands it on when SQLite finds it sound. */
+const withSoundCopy = <A>(
+  dbPath: string,
+  copyTo: (copy: string) => Effect.Effect<boolean, ControlPlaneError>,
+  keep: (copy: string) => Effect.Effect<A, ControlPlaneError>,
+) =>
+  Effect.acquireUseRelease(
+    emptyFolder(dbPath),
+    (folder) => {
+      const copy = join(folder, nameNow());
+      return Effect.flatMap(copyTo(copy), (isSound) => (isSound ? keep(copy) : refuse("db_error", "SQLite PRAGMA integrity_check failed on snapshot")));
+    },
+    (folder) => Effect.ignore(onDisk("Cannot remove it", () => rmSync(folder, { recursive: true, force: true }))),
+  );
+
 /** Put a copy into the local backups folder, whole or not at all, and keep only the newest there: this one, and those before it. */
-const keepLocally = (copy: string, folder: string): Effect.Effect<Kept, ControlPlaneError> => {
+const keepLocally = (copy: string, folder: string) => {
   const name = basename(copy);
   const failed = "Local backup failed";
   /** Remove these of the files that are there. */
@@ -75,14 +91,23 @@ const keepLocally = (copy: string, folder: string): Effect.Effect<Kept, ControlP
   return Effect.gen(function* () {
     yield* onDisk(failed, () => mkdirSync(folder, { recursive: true, mode: 0o700 }));
     // Of a copy that was cut short.
-    yield* clear((files) => files.filter((file) => file.startsWith(".") && file.endsWith(".part")));
-    const { path } = yield* keepFile(folder, (partial) => Effect.as(onDisk(failed, () => copyFileSync(copy, partial)), { name })).pipe(
+    yield* clear((files) => files.filter(isPartial));
+    const copied = (partial: string) => Effect.tryPromise({ try: () => copyFile(copy, partial), catch: String });
+    const { path } = yield* keepFile(folder, (partial) => Effect.as(copied(partial), { name })).pipe(
       Effect.mapError((err) => (typeof err === "string" ? refuse("external_error", `${failed}: ${err}`) : err)),
     );
     const prunedCount = yield* clear((files) => files.filter((file) => COPY.test(file) && file !== name).sort().slice(0, 1 - LOCAL_BACKUPS_KEPT));
-    return { r2Key: null, localPath: path, prunedCount };
+    return { r2Key: null, localPath: path, prunedCount } satisfies Kept;
   });
 };
+
+/** Copies a database whose control plane does not answer to `backups/` beside it, and says where the copy is. */
+export const copyDatabaseFile = (dbPath: string): Effect.Effect<string, ControlPlaneError> =>
+  withSoundCopy(
+    dbPath,
+    (copy) => copyAndCheck(dbPath, copy),
+    (copy) => Effect.map(keepLocally(copy, join(dirname(dbPath), "backups")), ({ localPath }) => localPath),
+  );
 
 /** Snapshot the SQLite database (one at a time), keep it in R2 or locally, prune old copies, and audit it. */
 export const makeBackupRunner = (deps: {
@@ -117,16 +142,7 @@ export const makeBackupRunner = (deps: {
       const { r2, localBackupsDir } = deps;
       const send = r2 ? (copy: string) => sendToR2(r2, copy) : localBackupsDir ? (copy: string) => keepLocally(copy, localBackupsDir) : undefined;
       if (!send) return yield* refuse("bad_request", "No backup target: configure R2 or run with a file database");
-      const kept = yield* Effect.acquireUseRelease(
-        emptyFolder(deps.db.path),
-        (folder) =>
-          Effect.gen(function* () {
-            const copy = join(folder, nameNow());
-            const { integrityOk } = yield* deps.db.vacuumBackup(copy);
-            return integrityOk ? yield* send(copy) : yield* refuse("db_error", "SQLite PRAGMA integrity_check failed on snapshot");
-          }),
-        (folder) => Effect.ignore(onDisk("Cannot remove it", () => rmSync(folder, { recursive: true, force: true }))),
-      );
+      const kept = yield* withSoundCopy(deps.db.path, (copy) => Effect.map(deps.db.vacuumBackup(copy), ({ integrityOk }) => integrityOk), send);
       const { r2Key, localPath, prunedCount } = kept;
       yield* deps.auditLog.record({
         actor,

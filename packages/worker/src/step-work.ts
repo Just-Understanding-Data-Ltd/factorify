@@ -13,13 +13,13 @@ import {
 import { buildSanitizedOAuthEnv, exitCodeOf, runProcess } from "@factorify/provider-core/node";
 import { providerById, providerForProtocol } from "@factorify/provider-registry";
 import type { TurnTool, WantedSettings } from "@factorify/provider-core";
-import type { StandingConversation } from "@factorify/sdk";
-import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf, standingSessionId, type StepUsage } from "@factorify/sdk/protocol";
+import type { CommandRun, StandingConversation } from "@factorify/sdk";
+import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf, runOfStanding, standingSessionId, type StepUsage } from "@factorify/sdk/protocol";
 import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
-import { answerOf, FACTORY_QUESTION, isAtHand, joined, nativeIdOf, waitingFor, withoutFailedTurns } from "./agent-threads";
-import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently, type WorkerClientError } from "./client";
+import { answerOf, FACTORY_QUESTION, isAtHand, joined, nativeIdOf, providerIdOf, waitingFor, withoutFailedTurns } from "./agent-threads";
+import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently, WorkerClientError } from "./client";
 import { programEnvironment } from "./machine-share";
 import type { Spend, WorkerRuntimeConfig } from "./runtime-config";
 
@@ -94,6 +94,19 @@ interface AgentAnswer {
   readonly choice: AgentChoice;
 }
 
+/** What was said in a standing conversation in the runs before this one, back to where no more of it fits. */
+const ofEarlierRuns = (client: ControlPlaneClient, goesOnFrom: string | undefined, room = MAX_STANDING_CHARS): Effect.Effect<Conversations, WorkerClientError> =>
+  Effect.gen(function* () {
+    const nothing: Conversations = { sessions: [], messages: [] };
+    if (goesOnFrom === undefined || room <= 0) return nothing;
+    // Old runs are removed.
+    const found = yield* Effect.catchIf(patiently(client.getConversations(goesOnFrom)), ({ status }) => status === 404, () => Effect.succeed(nothing));
+    const session = found.sessions.find(({ session_id }) => session_id === standingSessionId(goesOnFrom));
+    const before = session?.parent_session_id ? runOfStanding(session.parent_session_id) : undefined;
+    const left = found.messages.reduce((sum, { content_text }) => sum - content_text.length, room);
+    return joined(yield* ofEarlierRuns(client, before, left), found, MAX_STANDING_CHARS);
+  });
+
 /**
  * Ask an agent. The question joins the run's conversation, so an operator can read it and carry on
  * from it. An operator who wrote to this stage while the run waited is answered instead of the
@@ -119,16 +132,10 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
 
       const { standing } = question;
       const goesOnFrom = standing?.goesOnFrom;
-      const nothing: Conversations = { sessions: [], messages: [] };
-      const ofEarlierRun =
-        goesOnFrom === undefined
-          ? Effect.succeed(nothing)
-          : // Old runs are removed.
-            Effect.catchIf(patiently(client.getConversations(goesOnFrom)), ({ status }) => status === 404, () => Effect.succeed(nothing));
-      const before = yield* Effect.all([ofEarlierRun, patiently(client.getConversations(run.id))]).pipe(Effect.result);
+      const before = yield* Effect.all([ofEarlierRuns(client, goesOnFrom), patiently(client.getConversations(run.id))]).pipe(Effect.result);
       if (before._tag === "Failure") return unavailable("read the run's conversation")(before.failure);
-      const [earlierRun, ownBefore] = before.success;
-      const withEarlier = (own: Conversations): Conversations => (standing ? joined(earlierRun, own, MAX_STANDING_CHARS) : own);
+      const [earlierRuns, ownBefore] = before.success;
+      const withEarlier = (own: Conversations): Conversations => (standing ? joined(earlierRuns, own, MAX_STANDING_CHARS) : own);
       let everything = withEarlier(ownBefore);
       let conversations = withoutFailedTurns(everything);
       const keyOf = ({ session_id, turn_index }: AgentMessage) => `${session_id}#${turn_index}`;
@@ -151,7 +158,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       const goesOn = atHand && provider.capabilities.resume && !provider.capabilities.fork && take(last);
       const isCopy = thread !== undefined && !goesOn;
       const sessionId = operators?.session_id ?? (goesOn ? last.session_id : question.sessionId);
-      const parentOfStanding = goesOnFrom === undefined ? undefined : earlierRun.sessions.find(({ session_id }) => session_id === standingSessionId(goesOnFrom))?.session_id;
+      const parentOfStanding = goesOnFrom === undefined ? undefined : earlierRuns.sessions.find(({ session_id }) => session_id === standingSessionId(goesOnFrom))?.session_id;
       const nativeId =
         goesOn || standing ? (nativeIdOf(conversations, sessionId, providerId) ?? (parentOfStanding && nativeIdOf(conversations, parentOfStanding, providerId))) : undefined;
       if (operators === undefined) {
@@ -196,7 +203,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       }
       const session = conversations.sessions.find(({ session_id }) => session_id === sessionId);
       // A model belongs to its provider, and an operator may be talking to another one.
-      const answers = session?.provider_id && session.provider_id !== "agent-bridge" ? session.provider_id : undefined;
+      const answers = providerIdOf(session);
       const sameAgent =
         answers !== undefined
           ? answers === providerId
@@ -259,12 +266,7 @@ const MAX_READ_CHARS = 16 * MAX_ENTRY_VALUE_CHARS;
 /** Run a command in the run's folder and answer what it printed. */
 export const runCommand = (
   site: WorkSite,
-  { command: [bin, ...args], stdin, timeoutSec = COMMAND_TIMEOUT_SEC, spends, onCutShort, onUsed }: {
-    readonly command: readonly [string, ...ReadonlyArray<string>];
-    readonly stdin?: string | undefined;
-    readonly timeoutSec?: number | undefined;
-    /** Who is paid, when the command does not say. */
-    readonly spends?: string | undefined;
+  { command: [bin, ...args], stdin, timeoutSec = COMMAND_TIMEOUT_SEC, spends, onCutShort, onUsed }: CommandRun & {
     /** Told what the command had said it spent when it was stopped before its end. */
     readonly onCutShort?: ((spend: Spend) => Effect.Effect<void>) | undefined;
     /** Told when the command was to buy something and has not said for how much, so that it does not pass for free. */
@@ -400,12 +402,15 @@ export const publishFile = (site: WorkSite, file: string): Effect.Effect<Work<Ar
     const facts = { sha256, mimeType, bytes };
     const name = nameOf(sha256);
     if (runtime.r2 !== undefined) {
-      const sent = yield* putR2File({ cfg: runtime.r2, key: publishedR2Key({ runId: run.id, folder: attemptFolder(run.attempts), name }), path: real, sha256, bytes, contentType: mimeType }).pipe(Effect.result);
+      const upload = putR2File({ cfg: runtime.r2, key: publishedR2Key({ runId: run.id, folder: attemptFolder(run.attempts), name }), path: real, sha256, bytes, contentType: mimeType }).pipe(
+        Effect.mapError(({ message, status }) => new WorkerClientError({ endpoint: "r2", message, ...(status === undefined ? {} : { status }) })),
+      );
+      const sent = yield* patiently(upload, outcomeRetries(site.retryBaseMs)).pipe(Effect.result);
       return sent._tag === "Success"
         ? yield* recorded({ uri: sent.success.uri, ...facts })
-        : failed({ retryable: true, errorSignature: "r2_backup_failed", errorMessage: `Could not upload "${file}": ${sent.failure.message}` });
+        : failed({ retryable: isTransient(sent.failure), errorSignature: "r2_backup_failed", errorMessage: `Could not upload "${file}": ${sent.failure.message}` });
     }
-    const uploaded = yield* patiently(client.uploadFile({ runId: run.id, attempt: run.attempts, name, path: real, ...facts })).pipe(Effect.result);
+    const uploaded = yield* patiently(client.uploadFile({ runId: run.id, attempt: run.attempts, name, path: real, ...facts }), outcomeRetries(site.retryBaseMs)).pipe(Effect.result);
     return uploaded._tag === "Success"
       ? published(uploaded.success)
       : failed({

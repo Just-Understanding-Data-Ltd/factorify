@@ -9,9 +9,10 @@ import { type ControlPlaneError, type ControlPlaneSqlite, newId, refuse } from "
 import { runAiPassed, runStatus } from "./control-plane-runs";
 import { humanApprovalSignalName } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
-import { entryBefore, entryWait, findEntry, finishEntry, liveEntries, type RunEntryRow } from "./run-entries";
+import { entryBefore, entryWait, findEntry, finishEntry, liveEntries, type PlacedEntry, type RunEntryRow } from "./run-entries";
 import type { ApprovalDecision } from "./run-requests";
 import { forgetPlanned, planRunReset, type RunResetPlan } from "./run-reset";
+import { countRejection } from "./run-reward";
 import { insertSignal, supersedeApprovalGate, supersedePendingApprovals } from "./run-scope";
 import { CLEAR_RUN_LEASE, transitionEvents, transitionRun } from "./run-state-machine";
 import { approvalGates } from "./schema";
@@ -20,14 +21,13 @@ export type ApprovalGate = typeof approvalGates.$inferSelect;
 
 /**
  * What an approval decision does to its run. An approved review is one more thing finished: the run
- * goes back to its queue for its workflow to carry on.
+ * goes back to its queue for its workflow to carry on. A rejected one has ended, and earned its arm nothing.
  */
-const approvalOutcome = (decision: ApprovalDecision["decision"]) =>
-  decision === "approved"
-    ? ({ nextStatus: "queued", humanVerdict: "good" } as const)
-    : decision === "rejected"
-      ? ({ nextStatus: "rejected", humanVerdict: "bad" } as const)
-      : ({ nextStatus: "queued", humanVerdict: "rewind" } as const);
+const OUTCOMES = {
+  approved: { nextStatus: "queued", humanVerdict: "good" },
+  rejected: { nextStatus: "rejected", humanVerdict: "bad" },
+  rewind: { nextStatus: "queued", humanVerdict: "rewind" },
+} as const satisfies { readonly [Decision in ApprovalDecision["decision"]]: object };
 
 /** The review a run's workflow waits on at this gate. */
 const reviewEntry = (db: ControlPlaneSqlite, gate: Pick<ApprovalGate, "run_id" | "gate_id">): RunEntryRow | undefined => {
@@ -46,8 +46,8 @@ const finishReview = (db: ControlPlaneSqlite, review: RunEntryRow, { decision, r
 
 /**
  * Resolve a pending approval gate inside the caller's open transaction: mark the gate resolved,
- * move its run on, forget what `rewind` planned with the move, and keep what the reviewer said next to
- * the AI's verdict (the run's rubric score against its pass mark).
+ * move its run on, forget what `rewind` planned with the move, count a rejection for the run's arm (INV-WF-041), and
+ * keep what the reviewer said next to the AI's verdict (the run's rubric score against its pass mark).
  */
 export const applyApprovalDecision = (
   db: ControlPlaneSqlite,
@@ -56,7 +56,7 @@ export const applyApprovalDecision = (
   rewind: RunResetPlan | undefined,
   at: string,
 ): { readonly events: ReadonlyArray<FactoryEventEnvelope>; readonly nextStatus: string } => {
-  const { humanVerdict, nextStatus } = approvalOutcome(input.decision);
+  const { humanVerdict, nextStatus } = OUTCOMES[input.decision];
   const { reviewer, note, tags, data } = input;
   const annotationId = insertAnnotation(db, {
     runId: gate.run_id,
@@ -101,6 +101,7 @@ export const applyApprovalDecision = (
     sideWrites: () => {
       // A workflow may hold several reviews open. Once one is decided the run moves on, and asks for the rest again.
       supersedePendingApprovals(db, gate.run_id, at);
+      if (nextStatus === "rejected") countRejection(db, { runId: gate.run_id, at });
       if (!rewind) return {};
       const { detail, events } = forgetPlanned(db, rewind, { actor: reviewer, at });
       cancelledChildren.push(...events);
@@ -111,7 +112,7 @@ export const applyApprovalDecision = (
 };
 
 /** Where a rewind goes when the reviewer names no step: where the review says, else the step before it. `live` are the run's entries as they stand. */
-export const rewindTargetOf = (live: ReadonlyArray<RunEntryRow>, gateId: string): string | undefined => {
+export const rewindTargetOf = (live: ReadonlyArray<PlacedEntry>, gateId: string): string | undefined => {
   const review = live.find(({ activity_name, kind }) => activity_name === gateId && kind === "review");
   if (!review) return undefined;
   const wait = entryWait(review);

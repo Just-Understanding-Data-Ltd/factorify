@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { Agent, command, type Criteria, defineFactory, definePlugin, type Factory, humanReview, judge, step, StepContext, workflow } from "./index";
-import { neverUsed, testFactory, testWorkflow, type WorkflowTest } from "./testing";
+import { neverUsed, replayRun, testFactory, testWorkflow, type WorkflowTest } from "./testing";
 
 const run = Effect.runPromise;
 const died = (test: Effect.Effect<WorkflowTest<Schema.Json>>) => run(test).then(() => "nothing", String);
@@ -49,6 +49,25 @@ describe("testFactory", () => {
         expect((yield* testFactory(old, { input: {} })).state()).toEqual({ status: "finished", value: { arm: { tone: "warm" }, armId: "arm-1" } });
         const bare = defineFactory({ workflow: shown, arms: {} });
         expect((yield* testFactory(bare, { input: {} })).state()).toEqual({ status: "finished", value: { arm: {}, armId: "default" } });
+      }),
+    ));
+
+  it("passes work from the same score with a factory, without one, and in a replay", () =>
+    run(
+      Effect.gen(function* () {
+        const checked = workflow("checked", { version: 1, input: Schema.Struct({}) }, () =>
+          Effect.gen(function* () {
+            const { passed } = yield* judge("check", { handler: Effect.succeed({ score: 84 }) });
+            return yield* step(passed ? "publish" : "keep", Effect.succeed("done"));
+          }),
+        );
+        const alone = yield* testWorkflow(checked, { input: {} });
+        const made = yield* testFactory(defineFactory({ workflow: checked }), { input: {} });
+        for (const test of [alone, made]) {
+          expect(test.entries().map(({ name }) => name)).toEqual(["check", "keep"]);
+          expect(test.state()).toMatchObject({ status: "failed", error: { signature: "below_pass_mark" } });
+        }
+        expect(yield* replayRun(checked, { input: {}, entries: made.entries() })).toEqual({ fits: true });
       }),
     ));
 

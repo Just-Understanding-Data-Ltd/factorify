@@ -4,7 +4,7 @@ import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/applicati
 import { defaultWorkflowDetailViewConfig, type Finding } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "../lib/errors";
-import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, NotificationRow, OutcomesData, ProviderCredentialView, RunRow, Supervision, WorkerRow, WorkflowHierarchyData } from "../lib/types";
+import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, NotificationRow, OutcomesData, ProviderCredentialView, QueueRow, RunActivityRow, RunRow, Supervision, WebhookTriggerView, WorkerRow, WorkflowHierarchyData, WorkflowScheduleRow } from "../lib/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;
 const decodeEntry = Schema.decodeSync(RunEntrySchema);
@@ -116,6 +116,11 @@ export const factoryRow = (id: string, over: Partial<FactoryRow> = {}): FactoryR
   ...over,
 });
 
+export const queueRow = (id: string, over: Partial<QueueRow> = {}): QueueRow => ({
+  id, kind: "intake", status: "active", min_concurrency: 1, max_concurrency: 4, cwnd: 4, ssthresh: 8, rtt_ewma_ms: null, consecutive_failures: 0, last_failure_sig: null,
+  updated_at: "2026-12-21T07:00:00Z", spend_cap_millicents: null, healthy_streak: 0, shrunk_at: null, last_signal: null, running: 0, adapting: false, limit: 4, ...over,
+});
+
 /** Something that waits for a person. */
 export const notification = (over: Partial<NotificationRow> = {}): NotificationRow => ({
   id: "alert-1", dedupe_key: "budget", kind: "budget", severity: "warning", title: "Over budget", detail: "Nothing more is started today.",
@@ -128,6 +133,21 @@ export const supervision = (over: Partial<Supervision> = {}): Supervision => ({
   settings: { agent: { name: "supervisor", instanceId: "claude", model: "opus" }, every: "30 minutes", prompt: "Look at the articles made since your last look." },
   isOn: true, nextLookAt: "2026-12-23T03:40:00Z", notStarted: null, doing: null, isEnding: false, stopped: null, launches: [],
   ...over,
+});
+
+/** A schedule for seven each morning, that has not started a run. */
+export const scheduleRow = (over: Partial<WorkflowScheduleRow> = {}): WorkflowScheduleRow => ({
+  id: "sch-1", name: "Tides", factory_id: "articles", queue_id: "default", arm_id: "auto", cron_expr: "0 7 * * *", timezone: "Europe/London", status: "active", overlap_policy: "skip",
+  batch_size: 1, priority: "normal", payload_json: "{}", next_run_at: "2026-12-21T07:00:00.000Z", last_run_at: null, last_run_id: null, total_runs: 0, skipped_runs: 0, buffered_pending: 0,
+  last_error: null, created_at: "2026-12-21T06:00:00.000Z", updated_at: "2026-12-21T06:00:00.000Z", upcomingRuns: ["2026-12-21T07:00:00.000Z"], lastRuns: [], openRuns: { count: 0, oldest: null }, obstacle: null,
+  ...over,
+});
+
+/** A webhook that lets every call through, and was not called yet. */
+export const webhookView = (over: Partial<WebhookTriggerView> = {}): WebhookTriggerView => ({
+  id: "wh-1", name: "Site", factoryId: "articles", queueId: "default", armId: "auto", secretHint: "whse••••85bb", signatureHeader: "x-factorify-signature", idempotencyHeader: "x-delivery-id",
+  filterRules: [], payloadMap: [], enabled: true, totalDeliveries: 0, matchedDeliveries: 0, lastDeliveryAt: null, ingestPath: "/v1/webhooks/wh-1/ingest",
+  createdAt: "2026-12-01T07:00:00Z", updatedAt: "2026-12-01T07:00:00Z", obstacle: null, ...over,
 });
 
 export const nobodySaidAnything: AnswerOf<typeof cp.annotations.listAnnotations> = {
@@ -253,6 +273,18 @@ export const olderRunData = (over: Partial<WorkflowHierarchyData["run"]> = {}, d
   pendingApprovals: [],
   ...did,
 });
+
+/** A worker had run_1 from one time of the day to another, or has it still. */
+export const attempt = (number: number, from: string, to: string | null, over: Partial<RunActivityRow> = {}): RunActivityRow => {
+  const at = (time: string) => `2026-12-21T${time}:00Z`;
+  return {
+    id: `att_${number}`, run_id: "run_1", stage_id: "facts", activity_name: "attempt", activity_kind: "attempt", attempt: number,
+    status: to === null ? "running" : "completed", worker_id: "studio-1", session_id: null, child_run_id: null, idempotency_key: null,
+    scheduled_at: at(from), started_at: at(from), completed_at: to === null ? null : at(to),
+    duration_ms: to === null ? null : Date.parse(at(to)) - Date.parse(at(from)),
+    input_json: "{}", output_json: null, failure_json: null, cost_millicents: 0, created_at: at(from), updated_at: at(to ?? from), ...over,
+  };
+};
 
 /** The entries of a run that has done one of them again, and waits for a child run and for a review. */
 export const article: ReadonlyArray<RunEntry> = [

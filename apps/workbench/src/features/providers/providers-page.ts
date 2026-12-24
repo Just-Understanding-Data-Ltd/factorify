@@ -6,7 +6,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { CopyButton } from "@wb/components/shared/copy-button";
 import { PageHeader } from "@wb/components/shared/page-title";
 import { QueryView } from "@wb/components/shared/query-view";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@wb/components/ui/empty";
+import { Empty } from "@wb/components/ui/empty";
 import { AddProvider } from "@wb/features/providers/components/add-provider";
 import { ProviderList } from "@wb/features/providers/components/provider-list";
 import { ProviderPanel } from "@wb/features/providers/components/provider-panel";
@@ -14,7 +14,7 @@ import { ProvidersListQuery, WorkersQuery } from "@wb/features/providers/queries
 import { machinesOf, machinesWith, standingOf } from "@wb/features/providers/standing";
 import { clock } from "@wb/lib/clock";
 import { refresh } from "@wb/lib/queries";
-import { lastLoaded, loadedOr } from "@wb/lib/results";
+import { loadedOr } from "@wb/lib/results";
 import { navigateReplace, WorkbenchRoute } from "@wb/lib/routes";
 
 const Message = UiSchema.TaggedEnum({
@@ -57,11 +57,6 @@ const NoWorkerForAgents = (h: Html.H<Message>) => {
   );
 };
 
-const Unknown = (h: Html.H<Message>, providerId: string) =>
-  Empty(h, { class: "border border-border/60 py-12" }).children(
-    EmptyHeader(h).children(EmptyTitle(h).children(`There is no provider ${providerId}.`), EmptyDescription(h).children("It may have been removed. Choose another one, or add it again.")),
-  );
-
 export const ProvidersPage = Html.component({
   name: "ProvidersPage",
   props: WorkbenchRoute.cases.Providers.fields.search,
@@ -100,42 +95,42 @@ export const ProvidersPage = Html.component({
   },
   view: (h, model) => {
     const both = AsyncResult.all({ providers: h.queries.providers, workers: h.queries.workers });
-    const loaded = lastLoaded(both);
-    const header = PageHeader(h, { title: "Providers", text: "The agents your factories can use, and how each one is signed in.", onRefresh: Message.Refreshed() });
-    const page = h.div.class("@container/providers mx-auto max-w-5xl space-y-6");
-    // What was read before stays under a failure: somebody may be typing a key or a code.
-    const problem = loaded === null || AsyncResult.isFailure(both) ? QueryView(h, both, { errorTitle: "The providers could not be read", onRetry: Message.Refreshed(), render: () => h.div }) : null;
-    if (loaded === null) return page.children(header, problem);
-
-    const { providers, workers } = loaded;
-    const machines = machinesOf(workers);
-    const rows = providers.map((provider) => ({ provider, standing: standingOf(provider, providers, machines) }));
-    const wanted = h.props.provider;
-    const chosen = wanted === undefined ? rows[0] : rows.find(({ provider }) => provider.providerId === wanted);
-    return page.children(
-      header,
-      problem,
-      machines.length > 0 ? null : workers.some(({ status }) => status === "online") ? NoWorkerForAgents(h) : NoWorker(h),
-      h.div.class("grid items-start gap-x-8 gap-y-9 @min-[44rem]/providers:grid-cols-[17rem_minmax(0,1fr)]").children(
-        ProviderList(h, { rows, chosenId: chosen?.provider.providerId, onChoose: (providerId) => Message.Chosen({ providerId }), onAdd: Message.AddAsked() }),
-        h.div.class("min-w-0").children(
-          h.div.ref(BelowTheList).class("scroll-mt-20 @min-[44rem]/providers:hidden"),
-          h.div.ref(BesideTheList).class("hidden h-px scroll-mt-6 @min-[44rem]/providers:block"),
-          chosen === undefined
-            ? Unknown(h, wanted ?? "")
-            : ProviderPanel(h, {
-                key: chosen.provider.providerId,
-                props: { ...chosen, machines, withAgent: machinesWith(chosen.provider, providers, machines), now: model.now },
-                onEmit: { Removed: () => Message.Removed() },
-              }),
-        ),
-      ),
-      model.isAdding
-        ? AddProvider(h, {
-            props: { takenIds: providers.map(({ providerId }) => providerId) },
-            onEmit: { Closed: () => Message.AddClosed(), Added: ({ providerId }) => Message.Chosen({ providerId }) },
-          })
-        : null,
+    return h.div.class("@container/providers mx-auto max-w-5xl space-y-6").children(
+      PageHeader(h, { title: "Providers", text: "The agents your factories can use, and how each one is signed in.", onRefresh: Message.Refreshed() }),
+      QueryView(h, both, {
+        errorTitle: "The providers could not be read",
+        onRetry: Message.Refreshed(),
+        render: ({ providers, workers }) => {
+          const machines = machinesOf(workers);
+          const rows = providers.map((provider) => ({ provider, standing: standingOf(provider, providers, machines) }));
+          const wanted = h.props.provider;
+          const chosen = wanted === undefined ? rows[0] : rows.find(({ provider }) => provider.providerId === wanted);
+          return h.div.class("space-y-6").children(
+            machines.length > 0 ? null : workers.some(({ status }) => status === "online") ? NoWorkerForAgents(h) : NoWorker(h),
+            // By its key it stays what it was when one of those above comes or goes, with what is typed in it.
+            h.div.key("providers").class("grid items-start gap-x-8 gap-y-9 @min-[44rem]/providers:grid-cols-[17rem_minmax(0,1fr)]").children(
+              ProviderList(h, { rows, chosenId: chosen?.provider.providerId, onChoose: (providerId) => Message.Chosen({ providerId }), onAdd: Message.AddAsked() }),
+              h.div.class("min-w-0").children(
+                h.div.ref(BelowTheList).class("scroll-mt-20 @min-[44rem]/providers:hidden"),
+                h.div.ref(BesideTheList).class("hidden h-px scroll-mt-6 @min-[44rem]/providers:block"),
+                chosen === undefined
+                  ? Empty(h, { title: `There is no provider ${wanted ?? ""}.`, text: "It may have been removed. Choose another one, or add it again." })
+                  : ProviderPanel(h, {
+                      key: chosen.provider.providerId,
+                      props: { ...chosen, machines, withAgent: machinesWith(chosen.provider, providers, machines), now: model.now },
+                      onEmit: { Removed: () => Message.Removed() },
+                    }),
+              ),
+            ),
+            model.isAdding
+              ? AddProvider(h, {
+                  props: { takenIds: providers.map(({ providerId }) => providerId) },
+                  onEmit: { Closed: () => Message.AddClosed(), Added: ({ providerId }) => Message.Chosen({ providerId }) },
+                })
+              : null,
+          );
+        },
+      }),
     );
   },
 });

@@ -3,14 +3,16 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { type AnswerOf, controlPlaneContracts, pathSegment } from "@factorify/application/control-plane/catalog";
+import { listed } from "@factorify/application/control-plane/schemas";
 import { runProcess } from "@factorify/provider-core/node";
 import { StepContext, StepError } from "@factorify/sdk";
-import type { WorkflowRegistry } from "@factorify/sdk/engine";
+import { type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
 import type { SupervisionHost } from "@factorify/supervisor";
 import { Effect, type Schema } from "effect";
 import { type ControlPlaneClient, isTransient, patiently, type RunHeld, type WorkerClientError } from "../client";
 import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "../scratch-sweep";
 import { environment, type SupervisedFactory } from "./factory-code";
+import { looksIn, makePlace, unloadedIn } from "./unloaded";
 
 /** The end of what a command printed is what matters, and an agent reads no more than this at once. */
 const MAX_PRINTED = 30_000;
@@ -26,9 +28,11 @@ const MAX_TOLD = 40_000;
 
 const failed = (signature: string, message: string) => new StepError({ signature, message });
 
-/** A refusal of the control plane, in the words that it has for the agent. */
-const asStepError = (error: WorkerClientError): StepError =>
-  new StepError({ signature: "supervision_refused", message: error.reason ?? `The control plane did not answer: ${error.message}`, ...(isTransient(error) ? { retryable: true } : {}) });
+/** Why something was not done, in the words that the control plane has for the agent. What is too long is never sent, so there is no answer to wait for. */
+const asStepError = (error: WorkerClientError): StepError => {
+  const message = error.reason ?? (error.undecodable === "question" ? error.message : `The control plane did not answer: ${error.message}`);
+  return new StepError({ signature: "supervision_refused", message, ...(isTransient(error) ? { retryable: true } : {}) });
+};
 
 /** Ask the control plane something as the launch that this step belongs to. */
 const asLaunch = <A>(call: (launch: RunHeld) => Effect.Effect<A, WorkerClientError>): Effect.Effect<A, StepError, StepContext> =>
@@ -42,10 +46,9 @@ const shortened = (json: Schema.Json, most: number): Schema.Json => {
   return Array.isArray(json) ? json.map((each: Schema.Json) => shortened(each, most)) : Object.fromEntries(Object.entries(json).map(([name, value]) => [name, shortened(value, most)]));
 };
 
-const bounded = (json: Schema.Json): Schema.Json => {
-  const [first = json, ...shorter] = [20_000, 4_000, 1_000, 200].map((most) => shortened(json, most));
-  return [first, ...shorter].find((each) => JSON.stringify(each).length <= MAX_TOLD) ?? shorter.at(-1) ?? first;
-};
+/** The same JSON with its long texts cut no further than it takes to be told at once. */
+const bounded = (json: Schema.Json): Schema.Json =>
+  [20_000, 4_000, 1_000].map((most) => shortened(json, most)).find((each) => JSON.stringify(each).length <= MAX_TOLD) ?? shortened(json, 200);
 
 type SeenRun = AnswerOf<typeof controlPlaneContracts.supervisors.readRun>;
 type SeenFile = SeenRun["files"][number];
@@ -78,29 +81,36 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
       return { isWell: end?.exitCode === 0 && !end.timedOut, text: [...(isCut ? [`[only the last ${MAX_PRINTED} characters]`] : []), printed.trimEnd(), `[${how}]`].filter(Boolean).join("\n") };
     });
 
-  const looks = join(folder, ".factorify", "looks");
-  /** A folder for what a run made, which the project's own version control does not see. */
+  const looks = looksIn(folder);
+  /** A folder for what a run made. */
   const placeFor = (run: string): Effect.Effect<string, StepError> => {
     const name = pathSegment(run);
     if (name === undefined) return Effect.fail(failed("no_such_run", `No run is called "${run}"`));
     return onDisk(() => {
       sweepStaleScratch([looks], SCRATCH_MAX_AGE_MS, Date.now());
       const place = join(looks, name);
-      mkdirSync(place, { recursive: true });
-      writeFileSync(join(looks, ".gitignore"), "*\n");
+      makePlace(folder, place);
       return place;
     });
   };
 
-  /** Fetch a file unless an earlier look did. What was published never changes. */
+  /** Not kept in memory: a worker that is started again has the change in use, and nobody was told of it. */
+  const unloaded = unloadedIn(folder, factory.id);
+  /** What was put back, until the agent has answered: one that has no room for a look is asked again later. */
+  let unheard: Effect.Success<SupervisionHost["putBack"]>;
+
+  /** Where each file that was fetched came from. One that is made again has the name of the one before. */
+  const cameFrom = new Map<string, string>();
+  /** Fetch a file unless an earlier look did. */
   const fetched = (place: string, { name, uri, bytes }: SeenFile) =>
     Effect.gen(function* () {
       const file = pathSegment(name);
       if (uri === null || file === undefined) return { not_fetched: "It is not kept anywhere that a worker can read" };
       const path = join(place, file);
-      if (existsSync(path) && statSync(path).size === bytes) return { path };
+      if (cameFrom.get(path) === uri && existsSync(path) && statSync(path).size === bytes) return { path };
       const content = yield* asLaunch((launch) => client.readPublishedFile({ ...launch, uri }));
       yield* onDisk(() => writeFileSync(path, content));
+      cameFrom.set(path, uri);
       return { path };
     }).pipe(Effect.catch(({ message }) => Effect.succeed({ not_fetched: message })));
 
@@ -138,6 +148,7 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
       Effect.flatMap(inFolder(path), (place) =>
         onDisk(() => {
           mkdirSync(dirname(place), { recursive: true });
+          unloaded.add(place, text);
           writeFileSync(place, text);
         }),
       ),
@@ -146,8 +157,23 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
         const place = yield* inFolder(path);
         const parts = (yield* onDisk(() => readFileSync(place, "utf8"))).split(before);
         if (parts.length !== 2) return yield* failed("text_not_found_once", parts.length === 1 ? `${path} does not hold that text` : `${path} holds that text ${parts.length - 1} times. Give more of what is around it`);
-        yield* onDisk(() => writeFileSync(place, parts.join(after)));
+        yield* onDisk(() => {
+          unloaded.add(place, parts.join(after));
+          writeFileSync(place, parts.join(after));
+        });
       }),
+    hasUnloaded: unloaded.isAny,
+    putBack: Effect.suspend(() => {
+      const putBack = unloaded.putBack();
+      if (putBack === undefined) return Effect.succeed(unheard);
+      const { files, kept, wasTold } = putBack;
+      const notice = {
+        title: "A change that was cut off is out of the code again",
+        detail: `The supervisor had changed ${listed(files, 20)} in ${folder} and not loaded that when its worker ended. The code did not load like that, so every factory in it would have stood still. When the worker started again it put the files back as they were before. What they held is kept in ${kept}. A commit that holds it is still there.`,
+        needsThem: false,
+      };
+      return asLaunch((launch) => client.tellPerson({ ...launch, ...notice })).pipe(Effect.andThen(onDisk(wasTold)), Effect.map(() => (unheard = { files, kept, wasHeard: () => void (unheard = undefined) })));
+    }),
     stop: (reason) => asLaunch((launch) => client.stopSupervised({ ...launch, reason })),
     start: asLaunch(client.startSupervised),
     makeAgain: (again) => asLaunch((launch) => client.makeRunAgain({ ...launch, ...again })),
@@ -160,11 +186,15 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
         }
         const unusable = (why: string) => failed("code_unusable", `The code from before stays in use, because this cannot be used: ${why}`);
         yield* Effect.mapError(factory.check, unusable);
+        const { workflows, use } = yield* Effect.mapError(factory.load, unusable);
+        // Whatever can be wrong with it is found before it counts, and before any of it is used.
+        yield* Effect.mapError(workflowRegistry(workflows), ({ message }) => unusable(message));
         // One id for however often it has to be said.
         const changeId = randomUUID();
         const { left, elsewhere } = yield* asLaunch((launch) => client.recordChange({ ...launch, changeId, changed, ...(commit === undefined ? {} : { commit }) }));
-        const workflows = yield* Effect.mapError(factory.load, unusable);
         yield* Effect.mapError(registry.renew(workflows), ({ message }) => unusable(message));
+        use();
+        yield* onDisk(unloaded.clear);
         return { left, elsewhere };
       }),
   };

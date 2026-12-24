@@ -85,3 +85,18 @@ it("opens a conversation, reads it, goes on from an answer in a copy, and closes
     }),
   );
 });
+
+it("keeps the conversation and the message in it while the control plane is away for a moment", () => {
+  controlPlane([session("s1")], [asked("Write a draft about the tides", 0), answered("## The first draft", 60, { turn_index: 2 })], [answerPlace(1, 60, "## The first draft")]);
+  const field = label("Message to the agent");
+  return inWorkbench("/workflows/run_1", (play) =>
+    Effect.gen(function* () {
+      yield* play.click(button("Agent conversations"));
+      yield* play.type(field, "Half a thought");
+      vi.stubGlobal("fetch", () => Promise.resolve(Response.json({ error: "Restarting" }, { status: 503 })));
+      yield* play.click(button("Refresh"));
+      yield* play.expect(text("Restarting")).toExist();
+      yield* play.expect(field).toHaveValue("Half a thought");
+    }),
+  );
+});

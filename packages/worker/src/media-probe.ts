@@ -5,7 +5,7 @@ import { mimeTypeOf } from "@factorify/sdk/protocol";
 import { Effect, Option, Schema } from "effect";
 
 type AspectRatioCategory = "9:16" | "16:9" | "1:1" | "4:5" | "other";
-type ProbedMediaKind = "video" | "image" | "audio" | "document" | "other";
+type ProbedMediaKind = "video" | "image" | "audio" | "other";
 
 interface MediaItemProbe {
   readonly index: number;
@@ -23,16 +23,6 @@ interface MediaItemProbe {
   readonly videoCodec?: string;
   readonly audioCodec?: string;
   readonly bitrate?: number;
-}
-
-interface ProbedArraySummary {
-  readonly itemCount: number;
-  readonly totalBytes: number;
-  readonly totalDurationSeconds: number;
-  readonly mediaKinds: ReadonlyArray<ProbedMediaKind>;
-  readonly aspectRatios: ReadonlyArray<AspectRatioCategory>;
-  readonly hasAnyVideo: boolean;
-  readonly hasAnyAudio: boolean;
 }
 
 const RawFfprobeStream = Schema.Struct({
@@ -57,9 +47,6 @@ const RawFfprobeJson = Schema.Struct({
 });
 
 const decodeFfprobeJson = Schema.decodeOption(Schema.fromJsonString(RawFfprobeJson));
-
-const isDocument = (mimeType: string): boolean =>
-  mimeType.startsWith("text/") || (mimeType.startsWith("application/") && mimeType !== "application/octet-stream");
 
 const isNear = (ratio: number, target: number): boolean => Math.abs(ratio - target) <= 0.04;
 
@@ -191,15 +178,7 @@ export const parseFfprobeJson = (params: {
     ? (parseRationalFps(realVideoStream?.avg_frame_rate) ?? parseRationalFps(realVideoStream?.r_frame_rate))
     : undefined;
 
-  const mediaKind: ProbedMediaKind = isImageMime
-    ? "image"
-    : hasVideo
-      ? "video"
-      : hasAudio
-        ? "audio"
-        : isDocument(params.mimeType)
-          ? "document"
-          : "other";
+  const mediaKind: ProbedMediaKind = isImageMime ? "image" : hasVideo ? "video" : hasAudio ? "audio" : "other";
 
   return {
     index: params.index,
@@ -237,55 +216,33 @@ const runFfprobe = (filePath: string): Effect.Effect<string | null> =>
     });
   });
 
-const safeStatFileSize = (filePath: string): number | null => {
+/** The first bytes of a file; none when it cannot be read. */
+const firstBytes = (filePath: string, most: number): Uint8Array => {
   try {
-    const st = statSync(filePath);
-    return st.isFile() ? st.size : null;
-  } catch {
-    return null;
-  }
-};
-
-const readFileHeaderBytes = (filePath: string, maxBytes: number): Uint8Array | null => {
-  let fd: number | undefined;
-  try {
-    fd = openSync(filePath, "r");
-    const buf = new Uint8Array(maxBytes);
-    const bytesRead = readSync(fd, buf, 0, maxBytes, 0);
-    return bytesRead > 0 ? buf.subarray(0, bytesRead) : null;
-  } catch {
-    return null;
-  } finally {
-    if (fd !== undefined) {
-      try {
-        closeSync(fd);
-      } catch {
-        // The bytes are read; nothing depends on the close.
-      }
+    const file = openSync(filePath, "r");
+    try {
+      const bytes = new Uint8Array(most);
+      return bytes.subarray(0, readSync(file, bytes, 0, most, 0));
+    } finally {
+      closeSync(file);
     }
+  } catch {
+    return new Uint8Array();
   }
 };
 
-/** Images are read from their first 64 kB, video and audio by ffprobe, and documents by name alone. */
+/** Pictures are read from their first 64 kB, video and audio by ffprobe. */
 export const probeSingleMediaFile = (filePath: string, index: number): Effect.Effect<MediaItemProbe> =>
   Effect.gen(function* () {
     const filename = basename(filePath);
     const mimeType = mimeTypeOf(filePath);
-    const sizeBytes = safeStatFileSize(filePath);
-    if (sizeBytes === null) {
-      return { index, filename, mediaKind: "other", mimeType, sizeBytes: 0, hasVideo: false, hasAudio: false };
-    }
+    const stat = statSync(filePath, { throwIfNoEntry: false });
+    const sizeBytes = stat?.isFile() ? stat.size : 0;
     const still = { index, filename, mimeType, sizeBytes, hasVideo: false, hasAudio: false };
+    if (!stat?.isFile()) return { ...still, mediaKind: "other" };
 
-    if (mimeType.startsWith("image/") && sizeBytes > 0) {
-      const headBuf = readFileHeaderBytes(filePath, Math.min(65_536, sizeBytes));
-      const img = headBuf ? probeImageBuffer(headBuf) : null;
-      if (img) {
-        return { ...still, ...img, mediaKind: "image", aspectRatioCategory: classifyAspectRatio(img.width, img.height) };
-      }
-    }
-
-    if (isDocument(mimeType)) return { ...still, mediaKind: "document" };
+    const img = mimeType.startsWith("image/") ? probeImageBuffer(firstBytes(filePath, 65_536)) : null;
+    if (img) return { ...still, ...img, mediaKind: "image", aspectRatioCategory: classifyAspectRatio(img.width, img.height) };
 
     const rawJson = yield* runFfprobe(filePath);
     if (rawJson) return parseFfprobeJson({ index, filename, sizeBytes, mimeType, rawJson });
@@ -293,20 +250,3 @@ export const probeSingleMediaFile = (filePath: string, index: number): Effect.Ef
     const mediaKind = (["video", "image", "audio"] as const).find((kind) => mimeType.startsWith(`${kind}/`)) ?? "other";
     return { ...still, mediaKind, hasVideo: mediaKind === "video", hasAudio: mediaKind === "audio" };
   });
-
-export const summarizeProbedItems = (items: ReadonlyArray<MediaItemProbe>): ProbedArraySummary => ({
-  itemCount: items.length,
-  totalBytes: items.reduce((acc, it) => acc + it.sizeBytes, 0),
-  totalDurationSeconds:
-    Math.round(items.reduce((acc, it) => acc + (it.durationSeconds ?? 0), 0) * 100) / 100,
-  mediaKinds: Array.from(new Set(items.map((it) => it.mediaKind))),
-  aspectRatios: Array.from(
-    new Set(
-      items
-        .map((it) => it.aspectRatioCategory)
-        .filter((r) => r !== undefined),
-    ),
-  ),
-  hasAnyVideo: items.some((it) => it.hasVideo),
-  hasAnyAudio: items.some((it) => it.hasAudio),
-});

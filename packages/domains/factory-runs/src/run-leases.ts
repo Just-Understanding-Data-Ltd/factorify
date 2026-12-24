@@ -12,7 +12,7 @@ import { closeAttempt } from "./run-attempts";
 import { finishEntry, stepsUnderWay } from "./run-entries";
 import { attemptsUsed } from "./run-progress";
 import { closeRunScope, pendingCancelRequest } from "./run-scope";
-import { CLEAR_RUN_LEASE, transitionRun } from "./run-state-machine";
+import { CLEAR_RUN_LEASE, transitionEvents, transitionRun } from "./run-state-machine";
 import { factoryRuns } from "./schema";
 
 interface Lease {
@@ -33,6 +33,14 @@ const heldBy = (runId: string, lease: Lease) => and(eq(factoryRuns.id, runId), e
 /** Whether a worker holds the lease of a running run (INV-DISPATCH-002). */
 export const holdsRunLease = (db: ControlPlaneSqlite, { runId, ...lease }: Lease & { readonly runId: string }): boolean =>
   db.select({ id: factoryRuns.id }).from(factoryRuns).where(heldBy(runId, lease)).get() !== undefined;
+
+/** End the leases by `latest` that end later, as no lease is that long: a clock that was ahead dated them. A worker that lives renews its own before that. Joins the caller's transaction. */
+export const putBackLeases = (db: ControlPlaneSqlite, latest: string): void => {
+  db.update(factoryRuns)
+    .set({ lease_expires_at: latest })
+    .where(and(eq(factoryRuns.status, "running"), gt(factoryRuns.lease_expires_at, latest)))
+    .run();
+};
 
 /** The answer to a lease renewal (INV-DISPATCH-002, 005). */
 export interface LeaseRenewal {
@@ -71,7 +79,7 @@ interface LeaseRelease {
 }
 
 /**
- * Take running runs off their worker (deregister, offline worker or expired lease), each through
+ * Take running runs off their worker (deregister, offline worker, expired lease, or a parent that goes on), each through
  * the run state machine. A run holding a pending cancel request ends cancelled with reason
  * cancel_requested and its scope closed (INV-DISPATCH-004). A worker that is stopped releases its runs,
  * which may be claimed again at once. A lost lease is a try, after which a run waits for the retry backoff
@@ -88,8 +96,8 @@ export const releaseRuns = (
     retry,
     now,
   }: {
-    /** The runs one worker holds, or those whose lease had expired at an instant. */
-    readonly held: { readonly by: string } | { readonly expiredAt: string };
+    /** One run, the runs one worker holds, or those whose lease had expired at an instant. */
+    readonly held: { readonly runId: string } | { readonly by: string } | { readonly expiredAt: string };
     /** A worker that is stopped releases them; from one that is gone they are reclaimed. */
     readonly kind: "release" | "reclaim";
     readonly actor: string;
@@ -108,7 +116,12 @@ export const releaseRuns = (
       holder: factoryRuns.leased_by_worker,
     })
     .from(factoryRuns)
-    .where(and(eq(factoryRuns.status, "running"), "by" in held ? eq(factoryRuns.leased_by_worker, held.by) : lte(factoryRuns.lease_expires_at, held.expiredAt)))
+    .where(
+      and(
+        eq(factoryRuns.status, "running"),
+        "runId" in held ? eq(factoryRuns.id, held.runId) : "by" in held ? eq(factoryRuns.leased_by_worker, held.by) : lte(factoryRuns.lease_expires_at, held.expiredAt),
+      ),
+    )
     .all();
   const counts = { requeued: 0, released: 0, dead_lettered: 0, cancelled: 0 };
   const events: Array<FactoryEventEnvelope> = [];
@@ -141,8 +154,7 @@ export const releaseRuns = (
     if (!result.ok) continue;
     counts[outcome] += 1;
     events.push(
-      ...result.relatedEvents,
-      result.event,
+      ...transitionEvents(result),
       // Closed before the cancelled run's scope, which would otherwise cancel the record without its outcome.
       closeAttempt(db, { ...run, runId, workerId, outcome, actor, at }),
     );

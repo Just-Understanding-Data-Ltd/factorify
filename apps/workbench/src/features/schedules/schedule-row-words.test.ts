@@ -1,16 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowScheduleRow } from "../../lib/types";
-import { factoryRow } from "../../testing/fixtures";
+import { factoryRow, scheduleRow } from "../../testing/fixtures";
 import { lastInWords, nextInWords, nextOf, obstacleInWords } from "./schedule-row-words";
 
 /** Monday, 6 in the morning. */
 const now = Date.parse("2026-12-21T06:00:00.000Z");
 const at = "2026-12-21T07:00:00.000Z";
-const row = (over: Partial<WorkflowScheduleRow> = {}): WorkflowScheduleRow => ({
-  id: "sch-1", name: "Tides", factory_id: "articles", queue_id: "default", arm_id: "auto", cron_expr: "0 7 * * *", timezone: "Europe/London", status: "active", overlap_policy: "skip",
-  batch_size: 1, priority: "normal", payload_json: "{}", next_run_at: at, last_run_at: "2026-12-21T04:00:00.000Z", last_run_id: "run_1", total_runs: 4, skipped_runs: 0, buffered_pending: 0,
-  last_error: null, created_at: at, updated_at: at, upcomingRuns: [at], lastRuns: [], obstacle: null, ...over,
-});
+const row = (over: Partial<WorkflowScheduleRow> = {}) => scheduleRow({ last_run_at: "2026-12-21T04:00:00.000Z", last_run_id: "run_1", total_runs: 4, ...over });
 const ran = (...statuses: ReadonlyArray<string>) =>
   lastInWords(row({ lastRuns: statuses.map((status, index) => ({ id: `run_${index + 1}`, status, created_at: at, updated_at: at })) }), now);
 

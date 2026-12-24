@@ -5,11 +5,12 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { OPEN_RUN_STATUSES, openReviewGate } from "@domains/factory-runs";
 import { addFactories, openWorkflowTest, type WorkflowTest } from "../../workflows/run-workflow/testing";
+import { getComparison, openComparison } from "../../features/comparisons/use-cases";
 import { spawnChildRun } from "../../features/runs/use-cases";
 import { cancelRun } from "../../features/runs/run-control";
 import { runMigrations, SCHEMA_VERSION } from "./migrations";
 import type { SqliteDb } from "./sqlite";
-import { openTestDb } from "../testing";
+import { failureCode, openTestDb } from "../testing";
 
 const now = "2026-01-01T00:00:00.000Z";
 
@@ -27,11 +28,14 @@ it("counts spend that was once recorded as 'cash' as billed", async () => {
   expect(db.raw.prepare(`SELECT cost_kind FROM spend_entries WHERE id = 'spd_old'`).get()).toEqual({ cost_kind: "billed" });
 });
 
-it("takes the indexes from an older database that no query uses", async () => {
+it("takes the table and the indexes from an older database that nothing uses", async () => {
   const db = await Effect.runPromise(openTestDb());
-  const indexes = () => db.raw.prepare(`SELECT name FROM sqlite_schema WHERE type = 'index' ORDER BY name`).all().map(({ name }) => name);
-  const needed = indexes();
+  const names = () => db.raw.prepare(`SELECT name FROM sqlite_schema ORDER BY name`).all().map(({ name }) => name);
+  const needed = names();
   db.raw.exec(`
+    CREATE TABLE worker_heartbeats (id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, recorded_at TEXT NOT NULL);
+    CREATE INDEX idx_worker_hb ON worker_heartbeats(worker_id, recorded_at DESC);
+    INSERT INTO worker_heartbeats VALUES ('hb', 'w1', 'then');
     CREATE INDEX idx_runs_factory ON factory_runs(factory_id, created_at DESC);
     CREATE INDEX idx_comparisons_a ON run_comparisons(a_run_id);
     CREATE INDEX idx_sessions_native ON agent_sessions(protocol, native_session_id);
@@ -39,7 +43,7 @@ it("takes the indexes from an older database that no query uses", async () => {
     CREATE INDEX idx_approvals_pending_run ON approval_gates(run_id) WHERE status = 'pending';
   `);
   await Effect.runPromise(runMigrations(db));
-  expect(indexes()).toEqual(needed);
+  expect(names()).toEqual(needed);
 });
 
 describe("a database from before the Agent Client Protocol providers", () => {
@@ -86,7 +90,7 @@ it("has another SCHEMA_VERSION when the tables have other columns", async () => 
     .prepare(`SELECT t.name || '.' || c.name AS col FROM sqlite_master t, pragma_table_info(t.name) c WHERE t.type = 'table' ORDER BY col`)
     .all()
     .map((row) => String(row["col"]));
-  expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([2, "8d82704928c0"]);
+  expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([3, "d8b9b4f632b0"]);
 });
 
 // @spec INV-WF-041
@@ -108,6 +112,26 @@ it("gives a run that passed before its arm's reward was kept with it what it had
   expect(rewards()).toEqual(earned);
   yield* runMigrations(t.db);
   expect(rewards()).toEqual(earned);
+})));
+
+it("keeps a comparison from before the attempts were noted with it, unless a run has gone on since", () => Effect.runPromise(Effect.gen(function* () {
+  const t = yield* openWorkflowTest();
+  for (const id of ["stays", "goes-on", "beside"]) {
+    yield* t.push(id);
+    yield* (yield* t.take(id)).finish();
+  }
+  const open = (withRunId: string) => Effect.map(openComparison.run(t.deps, { runId: "stays", withRunId }), ({ comparisonId }) => comparisonId);
+  const kept = yield* open("beside");
+  const outdated = yield* open("goes-on");
+  yield* Effect.sleep(3);
+  yield* t.resume("goes-on");
+  yield* (yield* t.take("goes-on")).finish();
+  t.db.raw.exec("UPDATE run_comparisons SET a_attempts = NULL, b_attempts = NULL");
+
+  yield* runMigrations(t.db);
+
+  const read = (comparisonId: string) => failureCode(getComparison.run(t.deps, { comparisonId }));
+  expect([yield* read(kept), yield* read(outdated)]).toEqual(["succeeded", "conflict"]);
 })));
 
 /** Put a database back to how it was when factories were lists of stages. */

@@ -2,21 +2,24 @@ import { findSupervisor, openStop } from "@domains/factories";
 import { recordExternalRef } from "@domains/factory-runs";
 import type { SupervisorSettings } from "@factorify/sdk/factory-settings";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { test } from "@factorify/testing/testing";
+import { describe, expect } from "vitest";
 import { failureCode } from "../../platform/testing";
 import { later, t, useWorkflowTest } from "../../workflows/run-workflow/testing";
 import { addKeeper, begin, carryOut, film, inputOf, launches, loadFilms, looked, MINUTE, newest, openFilms, SUPERVISOR, sweep, sweepAfter, withoutSupervisor } from "../../workflows/supervision/testing";
 import { startFactory, stopFactory } from "../factories/use-cases";
+import { claimRun, deregisterWorker, registerWorker } from "../workers/use-cases";
 import { listAlerts } from "../studio/use-cases";
 import { endLaunch, getSupervisor, lookNow, makeRunAgain, readNews, readRun, recordChange, startSupervised, stopSupervised, tellPerson, turnSupervisor } from "./use-cases";
 
 useWorkflowTest();
 
-const test = <A, E>(name: string, body: () => Effect.Effect<A, E>) => it(name, () => Effect.runPromise(Effect.suspend(body)));
 const films = { factoryId: "films" };
 const standing = () => getSupervisor.run(t.deps, films);
 const titles = () => listAlerts.run(t.deps, films).pipe(Effect.map(({ alerts }) => alerts.map(({ title, needs_you }) => [title, needs_you === 1])));
 const refusal = <A, E extends { readonly message: string }>(effect: Effect.Effect<A, E>) => Effect.map(Effect.flip(effect), ({ message }) => message);
+
+const removeWorkers = (...ids: ReadonlyArray<string>) => Effect.forEach(ids, (workerId) => deregisterWorker.run(t.deps, { workerId }));
 
 /** A launch that is at its first look, and what its worker may ask with. */
 const working = (supervisor: SupervisorSettings = SUPERVISOR) =>
@@ -98,6 +101,9 @@ describe("what a person does about a supervisor", () => {
     yield* openFilms();
     yield* film("one");
     yield* sweepAfter(30);
+    later(1000);
+    yield* lookNow.run(t.deps, { ...films, message: "Look at Tides" });
+    later(1000);
     expect(yield* turnSupervisor.run(t.deps, { ...films, on: false })).toMatchObject({ isOn: false, nextLookAt: null, launches: [{ status: "cancelled" }] });
     yield* film("two");
     yield* sweepAfter(120);
@@ -152,9 +158,13 @@ describe("what a supervisor does through its worker", () => {
     expect(yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions run into each other" })).toEqual({ ok: true, byPerson: false });
     yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions run into each other" });
     const change = { changeId: "c1", changed: "Numbers stay together.", commit: "abc123def456789012345678901234567890abcd" };
-    expect(yield* recordChange.run(t.deps, { ...claimed, ...change })).toEqual({ ok: true, left: 2, elsewhere: [] });
-    yield* addKeeper("laptop");
-    expect(yield* recordChange.run(t.deps, { ...claimed, ...change })).toEqual({ ok: true, left: 2, elsewhere: ["laptop"] });
+    // It says who else takes runs of the factory, whether or not a supervisor is carried out beside them, and no other worker.
+    yield* addKeeper("studio-supervisor");
+    yield* t.register("books", { workflows: ["book@1"] });
+    expect(yield* recordChange.run(t.deps, { ...claimed, ...change })).toEqual({ ok: true, left: 2, elsewhere: ["w1"] });
+    yield* t.register("laptop");
+    t.db.raw.prepare(`UPDATE workers SET status = 'offline' WHERE worker_id = 'laptop'`).run();
+    expect(yield* recordChange.run(t.deps, { ...claimed, ...change })).toEqual({ ok: true, left: 2, elsewhere: ["laptop", "w1"] });
     expect(yield* failureCode(startSupervised.run(t.deps, claimed))).toBe("conflict");
     yield* makeRunAgain.run(t.deps, { ...claimed, run: "one", fromStep: "write", note: "Keep the numbers together" });
     expect(yield* refusal(makeRunAgain.run(t.deps, { ...claimed, run: "one", fromStep: "write", note: "Again" }))).toBe('Run "one" is being made again already (queued). See what comes of it first');
@@ -176,6 +186,97 @@ describe("what a supervisor does through its worker", () => {
     expect(yield* titles()).toHaveLength(2);
   }));
 
+  test("leaves alone what is under way, also while it waits for something", () => Effect.gen(function* () {
+    const { claimed } = yield* working();
+    yield* t.push("two", "films");
+    const two = yield* t.take("two");
+    yield* two.step("write", "A film");
+    const again = () => refusal(makeRunAgain.run(t.deps, { ...claimed, run: "two", fromStep: "write", note: "Again" }));
+    yield* two.ask({ kind: "timer", name: "rest", durationMs: 5 * MINUTE });
+    yield* two.waitFor("rest");
+    expect(yield* again()).toBe('Run "two" is under way (sleeping), so leave it be. Choose one that has ended or waits for a person');
+  }));
+
+  // @spec INV-DISPATCH-098
+  test("can have a film made again once more when it changes the code before that one is done", () => Effect.gen(function* () {
+    const { claimed } = yield* working();
+    yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions run into each other" });
+    const change = (changeId: string) => recordChange.run(t.deps, { ...claimed, changeId, changed: `Change ${changeId}` });
+    const again = makeRunAgain.run(t.deps, { ...claimed, run: "one", fromStep: "write", note: "Keep the numbers together" });
+    yield* change("a");
+    yield* again;
+    // It was not taken up yet, and shows nothing of this one.
+    yield* change("b");
+    expect(yield* t.claim()).toBeNull();
+    yield* again;
+    expect(yield* (yield* t.take("one")).finish()).toBe("passed");
+    yield* startSupervised.run(t.deps, claimed);
+  }));
+
+  // @spec INV-WF-134
+  test("has the film made again only by a worker that has the change, and hears why while there is none", () => Effect.gen(function* () {
+    yield* openFilms();
+    yield* film("one", { score: 40 });
+    const worker = (workerId: string, instanceId: string) => registerWorker.run(t.deps, { workerId, instanceId, hostSlug: "host", name: workerId, capabilities: [], workflows: ["article@1"] });
+    const claims = (workerId: string, instanceId: string) => Effect.map(claimRun.run(t.deps, { workerId, instanceId }), ({ job }) => job?.id);
+    yield* worker("desk", "desk-1");
+    yield* worker("laptop", "laptop-1");
+    yield* addKeeper("desk-supervisor");
+    yield* sweepAfter(30);
+    const { runId, attempt } = yield* t.take(newest(), "desk-supervisor");
+    const claimed = { workerId: "desk-supervisor", runId, attempt };
+    yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions run into each other" });
+    yield* recordChange.run(t.deps, { ...claimed, changeId: "a", changed: "Numbers stay together" });
+    yield* makeRunAgain.run(t.deps, { ...claimed, run: "one", fromStep: "write", note: "Keep the numbers together" });
+
+    yield* removeWorkers("w1", "desk");
+    expect(yield* claims("laptop", "laptop-1")).toBeUndefined();
+    const { stopped } = yield* readNews.run(t.deps, claimed);
+    expect(stopped?.madeAgain).toEqual({
+      run: "one",
+      status: "queued",
+      waitsBecause: "It is to show that the last change of its code holds, so it goes only to a worker with that change. The code from before is still on: laptop (host).",
+    });
+    // The one that it was changed on, also after a restart, or any that was started since.
+    yield* worker("desk", "desk-2");
+    expect((yield* readNews.run(t.deps, claimed)).stopped?.madeAgain?.waitsBecause).toBe("Nothing is in its way: the next worker that asks for work takes it.");
+    yield* removeWorkers("desk");
+    yield* worker("laptop", "laptop-2");
+    expect(yield* claims("laptop", "laptop-2")).toBe("one");
+  }));
+
+  // @spec INV-WF-134
+  test("has it made again only by a worker that has the change also when it never stopped the factory, or stopped it afterwards", () => Effect.gen(function* () {
+    yield* openFilms();
+    yield* film("one", { score: 40 });
+    const worker = (workerId: string) => registerWorker.run(t.deps, { workerId, instanceId: `${workerId}-1`, hostSlug: "host", name: workerId, capabilities: [], workflows: ["article@1"] });
+    const claims = (workerId: string) => Effect.map(claimRun.run(t.deps, { workerId, instanceId: `${workerId}-1` }), ({ job }) => job?.id);
+    yield* worker("desk");
+    yield* worker("laptop");
+    yield* addKeeper("desk-supervisor");
+    yield* sweepAfter(30);
+    const { runId, attempt } = yield* t.take(newest(), "desk-supervisor");
+    const claimed = { workerId: "desk-supervisor", runId, attempt };
+    yield* t.push("two", "films");
+    yield* recordChange.run(t.deps, { ...claimed, changeId: "a", changed: "Numbers stay together" });
+    yield* makeRunAgain.run(t.deps, { ...claimed, run: "one", fromStep: "write", note: "Keep the numbers together" });
+    // Everything else is still for anybody.
+    expect([yield* claims("laptop"), yield* claims("laptop")]).toEqual(["two", undefined]);
+    yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions still run into each other" });
+    expect([yield* claims("laptop"), yield* claims("desk")]).toEqual([undefined, "one"]);
+  }));
+
+  // @spec INV-DISPATCH-097
+  test("starts the factory only once its change is shown to hold also when it stopped it after the change", () => Effect.gen(function* () {
+    const { claimed } = yield* working();
+    const start = () => startSupervised.run(t.deps, claimed);
+    yield* recordChange.run(t.deps, { ...claimed, changeId: "a", changed: "Numbers stay together", commit: "0123456789abcdef" });
+    yield* stopSupervised.run(t.deps, { ...claimed, reason: "Nothing gets better" });
+    expect(yield* refusal(start())).toContain("nothing shows yet that the change holds");
+    yield* makeRunAgain.run(t.deps, { ...claimed, run: "one", fromStep: "write", note: "Again" });
+    expect(yield* refusal(start())).toContain("is still being made again");
+  }));
+
   // @spec INV-WF-118
   test("has so many tries for one problem, and all of them again when a person asks for a look", () => Effect.gen(function* () {
     const { claimed } = yield* working({ ...SUPERVISOR, tries: 2 });
@@ -188,6 +289,24 @@ describe("what a supervisor does through its worker", () => {
     expect(yield* change("c")).toMatchObject({ left: 1 });
     // The factory ran all the while, so each was told of.
     expect(yield* titles()).toHaveLength(3);
+  }));
+
+  // @spec INV-WF-118
+  test("has no more tries for a launch, nor for a wish of a person, that a clock dated a day ahead", () => Effect.gen(function* () {
+    const DAY = 24 * 3600_000;
+    later(DAY);
+    const { claimed } = yield* working({ ...SUPERVISOR, tries: 2 });
+    const change = (changeId: string) => recordChange.run(t.deps, { ...claimed, changeId, changed: `Change ${changeId}` });
+    expect(yield* change("a")).toMatchObject({ left: 1 });
+    later(-DAY);
+    expect(yield* change("b")).toMatchObject({ left: 0 });
+    expect(yield* refusal(change("c"))).toContain("You have loaded 2 changes for this problem");
+    later(DAY);
+    yield* lookNow.run(t.deps, films);
+    later(-DAY);
+    expect(yield* change("c")).toMatchObject({ left: 1 });
+    expect(yield* change("d")).toMatchObject({ left: 0 });
+    expect(yield* refusal(change("e"))).toContain("You have loaded 2 changes for this problem");
   }));
 
   test("leaves alone what a person stopped, found good or what is published", () => Effect.gen(function* () {

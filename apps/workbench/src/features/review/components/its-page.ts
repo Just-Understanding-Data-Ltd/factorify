@@ -9,7 +9,8 @@ import type { ChosenPage, VerticalPage } from "@wb/features/review/review-pages"
 export const loading = <M>(h: Html.H<M>) =>
   h.div.class("grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]").attr("aria-busy", "true").children(Skeleton(h, { class: "h-96 rounded-xl" }), Skeleton(h, { class: "h-64 rounded-xl" }));
 
-export const notice = <M>(h: Html.H<M>, title: string, why: string) => Alert(h).children(AlertTitle(h).children(title), AlertDescription(h).children(why));
+export const notice = <M>(h: Html.H<M>, title: string, why: string, todo: View.Input<M> = null) =>
+  Alert(h).children(AlertTitle(h).children(title), AlertDescription(h).children(why), todo === null ? null : h.div.class("pt-1.5").children(todo));
 
 export const onItsPage = <M>(
   h: Html.H<M>,
@@ -19,7 +20,8 @@ export const onItsPage = <M>(
     readonly standard: () => View.Content<M>;
   },
 ): View.Content<M> => {
-  const standard = (why: string | null) => h.div.class("space-y-4").children(why !== null && notice(h, "This is the standard review page", why), draw.standard());
+  // By its key it is still the same page when a notice comes to stand above it. Without one it began anew, with nothing filled in.
+  const standard = (why: string | null) => h.div.key("page").class("space-y-4").children(why !== null && notice(h, "This is the standard review page", why), draw.standard());
   if (page === null) return standard(problem);
   return draw.own(page, (result) =>
     result._tag === "Initial"

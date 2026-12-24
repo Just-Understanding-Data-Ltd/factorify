@@ -92,16 +92,16 @@ export const keysOfBackups = (db: ControlPlaneSqlite): ReadonlySet<string> => {
   );
 };
 
+/**
+ * The type of an event, for a query that names its run. SQLite does not know that a run has few events and a type has
+ * millions, and would go through all of that type. The plus keeps it from the index on types.
+ */
+export const eventTypeInRun = sql`+${factoryEvents.event_type}`;
+
 /** The event log service on the control-plane database. */
 export const makeFactoryEventLog = (db: ControlPlaneSqlite) => ({
-  /**
-   * Append an event, with its occurred_at sanitised. An event id already in the log is left as it
-   * was: `inserted` is false and nothing is written.
-   */
-  record: (
-    evt: FactoryEventEnvelope,
-  ): Effect.Effect<{ readonly event: FactoryEventEnvelope; readonly inserted: boolean }, ControlPlaneError> =>
-    attempt("tx", () => appendFactoryEvent(db, evt)),
+  /** `appendFactoryEvent`, by itself. */
+  record: (evt: FactoryEventEnvelope): Effect.Effect<ReturnType<typeof appendFactoryEvent>, ControlPlaneError> => attempt("tx", () => appendFactoryEvent(db, evt)),
 
   /** One page of matching events, newest first, and whether older ones remain. */
   list: (
@@ -115,7 +115,7 @@ export const makeFactoryEventLog = (db: ControlPlaneSqlite) => ({
         .from(factoryEvents)
         .where(
           and(
-            filter.eventTypes ? inArray(factoryEvents.event_type, [...filter.eventTypes]) : undefined,
+            filter.eventTypes ? inArray(filter.runId ? eventTypeInRun : sql`${factoryEvents.event_type}`, [...filter.eventTypes]) : undefined,
             filter.runId ? eq(factoryEvents.run_id, filter.runId) : undefined,
             filter.factoryId ? eq(factoryEvents.factory_id, filter.factoryId) : undefined,
             filter.workerId ? eq(factoryEvents.worker_id, filter.workerId) : undefined,

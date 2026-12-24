@@ -19,7 +19,7 @@ const describeRun = (diagnosis: RunDiagnosis): string => {
   return `${headOf(run)}${isOver(run) ? "" : `\n${doing(run)}`}\n\n${describeFindings(diagnosis)}`;
 };
 
-const check = ({ text, details = [], todo }: Finding): string =>
+export const check = ({ text, details = [], todo }: Finding): string =>
   [
     `${todo === undefined ? "ok" : "!!"}  ${text}`,
     ...details.map((line) => `      ${line}`),

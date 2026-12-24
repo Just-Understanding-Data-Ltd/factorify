@@ -1,18 +1,21 @@
-import { PROPOSAL_FACTORY_ID } from "@factorify/application/control-plane/schemas";
+import { PROPOSAL_FACTORY_ID, SUPERVISOR_FACTORY_ID } from "@factorify/application/control-plane/schemas";
 import type { AskedAgent } from "@factorify/sdk/protocol";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Dialog, DialogEvents, type DialogDismissReason, Menu, MenuEvents } from "effect/ui/kit";
-import { Locator } from "effect/ui/testing";
+import { Locator, Scene } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
 import { WorkbenchApiError } from "../../../lib/errors";
 import { refresh } from "../../../lib/queries";
+import { factoryPage, navigatePush, navigateReplace, WorkbenchRoute } from "../../../lib/routes";
 import type { AgentStreamItemRow, ApprovalRow, SessionRow, WorkflowHierarchyData } from "../../../lib/types";
 import { anyAnswer, button } from "../../../testing";
 import { answered, asked, at, did, session } from "../../../testing/conversation";
 import { entry, olderRunData, providerView, workflowRunData } from "../../../testing/fixtures";
 import { SubmitReviewCommand } from "../../review/queries";
+import { WorkflowDetailPage } from "../workflow-detail-page";
 import { AgentConversation, AgentConversationEvents } from "./agent-conversation";
+import { AgentThread } from "./agent-thread";
 import { ComposerEvents, ConversationComposer } from "./conversation-composer";
 
 const { attr, inside, text } = Locator;
@@ -106,6 +109,14 @@ describe("a conversation that nobody can go on with", () => {
     closed(workflowRunData([], { run: { status: "passed", factory_id: PROPOSAL_FACTORY_ID } })).expect(text("A proposal is made only once, so this conversation ends here. Ask for a new one instead.")).toExist();
   });
 
+  it("says where to write to a supervisor instead, and leads there", () => {
+    const launch = (manifest: string) =>
+      closed(workflowRunData([], { run: { factory_id: SUPERVISOR_FACTORY_ID, manifest_json: manifest } })).expect(text('To tell it something, send a message with "Look now" on the page of its factory.')).toExist();
+    const link = role("link", { name: "Open its factory" });
+    launch('{"workflow":{"name":"supervisor","version":1},"payload":{"factoryId":"articles"}}').expect(link).toHaveAttribute("href", "/factories/articles").click(link).expectHas(navigatePush(factoryPage("articles")));
+    launch("{}").expect(link).toBeAbsent();
+  });
+
   it("still says how much of its context was used", () => {
     closed(olderRunData()).expect(meter).toHaveAttribute("aria-valuetext", "92k of 200k tokens");
   });
@@ -163,6 +174,13 @@ describe("closing", () => {
       .emitted(AgentConversationEvents.Closed());
   });
 
+  // Reading the page again opened it once more.
+  it("takes it out of the address that opened it", () => {
+    HtmlScene.start(WorkflowDetailPage, { runId: "run_1", tab: "timeline", stage: "draft", session: "s1" }).loaded("hierarchy", ran("passed", [session("s1")]))
+      .childEmit(AgentConversation, AgentConversationEvents.Closed())
+      .expectHas(navigateReplace(WorkbenchRoute.WorkflowDetail({ params: { runId: "run_1" }, search: { tab: "timeline" } })));
+  });
+
   it("asks once more over a message that is not sent, but not a press on its own button", () => {
     const warning = role("alert");
     const written = () => open(ran("passed", [session("s1")])).childEmit(ConversationComposer, ComposerEvents.DraftChanged({ isBlank: false }));
@@ -171,6 +189,14 @@ describe("closing", () => {
     written().childEmit(Dialog, asksToClose("close-press")).expect(drawer).toBeAbsent();
     written().childEmit(ConversationComposer, ComposerEvents.DraftChanged({ isBlank: true })).childEmit(Dialog, asksToClose("escape-key")).expect(drawer).toBeAbsent();
   });
+});
+
+it("tells the thread that a message was sent, which it takes the person to", () => {
+  const scene = open(ran("passed", [session("s1")]));
+  const thread = (hasSent: boolean) => expect(Scene.children(scene.view, AgentThread).map(({ props }) => ({ props }))).toMatchObject([{ props: { hasSent } }]);
+  thread(false);
+  scene.childEmit(ConversationComposer, ComposerEvents.Sent({ sessionId: "s1" }));
+  thread(true);
 });
 
 it("looks again while the run goes on, for a run may move on while nobody is told", () => {

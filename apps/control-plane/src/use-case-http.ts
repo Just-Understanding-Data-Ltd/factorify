@@ -1,4 +1,4 @@
-import type { IncomingHttpHeaders } from "node:http";
+import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
 import { Effect, Schema } from "effect";
 import {
   type ControlPlaneCaller,
@@ -66,6 +66,12 @@ const headerRecord = (headers: IncomingHttpHeaders): Record<string, string> => {
   return out;
 };
 
+/** Whether the caller is gone. Node reads that only after the request, so it is given one full turn of its loop to do so. */
+const hasHungUp = (req: IncomingMessage): Effect.Effect<boolean> =>
+  Effect.callback((resume) => {
+    setImmediate(() => setImmediate(() => resume(Effect.succeed(!req.socket.writable))));
+  });
+
 /** Refuse a caller the use case is not for, by the token its auth asks for. */
 const authorize = (
   useCase: RegisteredUseCase,
@@ -115,7 +121,8 @@ export const makeUseCaseRouter = (
         if (route.useCase.http.method !== ctx.method) continue;
         const match = route.pattern.exec(ctx.pathname);
         if (!match) continue;
-        const { rawBodyField, headersField } = route.useCase.http;
+        const { rawBodyField, headersField, onlyWhileConnected } = route.useCase.http;
+        if (onlyWhileConnected && (yield* hasHungUp(ctx.req))) return true;
         const readInput = Effect.gen(function* () {
           const pathParams: Record<string, string> = {};
           for (const [index, name] of route.params.entries()) {

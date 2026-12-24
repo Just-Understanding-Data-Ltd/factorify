@@ -119,7 +119,7 @@ describe("how a new run gets its arm", () => {
     const draw = () => open({ factory: "articles" }).click(button("Draw an arm")).expectHas(SampleBanditCommand.make({ factoryId: "articles" }).pipe(anyAnswer));
     const answer = 'This time it is "warm"';
     draw().resolve(SampleBanditCommand, drawn("thompson")).sent(ToastProvider, says(answer, "It was drawn by how well each arm does, so another draw can end otherwise. No run was started."));
-    draw().resolve(SampleBanditCommand, drawn("floor")).sent(ToastProvider, says(answer, "It has had fewer runs than its share, so it goes first. No run was started."));
+    draw().resolve(SampleBanditCommand, drawn("floor")).sent(ToastProvider, says(answer, "It has had fewer of the last 100 runs than its share, so it goes first. No run was started."));
     draw().resolve(SampleBanditCommand, drawn("thompson", { multiplier: 1.4, leftOut: [], insteadOf: "arm-1" }))
       .sent(ToastProvider, says(answer, 'It was drawn by how well each arm does, so another draw can end otherwise. Without pacing it would have been "dry". No run was started.'));
     open().expect(button("Draw an arm")).toBeDisabled().expect(words("Choose a factory above")).toExist();
@@ -161,7 +161,7 @@ describe("the page", () => {
   // Without the factories no arm can be drawn, so reading only the arms again would not be enough.
   it("is read again with all that it shows when the arms could not be read", () => {
     HtmlScene.start(BanditsPage, {}).loadFailed("data", busy).loadFailed("factories", busy).loadFailed("annotations", busy).loaded("providers", [])
-      .click(button("Retry")).expectHas(refresh("all"));
+      .click(button("Try again")).expectHas(refresh("all"));
   });
 
   it("says why when something it was asked to do failed", () => {

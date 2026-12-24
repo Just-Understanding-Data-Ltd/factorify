@@ -5,7 +5,7 @@ import type { Agent } from "./agent";
 import { type ApprovalMode, type ArmStatus, type Improve, inWords, type RewardFormula, type SupervisorSettings, type Unit } from "./factory-settings";
 import type { CommonFileType } from "./file-types";
 import { typeNamedBy } from "./output";
-import type { ReviewSettings } from "./protocol";
+import { DEFAULT_PASS_MARK, type ReviewSettings } from "./protocol";
 import type { Criteria, RubricCriterion } from "./rubric";
 import type { WrittenSettings } from "./settings";
 import type { AnyWorkflow, Workflow } from "./workflow";
@@ -191,8 +191,6 @@ export const armNamed = ({ id, arms }: Pick<Factory<never, never, never>, "id" |
 };
 
 const FIRST_VERSION = "1.0.0";
-/** The score from which work passes when no rubric says so, in the control plane too. */
-const DEFAULT_PASS_MARK = 85;
 const APPROVAL = { person: "needs_human_approve", auto: "auto_approve", afterwards: "review_after" } as const;
 
 interface GivenArm extends ArmItself {
@@ -223,6 +221,10 @@ const criteriaOf = (criteria: Criteria | ListOf<RubricCriterion>): ReadonlyArray
     : Object.entries(criteria).map(([id, { label, weight = 1, blocker = false }]) => ({ id, label, weight, hardBlocker: blocker }));
 
 const approvalOf = ({ approval = "person", approvalMode, autoApproveMinScore }: Given) => {
+  // The types say it too, but nothing checks those before a vertical is loaded.
+  if (typeof approval === "string" ? !Object.hasOwn(APPROVAL, approval) : !Number.isFinite(approval.from)) {
+    throw new TypeError(`A factory has the approval ${JSON.stringify(approval)}. It must be "person", "auto", "afterwards", or a score from which work passes by itself, such as { from: 90 }`);
+  }
   const [mode, minScore] = typeof approval === "string" ? [APPROVAL[approval]] : [APPROVAL.auto, approval.from];
   const from = autoApproveMinScore ?? minScore;
   return { approvalMode: approvalMode ?? mode, ...(from === undefined ? {} : { autoApproveMinScore: from }) };

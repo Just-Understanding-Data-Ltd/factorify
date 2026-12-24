@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { OptionDescriptorSchema, ProviderLimitSchema, ProviderModelSchema } from "@factorify/provider-core/model";
+import { AgentProtocolSchema } from "./transcript-inputs";
 
 const optionalText = Schema.optionalKey(Schema.String);
 const nullableText = Schema.NullOr(Schema.String);
@@ -81,7 +82,7 @@ export type PublicProviderView = typeof PublicProviderViewSchema.Type;
 export const CreateProviderInputSchema = Schema.Struct({
   providerId: Schema.String,
   displayName: Schema.String,
-  protocol: Schema.String,
+  protocol: AgentProtocolSchema,
   authMode: Schema.optionalKey(ProviderAuthModeSchema),
   apiKey: optionalText,
   binaryPath: optionalText,

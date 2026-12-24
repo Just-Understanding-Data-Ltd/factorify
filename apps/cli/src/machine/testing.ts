@@ -1,7 +1,6 @@
 /** A machine for tests. Its git is the real one. Any other program is a stand-in that the test gives it, or it is not there. */
-import { createServer } from "node:http";
 import { NodeFileSystem } from "@effect/platform-node";
-import { type Files, GIT_ALONE, makeRemote, must, tempDir, writeFiles } from "@factorify/testing/testing";
+import { type Files, GIT_ALONE, makeRemote, tempDir, writeFiles } from "@factorify/testing/testing";
 import { Effect, type FileSystem } from "effect";
 import { type Machine, type Ran, runProgram, type RunOptions } from "./machine";
 
@@ -11,17 +10,9 @@ export const factorifyRemote = (files: Files = {}) =>
     "package.json": JSON.stringify({ name: "factorify", version: "1.4.0" }),
     ".gitignore": "node_modules\n.factorify/\ndist/\nverticals/*\n!verticals/example/\n",
     "apps/workbench/package.json": "{}",
+    "verticals/example/README.md": "",
     ...files,
   });
-
-/** A port that nothing listens on. */
-export const freePort = async (): Promise<number> => {
-  const server = createServer();
-  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
-  const address = server.address();
-  await new Promise((closed) => server.close(closed));
-  return must(typeof address === "object" ? address?.port : undefined, "a port");
-};
 
 export type StandInProgram = (args: ReadonlyArray<string>, options: RunOptions) => Ran | ReturnType<Machine["run"]>;
 

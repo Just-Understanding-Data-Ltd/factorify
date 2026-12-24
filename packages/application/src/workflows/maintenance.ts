@@ -2,8 +2,9 @@
  * The control plane's periodic work, with the clock injected: the schedule ticker and the
  * maintenance sweep. The server only runs them on timers.
  */
-import { Cause, Clock, type Duration, Effect, Schedule } from "effect";
+import { Cause, Clock, Effect, Schedule } from "effect";
 import { pruneClosedRunHistory, timeOutExpiredRuns } from "@domains/factory-runs";
+import { DAY_MS } from "@factorify/runtime";
 import { sweepProposals } from "./gepa";
 import { superviseFactories } from "./supervision/launching";
 import type { ControlPlaneError } from "../platform/schemas";
@@ -30,20 +31,14 @@ export const tickSchedules = (
     return outcomes;
   });
 
-/**
- * Tick schedules every `every`, for as long as it runs. Each tick reads the time afresh from the
- * Effect clock, so a test drives it with TestClock.
- */
-export const runScheduleTicker = (
-  deps: Parameters<typeof tickSchedules>[0],
-  every: Duration.Input = "5 seconds",
-) =>
+/** Tick schedules every few seconds, for as long as it runs. */
+export const runScheduleTicker = (deps: Parameters<typeof tickSchedules>[0]) =>
   Effect.gen(function* () {
     const now = new Date(yield* Clock.currentTimeMillis);
     yield* tickSchedules(deps, now).pipe(
       Effect.catchCause((cause) => Effect.logWarning("Schedule tick failed", Cause.pretty(cause))),
     );
-  }).pipe(Effect.repeat(Schedule.spaced(every)));
+  }).pipe(Effect.repeat(Schedule.spaced("5 seconds")));
 
 /** One periodic sweep. Each runs on its own: a failing sweep is logged and the next still runs. */
 type MaintenanceSweep = (deps: ControlPlaneDeps, now: Date) => Effect.Effect<void, ControlPlaneError>;
@@ -99,11 +94,10 @@ const timeOutOverdueRuns: MaintenanceSweep = (deps, now) =>
 const expireStaleOAuthFlows: MaintenanceSweep = (deps) =>
   deps.providerCredentials.expireStaleOAuthFlows();
 
-const RETENTION_EVERY_MS = 86_400_000;
 const RETENTION_BATCH_SIZE = 200;
 /** After a jump ahead of at least this much the clock is believed once it has stayed there for so long. */
 const CLOCK_SETTLED_MS = 3_600_000;
-const CLOCK_JUMP_MS = 2 * RETENTION_EVERY_MS;
+const CLOCK_JUMP_MS = 2 * DAY_MS;
 
 /**
  * Once a day, prune the history of runs closed longer than the configured period
@@ -122,7 +116,7 @@ const pruneClosedRunHistoryDaily: MaintenanceSweep = (deps, now) =>
         deps.instrumentation.listEventsKeyset({ upTo: new Date(now.getTime() - ago).toISOString(), limit: 1, ...(eventTypes ? { eventTypes } : {}) }),
         ({ events: [event] }) => (event === undefined ? 0 : Date.parse(event.occurred_at)),
       );
-    if ((yield* lastEvent(0, ["run_history_pruned"])) > now.getTime() - RETENTION_EVERY_MS) return;
+    if ((yield* lastEvent(0, ["run_history_pruned"])) > now.getTime() - DAY_MS) return;
     if ((yield* lastEvent(CLOCK_SETTLED_MS)) <= now.getTime() - CLOCK_JUMP_MS) return;
     const retainDays = deps.configStore.getConfig().retention.closedRunHistoryDays;
     const { prunedRuns, deleted } = yield* pruneClosedRunHistory(deps.db.orm, {

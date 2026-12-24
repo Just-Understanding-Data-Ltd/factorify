@@ -3,7 +3,7 @@ import { counted } from "@factorify/application/control-plane/schemas";
 import type { LineChartProps } from "@wb/components/shared/line-chart";
 import { timeAxis } from "@wb/components/shared/line-chart-time";
 import { comparedInWords, type DateRange, rangeInSentence, rangeInWords } from "@wb/lib/date-range";
-import { fmtNumber, fmtUsd } from "@wb/lib/format";
+import { fmtNumber, fmtUsd, inPercent } from "@wb/lib/format";
 import type { OutcomesData } from "@wb/lib/types";
 import { sentence } from "@wb/lib/utils";
 
@@ -17,7 +17,7 @@ export interface Figure {
 }
 
 const finishedIn = ({ passed, failed }: Period): number => passed + failed;
-const shareIn = (period: Period): number | null => (finishedIn(period) === 0 ? null : Math.round((100 * period.passed) / finishedIn(period)));
+const shareIn = (period: Period): number | null => (finishedIn(period) === 0 ? null : inPercent(period.passed / finishedIn(period)));
 const averageIn = ({ scores }: Pick<Period, "scores">): number | null => scores && Math.round(scores.average * 10) / 10;
 const isQuiet = ({ passed, failed, scores, spentMillicents }: Omit<Period, "steps" | "end">): boolean => passed + failed + spentMillicents === 0 && scores === null;
 

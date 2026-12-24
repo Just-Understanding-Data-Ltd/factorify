@@ -54,7 +54,7 @@ describe("the runs in line", () => {
     }
     expect(ids()).toEqual(["ok"]);
     expect([...queuedRuns(db, AT)]).toEqual([
-      { id: "ok", queue_id: "a", current_stage: "render", attempts: 2, workflow_name: "article", workflow_version: 2, required_capabilities: '["gpu"]' },
+      { id: "ok", root_run_id: null, queue_id: "a", current_stage: "render", attempts: 2, workflow_name: "article", workflow_version: 2, required_capabilities: '["gpu"]' },
     ]);
   });
 
@@ -72,6 +72,16 @@ describe("the runs in line", () => {
     expect(inLine(["films", null])).toEqual(["theirs", "tune"]);
     expect(inLine(["films", "film-1"], ["music", null])).toEqual(["theirs", "film-1", "clip-1"]);
     expect(inLine(["other", null])).toHaveLength(6);
+  });
+
+  // @spec INV-DISPATCH-102
+  it("are only those of the workflows that are asked for, so that a worker does not go through all that it cannot carry out", () => {
+    const { db, add } = setup();
+    add("broken", { manifest_json: '{"workflow":{"name":"article","version":"two"}}' });
+    add("older", { manifest_json: '{"workflow":{"name":"article","version":1}}' });
+    add("mine");
+    expect([...queuedRuns(db, AT, [], ["article@2", "film@1"])].map(({ id }) => id)).toEqual(["mine"]);
+    expect([...queuedRuns(db, AT, [], [])]).toEqual([]);
   });
 
   it("are read one by one, so that a broken one behind the first does not hold it up", () => {

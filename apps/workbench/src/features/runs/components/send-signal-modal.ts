@@ -9,6 +9,7 @@ import { Input } from "@wb/components/ui/input";
 import { CheckField, fieldLabelClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { Textarea } from "@wb/components/ui/textarea";
 import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/components/ui/native-select";
+import { Busy } from "@wb/lib/field-schemas";
 import type { EntrySignals } from "@wb/lib/run-entries";
 import type { WorkflowSignalRow } from "@wb/lib/types";
 import { fmtShortTime, isJson, parseJsonSafe } from "@wb/lib/format";
@@ -19,7 +20,7 @@ export const SignalModalStateSchema = Schema.Struct({
   payloadJson: Schema.String,
   note: Schema.String,
   wakeRun: Schema.Boolean,
-  sending: Schema.Boolean,
+  sending: Busy,
   error: Schema.NullOr(Schema.String),
 });
 export type SignalModalState = typeof SignalModalStateSchema.Type;

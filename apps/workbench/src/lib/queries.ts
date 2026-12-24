@@ -5,6 +5,12 @@ import * as api from "@wb/lib/api-client";
 import { WorkbenchApiError } from "@wb/lib/errors";
 import { FactoriesTag, RefreshScope, tagsForRefreshScope } from "@wb/lib/tags";
 
+/** For a command that asks for one use case: it takes and answers what that does, and what stands under the `stale` tags is read again. */
+export const asking = <Fields extends Schema.Struct.Fields, Output extends Schema.Top>(
+  { input, output }: { readonly input: Schema.Struct<Fields>; readonly output: Output },
+  stale: ReadonlyArray<Query.Tag>,
+) => ({ args: input.fields, success: output, error: WorkbenchApiError, invalidates: () => stale });
+
 export class FactoriesQuery extends Query.Service<FactoriesQuery>()("workbench/Factories", {
   success: cp.factories.listFactories.output.fields.factories,
   error: WorkbenchApiError,

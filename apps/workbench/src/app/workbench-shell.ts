@@ -11,8 +11,9 @@ import { WorkbenchRoute, type WorkbenchRouteValue } from "@wb/lib/routes";
 /** How much waits for a person on a page, by its route. */
 type Waiting = Readonly<Partial<Record<WorkbenchRouteValue["_tag"], number>>>;
 
+/** Notifications are read a hundred at a time, so there may be more than were counted. */
 const Count = <Msg>(h: Html.H<Msg>, count: number) =>
-  count === 0 ? null : Badge(h, { variant: "secondary", class: "bg-amber-500/20 text-amber-300 border-amber-500/30 font-mono text-[10px] px-1.5" }).children(String(count));
+  count === 0 ? null : Badge(h, { variant: "secondary", class: "bg-amber-500/20 text-amber-300 border-amber-500/30 font-mono text-[10px] px-1.5" }).children(count > 99 ? "99+" : String(count));
 
 const renderNavList = <Msg>(
   h: Html.H<Msg>,
@@ -84,6 +85,8 @@ export const WorkbenchShell = <Msg, R>(
   opts: {
     readonly route: WorkbenchRouteValue;
     readonly waiting: Waiting;
+    /** Whether it no longer hears what happens, so that the page shows how things were. */
+    readonly isCutOff: boolean;
     readonly mobileDrawerOpen: boolean;
     readonly settingsMenuOpen: boolean;
     readonly onToggleMobileDrawer: Msg;
@@ -103,7 +106,7 @@ export const WorkbenchShell = <Msg, R>(
             .class("flex items-center gap-2 font-semibold tracking-tight text-sm text-foreground")
             .on("click", () => opts.onNavigate(WorkbenchRoute.Dashboard({ search: {} })), { preventDefault: true })
             .children(
-              h.span.class("size-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"),
+              h.span.class(cn("size-2.5 rounded-full", opts.isCutOff ? "bg-amber-400" : "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]")),
               h.span.children("Factorify"),
             ),
         ),
@@ -171,10 +174,7 @@ export const WorkbenchShell = <Msg, R>(
             .on("click", () => opts.onCloseMobileDrawer),
           h.div.class("relative z-10 w-72 max-w-[85vw] h-full bg-zinc-950 border-r border-border flex flex-col shadow-2xl").children(
             h.div.class("h-13 px-4 flex items-center justify-between border-b border-border/60").children(
-              h.span.class("font-semibold text-sm flex items-center gap-2").children(
-                h.span.class("size-2 rounded-full bg-emerald-400"),
-                "Factorify Navigation",
-              ),
+              h.span.class("font-semibold text-sm").children("Factorify"),
               Button(h, { variant: "ghost", size: "icon-sm" })
                 .attr("aria-label", "Close navigation menu")
                 .on("click", () => opts.onCloseMobileDrawer)
@@ -193,6 +193,12 @@ export const WorkbenchShell = <Msg, R>(
       : null,
 
     h.main.class("flex-1 min-w-0 w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-6").children(
+      h.div.attr("role", "status").class("sticky top-14 z-30 lg:top-2").children(
+        opts.isCutOff &&
+          h.p.class("mb-4 rounded-lg border border-amber-500/40 bg-amber-950 px-3 py-2 text-xs text-amber-100").children(
+            "No connection to Factorify, so this page may be out of date. It catches up by itself once the connection is back.",
+          ),
+      ),
       opts.content,
     ),
   );

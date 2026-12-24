@@ -77,6 +77,12 @@ export function workflow<I, IEncoded, E, O, OEncoded, AgentName extends string, 
   code: WorkflowCode<I, O | Schema.Json, E, Schema.Struct.Type<S> | Record<never, never>>,
 ): Workflow<I, O | Schema.Json, Schema.Struct.Encoded<S>, AgentName> {
   const { version, agents = [], settings } = options;
+  // The types say it too, but nothing checks those before a vertical is loaded.
+  for (const [field, given] of [["input", options.input], ["output", options.output ?? Schema.Json], ...Object.entries(settings ?? {})] as const) {
+    if (Schema.isSchema(given)) continue;
+    const orEmpty = field === "input" ? ", or Schema.Struct({}) when the title of a run is enough" : "";
+    throw new TypeError(`The workflow "${name}" needs a schema for its ${field}, such as Schema.Struct({ topic: Schema.String })${orEmpty}`);
+  }
   const input = savedWith(options.input);
   const output: SavedAs<O | Schema.Json> = options.output ? savedWith(options.output) : savedJson;
   return {

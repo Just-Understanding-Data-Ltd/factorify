@@ -11,7 +11,7 @@ import { backupDatabase, checkHealth } from "./features/admin/use-cases";
 import { listApprovals, resolveApproval } from "./features/approvals/use-cases";
 import { listRuns } from "./features/run-telemetry/use-cases";
 import { eventLog, ingestEvent } from "./features/events/use-cases";
-import { createQueue, drainQueue, listQueues, pauseQueue, pushCsvToQueue, resumeQueue } from "./features/queues/use-cases";
+import { createQueue, drainQueue, listQueues, pauseQueue, pushCsvToQueue, pushToQueue, resumeQueue } from "./features/queues/use-cases";
 import { recordRunStreamItem } from "./features/run-transcripts/use-cases";
 import {
   claimRun,
@@ -173,6 +173,27 @@ describe("queue use cases", () => {
   it("refuses a queue id outside the allowed characters", async () => {
     const { deps } = await setup();
     expect(await run(failureCode(createQueue.run(deps, { id: "bad id/../x" })))).toBe("bad_request");
+  });
+
+  it("refuses a spend cap that config.toml could not give back, and leaves the queue as it was", async () => {
+    const { deps } = await setup();
+    await run(createQueue.run(deps, { id: "intake-a", spendCapMillicents: 500 }));
+    for (const spendCapMillicents of [-5, 0.5, 1e300]) {
+      const { code, message } = await run(Effect.flip(createQueue.execute(deps, { id: "intake-a", spendCapMillicents })));
+      expect([code, message]).toEqual(["bad_request", expect.stringContaining("spendCapMillicents")]);
+    }
+    expect(deps.configStore.getConfig().queues.find(({ id }) => id === "intake-a")?.spendCapMillicents).toBe(500);
+    await run(createQueue.execute(deps, { id: "intake-a", spendCapMillicents: 0 }));
+    expect(deps.configStore.getConfig().queues.find(({ id }) => id === "intake-a")?.spendCapMillicents).toBe(0);
+  });
+
+  it("refuses a push with an item that says more than an item can, and names it", async () => {
+    const { deps } = await setup();
+    const push = (item: object) => pushToQueue.execute(deps, { queueId: "default", factoryId: "example-editorial", items: [{ title: "Rivers", payloadJson: "{}" }, { title: "Tides", payloadJson: "{}", ...item }] });
+    const { code, message } = await run(Effect.flip(push({ armId: "bold" })));
+    expect([code, message]).toEqual(["bad_request", expect.stringMatching(/not armId\. .*\["items"\]\[1\]/s)]);
+    expect((await run(deps.dispatch.listQueues({ adaptive: false, repeatedFailures: 3 })))[0]?.queued).toBe(0);
+    expect((await run(push({ runId: "tides" }))).output).toMatchObject({ enqueued: [expect.any(String), "tides"] });
   });
 
   it("pushes a CSV as one run per row, defaulting the arm", async () => {

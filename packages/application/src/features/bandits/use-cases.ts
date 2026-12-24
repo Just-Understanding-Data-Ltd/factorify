@@ -3,7 +3,7 @@
  * how well each does and which to retire, selects an arm, decays old evidence and retires arms, and
  * lets the choice between them keep pace with what is left of their agents' limits.
  */
-import { Effect, type Schema } from "effect";
+import { Array as Arr, Effect, Record, type Schema } from "effect";
 import {
   armMisfit,
   chooseArm,
@@ -18,9 +18,8 @@ import {
   stampArmConfig,
   strayNames,
   toBanditState,
-  type TwoLevelArmState,
 } from "@domains/bandit-arms";
-import { declaredSchemas, factoryPassMark } from "@domains/factory-runs";
+import { declaredSchemas } from "@domains/factory-runs";
 import { announceArmStatus } from "../../workflows/announce-arm-status";
 import { checkArmAgents } from "../../workflows/arm-agents";
 import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, proposalOf, toldNow } from "../../workflows/gepa";
@@ -39,16 +38,11 @@ export const listBandits = useCase({
       const factories = yield* deps.factoryDefinitions.list();
       const states = rows.map((row) => ({ row, state: toBanditState(row) }));
       // Each factory is judged on its own arms, so unrelated factories never compare hit rates.
-      const statesByFactory = new Map<string, Array<TwoLevelArmState>>();
-      for (const { row, state } of states) {
-        statesByFactory.set(row.factory_id, [...(statesByFactory.get(row.factory_id) ?? []), state]);
-      }
-      const verdicts = new Map([...statesByFactory].map(([id, arms]) => [id, judgeArms(arms)]));
-      const frontier = new Set(
-        [...statesByFactory.keys()].flatMap((id) => computeParetoFrontier(measureArms(deps.db.orm, id, factoryPassMark(deps.db.orm, id))).map(({ armId }) => armId)),
-      );
+      const verdicts = Record.map(Arr.groupBy(states, ({ row }) => row.factory_id), (arms) => judgeArms(arms.map(({ state }) => state)));
+      const measured = Arr.groupBy(measureArms(deps.db.orm, factoryId), (arm) => arm.factoryId);
+      const frontier = new Set(Object.values(measured).flatMap((arms) => computeParetoFrontier(arms).map(({ armId }) => armId)));
       const arms = states.map(({ row, state }) => {
-        const verdict = verdicts.get(row.factory_id);
+        const verdict = verdicts[row.factory_id];
         const proposal = proposalOf(row);
         const factory = factories.find(({ id }) => id === row.factory_id);
         const parent = rows.find(({ id }) => id === row.parent_arm_id);

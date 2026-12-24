@@ -139,14 +139,7 @@ const payloadMapOf = (draft: WebhookDraft, places: ReadonlyArray<Place>): Payloa
 };
 
 /** What a webhook is made of, as it is sent. */
-interface WebhookFields {
-  readonly name: string;
-  readonly factoryId: string;
-  readonly queueId: string;
-  readonly armId: string;
-  readonly filterRules: ReadonlyArray<Rule>;
-  readonly payloadMap: PayloadMap;
-}
+type WebhookFields = Pick<WebhookTriggerView, "name" | "factoryId" | "queueId" | "armId" | "filterRules" | "payloadMap">;
 
 /** The same of one that is saved. */
 export const webhookFieldsIn = ({ name, factoryId, queueId, armId, filterRules, payloadMap }: WebhookTriggerView): WebhookFields => ({ name, factoryId, queueId, armId, filterRules, payloadMap });

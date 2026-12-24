@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { counted } from "@factorify/application/control-plane/schemas";
 import { Effect, FileSystem } from "effect";
 import { refuse } from "../commands/command";
-import { isThere } from "./files";
+import { isThere, removeFile, writeFile } from "./files";
 import { answerOf, type Machine, mustRun } from "./machine";
 
 interface Checkout {
@@ -56,19 +56,24 @@ const commitOf = (machine: Machine, name: string) =>
 const countOf = (machine: Machine, ...commits: ReadonlyArray<string>) =>
   git(machine, "Counting commits", "rev-list", "--count", ...commits).pipe(Effect.map(Number));
 
-/** Asks the remote for newer commits, and answers where an update goes: to the end of the branch that is followed, or to the commit `to`. */
+/**
+ * Asks the remote for newer commits, and answers where an update goes: to the end of the branch that is followed, or to
+ * the commit `to`, which may also be a branch that only the remote has.
+ */
 export const findTarget = Effect.fnUntraced(function* (machine: Machine, to: string | undefined) {
   const { head, branch, follows } = yield* readCheckout(machine);
   const fetched = yield* Effect.result(git(machine, "Asking for newer commits", "fetch", "--quiet"));
 
   if (to !== undefined) {
-    const commit = yield* commitOf(machine, to);
+    const here = yield* commitOf(machine, to);
+    const name = here === undefined ? `origin/${to}` : to;
+    const commit = here ?? (yield* commitOf(machine, name));
     if (commit === undefined) return yield* fetched._tag === "Failure" ? fetched.failure : refuse(`There is no commit "${to}" here, and none on the remote.`);
     const lost = yield* countOf(machine, "HEAD", "--not", commit, "--remotes");
     if (lost > 0) {
       return yield* refuse(`${counted(lost, "commit")} of this checkout ${lost === 1 ? "is" : "are"} on no remote, and going to "${to}" would leave ${lost === 1 ? "it" : "them"} behind. Push ${lost === 1 ? "it" : "them"} first.`);
     }
-    return { from: head, commit, behind: yield* countOf(machine, `HEAD..${commit}`), name: to } satisfies Target;
+    return { from: head, commit, behind: yield* countOf(machine, `HEAD..${commit}`), name } satisfies Target;
   }
 
   const sayWhich = "so nothing says what is newer. Say which commit to run: --to origin/main";
@@ -98,8 +103,18 @@ export const tablesAt = (machine: Machine, commit: string) =>
     return found === undefined ? undefined : Number(found);
   });
 
+/** There from when the checkout is moved until its packages and its page are those of the new commit. Git ignores it. */
+const notReady = ({ checkout }: Machine): string => join(checkout, ".factorify/not-ready");
+
+/** Whether an update was cut off, as when the machine went down, before the checkout was ready for the commit it is at. */
+export const wasCutOff = (machine: Machine) => isThere(notReady(machine));
+
+/** Says that the packages and the page are those of the commit that the checkout is at. */
+export const markReady = (machine: Machine) => Effect.ignore(removeFile(notReady(machine)));
+
 /** Takes the branch and its files to another commit. Git refuses when that would overwrite a change. */
-export const moveTo = (machine: Machine, commit: string) => git(machine, "Changing to the other version", "reset", "--keep", "--quiet", commit);
+export const moveTo = (machine: Machine, commit: string) =>
+  Effect.andThen(writeFile(notReady(machine), commit), git(machine, "Changing to the other version", "reset", "--keep", "--quiet", commit));
 
 /** Carries out an update of the checkout, unless another one is under way: two at once would take each other's files away. */
 export const oneAtATime = <A, E, R>(machine: Machine, update: Effect.Effect<A, E, R>) => {

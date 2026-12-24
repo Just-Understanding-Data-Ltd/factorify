@@ -63,6 +63,25 @@ describe("whether the runs of a factory wait", () => {
     typed("high").expectNone().expect(HtmlLocator.role("alert")).toExist().type(score, "9").expect(HtmlLocator.role("alert")).toBeAbsent();
   });
 
+  it("keeps a score that is typed while the one before it is being saved", () => {
+    const saves = (scene: ReturnType<typeof open>, minScore: number | null) => {
+      const approval = chosen({ mode: "auto_approve", minScore }, from88);
+      return scene
+        .props({ factoryId: "films", name: "Films", approval, passMark: 85, waiting: 0 })
+        .resolve(ChooseApprovalCommand, answer(approval))
+        .sent(ToastProvider, toast.success({ id: "approval-films", title: "Its runs wait when they score too low", description: "Films" }));
+    };
+    const first = () => open(byCode(from88)).type(score, "72").change(score, "72");
+    saves(first(), 72).expect(score).toHaveValue("72");
+    saves(first().keepPending(ChooseApprovalCommand).type(score, "75"), 72).expect(score).toHaveValue("75").change(score, "75").expectHas(chose({ mode: "auto_approve", minScore: 75 }));
+    // The first digit is often there before the choice that the field came with is saved.
+    saves(pick(open(byCode(always)), "auto_approve").keepPending(ChooseApprovalCommand).type(score, "9"), null).expect(score).toHaveValue("9");
+  });
+
+  it("goes back to the score of before while another is being saved", () => {
+    open(byCode(from88)).type(score, "72").change(score, "72").keepPending(ChooseApprovalCommand).type(score, "88").change(score, "88").expectHas(chose(from88));
+  });
+
   it("can go back to what the factory's code says", () => {
     open(byCode(never)).expect(text("The factory's code says")).toBeAbsent();
     open(chosen(never, from88)).expect(text("The factory's code says below a score of 88.")).toExist().click(button("Go back to that")).expectHas(chose(null));
@@ -119,7 +138,7 @@ describe("the page of all factories", () => {
     open([films, factoryRow("notes", { approval: byCode(never) }), slides])
       .click(button("Never wait for me"))
       .expectHas(NeverWaitCommand.make({ factoryIds: ["films", "slides"] }).pipe(anyAnswer))
-      .expect(button("Never wait for me")).toBeDisabled()
+      .expect(button("Never wait for me")).toHaveAttribute("aria-disabled", "true")
       .resolve(NeverWaitCommand, { ok: true })
       .loaded("factories", [factoryRow("films", { approval: chosen(never) })])
       .loaded("rubrics", [rubric])

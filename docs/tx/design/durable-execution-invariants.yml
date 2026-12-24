@@ -172,7 +172,7 @@ invariants:
     subsystem: journal
     test_ref: packages/domains/factory-runs/src/durable-journal.test.ts
   - id: INV-DUR-021
-    rule: "When the clock sweep runs at an injected time now, it shall finish every live timer whose wake_at is at or before now, whatever its run is doing, and no other, and shall queue a run again only when the run was put down for that timer."
+    rule: "When the clock sweep runs at an injected time now, it shall finish every live timer whose wake_at is at or before now, whatever its run is doing, and no other, and shall queue a run again only when the run was put down for that timer. A timer that began later than now, by a clock that was ahead, shall end no later than its whole time from now."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/domains/factory-runs/src/durable-journal.test.ts
@@ -222,12 +222,12 @@ invariants:
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/run-reviews.test.ts
   - id: INV-DUR-032
-    rule: "Until a comparison of two runs is answered, nothing the control plane says of it shall tell which run is on which side: the sides shall be drawn by chance when it is opened and kept from then on, each file shall be named after its side and served under the comparison's own address, and a refusal to serve one shall name neither run."
+    rule: "Until a comparison of two runs is answered, nothing the control plane says of it shall tell which run is on which side: the sides shall be drawn by chance when it is opened and kept from then on, also when the two are opened again because one has gone on, each file shall be named after its side and served under the comparison's own address, and a refusal to serve one shall name neither run."
     enforcement: integration_test
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/run-comparisons.test.ts
   - id: INV-DUR-033
-    rule: "The answer to a comparison shall be kept once, in one transaction with an annotation of each of its two runs. A second answer shall be refused with conflict, and the same two runs shall not be suggested for comparison again; a person may still open them by hand."
+    rule: "The answer to a comparison shall be kept once, in one transaction with an annotation of each of its two runs. A second answer shall be refused with conflict, and the same two runs shall not be suggested for comparison again; a person may still open them by hand. An answer is about the two as they were put side by side: once either has gone on, it shall be refused with conflict, as shall reading the comparison, and opening the two again shall make a new one; and after an answer the approval of a run that has gone on since shall not be offered."
     enforcement: integration_test
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/run-comparisons.test.ts
@@ -282,7 +282,7 @@ invariants:
     subsystem: signals
     test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-DUR-054
-    rule: "Before an update restarts a control plane that answers, it shall have had it make a whole copy of its database and shall have said where that is, and shall restart nothing when the copy fails. Going back to an earlier version shall keep the database as it is. When the earlier version knows only older tables and a running control plane would be restarted with it, the update shall say, before it stops anything, that the copy has to be put back first, and shall change nothing unless --now is given."
+    rule: "Before an update restarts a control plane, it shall have a whole copy of its database and shall have said where that is. A control plane that answers makes that copy; otherwise the update makes it, beside the database. When the copy fails it shall restart nothing, unless --now was given and the control plane does not answer or stays as it is: then it shall say so once and go on. When the newer version changes the tables, it shall have such a copy before it changes the checkout as well, of each database of the checkout, also where the control plane is stopped or left alone, and shall name as the way back the newest copy from before the tables changed. Going back to an earlier version shall keep the database as it is. When the database of a control plane of the checkout, whether that runs or not, has newer tables than the earlier version knows, the update shall say, before it stops anything, that the copy has to be put back first, and shall change nothing. Only where it cannot read the database and goes by the version of the code, --now carries on. It shall name each service that it could not check for this."
     enforcement: integration_test
     subsystem: storage
     test_ref: apps/cli/src/commands/update.test.ts
@@ -328,7 +328,7 @@ invariants:
     subsystem: run-lifecycle
     test_ref: packages/application/src/workflows/run-workflow/closings.test.ts
   - id: INV-DUR-075
-    rule: "The system shall tell what the work of a factory cost from the ledger alone, to the millicent, with each amount on one line: `making` or `rework` for a run that passed and was not called bad since, `scrap` for one that failed, was rejected, ran out of time or was called bad afterwards, `stopped` for one that somebody cancelled or terminated, and `open` for one that has not ended. Rework is each try of a step that failed, was cut off, was sent back or was done again since, and what a step noted that it had bought counts by itself. A good run is one unit of what its factory says that one makes, and the units shall be told apart by who approved them, or that nobody has looked at them yet. One unit costs what all runs that ended did, divided by the units, and is no number while there are none. What nobody knows shall be told as such, with how many tries it is of, and never as free. The answer shall be the same once the history of the runs is deleted."
+    rule: "The system shall tell what the work of a factory cost from the ledger alone, to the millicent, with each amount on one line: `making` or `rework` for a run that passed and was not called bad since, `scrap` for one that failed, was rejected, ran out of time or was called bad afterwards, `stopped` for one that somebody cancelled or terminated, and `open` for one that has not ended. Rework is each try of a step that failed, was cut off, was sent back or was done again since. What a step noted that it had bought counts by itself: it is rework once the step was sent back and bought it anew, and not when a try that failed left it to the next one. A good run is one unit of what its factory says that one makes, and the units shall be told apart by who approved them, or that nobody has looked at them yet. One unit costs what all runs that ended did, divided by the units, and is no number while there are none. What nobody knows shall be told as such, with how many tries it is of, and never as free. The answer shall be the same once the history of the runs is deleted."
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/application/src/features/economics/use-cases.test.ts

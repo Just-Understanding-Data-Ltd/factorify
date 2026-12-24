@@ -1,7 +1,7 @@
 import type { SQLOutputValue } from "node:sqlite";
 import { Effect, Exit, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { requestRunCancel } from "@domains/factory-runs";
 import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { proposeUniqueTopics } from "./propose-topics";
@@ -12,22 +12,24 @@ import { addQueue, fixedConfigStore } from "../platform/testing";
 import { listQueues } from "../features/queues/use-cases";
 import { claimRun } from "../features/workers/use-cases";
 
+const itemsOf = (csv: string) => Effect.runSync(parseCsvToItems(csv));
+
 describe("parseCsvToItems", () => {
   it("keeps every data row so an oversized CSV reaches the batch limit instead of being cut short", () => {
     const rows = Array.from({ length: 501 }, (_, i) => `topic ${i}`);
-    const items = parseCsvToItems(["title", ...rows].join("\n"));
+    const items = itemsOf(["title", ...rows].join("\n"));
     expect(items).toHaveLength(501);
   });
 
   it("keeps a comma inside a quoted field as part of that field", () => {
-    const items = parseCsvToItems('title,notes\n"Volcanoes, explained","say ""hello"", then go"\n');
+    const items = itemsOf('title,notes\n"Volcanoes, explained","say ""hello"", then go"\n');
     expect(items.map((item) => ({ title: item.title, payload: parseJson(item.payloadJson) }))).toEqual([
       { title: "Volcanoes, explained", payload: { title: "Volcanoes, explained", notes: 'say "hello", then go' } },
     ]);
   });
 
   it("reads a quoted field that spans a line break as one row", () => {
-    const items = parseCsvToItems('title,notes\r\nRivers,"line one\nline two"\r\nLakes,short\r\n');
+    const items = itemsOf('title,notes\r\nRivers,"line one\nline two"\r\nLakes,short\r\n');
     expect(items.map((item) => ({ title: item.title, payload: parseJson(item.payloadJson) }))).toEqual([
       { title: "Rivers", payload: { title: "Rivers", notes: "line one\nline two" } },
       { title: "Lakes", payload: { title: "Lakes", notes: "short" } },
@@ -35,7 +37,7 @@ describe("parseCsvToItems", () => {
   });
 
   it("drops prototype-named headers, falls back to topic or name for the title, then to the row number", () => {
-    const items = parseCsvToItems("__proto__,constructor,topic,name\nx,y,Rivers,\nx,y,,Lakes\nx,y,,\n");
+    const items = itemsOf("__proto__,constructor,topic,name\nx,y,Rivers,\nx,y,,Lakes\nx,y,,\n");
     expect(items.map((item) => ({ title: item.title, payload: parseJson(item.payloadJson) }))).toEqual([
       { title: "Rivers", payload: { topic: "Rivers", name: "" } },
       { title: "Lakes", payload: { topic: "", name: "Lakes" } },
@@ -43,9 +45,54 @@ describe("parseCsvToItems", () => {
     ]);
   });
 
+  // @spec INV-DISPATCH-100
+  it.each([
+    ["semicolons, as a European spreadsheet writes it", '\uFEFFtitle;notes\r\n"Tea; milk";1,5\r\nCoffee;\r\n', "Tea; milk"],
+    ["tabs, as cells are pasted", "title\tnotes\nTea; milk\t1,5\nCoffee\t\n", "Tea; milk"],
+    ["commas, though a heading holds a semicolon", '"title",notes,"a;b"\n"Tea, milk","1,5",\nCoffee,,\n', "Tea, milk"],
+  ])("takes cells that are separated by %s", (_, csv, title) => {
+    expect(itemsOf(csv).map((item) => [item.title, parseJson(item.payloadJson)])).toMatchObject([
+      [title, { title, notes: "1,5" }],
+      ["Coffee", { title: "Coffee", notes: "" }],
+    ]);
+  });
+
+  // @spec INV-DISPATCH-100
+  it("takes a whole line for one cell where the first line names one column", () => {
+    expect(itemsOf('title\nVolcanoes, explained; again\n"Rivers, ""too"""\n').map((item) => item.title)).toEqual(["Volcanoes, explained; again", 'Rivers, "too"']);
+  });
+
+  // It once took every line up to the next quote for one cell.
+  it("takes a quote in the middle of a cell for a quote", () => {
+    const items = itemsOf('title,notes\nA 5" pipe,brass\nA 6" pipe, "steel, new"\n');
+    expect(items.map((item) => [item.title, parseJson(item.payloadJson)])).toEqual([
+      ['A 5" pipe', { title: 'A 5" pipe', notes: "brass" }],
+      ['A 6" pipe', { title: 'A 6" pipe', notes: "steel, new" }],
+    ]);
+  });
+
+  // @spec INV-DISPATCH-100
+  it("finds the column of the title whatever its case", () => {
+    expect(itemsOf("NAME, Topic , Title\nx,Rivers,Tea\ny,Lakes,\nz,,\n").map((item) => item.title)).toEqual(["Tea", "Lakes", "z"]);
+  });
+
   it("skips blank lines and returns nothing without a data row", () => {
-    expect(parseCsvToItems("title\n\n  \n")).toEqual([]);
-    expect(parseCsvToItems("title\n\nA\n\nB\n").map((i) => i.title)).toEqual(["A", "B"]);
+    expect(itemsOf("title\n\n  \n")).toEqual([]);
+    expect(itemsOf("title\n\nA\n\nB\n").map((i) => i.title)).toEqual(["A", "B"]);
+  });
+
+  // @spec INV-DISPATCH-100
+  it.each([
+    ["title,notes\r\n\r\nTea,\"milk\nand sugar\"\r\nCoffee,black, no sugar\r\n", 5, "no sugar"],
+    ["title;notes;\nTea;milk;hot\n", 2, "hot"],
+  ])("refuses a line with a cell that no heading is over, and says which: %j", (csv, line, cell) => {
+    const refusal = Effect.runSync(Effect.flip(parseCsvToItems(csv)));
+    expect(refusal.code).toBe("bad_request");
+    expect(refusal.message).toContain(`Line ${line} has a cell under no heading ("${cell}")`);
+  });
+
+  it("takes a line that ends in empty cells, as some spreadsheets write it", () => {
+    expect(itemsOf("title,notes\nTea,milk,,\n")).toMatchObject([{ title: "Tea" }]);
   });
 });
 
@@ -64,6 +111,11 @@ const setup = async (config = defaultFactorifyConfig) => {
   await run(addQueue(deps, "default", 4));
   await run(registerArticleWorker(deps));
 
+  /** Gives the factory an active arm. */
+  const addArm = (id: string, slug = id, config: object = {}) =>
+    db.raw
+      .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, config_json, updated_at) VALUES (?, ?, ?, ?, 'then')`)
+      .run(id, FACTORY, slug, JSON.stringify(config));
   const push = (runId: string) => run(pushRun(deps, runId));
   const claim = async () => {
     const { job } = await run(claimRun.run(deps, { workerId: "w1" }));
@@ -87,7 +139,7 @@ const setup = async (config = defaultFactorifyConfig) => {
         `SELECT status, output_json, failure_json FROM run_activities WHERE run_id = ? AND activity_kind = 'attempt' AND attempt = ?`,
       )
       .get(runId, attempt);
-  return { ...testDb, push, claim, complete, row, spendOf, runCount, eventsOf, attemptRecord };
+  return { ...testDb, addArm, push, claim, complete, row, spendOf, runCount, eventsOf, attemptRecord };
 };
 
 /** Seconds a requeued run waits: from its requeue (updated_at) to not_before. */
@@ -97,10 +149,8 @@ const backoffSec = (row: Readonly<Record<string, SQLOutputValue>> | undefined): 
 describe("completeWorkerRun retries", () => {
   // @spec INV-DISPATCH-010
   it("requeues a retryable failure below max_attempts with the retry backoff and records the failure on the attempt", async () => {
-    const { push, claim, complete, row, spendOf, eventsOf, attemptRecord, db } = await setup();
-    db.raw
-      .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, config_json, updated_at) VALUES ('default', ?, 'default', '{}', 'then')`)
-      .run(FACTORY);
+    const { addArm, push, claim, complete, row, spendOf, eventsOf, attemptRecord, db } = await setup();
+    addArm("default");
     const arm = () => db.raw.prepare(`SELECT trials, successes, total_cost_millicents FROM bandit_arms WHERE id = 'default'`).get();
     const reward = () => db.raw.prepare(`SELECT reward_sum FROM bandit_arms WHERE id = 'default'`).get();
     await push("r1");
@@ -240,7 +290,7 @@ describe("completeWorkerRun retries", () => {
 
   // @spec INV-DISPATCH-010
   it("reads max_attempts from [retry]: a limit of one fails a retryable failure at once", async () => {
-    const config = mergeFactorifyConfig({ retry: { ...defaultFactorifyConfig.retry, maxAttempts: 1 } });
+    const config = { ...defaultFactorifyConfig, retry: { ...defaultFactorifyConfig.retry, maxAttempts: 1 } };
     const { push, claim, complete, row } = await setup(config);
     await push("r1");
     await claim();
@@ -278,10 +328,8 @@ describe("completeWorkerRun of a worker that stops", () => {
 
 describe("completeWorkerRun under a cancel request", () => {
   it("ends the run cancelled without counting a bandit trial, a success or a reward, whatever the attempt reports, and keeps its cost", async () => {
-    const { db, push, claim, complete, row } = await setup();
-    db.raw
-      .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, config_json, updated_at) VALUES ('default', ?, 'default', '{}', 'then')`)
-      .run(FACTORY);
+    const { db, addArm, push, claim, complete, row } = await setup();
+    addArm("default");
     const arm = () =>
       db.raw.prepare(`SELECT trials, successes, reward_sum, total_cost_millicents FROM bandit_arms WHERE id = 'default'`).get();
     const cancelWhileRunning = async (runId: string) => {
@@ -308,9 +356,7 @@ describe("completeWorkerRun under a cancel request", () => {
 describe("completeWorkerRun and failures that are not the stage's", () => {
   const withArm = async () => {
     const t = await setup();
-    t.db.raw
-      .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, config_json, updated_at) VALUES ('default', ?, 'default', '{}', 'then')`)
-      .run(FACTORY);
+    t.addArm("default");
     const arm = () => t.db.raw.prepare(`SELECT trials FROM bandit_arms WHERE id = 'default'`).get();
     const queue = () => t.db.raw.prepare(`SELECT status, consecutive_failures FROM queues WHERE id = 'default'`).get();
     return { ...t, arm, queue };
@@ -437,12 +483,8 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
 
 describe("runs created from a push or a topic proposal", () => {
   it("carry the pinned arm's id and settings, count as their own root and are at no step yet", async () => {
-    const { deps, db } = await setup();
-    db.raw
-      .prepare(
-        `INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at) VALUES ('arm_1', ?, 'bold', 'active', '{"tone":"bold"}', 'then')`,
-      )
-      .run(FACTORY);
+    const { deps, db, addArm } = await setup();
+    addArm("arm_1", "bold", { tone: "bold" });
     await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, armId: "bold", items: [{ runId: "pushed", title: "p", payloadJson: "{}" }] }));
     await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, armId: "auto", items: [{ runId: "sampled", title: "s", payloadJson: "{}" }] }));
     await run(proposeUniqueTopics(deps, "default", { factoryId: FACTORY, armId: "bold", topics: [{ title: "t", payloadJson: "{}" }] }));
@@ -456,12 +498,8 @@ describe("runs created from a push or a topic proposal", () => {
   });
 
   it("are shared out between the factory's active arms when they name none", async () => {
-    const { deps, db } = await setup();
-    for (const slug of ["bold", "calm"]) {
-      db.raw
-        .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at) VALUES (?, ?, ?, 'active', '{}', 'then')`)
-        .run(slug, FACTORY, slug);
-    }
+    const { deps, db, addArm } = await setup();
+    for (const id of ["bold", "calm"]) addArm(id);
     const titles = Array.from({ length: 6 }, (_, index) => ({ title: `item ${index}`, payloadJson: "{}" }));
     await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: titles }));
     await run(proposeUniqueTopics(deps, "default", { factoryId: FACTORY, topics: [{ title: "a topic", payloadJson: "{}" }] }));
@@ -470,6 +508,28 @@ describe("runs created from a push or a topic proposal", () => {
     expect(arms).toHaveLength(7);
     expect(new Set(arms)).toEqual(new Set(["bold", "calm"]));
   });
+});
+
+// @spec INV-DISPATCH-103
+it("has every run of a push on record, and the push itself, by the time it tells of the first", async () => {
+  const { db, deps } = await setup();
+  const created = "SELECT COUNT(*) AS n FROM factory_events WHERE event_type IN ('run_created', 'queue_batch_pushed')";
+  const onRecord: Array<SQLOutputValue | undefined> = [];
+  deps.bus.subscribe(() => onRecord.push(db.raw.prepare(created).get()?.["n"]));
+  await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: ["a", "b", "c"].map((title) => ({ title, payloadJson: "{}" })) }));
+  expect(new Set(onRecord)).toEqual(new Set([4]));
+});
+
+it("reads the last runs of the factory once for a push, however many items it holds", async () => {
+  const { db, deps, addArm } = await setup();
+  for (const id of ["bold", "calm", "dry"]) addArm(id);
+  const prepare = vi.spyOn(db.raw, "prepare");
+  await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: Array.from({ length: 12 }, (_, n) => ({ title: `item ${n}`, payloadJson: "{}" })) }));
+  const reads = prepare.mock.calls.filter(([statement]) => statement.startsWith('select "arm_id" from "factory_runs"'));
+  prepare.mockRestore();
+  expect(reads).toHaveLength(1);
+  // Each had its share, so what the push had already given out was counted too.
+  expect(db.raw.prepare("SELECT DISTINCT arm_id FROM factory_runs").all()).toHaveLength(3);
 });
 
 describe("the queue of a push or a topic proposal", () => {
@@ -650,11 +710,7 @@ describe("pushing an input that has already run", () => {
   /** Two arms of the factory, and pushes of one input that name them. */
   const withTwoArms = async () => {
     const test = await setup();
-    for (const slug of ["bold", "calm"]) {
-      test.db.raw
-        .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at) VALUES (?, ?, ?, 'active', '{}', 'then')`)
-        .run(`arm_${slug}`, FACTORY, slug);
-    }
+    for (const slug of ["bold", "calm"]) test.addArm(`arm_${slug}`, slug);
     const pushRivers = (armId?: string, runId?: string) =>
       test.deps.queueAndon.pushBatch("default", {
         factoryId: FACTORY,

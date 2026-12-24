@@ -48,6 +48,9 @@ const readAttachment = (req: IncomingMessage, filename: string | null) =>
 
 const RUN_ATTACHMENTS_PATH = /^\/v1\/runs\/([^/]+)\/attachments$/;
 
+/** Whether the body is a file, whose type says how large it may be. */
+export const isRunAttachmentUpload = (method: string, pathname: string): boolean => method === "POST" && RUN_ATTACHMENTS_PATH.test(pathname);
+
 /** POST /v1/runs/:runId/attachments, whose body is a file and so cannot go through the JSON use-case adapter. */
 export const handleRunAttachmentUpload = (
   ctx: HttpCtx,

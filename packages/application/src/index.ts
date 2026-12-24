@@ -2,7 +2,7 @@
 export * from "./platform/adapters";
 export { ATTACHMENT_ENDINGS, openR2ObjectStream, type R2S3Config, transferTimeoutMs } from "@domains/factory-runs";
 export * from "./workflows/artifacts";
-export { locateForWorker, receiveRunFile, type RunFileUpload } from "./workflows/run-files";
+export { locateForWorker, receiveRunFile } from "./workflows/run-files";
 export * from "./workflows/backup";
 export * from "./platform/config-store";
 export * from "./workflows/configured-queues";

@@ -1,15 +1,11 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./no-invented-types.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-const root = process.cwd();
 const filename = resolve(root, "packages/domains/notes/src/service.ts");
 const declared = [{ messageId: "declare" }];
 
-new RuleTester({ cwd: root }).run("no-invented-types", rule, {
+tester.run("no-invented-types", rule, {
   valid: [
     { filename, code: "let note: Note | undefined; class Store { notes: Array<Note> = []; }" },
     { filename, code: "const first = <A>(items: ReadonlyArray<A>): A | undefined => items[0];" },

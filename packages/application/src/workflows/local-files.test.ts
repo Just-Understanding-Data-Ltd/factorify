@@ -149,6 +149,20 @@ describe("moving finished files to R2", () => {
     expect(await t.served("old", "post.md")).toMatchObject({ kind: "local" });
   });
 
+  // @spec INV-WF-053
+  it("deletes what an upload that was cut short has left once nothing was written to it for a day, also where files stay on the disk", async () => {
+    const t = await setup({ moveLocalFilesToR2: false }, { r2: false });
+    t.addRun("open", "running", daysAgo(0));
+    t.addFile("open/attempt-1/post.md");
+    // An import gives a file the age of the one it copies before the file is whole.
+    utimesSync(t.addFile("open/attempt-1/.0b1c.part", "half", false), 1, 1);
+    t.addFile("open/notes/.0b1c.part", "mine", false);
+    await t.pass(later(22));
+    expect(t.onDisk()).toEqual(["open/attempt-1/.0b1c.part", "open/attempt-1/post.md", "open/notes/.0b1c.part"]);
+    await t.pass(later(46));
+    expect(t.onDisk()).toEqual(["open/attempt-1/post.md", "open/notes/.0b1c.part"]);
+  });
+
   // @spec INV-WF-051
   it("leaves open runs, their relatives, runs closed lately and what is no run's file", async () => {
     // A full disk, so that age protects nothing.

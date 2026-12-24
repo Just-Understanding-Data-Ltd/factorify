@@ -1,14 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./no-generic-services.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-const root = process.cwd();
 const filename = resolve(root, "packages/domains/notes/src/service.ts");
 
-new RuleTester({ cwd: root }).run("no-generic-services", rule, {
+tester.run("no-generic-services", rule, {
   valid: [
     'import { Context } from "effect"; class Notes extends Context.Service<Notes, { a: 1 }>()("Notes") {}',
     'import { Context } from "effect"; class Notes extends Context.Service<Notes, { get: <A>(a: A) => A }>()("Notes") {}',

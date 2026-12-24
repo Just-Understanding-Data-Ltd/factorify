@@ -5,7 +5,7 @@ import { describe, it } from "vitest";
 import { ShowNode } from "../../components/shared/graph-canvas";
 import type { WorkflowHierarchyData } from "../../lib/types";
 import { anyAnswer, button } from "../../testing";
-import { article, waitingRun, workflowRunData } from "../../testing/fixtures";
+import { article, attempt, entry, waitingRun, workflowRunData } from "../../testing/fixtures";
 import { EntryGraph, EntryGraphEvents } from "./components/entry-graph-view";
 import { showRow, ShowRow } from "./components/history-table";
 import { FoldGraphCommand, ResumeRunCommand } from "./queries";
@@ -23,6 +23,11 @@ describe("the graph over the entries of a run", () => {
 
   it("draws each entry that still counts, and says which one is picked", () => {
     graph(null).expect(attr("data-graph-node")).toHaveCount(5).expect(picked).toBeAbsent().click(step("draft-1")).emitted(EntryGraphEvents.Picked({ name: "draft-1" }));
+  });
+
+  it("has a name, for who cannot see it", () => {
+    const steps = HtmlLocator.role("group", { name: "Steps of the run" });
+    graph(null).expect(step("draft-1").pipe(Locator.inside(steps))).toExist();
   });
 
   it("marks the entry that is selected in the list, and none for one that the run forgot", () => {
@@ -96,6 +101,16 @@ describe("the entries of a run", () => {
   it("open at the step of a link once, and not again as the run goes on", () => {
     const linked = open(waitingRun, { stage: "draft-1" }).resolve(ShowRow, undefined);
     linked.click(row("draft-1@5")).loaded("hierarchy", waitingRun).expect(selected).toBeAbsent().expect(text("The second draft")).toBeAbsent();
+  });
+
+  // A step for another worker begins an attempt too, and once looked like one that had failed.
+  it("mark the number of an attempt that came after one that failed, and no other", () => {
+    const marked = (status: string) => {
+      const activities = [attempt(1, "08:00", "08:20", { status }), attempt(2, "09:00", null)];
+      return open({ ...workflowRunData([entry("facts", 1, 2), entry("render", 3, null, { attempt: 2 })]), activities }).expect(row("render@3")).toHaveText(/running\s*2/).expect(attr("title", "An attempt before this one failed"));
+    };
+    for (const wentWell of ["completed", "cancelled"]) marked(wentWell).toBeAbsent();
+    for (const failed of ["failed", "timed_out"]) marked(failed).toHaveText("2");
   });
 
   it("are shown from elsewhere on the page", () => {

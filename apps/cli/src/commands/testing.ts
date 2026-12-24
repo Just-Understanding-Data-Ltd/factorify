@@ -2,11 +2,29 @@
 import { articleWorker, boot, postJson } from "@factorify/control-plane/testing";
 import { must } from "@factorify/testing/testing";
 import { runFactorifyCli } from "../factorify-cli";
+import type { Machine } from "../machine/machine";
+import type { Settings } from "../machine/processes";
 
 export const VERSION = "1.4.0+0a1b2c3";
 
 /** What took a few seconds on a busy machine took a moment. */
 export const inAMoment = (text: string): string => text.replace(/\b[1-9] seconds?\b/g, "a moment");
+
+/** The CLI on a machine, whose shell has these settings. Everything that is typed begins with `first`. */
+export const cliOn = (machine: Machine, env: Settings, ...first: ReadonlyArray<string>) => {
+  /** A command under way: what it printed so far, and how it ends. */
+  const running = (...rest: ReadonlyArray<string>) => {
+    const stopping = new AbortController();
+    const lines: Array<string> = [];
+    const done = runFactorifyCli([...first, ...rest], { machine, env, print: (line) => void lines.push(line), stop: stopping.signal });
+    return { lines, done, stop: () => stopping.abort() };
+  };
+  const cli = async (...rest: ReadonlyArray<string>) => {
+    const { lines, done } = running(...rest);
+    return { ...(await done), lines };
+  };
+  return { running, cli };
+};
 
 /** The control plane, closed with the test. */
 export const open = async (options: Parameters<typeof boot>[0] = {}) => {

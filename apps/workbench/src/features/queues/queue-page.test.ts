@@ -28,9 +28,9 @@ describe("the queue", () => {
 
   it("has a tab for each way a run can stand, and opens on those that wait for you", () => {
     const tabs = role("group", { name: "Where they stand" });
-    open().expect(tabs).toHaveText(/^\s*Waiting for you\s*Running\s*Queued\s*Paused or failed\s*Passed\s*All\s*$/)
-      .expect(button("Waiting for you")).toHaveAttribute("aria-pressed", "true").expect(button("Queued")).toHaveAttribute("aria-pressed", "false");
-    open({ bucket: "queued" }).expect(button("Waiting for you")).toHaveAttribute("aria-pressed", "false").expect(button("Queued")).toHaveAttribute("aria-pressed", "true");
+    open().expect(tabs).toHaveText(/^\s*Waiting for you\s*Running\s*Queued or waiting\s*Paused or failed\s*Passed\s*All\s*$/)
+      .expect(button("Waiting for you")).toHaveAttribute("aria-pressed", "true").expect(button("Queued or waiting")).toHaveAttribute("aria-pressed", "false");
+    open({ bucket: "queued" }).expect(button("Waiting for you")).toHaveAttribute("aria-pressed", "false").expect(button("Queued or waiting")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("offers no review of a run that is still being made", () => {
@@ -44,7 +44,7 @@ describe("the queue", () => {
   it("says that nothing is there in the words of the tab", () => {
     const empty = (props: Partial<typeof later>) => open(props).loaded("runs", { ...runsPage, runs: [], totalCount: 0 });
     empty({}).expect(text("Nothing waits for you")).toExist();
-    empty({ bucket: "queued" }).expect(text("No run is queued")).toExist();
+    empty({ bucket: "queued" }).expect(text("No run is queued or waiting")).toExist();
     empty({ bucket: "queued", q: "moon" }).expect(text("No run matches these filters")).toExist();
   });
 
@@ -70,7 +70,16 @@ describe("the queue", () => {
 
   it("offers to try again when the runs could not be read", () => {
     HtmlScene.start(QueuePage, {}).loaded("factories", factories).loadFailed("runs", busy)
-      .expect(text("Busy")).toExist().click(button("Retry")).expectHas(refresh("queue"));
+      .expect(text("Busy")).toExist().click(button("Try again")).expectHas(refresh("queue"));
+  });
+
+  // One read that failed took the whole list away, with the place in it.
+  it("keeps the runs when they could not be read again, and says so above them", () => {
+    open().loadFailed("runs", busy)
+      .expect(row("Tides")).toExist().expect(role("alert")).toHaveText(/could not be read again: Busy/)
+      .click(button("Try again")).expectHas(refresh("queue"))
+      .loaded("runs", { ...runsPage, runs: [], totalCount: 0 }).expect(role("alert")).toBeAbsent()
+      .loadFailed("runs", busy).expect(text("Nothing waits for you")).toExist().expect(role("alert")).toExist();
   });
 
   describe("starting runs from a CSV", () => {
@@ -103,6 +112,15 @@ describe("the queue", () => {
         .expect(form).toBeAbsent();
       typed().click(start).resolve(PushCsvCommand, { ...answer, enqueued: ["run_7"], skippedDuplicates: 0, duplicateRunIds: [] })
         .sent(ToastProvider, toast.success({ id: "queue-csv", title: "1 run queued" }));
+    });
+
+    // They were thrown away with the lines that had been sent.
+    it("keeps the lines that were typed while the others were sent", () => {
+      const sent = () => typed().click(start).keepPending(PushCsvCommand);
+      sent().type(label("Lines"), "title\nOne\nTwo\nThree").resolve(PushCsvCommand, answer).expect(form).toExist().expect(label("Lines")).toHaveValue("title\nTwo\nThree").expect(start).toBeDisabled(false);
+      // What was sent has been changed, so nobody can tell which lines are new. One that was sent starts no second run.
+      sent().type(label("Lines"), "title\nOnes").resolve(PushCsvCommand, answer).expect(label("Lines")).toHaveValue("title\nOnes");
+      sent().type(label("Lines"), "title\nOne\n").resolve(PushCsvCommand, answer).expect(form).toBeAbsent();
     });
 
     it("stays open with what was typed when no run was started, and says why", () => {

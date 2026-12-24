@@ -6,7 +6,7 @@ import { run } from "@factorify/testing/testing";
 import { applyApproval, setApproval } from "../../features/factories/use-cases";
 import { cancelRun } from "../../features/runs/run-control";
 import { registerVerticalPlugin } from "../plugins";
-import { factory, failed, t, useWorkflowTest } from "./testing";
+import { factory, failed, review, t, useWorkflowTest } from "./testing";
 
 useWorkflowTest();
 beforeEach(() =>
@@ -15,7 +15,6 @@ beforeEach(() =>
 
 const closings = (runId: string) =>
   t.db.orm.select().from(runClosings).all().filter((row) => row.run_id === runId).map(({ closing, status, approved_by }) => `${closing} ${status} ${approved_by}`);
-const review = (name: string) => ({ kind: "review", name }) as const;
 
 describe("how the work of a run was approved", () => {
   // @spec INV-DUR-074

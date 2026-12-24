@@ -5,24 +5,30 @@
  * leaves one alone that is at work, and tells people when one ended and left something for them to do.
  */
 import { runsWithConversation } from "@domains/agents";
+import { waitsForYou } from "@domains/audit";
 import {
-  asksWithin,
   factoriesWithLaunch,
   type FactoryRow,
+  type FactoryStopRow,
   findSupervisor,
+  isAskOpen,
+  lastLooks,
   listLaunches,
   lookedUntil,
   openStop,
   saveSupervisor,
   type SupervisorRow,
   supervisorOf,
+  trialOf,
 } from "@domains/factories";
 import {
   appendFactoryEvent,
   cancelRunInTransaction,
   type FactoryEventEnvelope,
   type FactoryRunRow,
+  findRun,
   findRunRow,
+  isMade,
   isTerminalRunStatus,
   makeFactoryEventEnvelope,
   type Span,
@@ -33,15 +39,19 @@ import { everyMs, type SupervisorSettings } from "@factorify/sdk/factory-setting
 import { supervisorPlugin } from "@factorify/supervisor";
 import { codeCapability, type LaunchInput, type News, SUPERVISOR_FACTORY_ID, SUPERVISOR_QUEUE_ID } from "@factorify/supervisor/launch";
 import { Cause, Effect } from "effect";
+import type { Finding } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { duration, oneLine, sentence, START_WORKER } from "../../platform/words";
 import { announceBuiltInRun, type BuiltIn, insertBuiltInRun } from "../built-in-run";
 import { closingOf } from "../closing";
-import { notify } from "../notify";
-import { newsOf } from "./news";
+import { diagnoseRun } from "../diagnosis/run-diagnosis";
+import { LEFT_STOPPED } from "../factory-stops";
+import { type Notice, notify } from "../notify";
+import { MESSAGE } from "./held";
+import { NEWS_DEPS, newsOf, trialInLine } from "./news";
 import { workersWithCode } from "./workers";
 
-export const SUPERVISION_DEPS = ["db", "factoryDefinitions", "annotations", "alerts", "notifier", "configStore", "auditLog", "instrumentation", "bus"] as const;
+export const SUPERVISION_DEPS = [...NEWS_DEPS, "factoryDefinitions", "alerts", "notifier", "auditLog", "bus"] as const;
 type Deps = Pick<ControlPlaneDeps, (typeof SUPERVISION_DEPS)[number]>;
 
 /** Whoever does something here that no person asked for. */
@@ -54,8 +64,8 @@ const LAUNCHES: BuiltIn = { plugin: supervisorPlugin, factoryId: SUPERVISOR_FACT
 const RECENT_LAUNCHES = 20;
 /** Runs that wait or are under way for this many times `every`, while nobody looked, are worth a look themselves. */
 const STILL_AFTER = 4;
-/** A launch that no worker takes for this long is told of. */
-const UNSERVED_MS = 15 * 60_000;
+/** What keeps a launch in line for this long is told, and so is what keeps a run there that a supervisor sent back. */
+const HELD_UP_MS = 15 * 60_000;
 
 const HOUR = 60;
 const DAY = 24 * HOUR;
@@ -91,9 +101,31 @@ interface Looked {
   readonly settings: SupervisorSettings | undefined;
 }
 
-/** When it looks next, for the end of a sentence. */
+/** When it looks next, for the end of a sentence that people may read after they have turned it off. */
 const nextLook = ({ settings }: Looked, { is_on, next_look_at }: SupervisorRow, now: Date): string | undefined =>
-  settings && is_on ? `in ${duration(Date.parse(next_look_at) - now.getTime())}` : undefined;
+  settings && is_on ? `in ${duration(Date.parse(next_look_at) - now.getTime())}, unless it is turned off` : undefined;
+
+const DO_NOT_WAIT = "Start the factory yourself if you do not want to wait.";
+
+/**
+ * Say that a factory stays stopped after its supervisor, which had stopped it, went away. Nobody has to do anything when that
+ * looks `again` by itself; otherwise the factory waits for a person.
+ */
+const tellStaysStopped = (
+  deps: Deps,
+  { factoryId, name }: Pick<Looked, "factoryId" | "name">,
+  { reason }: FactoryStopRow,
+  { how, again, runId, key }: { readonly how: string; readonly again?: string | undefined; readonly runId?: string; readonly key: string },
+) =>
+  notify(deps, {
+    factoryId,
+    runId,
+    kind: LEFT_STOPPED,
+    title: `"${name}" stays stopped`,
+    detail: `Its supervisor had stopped it (${reason}), and ${how}. ${again ? `It looks again ${again}. ${DO_NOT_WAIT}` : "Nobody looks after it now, so start the factory yourself once that is put right."}`,
+    needsYou: again === undefined,
+    once: { key, minutes: ONCE },
+  });
 
 /**
  * Tell people what a launch that has ended leaves them. The keys name the launch or the stop, so a control plane that
@@ -113,32 +145,42 @@ const tellOfEnd = (deps: Deps, looked: Looked, supervisor: SupervisorRow, { run,
         title: `The supervisor of "${name}" broke off`,
         detail: `${sentence(ending.why)}${left ? " The factory is stopped meanwhile." : ""}${again ? ` It is started again ${again}.` : ""}`,
         needsYou: true,
-        once: { key: `supervisor_failed:${factoryId}`, minutes: 12 * HOUR },
+        // That the factory is stopped as well is something else to tell than that nobody looks after it.
+        once: { key: `supervisor_failed:${left?.id ?? factoryId}`, minutes: 12 * HOUR },
       });
       return;
     }
     if (!left) return;
+    const staysStopped = (how: string) => tellStaysStopped(deps, looked, left, { how, again, runId: run.id, key: `supervisor_ended:${run.id}` });
     if (ending) {
-      yield* notify(deps, {
-        ...about,
-        kind: "supervisor_left_stopped",
-        title: `"${name}" stays stopped`,
-        detail: `Its supervisor had stopped it (${left.reason}), and was ended before it was done. ${again ? `It looks again ${again}. Start the factory yourself if you do not want to wait.` : "Nobody looks after it now, so start the factory yourself once that is put right."}`,
-        needsYou: again === undefined,
-        once: { key: `supervisor_ended:${run.id}`, minutes: ONCE },
-      });
+      yield* staysStopped("was ended before it was done");
       return;
     }
-    const told = (yield* deps.alerts.list({ factoryId })).some((alert) => alert.run_id === run.id && alert.needs_you === 1);
+    const told = (yield* deps.alerts.list({ factoryId })).some((alert) => alert.kind === MESSAGE && alert.run_id === run.id && alert.needs_you === 1);
     if (told) return;
+    const trial = yield* attempt("get", () => trialOf(deps.db.orm, left));
+    if (trial && !isMade(trial)) {
+      yield* staysStopped(`run "${trial.runId}" is still being made again to show whether that is put right`);
+      return;
+    }
     yield* notify(deps, {
       ...about,
-      kind: "supervisor_left_stopped",
+      kind: LEFT_STOPPED,
       title: `"${name}" is stopped and needs you`,
-      detail: `Its supervisor stopped it and could not put it right: ${sentence(left.reason)}`,
+      detail: `Its supervisor stopped it and leaves it stopped: ${sentence(left.reason)}`,
       needsYou: true,
       once: { key: `supervisor_left_stopped:${left.id}`, minutes: ONCE },
     });
+  });
+
+/** Say that a factory which its supervisor had stopped waits for a person from now on, as that supervisor was turned off while it was away. */
+export const tellOfTurnedOff = (deps: Deps, factoryId: string) =>
+  Effect.gen(function* () {
+    const stop = yield* attempt("get", () => openStop(deps.db.orm, factoryId));
+    if (stop?.stopped_by !== "supervisor") return;
+    if ((yield* deps.alerts.list({ factoryId })).some((alert) => alert.kind === LEFT_STOPPED && waitsForYou(alert))) return;
+    const name = (yield* deps.factoryDefinitions.find(factoryId))?.name ?? factoryId;
+    yield* tellStaysStopped(deps, { factoryId, name }, stop, { how: "was turned off", key: `supervisor_turned_off:${stop.id}` });
   });
 
 /** Deal with the end of a launch, if it has ended, and answer how the supervisor stands then. */
@@ -162,29 +204,38 @@ const settle = (deps: Deps, looked: Looked, supervisor: SupervisorRow, now: Date
     return isSaved ? settled : supervisor;
   });
 
+/** How a run stands that is still being made. Whether the one made again is among those that the news names says nothing: they are only some. */
+const NOT_MADE_YET: ReadonlyArray<string> = ["queued", "running", "sleeping", "paused"];
+
 /** Why there is nothing to look at, or undefined when there is. */
 const whyNothingToLookAt = ({ made, remarks, queued, underWay, stopped }: News, { since, until }: Span, every: number): string | undefined => {
   if (made.length > 0 || remarks.length > 0) return undefined;
-  const isStuck = queued + underWay.length > 0 && Date.parse(until) - Date.parse(since) >= STILL_AFTER * every;
-  if (isStuck && !stopped) return undefined;
+  // While it keeps the factory stopped itself, only the run that it sent back is to get on.
+  const { madeAgain } = stopped?.by === "you" ? stopped : {};
+  const isTried = madeAgain !== undefined && NOT_MADE_YET.includes(madeAgain.status);
+  const isWaiting = stopped ? isTried : queued + underWay.length > 0;
+  if (isWaiting && Date.parse(until) - Date.parse(since) >= STILL_AFTER * every) return undefined;
   return stopped ? "The factory is stopped, and nothing is new" : "Nothing is new since the last look";
 };
 
 /** Start it, in the caller's transaction. */
 const launch = (deps: Pick<Deps, "db">, { id: factoryId, name: factoryName }: FactoryRow, supervisor: SupervisorSettings, cutShort: LaunchInput["cutShort"], now: Date) => {
   const { orm } = deps.db;
-  const recent = listLaunches(orm, factoryId, RECENT_LAUNCHES).map(({ id }) => id);
+  const at = now.toISOString();
+  const recent = listLaunches(orm, factoryId, RECENT_LAUNCHES, at).map(({ id }) => id);
   const talked = runsWithConversation(orm, recent);
-  const goesOnFrom = recent.find((id) => talked.has(id));
+  // An agent that keeps no conversation of its own has no name for one, and is told what was said in the last look.
+  const [last] = lastLooks(orm, factoryId, 1, at);
+  const goesOnFrom = recent.find((id) => talked.has(id) || id === last?.launchId);
   const input: LaunchInput = { factoryId, factoryName, supervisor, ...(goesOnFrom === undefined ? {} : { goesOnFrom }), ...(cutShort ? { cutShort } : {}) };
   return insertBuiltInRun(deps.db, LAUNCHES, { title: `Look after ${factoryName}`, input, requiredCapabilities: [codeCapability(factoryId)], now });
 };
 
 /** How the last launch ended when it was cut short, which the next one is told. */
-const lastCutShort = (deps: Deps, factoryId: string): Effect.Effect<LaunchInput["cutShort"], ControlPlaneError> =>
+const lastCutShort = (deps: Deps, factoryId: string, now: Date): Effect.Effect<LaunchInput["cutShort"], ControlPlaneError> =>
   Effect.gen(function* () {
     const last = yield* attempt("get", () => {
-      const [newest] = listLaunches(deps.db.orm, factoryId, 1);
+      const [newest] = listLaunches(deps.db.orm, factoryId, 1, now.toISOString());
       return newest && findRunRow(deps.db.orm, newest.id);
     });
     if (last === undefined || last.status === "passed" || !isTerminalRunStatus(last.status)) return undefined;
@@ -192,20 +243,62 @@ const lastCutShort = (deps: Deps, factoryId: string): Effect.Effect<LaunchInput[
     return { by: by === "person" ? "person" : "failure", at, why };
   });
 
-/** Say that no worker takes up a launch, once a day while that is so. */
-const tellWhenUnserved = (deps: Deps, { factoryId, name }: Looked, run: FactoryRunRow, now: Date) =>
+interface HeldUp extends Pick<Notice, "runId" | "kind" | "title"> {
+  readonly detail: (waited: string) => string;
+  readonly key: string;
+}
+
+const inWords = (findings: ReadonlyArray<Finding>): string => findings.map(({ text, todo }) => (todo === undefined ? text : `${text} ${todo}`)).join(" ");
+
+/**
+ * Tell people what keeps a run in line for long that a supervisor needs: the one that it sent back, or its own launch.
+ * Once for each time, however long it goes on, as when the code of the factory is gone.
+ */
+const tellWhenHeldUp = (deps: Deps, { factoryId, name }: Looked, launched: ReturnType<typeof findRun>, now: Date) =>
   Effect.gen(function* () {
-    const waited = now.getTime() - Date.parse(run.updated_at);
-    if (run.status !== "queued" || waited < UNSERVED_MS) return;
-    if (workersWithCode(deps.db.orm, factoryId).length > 0) return;
-    yield* notify(deps, {
-      factoryId,
-      runId: run.id,
-      kind: "supervisor_waits",
-      title: `Nobody looks after "${name}"`,
-      detail: `Its supervisor has waited for ${duration(waited)}, because no online worker has the code of "${factoryId}". Start one: ${START_WORKER}`,
-      needsYou: true,
-      once: { key: `supervisor_waits:${factoryId}`, minutes: DAY },
+    const tell = (since: string, { detail, key, ...notice }: HeldUp) => {
+      const waited = now.getTime() - Date.parse(since);
+      return waited < HELD_UP_MS ? Effect.void : notify(deps, { factoryId, ...notice, detail: detail(duration(waited)), needsYou: true, once: { key, minutes: ONCE } });
+    };
+
+    const trial = yield* trialInLine(deps, factoryId);
+    // What is over by itself, or only a matter of its turn, needs nobody.
+    const inItsWay = trial?.findings.filter(({ todo, until }) => todo !== undefined && until === undefined) ?? [];
+    if (trial && inItsWay.length > 0) {
+      const { id: runId, updated_at: since } = trial.run;
+      yield* tell(since, {
+        runId,
+        kind: LEFT_STOPPED,
+        title: `"${name}" stays stopped for want of a worker`,
+        detail: (waited) => `Its supervisor had run "${runId}" made again to see whether all is well, and no worker has taken that up for ${waited}. ${inWords(inItsWay)}`,
+        key: `supervisor_untried:${runId}:${since}`,
+      });
+    }
+
+    if (launched?.status !== "queued") return;
+    const { id: runId, updated_at: since } = launched;
+    if (workersWithCode(deps.db.orm, factoryId).length === 0) {
+      yield* tell(since, {
+        runId,
+        kind: "supervisor_waits",
+        title: `Nobody looks after "${name}"`,
+        detail: (waited) =>
+          `Its supervisor has waited for ${waited}, because no online worker has the code of "${factoryId}". If one is running, its log says why that code did not load. Otherwise start one: ${START_WORKER}`,
+        key: `supervisor_waits:${runId}:${since}`,
+      });
+      return;
+    }
+    const stop = yield* attempt("get", () => openStop(deps.db.orm, factoryId));
+    if (stop?.stopped_by !== "supervisor") return;
+    const { findings } = yield* diagnoseRun(deps, launched);
+    if (findings.some(({ code }) => code === "next_in_line")) return;
+    // One whose agent has no room asks again every few minutes, and is put back in line each time.
+    yield* tell(findings.find(({ code }) => code === "provider_full")?.since ?? since, {
+      runId,
+      kind: LEFT_STOPPED,
+      title: `"${name}" stays stopped, because its supervisor cannot go on`,
+      detail: (waited) => `Its supervisor had stopped it (${stop.reason}), and has not been able to go on for ${waited}. ${inWords(findings)} ${DO_NOT_WAIT}`,
+      key: `supervisor_held_up:${stop.id}:${runId}`,
     });
   });
 
@@ -240,25 +333,23 @@ export const attendFactory = (deps: Deps, factoryId: string, now: Date): Effect.
     const at = now.toISOString();
     const every = everyMs(settings.every);
     // What happens at this very instant is new to it.
-    const current: SupervisorRow = before ?? { factory_id: factoryId, is_on: true, first_seen_at: from(now, -1), next_look_at: from(now, every), launch_id: null, not_started: null, updated_at: at };
+    const justNow = from(now, -1);
+    // A clock that was ahead may have dated any of its times. None of them holds it up once that is put right.
+    const current: SupervisorRow = before
+      ? { ...before, first_seen_at: before.first_seen_at < justNow ? before.first_seen_at : justNow }
+      : { factory_id: factoryId, is_on: true, first_seen_at: justNow, next_look_at: from(now, every), launch_id: null, not_started: null, updated_at: at };
     // A shorter `every` counts at once.
     const due = Math.min(Date.parse(current.next_look_at), now.getTime() + every);
     const { span, isAsked, open } = yield* attempt("get", () => {
-      const of: Span = { since: lookedUntil(orm, factoryId) ?? current.first_seen_at, until: at };
-      const [newest] = listLaunches(orm, factoryId, 1);
-      return {
-        span: of,
-        // One that was asked for before the newest launch began is that one's to answer.
-        isAsked: asksWithin(orm, factoryId, of).some((ask) => newest === undefined || ask.at > newest.createdAt),
-        open: openLaunch === null ? undefined : findRunRow(orm, openLaunch),
-      };
+      const of: Span = { since: lookedUntil(orm, factoryId, at) ?? current.first_seen_at, until: at };
+      return { span: of, isAsked: isAskOpen(orm, factoryId, of), open: openLaunch === null ? undefined : findRun(orm, openLaunch) };
     });
     const isTime = current.is_on && now.getTime() >= due;
     const next_look_at = isTime ? nextAfter(due, every, now.getTime()) : new Date(due).toISOString();
 
-    if (open) yield* tellWhenUnserved(deps, looked, open, now);
+    yield* tellWhenHeldUp(deps, looked, open, now);
     const isIdle = open === undefined && (isTime || isAsked);
-    const cutShort = isIdle ? yield* lastCutShort(deps, factoryId) : undefined;
+    const cutShort = isIdle ? yield* lastCutShort(deps, factoryId, now) : undefined;
     const whyNot = isIdle && !isAsked && !cutShort ? whyNothingToLookAt(yield* newsOf(deps, factoryId, span), span, every) : undefined;
     const isWoken = isAsked && open?.status === "sleeping";
     const not_started = isTime || isIdle ? (whyNot ?? null) : current.not_started;

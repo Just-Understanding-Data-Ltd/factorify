@@ -109,6 +109,8 @@ export const makeQueueKeeper = (
   let load: HostLoad | undefined;
   /** The tasks of the machine's other workers, as last read. */
   let others = machine.others();
+  /** Settled when the worker is stopped: from then on no run begins a step here. */
+  const ending = Deferred.makeUnsafe<void>();
 
   const ownTasks = () => [...holding].map(([{ queues }, sinceMs]) => ({ queues, sinceMs }));
   const ownQueues = () => ownTasks().flatMap((task) => task.queues);
@@ -309,10 +311,17 @@ export const makeQueueKeeper = (
       };
       return {
         room: (needs: ReadonlyArray<string>, wait: boolean): Effect.Effect<"taken" | "elsewhere", never, Scope.Scope> =>
-          Effect.acquireRelease(
-            Effect.sync(() => goOn(needs)),
-            (mine) => Effect.sync(() => mine && keep(mine.step, mine.sinceMs)),
-          ).pipe(Effect.flatMap((mine) => (mine ? Effect.succeed("taken" as const) : takeRoom(needs, wait, run, onEnd)))),
+          Effect.suspend(() =>
+            Deferred.isDoneUnsafe(ending)
+              ? Effect.succeed("elsewhere" as const)
+              : Effect.acquireRelease(
+                  Effect.sync(() => goOn(needs)),
+                  (mine) => Effect.sync(() => mine && keep(mine.step, mine.sinceMs)),
+                ).pipe(
+                  Effect.flatMap((mine) => (mine ? Effect.succeed("taken" as const) : takeRoom(needs, wait, run, onEnd))),
+                  Effect.raceFirst(Effect.as(Deferred.await(ending), "elsewhere" as const)),
+                ),
+          ),
         /** The run asks for no more. */
         end: () => letGo([...kept]),
       };
@@ -342,6 +351,8 @@ export const makeQueueKeeper = (
       takesRuns = false;
       startThoseThatMay();
     },
+    /** The worker stops. What a run began now would be cut off with it, so each goes on elsewhere from its next step. */
+    beginNoStep: () => Deferred.doneUnsafe(ending, Effect.void),
     /** A provider refused work that ran in these queues. */
     rateLimited: (capabilities: ReadonlyArray<string>) => {
       for (const queue of queuesOf(capabilities)) {

@@ -34,11 +34,25 @@ export const RowArrow = <Msg>(h: Html.H<Msg>, open: boolean, of: string) =>
     .attrs({ type: "button", "aria-expanded": `${open}`, "aria-label": `Details of ${of}` })
     .children(Chevron(h, open));
 
+/** How many attempts there were by then. It stands out where one of them failed: a review begins an attempt too, and nothing went wrong then. */
+export const AttemptCount = <Msg>(h: Html.H<Msg>, count: number, afterFailure: boolean) =>
+  h.span.class(afterFailure ? "text-amber-300" : "text-muted-foreground").attrs(afterFailure ? { title: "An attempt before this one failed" } : {}).children(String(count));
+
 export const UnfinishedButton = <Msg>(h: Html.H<Msg>, only: boolean, onToggle: Msg) =>
   Button(h, { variant: only ? "default" : "outline", size: "xs" }).attr("aria-pressed", `${only}`).on("click", onToggle).children("Pending or failed");
 
 export const OrderButton = <Msg>(h: Html.H<Msg>, newestFirst: boolean, onToggle: Msg) =>
   Button(h, { variant: "outline", size: "xs" }).on("click", onToggle).children(newestFirst ? "Newest first" : "Oldest first");
+
+/** For a column that is not shown where the table has too little room for it. What an open row says has it too. */
+export const ROOMY = "hidden @2xl:table-cell";
+export const WIDE = "hidden @5xl:table-cell";
+
+/** Makes the cells of a row, each with the classes that it has besides. */
+export const cellsOf =
+  <Msg>(h: Html.H<Msg>) =>
+  (...classes: ReadonlyArray<string>) =>
+    TableCell(h, { class: cn("text-xs tabular-nums", ...classes) });
 
 /** What a column is called: nothing for the one with the arrow. Its class is that of its cells, where they do not always show. */
 type Column = string | { readonly name: string; readonly class: string };

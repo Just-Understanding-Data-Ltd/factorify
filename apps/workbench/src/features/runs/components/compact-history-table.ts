@@ -4,13 +4,12 @@ import { CopyableId } from "@wb/components/shared/copyable-id";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
 import { EmptyNote } from "@wb/components/ui/empty";
-import { TableCell, TableRow } from "@wb/components/ui/table";
-import { HistoryTable, OrderButton, RowArrow, UnfinishedButton } from "@wb/features/runs/components/history-table";
+import { TableRow } from "@wb/components/ui/table";
+import { AttemptCount, cellsOf, HistoryTable, OrderButton, ROOMY, RowArrow, UnfinishedButton, WIDE } from "@wb/features/runs/components/history-table";
 import type { CompactActivityGroup } from "@wb/features/runs/workflow-history";
 import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { BotIcon, GitBranchIcon } from "@wb/lib/icons";
-import { cn } from "@wb/lib/utils";
 
 const CATEGORIES: ReadonlyArray<{ readonly id: string; readonly label: string }> = [
   { id: "all", label: "All" },
@@ -20,10 +19,6 @@ const CATEGORIES: ReadonlyArray<{ readonly id: string; readonly label: string }>
   { id: "approval", label: "Approval" },
 ];
 const kindOf = (category: string): string => CATEGORIES.find(({ id }) => id === category)?.label ?? category;
-
-/** Not shown where the table has too little room for them. */
-const ROOMY = "hidden @2xl:table-cell";
-const WIDE = "hidden @5xl:table-cell";
 
 /** What a run from before workflows were code did. It is over, so there is nothing to do with it but read. */
 export const CompactHistoryTable = <Msg>(
@@ -48,7 +43,7 @@ export const CompactHistoryTable = <Msg>(
     return true;
   });
   const ordered = opts.sortDesc ? [...filtered].reverse() : filtered;
-  const cell = (extra = "") => TableCell(h, { class: cn("text-xs tabular-nums", extra) });
+  const cell = cellsOf(h);
 
   return h.div.class("space-y-3").children(
     h.div.class("flex flex-wrap items-center justify-between gap-2").children(
@@ -78,7 +73,7 @@ export const CompactHistoryTable = <Msg>(
           openIds: opts.expandedIds,
           row: (g, { id, open }) => {
             const { childRunId } = g;
-            const opener = (extra = "") => cell(cn("cursor-pointer", extra)).on("click", () => opts.onToggleRow(id));
+            const opener = (...classes: ReadonlyArray<string>) => cell("cursor-pointer", ...classes).on("click", () => opts.onToggleRow(id));
             return TableRow(h)
               .key(id)
               .children(
@@ -87,12 +82,12 @@ export const CompactHistoryTable = <Msg>(
                   h.div.class("font-medium").children(g.name),
                   g.stageId === g.name ? null : h.div.class("text-[11px] text-muted-foreground").children(g.stageId),
                 ),
-                cell(cn(ROOMY, "text-muted-foreground")).children(kindOf(g.category)),
+                cell(ROOMY, "text-muted-foreground").children(kindOf(g.category)),
                 cell().children(StatusBadge(h, g.status)),
-                cell(cn(WIDE, g.totalAttempts > 1 ? "text-amber-300" : "text-muted-foreground")).children(String(g.totalAttempts)),
-                cell(cn(WIDE, "font-mono text-muted-foreground")).children(g.workerId ?? "-"),
+                cell(WIDE).children(AttemptCount(h, g.totalAttempts, g.isAfterFailure)),
+                cell(WIDE, "font-mono text-muted-foreground").children(g.workerId ?? "-"),
                 cell(ROOMY).children(g.completedAt === null ? "-" : fmtDuration(g.durationMs)),
-                cell(cn(WIDE, "text-muted-foreground")).children(fmtShortTime(g.startedAt)),
+                cell(WIDE, "text-muted-foreground").children(fmtShortTime(g.startedAt)),
                 cell().children(
                   h.div.class("inline-flex items-center gap-1.5").children(
                     childRunId

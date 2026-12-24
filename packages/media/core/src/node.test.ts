@@ -2,10 +2,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { run, serve, tempDir } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
 import { makeMedia, type MediaSite } from "./node";
-import { type JobProgress, type MediaProvider, MediaProviderError } from "./provider";
+import { type JobProgress, type MediaOutput, type MediaProvider, MediaProviderError } from "./provider";
 import type { MediaRequest, ReferenceFile } from "./request";
 import { type Behaviour, fakeMedia, fakeVideo, mediaProviderContract, memoryNotes, testSite, tinyFile } from "./testing";
 
@@ -119,19 +120,16 @@ describe("a job at a provider that answers at once", () => {
 });
 
 describe("a file that cannot be saved", () => {
+  /** The fake, but what it hands over is this. */
+  const sending = (fake: MediaProvider, output: () => MediaOutput): MediaProvider =>
+    fake.answers === "at-once"
+      ? { ...fake, generate: (job) => Effect.map(fake.generate(job), output) }
+      : { ...fake, collect: (job) => Effect.map(fake.collect(job), output) };
+
   /** Answers at once, with where the file is. */
   const linking = (url: string, headers?: Readonly<Record<string, string>>) => {
     const fake = fakeMedia({ answers: "at-once" });
-    const provider: MediaProvider = {
-      id: fake.id,
-      models: fake.models,
-      answers: "at-once",
-      generate: (job) =>
-        fake.answers === "at-once"
-          ? Effect.map(fake.generate(job), () => ({ content: { url, ...(headers ? { headers } : {}) }, mimeType: "image/png" as const, costMillicents: 900 }))
-          : Effect.die("The fake answers at once"),
-    };
-    return { provider, paid: fake.paid };
+    return { provider: sending(fake, () => ({ content: { url, ...(headers ? { headers } : {}) }, mimeType: "image/png", costMillicents: 900 })), paid: fake.paid };
   };
 
   it("is noticed before anything is paid", async () => {
@@ -158,6 +156,57 @@ describe("a file that cannot be saved", () => {
     const { attempt, notes } = stepWith(provider);
     expect(await run(Effect.flip(attempt()(picture)))).toMatchObject({ signature: "media_file_gone", retryable: false, charged: "maybe" });
     expect(notes.spent()).toBe(900);
+  });
+
+  // @spec INV-WF-143
+  it.each([
+    ["a message", `{"error":"no credit left"}`],
+    ["a page", "\n<!doctype html><title>Sign in</title>"],
+    ["nothing", ""],
+  ])("fails for good when %s was paid for in its place, and counts what it cost", async (_, said) => {
+    const provider = fakeMedia({ answers: "at-once", costMillicents: 250 });
+    const { attempt, notes } = stepWith(sending(provider, () => ({ content: { bytes: new TextEncoder().encode(said) }, mimeType: "image/png", costMillicents: 250 })));
+    expect(await run(Effect.flip(attempt()(picture)))).toMatchObject({ signature: "media_not_a_file", retryable: false, charged: "maybe" });
+    expect(notes.spent()).toBe(250);
+  });
+
+  // @spec INV-WF-143
+  it("fails for good when a page still stood at the address of a file that was paid for at once", async () => {
+    let asked = 0;
+    const url = await serve((_, res) => {
+      asked += 1;
+      res.end("<title>Sign in</title>");
+    });
+    const { attempt } = stepWith(linking(url).provider);
+    const lost = await Effect.runPromise(
+      Effect.gen(function* () {
+        const making = yield* Effect.forkChild(Effect.flip(attempt()(picture)));
+        while (making.pollUnsafe() === undefined) yield* Effect.andThen(TestClock.withLive(Effect.sleep(5)), TestClock.adjust("20 seconds"));
+        return yield* Fiber.join(making);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(lost).toMatchObject({ signature: "media_not_a_file", retryable: false, charged: "maybe" });
+    expect(asked).toBe(5);
+  });
+
+  // @spec INV-WF-143
+  it("is fetched again when a page came in its place, not paid for again", async () => {
+    let asked = 0;
+    const url = await serve((_, res) => res.end((asked += 1) === 1 ? "<html>Try again in a moment</html>" : "the video"));
+    const provider = fakeMedia();
+    const { attempt, folder } = stepWith(sending(provider, () => ({ content: { url }, mimeType: "video/mp4" })));
+    expect(readFileSync(join(folder, (await run(attempt()(clip))).path), "utf8")).toBe("the video");
+    expect(provider.paid).toHaveLength(1);
+  });
+
+  // @spec INV-WF-143
+  it("is fetched from a new address when the one it had has run out", async () => {
+    let addresses = 0;
+    const base = await serve((req, res) => res.writeHead(req.url === "/1" ? 403 : 200).end("the video"));
+    const provider = fakeMedia();
+    const { attempt, folder } = stepWith(sending(provider, () => ({ content: { url: `${base}/${(addresses += 1)}` }, mimeType: "video/mp4" })));
+    expect(readFileSync(join(folder, (await run(attempt()(clip))).path), "utf8")).toBe("the video");
+    expect(provider.paid).toHaveLength(1);
   });
 
   it("is followed to where it moved, but the key only as far as its own server", async () => {

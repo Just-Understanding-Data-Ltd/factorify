@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { failureOf } from "@factorify/testing/testing";
+import { failureOf, interceptFetch } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { makeRunJournal } from "./run-journal";
@@ -35,15 +35,30 @@ describe("the run's journal over HTTP", () => {
   it("gives up when the outage lasts", async () => {
     const { cp, result } = await starting({ status: 503 });
     expect(result).toBe("unavailable");
-    expect(cp.calls).toHaveLength(7);
+    expect(cp.calls).toHaveLength(11);
+  });
+
+  // @spec INV-DISPATCH-012
+  it("repeats a call that a proxy answered, with a page or with JSON of its own", async () => {
+    const page = () => new Response("<html>One moment</html>", { headers: { "content-type": "text/html" } });
+    const others = [page, page, page, () => Response.json({ status: "ok" }), page, () => Response.json({ status: "ok" })];
+    interceptFetch((url) => (url.endsWith("/start-step") ? others.shift()?.() : undefined));
+    const { cp, result } = await starting({ body: run });
+    expect(result).toEqual(run);
+    expect({ left: others.length, calls: cp.calls.length }).toEqual({ left: 0, calls: 1 });
+  });
+
+  // @spec INV-DISPATCH-076
+  it("asks three times when it cannot read the answer", async () => {
+    const { cp, result } = await starting({ body: { next: "dance" } });
+    expect(result).toBe("unavailable");
+    expect(cp.calls).toHaveLength(3);
   });
 
   it.each([
     ["the lease has moved on", { status: 409 }, "lease_lost"],
     ["the control plane refuses", { status: 400, body: { error: "no such step" } }, "refused"],
     ["the token is wrong", { status: 401 }, "refused"],
-    // A newer worker may be able to read it.
-    ["the answer makes no sense", { body: { next: "dance" } }, "unavailable"],
   ] as const)("asks once when %s", async (_, answer, reason) => {
     const { cp, result } = await starting(answer);
     expect(result).toBe(reason);

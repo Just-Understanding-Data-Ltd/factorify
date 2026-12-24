@@ -1,12 +1,12 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { minutesAgo, openTestDb, run } from "@factorify/testing/testing";
-import { workerHeartbeats, workers } from "./schema";
+import { workers } from "./schema";
 import { createWorkersFactory } from "./testing";
 import { makeWorkerRegistry, markWorkerOffline, removeWorker, staleWorkerIds } from "./worker-registry";
 
 const setup = () => {
-  const { db } = openTestDb(workers, workerHeartbeats);
+  const { db } = openTestDb(workers);
   const statusOf = (id: string) => db.select({ status: workers.status }).from(workers).where(eq(workers.worker_id, id)).get()?.status;
   return { db, statusOf, registry: makeWorkerRegistry(db) };
 };
@@ -65,9 +65,6 @@ describe("worker registry", () => {
     expect(await run(registry.drain("w1"))).toBe(true);
     await run(registry.heartbeat("w1", { inFlight: 0 }));
     expect(statusOf("w1")).toBe("draining");
-
-    // The worker's own row is all that is kept of it.
-    expect(db.select().from(workerHeartbeats).all()).toEqual([]);
   });
 
   it("keeps a drained worker drained when it only changes what it offers, until it starts again", async () => {
@@ -82,6 +79,35 @@ describe("worker registry", () => {
     markWorkerOffline(db, "w1");
     await run(registry.register({ ...register, refresh: true }));
     expect(statusOf("w1")).toBe("online");
+  });
+
+  // @spec INV-DISPATCH-099
+  it("keeps a drained worker drained while it is away, until it is resumed or starts again", async () => {
+    const { db, registry, statusOf } = setup();
+    const back = async () => {
+      await run(registry.heartbeat("w1", { inFlight: 0 }));
+      return statusOf("w1");
+    };
+    await run(registry.register(register));
+    await run(registry.drain("w1"));
+    // Twice, as it may lose its connection again.
+    for (const _ of [1, 2]) {
+      markWorkerOffline(db, "w1");
+      expect([statusOf("w1"), await back()]).toEqual(["offline", "draining"]);
+    }
+    markWorkerOffline(db, "w1");
+    await run(registry.register({ ...register, capabilities: ["video", "agent:codex"], refresh: true }));
+    expect(statusOf("w1")).toBe("draining");
+
+    markWorkerOffline(db, "w1");
+    expect([await run(registry.resume("w1")), await back()]).toEqual(["offline", "online"]);
+
+    await run(registry.drain("w1"));
+    markWorkerOffline(db, "w1");
+    await run(registry.register(register));
+    expect(statusOf("w1")).toBe("online");
+    markWorkerOffline(db, "w1");
+    expect(await back()).toBe("online");
   });
 
   it("lists the last load a worker reported since it started, and none for one that reports none", async () => {
@@ -114,6 +140,22 @@ describe("worker registry", () => {
     markWorkerOffline(db, "w1");
     expect(await run(registry.resume("w1"))).toBe("offline");
     expect(statusOf("w1")).toBe("offline");
+  });
+
+  // A worker that is gone would keep its runs for ever if another one's heartbeat counted for it too.
+  it("changes nothing of another worker, whatever one says or is told", async () => {
+    const { db, registry } = setup();
+    await run(registry.register(register));
+    db.insert(workers).values(createWorkersFactory({ worker_id: "gone", status: "draining", last_heartbeat_at: minutesAgo(60) })).run();
+    const gone = () => db.select().from(workers).where(eq(workers.worker_id, "gone")).get();
+    const before = gone();
+    await run(registry.heartbeat("w1", { inFlight: 1 }));
+    await run(registry.drain("w1"));
+    await run(registry.resume("w1"));
+    markWorkerOffline(db, "w1");
+    await run(registry.register(register));
+    removeWorker(db, "w1");
+    expect(gone()).toEqual(before);
   });
 
   it("refuses a heartbeat or drain from an unknown worker and records nothing", async () => {

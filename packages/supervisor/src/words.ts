@@ -15,7 +15,7 @@ const fix = (tries: number): string =>
     "1. Call `stop_factory`, so that nobody pays for more of them. Runs that are under way go on. Leave the factory running for something small that does no harm meanwhile.",
     "2. Find the cause in the code. Read the CLAUDE.md or AGENTS.md of the project first when you have not. Where there are tests, write one that fails because of the cause. Then change as little as it takes.",
     "3. `load_change` tests the code as it is in the folder now, and checks that it can be used. Every run that a worker takes up from then on is carried out with it; the factory stays stopped. A script that a step runs as a program is different: runs that are under way use it as it is in the folder, from the moment you save it, so write such a change in one go.",
-    "4. `make_again` sends a run that went wrong back to the step that made the mistake, also while the factory is stopped. What it did before that step is kept, so nothing is paid for twice. End this look with `again_in_minutes`, and look at the result then: the mistake is gone, nothing else got worse, and a bad result would still be turned down.",
+    "4. `make_again` sends a run that went wrong back to the step that made the mistake, also while the factory is stopped. What it did before that step is kept, so nothing is paid for twice. Only a worker that has your change takes it. When `waitsBecause` in the news says that none can, tell the person. End this look with `again_in_minutes`, and look at the result then: the mistake is gone, nothing else got worse, and a bad result would still be turned down.",
     "5. When it is right, call `start_factory`, which is refused until such a run has come out well, and look again until the first new result is good. When it is not right, go on from 2.",
     `After ${tries} changes that did not put it right, leave the factory stopped, and tell the person what you tried.`,
     TELL,
@@ -23,9 +23,9 @@ const fix = (tries: number): string =>
     "What you never do:",
     "- Change a rubric or a pass mark, who approves the work, or what a judge is told so that it lets more pass. When you think that one of them is wrong, tell the person, who decides.",
     "- Approve, reject, publish or delete a result.",
-    "- Rename the steps of a workflow, change their order or raise its version, because runs that wait were made for it. When a change needs that, tell the person.",
+    "- Rename the steps of a workflow, change their order, raise its version or take one out of `previousWorkflows`, because runs that wait were made for it. When a change needs that, tell the person.",
     "- Start what the person has stopped, or undo what they did.",
-    "- Touch what is not part of this factory, or what others changed: they may work in the same folder. Commit your own changes and nothing else, and say why in the message. Do not push unless the project's own instructions say so.",
+    "- Touch what is not part of this factory, or what others changed: they may work in the same folder. Look at `git status` before you change anything: what it shows is somebody else's, unless you left it there at an earlier look. Commit your own changes and nothing else, by naming the files, and say why in the message. When such a file held changes of somebody else already, leave it uncommitted and tell the person, and undo your part of it by editing it: `git checkout`, `git restore`, `git stash` and `git reset` would lose theirs. When HEAD is detached, your commit is on no branch, and going to another one leaves it behind: say so to the person, with its hash. Do not push unless the project's own instructions say so.",
   ].join("\n");
 
 const STOP = [
@@ -73,5 +73,18 @@ export const briefing = ({ factoryId, factoryName, supervisor, cutShort }: Launc
 
 /** Every look after the first of a launch. */
 export const goingOn = (news: News): string => [...(news.asked.length > 0 ? askedText(news) : ["You wanted to look again now."]), DATA, newsText(news)].join("\n\n");
+
+/** Files whose half-made change its worker took out again, and where that is kept. */
+export interface PutBack {
+  readonly files: ReadonlyArray<string>;
+  readonly kept: string;
+}
+
+export const putBackText = ({ files, kept }: PutBack): string =>
+  `Your last change was cut off before you loaded it, and the code did not load like that. So these files were put back as they were before it: ${files.join(", ")}. What you had written in them is in ${kept}, and in your commit if you made one. The person is told.`;
+
+/** For a look that begins with changes that are not loaded: the agent was cut off, or ended its last look like that. */
+export const UNLOADED =
+  "You changed files and have not loaded them since. A worker that starts takes the code as it is in the folder, so runs may be made with that change already, and the person was not told of it. See to this first: finish the change and call `load_change`, or put the files back as they were and load that.";
 
 export const ONCE_MORE = "That was not the answer asked for. Do nothing more, and give your answer to this look once more.";

@@ -123,6 +123,9 @@ export const EntryOutcomeSchema = Schema.Union([
 ]);
 export type EntryOutcome = typeof EntryOutcomeSchema.Type;
 
+/** The score from which work passes when no rubric says so, in the control plane and in a test. */
+export const DEFAULT_PASS_MARK = 85;
+
 /** Whether a verdict passes the work: the score reaches the pass mark and nothing blocks it. */
 export const passes = ({ score, blockers }: { readonly score: number; readonly blockers: number }, passMark: number): boolean =>
   score >= passMark && blockers === 0;
@@ -330,8 +333,11 @@ const AgentThreadSchema = Schema.Struct({
 });
 export type AgentThread = typeof AgentThreadSchema.Type;
 
+const STANDING = ":standing";
 /** The session in which a run goes on with a conversation that outlasts it. */
-export const standingSessionId = (runId: string): string => `${runId}:standing`;
+export const standingSessionId = (runId: string): string => `${runId}${STANDING}`;
+/** The run of such a session. */
+export const runOfStanding = (sessionId: string): string | undefined => (sessionId.endsWith(STANDING) ? sessionId.slice(0, -STANDING.length) : undefined);
 
 /** What an agent's step saves: the answer, and the conversation that a later step can carry on. */
 export const SavedAnswerSchema = Schema.Struct({ value: Schema.Json, thread: AgentThreadSchema });
@@ -495,8 +501,13 @@ export const LeaveRunInputSchema = Schema.Struct({
   because: Schema.Union([
     /** Every branch waits. The run wakes when any of these is ready; at once if one already is. */
     Schema.Struct({ reason: Schema.Literal("waiting"), names: Schema.Array(EntryNameSchema) }),
-    /** The next step needs a worker with these capabilities. */
-    Schema.Struct({ reason: Schema.Literal("elsewhere"), step: EntryNameSchema, needs: Schema.Array(Schema.String) }),
+    /** The next step needs a worker with these capabilities. Any worker may go on once one of the `waits` beside it is ready; at once if one already is. */
+    Schema.Struct({
+      reason: Schema.Literal("elsewhere"),
+      step: EntryNameSchema,
+      needs: Schema.Array(Schema.String),
+      waits: Schema.optional(Schema.Array(EntryNameSchema)),
+    }),
     /** A step failed for now: the attempt counts as failed and the run is queued again after the backoff. */
     Schema.Struct({ reason: Schema.Literal("retry"), step: EntryNameSchema, error: EntryErrorSchema }),
   ]),
@@ -704,10 +715,12 @@ const ComparedRunSchema = Schema.Struct({
   score: Schema.NullOr(Schema.Finite),
   costMillicents: Schema.Finite,
   createdAt: Schema.String,
-  /** The review that waits for an answer; null when none does. */
+  /** The review that waits for an answer; null when none does, or the run came to it after the two were compared. */
   approvalId: Schema.NullOr(Schema.String),
   /** What a person thought of it by itself; null when nobody has judged it. */
   verdict: Schema.NullOr(Schema.String),
+  /** It has gone on since the two were put side by side, so what was said of it may not be true of what it is now. */
+  wentOn: Schema.Boolean,
 });
 export type ComparedRun = typeof ComparedRunSchema.Type;
 

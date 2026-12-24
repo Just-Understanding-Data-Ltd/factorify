@@ -1,7 +1,6 @@
 import {
   defaultFactorifyConfig,
   LEASE_TTL_MAX_SEC,
-  mergeFactorifyConfig,
   type FactorifyConfig,
   type ConfigWarning,
   type FactorifyMachine,
@@ -45,7 +44,7 @@ const renderPacingTable = ({ enabled, reserveFloorPct, maxBoostMultiplier, minTh
     "# Opt-in: a run whose arm the control plane chooses goes more often to arms whose agents have plenty left of their",
     "# limits, and less often to arms whose agents would run out before their limits start again. Workers ask Claude Code,",
     "# Codex and Antigravity what is left. The switch on the Bandits page writes `enabled` here, and counts at once.",
-    `enabled = ${enabled ? "true" : "false"}`,
+    `enabled = ${enabled}`,
     "# Once this percentage is left of a limit, the arms that use it up are left out while another can be chosen.",
     `reserve_floor_pct = ${reserveFloorPct}`,
     "# The most and the least that the chance of an arm is multiplied by.",
@@ -63,7 +62,7 @@ export const renderDocumentedConfigToml = (
   cfg: FactorifyConfig = defaultFactorifyConfig,
 ): string => {
   const spendCapLines = [
-    `enforced = ${cfg.spend.enforced ? "true" : "false"}`,
+    `enforced = ${cfg.spend.enforced}`,
     cfg.spend.perRunMaxMillicents !== null
       ? `per_run_max_millicents = ${cfg.spend.perRunMaxMillicents}`
       : "# per_run_max_millicents = 25000  # Uncomment when enforced = true ($0.25)",
@@ -92,7 +91,7 @@ export const renderDocumentedConfigToml = (
     `worker_upload_max_mb = ${cfg.storage.workerUploadMaxMb}`,
     "# Opt-in, and needs R2: move the finished files of closed runs from the artifacts folder to R2. A local file is",
     "# deleted only once R2 has given back the same bytes, and stays reachable at the same address.",
-    `move_local_files_to_r2 = ${cfg.storage.moveLocalFilesToR2 ? "true" : "false"}`,
+    `move_local_files_to_r2 = ${cfg.storage.moveLocalFilesToR2}`,
     `local_files_max_age_days = ${cfg.storage.localFilesMaxAgeDays}`,
     "# Below this much free disk, files of closed runs move whatever their age. 0 looks at age alone.",
     `local_files_min_free_gb = ${cfg.storage.localFilesMinFreeGb}`,
@@ -129,7 +128,7 @@ export const renderDocumentedConfigToml = (
     "# grow_after_runs good runs while full, and is multiplied by shrink_factor when a run meets a rate limit, an overload",
     "# or a lack of memory. slow_step_factor = 3 also does that when steps take three times as long as usual. It suits",
     "# factories whose steps always take about as long; 0 ignores how long they take.",
-    `enabled = ${cfg.adaptiveQueues.enabled ? "true" : "false"}`,
+    `enabled = ${cfg.adaptiveQueues.enabled}`,
     `grow_after_runs = ${cfg.adaptiveQueues.growAfterRuns}`,
     `shrink_factor = ${cfg.adaptiveQueues.shrinkFactor}`,
     `cooldown_sec = ${cfg.adaptiveQueues.cooldownSec}`,
@@ -138,7 +137,7 @@ export const renderDocumentedConfigToml = (
     "[gepa]",
     "# Opt-in: an agent reads what went wrong in the runs of a factory that has `improve` set, and proposes better",
     "# instructions as a candidate arm. No run uses a candidate until you make it active.",
-    `enabled = ${cfg.gepa.enabled ? "true" : "false"}`,
+    `enabled = ${cfg.gepa.enabled}`,
     "# Propose by itself after this many more finished runs of a factory. 0 waits for you to ask.",
     `every_runs = ${cfg.gepa.everyRuns}`,
     "# The most proposals in one UTC day, asked for or not.",
@@ -200,7 +199,7 @@ export interface ReadConfig {
 export const NOBODY = "";
 
 /** One setting written for a queue, by the name it has in config.toml. */
-export interface QueueSetting {
+interface QueueSetting {
   readonly queueId: string;
   readonly key: "kind" | "max_concurrency" | "spend_cap_millicents";
   readonly value: string | number | null;
@@ -264,7 +263,7 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
   // 0 s makes a requeued run claimable at once.
   const retryInitialSec = ry.number("initial_interval_sec", base.retry.initialIntervalSec, between(0, 86_400));
 
-  const config = mergeFactorifyConfig({
+  const config: FactorifyConfig = {
     controlPlane: {
       secretsEnvPath: cp.text("secrets_env_path", base.controlPlane.secretsEnvPath),
     },
@@ -290,8 +289,8 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
     alerts: {
       fromAddress: al.text("from_address", base.alerts.fromAddress),
       toAddress: al.text("to_address", base.alerts.toAddress),
-      dedupeCooldownMinutes: al.number("dedupe_cooldown_minutes", base.alerts.dedupeCooldownMinutes),
-      andonConsecutiveFailures: al.number("andon_consecutive_failures", base.alerts.andonConsecutiveFailures),
+      dedupeCooldownMinutes: al.number("dedupe_cooldown_minutes", base.alerts.dedupeCooldownMinutes, between(0)),
+      andonConsecutiveFailures: al.number("andon_consecutive_failures", base.alerts.andonConsecutiveFailures, wholeBetween(1)),
     },
     workers: {
       // The worker renews its lease every 30 s, so a TTL under 60 s expires between renewals and
@@ -347,8 +346,8 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
       maxIntervalSec: ry.number("max_interval_sec", base.retry.maxIntervalSec, between(retryInitialSec, 86_400)),
       maxAttempts: ry.number("max_attempts", base.retry.maxAttempts, wholeBetween(1, 100)),
     },
-    machines: machines.length > 0 ? machines : base.machines,
-  });
+    machines,
+  };
   return { config, warnings: toml.warnings(), queueSettings };
 };
 

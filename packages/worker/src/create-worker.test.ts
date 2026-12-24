@@ -6,7 +6,7 @@ import { fakeMedia, memoryNotes } from "@factorify/media-core/testing";
 import { step, StepContext, workflow } from "@factorify/sdk";
 import { runWorkflow } from "@factorify/sdk/engine";
 import { failureOf, tempDir } from "@factorify/testing/testing";
-import { Effect, Exit, Fiber, Schema } from "effect";
+import { Effect, Exit, Fiber, Logger, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
 import { mediaFromEnv } from "./media";
@@ -222,6 +222,17 @@ describe("createWorker", () => {
     expect(message).toBe("The control plane at http://cp.test did not register this worker: workers.register: the answer is not JSON");
   });
 
+  // @spec INV-DISPATCH-105
+  it("says why it ended, unless whoever started it says so", async () => {
+    const said: Array<string> = [];
+    const loggers = new Set([Logger.make(({ message }) => void said.push(String(message)))]);
+    const options = { url: "http://cp.test", workflows: [tea], queues: { agent: 0 } };
+    const { message } = await failureOf(createWorker(options).run().pipe(Effect.provideService(Logger.CurrentLoggers, loggers)));
+    expect(said).toEqual([message]);
+    await failureOf(createWorker({ ...options, onStarted: () => undefined }).run().pipe(Effect.provideService(Logger.CurrentLoggers, loggers)));
+    expect(said).toHaveLength(1);
+  });
+
   // @spec INV-DISPATCH-075
   it("ends by itself, as one that is stopped, when its control plane is newer than it can read", async () => {
     const { cp, worker } = await shift({
@@ -387,7 +398,8 @@ describe("a run of a typed workflow", () => {
 
   // @spec INV-DISPATCH-016, INV-WF-040
   it("tells what a worker that was killed still owed when it starts again, and tells it once", async () => {
-    const killed = await shift({ jobs: [claimedRun("run_a")], engine: paidStep(Effect.never) });
+    const answers: Answers = (operation) => (operation === "stop-step" ? { body: { recorded: true } } : undefined);
+    const killed = await shift({ jobs: [claimedRun("run_a")], engine: paidStep(Effect.never), answers });
     await killed.until(() => expect(killed.cp.sent("start-step")).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 200));
     // Nothing of the first worker's end is seen by the second, as after SIGKILL.

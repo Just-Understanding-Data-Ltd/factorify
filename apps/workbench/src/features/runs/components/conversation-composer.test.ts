@@ -69,6 +69,20 @@ describe("writing to an agent", () => {
       .expect(field).toHaveValue("").expect(send).toBeDisabled();
   });
 
+  it("keeps what is written for the next message while this one is being sent", () => {
+    const after = (words: string, left: string) =>
+      written("Shorter")
+        .click(send).keepPending(ResumeRunCommand)
+        .type(field, words)
+        .resolve(ResumeRunCommand, sent)
+        .sent(ToastProvider, toast.success({ id: "turn-s1", title: "Sent to the agent. The run carries on from there." }))
+        .emitted(ComposerEvents.DraftChanged({ isBlank: false }))
+        .emitted(ComposerEvents.Sent({ sessionId: "s1" }))
+        .expect(field).toHaveValue(left);
+    after("Shorter\nAnd warmer", "And warmer");
+    after("Longer", "Longer");
+  });
+
   it("begins a conversation with a step that has none, which cannot be copied", () => {
     written("Shorter", { sessionId: null }).expect(button("In a copy")).toBeAbsent().click(send).expectHas(ResumeRunCommand.make({ runId: "run_1", fromStage: "draft", invalidateDownstream: true, mode: "resume", prompt: "Shorter" }).pipe(anyAnswer));
   });
@@ -135,6 +149,12 @@ describe("a message into a copy", () => {
     // Without the copy it is the conversation's own agent again.
     other().click(button("Do not make a copy")).emitted(ComposerEvents.CopyChanged({ copy: null })).props(given()).expect(agent).toHaveValue("claude-agent-rpc");
     start({ copy: whole }).change(agent, "claude-agent-rpc").expect(agent).toHaveValue("claude-agent-rpc");
+  });
+
+  it("is not made of another conversation that is gone on to, whose own agent answers there", () => {
+    start().change(agent, "codex-app-server").emitted(ComposerEvents.CopyChanged({ copy: whole })).props(given({ copy: whole })).props(given({ sessionId: "s2" }))
+      .expect(agent).toHaveValue("claude-agent-rpc")
+      .type(field, "Shorter").emitted(ComposerEvents.DraftChanged({ isBlank: false })).click(send).expectHas(turn({ sessionId: "s2" }).pipe(anyAnswer));
   });
 });
 

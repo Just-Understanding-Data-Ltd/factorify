@@ -1,12 +1,11 @@
 import { FactoryStopSchema } from "@domains/factories/api";
 import { AnnotationSchema, ReviewSubjectSchema } from "@factorify/sdk/protocol";
 import { SupervisorSchema } from "@factorify/sdk/factory-settings";
-import { News } from "@factorify/supervisor/launch";
+import { MOST_TOLD, News } from "@factorify/supervisor/launch";
 import { Schema } from "effect";
-import { contract, DELETE, READ, SPENDS, WRITE_IDEMPOTENT } from "../../platform/contract";
+import { contract, DELETE, Done, READ, SPENDS, WRITE_IDEMPOTENT } from "../../platform/contract";
 
 const FactoryIdInput = Schema.Struct({ factoryId: Schema.String });
-const Done = Schema.Struct({ ok: Schema.Literal(true) });
 
 const Launch = Schema.Struct({
   runId: Schema.String.annotate({ description: "The run that it is, which holds the conversation of its looks." }),
@@ -47,7 +46,7 @@ export const lookNow = contract({
   http: { method: "POST", path: "/v1/factories/:factoryId/supervisor/look" },
   input: Schema.Struct({
     ...FactoryIdInput.fields,
-    message: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(4000)))).annotate({ description: "What you want to tell it or have it do. It takes this as your word." }),
+    message: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(MOST_TOLD)))).annotate({ description: "What you want to tell it or have it do. It takes this as your word." }),
   }),
   output: Standing,
   effects: SPENDS,
@@ -147,7 +146,7 @@ export const recordChange = contract({
   output: Schema.Struct({
     ok: Schema.Literal(true),
     left: Schema.Int,
-    elsewhere: Schema.Array(Schema.String).annotate({ description: "Other online workers that have the code of the factory. They go on with what they have until it is brought up to date there and they are started again." }),
+    elsewhere: Schema.Array(Schema.String).annotate({ description: "The other workers that take runs of the factory, those that are away for now included. They go on with the code they have until it is brought up to date there and they are started again." }),
   }),
   effects: WRITE_IDEMPOTENT,
 });

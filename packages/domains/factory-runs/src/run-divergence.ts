@@ -6,7 +6,7 @@
 import { and, asc, eq, lt } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
-import { appendFactoryEvent } from "./factory-event-log";
+import { appendFactoryEvent, eventTypeInRun } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { findEntry } from "./run-entries";
@@ -59,7 +59,7 @@ export const firstDivergence = (
   const row = db
     .select()
     .from(factoryEvents)
-    .where(and(eq(factoryEvents.run_id, runId), eq(factoryEvents.event_type, "replay_diverged")))
+    .where(and(eq(factoryEvents.run_id, runId), eq(eventTypeInRun, "replay_diverged")))
     .orderBy(asc(factoryEvents.occurred_at), asc(factoryEvents.event_id))
     .get();
   const payload = Option.getOrUndefined(decodePayload(row?.payload_json));

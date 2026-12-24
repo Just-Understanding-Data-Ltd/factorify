@@ -82,6 +82,9 @@ export function staticString(node) {
 /** @param {string} path */
 export const isTestFile = (path) => /\.test\.[cm]?tsx?$/.test(path);
 
+/** A test, or the `testing.ts` that tests share. @param {string} path */
+export const isForTests = (path) => isTestFile(path) || path.endsWith("/testing.ts");
+
 /**
  * Calls `check` with what a file imports, in every way that it can.
  * @param {(specifier: string, node: import('./types.ts').AstNode) => void} check

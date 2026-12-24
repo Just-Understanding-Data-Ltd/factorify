@@ -2,8 +2,10 @@ import { controlPlaneContracts as cp } from "@factorify/application/control-plan
 import { Effect, Layer } from "effect";
 import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
+import { outlastsDoubleClick } from "@wb/lib/double-click";
 import { WorkbenchApiError } from "@wb/lib/errors";
 import { optStr } from "@wb/lib/field-schemas";
+import { asking } from "@wb/lib/queries";
 import { NotificationsTag } from "@wb/lib/tags";
 
 /** What people were told of, of one factory or of all: first what waits for a person, and otherwise the newest first. */
@@ -17,20 +19,11 @@ export class NotificationsQuery extends Query.Service<NotificationsQuery>()("wor
   static readonly layer = this.toLayer((about) => api.ask(cp.studio.listAlerts, about).pipe(Effect.map(({ alerts }) => alerts)));
 }
 
-export class DismissCommand extends Command.Service<DismissCommand>()("workbench/DismissNotification", {
-  args: cp.studio.acknowledgeAlert.input.fields,
-  success: cp.studio.acknowledgeAlert.output,
-  error: WorkbenchApiError,
-  invalidates: () => [NotificationsTag],
-}) {
-  static readonly layer = this.toLayer((alert) => api.ask(cp.studio.acknowledgeAlert, alert));
+export class DismissCommand extends Command.Service<DismissCommand>()("workbench/DismissNotification", asking(cp.studio.acknowledgeAlert, [NotificationsTag])) {
+  static readonly layer = this.toLayer((alert) => outlastsDoubleClick(api.ask(cp.studio.acknowledgeAlert, alert)));
 }
 
-export class DismissAllCommand extends Command.Service<DismissAllCommand>()("workbench/DismissAllNotifications", {
-  success: cp.studio.acknowledgeAllAlerts.output,
-  error: WorkbenchApiError,
-  invalidates: () => [NotificationsTag],
-}) {
+export class DismissAllCommand extends Command.Service<DismissAllCommand>()("workbench/DismissAllNotifications", asking(cp.studio.acknowledgeAllAlerts, [NotificationsTag])) {
   static readonly layer = this.toLayer(() => api.ask(cp.studio.acknowledgeAllAlerts, {}));
 }
 

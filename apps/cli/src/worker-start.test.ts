@@ -96,6 +96,8 @@ describe("factorify worker start", () => {
     expect(cp.registered[0]?.body).toContain('"name":"Render box"');
     await run(["--name", "Kitchen"], { ...env, FACTORIFY_WORKER_NAME: "Render box" }, cp.url);
     expect(cp.registered[1]?.body).toContain('"name":"Kitchen"');
+    await run(["--name", "夜"], { ...env, FACTORIFY_WORKER_ID: "studio-one" }, cp.url);
+    expect(cp.registered[2]?.body).toContain('"name":"夜"');
   });
 
   it("refuses an interval that would make it ask without a pause, or never", async () => {
@@ -228,6 +230,8 @@ describe("factorify worker start", () => {
     const cp = await controlPlane();
     expect((await run(["--queues", "gpu"], env, cp.url)).stderr).toContain("Worker queues:");
     expect((await run([], { ...env, FACTORIFY_QUEUES: "gpu=0" }, cp.url)).stderr).toContain("Worker queues:");
+    // Its id would be that of a worker without a name.
+    expect((await run(["--name", "夜"], env, cp.url)).stderr).toContain('The name "夜" needs a letter from a to z or a digit');
     for (const [args, problem] of [
       [["--tokn", "x"], "Unknown option: --tokn"],
       [["--name"], "--name needs a value"],

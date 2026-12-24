@@ -1,6 +1,6 @@
 /** Making media on a machine: each paid job is started once, remembered in the run's journal, and its file saved. */
 import { createHash } from "node:crypto";
-import { closeSync, createWriteStream, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, createWriteStream, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -77,9 +77,13 @@ const EXTENSION: Readonly<Record<MediaMimeType, string>> = {
   "audio/wav": ".wav",
 };
 
-/** What a provider says a job cost; undefined when it says nothing, or no number. */
+/** What a provider says a job cost; undefined when it says nothing, or no amount. */
 const priced = (millicents: number | undefined): number | undefined =>
-  millicents !== undefined && Number.isFinite(millicents) ? Math.ceil(millicents) : undefined;
+  millicents !== undefined && Number.isFinite(millicents) && millicents >= 0 ? Math.ceil(millicents) : undefined;
+
+const FILE_GONE = "media_file_gone";
+const NOT_A_FILE = "media_not_a_file";
+const isGone = ({ signature }: MediaProviderError): boolean => signature === FILE_GONE;
 
 const DOWNLOAD_TIMEOUT_MS = 20 * 60_000;
 const FIRST_LOOK_MS = 3000;
@@ -92,6 +96,17 @@ const localError = (what: string, error: string) =>
 
 const onDisk = <A>(what: string, work: () => A): Effect.Effect<A, MediaProviderError> =>
   Effect.try({ try: work, catch: (error) => localError(what, String(error)) });
+
+/** Whether a server that said all was well sent something other than the file: nothing, a message or a page. No picture, video or sound begins like those. */
+const isNoFile = (path: string): boolean => {
+  const file = openSync(path, "r");
+  try {
+    const start = Buffer.alloc(100);
+    return /^\s*(?:[<{]|$)/.test(start.toString("latin1", 0, readSync(file, start)));
+  } finally {
+    closeSync(file);
+  }
+};
 
 const writeThrough = (path: string): void => {
   const file = openSync(path, "r");
@@ -132,7 +147,7 @@ const download = (url: string, headers: Readonly<Record<string, string>>, path: 
       status === undefined
         ? Effect.void
         : new MediaProviderError({
-            signature: isPassingStatus(status) ? "media_file_failed" : "media_file_gone",
+            signature: isPassingStatus(status) ? "media_file_failed" : FILE_GONE,
             message: `The file could not be downloaded: ${status}`,
             retryable: isPassingStatus(status),
             charged: "no",
@@ -175,13 +190,21 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
   /** Within `folder`; made before anything is paid. */
   const ownFolder = `media/${step.replaceAll(/[^\w-]+/g, "-").slice(-60)}-${sha256(step).slice(0, 8)}`;
 
-  const save = (key: string, { content, mimeType }: MediaOutput): Effect.Effect<string, MediaProviderError> =>
+  const save = (key: string, providerId: string, { content, mimeType }: MediaOutput): Effect.Effect<string, MediaProviderError> =>
     Effect.gen(function* () {
       const path = `${ownFolder}/${key}${EXTENSION[mimeType]}`;
       const target = join(folder, path);
       const part = `${target}.part`;
       if ("bytes" in content) yield* onDisk("save the file", () => writeFileSync(part, content.bytes));
       else yield* download(content.url, content.headers ?? {}, part);
+      if (yield* onDisk("read the file", () => isNoFile(part))) {
+        return yield* new MediaProviderError({
+          signature: NOT_A_FILE,
+          message: `${providerId} said that all was well, but sent a message, a web page or nothing in place of the ${mimeType} file. Look at the account there before you pay for it again`,
+          retryable: !("bytes" in content),
+          charged: "no",
+        });
+      }
       // The job's note in the journal names this file, and without it a power cut would have the job paid for again.
       yield* onDisk("save the file", () => {
         writeThrough(part);
@@ -191,11 +214,10 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
       return path;
     });
 
+  const hashOf = (path: string) => onDisk("read the file", () => sha256(readFileSync(join(folder, path))));
+
   const stillHere = ({ path, sha256: hash }: { readonly path: string; readonly sha256: string }): Effect.Effect<boolean> =>
-    Effect.orElseSucceed(
-      onDisk("read the file", () => sha256(readFileSync(join(folder, path))) === hash),
-      () => false,
-    );
+    Effect.match(hashOf(path), { onSuccess: (found) => found === hash, onFailure: () => false });
 
   const noteOf = (value: Schema.Json) => Effect.orDie(decodeNote(value));
 
@@ -227,11 +249,12 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
             const output = yield* provider.generate(job);
             const costMillicents = priced(output.costMillicents) ?? estimate;
             const { requestId } = output;
-            return yield* patiently(save(key, output)).pipe(
-              Effect.flatMap((path) => Effect.map(onDisk("read the file", () => sha256(readFileSync(join(folder, path)))), (hash) => ({ path, sha256: hash }))),
+            return yield* patiently(save(key, provider.id, output)).pipe(
+              Effect.flatMap((path) => Effect.map(hashOf(path), (hash) => ({ path, sha256: hash }))),
               Effect.match({
                 onSuccess: (file): JobNote => ({ state: "made", ...file, ...(requestId === undefined ? {} : { requestId }), costMillicents }),
-                onFailure: ({ signature, message, retryable }): JobNote => ({ state: "lost", signature, message, retryable }),
+                // Another try pays for another job.
+                onFailure: ({ signature, message, retryable }): JobNote => ({ state: "lost", signature, message, retryable: retryable && signature !== NOT_A_FILE }),
               }),
               Effect.map((value): Started => ({ value, cost: cost(costMillicents) })),
             );
@@ -298,8 +321,10 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
       }
       const output = yield* patiently(provider.collect(job));
       yield* settle(output.costMillicents);
-      const path = yield* patiently(save(key, output)).pipe(
-        Effect.tapError(({ signature, message }) => (signature === "media_file_gone" ? giveUp(message) : Effect.void)),
+      const path = yield* patiently(save(key, provider.id, output)).pipe(
+        // Its address may have run out meanwhile, and a new one costs nothing.
+        Effect.catchIf(isGone, () => patiently(Effect.flatMap(provider.collect(job), (again) => save(key, provider.id, again)))),
+        Effect.tapError((error) => (isGone(error) ? giveUp(error.message) : Effect.void)),
       );
       return { path, costMillicents: priced(output.costMillicents) ?? estimate };
     });

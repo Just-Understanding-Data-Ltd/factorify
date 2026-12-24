@@ -1,5 +1,5 @@
 import type { SQLOutputValue } from "node:sqlite";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { signWebhookPayload } from "@domains/factories";
@@ -55,6 +55,32 @@ const runs = (t: WorkflowTest) => t.db.raw.prepare(`SELECT id FROM factory_runs 
 /** What a refused call said. */
 const refusal = <A, E extends { readonly code: string; readonly message: string }, R>(call: Effect.Effect<A, E, R>) =>
   call.pipe(Effect.match({ onSuccess: () => "queued", onFailure: ({ code, message }) => `${code}: ${message}` }));
+
+// SQLite reads no JSON of more than 1000 levels, and looks for the next run in what all queued runs were given.
+// @spec INV-DISPATCH-104
+it("refuses an input nested too deep to be read back, whoever sends it, and the other runs are still taken", () => Effect.runPromise(Effect.gen(function* () {
+  const t = yield* openWorkflowTest();
+  yield* t.push("parent");
+  const parent = yield* t.take("parent");
+  const nested = (levels: number) => `{"title":"Deep","tree":${"[".repeat(levels)}${"]".repeat(levels)}}`;
+  const deep = nested(1_500);
+  const why = "is nested more than 500 levels deep";
+  const { trigger, signingSecretOnce } = yield* createWebhook.run(t.deps, { name: "Hook", factoryId: "fac" });
+  const deliver = (rawBody: string) =>
+    ingestWebhook.run(t.deps, { triggerId: trigger.id, rawBody, headers: { "x-factorify-signature": signWebhookPayload(rawBody, signingSecretOnce), "x-delivery-id": "d-1" } });
+  expect(yield* refusal(deliver(deep))).toBe(`bad_request: This delivery ${why}`);
+  expect(yield* refusal(t.deps.queueAndon.pushBatch("default", { factoryId: "fac", items: [{ title: "Deep", payloadJson: deep }] }))).toBe(`bad_request: Item 1 ("Deep") ${why}. Nothing in this batch was queued`);
+  expect(yield* refusal(proposeTopics.run(t.deps, { queueId: "default", factoryId: "fac", topics: [{ title: "Deep", payloadJson: deep }] }))).toContain(why);
+  expect(yield* refusal(createSchedule.run(t.deps, { name: "Deep", factoryId: "fac", cronExpr: "0 3 * * *", payloadJson: deep }))).toContain(why);
+  const input = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(deep);
+  expect(yield* parent.ask({ kind: "child", name: "part", factoryId: "fac", title: "Part", input })).toMatchObject({ outcome: { ok: false, error: { signature: "child_refused", message: `The input ${why}` } } });
+
+  yield* t.push("next");
+  expect(yield* t.claim()).toMatchObject({ id: "next" });
+  // One that is only deep is a run like any other.
+  expect(yield* deliver(nested(499))).toMatchObject({ status: "enqueued" });
+  expect(yield* t.claim()).toMatchObject({ title: "Deep" });
+})));
 
 describe("a factory that cannot run", () => {
   const cannotRun = ["old", "no-such-factory"];
@@ -195,6 +221,23 @@ describe("an input that its factory's workflow cannot read", () => {
     expect(yield* refusal(t.csv("topic,code,urgent\nTea,1,yes"))).toContain(`Expected boolean at ["urgent"]`);
   })));
 
+  // A field that may be left out was left out without a word when its heading had a capital.
+  // @spec INV-DISPATCH-100
+  it("is not what stands under a heading that is a field of the workflow but for its case", () => Effect.runPromise(Effect.gen(function* () {
+    const t = yield* open;
+    const inputOf = Effect.fnUntraced(function* (csv: string) {
+      const { enqueued } = yield* t.csv(csv);
+      return enqueued.map((id) => runInput(String(t.db.raw.prepare(`SELECT manifest_json FROM factory_runs WHERE id = ?`).get(id)?.["manifest_json"])));
+    });
+    expect(yield* inputOf("Title;TOPIC;Words;Extra\nTea;green;120;more\n")).toEqual([{ Title: "Tea", topic: "green", words: 120, Extra: "more" }]);
+    expect(yield* refusal(t.csv("Topic,Words\nTea,many"))).toContain(`Expected number at ["words"]`);
+    // What is written as the workflow has it goes first.
+    expect(yield* inputOf("topic,Topic\nTea,Milk\n")).toEqual([{ topic: "Tea", Topic: "Milk" }]);
+    expect(yield* inputOf("Topic,topic\nWine,Beer\n")).toEqual([{ topic: "Beer", Topic: "Wine" }]);
+    yield* takes(t, Schema.Struct({ topic: Schema.String, Topic: Schema.optionalKey(Schema.String) }));
+    expect(yield* inputOf("topic,Topic\nRum,Gin\n")).toEqual([{ topic: "Rum", Topic: "Gin" }]);
+  })));
+
   // @spec INV-WF-126
   it("is refused of a schedule when it is saved, set off or due, and the schedule can still be paused, renamed and mended", () => Effect.runPromise(Effect.gen(function* () {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -271,7 +314,7 @@ it("keeps a run on the version it was created with when its factory moves on, th
 
 // @spec INV-DUR-006
 it("keeps the version through a retry and a rewind", () => Effect.runPromise(Effect.gen(function* () {
-  const t = yield* openWorkflowTest(mergeFactorifyConfig({ retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 } }));
+  const t = yield* openWorkflowTest({ ...defaultFactorifyConfig, retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 } });
   yield* t.push("r1");
   yield* registerVerticalPlugin(t.db, { id: "test", name: "Test", version: "2", rubrics: [], arms: [], factories: [factory("fac", { workflow: { name: "article", version: 2 } })] });
   yield* t.register("w2", { workflows: ["article@2"] });

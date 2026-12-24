@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { expect, it } from "vitest";
-import { later, T0, t, useWorkflowTest } from "../run-workflow/testing";
+import { plansOf, run } from "@factorify/testing/testing";
+import { later, T0, t, useWorkflowTest } from "../../workflows/run-workflow/testing";
 import { WaitingReviewsSchema } from "../../platform/schemas-diagnosis";
 import { execute } from "../../platform/testing";
 
@@ -62,3 +63,21 @@ it("sends a run back to where its workflow says, unless the reviewer names a ste
   yield* attempt.waitFor("approve");
   expect((yield* reviews())[0]).toMatchObject({ steps: ["write", "draw"], goesBackTo: "write" });
 })));
+
+// @spec INV-DISPATCH-107
+it("reads the runs of all the reviews at once, and nothing of what their steps gave", async () => {
+  const plans = () => plansOf(t.db.raw, () => Effect.runSync(reviews()));
+  const hold = Effect.fnUntraced(function* (runId: string) {
+    const attempt = yield* t.begin(runId);
+    yield* attempt.ask({ kind: "review", name: "approve" });
+    yield* attempt.waitFor("approve");
+  });
+  await run(hold("r1"));
+  const ofOne = plans();
+  await run(hold("r2"));
+  await run(hold("r3"));
+  expect(plans()).toEqual(ofOne);
+  // What a step gave can be megabytes, and nobody is shown it in the list.
+  t.db.raw.exec("UPDATE workflow_journal SET result_json = 'nothing that can be read' WHERE kind = 'step'");
+  expect((await run(reviews())).map(({ runId, steps, goesBackTo }) => [runId, steps, goesBackTo])).toEqual(["r1", "r2", "r3"].map((runId) => [runId, ["write"], "write"]));
+});

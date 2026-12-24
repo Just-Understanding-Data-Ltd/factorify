@@ -1,14 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./no-jsdoc-casts.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-const root = process.cwd();
 const filename = resolve(root, "packages/tooling/lint/rules/notes.mjs");
 
-new RuleTester({ cwd: root }).run("no-jsdoc-casts", rule, {
+tester.run("no-jsdoc-casts", rule, {
   valid: [
     { filename, code: "/** @type {ReadonlyArray<string>} */\nconst names = [];" },
     { filename, code: "/** @param {{ any: string }} option @returns {string | undefined} */\nconst read = (option) => option.any;" },

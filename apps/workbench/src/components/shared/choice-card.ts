@@ -2,7 +2,6 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { EmptyNote } from "@wb/components/ui/empty";
-import { Icon, type IconData } from "@wb/lib/icon";
 import { cn } from "@wb/lib/utils";
 
 interface Choice<Msg> {
@@ -17,7 +16,6 @@ export const ChoiceCard = <Msg>(
   h: Html.H<Msg>,
   opts: {
     readonly title: string;
-    readonly icon?: IconData;
     readonly choices: ReadonlyArray<Choice<Msg>>;
     readonly chosenId: string | undefined;
     readonly onChoose: (id: string) => Msg;
@@ -45,10 +43,7 @@ export const ChoiceCard = <Msg>(
               .on("click", () => opts.onChoose(id))
               .children(
                 h.div.class("min-w-0").children(
-                  h.div.class("text-sm font-medium truncate flex items-center gap-1.5").children(
-                    opts.icon ? Icon(h, opts.icon, { class: "size-3.5 shrink-0 opacity-75" }) : null,
-                    name,
-                  ),
+                  h.div.class("text-sm font-medium truncate flex items-center gap-1.5").children(name),
                   h.div.class("text-[11px] font-mono text-muted-foreground truncate mt-0.5").children(about),
                 ),
                 badge,

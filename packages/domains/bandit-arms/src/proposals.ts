@@ -4,9 +4,9 @@
  * names its target, so there is no table of them. Every function joins the caller's transaction.
  */
 import { createHash } from "node:crypto";
-import { and, asc, count, countDistinct, desc, eq, gt, gte, inArray, isNull, max, notExists, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, max, notExists, type SQL, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { CLOSING_EVENTS, isRunStatus, OPEN_RUN_STATUSES, recordedFor, type RunStatus } from "@domains/factory-runs";
+import { CLOSING_EVENTS, eventTypeInRun, isRunStatus, OPEN_RUN_STATUSES, recordedFor, type RunStatus } from "@domains/factory-runs";
 import { factoryEvents, factoryRuns } from "@domains/factory-runs/schema";
 import { PROPOSAL_FACTORY_ID, ProposalInput } from "@factorify/optimizer/proposal";
 import { type ControlPlaneSqlite, isJsonObject } from "@factorify/runtime";
@@ -82,7 +82,7 @@ const readProposals = (db: ControlPlaneSqlite, { where, orderBy, limit }: { read
   const events = db
     .select({ runId: factoryEvents.run_id, type: factoryEvents.event_type, actor: factoryEvents.actor, payloadJson: factoryEvents.payload_json })
     .from(factoryEvents)
-    .where(and(inArray(factoryEvents.run_id, runs.map(({ id }) => id)), inArray(factoryEvents.event_type, ["run_created", REFUSED])))
+    .where(and(inArray(factoryEvents.run_id, runs.map(({ id }) => id)), inArray(eventTypeInRun, ["run_created", REFUSED])))
     .orderBy(asc(sql`rowid`))
     .all();
   return runs.map(({ runStatus, manifestJson, ...run }) => {
@@ -166,7 +166,7 @@ export const proposalsToCollect = (db: ControlPlaneSqlite): ReadonlyArray<Propos
         db
           .select({ id: factoryEvents.event_id })
           .from(factoryEvents)
-          .where(and(eq(factoryEvents.run_id, factoryRuns.id), eq(factoryEvents.event_type, REFUSED))),
+          .where(and(eq(factoryEvents.run_id, factoryRuns.id), eq(eventTypeInRun, REFUSED))),
       ),
     ),
     orderBy: [asc(factoryRuns.created_at), asc(factoryRuns.id)],
@@ -181,7 +181,7 @@ export const lastProposedAt = (db: ControlPlaneSqlite, of: { readonly factoryId:
     .get()?.at ?? undefined;
 
 const countProposals = (db: ControlPlaneSqlite, where: SQL): number =>
-  db.select({ n: count() }).from(factoryRuns).where(and(isProposal, where)).get()?.n ?? 0;
+  db.$count(factoryRuns, and(isProposal, where)).sync();
 
 /** How many proposals were created from `since` on, for whichever factory and however they ended. */
 export const countProposalsSince = (db: ControlPlaneSqlite, since: string): number => countProposals(db, gte(factoryRuns.created_at, since));
@@ -191,14 +191,16 @@ export const countProposalsFor = (db: ControlPlaneSqlite, factoryId: string): nu
 
 /** Proposed arms of this factory that nobody has made active or retired. */
 export const countUndecidedProposals = (db: ControlPlaneSqlite, factoryId: string): number =>
-  db
-    .select({ n: count() })
-    .from(banditArms)
-    .where(and(eq(banditArms.factory_id, factoryId), eq(banditArms.status, "candidate"), eq(banditArms.optimizer, "gepa")))
-    .get()?.n ?? 0;
+  db.$count(banditArms, and(eq(banditArms.factory_id, factoryId), eq(banditArms.status, "candidate"), eq(banditArms.optimizer, "gepa"))).sync();
 
 /** What a run has when it has ended with its work done or given up. */
 export const ENDING_EVENTS = ["passed", "failed", "rejected"].flatMap((status) => CLOSING_EVENTS[status] ?? []);
+
+/**
+ * The factory of an event, for a query of events that a factory has few of. The plus keeps SQLite from the index on
+ * factories: these queries are asked all the time, and would go through all that the factory ever did.
+ */
+const factoryOfEvent = sql`+${factoryEvents.factory_id}`;
 
 /** When a proposal was last made for this factory, or was last looked for and found to have nothing to learn from. */
 const lastLookedAt = (db: ControlPlaneSqlite, factoryId: string): string => {
@@ -207,27 +209,30 @@ const lastLookedAt = (db: ControlPlaneSqlite, factoryId: string): string => {
     db
       .select({ at: max(factoryEvents.occurred_at) })
       .from(factoryEvents)
-      .where(and(eq(factoryEvents.factory_id, factoryId), eq(factoryEvents.event_type, "gepa_proposal_skipped")))
+      .where(and(eq(factoryOfEvent, factoryId), eq(factoryEvents.event_type, "gepa_proposal_skipped")))
       .get()?.at ?? "";
   return made > skipped ? made : skipped;
 };
 
 /**
- * How many runs of this factory have finished since a proposal was last made or looked for. With the formula of a
- * reward that proposals learn from, how many have had something measured that it counts, by when that was recorded.
+ * How many runs of this factory have finished since a proposal was last made or looked for, up to `most`: there may be
+ * a year of them. With the formula of a reward that proposals learn from, how many have had something measured that it
+ * counts, by when that was recorded.
  */
-export const countRunsSinceProposal = (db: ControlPlaneSqlite, factoryId: string, reward?: RewardFormula): number =>
+export const countRunsSinceProposal = (db: ControlPlaneSqlite, factoryId: string, most: number, reward?: RewardFormula): number =>
   db
-    .select({ n: countDistinct(factoryEvents.run_id) })
+    .selectDistinct({ id: factoryEvents.run_id })
     .from(factoryEvents)
     .where(
       and(
-        eq(factoryEvents.factory_id, factoryId),
         gt(factoryEvents.occurred_at, lastLookedAt(db, factoryId)),
-        reward ? recordedFor(reward) : inArray(factoryEvents.event_type, ENDING_EVENTS),
+        ...(reward
+          ? [eq(factoryOfEvent, factoryId), eq(factoryEvents.event_type, "metric_recorded"), recordedFor(reward)]
+          : [eq(factoryEvents.factory_id, factoryId), inArray(factoryEvents.event_type, ENDING_EVENTS)]),
       ),
     )
-    .get()?.n ?? 0;
+    .limit(most)
+    .all().length;
 
 /** An arm's settings with its role, who made it, and a hash of the settings that ignores the order of keys. */
 export const stampArmConfig = (

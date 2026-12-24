@@ -1,12 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { createServer, type RequestListener } from "node:http";
+import { createServer, type RequestListener, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
-import { onTestFinished, vi } from "vitest";
+import { it, onTestFinished, vi } from "vitest";
 
 export const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect);
+
+/** A test that is an effect. */
+export const test = <A, E>(name: string, body: () => Effect.Effect<A, E>): void => it(name, () => run(body()));
 
 /** What an effect fails with; one that succeeds fails the test. */
 export const failureOf = <A, E>(effect: Effect.Effect<A, E>): Promise<E> => run(Effect.flip(effect));
@@ -31,12 +34,19 @@ export const tempDir = (): string => {
   return dir;
 };
 
+/** Has a server listen on this machine, and answers with its port. */
+const listen = async (server: Server): Promise<number> => {
+  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
+  const address = server.address();
+  return must(typeof address === "object" ? address?.port : undefined, "a port");
+};
+
 /** A server on this machine that answers like this until the test that asks for it is done, and where it can be reached. */
 export const serve = async (listener: RequestListener): Promise<string> => {
   const server = createServer(listener);
   // Else it hangs up after 5 idle seconds, which a busy machine takes between two requests of a test.
   server.keepAliveTimeout = 0;
-  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
+  const port = await listen(server);
   onTestFinished(
     () =>
       new Promise<void>((closed) => {
@@ -44,8 +54,15 @@ export const serve = async (listener: RequestListener): Promise<string> => {
         server.closeAllConnections();
       }),
   );
-  const address = server.address();
-  return `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+  return `http://127.0.0.1:${port}`;
+};
+
+/** A port that nothing listens on. */
+export const freePort = async (): Promise<number> => {
+  const server = createServer();
+  const port = await listen(server);
+  await new Promise((closed) => server.close(closed));
+  return port;
 };
 
 /** From here on `answer` is asked first about every fetch. One that it has no answer for goes where it went before. */

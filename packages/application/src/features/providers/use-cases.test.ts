@@ -17,7 +17,7 @@ import {
   submitProviderOAuthCode,
   updateProvider,
 } from "./use-cases";
-import { failureCode, openUseCaseTestDb } from "../../platform/testing";
+import { execute, failureCode, openUseCaseTestDb, openUseCaseTestDeps } from "../../platform/testing";
 
 const setup = async () => {
   const testDb = await Effect.runPromise(openUseCaseTestDb());
@@ -61,6 +61,15 @@ describe("provider use cases", () => {
     expect(cleared.provider).toMatchObject({ authMode: "oauth", hasApiKey: false });
     expect(auditFor("openrouter-fast")).toEqual(["provider.created", "provider.api_key_cleared"]);
     expect(events.filter((e) => e.type === "provider.updated")).toHaveLength(2);
+  });
+
+  it("refuses an agent that no worker can run, and names those that one can", async () => {
+    const { deps } = await Effect.runPromise(openUseCaseTestDeps());
+    const asked = execute(deps, "providers.create", { providerId: "gateway", displayName: "Gateway", protocol: "openai_compat" });
+    const { code, message } = await Effect.runPromise(Effect.flip(asked));
+    expect(code).toBe("bad_request");
+    expect(message).toContain('"openai-compat"');
+    expect((await Effect.runPromise(listProviders.run(deps, {}))).providers.map(({ providerId }) => providerId)).not.toContain("gateway");
   });
 
   it("refuses a provider id with no letters or digits", async () => {

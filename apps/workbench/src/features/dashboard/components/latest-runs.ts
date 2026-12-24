@@ -2,9 +2,9 @@ import type { Html } from "effect/ui/html";
 import { runColumns } from "@wb/components/shared/run-columns";
 import { RowsTable } from "@wb/components/ui/data-table";
 import { PageLink } from "@wb/components/shared/page-link";
-import { Section } from "@wb/components/shared/section";
+import { Section, SectionNote } from "@wb/components/shared/section";
 import { fmtNumber } from "@wb/lib/format";
-import { WorkbenchRoute, type WorkbenchRouteValue } from "@wb/lib/routes";
+import { runPage, WorkbenchRoute, type WorkbenchRouteValue } from "@wb/lib/routes";
 import type { DashboardSnapshotData } from "@wb/lib/types";
 
 /** The runs that came last, and the way to all of them. */
@@ -24,14 +24,11 @@ export const LatestRuns = <Msg>(
     h,
     { title: "Latest runs", action: total > 0 && all.children(`All ${fmtNumber(total)} runs`) },
     runs.length === 0
-      ? h.div.class("space-y-1 px-4 py-6 text-center text-xs text-muted-foreground").children(
-          h.p.class("text-sm text-foreground").children("No runs yet"),
-          h.p.children("A schedule starts runs by itself, at the times you set. ", PageLink(h, WorkbenchRoute.Schedules(), onGo).class("text-foreground underline").children("Set up a schedule")),
-        )
+      ? SectionNote(h, "No runs yet", "A schedule starts runs by itself, at the times you set. ", PageLink(h, WorkbenchRoute.Schedules(), onGo).class("text-foreground underline").children("Set up a schedule"))
       : RowsTable(h, {
           rows: runs,
           rowKey: ({ id }) => id,
-          onRowClick: ({ id }) => onGo(WorkbenchRoute.WorkflowDetail({ params: { runId: id }, search: {} })),
+          onRowClick: ({ id }) => onGo(runPage(id)),
           columns: [title, standing(), rubric, started(now)],
         }),
   );

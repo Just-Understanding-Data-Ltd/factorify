@@ -34,6 +34,8 @@ export interface CommandContext {
 export interface Command {
   readonly usage: ReadonlyArray<string>;
   readonly takes: Takes;
+  /** What `--help` says after these arguments, when that is more than the usage. */
+  readonly helpOn?: (args: ReadonlyArray<string>) => string | undefined;
   /** What it answers when it is stopped. By default nothing, with the exit code 130 of a program that Ctrl-C ended. */
   readonly stopped?: CommandResult;
   readonly run: (line: CommandLine, context: CommandContext) => Effect.Effect<CommandResult, CommandFailure, FileSystem.FileSystem>;
@@ -51,7 +53,7 @@ export const runCommand = (
   context: CommandContext & { readonly stop?: AbortSignal | undefined },
 ): Promise<CommandResult> => {
   const usage = command.usage.join("\n");
-  if (args.some(isHelp)) return Promise.resolve(printed(usage));
+  if (args.some(isHelp)) return Promise.resolve(printed(command.helpOn?.(args) ?? usage));
   const read = readCommandLine(args, command.takes);
   if (!read.ok) return Promise.resolve({ exitCode: 2, stdout: "", stderr: `${read.message}\n${usage}\n` });
   const { stop } = context;

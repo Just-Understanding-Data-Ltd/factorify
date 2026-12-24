@@ -90,7 +90,7 @@ describe("provider credentials service", () => {
 
   it("reports a duplicate provider as a conflict without the key in the error", async () => {
     const { service } = setup();
-    const input = { providerId: "dup", displayName: "Dup", protocol: "acp", apiKey: "sk-dup-secret-1111" };
+    const input = { providerId: "dup", displayName: "Dup", protocol: "acp" as const, apiKey: "sk-dup-secret-1111" };
     await run(service.createProvider(input));
     const exit = await Effect.runPromiseExit(service.createProvider(input));
     expect(JSON.stringify(exit)).toContain('"code":"conflict"');

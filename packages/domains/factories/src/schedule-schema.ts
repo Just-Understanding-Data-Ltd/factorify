@@ -10,7 +10,7 @@ export const CronPresetSchema = Schema.Struct({
 export type CronPreset = typeof CronPresetSchema.Type;
 
 /** A run that a schedule started, and how far it has got. */
-export const ScheduledRunSchema = Schema.Struct({
+const ScheduledRunSchema = Schema.Struct({
   id: Schema.String,
   status: Schema.String,
   created_at: Schema.String,
@@ -24,7 +24,7 @@ export type ScheduledRun = typeof ScheduledRunSchema.Type;
  * while a run of it is open (`skipping`), one waits for that run (`waiting`), or Factorify was not running when
  * it was last due (`missed`).
  */
-export const ScheduleObstacleSchema = Schema.Struct({
+const ScheduleObstacleSchema = Schema.Struct({
   kind: Schema.Literals(["timing", "factory", "values", "skipping", "waiting", "missed"]),
   message: Schema.String,
 });

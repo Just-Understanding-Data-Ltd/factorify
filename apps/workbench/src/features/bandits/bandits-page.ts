@@ -9,7 +9,7 @@ import { factoryName } from "@wb/components/shared/run-columns";
 import { Button } from "@wb/components/ui/button";
 import { DataTable } from "@wb/components/ui/data-table";
 import { AlertDialog } from "@wb/components/ui/dialog";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@wb/components/ui/empty";
+import { Empty } from "@wb/components/ui/empty";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { ArmAgentsModal } from "@wb/features/bandits/components/arm-agents-modal";
 import { ArmChoice, whatDecays } from "@wb/features/bandits/components/arm-choice";
@@ -28,6 +28,7 @@ import { ProvidersListQuery } from "@wb/features/providers/queries";
 import { AnnotationsQuery } from "@wb/features/review/queries";
 import { armLike, nameLike, namesTaken } from "@wb/lib/arm-agents";
 import { rowsMatching } from "@wb/lib/data-table-utils";
+import { Busy } from "@wb/lib/field-schemas";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded, loadedOr } from "@wb/lib/results";
 import { navigatePush, navigateReplace, navigateTable, WorkbenchRoute } from "@wb/lib/routes";
@@ -75,7 +76,7 @@ export const BanditsPage = Html.component({
     editing: Schema.NullOr(Schema.Struct({ armId: Schema.String, slug: Schema.String, config: Schema.JsonObject })),
     /** Whether the reader is asked if old results should count less, which can't be undone. */
     isAsking: Schema.Boolean,
-    busy: Schema.Boolean,
+    busy: Busy,
     /** Why what the open dialog asked for was not done, until something is changed in it. */
     refusal: Schema.NullOr(Schema.String),
   }),
@@ -109,7 +110,7 @@ export const BanditsPage = Html.component({
           SampleBanditCommand.make({ factoryId }).pipe(
             ends(({ selected: { arm, pacing, reason } }) => {
               const usual = chosenArm(arms, pacing?.insteadOf);
-              const why = reason === "floor" ? "It has had fewer runs than its share, so it goes first." : "It was drawn by how well each arm does, so another draw can end otherwise.";
+              const why = reason === "floor" ? "It has had fewer of the last 100 runs than its share, so it goes first." : "It was drawn by how well each arm does, so another draw can end otherwise.";
               return did(`This time it is "${arm.slug}"`, `${why}${usual ? ` Without pacing it would have been "${usual.slug}".` : ""} No run was started.`);
             }),
           ),
@@ -186,13 +187,9 @@ export const BanditsPage = Html.component({
     );
 
     const nothing = (isFiltered: boolean) =>
-      Empty(h, { class: "border border-border/60 py-10" }).children(
-        EmptyHeader(h).children(
-          EmptyTitle(h).children(isFiltered ? "No arm matches these filters" : "No arms yet"),
-          isFiltered ? null : EmptyDescription(h).children("Give a factory arms in its code, and load it again. Its new runs are then shared out between them."),
-        ),
-        isFiltered && Button(h, { variant: "outline", size: "sm" }).on("click", () => BanditsMsg.ClearFilters()).children("Clear filters"),
-      );
+      isFiltered
+        ? Empty(h, { title: "No arm matches these filters", action: Button(h, { variant: "outline", size: "sm" }).on("click", () => BanditsMsg.ClearFilters()).children("Clear filters") })
+        : Empty(h, { title: "No arms yet", text: "Give a factory arms in its code, and load it again. Its new runs are then shared out between them." });
 
     const table = (arms: ReadonlyArray<BanditArmRow>) => {
       const rows = found();

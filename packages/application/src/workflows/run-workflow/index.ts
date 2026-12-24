@@ -6,10 +6,8 @@
  */
 import { Cause, Effect } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
-import { takeBackArmTrial } from "@domains/bandit-arms";
 import {
   addEntryCost,
-  applyRunReset,
   type AttemptFailure,
   attemptsUsed,
   awaitChildAgain,
@@ -50,6 +48,7 @@ import {
   recordStepOutput,
   recordStepStopped,
   registerSignalWaiter,
+  releaseRuns,
   restartEntry,
   type R2S3Config,
   type RunEntryRow,
@@ -99,18 +98,17 @@ import type { EventBus } from "../../platform/adapters";
 import { storeRunText } from "../artifacts";
 import { runSpendCaps } from "../claim-rules";
 import { announceExternalRef } from "../announce-external-ref";
+import { resetRun } from "../reset-run";
 import { approveByRule, judgeReview, ruleOf } from "../review-rule";
 import { announceChildSpawn, childSpawnContext } from "../child-spawn";
 import type { SqliteDb } from "../../platform/db/sqlite";
 import type { Instrumentation } from "../../platform/instrumentation";
-import { inTransaction, newHexId, utcDayStart } from "@factorify/runtime";
+import { DAY_MS, inTransaction, newHexId, utcDayStart } from "@factorify/runtime";
 import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../../platform/schemas";
 import { adaptQueueLimit } from "../queue-limit";
 import { refuse } from "../../platform/use-case";
 import { isRefusedForToday } from "../worker-runtime";
-
-const DAY_MS = 86_400_000;
 
 const tooLarge = (outcome: EntryOutcome, what: string): ControlPlaneError | undefined => {
   const size = JSON.stringify(outcome.ok ? outcome.value : outcome.error).length;
@@ -297,8 +295,9 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           return { reply: { next: "continue", outcome }, reported: run, published: made instanceof ControlPlaneError ? [] : made };
         },
         (run, at) => {
-          // The lease has moved on, and the money is gone.
-          if (isReached(run)) spendOn(run, input, at);
+          // The lease has moved on, and the money is gone. A note that takes back part of an estimate is not saved, so the
+          // attempt that has the run now takes it back.
+          if (isReached(run)) spendOn(run, { ...input, costMillicents: Math.max(0, input.costMillicents ?? 0) }, at);
           return undefined;
         },
       );
@@ -373,29 +372,33 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
 
   /**
    * The child that a resumed run goes on with (INV-DUR-059). One that has ended is resumed, so what it did and paid for
-   * stands, and one that passed since gives its value again. None when there is none, or it cannot go on.
+   * stands, and one that passed since gives its value again. None when there is none, or it cannot go on. The events tell what
+   * became of it either way.
    */
   const goOnWithChild = (
     runId: string,
     wait: Extract<Wait, { readonly kind: "child" }>,
     at: string,
-  ): { readonly childRunId: string; readonly events: ReadonlyArray<FactoryEventEnvelope> } | undefined => {
+  ): { readonly childRunId?: string; readonly events: ReadonlyArray<FactoryEventEnvelope> } => {
     const childRunId = childLeftOff(orm, runId, wait);
     const child = childRunId === undefined ? undefined : findWorkflowRun(orm, childRunId);
-    if (childRunId === undefined || !child) return undefined;
-    if (!isTerminalRunStatus(runStatus(orm, childRunId))) return { childRunId, events: [] };
+    if (childRunId === undefined || !child) return { events: [] };
+    const actor = `run:${runId}`;
+    // It was to end with its parent and its worker has yet to stop it. That attempt ends now, or its end would be the parent's answer.
+    const events = pendingCancelRequest(orm, childRunId)
+      ? releaseRuns(orm, { held: { runId: childRunId }, kind: "release", actor, retry: deps.getConfig().retry, now: new Date(at) }).events
+      : [];
+    if (!isTerminalRunStatus(runStatus(orm, childRunId))) return { childRunId, events };
     const versionOf = (manifestJson: string) => {
       const workflow = pinnedWorkflow(manifestJson);
       return workflow ? workflowKey(workflow) : "";
     };
     const version = versionOf(child.manifest_json);
     // A new child of the same version would wait for a worker just as long.
-    if (version !== versionOf(pinRunManifest(orm, wait.factoryId, "{}")) && !someWorkerHas(orm, version)) return undefined;
+    if (version !== versionOf(pinRunManifest(orm, wait.factoryId, "{}")) && !someWorkerHas(orm, version)) return { events };
     const planned = planRunReset(orm, { runId: childRunId, invalidateDownstream: true });
-    const reset = planned.ok ? applyRunReset(orm, planned.plan, { mode: "resume", actor: `run:${runId}`, at }) : planned;
-    if (!planned.ok || !reset.ok) return undefined;
-    takeBackArmTrial(orm, { ...planned.plan, passed: planned.plan.fromStatus === "passed", at });
-    return { childRunId, events: [...reset.relatedEvents, reset.event] };
+    const reset = planned.ok ? resetRun(orm, planned.plan, { mode: "resume", actor, at }) : undefined;
+    return reset === undefined || "code" in reset ? { events } : { childRunId, events: [...events, ...reset] };
   };
 
   /** Start a wait: set the timer, start the child run, or let the factory's rule approve the review. */
@@ -430,11 +433,11 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         return { events };
       }
       case "child": {
-        const left = goOnWithChild(runId, wait, at);
-        if (left) {
-          startEntry(orm, { ...entry, childRunId: left.childRunId });
-          awaitChildAgain(orm, { runId, stageId: wait.name, factoryId: wait.factoryId, childRunId: left.childRunId, inputJson: JSON.stringify(wait.input), at });
-          return { events: left.events };
+        const { childRunId: left, events } = goOnWithChild(runId, wait, at);
+        if (left !== undefined) {
+          startEntry(orm, { ...entry, childRunId: left });
+          awaitChildAgain(orm, { runId, stageId: wait.name, factoryId: wait.factoryId, childRunId: left, inputJson: JSON.stringify(wait.input), at });
+          return { events };
         }
         // Otherwise a child of its own for each start, so a step that is done again does not get the old child back.
         const childRunId = newHexId("run");
@@ -455,10 +458,10 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         );
         if (spawned instanceof ControlPlaneError) {
           finishEntry(orm, startEntry(orm, entry), { outcome: { ok: false, error: { signature: "child_refused", message: spawned.message } }, at });
-          return {};
+          return { events };
         }
         startEntry(orm, { ...entry, childRunId });
-        return { child: spawned.child };
+        return { child: spawned.child, events };
       }
     }
   };
@@ -571,20 +574,20 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             hadCost(orm, { runId, attempt, stageId }) ? { errorSignature, errorMessage, paid: true } : undefined,
           );
         }
-        if (because.reason === "elsewhere") {
-          return requeue("step_needs_another_worker", because.needs.length > 0 ? JSON.stringify(because.needs) : null);
-        }
 
         const waits: Array<RunEntryRow> = [];
-        for (const name of new Set(because.names)) {
+        for (const name of new Set(because.reason === "waiting" ? because.names : because.waits)) {
           const row = findEntry(orm, runId, name);
           if (!row || row.kind === "step" || row.kind === "eval") return refuse("bad_request", `Run "${runId}" does not wait for "${name}"`);
           waits.push(row);
         }
-        if (waits.length === 0) return refuse("bad_request", `Name what run "${runId}" waits for`);
         // Looked at again here: an answer that came after the worker asked must not be slept through.
         const answered = waits.filter((row) => readWait(row, at) !== undefined);
         if (answered.length > 0) return requeue("wait_answered", null);
+        if (because.reason === "elsewhere") {
+          return requeue("step_needs_another_worker", because.needs.length > 0 ? JSON.stringify(because.needs) : null);
+        }
+        if (waits.length === 0) return refuse("bad_request", `Name what run "${runId}" waits for`);
 
         markAwaited(orm, runId, because.names);
         const [review, ...otherReviews] = waits.filter((row) => row.kind === "review");
@@ -595,7 +598,8 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             to: "sleeping",
             kind: "sleep",
             actor: `worker:${workerId}`,
-            set: { ...CLEAR_RUN_LEASE, current_stage: stageId },
+            // It has got over what an earlier attempt failed with, or it would not have come to a wait.
+            set: { ...CLEAR_RUN_LEASE, current_stage: stageId, last_error: null },
             at,
             event: { stageId, workerId },
           });

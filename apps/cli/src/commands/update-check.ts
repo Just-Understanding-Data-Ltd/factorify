@@ -2,14 +2,16 @@
 import { join } from "node:path";
 import { counted, listed } from "@factorify/application/control-plane/schemas";
 import { codeVersion, versionAt } from "@factorify/config";
-import { Effect, FileSystem, Result, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import type { CommandLine } from "../flags";
-import { findTarget, isPageBuilt, packageAt, readCheckout } from "../machine/checkout";
-import { isThere, removeFile, writeFile } from "../machine/files";
+import { findTarget, isPageBuilt, packageAt, readCheckout, wasCutOff } from "../machine/checkout";
+import { isThere, readText, removeFile, writeFile } from "../machine/files";
 import type { Machine } from "../machine/machine";
+import { verticalsOf } from "../machine/processes";
 import { type Running, runningOf, signOf } from "../machine/running";
 import { findServices, type KnownService } from "../machine/services";
 import { type CommandContext, type CommandFailure, refuse } from "./command";
+import { databaseOf } from "./install";
 import { table } from "./table";
 
 /** A service that an update restarts. */
@@ -37,8 +39,7 @@ const noteIn = (machine: Machine): string => join(machine.checkout, CHANGED_VERT
 export const hasVertical = ({ checkout }: Machine, name: string) => isThere(join(checkout, "verticals", name));
 
 const readNote = Effect.fnUntraced(function* (machine: Machine) {
-  const fs = yield* FileSystem.FileSystem;
-  const names = namesIn(yield* fs.readFileString(noteIn(machine)).pipe(Effect.orElseSucceed(() => "")));
+  const names = namesIn(yield* readText(noteIn(machine)));
   // One that is gone has nothing to load.
   return yield* Effect.filter(names, (name) => hasVertical(machine, name));
 });
@@ -80,6 +81,7 @@ export const look = Effect.fnUntraced(function* (context: CommandContext, { valu
     typed.length === 0 ? pid !== undefined && code?.folder === machine.checkout : typed.includes(id) || typed.includes(shortName(id));
 
   const running = yield* runningOf(services, context);
+  const fromHere = running.filter(({ folder }) => folder === machine.checkout);
   const parts = yield* Effect.forEach(
     services.filter(isPart),
     Effect.fnUntraced(function* (service) {
@@ -95,15 +97,26 @@ export const look = Effect.fnUntraced(function* (context: CommandContext, { valu
     }),
     { concurrency: "unbounded" },
   );
+  const cutOff = yield* wasCutOff(machine);
   return {
     target,
     version: codeVersion(machine.checkout),
     next,
     changed,
-    pageBuilt: yield* isPageBuilt(machine),
+    /** The last update did not get as far as to have the packages and the page of the version that is here. */
+    cutOff,
+    pageBuilt: !cutOff && (yield* isPageBuilt(machine)),
     /** Verticals that were changed since the services were started. */
     fresh: yield* readNote(machine),
     parts,
+    /** Where the services of this checkout take their verticals from, also those that are stopped. Without any, where what this shell starts would. */
+    folders: [...new Set(fromHere.length === 0 ? [verticalsOf(machine.checkout, context.env)] : fromHere.map(({ verticals }) => verticals))],
+    /** Services of this checkout that have no process now. */
+    stopped: services.flatMap(({ id, pid, code }) => (pid === undefined && code?.folder === machine.checkout ? [id] : [])),
+    /** Where each control plane of this checkout keeps its database, whether it has a process now or not. */
+    databases: services.flatMap(({ id, code }) => (code?.role === "control-plane" && code.folder === machine.checkout ? [{ id, path: databaseOf(machine, code.settings) }] : [])),
+    /** Services of which nothing says what they run, as they have no process that could be asked. */
+    unknown: services.flatMap(({ id, pid, code }) => (pid === undefined && code === undefined ? [id] : [])),
     others: services.filter((service) => !isPart(service)).map((service) => ({ id: service.id, why: whyLeft(machine, service) })),
   };
 });

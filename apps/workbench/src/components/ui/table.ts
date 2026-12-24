@@ -44,7 +44,7 @@ export const TableHead = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
   h.th
     .class(
       cn(
-        "text-muted-foreground h-9 px-2.5 text-left align-middle text-[11px] font-medium whitespace-nowrap [&:has([role=checkbox])]:pr-0",
+        "text-muted-foreground h-9 px-2.5 text-left align-middle text-[11px] font-medium whitespace-nowrap",
         options.class,
       ),
     )
@@ -55,7 +55,7 @@ export const TableCell = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
   h.td
     .class(
       cn(
-        "px-2.5 py-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0",
+        "px-2.5 py-2 align-middle whitespace-nowrap",
         options.class,
       ),
     )

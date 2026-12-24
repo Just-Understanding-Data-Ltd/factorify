@@ -1,18 +1,19 @@
-import type { ReviewVerdictSchema } from "@factorify/sdk/protocol";
+import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
 import { Icon } from "@wb/lib/icon";
 import { ShieldAlertIcon } from "@wb/lib/icons";
 import type { ApprovalRow } from "@wb/lib/types";
 
-type Verdict = Extract<typeof ReviewVerdictSchema.Type, "good" | "bad" | "rewind">;
+/** What can be decided beside a conversation. */
+export const Verdict = Schema.Literals(["good", "bad", "rewind"]);
 
 /** What the run waits for a person to decide, which may be done here too. */
 export const PendingReview = <Msg>(
   h: Html.H<Msg>,
-  { approval, isBusy, onDecide }: { readonly approval: ApprovalRow; readonly isBusy: boolean; readonly onDecide: (verdict: Verdict) => Msg },
+  { approval, isBusy, onDecide }: { readonly approval: ApprovalRow; readonly isBusy: boolean; readonly onDecide: (verdict: typeof Verdict.Type) => Msg },
 ) => {
-  const decide = (verdict: Verdict, words: string, variant: "default" | "outline" | "ghost") =>
+  const decide = (verdict: typeof Verdict.Type, words: string, variant: "default" | "outline" | "ghost") =>
     Button(h, { variant, size: "sm", props: { disabled: isBusy } }).on("click", () => onDecide(verdict)).children(words);
   return h.div
     .key(approval.id)

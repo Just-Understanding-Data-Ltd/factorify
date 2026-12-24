@@ -16,11 +16,11 @@ Use a `Context.Service` where code deep inside needs something only its caller c
 
 ## Data from outside
 
-Decode it where it arrives, from text straight into a schema: `Schema.decodeEffect(Schema.fromJsonString(Input))`. After that the type is known, so `unknown`, `any` and type assertions are never needed.
+Decode it where it arrives, from text straight into a schema: `Schema.decodeEffect(Schema.fromJsonString(Input))`.
 
 ## No way round the type checker
 
-An error is solved, not hidden. `pnpm lint` refuses each way of making TypeScript believe something nobody checked:
+`pnpm lint` refuses each way of making TypeScript believe something nobody checked:
 
 | Not this | This |
 | --- | --- |
@@ -38,9 +38,7 @@ An error is solved, not hidden. `pnpm lint` refuses each way of making TypeScrip
 | `toMatchObject({ id: expect.any(String) })`, whose matcher is an `any` | Check that field on its own: `expect(note.id).toMatch(/^n_/)` |
 | `it.skip`, `.only`, `.todo` | Fix the test, or delete it |
 
-`rows[0]` may be `undefined`, and TypeScript says so.
-
-A few exceptions are left, where the language can't say what is true: they are listed in `.oxlintrc.json`, and [pinned.ts](../packages/tooling/lint/pinned.ts) holds how many there may be and how strict every setting is. The lists only shrink. Adding to one, or loosening a setting, is a person's decision.
+The few exceptions are listed in `.oxlintrc.json`, and [pinned.ts](../packages/tooling/lint/pinned.ts) holds how many there may be and how strict every setting is. Adding one, or loosening a setting, is a person's decision.
 
 ## Rows
 
@@ -48,21 +46,12 @@ Rows come out of Drizzle already typed. Their schemas are derived with `drizzle-
 
 ## Tests
 
-Use a real SQLite database, in memory or in a temporary folder, and the real services. Replace only what is outside the process: a provider's API, a CLI, the clock. `rowBuilder(table)` from `@factorify/testing` fills the columns a test doesn't care about, and each domain exports one for every table it owns from `/testing` (`pnpm lint:project` asks for it). Use it rather than an `INSERT` of your own: a new required column is then filled in at one place.
+Use a real SQLite database, in memory or in a temporary folder, and the real services. Replace only what is outside the process: a provider's API, a CLI, the clock. `rowBuilder(table)` from `@factorify/testing` fills the columns a test doesn't care about, and each domain exports one for every table it owns from `/testing`. Use it rather than an `INSERT` of your own.
 
 ## Checks
 
-| Command | What it runs |
-| --- | --- |
-| `pnpm type-check` | `tsc --noEmit`, with `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess` and `verbatimModuleSyntax`. This is TypeScript 7, the compiler written in Go, with Effect's diagnostics built in |
-| `pnpm lint:oxlint` | Oxlint with its type-aware rules and ours. A warning fails it |
-| `pnpm lint:project` | Rules about the repository as a whole, such as package cycles, who owns a table, and whether every table has a row builder |
-| `pnpm lint:effect` | Effect's diagnostics alone. The type check has them too, unless `tsc` is not the one that `pnpm install` puts there |
+`pnpm type-check` is TypeScript 7, the compiler written in Go. `pnpm lint` runs [our rules and the checks of the whole project](../packages/tooling/lint/README.md), and Effect's diagnostics.
 
-`pnpm lint` runs the last three. The root `tsconfig.json` lists the Effect diagnostics, each an error. `packages/tooling/lint/effect-diagnostics.test.ts` checks that the installed package knows each of them for Effect 4, and that an editor shows what the command does.
-
-`pnpm install` replaces the workspace's `tsc` with the build from `@effect/tsgo` that adds these diagnostics (the `prepare` script). Each release of `@effect/tsgo` knows certain versions of TypeScript, so raise the two together. A script that reads TypeScript code uses `typescript/sync` and `typescript/ast`: `import ts from "typescript"` only holds the version number now.
+The type check has Effect's diagnostics too: `pnpm install` replaces the workspace's `tsc` with the build from `@effect/tsgo` that adds them. The root `tsconfig.json` lists them, each an error. Each release of `@effect/tsgo` knows certain versions of TypeScript, so raise the two together. A script that reads TypeScript code uses `typescript/sync` and `typescript/ast`: `import ts from "typescript"` only holds the version number.
 
 To see the diagnostics in an editor, let it use the workspace's TypeScript. `.vscode/settings.json` does that for VS Code, with the TypeScript 7 extension (`TypeScriptTeam.native-preview`) installed.
-
-No code suppresses a diagnostic, tests included. A test that needs one to appear writes its program to a temporary folder and runs the checker on it, as `effect-diagnostics.test.ts` does.

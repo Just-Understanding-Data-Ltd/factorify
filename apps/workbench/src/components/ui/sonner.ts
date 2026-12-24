@@ -3,7 +3,7 @@ import type { Html } from "effect/ui/html"
 import { type ToastData, ToastProvider } from "effect/ui/kit"
 import { Icon } from "@wb/lib/icon"
 import { cn } from "@wb/lib/utils"
-import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon, XIcon } from "@wb/lib/icons"
+import { CircleCheckIcon, InfoIcon, OctagonXIcon, TriangleAlertIcon, XIcon } from "@wb/lib/icons"
 
 /**
  * The root: keeps the toasts, their timers and the stack. Render it once near
@@ -19,29 +19,23 @@ type ToastContent = Omit<ToastData, "type">
 
 const add = (type: string) => (toast: ToastContent) => ({ _tag: "RequestedAdd" as const, toast: { ...toast, type } })
 
-/**
- * Builds the request that shows a toast: `$.send(ToastProvider, toast.success({ id: "event", title: "Event has been created" }))`.
- *
- * `toast.loading` never times out: finish it with another toast of the same `id`.
- */
+/** Builds the request that shows a toast: `$.send(ToastProvider, toast.success({ id: "event", title: "Event has been created" }))`. */
 export const toast = {
   success: add("success"),
   info: add("info"),
   warning: add("warning"),
-  error: add("error"),
-  loading: add("loading")
+  error: add("error")
 }
 
 const icons: Readonly<Record<string, <Msg>(h: Html.H<Msg>) => ReturnType<typeof Icon<Msg>>>> = {
   success: (h) => Icon(h, CircleCheckIcon),
   info: (h) => Icon(h, InfoIcon),
   warning: (h) => Icon(h, TriangleAlertIcon),
-  error: (h) => Icon(h, OctagonXIcon),
-  loading: (h) => Icon(h, Loader2Icon, { class: "animate-spin" })
+  error: (h) => Icon(h, OctagonXIcon)
 }
 
 const viewportClass =
-  "group/toaster fixed inset-auto right-4 bottom-4 m-0 w-[356px] max-w-[calc(100vw-2rem)] overflow-visible border-0 bg-transparent p-0 text-popover-foreground outline-none sm:right-6 sm:bottom-6"
+  "fixed inset-auto right-4 bottom-4 m-0 w-[356px] max-w-[calc(100vw-2rem)] overflow-visible border-0 bg-transparent p-0 text-popover-foreground outline-none sm:right-6 sm:bottom-6"
 
 // The stack as sonner draws it: the front toast in full, the ones behind it
 // peeking 14px above, shrunk by 5% each and cut to the front one's height,
@@ -60,8 +54,8 @@ const toastClass = cn(
 
 /**
  * Draws the toasts of a `ToastProvider` as shadcn/ui's Sonner: stacked at the
- * bottom right, with an icon for each `type` (`success`, `info`, `warning`,
- * `error`, `loading`), the title, the description and a close button.
+ * bottom right, with an icon for each `type`, the title, the description and
+ * a close button.
  *
  * ```ts
  * ToastProvider(h, {

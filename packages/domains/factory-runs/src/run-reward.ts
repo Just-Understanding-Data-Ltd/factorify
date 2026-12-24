@@ -3,7 +3,9 @@ import { and, asc, desc, eq, exists, inArray, isNull, max, or, type SQL, sql } f
 import { Option, Schema } from "effect";
 import { type RewardFormula, RewardFormulaSchema, SCORE_METRIC } from "@factorify/sdk/factory-settings";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { eventTypeInRun } from "./factory-event-log";
 import { type KnownOfRun, rewardOf, type StrictReward, strictRewardOf } from "./metrics";
+import { addToArm } from "./run-spend";
 import { factoryEvents, factoryRuns, runMetrics } from "./schema";
 
 const FormulaRows = Schema.Array(Schema.Struct({ reward_json: Schema.NullOr(Schema.String) }));
@@ -55,6 +57,13 @@ const rewardBy = (db: ControlPlaneSqlite, formula: RewardFormula | undefined, ru
 /** What a run earns its arm as it passes, from its score and the metrics that are in already. */
 export const rewardForPassing = (db: ControlPlaneSqlite, run: PassedRun & { readonly factoryId: string }): number =>
   rewardBy(db, formulaOf(db, run.factoryId), run);
+
+/** Count a run that a person rejects at its review as a trial of its arm that earned nothing, whatever its factory's formula. */
+export const countRejection = (db: ControlPlaneSqlite, { runId, at }: { readonly runId: string; readonly at: string }): void => {
+  const { factory_id, arm_id } = factoryRuns;
+  const run = db.update(factoryRuns).set({ arm_reward: 0 }).where(eq(factoryRuns.id, runId)).returning({ factory_id, arm_id }).get();
+  addToArm(db, run, "trials", 1, at);
+};
 
 /**
  * Calculate a run's reward again, now that a person has judged it or this metric of it was recorded, and give by how
@@ -121,12 +130,9 @@ export const measuredRuns = (db: ControlPlaneSqlite, { factoryId, arm, formula, 
   }
 };
 
-/** The events of something being recorded that a formula counts. */
-export const recordedFor = (formula: RewardFormula): SQL | undefined =>
-  and(
-    eq(factoryEvents.event_type, "metric_recorded"),
-    inArray(inPayload("metricKey"), [...countedKeys(formula), ...(formula.scoreWeight > 0 ? [SCORE_METRIC] : [])]),
-  );
+/** Of the events of something being recorded (`metric_recorded`), those of what a formula counts. */
+export const recordedFor = (formula: RewardFormula): SQL =>
+  inArray(inPayload("metricKey"), [...countedKeys(formula), ...(formula.scoreWeight > 0 ? [SCORE_METRIC] : [])]);
 
 /**
  * When something was last recorded that these runs earn by. It goes by the event, since a measurement can be
@@ -142,6 +148,7 @@ export const lastRecordedFor = (db: ControlPlaneSqlite, formula: RewardFormula, 
       .where(
         and(
           inArray(factoryEvents.run_id, runs.map(({ id }) => id)),
+          eq(eventTypeInRun, "metric_recorded"),
           recordedFor(formula),
           // A score has no measurement to go by, and an event from before does not say which one it was.
           or(eq(inPayload("metricKey"), SCORE_METRIC), isNull(metricId), inArray(metricId, measurements)),

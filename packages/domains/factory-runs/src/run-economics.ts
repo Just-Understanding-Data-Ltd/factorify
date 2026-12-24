@@ -5,7 +5,7 @@
  * and billed.
  */
 import { and, asc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
-import { Array as Arr, Effect, Option, Schema } from "effect";
+import { Array as Arr, Effect, Schema } from "effect";
 import {
   type Cost,
   costOfNote,
@@ -22,8 +22,9 @@ import {
   usageOfRuns,
   within,
 } from "@domains/spend";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
-import { isNote } from "@factorify/sdk/protocol";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, parseStrings } from "@factorify/runtime";
+import { isNote, stepOfEntry } from "@factorify/sdk/protocol";
+import { eventTypeInRun } from "./factory-event-log";
 import type { FactoryEventType } from "./instrumentation-schema";
 import { entryKey } from "./run-entries";
 import { billedOfRuns } from "./run-spend";
@@ -72,8 +73,7 @@ const EventRows = Schema.Array(
 );
 type EventRow = (typeof EventRows.Type)[number];
 
-const decodeKeys = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
-const keysThrownAway = ({ thrownAway }: EventRow): ReadonlyArray<string> => (thrownAway === null ? [] : Option.getOrElse(decodeKeys(thrownAway), () => []));
+const keysThrownAway = ({ thrownAway }: EventRow): ReadonlyArray<string> => parseStrings(thrownAway);
 
 /** These events of these runs, in the order they were written. Not those that a program outside reported. */
 const eventsOf = (db: ControlPlaneSqlite, runIds: ReadonlyArray<string>): ReadonlyArray<EventRow> =>
@@ -83,19 +83,14 @@ const eventsOf = (db: ControlPlaneSqlite, runIds: ReadonlyArray<string>): Readon
         json_extract(payload_json, '$.needs') IS NOT NULL AS saysNeeds,
         json_extract(payload_json, '$.invalidatedJournalKeys') AS thrownAway, json_extract(payload_json, '$.childRunId') AS childRunId
       FROM factory_events
-      WHERE run_id IN ${runIds} AND source = 'control-plane' AND event_type IN ${EVENTS}
+      WHERE run_id IN ${runIds} AND source = 'control-plane' AND ${eventTypeInRun} IN ${EVENTS}
         AND (event_type <> 'run_transitioned' OR thrownAway IS NOT NULL)
       ORDER BY rowid`),
   );
 
 const byRun = <A extends { readonly runId: string }>(rows: ReadonlyArray<A>): ((runId: string) => ReadonlyArray<A>) => {
-  const groups = new Map<string, Array<A>>();
-  for (const row of rows) {
-    const group = groups.get(row.runId);
-    if (group) group.push(row);
-    else groups.set(row.runId, [row]);
-  }
-  return (runId) => groups.get(runId) ?? [];
+  const groups = Arr.groupBy(rows, ({ runId }) => runId);
+  return (runId) => groups[runId] ?? [];
 };
 
 type BilledRow = ReturnType<typeof billedOfRuns>[number];
@@ -128,7 +123,7 @@ const costOf = (
   };
   let claimed: number | undefined;
   const lastBegun = new Map<string, number>();
-  const thrownAway: Array<{ readonly attempts: number; readonly keys: ReadonlySet<string> }> = [];
+  const thrownAway: Array<{ readonly attempts: number; readonly keys: ReadonlySet<string>; readonly byReview: boolean }> = [];
   for (const event of events) {
     const { step } = event;
     // Older ones do not say which attempt they are of. The end of a step can come when the run is already in the next one.
@@ -136,7 +131,7 @@ const costOf = (
     const attempts = event.attempt ?? begun ?? claimed;
     if (attempts === undefined) continue;
     if (event.type === "run_claimed") claimed = attempts;
-    if (event.thrownAway !== null) thrownAway.push({ attempts, keys: new Set(keysThrownAway(event)) });
+    if (event.thrownAway !== null) thrownAway.push({ attempts, keys: new Set(keysThrownAway(event)), byReview: event.type === "run_transitioned" });
     if (step === null) continue;
     switch (event.type) {
       case "run_stage_started": {
@@ -164,14 +159,32 @@ const costOf = (
   }
   for (const row of usage) tryOf(row.attempt, row.step).usage.push(row);
 
+  const known = [...tries.values()];
+  /**
+   * Whether a note is of what its step has bought anew since. The notes of a step outlive it, so that one which failed goes
+   * on with what it had paid for. One that is sent back, or that had finished well, is asked for new work: if it buys
+   * something then, it uses nothing of what it had.
+   */
+  const isBoughtAnew = ({ attempt: of, step: note }: KnownTry): boolean => {
+    const step = stepOfEntry(note);
+    return thrownAway.some(
+      ({ attempts, keys, byReview }) =>
+        of <= attempts &&
+        keys.has(entryKey(runId, step)) &&
+        (byReview || known.some((its) => its.step === step && its.ok === true && its.attempt >= of && its.attempt <= attempts)) &&
+        known.some((its) => isNote(its.step) && stepOfEntry(its.step) === step && its.attempt > attempts),
+    );
+  };
+
   // The last good try of each step, whose work stands. Older events do not always say that the work before was thrown away.
   const lastGood = new Map<string, number>();
-  for (const { attempt: of, step, begun, ok, stopped } of tries.values()) {
-    const isSentBack = thrownAway.some(({ attempts, keys }) => of <= attempts && keys.has(entryKey(runId, step)));
+  for (const each of known) {
+    const { attempt: of, step, begun, ok, stopped } = each;
+    const isSentBack = thrownAway.some(({ attempts, keys }) => of <= attempts && keys.has(entryKey(runId, step))) || (isNote(step) && isBoughtAnew(each));
     // A try of which no event is left is taken to have finished well.
     if (!isSentBack && (ok ?? !(begun || stopped))) lastGood.set(step, Math.max(of, lastGood.get(step) ?? of));
   }
-  for (const { attempt: of, step, saysNeeds, ok, stopped, billed: paid, usage: used } of tries.values()) {
+  for (const { attempt: of, step, saysNeeds, ok, stopped, billed: paid, usage: used } of known) {
     const place = lastGood.get(step) === of ? stands : redone;
     if (!isNote(step)) place.push(costOfTry({ billed: paid, usage: used, told: saysNeeds && (ok !== undefined || stopped || paid !== undefined || used.length > 0) }));
     else if (paid !== undefined) place.push(costOfNote(paid));

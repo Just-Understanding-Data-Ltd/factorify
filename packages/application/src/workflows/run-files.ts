@@ -3,11 +3,11 @@
  * file is recorded as the run's artifact at once, so the usual artifact reading serves it. And files a
  * worker asks for by the address an earlier step was given, wherever they are now.
  */
-import { createHash, randomUUID } from "node:crypto";
-import { type FileHandle, open, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Stream } from "effect";
-import { attemptFolder, giveName, holdsRunLease, isSafeRunId, publishedFileAt, publishedR2Key, putR2File, recordStepOutput, writeThrough } from "@domains/factory-runs";
+import { attemptFolder, giveName, holdsRunLease, isSafeRunId, publishedFileAt, publishedR2Key, putR2File, recordStepOutput, withPartial, writeThrough } from "@domains/factory-runs";
 import { inTransaction } from "@factorify/runtime";
 import { type Artifact, MEDIA_TYPE } from "@factorify/sdk/protocol";
 import { type ArtifactSource, locatePublishedPath, runFolder } from "./artifacts";
@@ -20,7 +20,7 @@ interface RunLease {
   readonly attempt: number;
 }
 
-export interface RunFileUpload extends RunLease {
+interface RunFileUpload extends RunLease {
   readonly name: string;
   readonly sha256: string;
   readonly mimeType: string | undefined;
@@ -34,28 +34,32 @@ const SAFE_NAME = /^[A-Za-z0-9][\w.-]{0,199}$/;
 const leaseLost = ({ workerId, runId, attempt }: RunLease) =>
   refuse("conflict", `Worker ${workerId} does not hold attempt ${attempt} of run ${runId}`);
 
-/** Write the body to an open file as it arrives, and answer what was measured. */
+const notWritten = (why: string) => refuse("external_error", `Could not write the file: ${why}`);
+
+/** Write the body to a new file as it arrives, and answer what was measured. */
 const receive = (
-  file: FileHandle,
+  path: string,
   body: AsyncIterable<Uint8Array>,
   maxBytes: number,
 ): Effect.Effect<{ readonly sha256: string; readonly bytes: number }, ControlPlaneError> =>
-  Effect.gen(function* () {
-    const hash = createHash("sha256");
-    let bytes = 0;
-    yield* Stream.fromAsyncIterable(body, () => refuse("bad_request", "The upload was cut off")).pipe(
-      Stream.runForEach((chunk) => {
-        bytes += chunk.byteLength;
-        if (bytes > maxBytes) return Effect.fail(refuse("payload_too_large", `The file exceeds ${maxBytes} bytes`));
-        hash.update(chunk);
-        return Effect.tryPromise({
-          try: () => file.appendFile(chunk),
-          catch: (err) => refuse("external_error", `Could not write the file: ${String(err)}`),
-        });
+  Effect.acquireUseRelease(
+    Effect.tryPromise({ try: () => open(path, "wx"), catch: (err) => notWritten(String(err)) }),
+    (file) =>
+      Effect.gen(function* () {
+        const hash = createHash("sha256");
+        let bytes = 0;
+        yield* Stream.fromAsyncIterable(body, () => refuse("bad_request", "The upload was cut off")).pipe(
+          Stream.runForEach((chunk) => {
+            bytes += chunk.byteLength;
+            if (bytes > maxBytes) return Effect.fail(refuse("payload_too_large", `The file exceeds ${maxBytes} bytes`));
+            hash.update(chunk);
+            return Effect.tryPromise({ try: () => file.appendFile(chunk), catch: (err) => notWritten(String(err)) });
+          }),
+        );
+        return { sha256: hash.digest("hex"), bytes };
       }),
-    );
-    return { sha256: hash.digest("hex"), bytes };
-  });
+    (file) => Effect.ignore(Effect.tryPromise(() => file.close())),
+  );
 
 /**
  * Where the published file with this `file://` or `r2://` address is now, for the worker that holds the
@@ -133,42 +137,32 @@ export const receiveRunFile = (
     if ((upload.declaredBytes ?? 0) > maxBytes) return yield* refuse("payload_too_large", `The file exceeds ${maxBytes} bytes`);
 
     const folder = yield* runFolder(deps.artifactsRoot, runId, attemptFolder(attempt));
-    const partial = join(folder, `.${randomUUID()}.part`);
     const { r2Config } = deps;
     const key = publishedR2Key({ runId, folder: attemptFolder(attempt), name });
     const target = join(folder, name);
     const uri = r2Config ? `r2://${r2Config.bucket}/${key}` : `file://${target}`;
 
-    return yield* Effect.acquireUseRelease(
-      Effect.tryPromise({
-        try: () => open(partial, "wx"),
-        catch: (err) => refuse("external_error", `Could not write the file: ${String(err)}`),
+    return yield* withPartial(folder, (partial) =>
+      Effect.gen(function* () {
+        const received = yield* receive(partial, body, maxBytes);
+        if (received.sha256 !== sha256) return yield* refuse("bad_request", "The file does not match its sha256");
+        const stored: Artifact = { uri, sha256, mimeType, bytes: received.bytes };
+        yield* mustBeNew(deps, runId, stored);
+        if (r2Config) {
+          yield* putR2File({ cfg: r2Config, key, path: partial, sha256, bytes: received.bytes, contentType: mimeType }).pipe(
+            Effect.mapError(({ message }) => refuse("external_error", message)),
+          );
+        } else {
+          yield* writeThrough(partial).pipe(Effect.mapError(notWritten));
+        }
+        // The lease may have moved on while the file was on its way.
+        const kept = yield* inTransaction(deps.db.orm, (tx) => {
+          if (!holdsLease()) return false;
+          if (!r2Config) giveName(partial, target);
+          recordStepOutput(tx, { runId, ...stored }, new Date().toISOString());
+          return true;
+        });
+        return kept ? stored : yield* leaseLost(upload);
       }),
-      (file) =>
-        Effect.gen(function* () {
-          const received = yield* receive(file, body, maxBytes);
-          if (received.sha256 !== sha256) return yield* refuse("bad_request", "The file does not match its sha256");
-          const stored: Artifact = { uri, sha256, mimeType, bytes: received.bytes };
-          yield* mustBeNew(deps, runId, stored);
-          if (r2Config) {
-            yield* putR2File({ cfg: r2Config, key, path: partial, sha256, bytes: received.bytes, contentType: mimeType }).pipe(
-              Effect.mapError(({ message }) => refuse("external_error", message)),
-            );
-          } else {
-            yield* writeThrough(partial).pipe(Effect.mapError((why) => refuse("external_error", `Could not write the file: ${why}`)));
-          }
-          // The lease may have moved on while the file was on its way.
-          const kept = yield* inTransaction(deps.db.orm, (tx) => {
-            if (!holdsLease()) return false;
-            if (!r2Config) giveName(partial, target);
-            recordStepOutput(tx, { runId, ...stored }, new Date().toISOString());
-            return true;
-          });
-          return kept ? stored : yield* leaseLost(upload);
-        }),
-      (file) =>
-        Effect.promise(() => file.close().then(() => rm(partial, { force: true }))).pipe(
-          Effect.catchCause((cause) => Effect.logWarning(`Could not remove ${partial}`, cause)),
-        ),
     );
   });

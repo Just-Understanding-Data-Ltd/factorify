@@ -8,7 +8,7 @@ import {
   WorkerOAuthReportSchema,
 } from "@domains/agents/api";
 import { Schema } from "effect";
-import { contract, DELETE, READ, WRITE, WRITE_IDEMPOTENT } from "../../platform/contract";
+import { contract, DELETE, Done, READ, WRITE, WRITE_IDEMPOTENT } from "../../platform/contract";
 
 const ProviderIdInput = Schema.Struct({ providerId: Schema.String });
 
@@ -17,7 +17,6 @@ const ProviderFlowInput = Schema.Struct({ ...ProviderIdInput.fields, flowId: Sch
 
 const ProviderOutput = Schema.Struct({ provider: PublicProviderViewSchema });
 const FlowOutput = Schema.Struct({ flow: PublicOAuthFlowViewSchema });
-const Done = Schema.Struct({ ok: Schema.Literal(true) });
 
 export const resolveWorkerCredentials = contract({
   id: "providers.resolveCredentials",

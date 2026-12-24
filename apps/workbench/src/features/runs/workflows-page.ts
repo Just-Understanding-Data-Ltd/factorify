@@ -1,7 +1,7 @@
-import { Option, Schema } from "effect";
+import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, Head, UiSchema } from "effect/ui";
-import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { Head, UiSchema } from "effect/ui";
+import { Html, HtmlSubscription } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { counted, RUN_STATUSES } from "@factorify/application/control-plane/schemas";
 import { ChoiceFilter, FactoryFilter, SearchFilter } from "@wb/components/shared/factory-filter";
@@ -9,19 +9,20 @@ import { PageTitle } from "@wb/components/shared/page-title";
 import { QueryView } from "@wb/components/shared/query-view";
 import { Button, ButtonLink } from "@wb/components/ui/button";
 import { DataTable } from "@wb/components/ui/data-table";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@wb/components/ui/empty";
+import { Empty } from "@wb/components/ui/empty";
 import { Switch } from "@wb/components/ui/switch";
 import { BanditsQuery } from "@wb/features/bandits/queries";
 import { inTheirPlaces } from "@wb/features/runs/held-rows";
 import { RunsListQuery } from "@wb/features/runs/queries";
 import { RowLink, workflowColumns } from "@wb/features/runs/run-rows";
 import { StartRun, startable } from "@wb/features/runs/start-run";
+import { focusOn } from "@wb/lib/focus";
 import { clock } from "@wb/lib/clock";
 import { fmtAgo } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { PlusIcon } from "@wb/lib/icons";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
-import { lastLoaded, loadedOr } from "@wb/lib/results";
+import { lastLoaded, lastRead, loadedOr } from "@wb/lib/results";
 import { navigatePush, navigateReplace, navigateTable, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
 import { RUN_WAITING_FOR_HUMAN, statusWords } from "@wb/lib/run-status";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/lib/table-url-state";
@@ -127,8 +128,8 @@ export const WorkflowsPage = Html.component({
       Left: () => after({ workedAt: null }),
       Scrolled: ({ isScrolled }) => after({ isScrolled }),
       MovedOn: () => $.evolve({ held: null, workedAt: null }),
-      ShowNew: ({ first }) => $.evolve({ held: null }).run(HtmlCommand.focus(RowLink.at(first), () => Component.noop)),
-      SteppedTo: ({ runId }) => $.run(HtmlCommand.focus(RowLink.at(runId), () => Component.noop)),
+      ShowNew: ({ first }) => $.evolve({ held: null }).run(focusOn(RowLink.at(first))),
+      SteppedTo: ({ runId }) => $.run(focusOn(RowLink.at(runId))),
       FilterFactory: ({ value }) => $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ factory: value }))),
       FilterStatus: ({ value }) => $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ status: value }))),
       SearchInput: ({ value }) => $.evolve({ cursorHistory: [] }).run(navigateReplace(filtered({ q: value }))),
@@ -150,8 +151,8 @@ export const WorkflowsPage = Html.component({
     const { cursor, factory, q, rootsOnly, status = "" } = h.props;
     const { runs } = h.queries;
     const factories = loadedOr(h.queries.factories, []);
-    /** What was read last, also when it can't be read again: the list stays where it is meanwhile. */
-    const read = AsyncResult.isFailure(runs) ? Option.getOrElse(runs.previousSuccess, () => runs) : runs;
+    /** The list stays where it is while it can't be read again. */
+    const read = lastRead(runs);
     const counts = lastLoaded(runs)?.statusCounts;
 
     /** That the list follows what happens, or from when it is when it can't. */
@@ -205,19 +206,17 @@ export const WorkflowsPage = Html.component({
     );
 
     const nothing = () => {
-      const isFiltered = Boolean(q?.trim() || factory || status || rootsOnly === "true");
-      return Empty(h, { class: "border border-border/60 py-10" }).children(
-        EmptyHeader(h).children(
-          EmptyTitle(h).children(isFiltered ? "No run matches these filters" : "No runs yet"),
-          isFiltered ? null : EmptyDescription(h).children("A schedule starts runs by itself, at the times you set."),
+      if (q?.trim() || factory || status || rootsOnly === "true") {
+        return Empty(h, { title: "No run matches these filters", action: Button(h, { variant: "outline", size: "sm" }).on("click", () => WorkflowsMsg.ClearFilters()).children("Clear filters") });
+      }
+      return Empty(h, {
+        title: "No runs yet",
+        text: "A schedule starts runs by itself, at the times you set.",
+        action: h.div.class("flex flex-wrap justify-center gap-2").children(
+          canStart && startButton(),
+          ButtonLink(h, { href: WorkbenchRoute.print(WorkbenchRoute.Schedules()), variant: "outline", size: "sm" }).children("Set up a schedule"),
         ),
-        isFiltered
-          ? Button(h, { variant: "outline", size: "sm" }).on("click", () => WorkflowsMsg.ClearFilters()).children("Clear filters")
-          : h.div.class("flex flex-wrap justify-center gap-2").children(
-              canStart && startButton(),
-              ButtonLink(h, { href: WorkbenchRoute.print(WorkbenchRoute.Schedules()), variant: "outline", size: "sm" }).children("Set up a schedule"),
-            ),
-      );
+      });
     };
 
     const list = (page: RunsPageData) => {

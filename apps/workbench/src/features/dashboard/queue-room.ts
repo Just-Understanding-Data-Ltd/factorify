@@ -29,7 +29,7 @@ export const queueText = ({
   [
     roomText({ running, queued, limit, most }),
     adapting && signal !== null && limit < most && `Last lowered by ${loweredBy(signal)}.`,
-    cap !== null && `Spends up to ${fmtUsd(cap)} a day.`,
+    cap !== null && `Spends up to ${fmtUsd(cap)} a day (UTC).`,
   ]
     .filter((words) => words)
     .join(" ");

@@ -48,7 +48,7 @@ export const insertRuns = (db: ControlPlaneSqlite, ...rows: ReadonlyArray<RunRow
 /**
  * An in-memory control-plane database for the durable workflow tests. Its own tables are created from their
  * Drizzle definitions, which drizzle-parity.test.ts in the application package holds equal to the live tables. The domains
- * of factories and rubrics build on this one, so their tables only get the columns that these functions read.
+ * of factories, rubrics and arms build on this one, so their tables only get the columns that these functions use.
  */
 export const openDurableWorkflowDb = () => {
   const opened = openTestDb(
@@ -79,6 +79,7 @@ export const openDurableWorkflowDb = () => {
       approval_mode TEXT NOT NULL DEFAULT 'needs_human_approve', chosen_approval_mode TEXT, unit_name TEXT
     );
     CREATE TABLE rubrics (id TEXT PRIMARY KEY, version TEXT NOT NULL DEFAULT '1', pass_threshold REAL NOT NULL DEFAULT 85, criteria_json TEXT NOT NULL DEFAULT '[]');
+    CREATE TABLE bandit_arms (id TEXT PRIMARY KEY, factory_id TEXT NOT NULL, slug TEXT NOT NULL, trials INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
   `);
   return opened;
 };

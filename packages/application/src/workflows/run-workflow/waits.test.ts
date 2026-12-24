@@ -1,8 +1,9 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
+import type { Wait } from "@factorify/sdk/protocol";
 import { sweepControlPlane } from "../maintenance";
-import { failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
+import { failed, later, NEVER_SLOWS, ok, reopen, review, signal, t, timer, useWorkflowTest } from "./testing";
 import { resolveApproval } from "../../features/approvals/use-cases";
 import { cancelRun, terminateRun } from "../../features/runs/run-control";
 import { resumeRun } from "../../features/runs/use-cases";
@@ -10,9 +11,6 @@ import { sendRunSignal } from "../../features/workflow-signals/use-cases";
 
 useWorkflowTest();
 
-const review = (name: string, more: { readonly rewindTo?: string; readonly show?: string } = {}) => ({ kind: "review", name, ...more }) as const;
-const timer = (name: string, durationMs: number) => ({ kind: "timer", name, durationMs }) as const;
-const signal = (name: string) => ({ kind: "signal", name }) as const;
 const child = (name: string, factoryId = "fac") => ({ kind: "child", name, factoryId, title: "Part", input: { n: 1 } }) as const;
 
 describe("reviews", () => {
@@ -451,14 +449,22 @@ describe("child runs", () => {
   })));
 
   it("counts against the most children a run may have, as any child does", () => Effect.runPromise(Effect.gen(function* () {
-    yield* reopen(mergeFactorifyConfig({ runs: { ...defaultFactorifyConfig.runs, maxChildrenPerRun: 1 } }));
+    yield* reopen({ ...defaultFactorifyConfig, runs: { ...defaultFactorifyConfig.runs, maxChildrenPerRun: 1 } });
     const run = yield* t.begin("r1");
     expect(yield* run.ask(child("one"))).toEqual({ state: "waiting" });
     expect(yield* run.ask(child("two"))).toMatchObject({ state: "ready", outcome: { ok: false, error: { signature: "child_refused" } } });
   })));
 
+  /** The child that a run waits for at an entry, or waited for last. */
   const childOf = (runId: string, name: string) =>
-    t.entries(runId).pipe(Effect.map((all) => all.find((e) => e.name === name)?.childRunId ?? ""));
+    t.entries(runId).pipe(Effect.map((all) => all.filter((entry) => entry.name === name).at(-1)?.childRunId ?? ""));
+  /** A new run that waits for its child "part", and the id of that child. */
+  const waitingForPart = Effect.fnUntraced(function* (runId: string = "r1") {
+    const run = yield* t.begin(runId);
+    yield* run.ask(child("part"));
+    yield* run.waitFor("part");
+    return yield* childOf(runId, "part");
+  });
 
   // @spec INV-WF-014, INV-WF-018
   it.each([{ body: "text" }, null])("starts one child, and its value wakes the parent: %j", (value) => Effect.runPromise(Effect.gen(function* () {
@@ -503,10 +509,7 @@ describe("child runs", () => {
   // @spec INV-WF-018
   it.each(["child_rejected", "child_terminated", "child_timed_out", "child_failed"])("wakes the parent with a failure when the child ends another way: %s", (signature) => Effect.runPromise(Effect.gen(function* () {
     yield* reopen(NEVER_SLOWS);
-    const run = yield* t.begin("r1");
-    yield* run.ask(child("part"));
-    yield* run.waitFor("part");
-    const childId = yield* childOf("r1", "part");
+    const childId = yield* waitingForPart();
     if (signature === "child_terminated") yield* terminateRun.run(t.deps, { runId: childId, actor: "alice", reason: "stop" });
     if (signature === "child_rejected") {
       const part = yield* t.take(childId);
@@ -544,10 +547,7 @@ describe("child runs", () => {
 
   // @spec INV-DUR-020
   it("closes the child with its parent, which forgets the wait", () => Effect.runPromise(Effect.gen(function* () {
-    const run = yield* t.begin("r1");
-    yield* run.ask(child("part"));
-    yield* run.waitFor("part");
-    const childId = yield* childOf("r1", "part");
+    const childId = yield* waitingForPart();
     yield* terminateRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
     expect(t.runRow(childId).status).toBe("cancelled");
     expect(t.runRow("r1").status).toBe("terminated");
@@ -566,21 +566,14 @@ describe("child runs", () => {
     const again = yield* t.take("r1");
     yield* again.step("write", "draft two");
     yield* again.ask(child("part"));
-    const second = yield* lastChildOf("r1", "part");
+    const second = yield* childOf("r1", "part");
     expect(second).not.toBe(first);
   })));
-
-  /** The child that a run waits for at an entry, or waited for last. */
-  const lastChildOf = (runId: string, name: string) =>
-    t.entries(runId).pipe(Effect.map((all) => all.filter((entry) => entry.name === name).at(-1)?.childRunId ?? ""));
 
   /** A parent whose child made its film and then failed at the upload, and which failed with it. */
   const failedWithChild = Effect.gen(function* () {
     yield* reopen(NEVER_SLOWS);
-    const run = yield* t.begin("r1");
-    yield* run.ask(child("part"));
-    yield* run.waitFor("part");
-    const childId = yield* lastChildOf("r1", "part");
+    const childId = yield* waitingForPart();
     const part = yield* t.take(childId);
     yield* part.step("film", "clip");
     yield* part.startStep("upload");
@@ -603,7 +596,7 @@ describe("child runs", () => {
     // A call the worker sent again starts nothing more.
     expect(yield* parent.ask(child("part"))).toEqual({ state: "waiting" });
     expect(yield* parent.waitFor("part")).toBe("sleeping");
-    expect(yield* lastChildOf("r1", "part")).toBe(childId);
+    expect(yield* childOf("r1", "part")).toBe(childId);
     expect(yield* t.journal(childId)).toEqual(["film:completed", "upload:forgotten"]);
     const part = yield* t.take(childId);
     yield* part.step("upload");
@@ -631,22 +624,19 @@ describe("child runs", () => {
       if (isDone) yield* (yield* t.take(childId)).finish(ok("clip"));
       else yield* mended.finish(ok("clip"));
       expect(yield* (yield* t.take("r1")).ask(child("part"))).toEqual({ state: "ready", outcome: ok("clip") });
-      expect(yield* lastChildOf("r1", "part")).toBe(childId);
+      expect(yield* childOf("r1", "part")).toBe(childId);
       expect(yield* t.journal(childId)).toEqual(["film:completed", "upload:forgotten", "upload:completed"]);
     }
   })));
 
   // @spec INV-DUR-059
   it.each([cancelRun, terminateRun])("goes on after its parent's end had stopped it, and so does a child of its own", (end) => Effect.runPromise(Effect.gen(function* () {
-    const run = yield* t.begin("r1");
-    yield* run.ask(child("part"));
-    yield* run.waitFor("part");
-    const childId = yield* lastChildOf("r1", "part");
+    const childId = yield* waitingForPart();
     const part = yield* t.take(childId);
     yield* part.step("film", "clip");
     yield* part.ask(child("sound"));
     yield* part.waitFor("sound");
-    const below = yield* lastChildOf(childId, "sound");
+    const below = yield* childOf(childId, "sound");
     const sound = yield* t.take(below);
     yield* sound.step("voice");
     yield* sound.ask(signal("go"));
@@ -657,11 +647,34 @@ describe("child runs", () => {
 
     yield* t.resume("r1");
     yield* (yield* t.take("r1")).ask(child("part"));
-    expect(yield* lastChildOf("r1", "part")).toBe(childId);
+    expect(yield* childOf("r1", "part")).toBe(childId);
     yield* (yield* t.take(childId)).ask(child("sound"));
-    expect(yield* lastChildOf(childId, "sound")).toBe(below);
+    expect(yield* childOf(childId, "sound")).toBe(below);
     expect((yield* t.journal(childId)).at(0)).toBe("film:completed");
     expect((yield* t.journal(below)).at(0)).toBe("voice:completed");
+  })));
+
+  // @spec INV-DUR-059
+  it("goes on when its parent is resumed before the child's worker has stopped it", () => Effect.runPromise(Effect.gen(function* () {
+    const childId = yield* waitingForPart();
+    const part = yield* t.take(childId);
+    yield* part.step("film", "clip");
+    yield* part.startStep("upload");
+    yield* cancelRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
+    expect(t.runRow(childId).status).toBe("running");
+    yield* t.resume("r1");
+    const parent = yield* t.take("r1");
+    yield* parent.ask(child("part"));
+    yield* parent.waitFor("part");
+    // Its worker had been told to stop, and says that it has.
+    yield* part.stopStep("upload", 7).pipe(Effect.ignore);
+    yield* part.finish(failed("cancelled")).pipe(Effect.ignore);
+    const again = yield* t.take(childId);
+    expect(yield* t.journal(childId)).toEqual(["film:completed", "upload:forgotten"]);
+    yield* again.step("upload");
+    yield* again.finish(ok("clip"));
+    expect(t.spendOf(childId)).toBe(7);
+    expect(yield* (yield* t.take("r1")).ask(child("part"))).toEqual({ state: "ready", outcome: ok("clip") });
   })));
 
   /** The child that the resumed parent gets when it asks for one with this input. */
@@ -669,7 +682,7 @@ describe("child runs", () => {
     const parent = yield* t.take("r1");
     yield* parent.step("write");
     expect(yield* parent.ask({ ...child("part"), input: { n } })).toEqual({ state: "waiting" });
-    return yield* lastChildOf("r1", "part");
+    return yield* childOf("r1", "part");
   });
 
   // @spec INV-DUR-059
@@ -684,15 +697,12 @@ describe("child runs", () => {
 
     // The parent was cancelled first, and sent back after that.
     yield* reopen(NEVER_SLOWS);
-    const run = yield* t.begin("r2");
-    yield* run.ask(child("part"));
-    yield* run.waitFor("part");
-    const third = yield* lastChildOf("r2", "part");
+    const third = yield* waitingForPart("r2");
     yield* cancelRun.run(t.deps, { runId: "r2", actor: "alice", reason: "stop" });
     later(1000);
     yield* t.resume("r2", "write");
     yield* (yield* t.take("r2")).ask(child("part"));
-    expect(yield* lastChildOf("r2", "part")).not.toBe(third);
+    expect(yield* childOf("r2", "part")).not.toBe(third);
   })));
 
   // @spec INV-DUR-059
@@ -706,7 +716,7 @@ describe("child runs", () => {
     yield* run.finishStep("check", failed("off"));
     yield* run.ask(child("part"));
     yield* run.waitFor("part");
-    const first = yield* lastChildOf("r1", "part");
+    const first = yield* childOf("r1", "part");
     yield* (yield* t.take(first)).finish(failed("no_key"));
     yield* (yield* t.take("r1")).finish(failed("no_key"));
     later(1000);
@@ -714,7 +724,7 @@ describe("child runs", () => {
     const again = yield* t.take("r1");
     yield* again.step("check");
     yield* again.ask(child("part"));
-    expect((yield* lastChildOf("r1", "part")) === first).toBe(isSame);
+    expect((yield* childOf("r1", "part")) === first).toBe(isSame);
   })));
 
   // @spec INV-DUR-059
@@ -722,10 +732,7 @@ describe("child runs", () => {
     ["past a child whose failure the workflow got over", failed("no_key"), "write"],
     ["to a child that passed", ok("clip"), "part"],
   ])("is another one when a reviewer sends the run back %s", (_, outcome, rewindToStage) => Effect.runPromise(Effect.gen(function* () {
-    const run = yield* t.begin("r1");
-    yield* run.ask(child("part"));
-    yield* run.waitFor("part");
-    const first = yield* lastChildOf("r1", "part");
+    const first = yield* waitingForPart();
     yield* (yield* t.take(first)).finish(outcome);
     const told = yield* t.take("r1");
     yield* told.ask(child("part"));
@@ -737,10 +744,7 @@ describe("child runs", () => {
 
   // @spec INV-DUR-059
   it("is another one when an operator names the wait itself while it is still open", () => Effect.runPromise(Effect.gen(function* () {
-    const run = yield* t.begin("r1");
-    yield* run.ask(child("part"));
-    yield* run.waitFor("part");
-    const first = yield* lastChildOf("r1", "part");
+    const first = yield* waitingForPart();
     yield* t.resume("r1", "part");
     expect(t.runRow(first).status).toBe("cancelled");
     expect(yield* childAgain(1)).not.toBe(first);
@@ -756,6 +760,22 @@ describe("child runs", () => {
     yield* t.resume("r1");
     expect(yield* childAgain(1)).not.toBe(first);
     expect(t.runRow(first).status).toBe("failed");
+  })));
+
+  // @spec INV-DISPATCH-108
+  it("is told of when it ends, though another one takes its place", () => Effect.runPromise(Effect.gen(function* () {
+    const first = yield* waitingForPart();
+    yield* (yield* t.take(first)).startStep("upload");
+    yield* cancelRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
+    yield* t.resume("r1");
+    // No worker has its workflow any more, so nothing goes on with it, and its worker has yet to stop it.
+    t.db.raw.prepare("UPDATE factory_runs SET manifest_json = json_set(manifest_json, '$.workflow.version', 99) WHERE id = ?").run(first);
+    const told: Array<string> = [];
+    t.deps.bus.subscribe(({ type, payload }) => type === "run.status" && told.push(`${payload["runId"]} ${payload["status"]}`));
+    yield* (yield* t.take("r1")).ask(child("part"));
+    expect(yield* childOf("r1", "part")).not.toBe(first);
+    expect(t.runRow(first).status).toBe("cancelled");
+    expect(told).toContain(`${first} cancelled`);
   })));
 });
 
@@ -857,6 +877,94 @@ describe("several waits", () => {
       expect(yield* t.code(run.leave({ reason: "waiting", names })), names.join()).toBe("bad_request");
     }
     expect(t.runRow("r1").status).toBe("running");
+  })));
+});
+
+describe("a failure that a run got over", () => {
+  // @spec INV-WF-133
+  it.each([
+    ["rejected", review("ok"), Effect.suspend(() => t.decide("r1", "ok", "rejected"))],
+    ["cancelled", signal("go"), Effect.suspend(() => cancelRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" }))],
+  ])("is not told as the reason why the run is %s later", (status, wait, end) => Effect.runPromise(Effect.gen(function* () {
+    const first = yield* t.begin("r1");
+    yield* first.startStep("render");
+    yield* first.retry("render", { signature: "http_503", message: "The provider answered 503" });
+    expect(t.runRow("r1").last_error).toBe("The provider answered 503");
+    later(60_000);
+    yield* t.register("w1");
+    const second = yield* t.take("r1");
+    yield* second.step("render");
+    yield* second.ask(wait);
+    yield* second.waitFor(wait.name);
+    expect(t.runRow("r1").last_error).toBeNull();
+    yield* end;
+    expect(t.runRow("r1")).toMatchObject({ status, last_error: null });
+  })));
+});
+
+describe("a step for another worker beside a wait", () => {
+  /** Queue a run whose workflow races `wait` against a step that only a worker with a GPU can do. */
+  const handedOn = Effect.fnUntraced(function* (wait: Wait) {
+    const run = yield* t.begin("r1");
+    yield* run.ask(wait);
+    expect(yield* run.elsewhere("render", ["gpu"])).toBe("queued");
+  });
+
+  // @spec INV-WF-132
+  it.each([
+    ["a timer rings", timer("late", 1000), Effect.suspend(() => (later(1000), sweepControlPlane(t.deps, new Date())))],
+    ["a signal comes", signal("stop"), Effect.suspend(() => t.send("r1", "stop", "now"))],
+    ["a child run ends", child("part"), Effect.gen(function* () {
+      const childId = (yield* t.entries("r1")).find(({ kind }) => kind === "child")?.childRunId ?? "";
+      yield* (yield* t.take(childId)).finish(ok("text"));
+    })],
+  ])("lets any worker see whether the race is over once %s", (_, wait, answer) => Effect.runPromise(Effect.gen(function* () {
+    yield* handedOn(wait);
+    const [before] = yield* t.deps.dispatch.unservedRuns(["w1"]);
+    expect(before).toMatchObject({ missing: ["gpu"], runIds: ["r1"] });
+    yield* answer;
+    const again = yield* t.take("r1");
+    expect(yield* again.ask(wait)).toMatchObject({ state: "ready" });
+    // The race goes on all the same: the step waits for its worker again, and no other is given the run over and over.
+    yield* again.elsewhere("render", ["gpu"]);
+    expect(yield* t.claim()).toBeNull();
+  })));
+
+  // @spec INV-WF-132
+  it("lets any worker go on after a wait that the run once slept on as well", () => Effect.runPromise(Effect.gen(function* () {
+    const first = yield* t.begin("r1");
+    yield* first.ask(signal("go"));
+    yield* first.ask(signal("stop"));
+    yield* first.waitFor("go", "stop");
+    yield* t.send("r1", "go", null);
+    yield* (yield* t.take("r1")).elsewhere("render", ["gpu"]);
+    expect(yield* t.claim()).toBeNull();
+    yield* t.send("r1", "stop", null);
+    yield* t.take("r1");
+  })));
+
+  // @spec INV-WF-132
+  it("does not wait for that worker when an answer came before the run was handed on", () => Effect.runPromise(Effect.gen(function* () {
+    const first = yield* t.begin("r1");
+    yield* first.ask(timer("late", 1000));
+    yield* first.ask(signal("stop"));
+    yield* t.send("r1", "stop", null);
+    yield* first.leave({ reason: "elsewhere", step: "render", needs: ["gpu"], waits: ["late", "stop"] });
+    const second = yield* t.take("r1");
+    yield* second.leave({ reason: "elsewhere", step: "render", needs: ["gpu"], waits: ["late"] });
+    expect(yield* t.claim()).toBeNull();
+  })));
+
+  // @spec INV-WF-132
+  it("holds a run that may spend no more today, whatever answers it", () => Effect.runPromise(Effect.gen(function* () {
+    const first = yield* t.begin("r1");
+    yield* first.ask(signal("stop"));
+    yield* first.startStep("render");
+    yield* first.retry("render", { signature: "spend_refused:daily", message: "Spent" });
+    const { not_before: until } = t.runRow("r1");
+    yield* t.send("r1", "stop", null);
+    expect(t.runRow("r1").not_before).toBe(until);
+    expect(yield* t.claim()).toBeNull();
   })));
 });
 

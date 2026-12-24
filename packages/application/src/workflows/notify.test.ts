@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { expect, it } from "vitest";
-import { mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { run } from "@factorify/testing/testing";
 import { acknowledgeAlert, acknowledgeAllAlerts, listAlerts } from "../features/studio/use-cases";
 import { fixedConfigStore, openUseCaseTestDeps } from "../platform/testing";
@@ -8,7 +8,7 @@ import type { AlertNotifier } from "../platform/adapters";
 import { notify } from "./notify";
 
 const addresses = { fromAddress: "factory@example.test", toAddress: "me@example.test" };
-const config = mergeFactorifyConfig({ alerts: { ...addresses, dedupeCooldownMinutes: 30, andonConsecutiveFailures: 3 } });
+const config = { ...defaultFactorifyConfig, alerts: { ...defaultFactorifyConfig.alerts, ...addresses } };
 
 const setup = () =>
   openUseCaseTestDeps(fixedConfigStore(config)).pipe(

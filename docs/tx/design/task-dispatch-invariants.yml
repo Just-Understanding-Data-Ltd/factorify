@@ -76,6 +76,7 @@ data_model: |
   | run_activities.activity_kind | attempt | One row for each claimed attempt; a lost lease closes it timed_out, and a worker that is stopped closes it cancelled (INV-DISPATCH-003) |
   | agent_messages.id | text | The sender's own id, or one made here for a sender without one (INV-DISPATCH-060) |
   | workers.instance_id | text, or NULL | The process that registered the worker, by an id it makes up when it starts; NULL when it did not say (INV-DISPATCH-050) |
+  | workers.drained | 0, 1 | Whether an offline worker was drained before, so that it comes back draining (INV-DISPATCH-099). While it is there its status says it |
 
   A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 
@@ -136,7 +137,7 @@ invariants:
     subsystem: leases
     test_ref: packages/application/src/workflows/queues-andon.test.ts
   - id: INV-DISPATCH-012
-    rule: "When a control-plane call fails, the worker shall retry only network errors and HTTP 408, 425, 429 and 5xx, and shall stop at once on every other 4xx status."
+    rule: "When a control-plane call fails, the worker shall retry only network errors, HTTP 408, 425, 429 and 5xx, and, once it is registered, an answer that it cannot read: as a network error when that is not JSON, and else twice at most. It shall stop at once on every other 4xx status."
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/worker/src/client.test.ts
@@ -261,7 +262,7 @@ invariants:
     subsystem: queues
     test_ref: packages/application/src/workflows/run-workflow/adaptive-queues.test.ts
   - id: INV-DISPATCH-037
-    rule: "When the same failure ends andon_consecutive_failures attempts of a queue in a row, the control plane shall raise an alert in the transaction that ends the last of them, so that no such completion is recorded without it, and shall lease one run of that queue at a time until one passes or fails otherwise, and shall leave the queue active: only an operator pauses a queue, and a failure ends its own run alone."
+    rule: "When the same failure ends andon_consecutive_failures attempts of a queue in a row, the control plane shall raise an alert in the transaction that ends the last of them, so that no such completion is recorded without it, and shall lease one run of that queue at a time until one passes or fails otherwise, and shall leave the queue active: only an operator pauses a queue, and a failure ends its own run alone. The queue of supervisors is never slowed, whatever its runs fail with, because each of them works for another factory."
     enforcement: integration_test
     subsystem: queues
     test_ref: packages/application/src/workflows/queues-andon.test.ts
@@ -326,7 +327,7 @@ invariants:
     subsystem: schedules
     test_ref: packages/application/src/workflows/workflow-schedules.test.ts
   - id: INV-DISPATCH-058
-    rule: "When Factorify is updated without --now, no service shall be restarted until every worker that is to be restarted has been drained and holds no run and, when a control plane is to be restarted, its database has been copied. When a step before the first restart fails or is stopped, those workers shall take work again, the checkout shall be put back, and nothing shall have been restarted. When a restart fails, the workers that were not restarted shall take work again."
+    rule: "When Factorify is updated without --now, no service shall be restarted until every worker that is to be restarted has been drained and holds no run and, when a control plane is to be restarted, its database has been copied. When a step before the first restart fails or is stopped, those workers shall take work again, the checkout shall be put back, and nothing shall have been restarted. A service that ended by itself meanwhile and started with the newer version shall be named. When that changed the tables of a control plane's database, the checkout shall stay at the newer version, for the next update to finish. An update that was cut off before the checkout was ready, as when the machine went down, shall be finished by the next one, whatever version the services say they run. When a restart fails, the workers that were not restarted shall take work again."
     enforcement: integration_test
     subsystem: updates
     test_ref: apps/cli/src/commands/update.test.ts
@@ -391,7 +392,7 @@ invariants:
     subsystem: stopping
     test_ref: packages/domains/factories/src/factory-stops.test.ts
   - id: INV-DISPATCH-097
-    rule: "When the code of a factory was changed while it is stopped, its supervisor shall start it only after a run that was made again since the last change has passed or waits for a person. A person may start it at any time."
+    rule: "When the code of a factory was changed while it is stopped, or before that by the launch that stopped it, its supervisor shall start it only after a run that was made again since the last change has passed or waits for a person. A person may start it at any time."
     enforcement: integration_test
     subsystem: stopping
     test_ref: packages/domains/factories/src/factory-stops.test.ts
@@ -451,7 +452,7 @@ invariants:
     subsystem: worker-runtime
     test_ref: packages/worker/src/worker-loop.test.ts
   - id: INV-DISPATCH-076
-    rule: "When a worker cannot read an answer about a run it holds that a newer worker may be able to read, it shall not fail the run for good. If it is an answer about the run's journal, the worker shall give the run back without using up a try, and shall take no more runs (INV-DISPATCH-075)."
+    rule: "When a worker still cannot read an answer about a run it holds after it asked again (INV-DISPATCH-012), and a newer worker may be able to, it shall not fail the run for good. If it is an answer about the run's journal, the worker shall give the run back without using up a try, and shall take no more runs (INV-DISPATCH-075)."
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/worker/src/worker-loop.test.ts
@@ -510,6 +511,71 @@ invariants:
     enforcement: integration_test
     subsystem: pacing
     test_ref: packages/application/src/features/bandits/pacing.test.ts
+  - id: INV-DISPATCH-099
+    rule: "A worker that was drained shall take no new run until it is resumed or its process starts anew, also when it was offline in between. One that is resumed while it is offline takes runs again when it comes back."
+    enforcement: integration_test
+    subsystem: workers
+    test_ref: packages/domains/hosts/src/worker-registry.test.ts
+  - id: INV-DISPATCH-100
+    rule: "When a CSV is pushed, the first comma, semicolon or tab outside quotes in its first line shall separate the cells of every line; without one, each line is one cell. If a line has a cell with text in it that no heading is over, then the push shall be refused with the number of that line. A heading that differs from a field of the workflow's input only by its case shall name that field, unless another heading is written as the field is, and the headings title, topic and name shall give a run its title whatever their case."
+    enforcement: integration_test
+    subsystem: queues
+    test_ref: packages/application/src/workflows/queues-andon.test.ts
+  - id: INV-DISPATCH-102
+    rule: "While the log, the journal and the reviews grow, what is asked about given runs shall be looked up by those runs, never by going through every event of a kind, every finished step or every review there ever was, and a claim shall read only the queued runs of the workflows that its worker has."
+    enforcement: integration_test
+    subsystem: runs
+    test_ref: packages/domains/factory-runs/src/event-lookups.test.ts
+  - id: INV-DISPATCH-103
+    rule: "When runs are pushed, the events that they were created and that they were pushed shall be recorded in the transaction that queues them, and told only after it."
+    enforcement: integration_test
+    subsystem: queues
+    test_ref: packages/application/src/workflows/queues-andon.test.ts
+  - id: INV-DISPATCH-104
+    rule: "If the input of a run is nested more than 500 levels deep, then it shall be refused as a bad request, whichever way the run is asked for, and the workers shall go on taking the other runs."
+    enforcement: integration_test
+    subsystem: queues
+    test_ref: packages/application/src/workflows/run-workflow/creation.test.ts
+  - id: INV-DISPATCH-105
+    rule: "When a worker that a script started ends by itself, it shall log why, unless the script asked to be told of its start."
+    enforcement: integration_test
+    subsystem: stopping
+    test_ref: packages/worker/src/create-worker.test.ts
+  - id: INV-DISPATCH-106
+    rule: "When retention runs, it shall go through the closed runs once, a batch at a time, each batch from where the last one ended, and the control plane shall answer others between two batches."
+    enforcement: integration_test
+    subsystem: retention
+    test_ref: packages/application/src/workflows/run-retention.test.ts
+  - id: INV-DISPATCH-107
+    rule: "The control plane shall list the reviews that wait, and what the arms of all factories achieved, with as many reads of the database as for one of them, and shall read nothing of what the steps of their runs gave."
+    enforcement: integration_test
+    subsystem: runs
+    test_ref: packages/application/src/features/runs/waiting-reviews.test.ts
+  - id: INV-DISPATCH-108
+    rule: "When a run that was resumed ends the child it had left off with, the control plane shall tell those who listen of that end, also when another child takes its place."
+    enforcement: integration_test
+    subsystem: runs
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
+  - id: INV-DISPATCH-109
+    rule: "When a run names no arm, an active arm that had less than its minimum share (10%) of the last 100 runs of the factory that went to its active arms shall get it, whatever became of those runs, so that a new arm gets about ten runs at first and a tenth of them from then on."
+    enforcement: integration_test
+    subsystem: arms
+    test_ref: packages/domains/bandit-arms/src/run-arm.test.ts
+  - id: INV-DISPATCH-110
+    rule: "When a worker was last heard of later than now, by a clock that was ahead, the control plane shall count it as heard of now, and shall end a lease that lasts longer from now than any lease may when that longest time has passed. So a worker that died meanwhile keeps its runs no longer than any other, and one that lives loses none."
+    enforcement: integration_test
+    subsystem: leases
+    test_ref: packages/application/src/workflows/dispatch.test.ts
+  - id: INV-DISPATCH-114
+    rule: "When a worker is stopped, no run that it holds shall begin another step there, and a step that waits for room there shall wait no longer. Each run shall go back into the line once the steps that it has under way have ended, without using up a try."
+    enforcement: integration_test
+    subsystem: stopping
+    test_ref: packages/worker/src/worker-loop.test.ts
+  - id: INV-DISPATCH-101
+    rule: "If what the control plane or a worker prints cannot be written, because its disk is full or nobody reads it any more, then it shall go on with its work."
+    enforcement: integration_test
+    subsystem: stopping
+    test_ref: apps/control-plane/src/program.e2e.test.ts
 
 failure_modes:
   - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."
@@ -528,14 +594,16 @@ failure_modes:
   - "The worker retries a 400 or 401 completion for a minute and keeps scratch it should have freed. Prevented by INV-DISPATCH-012."
   - "Renewal runs every 30 seconds against a 15 second TTL and the lease lapses during a step. Prevented by INV-DISPATCH-013."
   - "launchd kills the worker before it deregisters, so its runs wait for the reaper TTL. Prevented by INV-DISPATCH-014."
+  - "A worker that is stopped begins an agent's step, cuts it off nine seconds later, and the step is paid for once more after the restart. Prevented by INV-DISPATCH-114."
   - "systemd stops the agents and commands of a worker together with it, so their steps fail for good before the worker can hand back its runs. Prevented by INV-DISPATCH-083."
   - "A worker is killed, and its agents go on working and spending beside those of the next attempt, in the same folder. Prevented by INV-DISPATCH-084."
   - "An update fails half way and leaves workers that take no work, or a checkout that is neither the old version nor the new one. Prevented by INV-DISPATCH-058."
   - "A paused schedule fires once more because the ticker read it before the pause. Prevented by INV-DISPATCH-019."
   - "After a weekend outage a schedule fires a stale Friday slot on Monday, or leaves out Monday's because Friday's was too old. Prevented by INV-DISPATCH-020."
   - "A cancel_other schedule starts its new run while the cancelled one is still publishing, and both write to one place. Prevented by INV-DISPATCH-021."
+  - "An arm is added to a factory with 2,000 judged runs. It gets the next 223 runs in a row, though all of them are rejected. Prevented by INV-DISPATCH-109."
   - "A machine starts with its clock years ahead: every schedule waits for a slot in that year, also when the clock was put right, and all closed history is deleted as too old. Prevented by INV-DISPATCH-057."
-  - "A lost lease is found while the clock is years ahead, and the run waits for a retry in that year after the clock was put right. Prevented by INV-DISPATCH-085. A workflow's timer that was started then still ends in that year."
+  - "A lost lease is found while the clock is years ahead, and the run waits for a retry in that year after the clock was put right. Prevented by INV-DISPATCH-085. A workflow's timer that was started then would end in that year, too. Prevented by INV-DUR-021. A worker that died then would keep its runs until that year. Prevented by INV-DISPATCH-110."
   - "Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024."
   - "The reply to an agent's answer is lost and the worker sends it again: the operator reads it twice, and the next step no longer finds the agent's own conversation. Prevented by INV-DISPATCH-060."
   - "A laptop sleeps while it answers an operator, wakes after another worker took the run, and adds a second answer. Prevented by INV-DISPATCH-063."
@@ -546,6 +614,7 @@ failure_modes:
   - "A token has leaked, and whoever has it keeps an event stream open after its service account was revoked. Prevented by INV-DISPATCH-080."
   - "The best arm uses up the week of its agent's subscription by Wednesday, and every run after that fails or waits. Made less likely by INV-DISPATCH-088 while pacing is on and another arm uses another agent."
   - "A worker is switched off with little left of its agent's limits, and the arms of that agent get no more runs, also after the limits started again. Prevented by INV-DISPATCH-090."
+  - "A sender of a webhook posts JSON of a thousand levels. SQLite cannot read it back, so no worker finds a run any more until that run is cancelled. Prevented by INV-DISPATCH-104."
 
 edge_cases:
   - "A worker that registered no capabilities can only take runs whose next step needs none."

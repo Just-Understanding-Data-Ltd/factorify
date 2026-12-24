@@ -17,7 +17,7 @@ import { Models, SettingsOfProvider } from "@wb/features/providers/components/se
 import { machineFor, SignInSection } from "@wb/features/providers/components/sign-in";
 import { StandingLine } from "@wb/features/providers/components/standing-line";
 import { type Panel, PanelMessage, PanelModelSchema, type RefusedAt, whatIsMissing } from "@wb/features/providers/panel";
-import { changesOf, formOf } from "@wb/features/providers/provider-form";
+import { changesOf, formOf, typedSince } from "@wb/features/providers/provider-form";
 import {
   CancelProviderOAuthCommand,
   ClearProviderKeyCommand,
@@ -102,7 +102,7 @@ const Removal = (h: Html.H<PanelMessage>, { provider, model }: Panel) =>
       : null,
   );
 
-export const ProviderPanelEvents = UiSchema.TaggedEnum({ Removed: {} });
+const ProviderPanelEvents = UiSchema.TaggedEnum({ Removed: {} });
 
 const NOTHING_TYPED = { draft: {}, typesModel: false, refusal: null };
 
@@ -141,9 +141,13 @@ export const ProviderPanel = Html.component({
       SaveAsked: () => {
         const changes = changesOf(draft, provider);
         if ($.model.isBusy || Object.keys(changes).length === 0 || whatIsMissing(draft, provider, $.model.typesModel) !== undefined) return $.model;
-        return $.evolve({ isBusy: true, refusal: null }).run(UpdateProviderCommand.make({ providerId, ...changes }).pipe(onceRead, refusing("save")(() => PanelMessage.Saved())));
+        return $.evolve({ isBusy: true, refusal: null }).run(UpdateProviderCommand.make({ providerId, ...changes }).pipe(onceRead, refusing("save")(() => PanelMessage.Saved({ sent: draft }))));
       },
-      Saved: () => $.evolve({ ...NOTHING_TYPED, isBusy: false }).send(ToastProvider, toast.success({ ...said, title: `${displayName} was saved` })),
+      Saved: ({ sent }) => {
+        const since = typedSince(sent, draft);
+        const typesModel = $.model.typesModel && since.defaultModel !== undefined;
+        return $.evolve({ draft: since, typesModel, refusal: null, isBusy: false }).send(ToastProvider, toast.success({ ...said, title: `${displayName} was saved` }));
+      },
       KeyRemovalAsked: () =>
         $.evolve({ isBusy: true }).run(ClearProviderKeyCommand.make({ providerId }).pipe(onceRead, failing(`The key of ${displayName} was not removed`)(() => PanelMessage.Done({ title: "The key was removed" })))),
       MachinePicked: ({ workerId }) => $.evolve({ workerId }),
@@ -193,7 +197,8 @@ export const ProviderPanel = Html.component({
     const onEnter = PanelMessage.SaveAsked();
     return h.div.class("space-y-7").children(
       Head(h, panel),
-      Limits(h, panel),
+      // They come when a worker tells of them. By their key the sections below stay as they are, with the field that somebody types in.
+      Limits(h, panel)?.key("limits"),
       SignInSection(h, panel, onEnter),
       SettingsOfProvider(h, panel, onEnter),
       Models(h, panel),

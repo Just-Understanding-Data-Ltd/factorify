@@ -141,6 +141,53 @@ describe("lease renewal", () => {
   });
 });
 
+describe("a clock that was ahead", () => {
+  const YEAR = 365 * 24 * 3600;
+  const heard = (t: UseCaseTestDeps, workerId: string, when: Date): void => {
+    t.db.raw.prepare(`UPDATE workers SET last_heartbeat_at = ? WHERE worker_id = ?`).run(when.toISOString(), workerId);
+  };
+  const sweep = (t: UseCaseTestDeps, now: Date) => run(t.deps.dispatch.reclaimStaleWorkers({ ttlSec: 90, retry, now }));
+
+  // @spec INV-DISPATCH-110
+  it("keeps the runs of a worker that died then for no longer than those of any other", async () => {
+    const t = await setup();
+    await register(t, "w1");
+    addRun(t, "run_a");
+    await claim(t, "w1", at(YEAR));
+    heard(t, "w1", at(YEAR));
+    expect(await sweep(t, at(0))).toMatchObject({ offlineWorkers: [], reclaimedRuns: 0 });
+    expect(await sweep(t, at(90))).toMatchObject({ offlineWorkers: [], reclaimedRuns: 0 });
+    expect(await sweep(t, at(91))).toMatchObject({ offlineWorkers: ["w1"], reclaimedRuns: 1 });
+    expect(lease(t, "run_a")).toMatchObject({ status: "queued", leased_by_worker: null });
+  });
+
+  // @spec INV-DISPATCH-110
+  it("keeps a lease from then no longer than the longest there is, when its worker has started again and knows nothing of it", async () => {
+    const t = await setup();
+    await register(t, "w1");
+    addRun(t, "run_a");
+    await claim(t, "w1", at(YEAR));
+    for (const [seconds, reclaimedRuns] of [[0, 0], [3599, 0], [3600, 1]] as const) {
+      heard(t, "w1", at(seconds));
+      expect(await sweep(t, at(seconds))).toMatchObject({ offlineWorkers: [], reclaimedRuns });
+    }
+  });
+
+  // @spec INV-DISPATCH-110
+  it("takes no run from a worker that lives", async () => {
+    const t = await setup();
+    await register(t, "w1");
+    addRun(t, "run_a");
+    await claim(t, "w1", at(YEAR));
+    heard(t, "w1", at(YEAR));
+    for (let seconds = 0; seconds < 7200; seconds += 30) {
+      expect(await sweep(t, at(seconds))).toMatchObject({ offlineWorkers: [], reclaimedRuns: 0 });
+      heard(t, "w1", at(seconds + 15));
+      expect(await run(t.deps.dispatch.renewLease("w1", { runId: "run_a", attempt: 1, leaseTtlSec: 90, now: at(seconds + 15) }))).toMatchObject({ renewed: true });
+    }
+  });
+});
+
 describe("claim order", () => {
   it("takes high priority first, then normal, then any other, and the oldest of each, whatever queue they are on", async () => {
     const t = await setup();
@@ -537,6 +584,7 @@ describe("attempt records", () => {
     expect(attemptRecords(t, "run_dead").at(-1)).toMatchObject({ attempt: 5, status: "timed_out", output_json: '{"outcome":"dead_lettered"}' });
     expect(attemptEvents(t, "run_dead").at(-1)).toEqual({ workerId: "w1", attempt: 5, previousWorkerId: "w1", outcome: "dead_lettered" });
 
+    await register(t, "w1");
     await claim(t, "w1", at(6000));
     extendLease(t, "run_failed");
     await run(

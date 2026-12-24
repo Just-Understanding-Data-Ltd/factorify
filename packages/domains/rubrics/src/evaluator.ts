@@ -1,3 +1,4 @@
+import { round3 } from "@factorify/runtime";
 import type { JudgeAlignment } from "./judge-alignment-schema";
 
 interface AlignmentPair {
@@ -5,8 +6,6 @@ interface AlignmentPair {
   readonly aiPass: boolean;
   readonly humanPass: boolean;
 }
-
-const round3 = (value: number): number => Math.round(value * 1000) / 1000;
 
 export const computeJudgeAlignment = (
   pairs: ReadonlyArray<AlignmentPair>,
@@ -21,16 +20,8 @@ export const computeJudgeAlignment = (
       cohensKappa: 0,
     };
   }
-  let tp = 0;
-  let tn = 0;
-  let fp = 0;
-  let fn = 0;
-  for (const p of pairs) {
-    if (p.aiPass && p.humanPass) tp++;
-    else if (!p.aiPass && !p.humanPass) tn++;
-    else if (p.aiPass && !p.humanPass) fp++;
-    else fn++;
-  }
+  const count = (ai: boolean, human: boolean) => pairs.filter(({ aiPass, humanPass }) => aiPass === ai && humanPass === human).length;
+  const [tp, tn, fp, fn] = [count(true, true), count(false, false), count(true, false), count(false, true)];
   const po = (tp + tn) / n;
   const pAiYes = (tp + fp) / n;
   const pHumYes = (tp + fn) / n;

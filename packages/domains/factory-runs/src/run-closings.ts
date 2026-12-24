@@ -3,7 +3,7 @@
  * A factory that is loaded again overwrites the rest, so every end of a run keeps them in a row that nothing changes.
  * What the run cost is not among them: a run that has ended can still be billed, reopened and judged.
  */
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { approvedByPerson, finishedEntries, liveEntries } from "./run-entries";
 import { heldTo } from "./run-version-pin";
@@ -53,7 +53,7 @@ const approvedBy = (db: ControlPlaneSqlite, runId: string, mode: string | null):
 
 /** Keep how a run ends now. Joins the caller's transaction, which has moved the run to `status`. */
 export const recordClosing = (db: ControlPlaneSqlite, { runId, status, at }: { readonly runId: string; readonly status: RunStatus; readonly at: string }): void => {
-  const closing = (db.select({ n: count() }).from(runClosings).where(eq(runClosings.run_id, runId)).get()?.n ?? 0) + 1;
+  const closing = db.$count(runClosings, eq(runClosings.run_id, runId)).sync() + 1;
   const { rubric, unit, approvalMode } = heldTo(db, runId);
   db.insert(runClosings)
     .values({

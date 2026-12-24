@@ -1,19 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { WebhookTriggerView } from "../../lib/types";
-import { factories, factoryRow } from "../../testing/fixtures";
+import { factories, factoryRow, webhookView } from "../../testing/fixtures";
 import { changesIn } from "./run-target";
 import { type Condition, newCondition, newWebhookDraft, placesOf, readWebhookDraft, type WebhookDraft, webhookDraftOf, webhookFieldsIn, webhookRestInWords } from "./webhook-draft";
 
-const at = "2026-12-21T07:00:00.000Z";
-const saved: WebhookTriggerView = {
-  id: "wh-1", name: "Site", factoryId: "articles", queueId: "slow", armId: "arm-2", secretHint: "whse••••85bb", signatureHeader: "x-factorify-signature", idempotencyHeader: "x-delivery-id",
+const saved = webhookView({
+  queueId: "slow",
+  armId: "arm-2",
   filterRules: [
     { path: "event", op: "in", value: ["post, published", "post.changed"] },
     { path: "count", op: "eq", value: 3 },
     { path: "title", op: "exists" },
   ],
-  payloadMap: [], enabled: true, totalDeliveries: 4, matchedDeliveries: 2, lastDeliveryAt: null, ingestPath: "/v1/webhooks/wh-1/ingest", createdAt: at, updatedAt: at,
-};
+});
 const [articles] = factories;
 /** Its runs cannot do without a topic and sources. */
 const letters = factoryRow("letters", {

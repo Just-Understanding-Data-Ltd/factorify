@@ -1,7 +1,7 @@
 /** Making a webhook and changing one: what runs, which calls start it, and the rest folded away. */
 import { Schema, Struct } from "effect";
-import { Component, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { Button } from "@wb/components/ui/button";
 import { FormDialog } from "@wb/components/ui/dialog";
@@ -11,10 +11,11 @@ import { controlClass, fieldHintClass, fieldLabelClass, LabelledField } from "@w
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { BanditsQuery } from "@wb/features/bandits/queries";
+import { QueuesQuery } from "@wb/features/queues/queries";
 import { actionsId } from "@wb/features/schedules/components/list-row";
-import { ArmField, armName, FactoryField, QueueField } from "@wb/features/schedules/components/run-fields";
-import { CreateWebhookCommand, IntakeQueuesQuery, UpdateWebhookCommand, WebhooksListQuery } from "@wb/features/schedules/queries";
-import { changesIn, freeName, isTaken, withFactory } from "@wb/features/schedules/run-target";
+import { ArmField, armName, FactoryAndName, FormNotice, QueueField } from "@wb/features/schedules/components/run-fields";
+import { CreateWebhookCommand, UpdateWebhookCommand, WebhooksListQuery } from "@wb/features/schedules/queries";
+import { changesIn, subjectOf, withFactory } from "@wb/features/schedules/run-target";
 import {
   type Condition,
   HEADERS,
@@ -32,7 +33,8 @@ import {
   whatConditionLacks,
 } from "@wb/features/schedules/webhook-draft";
 import { obstacleInWords } from "@wb/features/schedules/webhook-words";
-import { chosenFactory } from "@wb/lib/factory-choice";
+import { focusOn } from "@wb/lib/focus";
+import { Busy } from "@wb/lib/field-schemas";
 import { Icon } from "@wb/lib/icon";
 import { PlusIcon, XIcon } from "@wb/lib/icons";
 import { FactoriesQuery } from "@wb/lib/queries";
@@ -63,33 +65,16 @@ export const WebhookFormEvents = UiSchema.TaggedEnum({
   Created: { webhook: WebhookSchema, secret: Schema.String },
 });
 
-/** What the form is about, from what it was given, what is filled in and what is loaded. */
-const subject = (
-  { saved, draft }: { readonly saved: WebhookTriggerView | null; readonly draft: WebhookDraft },
-  loaded: { readonly factories: ReadonlyArray<FactoryRow>; readonly webhooks: ReadonlyArray<WebhookTriggerView> | null },
-) => {
-  const { factories, webhooks } = loaded;
-  const factory = draft.factoryId === "" ? chosenFactory(undefined, factories) : factories.find(({ id }) => id === draft.factoryId);
-  const names = (webhooks ?? []).filter(({ id }) => id !== saved?.id).map(({ name }) => name);
-  const suggestedName = saved?.name ?? freeName(factory?.name ?? "", names);
-  const now = webhooks?.find(({ id }) => id === saved?.id);
-  const deleted = saved !== null && webhooks !== null && now === undefined;
-  return {
-    factory,
-    names,
-    suggestedName,
-    answer: readWebhookDraft(draft, { factory, suggestedName, saved: deleted ? null : saved }),
-    deleted,
-    changedSince: saved !== null && now !== undefined && Object.keys(changesIn(webhookFieldsIn(saved), webhookFieldsIn(now))).length > 0,
-  };
-};
+const subject = (saved: WebhookTriggerView | null, draft: WebhookDraft, factories: ReadonlyArray<FactoryRow> | null, webhooks: ReadonlyArray<WebhookTriggerView> | null) =>
+  subjectOf({ saved, draft, factories, all: webhooks, fieldsIn: webhookFieldsIn, read: (about) => readWebhookDraft(draft, about) });
 
 /** The first field of a condition, by its place. */
 const ConditionPart = Html.ref("ConditionPart", "input");
 const AddCondition = Html.ref("AddCondition", "button");
 
-/** What to type as an app has it: no keyboard is to begin it with a capital or to put it right. */
-const AS_TYPED = { autocapitalize: "off", autocomplete: "off", spellcheck: "false" } as const;
+/** For what is typed as an app has it: no keyboard is to begin it with a capital or to put it right. */
+const Exact = <Msg>(h: Html.H<Msg>, value: string, example: string, onType: (value: string) => Msg) =>
+  Input(h, { class: cn(controlClass, "font-mono"), props: { value }, onUpdate: (typed) => onType(typed.value) }).attrs({ placeholder: example, autocapitalize: "off", autocomplete: "off", spellcheck: "false" });
 
 /** How a part of a call is named, for who has not done that before. */
 const NAMING = "as its JSON names it, with a dot for one inside another: data.title";
@@ -111,7 +96,7 @@ const Places = <Msg>(h: Html.H<Msg>, opts: { readonly label: string; readonly te
                 label,
                 hint: fallback === undefined ? about : [about === undefined ? null : h.span.class("block").children(about), h.span.class("block").children(`Without it a run is given "${fallback}"`)],
               },
-              Input(h, { class: cn(controlClass, "font-mono"), props: { value: path }, onUpdate: ({ value }) => opts.onChange(key, value) }).attrs({ placeholder: "data.title", ...AS_TYPED }),
+              Exact(h, path, "data.title", (typed) => opts.onChange(key, typed)),
             ),
           ),
         ),
@@ -121,11 +106,9 @@ const Places = <Msg>(h: Html.H<Msg>, opts: { readonly label: string; readonly te
 const ConditionFields = <Msg>(h: Html.H<Msg>, opts: { readonly condition: Condition; readonly index: number; readonly onChange: (condition: Condition) => Msg; readonly onRemove: Msg }) => {
   const { condition, index, onChange } = opts;
   const lacks = whatConditionLacks(condition);
-  const typed = (value: string, label: string, example: string, onUpdate: (event: { readonly value: string }) => Msg) =>
-    Input(h, { class: cn(controlClass, "font-mono"), props: { value }, onUpdate }).attrs({ "aria-label": label, placeholder: example, ...AS_TYPED });
   return h.div.class("space-y-1.5").children(
     h.div.class("grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_8rem_minmax(0,1fr)_auto]").children(
-      h.div.class("max-sm:col-span-2").children(typed(condition.path, "Part of the call", "event", ({ value }) => onChange({ ...condition, path: value })).ref(ConditionPart.at(index))),
+      h.div.class("max-sm:col-span-2").children(Exact(h, condition.path, "event", (path) => onChange({ ...condition, path })).attr("aria-label", "Part of the call").ref(ConditionPart.at(index))),
       h.div.class("max-sm:row-start-2").children(
         NativeSelect(h, {
           class: `w-full ${controlClass}`,
@@ -136,7 +119,7 @@ const ConditionFields = <Msg>(h: Html.H<Msg>, opts: { readonly condition: Condit
           .children(nativeSelectOptions(h, TESTS)),
       ),
       h.div.class("max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-2").children(
-        condition.op === "exists" ? null : typed(condition.value, "Value", condition.op === "in" ? "one, another" : "post.published", ({ value }) => onChange({ ...condition, value })),
+        condition.op === "exists" ? null : Exact(h, condition.value, condition.op === "in" ? "one, another" : "post.published", (value) => onChange({ ...condition, value })).attr("aria-label", "Value"),
       ),
       Button(h, { variant: "ghost", size: "icon-sm", class: "text-muted-foreground max-sm:col-start-3 max-sm:row-start-1" })
         .attr("aria-label", "Remove the condition")
@@ -194,7 +177,7 @@ export const WebhookForm = Html.component({
   model: Schema.Struct({
     draft: WebhookDraftSchema,
     restOpen: Schema.Boolean,
-    busy: Schema.Boolean,
+    busy: Busy,
     /** Why it was not saved, until something is changed. */
     refusal: Schema.NullOr(Schema.String),
   }),
@@ -204,7 +187,7 @@ export const WebhookForm = Html.component({
     webhooks: { query: WebhooksListQuery, args: () => ({}) },
     factories: { query: FactoriesQuery, args: () => ({}) },
     bandits: { query: BanditsQuery, args: () => ({}) },
-    queues: { query: IntakeQueuesQuery, args: () => ({}) },
+    queues: { query: QueuesQuery, args: () => ({}) },
   },
 }).make({
   init: ({ props: { saved } }) => ({ draft: saved === null ? newWebhookDraft : webhookDraftOf(saved), restOpen: false, busy: false, refusal: null }),
@@ -212,15 +195,15 @@ export const WebhookForm = Html.component({
     Changed: ($, { change: changed }) => $.evolve({ draft: { ...$.model.draft, ...changed }, refusal: null }),
     AddedCondition: ($) => {
       const { conditions } = $.model.draft;
-      return $.evolve({ draft: { ...$.model.draft, conditions: [...conditions, newCondition] }, refusal: null }).run(HtmlCommand.focus(ConditionPart.at(conditions.length), () => Component.noop));
+      return $.evolve({ draft: { ...$.model.draft, conditions: [...conditions, newCondition] }, refusal: null }).run(focusOn(ConditionPart.at(conditions.length)));
     },
     RemovedCondition: ($, { index }) =>
-      $.evolve({ draft: { ...$.model.draft, conditions: $.model.draft.conditions.filter((_, at) => at !== index) }, refusal: null }).run(HtmlCommand.focus(AddCondition, () => Component.noop)),
+      $.evolve({ draft: { ...$.model.draft, conditions: $.model.draft.conditions.filter((_, at) => at !== index) }, refusal: null }).run(focusOn(AddCondition)),
     PickedFactory: ($, { factoryId }) => $.evolve({ draft: withFactory($.model.draft, factoryId, $.props.saved), refusal: null }),
     ToggledRest: ($, { open }) => $.evolve({ restOpen: open }),
     Submitted: ($) => {
       const { saved } = $.props;
-      const { answer, deleted } = subject({ saved, draft: $.model.draft }, { factories: lastLoaded($.queries.factories) ?? [], webhooks: lastLoaded($.queries.webhooks) });
+      const { answer, deleted } = subject(saved, $.model.draft, lastLoaded($.queries.factories), lastLoaded($.queries.webhooks));
       if (!answer.ok || $.model.busy) return $;
       if (saved === null || deleted) {
         return $.evolve({ busy: true, refusal: null }).run(
@@ -240,9 +223,7 @@ export const WebhookForm = Html.component({
   view: (h, { draft, restOpen, busy, refusal }) => {
     const { saved } = h.props;
     const factories = lastLoaded(h.queries.factories);
-    const { factory, names, suggestedName, answer, deleted, changedSince } = subject({ saved, draft }, { factories: factories ?? [], webhooks: lastLoaded(h.queries.webhooks) });
-    const factoryId = draft.factoryId || (factory?.id ?? "");
-    const name = draft.name ?? suggestedName;
+    const { factory, factoryId, name, nameTaken, answer, deleted, changedSince } = subject(saved, draft, factories, lastLoaded(h.queries.webhooks));
     const arms = lastLoaded(h.queries.bandits)?.arms ?? [];
     const isNew = saved === null || deleted;
     const places = placesOf(draft, factory);
@@ -273,15 +254,8 @@ export const WebhookForm = Html.component({
           busy,
         },
         h.div.class("space-y-5").children(
-          notice === undefined ? null : h.p.class("rounded-lg bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200").children(notice),
-          h.div.class("grid gap-4 sm:grid-cols-2").children(
-            FactoryField(h, { factories, factoryId, onPick: (picked) => Message.PickedFactory({ factoryId: picked }) }),
-            LabelledField(
-              h,
-              { label: "Name", hint: isTaken(name, names) ? "Another webhook has this name too" : undefined },
-              Input(h, { class: controlClass, props: { value: name }, onUpdate: ({ value }) => change({ name: value }) }),
-            ),
-          ),
+          FormNotice(h, notice),
+          FactoryAndName(h, { what: "webhook", factories, factoryId, name, nameTaken, onPick: (picked) => Message.PickedFactory({ factoryId: picked }), onName: (typed) => change({ name: typed }) }),
           Places(h, {
             label: "Where a call has what a run needs",
             text: `Name each part of the call ${NAMING}. A call without it is refused.`,
@@ -312,12 +286,12 @@ export const WebhookForm = Html.component({
                       LabelledField(
                         h,
                         { label: "Header of the signature", hint: "GitHub sends X-Hub-Signature-256" },
-                        Input(h, { class: cn(controlClass, "font-mono"), props: { value: draft.signatureHeader }, onUpdate: ({ value }) => change({ signatureHeader: value }) }).attrs({ placeholder: HEADERS.signatureHeader, ...AS_TYPED }),
+                        Exact(h, draft.signatureHeader, HEADERS.signatureHeader, (signatureHeader) => change({ signatureHeader })),
                       ),
                       LabelledField(
                         h,
                         { label: "Header of the call's number", hint: "By which a call that comes twice is known. GitHub sends X-GitHub-Delivery" },
-                        Input(h, { class: cn(controlClass, "font-mono"), props: { value: draft.idempotencyHeader }, onUpdate: ({ value }) => change({ idempotencyHeader: value }) }).attrs({ placeholder: HEADERS.idempotencyHeader, ...AS_TYPED }),
+                        Exact(h, draft.idempotencyHeader, HEADERS.idempotencyHeader, (idempotencyHeader) => change({ idempotencyHeader })),
                       ),
                     ]
                   : []),

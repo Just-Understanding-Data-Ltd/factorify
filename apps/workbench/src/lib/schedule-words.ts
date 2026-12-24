@@ -3,7 +3,7 @@
  * from how it is written, so `0 7 * * 1-5` and `0 7 * * MON-FRI` read the same. An expression that has no
  * short sentence gets none: whoever shows it shows the expression.
  */
-import { parseCronExpression, takesEitherDay } from "@factorify/application/control-plane/schemas";
+import { counted, parseCronExpression, takesEitherDay } from "@factorify/application/control-plane/schemas";
 import { DateTime, Option } from "effect";
 import { clockTime, fmtList, MONTHS, WEEKDAYS } from "./format";
 import { sentence } from "./utils";
@@ -66,7 +66,7 @@ const withinDay = (minutes: ReadonlyArray<number>, hours: ReadonlyArray<number>)
   }
 
   if (minute === undefined) return undefined;
-  const past = minute === 0 ? "" : ` at ${minute} ${minute === 1 ? "minute" : "minutes"} past`;
+  const past = minute === 0 ? "" : ` at ${counted(minute, "minute")} past`;
   if (everyHour) return { over: `Every hour${past}`, names: false };
   const beat = beatOf(hours, 24);
   if (beat !== undefined) {

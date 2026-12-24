@@ -1,5 +1,5 @@
 /** What came of the runs of a time, in numbers that can be added up. */
-import { Schema } from "effect";
+import { Number, Schema } from "effect";
 
 export const RunOutcomesSchema = Schema.Struct({
   /** Runs that passed. One that was run again counts each time that it ended. */
@@ -11,21 +11,19 @@ export const RunOutcomesSchema = Schema.Struct({
 });
 export type RunOutcomes = typeof RunOutcomesSchema.Type;
 
-const sum = (numbers: ReadonlyArray<number>): number => numbers.reduce((total, number) => total + number, 0);
-
 /** The outcomes of several times or factories together. */
 export const addOutcomes = (parts: ReadonlyArray<RunOutcomes>): RunOutcomes => {
   const scores = parts.flatMap((part) => (part.scores === null ? [] : [part.scores]));
-  const count = sum(scores.map((score) => score.count));
+  const count = Number.sumAll(scores.map((score) => score.count));
   return {
-    passed: sum(parts.map(({ passed }) => passed)),
-    failed: sum(parts.map(({ failed }) => failed)),
+    passed: Number.sumAll(parts.map(({ passed }) => passed)),
+    failed: Number.sumAll(parts.map(({ failed }) => failed)),
     scores:
       count === 0
         ? null
         : {
             count,
-            average: sum(scores.map((score) => score.average * score.count)) / count,
+            average: Number.sumAll(scores.map((score) => score.average * score.count)) / count,
             lowest: Math.min(...scores.map(({ lowest }) => lowest)),
             highest: Math.max(...scores.map(({ highest }) => highest)),
           },

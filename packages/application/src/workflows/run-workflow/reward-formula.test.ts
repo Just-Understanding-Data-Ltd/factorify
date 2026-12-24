@@ -46,6 +46,12 @@ const finish = (runId: string, points: number, meanwhile: Effect.Effect<object, 
     return yield* run.finish();
   });
 const judged = (runId: string, points: number) => Effect.andThen(t.push(runId), finish(runId, points));
+/** The run "r1", whose text waits for a person. */
+const writtenForReview = Effect.gen(function* () {
+  const run = yield* t.begin("r1");
+  yield* run.ask({ kind: "review", name: "review" });
+  yield* run.waitFor("review");
+});
 
 // @spec INV-WF-045
 it("corrects a passed run's reward as the metrics of its factory's formula come in, also twice and out of order", () => Effect.runPromise(Effect.gen(function* () {
@@ -155,14 +161,10 @@ it("leaves out what was measured of work that was replaced since", () => Effect.
 // @spec INV-WF-045
 it("leaves out what was measured before a reviewer sent the work back", () => Effect.runPromise(Effect.gen(function* () {
   yield* useFormula(HALF);
-  yield* t.push("r1");
-  const first = yield* t.take("r1");
-  yield* first.step("write");
-  yield* first.ask({ kind: "review", name: "review" });
-  yield* first.waitFor("review");
+  yield* writtenForReview;
   yield* metric("r1", "hold", 0);
   yield* hourLater;
-  yield* t.deps.workflow.resolveApprovalGate(yield* t.gate("r1", "review"), { decision: "rewind", rewindToStage: "write", reviewer: "ann" });
+  yield* t.decide("r1", "review", "rewind", { rewindToStage: "write" });
   yield* finish("r1", 80);
   expect(armReward()).toBeCloseTo(0.8);
   yield* metric("r1", "hold", 0.4);
@@ -248,12 +250,8 @@ it("has a run judged anew that does its work again", () => Effect.runPromise(Eff
 
 // @spec INV-WF-106
 it("has a run judged that a reviewer had sent back, once it passes without being asked for again", () => Effect.runPromise(Effect.gen(function* () {
-  yield* t.push("r1");
-  const first = yield* t.take("r1");
-  yield* first.step("write");
-  yield* first.ask({ kind: "review", name: "review" });
-  yield* first.waitFor("review");
-  yield* t.deps.workflow.resolveApprovalGate(yield* t.gate("r1", "review"), { decision: "rewind", rewindToStage: "write", reviewer: "ann" });
+  yield* writtenForReview;
+  yield* t.decide("r1", "review", "rewind", { rewindToStage: "write" });
   expect(t.runRow("r1").human_verdict).toBe("rewind");
   yield* finish("r1", 80);
   expect(yield* unjudged()).toEqual(["r1"]);
@@ -261,12 +259,8 @@ it("has a run judged that a reviewer had sent back, once it passes without being
 
 // @spec INV-WF-106
 it("keeps the approval of a review that still stands when a run goes on, and no other", () => Effect.runPromise(Effect.gen(function* () {
-  yield* t.push("r1");
-  const first = yield* t.take("r1");
-  yield* first.step("write");
-  yield* first.ask({ kind: "review", name: "review" });
-  yield* first.waitFor("review");
-  yield* t.deps.workflow.resolveApprovalGate(yield* t.gate("r1", "review"), { decision: "approved", reviewer: "ann" });
+  yield* writtenForReview;
+  yield* t.decide("r1", "review", "approved");
   const second = yield* t.take("r1");
   yield* second.startStep("announce");
   yield* second.finishStep("announce", failed("no_answer"));

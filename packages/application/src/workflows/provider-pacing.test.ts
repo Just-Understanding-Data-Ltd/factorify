@@ -1,6 +1,6 @@
 import { ArmPacingSchema } from "@domains/bandit-arms/api";
 import { signWebhookPayload } from "@domains/factories";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import type { ProviderLimit } from "@factorify/provider-core/model";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
@@ -19,7 +19,10 @@ const HOUR_MS = 60 * MINUTE_MS;
 /** A new control plane with a factory whose two arms use another agent each, and have done equally well. */
 const open = Effect.fnUntraced(function* (enabled: boolean) {
   vi.setSystemTime(T0);
-  yield* reopen(mergeFactorifyConfig({ providerPacing: { ...defaultFactorifyConfig.providerPacing, enabled } }));
+  // The same draws each time, so what pacing changes is all that differs.
+  let draws = 0;
+  vi.spyOn(Math, "random").mockImplementation(() => ((draws += 1) * 0.618) % 1);
+  yield* reopen({ ...defaultFactorifyConfig, providerPacing: { ...defaultFactorifyConfig.providerPacing, enabled } });
   yield* registerVerticalPlugin(t.db, {
     id: "news",
     name: "News",

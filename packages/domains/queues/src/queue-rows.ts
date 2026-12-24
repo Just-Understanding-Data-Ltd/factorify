@@ -40,13 +40,14 @@ export const upsertQueue = (
   db: ControlPlaneSqlite,
   { id, kind, maxConcurrency, spendCapMillicents }: QueueSettings,
   at: string,
-): QueueRow | undefined => {
+): QueueRow => {
   const settings = { kind, max_concurrency: maxConcurrency, spend_cap_millicents: spendCapMillicents, updated_at: at };
-  db.insert(queues)
+  return db
+    .insert(queues)
     .values({ id, ssthresh: maxConcurrency, ...settings })
     .onConflictDoUpdate({ target: queues.id, set: settings })
-    .run();
-  return findQueue(db, id);
+    .returning()
+    .get();
 };
 
 export const findQueue = (db: ControlPlaneSqlite, id: string): QueueRow | undefined =>

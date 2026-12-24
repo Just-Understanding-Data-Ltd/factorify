@@ -62,7 +62,7 @@ const resources = async () => {
     secretsCipher: await Effect.runPromise(createSecretsCipher(":memory:")),
     bus: makeEventBus(),
     artifactsRoot: join(dir, "artifacts"),
-    build: { version: "1.4.0+0a1b2c3", pageBuilt: () => true },
+    build: { version: "1.4.0+0a1b2c3", pageBuilt: () => true, verticalProblems: [] },
   };
 };
 

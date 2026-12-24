@@ -12,6 +12,13 @@ import { openLab, pluginOf } from "./testing";
 const { content } = tinyFile("image");
 const PICTURE = "bytes" in content ? Buffer.from(content.bytes) : undefined;
 
+const film = workflow("film", { version: 1, input: Schema.Struct({}) }, () =>
+  Effect.gen(function* () {
+    const still = yield* generate("still", { kind: "image", model: fakeImage, prompt: "A crab" });
+    return yield* generate("clip", { kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4, references: [{ kind: "image", role: "first-frame", artifact: still }] });
+  }),
+);
+
 /** A provider that costs nothing, and what it has read of the files it was given. */
 const reader = () => {
   const read: Array<Uint8Array> = [];
@@ -30,12 +37,6 @@ const reader = () => {
 
 // @spec INV-WF-052
 it.each(["sends its files", "shares the folder"])("does a step again with a picture that has moved, on a worker that %s", async (how) => {
-  const film = workflow("film", { version: 1, input: Schema.Struct({}) }, () =>
-    Effect.gen(function* () {
-      const still = yield* generate("still", { kind: "image", model: fakeImage, prompt: "A crab" });
-      return yield* generate("clip", { kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4, references: [{ kind: "image", role: "first-frame", artifact: still }] });
-    }),
-  );
   const { provider, read } = reader();
   const dir = tempDir();
   const artifactsRoot = join(dir, "artifacts");
@@ -69,12 +70,6 @@ it.each(["sends its files", "shares the folder"])("does a step again with a pict
 }, 60_000);
 
 it("reads back what the control plane keeps in R2, on a worker that has no R2 settings", async () => {
-  const film = workflow("film", { version: 1, input: Schema.Struct({}) }, () =>
-    Effect.gen(function* () {
-      const still = yield* generate("still", { kind: "image", model: fakeImage, prompt: "A crab" });
-      return yield* generate("clip", { kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4, references: [{ kind: "image", role: "first-frame", artifact: still }] });
-    }),
-  );
   const { provider, read } = reader();
   const r2 = await openFakeR2();
   vi.stubGlobal("fetch", r2.fetch);

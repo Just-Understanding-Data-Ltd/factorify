@@ -201,6 +201,33 @@ describe("what config.toml says that does nothing", () => {
     expect(config.queues[0]).toEqual({ id: "gpu", kind: "intake", maxConcurrency: 3, spendCapMillicents: null });
   });
 
+  it("names a number that a setting cannot be, and leaves one alone that means something, such as 0", () => {
+    const impossible = [
+      "[spend]",
+      "per_run_max_millicents = -5",
+      "daily_utc_max_millicents = 2.5",
+      "[alerts]",
+      "dedupe_cooldown_minutes = -1",
+      "andon_consecutive_failures = 0",
+      "[backups]",
+      "every_hours = -1",
+      "[[queues]]",
+      'id = "gpu"',
+      "spend_cap_millicents = -1",
+    ];
+    expect(warnings(...impossible)).toEqual([
+      "2: spend.per_run_max_millicents cannot be -5, so 0 is used.",
+      "3: spend.daily_utc_max_millicents cannot be 2.5, so 2 is used.",
+      "5: alerts.dedupe_cooldown_minutes cannot be -1, so 0 is used.",
+      "6: alerts.andon_consecutive_failures cannot be 0, so 1 is used.",
+      "8: backups.every_hours cannot be -1, so 0 is used.",
+      "11: queues.spend_cap_millicents cannot be -1, so 0 is used.",
+    ]);
+    const zeros = ["[spend]", "per_run_max_millicents = 0", "[alerts]", "dedupe_cooldown_minutes = 0", "[backups]", "every_hours = 0", "[gepa]", "every_runs = 0", "[adaptive_queues]", "slow_step_factor = 0"];
+    expect(warnings(...zeros)).toEqual([]);
+    expect(readFactorifyConfigToml(zeros.join("\n")).config).toMatchObject({ spend: { perRunMaxMillicents: 0 }, alerts: { dedupeCooldownMinutes: 0 }, backups: { everyHours: 0 } });
+  });
+
   it("notices what is in the wrong place, there twice, or no setting at all", () => {
     expect(
       warnings(

@@ -5,6 +5,7 @@ import { failureCode } from "@domains/factory-runs/testing";
 import type { VerticalFactorySpec } from "@factorify/sdk/factory-settings";
 import { run } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
+import { everyRow } from "../../platform/testing";
 import { news } from "../../workflows/testing";
 import { setBanditArmStatus } from "../bandits/use-cases";
 import { cancelProposal, createProposal, decideProposal, getProposal, listProposals, previewProposal } from "./use-cases";
@@ -12,12 +13,6 @@ import { cancelProposal, createProposal, decideProposal, getProposal, listPropos
 const setup = async (gepa: Partial<FactorifyConfig["gepa"]> = {}, over: Partial<VerticalFactorySpec> = {}) => {
   const test = await news({ enabled: true, maxPerDay: 20, ...gepa }, over);
   const { deps } = test;
-  /** Every row of every table, by which a test sees that nothing was written. */
-  const written = () =>
-    test.db.raw
-      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-      .all()
-      .map(({ name }) => [name, test.db.raw.prepare(`SELECT * FROM "${String(name)}"`).all()]);
   const create = (more: { readonly agent?: string; readonly idempotencyKey?: string } = {}) => run(createProposal.run(deps, { factoryId: "news", ...more }));
   const get = (proposalId: string) => run(getProposal.run(deps, { proposalId }));
   const decide = (proposalId: string, decision: "activate" | "retire") => decideProposal.run(deps, { proposalId, decision });
@@ -29,7 +24,7 @@ const setup = async (gepa: Partial<FactorifyConfig["gepa"]> = {}, over: Partial<
     return proposalId;
   };
   const forget = () => run(pruneClosedRunHistory(test.db.orm, { now: new Date(Date.now() + 100 * 86_400_000), retainDays: 30, batchSize: 50 }));
-  return { ...test, written, create, get, decide, answered, forget };
+  return { ...test, create, get, decide, answered, forget };
 };
 
 describe("proposals.preview", () => {
@@ -47,14 +42,14 @@ describe("proposals.preview", () => {
     await test.measure("r1", "stayed_pct", 20);
     await test.measure("r2", "stayed_pct", 50);
     await test.measure("r3", "stayed_pct", 60);
-    const tooFew = test.written();
+    const tooFew = everyRow(test.db);
     const message = '3 of 4 runs measured for arm "base"';
     expect(await preview()).toEqual({ ok: true, canPropose: false, cohortSize: 3, refusal: { code: "conflict", message, later: true } });
     expect(await failureCode(createProposal.run(test.deps, { factoryId: "news" }))).toBe("conflict");
-    expect(test.written()).toEqual(tooFew);
+    expect(everyRow(test.db)).toEqual(tooFew);
 
     await test.measure("r4", "stayed_pct", 90);
-    const enough = test.written();
+    const enough = everyRow(test.db);
     const shown = await preview();
     expect(shown).toMatchObject({
       canPropose: true,
@@ -63,7 +58,7 @@ describe("proposals.preview", () => {
       traces: [{ runId: "r1", problem: "low measured reward (0.2): stayed_pct 20 (median 55)" }],
       goodExamples: [{ runId: "r4", feedback: "high measured reward (0.9): stayed_pct 90 (median 55)" }],
     });
-    expect(test.written()).toEqual(enough);
+    expect(everyRow(test.db)).toEqual(enough);
 
     const { payload } = test.inputOf((await test.create()).proposalId);
     const { targetFactoryId: factoryId, learnFrom: mode, ...sent } = payload;

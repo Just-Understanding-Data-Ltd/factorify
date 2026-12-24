@@ -1,9 +1,8 @@
 /** What a run's diagnosis and the system's say alike. */
-import { Option } from "effect";
 import type { FactoryStopRow } from "@domains/factories";
 import type { Worker } from "@domains/hosts";
 import type { QueueRefusal } from "@domains/queues";
-import { decodeStrings } from "@factorify/runtime";
+import { parseStrings } from "@factorify/runtime";
 import type { ClaimExplanation } from "../dispatch";
 import type { Finding } from "../../platform/schemas-diagnosis";
 import { ago, dollars, duration, oneLine, sentence, START_WORKER, workerName } from "../../platform/words";
@@ -13,10 +12,14 @@ export const NAMED = 5;
 
 export const WHY_THEY_FAIL = "See why they failed: pnpm factorify cp runs.list --status failed --limit 5";
 
+/** For runs of a workflow that no online worker has. */
+export const BRING_WORKFLOW =
+  "Start a worker that has it. If a new version took its place, name the old one in previousWorkflows of its factory until those runs are over, and start the workers again.";
+
 export const nameOf = ({ worker_id, host_slug }: Pick<Worker, "worker_id" | "host_slug">): string => workerName(worker_id, host_slug);
 
 /** The workflows that a worker has, each as `name@version`. */
-export const workflowsOf = ({ workflows_json }: Worker): ReadonlyArray<string> => Option.getOrElse(decodeStrings(workflows_json), () => []);
+export const workflowsOf = ({ workflows_json }: Worker): ReadonlyArray<string> => parseStrings(workflows_json);
 
 export const lastHeardFrom = (worker: Worker, now: number): string => `was last heard from ${ago(worker.last_heartbeat_at, now)}`;
 

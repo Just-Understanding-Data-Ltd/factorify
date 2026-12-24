@@ -1,10 +1,12 @@
+import { counted } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ChoiceCard } from "@wb/components/shared/choice-card";
 import { PageHeader } from "@wb/components/shared/page-title";
-import { chosenFactory, factoryChoices } from "@wb/lib/factory-choice";
+import { chosenFactory } from "@wb/lib/factory-choice";
+import { Busy } from "@wb/lib/field-schemas";
 import { QueryView } from "@wb/components/shared/query-view";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
@@ -13,6 +15,7 @@ import { FormDialog } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
 import { LabelledField } from "@wb/components/ui/labelled-field";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
+import { inPercent } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { BadgeCheckIcon, ArrowRightIcon, PlusIcon, Trash2Icon } from "@wb/lib/icons";
 import { cn, toggled } from "@wb/lib/utils";
@@ -64,7 +67,7 @@ export const BenchmarksPage = Html.component({
     /** Empty until one is picked. */
     factoryId: Schema.String,
     description: Schema.String,
-    busy: Schema.Boolean,
+    busy: Busy,
   }),
   message: BenchMsg,
   queries: {
@@ -78,7 +81,7 @@ export const BenchmarksPage = Html.component({
       // One suite's cases must never show under another's name.
       dropPrevious: true,
     },
-    bandits: { query: BanditsQuery, args: () => ({ factoryId: undefined }) },
+    bandits: { query: BanditsQuery, args: () => ({}) },
     factories: { query: FactoriesQuery, args: () => ({}) },
   },
 }).make({
@@ -171,14 +174,14 @@ export const BenchmarksPage = Html.component({
               choices: suites.map((s) => ({
                 id: s.id,
                 name: s.name,
-                about: `${s.factory_id} · ${s.caseCount} cases · ${s.runCount} comparisons`,
+                about: `${s.factory_id} · ${counted(s.caseCount, "case")} · ${counted(s.runCount, "comparison")}`,
                 badge: s.lastWinnerArmId
                   ? Badge(h, { variant: "outline", class: "text-[10px] font-mono border-emerald-500/35 text-emerald-300" }).children("Scored")
                   : null,
               })),
               chosenId: activeSuiteId,
               onChoose: (suiteId) => BenchMsg.SelectSuite({ suiteId }),
-              empty: 'No suites yet. Open any workflow run and click "Benchmark", or click New Suite.',
+              empty: "No suites yet. Click New Suite to make one.",
             }),
 
             h.div.class("lg:col-span-8 space-y-4").children(
@@ -196,6 +199,9 @@ export const BenchmarksPage = Html.component({
                       const latestRun = detail.runs.find(({ matrix }) => matrix.untriedArms !== undefined);
                       const untried = latestRun?.matrix.untriedArms ?? [];
                       const winnerArmId = latestRun?.winnerArmId;
+                      const missing = latestRun?.matrix.missingBaselineArmId;
+                      const missingName = suiteArms.find(({ id }) => id === missing)?.slug ?? missing;
+                      const insteadOfIt = latestRun?.matrix.armSummaries.find(({ isBaseline }) => isBaseline)?.armSlug;
 
                       return h.div.class("space-y-4").children(
                         Card(h, { size: "sm", class: "bg-zinc-950/85 border-border/70" }).children(
@@ -204,7 +210,7 @@ export const BenchmarksPage = Html.component({
                               h.div.children(
                                 CardTitle(h, { class: "text-base" }).children(detail.suite.name),
                                 CardDescription(h, { class: "text-xs font-mono" }).children(
-                                  `factory: ${detail.suite.factory_id} · ${detail.cases.length} frozen cases`,
+                                  `factory: ${detail.suite.factory_id} · ${counted(detail.cases.length, "frozen case")}`,
                                 ),
                               ),
                               Button(h, { size: "xs" })
@@ -217,7 +223,7 @@ export const BenchmarksPage = Html.component({
                             suiteArms.length > 0
                               ? h.div.class("space-y-1.5").children(
                                   h.div.class("text-[11px] font-semibold uppercase tracking-wider text-muted-foreground").children(
-                                    "Arms to Compare (leave unchecked for the first 4)",
+                                    "Arms to Compare (leave unchecked for the 4 tried most, active ones first)",
                                   ),
                                   h.div.class("flex flex-wrap gap-1.5").children(
                                     suiteArms.map((arm) => {
@@ -246,7 +252,7 @@ export const BenchmarksPage = Html.component({
                               ),
                               detail.cases.length === 0
                                 ? h.div.class("text-xs text-muted-foreground py-2").children(
-                                    'No cases frozen yet. Open any workflow run and click "Benchmark" in the header.',
+                                    `No cases frozen yet. Add a run on the command line: factorify cp benchmarks.addCase --suiteId ${detail.suite.id} --runId <run id>`,
                                   )
                                 : h.div.class("divide-y divide-border/50 rounded-md border border-border/60 bg-zinc-900/30").children(
                                     detail.cases.map((c) =>
@@ -299,6 +305,11 @@ export const BenchmarksPage = Html.component({
                                 ),
                               ),
                               CardContent(h, { class: "space-y-3" }).children(
+                                missingName === undefined
+                                  ? null
+                                  : h.p.class("text-xs text-amber-300").children(
+                                      `The baseline ${missingName} ${untried.includes(missingName) ? "has no results yet" : "was not among the arms compared"}, so the others are compared with ${insteadOfIt} instead.`,
+                                    ),
                                 h.div.class("overflow-x-auto").children(
                                   h.table.class("w-full text-xs border-collapse").children(
                                     h.thead.children(
@@ -341,7 +352,7 @@ export const BenchmarksPage = Html.component({
                                               ),
                                             )
                                             .children(`${arm.deltaVsBaseline >= 0 ? "+" : ""}${arm.deltaVsBaseline.toFixed(1)}`),
-                                          h.td.class("py-2 px-2").children(`${Math.round(arm.passRate * 100)}%`),
+                                          h.td.class("py-2 px-2").children(`${inPercent(arm.passRate)}%`),
                                         ),
                                       ),
                                     ),
@@ -378,7 +389,7 @@ export const BenchmarksPage = Html.component({
                 LabelledField(
                   h,
                   { label: "Factory" },
-                  NativeSelect(h, { class: "w-full", value: factory?.id ?? "", onChange: BenchMsg.FactoryChanged }).children(nativeSelectOptions(h, factoryChoices(factories))),
+                  NativeSelect(h, { class: "w-full", value: factory?.id ?? "", onChange: BenchMsg.FactoryChanged }).children(nativeSelectOptions(h, factories.map(({ id, name }) => ({ value: id, label: `${name} (${id})` })))),
                 ),
                 LabelledField(h, { label: "Description" }, Input(h, { props: { value: model.description }, onUpdate: BenchMsg.DescChanged }).attr("placeholder", "What it shows about an arm")),
               ),

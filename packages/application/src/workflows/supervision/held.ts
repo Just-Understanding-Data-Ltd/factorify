@@ -3,32 +3,31 @@
  * launch, and the factory is always the one that this launch looks after. Nothing is done any more once a person has
  * ended the launch, whether or not its worker knows yet, nor what its settings do not allow (INV-WF-117).
  */
-import { takeBackArmTrial } from "@domains/bandit-arms";
-import { changesTried, findSupervisor, isChangeOnRecord, launchInput, listStops, lookedUntil, noteChange, openStop, tryAgainWith } from "@domains/factories";
+import { changeInWords, changesTried, findSupervisor, isChangeOnRecord, isHeldBy, launchInput, listStops, lookedUntil, noteChange, openStop, tryAgainWith } from "@domains/factories";
 import {
   appendFactoryEvent,
-  applyRunReset,
   findRunRow,
   holdsRunLease,
-  isTerminalRunStatus,
+  isMade,
   lastSentBackBy,
   listExternalRefs,
   makeFactoryEventEnvelope,
   pendingCancelRequest,
   planRunReset,
-  runStatus,
   sha256Hex,
 } from "@domains/factory-runs";
+import { workerProcesses } from "@domains/hosts";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
 import type { SupervisorSettings } from "@factorify/sdk/factory-settings";
-import { DEFAULT_TRIES } from "@factorify/supervisor/launch";
+import { workflowKey } from "@factorify/sdk/protocol";
+import { DEFAULT_TRIES, supervisorIdOf } from "@factorify/supervisor/launch";
 import { Effect } from "effect";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { counted, sentence } from "../../platform/words";
 import { startFactoryFor, stopFactoryFor } from "../factory-stops";
 import { notify, type NotifyDeps } from "../notify";
-import { newsOf } from "./news";
-import { workersWithCode } from "./workers";
+import { resetRun } from "../reset-run";
+import { type NEWS_DEPS, newsOf } from "./news";
 
 /** The launch that a worker acts for. */
 export interface Claimed {
@@ -63,14 +62,15 @@ const holding = (db: ControlPlaneSqlite, { workerId, runId, attempt: number }: C
 };
 
 /** The launch that the worker holds and its factory, or why it may not do this. */
-export const heldLaunch = (db: ControlPlaneSqlite, claimed: Claimed, needs: May): Effect.Effect<Held, ControlPlaneError> => inTransaction(db, (tx) => holding(tx, claimed, needs), "deferred");
+const heldLaunch = (db: ControlPlaneSqlite, claimed: Claimed, needs: May): Effect.Effect<Held, ControlPlaneError> => inTransaction(db, (tx) => holding(tx, claimed, needs), "deferred");
 
 /** What is new of the factory since the last look that came to its end. */
-export const newsFor = (deps: Pick<ControlPlaneDeps, "db" | "annotations">, claimed: Claimed) =>
+export const newsFor = (deps: Pick<ControlPlaneDeps, (typeof NEWS_DEPS)[number]>, claimed: Claimed) =>
   Effect.gen(function* () {
     const { factoryId, launchedAt } = yield* heldLaunch(deps.db.orm, claimed, "tell");
-    const since = yield* attempt("get", () => lookedUntil(deps.db.orm, factoryId) ?? findSupervisor(deps.db.orm, factoryId)?.first_seen_at ?? launchedAt);
-    return yield* newsOf(deps, factoryId, { since, until: new Date().toISOString() });
+    const until = new Date().toISOString();
+    const since = yield* attempt("get", () => lookedUntil(deps.db.orm, factoryId, until) ?? findSupervisor(deps.db.orm, factoryId)?.first_seen_at ?? launchedAt);
+    return yield* newsOf(deps, factoryId, { since, until });
   });
 
 const REMARKS = 50;
@@ -104,8 +104,6 @@ type ActDeps = NoticeDeps & Pick<ControlPlaneDeps, "auditLog" | "instrumentation
 /** Something that people are only told: it asks nothing of them. */
 const report = (deps: NoticeDeps, { factoryId, runId }: Held, kind: string, title: string, detail: string) => notify(deps, { factoryId, runId, kind, title, detail, needsYou: false });
 
-/** As much of a commit's hash as names it to a person. */
-const SHORT_SHA = 12;
 const HOW_BACK = "To take it back, write to its supervisor, or undo the commit and restart the worker.";
 
 export const stopAsSupervisor = (deps: ActDeps, claimed: Claimed, reason: string) =>
@@ -129,24 +127,28 @@ export const startAsSupervisor = (deps: ActDeps, claimed: Claimed) =>
     yield* report(deps, held, "supervisor_started", `"${factoryName}" runs again`, detail);
   });
 
+/** The workers beside the one that a launch is carried out next to, which gets what it changes. */
+const othersThan = (db: ControlPlaneSqlite, { workerId: supervisor }: Claimed) => workerProcesses(db).filter(({ workerId }) => supervisorIdOf(workerId) !== supervisor);
+
 /** Count a change that is about to be used. Answers how many more there may be for the problem it is about, and which other workers do not get it. */
-export const recordChange = (deps: ActDeps, claimed: Claimed, { changeId, changed, commit }: { readonly changeId: string; readonly changed: string; readonly commit?: string | undefined }) =>
+export const recordChange = (deps: ActDeps & Pick<ControlPlaneDeps, "factoryDefinitions">, claimed: Claimed, { changeId, changed, commit }: { readonly changeId: string; readonly changed: string; readonly commit?: string | undefined }) =>
   Effect.gen(function* () {
     const done = yield* inTransaction(deps.db.orm, (tx) => {
       const held = holding(tx, claimed, "fix");
       if ("code" in held) return held;
-      const { factoryId, supervisor, runId, launchedAt } = held;
+      const { factoryId, supervisor, runId } = held;
       const tries = supervisor.tries ?? DEFAULT_TRIES;
-      const tried = changesTried(tx, factoryId, launchedAt);
+      const tried = changesTried(tx, factoryId, runId);
       if (isChangeOnRecord(tx, factoryId, changeId)) return { held, left: Math.max(0, tries - tried) };
       if (tried >= tries) {
         return refuse("conflict", `You have loaded ${counted(tried, "change")} for this problem, which is as many as you may. Leave the factory stopped, and tell the person what you tried`);
       }
       const at = new Date().toISOString();
-      const words = commit === undefined ? changed : `${changed.replace(/\.$/, "")} (commit ${commit.slice(0, SHORT_SHA)})`;
+      const behind = othersThan(tx, claimed).flatMap(({ instanceId }) => instanceId ?? []);
+      const words = changeInWords({ changed, commit });
       const { event } = appendFactoryEvent(
         tx,
-        makeFactoryEventEnvelope({ eventType: "supervisor_change_loaded", actor: "supervisor", runId, factoryId, occurredAt: at, payload: { changeId, changed, commit: commit ?? null } }),
+        makeFactoryEventEnvelope({ eventType: "supervisor_change_loaded", actor: "supervisor", runId, factoryId, occurredAt: at, payload: { changeId, changed, commit: commit ?? null, behind: JSON.stringify(behind) } }),
       );
       return { held, left: tries - tried - 1, event, whileStopped: noteChange(tx, factoryId, words), words };
     });
@@ -157,7 +159,9 @@ export const recordChange = (deps: ActDeps, claimed: Claimed, { changeId, change
       if (!done.whileStopped) yield* report(deps, held, "supervisor_changed", `The code of "${held.factoryName}" was changed by its supervisor`, `${sentence(words)} ${HOW_BACK}`);
       deps.bus.emit("supervisor.updated", { factoryId: held.factoryId });
     }
-    const elsewhere = yield* attempt("all", () => workersWithCode(deps.db.orm, done.held.factoryId).filter((id) => id !== claimed.workerId));
+    const factory = yield* deps.factoryDefinitions.find(done.held.factoryId);
+    const workflow = workflowKey({ name: factory?.workflow_name ?? "", version: factory?.workflow_version ?? 0 });
+    const elsewhere = yield* attempt("all", () => othersThan(deps.db.orm, claimed).flatMap(({ workerId, workflows }) => (workflows.includes(workflow) ? [workerId] : [])));
     return { left: done.left, elsewhere };
   });
 
@@ -165,16 +169,20 @@ export const recordChange = (deps: ActDeps, claimed: Claimed, { changeId, change
 const whyNotAgain = (db: ControlPlaneSqlite, factoryId: string, runId: string): ControlPlaneError | undefined => {
   const run = findRunRow(db, runId);
   if (run?.factory_id !== factoryId) return refuse("not_found", `The factory has no run "${runId}"`);
-  if (openStop(db, factoryId)?.stopped_by === "operator") return refuse("conflict", "A person stopped the factory, so nothing of it is made again until they start it");
+  const stop = openStop(db, factoryId);
+  if (stop?.stopped_by === "operator") return refuse("conflict", "A person stopped the factory, so nothing of it is made again until they start it");
   if (run.human_verdict === "good") return refuse("conflict", `A person said that run "${runId}" is good, so it stays as it is`);
   if (listExternalRefs(db, { runId, limit: 100 }).some(({ superseded_at }) => superseded_at === null)) {
     return refuse("conflict", `What run "${runId}" made is published, so making it again would publish it twice. Choose another run that shows the same problem`);
   }
-  const before = lastSentBackBy(db, factoryId, "supervisor");
-  const status = before === undefined ? null : runStatus(db, before);
-  return status === null || isTerminalRunStatus(status) || status === "waiting-human-review"
+  const sentBack = lastSentBackBy(db, factoryId, "supervisor");
+  const before = sentBack === undefined ? undefined : findRunRow(db, sentBack);
+  // After another change the stop lets it through no more, so nothing would ever come of it.
+  const isHeld = before?.status === "queued" && stop !== undefined && isHeldBy(stop, before);
+  if (before && !isMade(before) && !isHeld) return refuse("conflict", `Run "${before.id}" is being made again already (${before.status}). See what comes of it first`);
+  return isMade(run) || (isHeld && runId === before.id)
     ? undefined
-    : refuse("conflict", `Run "${before}" is being made again already (${status}). See what comes of it first`);
+    : refuse("conflict", `Run "${runId}" is under way (${run.status}), so leave it be. Choose one that has ended or waits for a person`);
 };
 
 /** Send a run back to the step that went wrong, and let it through while the factory is stopped. */
@@ -187,13 +195,10 @@ export const makeAgain = (deps: ActDeps, claimed: Claimed, { run, fromStep, note
       if (refusal) return refusal;
       const planned = planRunReset(tx, { runId: run, toStage: fromStep, invalidateDownstream: true });
       if (!planned.ok) return refuse(planned.code, planned.message);
-      const { plan } = planned;
-      const at = new Date().toISOString();
-      const reset = applyRunReset(tx, plan, { mode: "make_again", actor: "supervisor", at, note, set: { priority: "high" } });
-      if (!reset.ok) return refuse(reset.code, reset.message);
-      takeBackArmTrial(tx, { ...plan, passed: plan.fromStatus === "passed", at });
+      const events = resetRun(tx, planned.plan, { mode: "make_again", actor: "supervisor", at: new Date().toISOString(), note, set: { priority: "high" } });
+      if ("code" in events) return events;
       tryAgainWith(tx, held.factoryId, run);
-      return { factoryId: held.factoryId, queueId: plan.queueId, events: [...reset.relatedEvents, reset.event] };
+      return { factoryId: held.factoryId, queueId: planned.plan.queueId, events };
     });
     for (const event of events) deps.instrumentation.announce(event);
     yield* deps.auditLog.record({ actor: "supervisor", action: "run.made_again", resourceType: "run", resourceId: run, detail: { fromStep, note, supervisorRunId: claimed.runId } });
@@ -202,6 +207,9 @@ export const makeAgain = (deps: ActDeps, claimed: Claimed, { run, fromStep, note
     deps.bus.emit("supervisor.updated", { factoryId });
   });
 
+/** The kind of notification that an agent writes itself. */
+export const MESSAGE = "supervisor_message";
+
 /** Put what the agent has to say into the list of notifications: the same words once an hour. */
 export const tellPerson = (deps: NoticeDeps, claimed: Claimed, { title, detail, needsThem }: { readonly title: string; readonly detail: string; readonly needsThem: boolean }) =>
   Effect.gen(function* () {
@@ -209,7 +217,7 @@ export const tellPerson = (deps: NoticeDeps, claimed: Claimed, { title, detail, 
     yield* notify(deps, {
       factoryId,
       runId,
-      kind: "supervisor_message",
+      kind: MESSAGE,
       title,
       detail,
       needsYou: needsThem,

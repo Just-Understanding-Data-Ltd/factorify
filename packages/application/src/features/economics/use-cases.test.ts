@@ -9,7 +9,7 @@ import { run } from "@factorify/testing/testing";
 import { failureCode } from "../../platform/testing";
 import { sweepControlPlane } from "../../workflows/maintenance";
 import { registerVerticalPlugin } from "../../workflows/plugins";
-import { factory, failed, later, ok, reopen, NEVER_SLOWS, t, T0, useWorkflowTest, type WorkflowTest } from "../../workflows/run-workflow/testing";
+import { factory, failed, later, ok, reopen, review, NEVER_SLOWS, t, T0, useWorkflowTest, type WorkflowTest } from "../../workflows/run-workflow/testing";
 import { createAnnotation } from "../annotations/use-cases";
 import { cancelRun } from "../runs/run-control";
 import { getEconomics } from "./use-cases";
@@ -39,7 +39,6 @@ const press = Effect.suspend(() =>
 useWorkflowTest(() => NEVER_SLOWS);
 beforeEach(() => run(press));
 
-const review = (name: string) => ({ kind: "review", name }) as const;
 const picture = (name: string, factoryId = "pictures") => ({ kind: "child", name, factoryId, title: name, input: { name } }) as const;
 
 type Attempt = Effect.Success<ReturnType<WorkflowTest["take"]>>;
@@ -187,6 +186,50 @@ describe("what one good unit cost", () => {
     yield* work(third, "film", 8);
     yield* third.finish();
     expect(yield* costs()).toMatchObject({ making: { billed: 198, tries: 1 }, rework: { billed: 6, tries: 2 }, perUnit: { total: { billed: 204 } } });
+  })));
+
+  // @spec INV-DUR-075
+  it("has what a step bought before it was sent back as rework once the step bought it anew", () => run(Effect.gen(function* () {
+    /** The step `film`, with a shot that it buys for this much, or with those it has. */
+    const film = Effect.fnUntraced(function* (attempt: Attempt, shotMillicents?: number) {
+      yield* attempt.startStep("film", "step", { needs: [] });
+      if (shotMillicents !== undefined) yield* work(attempt, `film##shot-${attempt.attempt}`, shotMillicents);
+      yield* attempt.finishStep("film", ok(), { costMillicents: 1 });
+    });
+    const first = yield* begin("a");
+    yield* film(first, 100);
+    yield* decide(first, "rewind", "film");
+    const second = yield* t.take("a");
+    yield* film(second, 90);
+    yield* second.finish();
+    expect(yield* costs()).toMatchObject({ making: { billed: 91, tries: 1 }, rework: { billed: 101, tries: 1 }, perUnit: { total: { billed: 192 } } });
+
+    // The same when an operator, or the factory's supervisor, asks for that step again.
+    yield* t.resume("a", "film");
+    const third = yield* t.take("a");
+    yield* film(third, 80);
+    // Cut again from the shot that the reviewer liked, which was paid for once.
+    yield* decide(third, "rewind", "film");
+    const fourth = yield* t.take("a");
+    yield* film(fourth);
+    yield* fourth.finish();
+    expect(yield* costs()).toMatchObject({ making: { billed: 81, tries: 1 }, rework: { billed: 193, tries: 3 }, perUnit: { total: { billed: 274 } } });
+  })));
+
+  // @spec INV-DUR-075
+  it("has no rework in what a step had bought when it failed, for its next try goes on with that and buys the rest", () => run(Effect.gen(function* () {
+    const first = yield* begin("a");
+    yield* first.startStep("film", "step", { needs: [] });
+    yield* work(first, "film##shot-1", 100);
+    yield* first.finishStep("film", failed("no_stock"), { costMillicents: 1 });
+    yield* first.finish(failed("no_stock"));
+    yield* t.resume("a");
+    const second = yield* t.take("a");
+    yield* second.startStep("film", "step", { needs: [] });
+    yield* work(second, "film##shot-2", 90);
+    yield* second.finishStep("film", ok(), { costMillicents: 2 });
+    yield* second.finish();
+    expect(yield* costs()).toMatchObject({ making: { billed: 192, tries: 1 }, rework: { billed: 1, tries: 1 } });
   })));
 
   // @spec INV-DUR-075

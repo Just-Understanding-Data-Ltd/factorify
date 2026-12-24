@@ -1,7 +1,7 @@
 import { definitionOf, importPluginFiles, type PluginFile } from "@factorify/application/control-plane/worker";
 import { type AnyWorkflow, isWorkflow, type Tool } from "@factorify/sdk";
 import { Effect, Option, Schema } from "effect";
-import { type SupervisedFactory, verticalCode } from "./supervision/factory-code";
+import { type SupervisedFactory, verticalCode, withoutHalfChanges } from "./supervision/factory-code";
 
 /** The factories that a vertical exports. Whatever else is wrong with one is for the control plane to say. */
 const factoriesOf = (exported: object | undefined): ReadonlyArray<object> => {
@@ -56,13 +56,17 @@ export interface LoadedWorkflows {
   readonly problems: ReadonlyArray<string>;
 }
 
-/** The workflows of the plugin files the control plane loads too: `<folder>/<name>/index.ts` or `index.mjs`. */
-export const loadWorkflows = (verticalsDir: string): Effect.Effect<LoadedWorkflows> =>
+/**
+ * The workflows of the plugin files the control plane loads too: `<folder>/<name>/index.ts` or `index.mjs`. What a
+ * supervisor left half changed is put back where its vertical does not load without that, unless this `onlyLooks`.
+ */
+export const loadWorkflows = (verticalsDir: string, { onlyLooks = false } = {}): Effect.Effect<LoadedWorkflows> =>
   Effect.gen(function* () {
-    const files = yield* importPluginFiles(verticalsDir);
+    const found = yield* importPluginFiles(verticalsDir);
+    const { files, problems } = onlyLooks ? { files: found, problems: [] } : yield* withoutHalfChanges(found);
     return {
       workflows: workflowsOf(files.flatMap(({ exported }) => factoriesOf(exported))),
       supervised: (yield* Effect.forEach(files, supervisedIn)).flat(),
-      problems: files.flatMap(({ problem }) => problem ?? []),
+      problems: [...problems, ...files.flatMap(({ problem }) => problem ?? [])],
     };
   });

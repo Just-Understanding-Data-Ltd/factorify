@@ -11,7 +11,7 @@ export const dayIn = (at: number | string, timeZone: string): string => DateTime
 
 const RANGE_NAMES = ["today", "yesterday", "this-week", "last-7-days", "last-week", "last-14-days", "this-month", "last-30-days", "last-month", "all-time"] as const;
 const RangeNameSchema = Schema.Literals(RANGE_NAMES);
-export type RangeName = typeof RangeNameSchema.Type;
+type RangeName = typeof RangeNameSchema.Type;
 const isRangeName = Schema.is(RangeNameSchema);
 
 const TITLES: Readonly<Record<RangeName, string>> = {
@@ -73,12 +73,7 @@ export type DateRange = typeof DateRange.Type;
 /** What a page with a range keeps in its address. */
 export const RANGE_URL_SEARCH_FIELDS = { range: optStr, from: optStr, to: optStr, compare: optStr } as const;
 
-interface RangeSearch {
-  readonly range?: string | undefined;
-  readonly from?: string | undefined;
-  readonly to?: string | undefined;
-  readonly compare?: string | undefined;
-}
+type RangeSearch = Schema.Struct.Type<typeof RANGE_URL_SEARCH_FIELDS>;
 
 /** No control plane was there before, so an earlier day is a slip of the keyboard. */
 export const EARLIEST_DAY = "2000-01-01";

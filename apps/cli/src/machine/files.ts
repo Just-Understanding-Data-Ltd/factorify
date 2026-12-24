@@ -7,6 +7,9 @@ const inWords = Effect.mapError(({ message }: { readonly message: string }) => r
 
 export const isThere = (path: string) => FileSystem.FileSystem.pipe(Effect.flatMap((fs) => fs.exists(path)), Effect.orElseSucceed(() => false));
 
+/** What a file holds: nothing when it cannot be read. */
+export const readText = (path: string) => FileSystem.FileSystem.pipe(Effect.flatMap((fs) => fs.readFileString(path)), Effect.orElseSucceed(() => ""));
+
 export const makeFolder = (path: string) => FileSystem.FileSystem.pipe(Effect.flatMap((fs) => fs.makeDirectory(path, { recursive: true })), inWords);
 
 /** Writes a file, and its folder first. */

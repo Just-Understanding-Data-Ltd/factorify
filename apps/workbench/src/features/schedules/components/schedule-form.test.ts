@@ -5,7 +5,7 @@ import { beforeEach, describe, it, vi } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
 import type { WorkflowScheduleRow } from "../../../lib/types";
 import { anyAnswer, button, choice, escaped } from "../../../testing";
-import { armRow, banditsData, busy, factories, factoryRow } from "../../../testing/fixtures";
+import { armRow, banditsData, busy, factories, factoryRow, queueRow, scheduleRow } from "../../../testing/fixtures";
 import { CreateScheduleCommand, UpdateScheduleCommand } from "../queries";
 import { NEW_TIMING } from "../timing-choice";
 import { ScheduleForm, ScheduleFormEvents } from "./schedule-form";
@@ -14,12 +14,7 @@ const { text } = Locator;
 const { role } = HtmlLocator;
 /** Monday, 6 in the morning. */
 const now = Date.parse("2026-12-21T06:00:00.000Z");
-const at = "2026-12-21T07:00:00.000Z";
-const saved: WorkflowScheduleRow = {
-  id: "sch-1", name: "Tides", factory_id: "articles", queue_id: "default", arm_id: "arm-2", cron_expr: "0 7 * * MON-FRI", timezone: "Europe/London", status: "active",
-  overlap_policy: "skip", batch_size: 1, priority: "normal", payload_json: '{"topic":"Tides"}', next_run_at: at, last_run_at: at, last_run_id: "run_1", total_runs: 4,
-  skipped_runs: 1, buffered_pending: 0, last_error: null, created_at: at, updated_at: at, upcomingRuns: [at],
-};
+const saved = scheduleRow({ arm_id: "arm-2", cron_expr: "0 7 * * MON-FRI", payload_json: '{"topic":"Tides"}', total_runs: 4 });
 const arms = [armRow(), armRow({ id: "arm-2", slug: "warm" }), armRow({ id: "arm-3", slug: "old", status: "retired" }), armRow({ id: "arm-4", slug: "sharp", factory_id: "clips" })];
 
 /** The runs of this one cannot do without two values. */
@@ -38,7 +33,7 @@ const open = (schedule: WorkflowScheduleRow | null = null, schedules: ReadonlyAr
     .loaded("schedules", { schedules, presets: [] })
     .loaded("factories", made)
     .loaded("bandits", banditsData(arms))
-    .loaded("queues", ["default", "slow"]);
+    .loaded("queues", [queueRow("default"), queueRow("slow"), queueRow("gpu", { kind: "resource" })]);
 const box = (name: string | RegExp) => role("textbox", { name });
 const select = (name: string | RegExp) => role("combobox", { name });
 const create = button("Create schedule");

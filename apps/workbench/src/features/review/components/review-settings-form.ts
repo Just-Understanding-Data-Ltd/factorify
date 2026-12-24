@@ -8,7 +8,7 @@ import { Input } from "@wb/components/ui/input";
 import { CheckField, fieldHintClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
-import { NullableString } from "@wb/lib/field-schemas";
+import { Busy, NullableString } from "@wb/lib/field-schemas";
 import { ResetReviewSettingsCommand, SaveReviewSettingsCommand } from "@wb/features/review/queries";
 import { answeredBy } from "@wb/lib/results";
 
@@ -42,7 +42,7 @@ export const ReviewSettingsForm = Html.component({
     /** The file of the page in use; null for the standard page. */
     page: NullableString,
   }),
-  model: Schema.Struct({ mode: ReviewModeSchema, autoPlay: Schema.Boolean, autoAdvance: Schema.Boolean, tags: Schema.String, saving: Schema.Boolean, refusal: NullableString }),
+  model: Schema.Struct({ mode: ReviewModeSchema, autoPlay: Schema.Boolean, autoAdvance: Schema.Boolean, tags: Schema.String, saving: Busy, refusal: NullableString }),
   message: Message,
   events: ReviewSettingsFormEvents,
 }).make({

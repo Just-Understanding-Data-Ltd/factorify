@@ -252,39 +252,3 @@ export const defaultFactorifyConfig: FactorifyConfig = {
   },
   machines: [],
 };
-
-export const mergeFactorifyConfig = (
-  overrides: Partial<{
-    readonly controlPlane: Partial<FactorifyConfig["controlPlane"]>;
-    readonly storage: Partial<FactorifyConfig["storage"]>;
-    readonly backups: Partial<FactorifyConfig["backups"]>;
-    readonly spend: Partial<FactorifyConfig["spend"]>;
-    readonly alerts: Partial<FactorifyConfig["alerts"]>;
-    readonly workers: Partial<FactorifyConfig["workers"]>;
-    readonly providerPacing: Partial<FactorifyConfig["providerPacing"]>;
-    readonly adaptiveQueues: Partial<FactorifyConfig["adaptiveQueues"]>;
-    readonly gepa: Partial<FactorifyConfig["gepa"]>;
-    readonly runs: Partial<FactorifyConfig["runs"]>;
-    readonly queues: ReadonlyArray<FactorifyQueueConfig>;
-    readonly schedules: Partial<FactorifyConfig["schedules"]>;
-    readonly retention: Partial<FactorifyConfig["retention"]>;
-    readonly retry: Partial<FactorifyConfig["retry"]>;
-    readonly machines: ReadonlyArray<FactorifyMachine>;
-  }>,
-): FactorifyConfig => ({
-  controlPlane: { ...defaultFactorifyConfig.controlPlane, ...overrides.controlPlane },
-  storage: { ...defaultFactorifyConfig.storage, ...overrides.storage },
-  backups: { ...defaultFactorifyConfig.backups, ...overrides.backups },
-  spend: { ...defaultFactorifyConfig.spend, ...overrides.spend },
-  alerts: { ...defaultFactorifyConfig.alerts, ...overrides.alerts },
-  workers: { ...defaultFactorifyConfig.workers, ...overrides.workers },
-  providerPacing: { ...defaultFactorifyConfig.providerPacing, ...overrides.providerPacing },
-  adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, ...overrides.adaptiveQueues },
-  gepa: { ...defaultFactorifyConfig.gepa, ...overrides.gepa },
-  runs: { ...defaultFactorifyConfig.runs, ...overrides.runs },
-  queues: overrides.queues ?? defaultFactorifyConfig.queues,
-  schedules: { ...defaultFactorifyConfig.schedules, ...overrides.schedules },
-  retention: { ...defaultFactorifyConfig.retention, ...overrides.retention },
-  retry: { ...defaultFactorifyConfig.retry, ...overrides.retry },
-  machines: overrides.machines ?? defaultFactorifyConfig.machines,
-});

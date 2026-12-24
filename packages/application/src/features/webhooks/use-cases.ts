@@ -23,6 +23,12 @@ const deliver = (deps: Pick<ControlPlaneDeps, "webhooks" | "bus">, delivery: Par
     ),
   );
 
+/** Audit and announce what an operator did to a trigger. */
+const changed = (deps: Pick<ControlPlaneDeps, "auditLog" | "bus">, action: "created" | "updated" | "deleted", triggerId: string, detail: object = {}) =>
+  Effect.map(deps.auditLog.record({ actor: "operator", action: `webhook.${action}`, resourceType: "webhook", resourceId: triggerId, detail }), () =>
+    deps.bus.emit("webhook.updated", { triggerId }),
+  );
+
 const triggerNotFound = () => refuse("not_found", "Webhook trigger not found");
 
 export const listWebhooks = useCase({
@@ -37,14 +43,8 @@ export const createWebhook = useCase({
   run: (deps, input) =>
     Effect.gen(function* () {
       const created = yield* deps.webhooks.createTrigger(input);
-      yield* deps.auditLog.record({
-        actor: "operator",
-        action: "webhook.created",
-        resourceType: "webhook",
-        resourceId: created.trigger.id,
-        detail: { name: created.trigger.name, factoryId: created.trigger.factoryId },
-      });
-      deps.bus.emit("webhook.updated", { triggerId: created.trigger.id });
+      const { id, name, factoryId } = created.trigger;
+      yield* changed(deps, "created", id, { name, factoryId });
       return created;
     }),
 });
@@ -89,8 +89,7 @@ export const updateWebhook = useCase({
     Effect.gen(function* () {
       const trigger = yield* deps.webhooks.updateTrigger(triggerId, changes);
       if (!trigger) return yield* triggerNotFound();
-      yield* deps.auditLog.record({ actor: "operator", action: "webhook.updated", resourceType: "webhook", resourceId: triggerId, detail: { changed: Object.keys(changes).join(", ") } });
-      deps.bus.emit("webhook.updated", { triggerId });
+      yield* changed(deps, "updated", triggerId, { changed: Object.keys(changes).join(", ") });
       return { trigger };
     }),
 });
@@ -102,8 +101,7 @@ export const deleteWebhook = useCase({
     Effect.gen(function* () {
       const deleted = yield* deps.webhooks.deleteTrigger(triggerId);
       if (!deleted) return yield* triggerNotFound();
-      yield* deps.auditLog.record({ actor: "operator", action: "webhook.deleted", resourceType: "webhook", resourceId: triggerId });
-      deps.bus.emit("webhook.updated", { triggerId });
+      yield* changed(deps, "deleted", triggerId);
       return { ok: true as const };
     }),
 });

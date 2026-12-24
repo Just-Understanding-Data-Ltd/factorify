@@ -27,7 +27,7 @@ import {
 } from "@factorify/application/control-plane";
 import { BUILD_PAGE } from "@factorify/application/control-plane/schemas";
 import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isAllowedHost, logServerError, sendJson, verifyOperator } from "./http-security";
-import { handleRunAttachmentUpload } from "./media-upload";
+import { handleRunAttachmentUpload, isRunAttachmentUpload } from "./media-upload";
 import { collectBody } from "./request-body";
 import { handlePublishedFileRead, handleRunFileUpload, isRunFileUpload } from "./run-file-upload";
 import { handleTransportRoute } from "./routes-transport";
@@ -45,14 +45,6 @@ const BODY_TIMEOUT = "120 seconds";
  * STOP_TIMEOUT_SEC, and the database is closed after this.
  */
 const CLOSE_GRACE_MS = 5_000;
-
-const endSseSafely = (res: ServerResponse): void => {
-  try {
-    res.end();
-  } catch {
-    // already closed
-  }
-};
 
 const readBody = (req: IncomingMessage): Effect.Effect<string, ControlPlaneError> =>
   collectBody(req, {
@@ -117,6 +109,7 @@ const hostHeaderAllowed = (
 
 export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
   Effect.gen(function* () {
+    if (!Number.isInteger(opts.port) || opts.port < 0 || opts.port > 65_535) return yield* refuse("bad_request", "FACTORIFY_PORT must be a whole number from 0 to 65535");
     // Every worker route skips its bearer check when no token is set, so a control plane
     // reachable from another machine must have one.
     if (!opts.workerBearerToken && !isLoopbackHost(opts.host)) {
@@ -161,6 +154,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     }
 
     const secretsCipher = yield* createSecretsCipher(opts.secretsKeyPath ?? (opts.dbPath === ":memory:" ? ":memory:" : undefined));
+    const verticalProblems: Array<string> = [];
     const useCaseDeps = makeControlPlaneDeps({
       db,
       dbPath: resolvedDbPath,
@@ -171,7 +165,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       ...(opts.resendApiKey ? { resendApiKey: opts.resendApiKey } : {}),
       ...(opts.r2Config ? { r2Config: opts.r2Config } : {}),
       ...(resolvedDbPath === ":memory:" ? {} : { localBackupsDir: join(dirname(resolvedDbPath), "backups") }),
-      build: { version: opts.version ?? "unknown", pageBuilt: page.isBuilt },
+      build: { version: opts.version ?? "unknown", pageBuilt: page.isBuilt, verticalProblems },
     });
     const services = yield* Effect.context<never>();
     const runSync = Effect.runSyncWith(services);
@@ -197,7 +191,8 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       yield* Effect.logWarning(`${resolvedConfigPath}, line ${line}: ${message}`);
     }
     if (opts.verticalsDir) {
-      yield* loadVerticalPluginsFromDir(db, opts.verticalsDir, providers);
+      const loaded = yield* loadVerticalPluginsFromDir(db, opts.verticalsDir, providers);
+      verticalProblems.push(...loaded.flatMap(({ warnings }) => warnings));
     }
 
     const server = createServer((req, res) => {
@@ -220,10 +215,9 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         const here = "http://control-plane";
         if (!URL.canParse(rawReqUrl, here)) return yield* refuse("bad_request", "The address of the request cannot be read");
         const url = new URL(rawReqUrl, here);
-        const method = req.method ?? "GET";
-        const isBinaryAttachmentUpload = method === "POST" && /^\/v1\/runs\/[^/]+\/attachments$/.test(url.pathname);
+        const method = req.method === undefined || req.method === "HEAD" ? "GET" : req.method;
         const bodyText =
-          method === "GET" || method === "HEAD" || isBinaryAttachmentUpload || isRunFileUpload(method, url.pathname)
+          method === "GET" || isRunAttachmentUpload(method, url.pathname) || isRunFileUpload(method, url.pathname)
             ? ""
             : yield* readBody(req).pipe(
                 Effect.timeoutOrElse({
@@ -244,7 +238,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         // Before any handler: a page from elsewhere must not change state here. A webhook delivery proves who it is
         // from with its signature, which no browser adds, so its sender may name any Origin.
         const isWebhookDelivery = /^\/v1\/webhooks\/[^/]+\/ingest$/.test(url.pathname);
-        if (method !== "GET" && method !== "HEAD" && !isWebhookDelivery) yield* checkCrossSiteCsrf(req, opts.allowedHosts ?? []);
+        if (method !== "GET" && !isWebhookDelivery) yield* checkCrossSiteCsrf(req, opts.allowedHosts ?? []);
 
         // Both check each use case's own auth.
         if (yield* serveUseCase(ctx)) return;
@@ -259,7 +253,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
 
         if (yield* handleRunAttachmentUpload(ctx, useCaseDeps)) return;
 
-        if ((method === "GET" || method === "HEAD") && page.serve(method, url.pathname, res)) return;
+        if (method === "GET" && page.serve(url.pathname, res)) return;
         sendJson(res, 404, { error: "Not found", path: url.pathname });
       }).pipe(
         Effect.tapCause(logServerError),
@@ -307,9 +301,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       );
     }, configStore.getConfig().workers.heartbeatIntervalSec * 1000);
 
-    const schedulerFiber = yield* runScheduleTicker(useCaseDeps).pipe(Effect.forkDetach);
-    const localFilesFiber = yield* runLocalFileMover(useCaseDeps).pipe(Effect.forkDetach);
-    const backupsFiber = yield* runDatabaseBackups(useCaseDeps).pipe(Effect.forkDetach);
+    const background = yield* Effect.forEach([runScheduleTicker(useCaseDeps), runLocalFileMover(useCaseDeps), runDatabaseBackups(useCaseDeps)], (work) => Effect.forkDetach(work));
 
     return {
       ...useCaseDeps,
@@ -317,13 +309,8 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       close: () =>
         Effect.gen(function* () {
           clearInterval(reaperTimer);
-          yield* Fiber.interrupt(schedulerFiber);
-          yield* Fiber.interrupt(localFilesFiber);
-          yield* Fiber.interrupt(backupsFiber);
-          for (const sseRes of Array.from(activeSseResponses)) {
-            endSseSafely(sseRes);
-          }
-          activeSseResponses.clear();
+          yield* Fiber.interruptAll(background);
+          for (const stream of activeSseResponses) stream.end();
           yield* Effect.callback<void>((resume) => {
             const idle = setInterval(() => server.closeIdleConnections(), 50);
             const last = setTimeout(() => server.closeAllConnections(), CLOSE_GRACE_MS);
@@ -344,10 +331,13 @@ const isMain = Boolean(
       resolve(process.argv[1]).endsWith("/control-plane.mjs")),
 );
 if (isMain) {
-  const host = process.env.FACTORIFY_BIND_HOST ?? CONTROL_PLANE_DEFAULTS.host;
-  const port = Number(process.env.FACTORIFY_PORT ?? CONTROL_PLANE_DEFAULTS.port);
-  const dbPath = process.env.FACTORIFY_SQLITE_PATH ?? CONTROL_PLANE_DEFAULTS.sqlitePath;
-  const verticalsDir = process.env.FACTORIFY_VERTICALS_DIR ?? resolve(process.cwd(), "verticals");
+  // Its log is on a full disk, or whoever read it is gone. It goes on without.
+  for (const output of [process.stdout, process.stderr]) output.on("error", () => undefined);
+  // One that is left blank is not set, as everywhere: SQLite would keep a database without a name nowhere.
+  const host = process.env.FACTORIFY_BIND_HOST || CONTROL_PLANE_DEFAULTS.host;
+  const port = Number(process.env.FACTORIFY_PORT || CONTROL_PLANE_DEFAULTS.port);
+  const dbPath = process.env.FACTORIFY_SQLITE_PATH || CONTROL_PLANE_DEFAULTS.sqlitePath;
+  const verticalsDir = process.env.FACTORIFY_VERTICALS_DIR || resolve(process.cwd(), "verticals");
   const r2Config = r2FromEnv(process.env);
   const missing = missingR2Settings(process.env);
   if (missing.length > 0) {
@@ -359,7 +349,7 @@ if (isMain) {
       host,
       port,
       dbPath,
-      configPath: process.env.FACTORIFY_CONFIG_PATH ?? CONTROL_PLANE_DEFAULTS.configPath,
+      configPath: process.env.FACTORIFY_CONFIG_PATH || CONTROL_PLANE_DEFAULTS.configPath,
       verticalsDir,
       webDistDir: resolve(process.cwd(), "apps/workbench/dist"),
       version: codeVersion(),
@@ -383,6 +373,12 @@ if (isMain) {
       ),
       Effect.tap((srv) =>
         Effect.log(`Factorify Control Plane listening on http://${host}:${srv.port} (sqlite=${dbPath})`),
+      ),
+      Effect.catch(({ message }) =>
+        Effect.sync(() => {
+          process.stderr.write(`The control plane does not start: ${message}\n`);
+          process.exit(1);
+        }),
       ),
     ),
   );

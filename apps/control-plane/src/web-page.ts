@@ -42,13 +42,13 @@ export const makeWebPage = (folder: string | undefined) => {
   const isBuilt = (): boolean => folder !== undefined && existsSync(join(folder, "index.html"));
 
   /** Answers with a file of the page, or with the page itself for a path of the workbench. False when there is no such file or path. */
-  const serve = (method: string, pathname: string, res: ServerResponse): boolean => {
+  const serve = (pathname: string, res: ServerResponse): boolean => {
     if (folder === undefined) return false;
     // API and health paths never fall back to the page: an unknown one is a JSON 404.
     if (/^\/(?:v1|health)(?:\/|$)/.test(pathname)) return false;
     const send = (status: number, type: string, body: Buffer) => {
       res.writeHead(status, { ...BASE_SECURITY_HEADERS, "Content-Type": type, "Content-Length": String(body.byteLength) });
-      res.end(method === "HEAD" ? undefined : body);
+      res.end(body);
       return true;
     };
     if (!isBuilt()) return send(503, "text/html; charset=utf-8", Buffer.from(notBuilt(folder)));

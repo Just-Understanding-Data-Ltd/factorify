@@ -1,6 +1,6 @@
 /** A control plane with a factory of a typed workflow, and workers that call it, for tests. */
 import { Effect, Schema } from "effect";
-import { defaultFactorifyConfig, mergeFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
 import { run, tempDir } from "@factorify/testing/testing";
 import type { EntryError, EntryOutcome, FinishStepInput, LeaveRunInput, StartStepInput, StopStepInput, Wait } from "@factorify/sdk/protocol";
 import { afterEach, beforeEach, vi } from "vitest";
@@ -78,6 +78,11 @@ const RunState = Schema.Struct({
 export const ok = (value: Schema.Json = null): EntryOutcome => ({ ok: true, value });
 export const failed = (signature: string, message = signature): EntryOutcome => ({ ok: false, error: { signature, message } });
 
+/** What a run can wait for. */
+export const review = (name: string, more: { readonly rewindTo?: string; readonly show?: string } = {}) => ({ kind: "review", name, ...more }) as const;
+export const timer = (name: string, durationMs: number) => ({ kind: "timer", name, durationMs }) as const;
+export const signal = (name: string) => ({ kind: "signal", name }) as const;
+
 const missing = (message: string) => refuse("not_found", message);
 
 export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyConfig = defaultFactorifyConfig, dbPath?: string) {
@@ -110,8 +115,8 @@ export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyCo
     });
   yield* register("w1");
 
-  const push = (runId: string, factoryId = "fac", payload: Schema.JsonObject = {}) =>
-    deps.queueAndon.pushBatch("default", { factoryId, items: [{ runId, title: runId, payloadJson: JSON.stringify(payload) }] });
+  const push = (runId: string, factoryId = "fac", payload: Schema.JsonObject = {}, armId = "auto") =>
+    deps.queueAndon.pushBatch("default", { factoryId, armId, items: [{ runId, title: runId, payloadJson: JSON.stringify(payload) }] });
 
   const claim = (workerId = "w1", available?: ReadonlyArray<string>) =>
     claimRun.run(deps, { workerId, ...(available ? { available } : {}) }).pipe(Effect.map(({ job }) => job));
@@ -233,6 +238,6 @@ export const useWorkflowTest = (config?: () => FactorifyConfig): void => {
 };
 
 /** Settings under which repeated failures do not slow the queue. */
-export const NEVER_SLOWS = mergeFactorifyConfig({ alerts: { ...defaultFactorifyConfig.alerts, andonConsecutiveFailures: 50 } });
+export const NEVER_SLOWS = { ...defaultFactorifyConfig, alerts: { ...defaultFactorifyConfig.alerts, andonConsecutiveFailures: 50 } };
 
 export const later = (ms: number) => vi.setSystemTime(Date.now() + ms);

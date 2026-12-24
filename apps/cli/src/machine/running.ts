@@ -2,13 +2,13 @@
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { counted } from "@factorify/application/control-plane/schemas";
 import { CONTROL_PLANE_DEFAULTS } from "@factorify/config";
-import { workerIdOf } from "@factorify/worker";
+import { supervisorIdOf, workerIdOf } from "@factorify/worker";
 import { Effect, Option, Schedule } from "effect";
 import { type CommandContext, refuse } from "../commands/command";
 import { type ControlPlane, makeControlPlane, planeAddress } from "../control-plane";
 import { findToken } from "../worker-start";
 import type { Machine } from "./machine";
-import type { Code } from "./processes";
+import { type Code, verticalsOf } from "./processes";
 import type { KnownService, Service, ServiceManager } from "./services";
 
 interface Served {
@@ -16,6 +16,8 @@ interface Served {
   readonly id: string;
   /** The checkout that it runs from. */
   readonly folder: string;
+  /** The folder that it takes its verticals from. */
+  readonly verticals: string;
   /** The control plane that it is, or that it works for. */
   readonly plane: ControlPlane;
 }
@@ -53,7 +55,7 @@ export const runningOf = Effect.fnUntraced(function* (services: ReadonlyArray<Kn
     known,
     Effect.fnUntraced(function* ({ id, code: { role, folder, settings }, address }) {
       const token = yield* findToken(settings, print, machine.home);
-      const served = { id, folder, plane: makeControlPlane({ baseUrl: address, workerToken: token?.value ?? "", operatorToken: operators.get(sameName(address)) ?? "" }) };
+      const served = { id, folder, verticals: verticalsOf(folder, settings), plane: makeControlPlane({ baseUrl: address, workerToken: token?.value ?? "", operatorToken: operators.get(sameName(address)) ?? "" }) };
       if (role === "control-plane") return { ...served, role } satisfies Running;
       const workerId = settings["FACTORIFY_WORKER_ID"] || workerIdOf(settings["FACTORIFY_HOST_SLUG"] || machine.host, settings["FACTORIFY_WORKER_NAME"]);
       return { ...served, role, workerId } satisfies Running;
@@ -78,14 +80,43 @@ export const signOf = (running: Running) =>
     ? Effect.map(rowOf(running), (row): Sign | undefined => row && { version: row.version ?? undefined, status: row.status, at: row.last_heartbeat_at })
     : Effect.map(running.plane.ask(cp.admin.checkHealth, {}), ({ value: { version } }): Sign | undefined => ({ version, status: "online", at: undefined }));
 
-/** Lets a worker finish what it holds, and take nothing new. */
-export const drain = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.ask(cp.workers.drainWorker, { workerId }));
-/** Lets a worker that was drained take runs again. */
-export const resume = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.ask(cp.workers.resumeWorker, { workerId }));
+/** The worker that one starts beside itself when agents look after its factories. It is of the same service, so it ends with it. */
+const besideOf = (worker: RunningWorker): RunningWorker => ({ ...worker, workerId: supervisorIdOf(worker.workerId) });
 
-/** Takes a drain back, and says so when that does not work. A worker that its control plane does not have takes nothing anyway. */
-export const giveBack = (worker: RunningWorker, print: CommandContext["print"]) =>
-  resume(worker).pipe(Effect.catch(({ code, message }) => Effect.sync(() => (code === "not_found" ? undefined : print(`${worker.workerId} still takes no runs: ${message}`)))));
+/** Asks this of a worker, and of the one beside it if there is one. */
+const askBoth = (worker: RunningWorker, contract: typeof cp.workers.drainWorker | typeof cp.workers.resumeWorker) => {
+  const ask = ({ plane, workerId }: RunningWorker) => plane.ask(contract, { workerId });
+  return Effect.andThen(ask(worker), Effect.catchIf(ask(besideOf(worker)), ({ code }) => code === "not_found", () => Effect.void)).pipe(Effect.asVoid);
+};
+
+/** Lets a worker finish what it holds, and take nothing new. */
+export const drain = (worker: RunningWorker) => askBoth(worker, cp.workers.drainWorker);
+/** Lets a worker that was drained take runs again. */
+export const resume = (worker: RunningWorker) => askBoth(worker, cp.workers.resumeWorker);
+
+/** Drains workers, and takes that back from those that were not restarted or removed since. */
+export const makeDrain = (print: CommandContext["print"]) => {
+  /** Whether each is known to have been told: the answer may get lost. */
+  const drained = new Map<RunningWorker, boolean>();
+  return {
+    begin: (worker: RunningWorker) => {
+      drained.set(worker, false);
+      return Effect.tap(drain(worker), () => Effect.sync(() => drained.set(worker, true)));
+    },
+    wasRestarted: (worker: RunningWorker): void => void drained.delete(worker),
+    undo: Effect.suspend(() =>
+      Effect.forEach(
+        drained,
+        ([worker, wasTold]) =>
+          resume(worker).pipe(
+            // One that its control plane does not have takes nothing anyway.
+            Effect.catch(({ code, message }) => Effect.sync(() => (wasTold && code !== "not_found" ? print(`${worker.workerId} still takes no runs: ${message}`) : undefined))),
+          ),
+        { discard: true },
+      ),
+    ),
+  };
+};
 
 /** What a worker does for a run now, in the words of the diagnosis when it may be asked for that. */
 const doingFor = ({ plane, workerId }: RunningWorker, runId: string, step: string) =>
@@ -119,7 +150,7 @@ export const untilIdle = Effect.fnUntraced(function* (workers: ReadonlyArray<Run
     }
     return holds.length === 0;
   });
-  yield* Effect.forEach(workers, holdsNothing).pipe(
+  yield* Effect.forEach(workers.flatMap((worker) => [worker, besideOf(worker)]), holdsNothing).pipe(
     Effect.retry({ while: ({ code }) => code === "transport", schedule: Schedule.spaced(machine.pace).pipe(Schedule.upTo({ duration: MAY_BE_AWAY })) }),
     Effect.repeat({ until: (all) => all.every(Boolean), schedule: Schedule.spaced(machine.pace) }),
   );

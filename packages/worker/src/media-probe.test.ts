@@ -3,13 +3,7 @@ import { join } from "node:path";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import {
-  classifyAspectRatio,
-  parseFfprobeJson,
-  probeImageBuffer,
-  probeSingleMediaFile,
-  summarizeProbedItems,
-} from "./media-probe";
+import { classifyAspectRatio, parseFfprobeJson, probeImageBuffer, probeSingleMediaFile } from "./media-probe";
 
 const makePngHeader = (width: number, height: number): Uint8Array => {
   const buf = new Uint8Array(24);
@@ -22,7 +16,7 @@ const makePngHeader = (width: number, height: number): Uint8Array => {
   return buf;
 };
 
-describe("Array-First Generic Media Probe (ffprobe + Image Header + Slideshow Arrays)", () => {
+describe("what is measured of a media file", () => {
   it("parses video streams, enforces audio attached_pic -> hasVideo:false, and classifies aspect ratios", () => {
     expect(classifyAspectRatio(1080, 1920)).toBe("9:16");
     expect(classifyAspectRatio(1920, 1080)).toBe("16:9");
@@ -65,7 +59,7 @@ describe("Array-First Generic Media Probe (ffprobe + Image Header + Slideshow Ar
     expect(audioWithArt.hasAudio).toBe(true);
   });
 
-  it("probes a multi-slide image carousel array with zero subprocess overhead and summarizes totals", async () => {
+  it("reads the size of pictures from their first bytes", async () => {
     const dir = tempDir();
     const s1 = join(dir, "slide-1.png");
     const s2 = join(dir, "slide-2.png");
@@ -80,11 +74,6 @@ describe("Array-First Generic Media Probe (ffprobe + Image Header + Slideshow Ar
     expect(items.length).toBe(3);
     expect(items[0]?.aspectRatioCategory).toBe("4:5");
     expect(items[2]?.aspectRatioCategory).toBe("9:16");
-
-    const summary = summarizeProbedItems(items);
-    expect(summary.itemCount).toBe(3);
-    expect(summary.mediaKinds).toEqual(["image"]);
-    expect(summary.aspectRatios).toEqual(["4:5", "9:16"]);
   });
 
   it("parses 25-byte WebP VP8L, JPEG with 0xFF fill bytes, and handles missing/directory paths safely", async () => {

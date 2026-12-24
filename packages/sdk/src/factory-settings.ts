@@ -3,6 +3,7 @@ import { Duration, Option, Result, Schema } from "effect";
 import type { WorkflowSchemas } from "./accepted-value";
 import { MEDIA_TYPE } from "./file-types";
 import { type ReviewSettings, WorkflowRefSchema } from "./protocol";
+import { wrongCriteria } from "./rubric";
 import { AgentSchema } from "./settings";
 
 export { resultTypes } from "./output";
@@ -23,6 +24,9 @@ export const sharedId = (id: string, first: string, second: string): string =>
 export const ARM_MARKS = ["role", "configHash", "createdBy"] as const;
 /** Words that mean something in every arm, so that no setting can have them: what it changes of the agents, and its marks. */
 export const ARM_WORDS = ["provider", "model", "reasoning", "agents", ...ARM_MARKS] as const;
+
+/** A score that others are held against. No work scores less than 0 or more than 100. */
+const Mark = Schema.Finite.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 100 }, { expected: "a score from 0 to 100" })));
 
 const Share = Schema.Finite.pipe(Schema.check(Schema.isGreaterThan(0)));
 
@@ -45,7 +49,7 @@ const RewardTermSchema = Schema.Struct({
     Schema.makeFilter(({ metric, hitAt, fullMarkAt, afterHours }) => {
       if (metric === SCORE_METRIC) return "The run's own score counts by scoreWeight, not as a metric";
       if (hitAt !== undefined && fullMarkAt !== undefined) return `"${metric}" has both hitAt and fullMarkAt; give one`;
-      if (afterHours && afterHours.from > afterHours.to) return `"${metric}" counts afterHours from ${afterHours.from} to ${afterHours.to}, which is never`;
+      if (afterHours && (afterHours.from > afterHours.to || afterHours.to < 0)) return `"${metric}" counts afterHours from ${afterHours.from} to ${afterHours.to}, which is never`;
       return undefined;
     }),
   ),
@@ -173,7 +177,7 @@ export const VerticalFactoryCoreSchema = Schema.Struct({
   agents: Schema.optional(Schema.Array(AgentSchema)),
   defaultRubricId: Schema.String,
   approvalMode: ApprovalModeSchema,
-  autoApproveMinScore: Schema.optional(Schema.Finite),
+  autoApproveMinScore: Schema.optional(Mark),
 });
 
 export type VerticalFactorySpec = typeof VerticalFactoryCoreSchema.Type & {
@@ -192,8 +196,8 @@ export const VerticalRubricSpecSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   version: Schema.String,
-  passThreshold: Schema.Finite,
-  criteriaJson: Schema.String,
+  passThreshold: Mark,
+  criteriaJson: Schema.String.pipe(Schema.check(Schema.makeFilter(wrongCriteria))),
 });
 type VerticalRubricSpec = typeof VerticalRubricSpecSchema.Type;
 

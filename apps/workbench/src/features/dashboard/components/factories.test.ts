@@ -1,9 +1,9 @@
-import { HtmlScene } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
 import { navigatePush, WorkbenchRoute } from "../../../lib/routes";
 import { link } from "../../../testing";
-import { article, runRow, waitingRun } from "../../../testing/fixtures";
+import { article, busy, runRow, waitingRun } from "../../../testing/fixtures";
 import { FactoryShape } from "./factories";
 
 const { attr, text } = Locator;
@@ -15,10 +15,15 @@ describe("the latest run of a factory", () => {
   it("is drawn step by step, with the way to its page", () => {
     shape()
       .loaded("shape", { latest: { run, entries: article } })
-      .expect(attr("data-graph-node")).toHaveCount(5)
+      .expect(attr("data-graph-node").pipe(Locator.inside(HtmlLocator.role("group", { name: "Steps of How tides work" })))).toHaveCount(5)
       .expect(text("9 hours ago")).toExist()
       .click(link("How tides work"))
       .expectHas(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId: run.id }, search: {} })));
+  });
+
+  it("stays when it cannot be read again", () => {
+    const loading = shape().loadFailed("shape", busy).expect(text("Its latest run could not be loaded.")).toExist();
+    loading.loaded("shape", { latest: { run, entries: article } }).loadFailed("shape", busy).expect(link("How tides work")).toExist();
   });
 
   it("is missed in words while there is none", () => {

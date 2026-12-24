@@ -4,12 +4,10 @@ import { defaultFactorifyConfig } from "@factorify/config";
 import { registerVerticalPlugin } from "../plugins";
 import { cancelRun, terminateRun } from "../../features/runs/run-control";
 import { resumeRun } from "../../features/runs/use-cases";
-import { factory, failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
+import { factory, failed, later, NEVER_SLOWS, ok, reopen, review, signal, t, useWorkflowTest } from "./testing";
 
 useWorkflowTest();
 
-const review = (name: string) => ({ kind: "review", name }) as const;
-const signal = (name: string) => ({ kind: "signal", name }) as const;
 /** The statuses of the signals of one name that a run holds or held, oldest first. */
 const signalsOf = (runId: string, name: string) =>
   t.db.raw
@@ -272,6 +270,18 @@ describe("going back", () => {
     yield* run.finish();
     yield* resumeRun.run(t.deps, { runId: "r1", fromStage: "write", note: "again" });
     expect((yield* (yield* t.take("r1")).open()).feedback).toMatchObject({ previous: "draft three" });
+  })));
+
+  // @spec INV-WF-021
+  it("gives a resume's note to the step that the run was stopped in, though the resume names no step", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.startStep("draw");
+    yield* terminateRun.run(t.deps, { runId: "r1", actor: "alice", reason: "too dark" });
+    yield* resumeRun.run(t.deps, { runId: "r1", note: "brighter" });
+    const again = yield* t.take("r1");
+    expect((yield* again.open()).feedback).toEqual({ step: "draw", note: "brighter" });
+    yield* again.step("draw");
+    expect((yield* again.open()).feedback).toBeUndefined();
   })));
 
   it("tells listeners about the child it cancels", () => Effect.runPromise(Effect.gen(function* () {

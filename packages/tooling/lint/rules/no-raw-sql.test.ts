@@ -1,17 +1,13 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./no-raw-sql.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-const root = process.cwd();
 const app = resolve(root, "packages/application/src/features/runs/use-cases.ts");
 const route = resolve(root, "apps/control-plane/src/routes-runs.ts");
 const domain = resolve(root, "packages/domains/queues/src/service.ts");
 const legacyFile = "packages/application/src/platform/db/sqlite.ts";
 
-new RuleTester({ cwd: root }).run("no-raw-sql", rule, {
+tester.run("no-raw-sql", rule, {
   valid: [
     { filename: domain, code: "db.run(`UPDATE queues SET status = ? WHERE id = ?`, [s, id]);" },
     { filename: domain, code: "import { DatabaseSync } from 'node:sqlite';" },

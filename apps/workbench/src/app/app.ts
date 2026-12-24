@@ -1,11 +1,12 @@
 import { waitsForYou } from "@factorify/application/control-plane/schemas";
 import { Schema, Stream } from "effect";
-import { Head, Router, Subscription, UiSchema } from "effect/ui";
-import { Html, HtmlHead } from "effect/ui/html";
+import { Command, Head, Router, Subscription, UiSchema } from "effect/ui";
+import { Html, HtmlHead, HtmlSubscription } from "effect/ui/html";
 import { WorkbenchShell } from "@wb/app/workbench-shell";
 import { Toaster, ToastProvider } from "@wb/components/ui/sonner";
+import { untilAnswered } from "@wb/lib/field-schemas";
 import { filled } from "@wb/lib/table-url-state";
-import { refreshScopeOnStreamConnect } from "@wb/app/live-events";
+import { refreshScopeOnStreamConnect, withScope } from "@wb/app/live-events";
 import { makeOnePlayer } from "@wb/app/one-player";
 import { makeSseStream } from "@wb/app/sse-stream";
 import { AnnotationsPage } from "@wb/features/review/annotations-page";
@@ -25,7 +26,7 @@ import { SchedulesPage } from "@wb/features/schedules/schedules-page";
 import { WorkflowDetailPage } from "@wb/features/runs/workflow-detail-page";
 import { WorkflowsPage } from "@wb/features/runs/workflows-page";
 import { ApprovalsQuery } from "@wb/features/review/queries";
-import { refresh } from "@wb/lib/queries";
+import { refresh, RefreshTagsCommand } from "@wb/lib/queries";
 import { lastLoaded } from "@wb/lib/results";
 import { RefreshScope } from "@wb/lib/tags";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
@@ -91,9 +92,15 @@ const AppMsg = UiSchema.TaggedEnum({
   CloseMobileDrawer: {},
   ToggleSettingsMenu: {},
   Navigate: { route: WorkbenchRoute },
+  VisibilityChanged: { visible: Schema.Boolean },
   SseConnected: {},
+  SseLost: {},
   Stale: { scope: RefreshScope },
+  Refreshed: {},
 });
+
+/** Reads again what went stale, and says so once that was answered, or never will be. */
+const readAgain = (scope: RefreshScope) => RefreshTagsCommand.make({ scope }).pipe(Command.map(() => AppMsg.Refreshed()), Command.afterRefetch("1 minute"));
 
 export const App = Html.component({
   name: "FactorifyApp",
@@ -102,7 +109,12 @@ export const App = Html.component({
     route: WorkbenchRoute,
     mobileDrawerOpen: Schema.Boolean,
     settingsMenuOpen: Schema.Boolean,
+    visible: Schema.Boolean,
     sseConnectedBefore: Schema.Boolean,
+    /** How many times in a row the connection for events broke or could not be made. */
+    sseLosses: Schema.Int,
+    /** What went stale since the refresh that is under way began, or null when there is none. */
+    staleSince: untilAnswered(Schema.NullOr(Schema.Array(RefreshScope)), null),
   }),
   message: AppMsg,
   queries: {
@@ -114,7 +126,10 @@ export const App = Html.component({
     route: $.props.route,
     mobileDrawerOpen: false,
     settingsMenuOpen: false,
+    visible: true,
     sseConnectedBefore: false,
+    sseLosses: 0,
+    staleSince: null,
   }),
   head: () => [
     Head.title("Factorify"),
@@ -123,12 +138,19 @@ export const App = Html.component({
   subscriptions: ({ model }) => [
     Router.subscription(WorkbenchRoute, model.route, (route) => AppMsg.RouteChanged({ route })),
     Subscription.make("workbench/OnePlayer", makeOnePlayer()),
-    Subscription.make(
-      "workbench/SseEvents",
-      makeSseStream().pipe(
-        Stream.map((ev) => (ev._tag === "Connected" ? AppMsg.SseConnected() : AppMsg.Stale({ scope: ev.scope }))),
-      ),
-    ),
+    HtmlSubscription.onVisibility((visible) => AppMsg.VisibilityChanged({ visible })),
+    // A browser lets all its tabs together hold six connections to one address, and this takes one of them for good.
+    // With one for each tab that is out of sight, the seventh tab would never load.
+    ...(model.visible
+      ? [
+          Subscription.make(
+            "workbench/SseEvents",
+            makeSseStream().pipe(
+              Stream.map((ev) => (ev._tag === "Connected" ? AppMsg.SseConnected() : ev._tag === "Lost" ? AppMsg.SseLost() : AppMsg.Stale({ scope: ev.scope }))),
+            ),
+          ),
+        ]
+      : []),
   ],
   update: ($, message) =>
     AppMsg.match(message, {
@@ -137,12 +159,22 @@ export const App = Html.component({
       CloseMobileDrawer: () => $.evolve({ mobileDrawerOpen: false }),
       ToggleSettingsMenu: () => $.evolve({ settingsMenuOpen: !$.model.settingsMenuOpen }),
       Navigate: ({ route }) => $.evolve({ mobileDrawerOpen: false, settingsMenuOpen: false }).run(navigatePush(route)),
+      VisibilityChanged: ({ visible }) => $.evolve({ visible }),
       SseConnected: () => {
         const scope = refreshScopeOnStreamConnect($.model.sseConnectedBefore);
-        const next = $.evolve({ sseConnectedBefore: true });
+        const next = $.evolve({ sseConnectedBefore: true, sseLosses: 0 });
         return scope ? next.run(refresh(scope)) : next;
       },
-      Stale: ({ scope }) => $.run(refresh(scope)),
+      SseLost: () => $.evolve({ sseLosses: (losses) => losses + 1 }),
+      // A refresh breaks off the reads that are under way, so with one after another a slow read would never be answered.
+      Stale: ({ scope }) => {
+        const { staleSince } = $.model;
+        return staleSince === null ? $.evolve({ staleSince: [] }).run(readAgain(scope)) : $.evolve({ staleSince: withScope(staleSince, scope) });
+      },
+      Refreshed: () => {
+        const [next, ...staleSince] = $.model.staleSince ?? [];
+        return next === undefined ? $.evolve({ staleSince: null }) : $.evolve({ staleSince }).run(readAgain(next));
+      },
     }),
   view: (h, model) =>
     ToastProvider(h, {
@@ -151,6 +183,8 @@ export const App = Html.component({
           WorkbenchShell(h, {
             route: model.route,
             waiting: { Queue: (lastLoaded(h.queries.approvals) ?? []).length, Notifications: (lastLoaded(h.queries.notifications) ?? []).filter(waitsForYou).length },
+            // One that breaks is made again a few seconds later, and nobody needs to hear of that.
+            isCutOff: model.sseLosses > 1,
             mobileDrawerOpen: model.mobileDrawerOpen,
             settingsMenuOpen: model.settingsMenuOpen,
             onToggleMobileDrawer: AppMsg.ToggleMobileDrawer(),

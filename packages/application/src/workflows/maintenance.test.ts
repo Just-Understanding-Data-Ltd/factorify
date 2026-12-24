@@ -3,7 +3,8 @@ import { Effect, Fiber } from "effect";
 import { addFactories, openFactoryTestDeps, registerArticleWorker } from "./run-workflow/testing";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
-import { insertRuns } from "@domains/factory-runs/testing";
+import { factoryEvents, workflowJournal } from "@domains/factory-runs/schema";
+import { createFactoryEventsFactory, createWorkflowJournalFactory, insertRuns } from "@domains/factory-runs/testing";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { tempDir } from "@factorify/testing/testing";
 import type { SqliteDb } from "../platform/db/sqlite";
@@ -15,21 +16,13 @@ const insertRun = (db: SqliteDb, id: string, status: string, updatedAt: string, 
   insertRuns(db.orm, { id, status, leased_by_worker: leasedBy, attempts: 1, created_at: updatedAt, updated_at: updatedAt });
 
 const insertJournal = (db: SqliteDb, runId: string, status: string, wakeAt: string | null = null) =>
-  db.raw
-    .prepare(
-      `INSERT INTO workflow_journal (id, run_id, activity_name, idempotency_key, status, wake_at, kind, started_seq, awaited, created_at, updated_at)
-       VALUES (?, ?, 'pause', ?, ?, ?, 'timer', 1, 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
-    )
-    .run(`j-${runId}`, runId, `key-${runId}`, status, wakeAt);
+  db.orm
+    .insert(workflowJournal)
+    .values(createWorkflowJournalFactory({ run_id: runId, activity_name: "pause", kind: "timer", status, wake_at: wakeAt, started_seq: 1, awaited: 1 }))
+    .run();
 
-let recorded = 0;
 const insertEvent = (db: SqliteDb, type: string, at: string) =>
-  db.raw
-    .prepare(
-      `INSERT INTO factory_events (event_id, schema_version, event_type, occurred_at, source, actor, payload_json)
-       VALUES (?, '1.0.0', ?, ?, 'control-plane', 'test', '{}')`,
-    )
-    .run(`evt-${(recorded += 1)}`, type, at);
+  db.orm.insert(factoryEvents).values(createFactoryEventsFactory({ event_type: type, occurred_at: at })).run();
 
 const journalRuns = (db: SqliteDb): ReadonlyArray<string> =>
   db.raw
@@ -53,7 +46,7 @@ describe("control-plane maintenance", () => {
       const runs = () => Number(db.raw.prepare(`SELECT COUNT(*) AS n FROM factory_runs`).get()?.n);
       yield* TestClock.setTime(Date.parse("2026-12-21T09:00:00.000Z"));
 
-      const ticker = yield* Effect.forkChild(runScheduleTicker(deps, "5 seconds"));
+      const ticker = yield* Effect.forkChild(runScheduleTicker(deps));
       yield* TestClock.adjust("5 seconds");
       const beforeDue = runs();
       yield* TestClock.adjust("5 seconds");

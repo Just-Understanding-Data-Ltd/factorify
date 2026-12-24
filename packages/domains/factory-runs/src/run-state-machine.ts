@@ -13,7 +13,7 @@
  *
  * Announcing the returned events on a live bus is the caller's job, after its transaction commits.
  */
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { Schema } from "effect";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { PARENT_CLOSE_POLICIES, type ParentClosePolicy } from "@factorify/sdk/protocol";
@@ -34,12 +34,16 @@ import {
   type ChildRunResult,
   type RunControlRequest,
 } from "./run-scope";
-import { forgetUnfinishedEntries, settleChildEntry } from "./run-entries";
+import { forgetUnfinishedEntries, type RunEntryRow, settleChildEntry } from "./run-entries";
 import { isRunStatus, isTerminalRunStatus, OPEN_RUN_STATUSES, type RunStatus } from "./run-status";
 import { factoryRuns } from "./schema";
 
-/** A run asked to cancel while no worker holds it ends cancelled at once. */
-const CANCEL_AT_ONCE: ReadonlyArray<RunStatus> = OPEN_RUN_STATUSES.filter((status) => status !== "running");
+/** How a run ends that is stopped from outside. One that a worker holds is only asked to cancel. */
+const STOPS = {
+  cancelled: { kind: "cancel", from: OPEN_RUN_STATUSES.filter((status) => status !== "running") },
+  terminated: { kind: "terminate", from: OPEN_RUN_STATUSES },
+  timed_out: { kind: "timeout", from: OPEN_RUN_STATUSES },
+} as const;
 
 const isParentClosePolicy = Schema.is(Schema.Literals(PARENT_CLOSE_POLICIES));
 
@@ -233,6 +237,10 @@ const openChildrenOf = (db: ControlPlaneSqlite, parentIds: ReadonlyArray<string>
  */
 const policyOf = (stored: string | null): ParentClosePolicy => (isParentClosePolicy(stored) ? stored : "request_cancel");
 
+/** Stop a run at once: it ends off its worker, with its scope closed in the same transaction (INV-DUR-008). */
+export const stopRun = (db: ControlPlaneSqlite, request: RunControlRequest, to: keyof typeof STOPS, closing: ChildClosing = "close_children"): RunTransitionResult =>
+  applyTransition(db, { ...request, ...STOPS[to], to, set: CLEAR_RUN_LEASE, sideWrites: () => closeRunScope(db, request.runId, request.at, to) }, closing);
+
 /** What a cancel did. Its events are in append order: the run's descendants' first, its own last. */
 export type RunCancelOutcome =
   | { readonly status: "cancelled"; readonly fromStatus: RunStatus; readonly events: ReadonlyArray<FactoryEventEnvelope> }
@@ -248,21 +256,7 @@ export type RunCancelOutcome =
 type RunCancelRefusal = { readonly status: "refused"; readonly currentStatus: string | null };
 
 const cancelWithin = (db: ControlPlaneSqlite, request: RunControlRequest, closing: ChildClosing): RunCancelOutcome | RunCancelRefusal => {
-  const result = applyTransition(
-    db,
-    {
-      runId: request.runId,
-      from: CANCEL_AT_ONCE,
-      to: "cancelled",
-      kind: "cancel",
-      actor: request.actor,
-      reason: request.reason,
-      set: CLEAR_RUN_LEASE,
-      at: request.at,
-      sideWrites: () => closeRunScope(db, request.runId, request.at),
-    },
-    closing,
-  );
+  const result = stopRun(db, request, "cancelled", closing);
   if (result.ok) return { status: "cancelled", fromStatus: result.fromStatus, events: transitionEvents(result) };
   if (result.currentStatus !== "running") return { status: "refused", currentStatus: result.currentStatus };
   const { signal, duplicate, event } = recordCancelRequest(db, request);
@@ -301,33 +295,20 @@ const closeChildren = (
       if (visited.has(child.id)) continue;
       visited.add(child.id);
       reached += 1;
+      const request = { runId: child.id, actor: parent.actor, reason: PARENT_CLOSED, at: parent.at };
       switch (policyOf(child.parent_close_policy)) {
         case "abandon":
           counts.abandonedRuns += 1;
           continue;
         case "terminate": {
-          const result = applyTransition(
-            db,
-            {
-              runId: child.id,
-              from: OPEN_RUN_STATUSES,
-              to: "terminated",
-              kind: "terminate",
-              actor: parent.actor,
-              reason: PARENT_CLOSED,
-              set: CLEAR_RUN_LEASE,
-              at: parent.at,
-              sideWrites: () => closeRunScope(db, child.id, parent.at, "terminated"),
-            },
-            "within_parent_close",
-          );
+          const result = stopRun(db, request, "terminated", "within_parent_close");
           if (!result.ok) continue;
-          events.push(...result.relatedEvents, result.event);
+          events.push(...transitionEvents(result));
           counts.terminatedRuns += 1;
           break;
         }
         case "request_cancel": {
-          const step = cancelWithin(db, { runId: child.id, actor: parent.actor, reason: PARENT_CLOSED, at: parent.at }, "within_parent_close");
+          const step = cancelWithin(db, request, "within_parent_close");
           if (step.status === "refused") continue;
           events.push(...step.events);
           if (step.status === "cancelled") counts.cancelledRuns += 1;
@@ -394,9 +375,7 @@ const applyTransition = (
         if (settled) relatedEvents.push(settled);
         const outcome = childOutcome({ runId, status: to, reason: transition.reason, result: transition.childResult });
         const waited = settleChildEntry(db, { parentRunId: run.parent_run_id, runId, outcome, at });
-        if (waited?.awaited === 1) {
-          relatedEvents.push(...wakeForAnswer(db, { runId: run.parent_run_id, actor: `run:${runId}`, reason: "child_ended", at }));
-        }
+        if (waited) relatedEvents.push(...goOnAfterAnswer(db, waited, { actor: `run:${runId}`, reason: "child_ended", at }));
       }
       if (closing === "close_children") {
         childrenDetail = closeChildren(db, { runId, actor: transition.actor, at }, relatedEvents);
@@ -462,3 +441,20 @@ export const wakeForAnswer = (
       },
     }),
   );
+
+/**
+ * Let a run go on now that one of its waits was answered: wake it if it was put down for that wait. A run that is
+ * queued for a worker with what its next step needs may go to any other (INV-WF-132): the answer may have decided the
+ * race that the step is in, and a worker that finds it has not hands the run on again. `wait` is its entry as it was.
+ */
+export const goOnAfterAnswer = (
+  db: ControlPlaneSqlite,
+  wait: Pick<RunEntryRow, "run_id" | "awaited">,
+  by: Pick<RunTransition, "actor" | "reason" | "at">,
+): ReadonlyArray<FactoryEventEnvelope> => {
+  db.update(factoryRuns)
+    .set({ required_capabilities: null, updated_at: by.at })
+    .where(and(eq(factoryRuns.id, wait.run_id), eq(factoryRuns.status, "queued"), isNotNull(factoryRuns.required_capabilities)))
+    .run();
+  return wait.awaited === 1 ? wakeForAnswer(db, { runId: wait.run_id, ...by }) : [];
+};

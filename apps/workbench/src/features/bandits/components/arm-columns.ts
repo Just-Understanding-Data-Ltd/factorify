@@ -6,7 +6,7 @@ import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
 import type { DataTableColumn } from "@wb/components/ui/data-table";
 import { armSettings } from "@wb/lib/arm-agents";
-import { parseJsonSafe } from "@wb/lib/format";
+import { inPercent, parseJsonSafe } from "@wb/lib/format";
 import { statusWords } from "@wb/lib/run-status";
 import type { BanditArmRow, FactoryRow } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
@@ -31,8 +31,6 @@ export const armWords = (arm: BanditArmRow, factories: ReadonlyArray<FactoryRow>
   statusWords(arm.status),
   ...armSettings(configOf(arm)).flatMap(({ name, value }) => [name, value]),
 ];
-
-const percent = (share: number): number => Math.round(share * 100);
 
 /** The rest of a longer setting, such as a whole prompt, is told when it is pointed at. */
 const LONG = 100;
@@ -106,8 +104,8 @@ export const armColumns = <Msg>(h: Html.H<Msg>, { arms, factories, onTryOthers }
         return chance === null
           ? h.span.class("text-muted-foreground").children("Not known yet")
           : h.div.children(
-              h.div.class(cn("text-[13px]", arm.isLeader && "font-medium")).children(`${percent(chance)}%`),
-              h.div.attr("title", "It is in this range with a certainty of 95%").class("whitespace-nowrap text-muted-foreground").children(`likely ${percent(ciLow)} to ${percent(ciHigh)}%`),
+              h.div.class(cn("text-[13px]", arm.isLeader && "font-medium")).children(`${inPercent(chance)}%`),
+              h.div.attr("title", "It is in this range with a certainty of 95%").class("whitespace-nowrap text-muted-foreground").children(`likely ${inPercent(ciLow)} to ${inPercent(ciHigh)}%`),
             );
       },
     },

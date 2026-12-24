@@ -1,6 +1,6 @@
 /** The settings of a provider while a person changes them. */
 import { settingsForProtocol } from "@factorify/provider-registry/catalog";
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 import type { ProviderCredentialView } from "@wb/lib/types";
 
 export const AuthModeSchema = Schema.Literals(["oauth", "api_key"]);
@@ -41,6 +41,9 @@ export const changesOf = (draft: ProviderDraft, provider: ProviderCredentialView
     ...(isNew(form.homePath, provider.homePath) ? { homePath: form.homePath.trim() } : {}),
   };
 };
+
+/** What is typed and was not when `sent` was saved. */
+export const typedSince = (sent: ProviderDraft, draft: ProviderDraft): ProviderDraft => Struct.omit(draft, Struct.keys(draft).filter((field) => draft[field] === sent[field]));
 
 /** What is missing before the changes can be saved. */
 export const whyNotYet = (draft: ProviderDraft, provider: ProviderCredentialView): string | undefined => {

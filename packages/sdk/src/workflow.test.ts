@@ -114,7 +114,7 @@ describe("an author's workflow", () => {
             let note = "";
             for (let n = 1; n <= 3; n++) {
               const draft = yield* agent(`draft-${n}`, { prompt: `Write it. ${note}` });
-              const verdict = yield* judge(`judge-${n}`, { handler: Effect.succeed(n < 3 ? { score: 95, blockers: 1, problems: [`problem ${n}`] } : { score: 80 }) });
+              const verdict = yield* judge(`judge-${n}`, { handler: Effect.succeed(n < 3 ? { score: 95, blockers: 1, problems: [`problem ${n}`] } : { score: 85 }) });
               if (verdict.passed) return draft.value;
               note = verdict.note;
             }
@@ -188,6 +188,30 @@ describe("an author's workflow", () => {
         expect(yield* test.signal("reply", { on: day })).toEqual({ status: "waiting", waitingFor: ["clip"] });
         expect(test.entries().at(-1)?.wait).toEqual({ kind: "child", name: "clip", factoryId: "clips", title: "A clip", input: { at: day }, parentClosePolicy: "abandon" });
         expect(yield* test.finishChild("clip", { made: day })).toEqual({ status: "finished", value: new Date(day) });
+      }),
+    ));
+
+  it("lets time pass as it does for a real run, so what a workflow does every hour happens each hour", () =>
+    run(
+      Effect.gen(function* () {
+        const reminds = (nameOf: (hour: number) => string) =>
+          workflow("reminds", { version: 1, input: Topic }, () =>
+            Effect.gen(function* () {
+              for (let hour = 1; ; hour += 1) {
+                yield* sleep(`wait-${hour}`, "1 hour");
+                yield* step(nameOf(hour), Effect.succeed("sent"));
+              }
+            }).pipe(Effect.raceFirst(Effect.as(sleep("enough", "210 minutes"), "nobody answered"))),
+          );
+        const test = yield* testWorkflow(reminds((hour) => `remind-${hour}`), { input });
+        const reminders = () => test.entries().flatMap(({ name }) => (name.startsWith("remind") ? [name] : []));
+        yield* test.passTime("150 minutes");
+        expect(reminders()).toEqual(["remind-1", "remind-2"]);
+        expect(yield* test.passTime("1 day")).toEqual({ status: "finished", value: "nobody answered" });
+        expect(reminders()).toEqual(["remind-1", "remind-2", "remind-3"]);
+        // A mistake that only the second hour brings to light.
+        const unnumbered = yield* testWorkflow(reminds(() => "remind"), { input });
+        expect(JSON.stringify(yield* unnumbered.passTime("1 day"))).toContain("Two things in this run are named");
       }),
     ));
 

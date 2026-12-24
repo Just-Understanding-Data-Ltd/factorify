@@ -9,7 +9,7 @@ import { tokensInAll } from "@factorify/provider-core/model";
 import { providerForProtocol } from "@factorify/provider-registry";
 import type { StepUsage } from "@factorify/sdk/protocol";
 import { Duration, Effect, Exit } from "effect";
-import { conversationTotalOf, placeOf, saidUpTo, withConversation, withoutFailedTurns } from "./agent-threads";
+import { conversationTotalOf, placeOf, providerIdOf, saidUpTo, withConversation, withoutFailedTurns } from "./agent-threads";
 import { type AgentMessage, type AgentSession, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently } from "./client";
 import type { ExecutionOutcome, Spend } from "./runtime-config";
 import { setupOf } from "./instance-models";
@@ -101,7 +101,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
       };
     }
     const { protocol } = provider.info;
-    const providerId = session?.provider_id && session.provider_id !== "agent-bridge" ? session.provider_id : provider.info.id;
+    const providerId = providerIdOf(session) ?? provider.info.id;
     const turnId = `turn_${randomUUID().slice(0, 8)}`;
     mkdirSync(workspacePath, { recursive: true });
 

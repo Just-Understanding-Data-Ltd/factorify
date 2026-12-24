@@ -11,16 +11,17 @@ import { controlClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { BanditsQuery } from "@wb/features/bandits/queries";
+import { QueuesQuery } from "@wb/features/queues/queries";
 import { actionsId } from "@wb/features/schedules/components/list-row";
-import { ArmField, armName, FactoryField, QueueField } from "@wb/features/schedules/components/run-fields";
+import { ArmField, armName, FactoryAndName, FormNotice, QueueField } from "@wb/features/schedules/components/run-fields";
 import { WhenFields } from "@wb/features/schedules/components/when-fields";
-import { CreateScheduleCommand, IntakeQueuesQuery, SchedulesQuery, UpdateScheduleCommand } from "@wb/features/schedules/queries";
-import { changesIn, freeName, isTaken, withFactory } from "@wb/features/schedules/run-target";
+import { CreateScheduleCommand, SchedulesQuery, UpdateScheduleCommand } from "@wb/features/schedules/queries";
+import { changesIn, subjectOf, withFactory } from "@wb/features/schedules/run-target";
 import { draftOf, fieldsIn, newDraft, OVERLAPS, readDraft, restInWords, type ScheduleDraft, ScheduleDraftSchema, whatBatchLacks } from "@wb/features/schedules/schedule-draft";
 import { nextInWords, obstacleInWords, unmetNeeds } from "@wb/features/schedules/schedule-row-words";
 import { ownZone } from "@wb/features/schedules/time-zones";
 import { TimingChoiceSchema } from "@wb/features/schedules/timing-choice";
-import { chosenFactory } from "@wb/lib/factory-choice";
+import { Busy } from "@wb/lib/field-schemas";
 import { FactoriesQuery } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
 import { startFieldsOf } from "@wb/lib/start-values";
@@ -43,26 +44,8 @@ const ends = answeredBy((why) => Message.NotSaved({ why }));
 
 export const ScheduleFormEvents = UiSchema.TaggedEnum({ Closed: {} });
 
-/** What the form is about, from what it was given, what is filled in and what is loaded. */
-const subject = (
-  { saved, draft }: { readonly saved: WorkflowScheduleRow | null; readonly draft: ScheduleDraft },
-  loaded: { readonly factories: ReadonlyArray<FactoryRow>; readonly schedules: ReadonlyArray<WorkflowScheduleRow> | undefined },
-) => {
-  const { factories, schedules } = loaded;
-  const factory = draft.factoryId === "" ? chosenFactory(undefined, factories) : factories.find(({ id }) => id === draft.factoryId);
-  const names = (schedules ?? []).filter(({ id }) => id !== saved?.id).map(({ name }) => name);
-  const suggestedName = saved?.name ?? freeName(factory?.name ?? "", names);
-  const now = schedules?.find(({ id }) => id === saved?.id);
-  const deleted = saved !== null && schedules !== undefined && now === undefined;
-  return {
-    factory,
-    names,
-    suggestedName,
-    answer: readDraft(draft, { factory, suggestedName, saved: deleted ? null : saved }),
-    deleted,
-    changedSince: saved !== null && now !== undefined && Object.keys(changesIn(fieldsIn(saved), fieldsIn(now))).length > 0,
-  };
-};
+const subject = (saved: WorkflowScheduleRow | null, draft: ScheduleDraft, factories: ReadonlyArray<FactoryRow> | null, listed: { readonly schedules: ReadonlyArray<WorkflowScheduleRow> } | null) =>
+  subjectOf({ saved, draft, factories, all: listed && listed.schedules, fieldsIn, read: (about) => readDraft(draft, about) });
 
 /** Why its factory cannot read what a saved schedule starts its runs with, and whether that is put right in the part that is folded away: what is missing is asked for beside the factory. */
 const misfitOf = (saved: WorkflowScheduleRow | null, factories: ReadonlyArray<FactoryRow>) => {
@@ -84,7 +67,7 @@ export const ScheduleForm = Html.component({
     draft: ScheduleDraftSchema,
     /** Null until somebody opens or closes it: until then it is open when what has to be put right is in it. */
     restOpen: Schema.NullOr(Schema.Boolean),
-    busy: Schema.Boolean,
+    busy: Busy,
     /** Why it was not saved, until something is changed. */
     refusal: Schema.NullOr(Schema.String),
   }),
@@ -94,7 +77,7 @@ export const ScheduleForm = Html.component({
     schedules: { query: SchedulesQuery, args: () => ({}) },
     factories: { query: FactoriesQuery, args: () => ({}) },
     bandits: { query: BanditsQuery, args: () => ({}) },
-    queues: { query: IntakeQueuesQuery, args: () => ({}) },
+    queues: { query: QueuesQuery, args: () => ({}) },
   },
 }).make({
   init: ({ props: { saved, timing } }) => ({ draft: saved === null ? newDraft(timing, ownZone()) : draftOf(saved), restOpen: null, busy: false, refusal: null }),
@@ -104,7 +87,7 @@ export const ScheduleForm = Html.component({
     ToggledRest: ($, { open }) => $.evolve({ restOpen: open }),
     Submitted: ($) => {
       const { saved } = $.props;
-      const { answer, deleted } = subject({ saved, draft: $.model.draft }, { factories: lastLoaded($.queries.factories) ?? [], schedules: lastLoaded($.queries.schedules)?.schedules });
+      const { answer, deleted } = subject(saved, $.model.draft, lastLoaded($.queries.factories), lastLoaded($.queries.schedules));
       if (!answer.ok || $.model.busy) return $;
       if (saved === null || deleted) {
         const as = saved === null ? {} : { status: saved.status, priority: saved.priority };
@@ -129,9 +112,7 @@ export const ScheduleForm = Html.component({
   view: (h, { draft, restOpen: chosenOpen, busy, refusal }) => {
     const { saved, now } = h.props;
     const factories = lastLoaded(h.queries.factories);
-    const { factory, names, suggestedName, answer, deleted, changedSince } = subject({ saved, draft }, { factories: factories ?? [], schedules: lastLoaded(h.queries.schedules)?.schedules });
-    const factoryId = draft.factoryId || (factory?.id ?? "");
-    const name = draft.name ?? suggestedName;
+    const { factory, factoryId, name, nameTaken, answer, deleted, changedSince } = subject(saved, draft, factories, lastLoaded(h.queries.schedules));
     const arms = lastLoaded(h.queries.bandits)?.arms ?? [];
     const fields = startFieldsOf(factory);
     const misfit = misfitOf(saved, factories ?? []);
@@ -160,15 +141,8 @@ export const ScheduleForm = Html.component({
           busy,
         },
         h.div.class("space-y-5").children(
-          notice === undefined ? null : h.p.class("rounded-lg bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200").children(notice),
-          h.div.class("grid gap-4 sm:grid-cols-2").children(
-            FactoryField(h, { factories, factoryId, onPick: (picked) => Message.PickedFactory({ factoryId: picked }) }),
-            LabelledField(
-              h,
-              { label: "Name", hint: isTaken(name, names) ? "Another schedule has this name too" : undefined },
-              Input(h, { class: controlClass, props: { value: name }, onUpdate: ({ value }) => change({ name: value }) }),
-            ),
-          ),
+          FormNotice(h, notice),
+          FactoryAndName(h, { what: "schedule", factories, factoryId, name, nameTaken, onPick: (picked) => Message.PickedFactory({ factoryId: picked }), onName: (typed) => change({ name: typed }) }),
           NeededValues(h, { start: draft.start, fields, onChange: (start) => change({ start }) }),
           WhenFields(h, { timing: draft.timing, timezone: draft.timezone, now, onTiming: (timing) => change({ timing }), onZone: ({ zone }) => change({ timezone: zone }) }),
           Fold(

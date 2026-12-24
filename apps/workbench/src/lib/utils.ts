@@ -1,6 +1,7 @@
 import { type ClassValue, clsx } from "clsx"
+import { Effect } from "effect"
 import { twMerge } from "tailwind-merge"
-import { copyAsSelected } from "./clipboard"
+import { copies } from "./clipboard"
 
 /** Extra classes for a component, merged with its own by `cn`. */
 export interface ClassOption {
@@ -20,7 +21,6 @@ export const sentence = (words: string): string => words.charAt(0).toUpperCase()
 
 /** Copies, for who does not wait to hear whether it did. */
 export const copyText = (text: string): undefined => {
-  if (navigator.clipboard) void navigator.clipboard.writeText(text)
-  else copyAsSelected(text)
+  Effect.runFork(copies(text))
   return undefined
 }

@@ -6,22 +6,18 @@ import { describe, it } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
 import type { WebhookTriggerView } from "../../../lib/types";
 import { anyAnswer, button, choice, escaped } from "../../../testing";
-import { armRow, banditsData, busy, factories, factoryRow } from "../../../testing/fixtures";
+import { armRow, banditsData, busy, factories, factoryRow, queueRow, webhookView } from "../../../testing/fixtures";
 import { CreateWebhookCommand, UpdateWebhookCommand } from "../queries";
 import { WebhookForm, WebhookFormEvents } from "./webhook-form";
 
 const { text } = Locator;
 const { role } = HtmlLocator;
-const at = "2026-12-21T07:00:00.000Z";
-const saved: WebhookTriggerView = {
-  id: "wh-1", name: "Site", factoryId: "articles", queueId: "default", armId: "arm-2", secretHint: "whse••••85bb", signatureHeader: "x-factorify-signature", idempotencyHeader: "x-delivery-id",
-  filterRules: [{ path: "event", op: "eq", value: "post.published" }], payloadMap: [], enabled: true, totalDeliveries: 4, matchedDeliveries: 2, lastDeliveryAt: at, ingestPath: "/v1/webhooks/wh-1/ingest", createdAt: at, updatedAt: at,
-};
+const saved = webhookView({ armId: "arm-2", filterRules: [{ path: "event", op: "eq", value: "post.published" }], totalDeliveries: 4, matchedDeliveries: 2 });
 const arms = [armRow(), armRow({ id: "arm-2", slug: "warm" }), armRow({ id: "arm-4", slug: "sharp", factory_id: "clips" })];
 
 const start = (webhook: WebhookTriggerView | null) => HtmlScene.start(WebhookForm, { saved: webhook });
 const open = (webhook: WebhookTriggerView | null = null, webhooks: ReadonlyArray<WebhookTriggerView> = [saved]) =>
-  start(webhook).loaded("webhooks", webhooks).loaded("factories", factories).loaded("bandits", banditsData(arms)).loaded("queues", ["default", "slow"]);
+  start(webhook).loaded("webhooks", webhooks).loaded("factories", factories).loaded("bandits", banditsData(arms)).loaded("queues", [queueRow("default"), queueRow("slow"), queueRow("gpu", { kind: "resource" })]);
 const box = (name: string | RegExp) => role("textbox", { name });
 const select = (name: string | RegExp) => role("combobox", { name });
 const create = button("Create webhook");
@@ -65,7 +61,7 @@ describe("the form of a webhook", () => {
     const needsTopic = { key: "topic", label: "Topic", type: "string", description: "What it is about", isRequired: true } as const;
     const letters = factoryRow("letters", { name: "Letters", inputFields: [needsTopic, { key: "tone", label: "Tone", type: "string", isRequired: false }] });
     const notes = factoryRow("notes", { name: "Notes", inputFields: [needsTopic] });
-    const form = () => start(null).loaded("webhooks", []).loaded("factories", [letters, notes]).loaded("bandits", banditsData([])).loaded("queues", ["default"]);
+    const form = () => start(null).loaded("webhooks", []).loaded("factories", [letters, notes]).loaded("bandits", banditsData([])).loaded("queues", [queueRow("default")]);
     const made = { ...asked, name: "Letters", factoryId: "letters" } as const;
     const topic = Locator.inside(role("group", { name: "Where a call has what a run needs" }), box("Topic"));
 
@@ -90,7 +86,7 @@ describe("the form of a webhook", () => {
     const letters = factoryRow("letters", { name: "Letters", inputFields: [{ key: "topic", label: "Topic", type: "string", isRequired: true }] });
     const tone = { targetField: "tone", sourcePath: "data.tone" };
     const outdated: WebhookTriggerView = { ...saved, factoryId: "letters", payloadMap: [tone], obstacle: 'Its payload map gives no "topic", which "letters" needs' };
-    const form = () => start(outdated).loaded("webhooks", [outdated]).loaded("factories", [...factories, letters]).loaded("bandits", banditsData([])).loaded("queues", ["default"]);
+    const form = () => start(outdated).loaded("webhooks", [outdated]).loaded("factories", [...factories, letters]).loaded("bandits", banditsData([])).loaded("queues", [queueRow("default")]);
     form().expect(text('Its runs need "Topic", and nobody has said where a call has it. Every call is refused until that is put right.')).toExist()
       .type(box("Name"), "Blog").click(save).expectHas(UpdateWebhookCommand.make({ triggerId: "wh-1", name: "Blog" }).pipe(anyAnswer));
     form().type(box("Topic"), "data.title").click(save)
@@ -131,7 +127,7 @@ describe("the form of a webhook", () => {
 
   // One that was opened before the factories had loaded once named the example factory.
   it("is for the first factory while none is picked, also when it was opened before they loaded", () => {
-    const form = start(null).loaded("webhooks", []).keepPending("factories").loaded("bandits", banditsData([])).loaded("queues", ["default"]).expect(create).toBeDisabled().expect(text("The factories are still loading")).toExist();
+    const form = start(null).loaded("webhooks", []).keepPending("factories").loaded("bandits", banditsData([])).loaded("queues", [queueRow("default")]).expect(create).toBeDisabled().expect(text("The factories are still loading")).toExist();
     form.loaded("factories", factories).expect(select("Factory")).toHaveValue("articles").click(create).expectHas(CreateWebhookCommand.make(asked).pipe(anyAnswer));
   });
 

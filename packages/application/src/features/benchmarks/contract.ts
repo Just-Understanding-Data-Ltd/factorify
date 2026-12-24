@@ -1,9 +1,8 @@
 import { AddedBenchmarkCase, BenchmarkComparisonMatrix, BenchmarkSuite, BenchmarkSuiteDetail, BenchmarkSuiteSummary } from "@domains/factories/api";
 import { Schema } from "effect";
-import { contract, DELETE, WRITE } from "../../platform/contract";
+import { contract, DELETE, Done, WRITE } from "../../platform/contract";
 
 const SuiteIdInput = Schema.Struct({ suiteId: Schema.String });
-const Done = Schema.Struct({ ok: Schema.Literal(true) });
 
 export const listBenchmarks = contract({
   id: "benchmarks.list",

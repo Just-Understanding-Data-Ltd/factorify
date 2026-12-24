@@ -56,6 +56,8 @@ export const readCommandLine = (
     if (flag.name === "" || (takes.values !== "any" && !takes.values.includes(flag.name))) return { ok: false, message: `Unknown option: --${flag.name}` };
     const value = valueOf(flag, args[i + 1]);
     if (value === undefined) return { ok: false, message: `--${flag.name} needs a value` };
+    // The first would count for nothing.
+    if (values.has(flag.name)) return { ok: false, message: `--${flag.name} is there twice` };
     if (flag.inline === undefined) i += 1;
     values.set(flag.name, value);
   }

@@ -1,9 +1,8 @@
 import { ProposalStatusSchema } from "@domains/bandit-arms/api";
 import { ProposalInput } from "@factorify/optimizer/proposal";
 import { Schema } from "effect";
-import { contract, DELETE, PageEndFields, QueryCursor, QueryPageSize, QueryText, READ, SPENDS, WRITE_IDEMPOTENT } from "../../platform/contract";
+import { contract, DELETE, Done, PageEndFields, QueryCursor, QueryPageSize, QueryText, READ, SPENDS, WRITE_IDEMPOTENT } from "../../platform/contract";
 
-const Done = Schema.Struct({ ok: Schema.Literal(true) });
 const ProposalIdInput = Schema.Struct({ proposalId: Schema.String });
 
 const Target = Schema.Struct({

@@ -93,7 +93,8 @@ export const Decision = Html.component({
       choices.length === 0 && h.p.children("This run is still being made, so it can't be judged yet. You can leave a note."),
       run.ended && run.status !== "passed" && h.p.class("text-muted-foreground").children("This run ended without passing. Your verdict is kept, but does not change that."),
       settings.quickTags.length > 0 && Ticks(h, { label: "Tags", of: settings.quickTags, ticked: model.tags, onToggle: (tag) => Message.ToggledTag({ tag }) }),
-      Labelled(h, "Note").children(NoteBox(h, model.note).ref(NoteField).on("input", ({ value }) => Message.UpdatedNote({ note: value }))),
+      // By its key it stays the same field when the words above it come or go. Another one would not have the focus, and the next letter of the note would be a shortcut.
+      Labelled(h, "Note").key("note").children(NoteBox(h, model.note).ref(NoteField).on("input", ({ value }) => Message.UpdatedNote({ note: value }))),
       model.saidNothing && h.p.attr("role", "alert").class("text-rose-400").children("Say what should change first, in a note or with a tag."),
       choices.length > 0 &&
         h.div.class("flex gap-2 *:min-h-11 *:flex-1").children(

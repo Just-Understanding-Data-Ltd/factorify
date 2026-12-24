@@ -5,7 +5,7 @@ import { type ChatMessage, type ConversationTotal, ConversationTotalSchema } fro
 import type { AgentThread } from "@factorify/sdk/protocol";
 import { pendingOperatorTurn } from "@factorify/application/control-plane/worker";
 import { Array as Arr, Option, Schema } from "effect";
-import type { AgentMessage, Conversations } from "./client";
+import type { AgentMessage, AgentSession, Conversations } from "./client";
 
 /** A folder on this machine. One removed and made again at the same path is another place. */
 export const placeOf = (folder: string): string => `${hostname()}:${statSync(folder, { throwIfNoEntry: false })?.ino ?? "gone"}`;
@@ -79,6 +79,10 @@ export const joined = (earlier: Conversations, own: Conversations, maxChars: num
 /** The agent's own id for a session, once it has said it. Until then the session has ours in its place. */
 export const nativeIdOf = ({ sessions }: Conversations, sessionId: string, providerId: string): string | undefined =>
   sessions.find(({ session_id, provider_id, native_session_id }) => session_id === sessionId && provider_id === providerId && native_session_id !== session_id)?.native_session_id;
+
+/** The configured provider that a conversation was given; undefined when it only says how its agent is talked to. */
+export const providerIdOf = (session: AgentSession | undefined): string | undefined =>
+  session?.provider_id && session.provider_id !== "agent-bridge" ? session.provider_id : undefined;
 
 /** The message a thread ends with; undefined when the run has no such conversation. */
 export const answerOf = ({ messages }: Conversations, { sessionId, turn }: AgentThread): AgentMessage | undefined =>

@@ -77,3 +77,40 @@ it("refuses what cannot be compared, and an answer that says nothing", () => Eff
   expect(yield* failureCode(answer("cmp_none", { better: "a" }))).toBe("not_found");
   expect(yield* failureCode(answer("cmp_none", { better: "left" }))).toBe("bad_request");
 })));
+
+/** Send a run back to its writing and have it made anew, up to its review. */
+const makeAnew = Effect.fnUntraced(function* (runId: string) {
+  yield* t.decide(runId, "look", "rewind");
+  const attempt = yield* t.take(runId);
+  yield* attempt.step("write", { text: "Rivers run faster" });
+  yield* attempt.ask({ kind: "review", name: "look", rewindTo: "write" });
+  yield* attempt.waitFor("look");
+});
+
+// @spec INV-DUR-033
+it("offers to decide only what was compared, not what a run has made since", () => Effect.runPromise(Effect.gen(function* () {
+  yield* waiting("r1", "arm-1");
+  yield* waiting("r2", "arm-2");
+  const { comparisonId } = yield* open("r1", "r2");
+  yield* answer(comparisonId, { better: "a" });
+  const of = (runId: string) => read(comparisonId).pipe(Effect.map(({ outcome }) => (outcome?.a.id === runId ? outcome.a : outcome?.b)));
+  expect(yield* of("r1")).toMatchObject({ approvalId: yield* t.gate("r1", "look"), wentOn: false });
+  yield* makeAnew("r1");
+  expect(yield* of("r1")).toMatchObject({ status: "waiting-human-review", approvalId: null, wentOn: true });
+  expect(yield* of("r2")).toMatchObject({ approvalId: yield* t.gate("r2", "look"), wentOn: false });
+})));
+
+// @spec INV-DUR-033
+it("takes no answer about a run that was sent back since, and compares what it is now anew", () => Effect.runPromise(Effect.gen(function* () {
+  yield* waiting("r1", "arm-1");
+  yield* waiting("r2", "arm-2");
+  const { comparisonId } = yield* open("r1", "r2");
+  yield* makeAnew("r2");
+  expect(yield* failureCode(answer(comparisonId, { better: "a" }))).toBe("conflict");
+  expect((yield* t.deps.annotations.list({ runId: "r1" }, { limit: 10 })).annotations).toEqual([]);
+  const again = yield* open("r1", "r2");
+  expect(again).toMatchObject({ created: true });
+  expect(again.comparisonId).not.toBe(comparisonId);
+  yield* answer(again.comparisonId, { better: "a" });
+  expect((yield* read(again.comparisonId)).outcome).toMatchObject({ a: { wentOn: false }, b: { wentOn: false } });
+})));

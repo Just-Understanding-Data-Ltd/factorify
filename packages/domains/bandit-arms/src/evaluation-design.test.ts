@@ -26,6 +26,7 @@ describe("which arm the next run gets, and which arms to retire", () => {
     ];
     // "young" does no better, but has had 10 runs only.
     expect(judgeArms(arms)).toEqual({ leaderArmId: "leader", retireArmIds: ["loser"] });
+    expect(judgeArms([...arms].reverse())).toEqual({ leaderArmId: "leader", retireArmIds: ["loser"] });
     expect(computeBetaCredibleInterval95(35, 5).ciLow).toBeGreaterThan(computeBetaCredibleInterval95(4, 36).ciHigh);
   });
   it("caps minShareFloor in selectOuterLoopArm for >10 arms", () => {

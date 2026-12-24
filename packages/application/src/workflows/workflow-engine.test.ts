@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { findRunSession, openRunSession } from "@domains/agents";
+import { findRunSession, insertAgentMessage, openRunSession } from "@domains/agents";
 import { signWebhookPayload } from "@domains/factories";
 import { finishEntry, startEntry } from "@domains/factory-runs";
 import { WorkflowRefSchema } from "@factorify/sdk/protocol";
@@ -152,6 +152,50 @@ describe("resume from a step", () => {
       resumeRun.run(deps, { runId: "run_a", fromStage: "draft", mode: "fork", prompt: "again", note: "", providerId: "", sessionId: "ses_1" }),
     );
     expect(findRunSession(db.orm, "run_a", forked.sessionId ?? "")).toMatchObject({ provider_id: "codex", parent_session_id: "ses_1" });
+  });
+
+  describe("in a copy of a conversation", () => {
+    /** A run whose step talked with a Codex account of its own: what was said at each turn is its number. */
+    const talked = async () => {
+      const { db, deps } = await setup();
+      journal(db, "run_a", ["draft"]);
+      setRun(db, "run_a", "failed", "draft");
+      openRunSession(db.orm, { sessionId: "ses_1", runId: "run_a", stageId: "draft", protocol: "codex-app-server", providerId: "codex-work", nativeSessionId: "", at: AT });
+      const say = (sessionId: string, turns: ReadonlyArray<number>) => {
+        for (const turn of turns) {
+          insertAgentMessage(db.orm, { id: `${sessionId}-${turn}`, session_id: sessionId, run_id: "run_a", stage_id: "draft", turn_index: turn, role: turn % 2 === 0 ? "user" : "assistant", content_text: String(turn), created_at: AT });
+        }
+      };
+      say("ses_1", [0, 1, 2, 3, 4, 5]);
+      const copy = async (from: Omit<Parameters<typeof resumeRun.run>[1], "runId" | "mode">) => {
+        const { sessionId } = await Effect.runPromise(resumeRun.run(deps, { runId: "run_a", mode: "fork", prompt: "mine", ...from }));
+        setRun(db, "run_a", "failed", "draft");
+        const id = sessionId ?? "";
+        const messages = await Effect.runPromise(deps.agentTranscripts.listMessages("run_a", { sessionId: id }));
+        return { id, session: findRunSession(db.orm, "run_a", id), said: messages.map(({ content_text }) => content_text) };
+      };
+      return { say, copy };
+    };
+
+    // @spec INV-WF-136
+    it("gives another agent an account of its own, and not the one of the agent before it", async () => {
+      const { copy } = await talked();
+      expect((await copy({ sessionId: "ses_1", protocol: "claude-agent-rpc" })).session).toMatchObject({ protocol: "claude-agent-rpc", provider_id: "agent-bridge" });
+      expect((await copy({ sessionId: "ses_1", protocol: "claude-agent-rpc", providerId: "claude-work" })).session).toMatchObject({ provider_id: "claude-work" });
+      expect((await copy({ sessionId: "ses_1", protocol: "codex-app-server" })).session).toMatchObject({ provider_id: "codex-work" });
+    });
+
+    // @spec INV-WF-136
+    it("keeps nothing that was said after the turn it was made at, also when that is one from before a copy was made", async () => {
+      const { say, copy } = await talked();
+      const first = await copy({ sessionId: "ses_1", forkFromTurn: 3 });
+      expect(first.said).toEqual(["0", "1", "2", "3", "mine"]);
+      say(first.id, [5]);
+      expect((await copy({ sessionId: first.id })).said).toEqual(["0", "1", "2", "3", "mine", "5", "mine"]);
+      const early = await copy({ sessionId: first.id, forkFromTurn: 1 });
+      expect(early.said).toEqual(["0", "1", "mine"]);
+      expect(early.session).toMatchObject({ parent_session_id: "ses_1", forked_from_turn: 1 });
+    });
   });
 
   // @spec INV-DUR-005

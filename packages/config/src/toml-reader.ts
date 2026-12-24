@@ -24,7 +24,7 @@ export const between =
     Math.min(max, Math.max(min, value));
 
 export const wholeBetween =
-  (min: number, max: number) =>
+  (min: number, max = Infinity) =>
   (value: number): number =>
     Math.floor(between(min, max)(value));
 
@@ -86,7 +86,7 @@ export const makeTomlReader = (document: TomlDocument, gone: ReadonlyMap<string,
       number: (key: string, fallback: number, fit?: (value: number) => number): number => take(key, fallback, "a number", asNumber, fit),
       /** A limit on what is spent. Null is no limit, which one that cannot be read must not turn into. */
       limit: (key: string, fallback: number | null): number | null =>
-        take(key, fallback, "a number", (value) => (value === null ? null : (asNumber(value) ?? asQuotedNumber(value))), asIs, { value: 0, so: "so it counts as 0: nothing may be bought" }),
+        take(key, fallback, "a number", (value) => (value === null ? null : (asNumber(value) ?? asQuotedNumber(value))), (most) => (most === null ? null : wholeBetween(0)(most)), { value: 0, so: "so it counts as 0: nothing may be bought" }),
       /** Whether the limits on what is spent hold. They do when this cannot be read. */
       limitsFlag: (key: string, fallback: boolean): boolean =>
         take(key, fallback, "true or false", (value) => WRITTEN_FLAGS.get(value), asIs, {

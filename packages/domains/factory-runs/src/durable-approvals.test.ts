@@ -7,7 +7,7 @@ import { run } from "@factorify/testing/testing";
 import { holdRunForReview } from "./control-plane-runs";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { entryOutcome, findEntry, finishEntry, startEntry } from "./run-entries";
-import { lastSentBack } from "./run-progress";
+import { lastSentBack, recordDecidedGate } from "./run-progress";
 import { RUN_STATUSES } from "./run-status";
 import { failureCode, holdAtReview, openDurableWorkflowDb, runState, seedRun, signalLimits, signalsOf } from "./testing";
 
@@ -116,6 +116,26 @@ describe("deciding a gate whose run moved on", () => {
   });
 });
 
+describe("deciding a review that waits again under another approval", () => {
+  // The workbench, the CLI and MCP all name the approval that they answer. Whoever saw the first draft has not seen the second.
+  // @spec INV-DUR-017
+  it.each(["sent back by somebody else", "woken while it was held"])("is refused for the approval of before, once the run was %s", async (how) => {
+    const { raw, db } = openDurableWorkflowDb();
+    const workflow = makeDurableWorkflow(db);
+    seedRun(raw, { id: "r1" });
+    finishEntry(db, startEntry(db, { runId: "r1", name: "draft", kind: "step", attempt: 1, workerId: "w1", at: AT }), { outcome: { ok: true, value: "v1" }, at: AT });
+    const first = holdAtReview(db, { runId: "r1", gateId: "look" });
+    if (how === "sent back by somebody else") await run(workflow.resolveApprovalGate(first, { decision: "rewind", reviewer: "bob", note: "Shorter" }));
+    raw.prepare(`UPDATE factory_runs SET status = 'running' WHERE id = 'r1'`).run();
+    const second = holdAtReview(db, { runId: "r1", gateId: "look" });
+    const before = annotationCount(raw, "r1");
+    for (const decision of ["approved", "rejected", "rewind"] as const) expect(await failureCode(workflow.resolveApprovalGate(first, { decision, reviewer: "ann" }))).toBe("conflict");
+    expect(annotationCount(raw, "r1")).toBe(before);
+    expect((await run(workflow.listPendingApprovals("r1"))).map(({ id }) => id)).toEqual([second]);
+    expect(runState(raw, "r1").status).toBe("waiting-human-review");
+  });
+});
+
 describe("what a reviewer says with a decision", () => {
   const said = { tags: ["hands"], data: { likeness: 2, faults: ["Lip sync"] } };
 
@@ -192,6 +212,26 @@ describe("what a reviewer says with a decision", () => {
     seedRun(raw, { id: "r2" });
     await run(workflow.resolveApprovalGate(reviewedPass(db, "r2"), { decision: "rewind", reviewer: "ann", note: "Again", tags: [], data: {} }));
     expect(lastSentBack(db, "r2")).toEqual({ step: "layout", note: "Again" });
+  });
+
+  // @spec INV-DUR-030
+  it("is kept until that step has finished well, whatever other steps and other runs do meanwhile", () => {
+    const { raw, db } = openDurableWorkflowDb();
+    const minute = (n: number) => `2026-12-21T01:0${n}:00.000Z`;
+    const finish = (runId: string, name: string, ok: boolean, at: string) =>
+      finishEntry(db, startEntry(db, { runId, name, kind: "step", attempt: 2, workerId: "w1", at }), { outcome: ok ? { ok, value: name } : { ok, error: { signature: "busy", message: "" } }, at });
+    const sendBack = (toStage: string, note: string, at: string) =>
+      recordDecidedGate(db, { runId: "r1", factoryId: "fac", gateId: toStage, decision: "rewind", toStage, note, by: "ann", at });
+    for (const id of ["r1", "r2"]) seedRun(raw, { id });
+    sendBack("draft", "Shorter", minute(1));
+    sendBack("image", "Brighter", minute(2));
+    finish("r2", "draft", true, minute(3));
+    finish("r1", "image", true, minute(3));
+    expect(lastSentBack(db, "r1")).toEqual({ step: "draft", note: "Shorter" });
+    expect(lastSentBack(db, "r1", "image")).toBeUndefined();
+    expect(lastSentBack(db, "r2")).toBeUndefined();
+    finish("r1", "draft", false, minute(4));
+    expect(lastSentBack(db, "r1", "draft")).toEqual({ step: "draft", note: "Shorter" });
   });
 });
 

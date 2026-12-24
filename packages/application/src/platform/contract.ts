@@ -20,7 +20,7 @@ import { Option, Schema, SchemaGetter } from "effect";
  */
 export type ControlPlaneAuth = "worker-bearer" | "tailscale-operator" | "signed-webhook";
 
-export type ControlPlaneHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+type ControlPlaneHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface UseCaseHttp<S = never> {
   readonly method: ControlPlaneHttpMethod;
@@ -44,6 +44,11 @@ export interface UseCaseHttp<S = never> {
   readonly rawBodyField?: string;
   /** The input field that receives the request headers, names lower-cased. */
   readonly headersField?: string;
+  /**
+   * It hands something to its caller, so it is not carried out for one that has hung up before its turn came, as after
+   * the control plane stood still. Whatever else such a caller asked for or told still counts.
+   */
+  readonly onlyWhileConnected?: true;
   /** The answers besides the usual one that a caller should be ready for, and what each says. */
   readonly otherStatuses?: Readonly<Record<number, string>>;
 }
@@ -110,6 +115,9 @@ export const pathParameters = (path: string): ReadonlyArray<string> => Array.fro
 
 /** The area of an id: `schedules` for `schedules.create`. */
 export const useCaseArea = (id: string): string => id.split(".")[0] ?? id;
+
+/** The answer of a call that has nothing to tell but that it was done. */
+export const Done = Schema.Struct({ ok: Schema.Literal(true) });
 
 /** What a call about one run has to name. */
 export const RunIdInput = Schema.Struct({ runId: Schema.String });

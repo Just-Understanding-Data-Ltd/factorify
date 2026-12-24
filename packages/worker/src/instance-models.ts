@@ -1,7 +1,7 @@
 /** What each configured provider offers on this machine, and what is left of its limits, told to the control plane. */
 import { type AgentProvider, type ProviderHost, type ProviderInstance, type ProviderSetup, type TurnFailure, untilAborted } from "@factorify/provider-core";
 import { providerForProtocol } from "@factorify/provider-registry";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Semaphore } from "effect";
 import type { ControlPlaneClient, ProviderCredential, ProviderInstanceRef } from "./client";
 
 const MINUTE_MS = 60_000;
@@ -40,6 +40,28 @@ export const setupOf = ({ authMode, apiKey, baseUrl, homePath, binaryPath }: Pro
   binaryPath,
 });
 
+/** Runs the work unless the last one is still under way. */
+export const unlessBusy = () => {
+  const busy = Semaphore.makeUnsafe(1);
+  return (work: Effect.Effect<void>): Effect.Effect<void> => Effect.asVoid(busy.withPermitsIfAvailable(1)(work));
+};
+
+/** Looks at each provider, unless it is still doing so, until the worker stops. What goes wrong with one is logged, and the rest go on. */
+export const lookAtEach = (
+  what: string,
+  look: (instance: ProviderInstanceRef) => Effect.Effect<void, { readonly message: string }>,
+  stopping: AbortSignal,
+): ((instances: ReadonlyArray<ProviderInstanceRef>) => Effect.Effect<void>) => {
+  const inTurn = unlessBusy();
+  const safely = (instance: ProviderInstanceRef) =>
+    look(instance).pipe(
+      Effect.catch(({ message }) => Effect.logDebug(`Could not say ${what} ${instance.providerId}: ${message}`)),
+      Effect.catchDefect((defect) => Effect.logError(`Could not look at ${what} ${instance.providerId}`, String(defect))),
+    );
+  // Two at a time: this is not what the machine is for.
+  return (instances) => inTurn(Effect.raceFirst(untilAborted(stopping), Effect.forEach(instances, safely, { concurrency: 2, discard: true })));
+};
+
 /**
  * Report the models of the instances whose program is here, and what is left of their limits: at first,
  * from time to time, and when their settings change. What one cannot say is left as it was last reported.
@@ -52,9 +74,8 @@ export const makeModelReporter = (
   stopping: AbortSignal,
 ): ((instances: ReadonlyArray<ProviderInstanceRef>) => Effect.Effect<void>) => {
   const asked = new Map<string, { readonly revision: string; readonly until: number }>();
-  let busy = false;
 
-  const report = ({ providerId, protocol, revision }: ProviderInstanceRef): Effect.Effect<void> =>
+  const report = ({ providerId, protocol, revision }: ProviderInstanceRef) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const provider = providerForProtocol(protocol);
@@ -77,16 +98,7 @@ export const makeModelReporter = (
           Effect.catch((err) => Effect.logDebug(`No ${key}: ${err.message}`)),
         );
       }
-    }).pipe(
-      Effect.catch((err) => Effect.logDebug(`Nothing to tell of ${providerId}: ${err.message}`)),
-      Effect.catchDefect((defect) => Effect.logError(`Could not ask ${providerId} about itself`, String(defect))),
-    );
-
-  return (instances) =>
-    Effect.suspend(() => {
-      if (busy || stopping.aborted) return Effect.void;
-      busy = true;
-      // Two at a time: this is not what the machine is for.
-      return Effect.forEach(instances, report, { concurrency: 2, discard: true }).pipe(Effect.raceFirst(untilAborted(stopping)), Effect.ensuring(Effect.sync(() => (busy = false))));
     });
+
+  return lookAtEach("what is offered by", report, stopping);
 };

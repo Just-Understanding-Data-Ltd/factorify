@@ -1,17 +1,13 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { boot, postJson, readJson } from "./testing";
+import { boot, postJson, pushRun, readJson } from "./testing";
 
 const EnrichmentUpserted = Schema.Struct({ ok: Schema.Boolean, cached: Schema.Boolean });
 
 describe("Enrichment API", () => {
   it("content-hash caches enrichments and emits run_enriched", async () => {
     const { base } = await boot();
-
-    await postJson(`${base}/v1/queues/default/push`, {
-      factoryId: "example-editorial",
-      items: [{ runId: "enr_r1", title: "Run 1", payloadJson: '{"n":1}' }],
-    });
+    await pushRun(base, "enr_r1");
 
     const first = await readJson(
       postJson(`${base}/v1/runs/enr_r1/enrichments`, {

@@ -6,7 +6,7 @@ import { toast, ToastProvider } from "../../components/ui/sonner";
 import { refresh } from "../../lib/queries";
 import type { WorkflowScheduleRow } from "../../lib/types";
 import { anyAnswer, button, escaped } from "../../testing";
-import { busy, factories } from "../../testing/fixtures";
+import { busy, factories, scheduleRow } from "../../testing/fixtures";
 import { ScheduleForm, ScheduleFormEvents } from "./components/schedule-form";
 import { DeleteScheduleCommand, TriggerScheduleCommand, UpdateScheduleCommand } from "./queries";
 import { SchedulesMessage, SchedulesPage } from "./schedules-page";
@@ -17,11 +17,7 @@ const { role } = HtmlLocator;
 const now = Date.parse("2026-12-21T06:00:00.000Z");
 const at = "2026-12-21T07:00:00.000Z";
 const run = (id: string, status: string) => ({ id, status, created_at: "2026-12-21T04:00:00.000Z", updated_at: at });
-const tides: WorkflowScheduleRow = {
-  id: "sch-1", name: "Tides", factory_id: "articles", queue_id: "default", arm_id: "auto", cron_expr: "0 7 * * 1-5", timezone: "Europe/London", status: "active",
-  overlap_policy: "skip", batch_size: 1, priority: "normal", payload_json: "{}", next_run_at: at, last_run_at: "2026-12-21T04:00:00.000Z", last_run_id: "run_1", total_runs: 4,
-  skipped_runs: 0, buffered_pending: 0, last_error: null, created_at: at, updated_at: at, upcomingRuns: [at], lastRuns: [run("run_1", "passed")], openRuns: { count: 0, oldest: null }, obstacle: null,
-};
+const tides = scheduleRow({ cron_expr: "0 7 * * 1-5", last_run_at: "2026-12-21T04:00:00.000Z", last_run_id: "run_1", total_runs: 4, lastRuns: [run("run_1", "passed")] });
 const moons: WorkflowScheduleRow = {
   ...tides, id: "sch-2", name: "Moons", status: "paused", cron_expr: "*/7 3-5 * * *", timezone: "Asia/Tokyo", batch_size: 3, last_run_at: null, last_run_id: null, total_runs: 0, upcomingRuns: [], lastRuns: [],
 };
@@ -109,6 +105,6 @@ describe("the schedules", () => {
   });
 
   it("are read again together with the factories they are for", () => {
-    HtmlScene.start(SchedulesPage, {}).loadFailed("schedules", busy).loaded("factories", factories).expect(text("The schedules could not be loaded")).toExist().click(button("Retry")).expectHas(refresh("all"));
+    HtmlScene.start(SchedulesPage, {}).loadFailed("schedules", busy).loaded("factories", factories).expect(text("The schedules could not be loaded")).toExist().click(button("Try again")).expectHas(refresh("all"));
   });
 });

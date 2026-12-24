@@ -46,11 +46,11 @@ const open = async () => {
   const folder = tempDir();
   const code = join(folder, "captions.txt");
   writeFileSync(code, "1 | 000 steps");
-  const load = Effect.sync(() => [films(readFileSync(code, "utf8"))]);
+  const load = Effect.sync(() => ({ workflows: [films(readFileSync(code, "utf8"))], use: () => undefined }));
   const factory: SupervisedFactory = { id: "films", folder, tools: () => [], check: Effect.void, load };
   const supervisor = { agent: { name: "keeper", instanceId: "openai-compat", model: "m" }, every: "30 minutes", prompt: "No number is split.", test: "touch tested" } as const;
   const lab = await openLab(pluginOf({ id: "films", workflow: films(""), approvalMode: "auto_approve", supervisor }));
-  await lab.work("desk", { workflows: await Effect.runPromise(load), supervised: [factory], queues: { agent: 1 } });
+  await lab.work("desk", { workflows: (await Effect.runPromise(load)).workflows, supervised: [factory], queues: { agent: 1 } });
   const standing = () => readJson(fetch(`${lab.base}/v1/factories/films/supervisor`), Standing);
   return {
     ...lab,
@@ -103,6 +103,32 @@ it("puts a fault right while nobody watches, and only starts the factory once a 
   const { alerts } = await readJson(fetch(`${lab.base}/v1/alerts?factoryId=films`), Alerts);
   expect(alerts.map(({ kind }) => kind).sort()).toEqual(["supervisor_started", "supervisor_stopped"]);
   expect(alerts.find(({ kind }) => kind === "supervisor_started")?.detail).toContain("Numbers stay together");
+}, 60_000);
+
+// @spec INV-WF-131
+// @spec INV-WF-134
+it("proves a change on the worker that has it, and not on another one that goes on with the code from before", async () => {
+  const told = scripted([
+    use("stop_factory", { reason: "Captions split a number" }),
+    use("write_file", { path: "captions.txt", text: "1,000 steps" }),
+    use("load_change", { changed: "Numbers stay together" }),
+    use("make_again", { run: "one", from_step: "captions", note: "Numbers stay together" }),
+    { answer: { found: "Made one film again.", again_in_minutes: 20 } },
+    use("start_factory"),
+    { answer: { found: "The number is whole now." } },
+  ]);
+  const lab = await open();
+  await lab.push("films", "one");
+  await lab.until("one", "passed");
+  // This one is idle, and asks far more often.
+  await lab.work("laptop", { workflows: [films("1 | 000 steps")], queues: { agent: 1 }, pollIntervalMs: 5 });
+  await lab.ask("look");
+  await vi.waitFor(async () => expect(await lab.captions("one")).toBe("1,000 steps"), { timeout: 20_000 });
+  expect((await lab.entry("one", "captions")).workerId).toContain("desk");
+  await lab.stands({ launches: [{ status: "sleeping" }] });
+  await lab.ask("look");
+  await lab.stands({ stopped: null, launches: [{ status: "passed" }] });
+  expect(told.at(-1)).toContain("It is started");
 }, 60_000);
 
 // @spec INV-WF-115

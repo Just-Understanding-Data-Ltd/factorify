@@ -3,7 +3,6 @@ import { humanApprovalSignalName, isHumanApprovalSignal, parseHumanApprovalSigna
 
 describe("human approval signals", () => {
   it("names a gate's own signal and reads a decision however a reviewer words it", () => {
-    expect(humanApprovalSignalName()).toBe("human_approval");
     expect(humanApprovalSignalName("final_gate")).toBe("human_approval:final_gate");
     expect(isHumanApprovalSignal("human_approval")).toBe(true);
     expect(isHumanApprovalSignal("human_approval:final_gate")).toBe(true);

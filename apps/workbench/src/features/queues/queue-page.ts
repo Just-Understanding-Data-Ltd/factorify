@@ -2,16 +2,17 @@ import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { counted, isTerminalRunStatus } from "@factorify/application/control-plane/schemas";
-import { chosenFactory } from "@wb/lib/factory-choice";
+import { chosenFactory, factoryChoices } from "@wb/lib/factory-choice";
+import { Busy } from "@wb/lib/field-schemas";
 import { QueryView } from "@wb/components/shared/query-view";
-import { FactoryFilter, factoryOptions, SearchFilter } from "@wb/components/shared/factory-filter";
+import { FactoryFilter, SearchFilter } from "@wb/components/shared/factory-filter";
 import { PageHeader } from "@wb/components/shared/page-title";
 import { runColumns } from "@wb/components/shared/run-columns";
 import { Button, ButtonLink } from "@wb/components/ui/button";
 import { DataTable } from "@wb/components/ui/data-table";
 import { FormDialog } from "@wb/components/ui/dialog";
 import { LabelledField } from "@wb/components/ui/labelled-field";
-import { NativeSelect } from "@wb/components/ui/native-select";
+import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/lib/table-url-state";
 import { Textarea } from "@wb/components/ui/textarea";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
@@ -30,7 +31,8 @@ const WAITING_FOR_A_PERSON = "human-approval";
 const BUCKETS = [
   { id: WAITING_FOR_A_PERSON, label: "Waiting for you", empty: "Nothing waits for you" },
   { id: "in-flight", label: "Running", empty: "No run is running" },
-  { id: "queued", label: "Queued", empty: "No run is queued" },
+  /** Also those that wait for a timer, a signal or a child run: a queue does not hold these. */
+  { id: "queued", label: "Queued or waiting", empty: "No run is queued or waiting" },
   { id: "paused", label: "Paused or failed", empty: "No run is paused or failed" },
   { id: "passed", label: "Passed", empty: "No run has passed yet" },
   { id: "all", label: "All", empty: "No runs yet" },
@@ -38,6 +40,13 @@ const BUCKETS = [
 
 /** Whether a CSV has a line under the names of its columns. */
 const hasLines = (csv: string): boolean => csv.split(/\r?\n/).filter((line) => line.trim() !== "").length > 1;
+
+/** What was typed under the lines that were `sent`, below the names of the columns. All of it once those were changed. */
+const typedSince = (sent: string, csv: string): string => {
+  const above = sent.trimEnd();
+  const [names] = csv.split("\n", 1);
+  return csv === sent ? "" : csv.startsWith(`${above}\n`) ? `${names}${csv.slice(above.length)}` : csv;
+};
 
 const QueueMsg = UiSchema.TaggedEnum({
   Refresh: {},
@@ -51,7 +60,7 @@ const QueueMsg = UiSchema.TaggedEnum({
   CsvDraftChanged: { value: Schema.String },
   CsvFactoryChanged: { value: Schema.String },
   SubmitCsv: {},
-  Pushed: { started: Schema.Number, leftOut: Schema.Number },
+  Pushed: { sent: Schema.String, started: Schema.Number, leftOut: Schema.Number },
   NotPushed: { why: Schema.String },
 });
 const ends = answeredBy((why) => QueueMsg.NotPushed({ why }));
@@ -65,7 +74,7 @@ export const QueuePage = Html.component({
     csvDraft: Schema.String,
     /** Empty until one is picked: the batch is for the factory that the list is filtered to. */
     csvFactoryId: Schema.String,
-    pushing: Schema.Boolean,
+    pushing: Busy,
     /** Why the last try started no run. */
     refusal: Schema.NullOr(Schema.String),
   }),
@@ -121,14 +130,15 @@ export const QueuePage = Html.component({
         if (!factory || pushing || !hasLines(csvDraft)) return $;
         return $.evolve({ pushing: true, refusal: null }).run(
           PushCsvCommand.make({ queueId: "default", factoryId: factory.id, csv: csvDraft }).pipe(
-            ends(({ enqueued, skippedDuplicates }) => QueueMsg.Pushed({ started: enqueued.length, leftOut: skippedDuplicates })),
+            ends(({ enqueued, skippedDuplicates }) => QueueMsg.Pushed({ sent: csvDraft, started: enqueued.length, leftOut: skippedDuplicates })),
           ),
         );
       },
-      Pushed: ({ leftOut, started }) => {
+      Pushed: ({ leftOut, sent, started }) => {
         if (started === 0) return $.evolve({ pushing: false, refusal: "A run with the title and input of each line is there already." });
+        const left = typedSince(sent, $.model.csvDraft);
         const description = leftOut === 0 ? {} : { description: `${counted(leftOut, "line")} ${leftOut === 1 ? "was" : "were"} left out: a run with its title and input is there already.` };
-        return $.send(ToastProvider, toast.success({ id: "queue-csv", title: `${counted(started, "run")} queued`, ...description })).evolve({ pushing: false, showCsv: false, csvDraft: "" });
+        return $.send(ToastProvider, toast.success({ id: "queue-csv", title: `${counted(started, "run")} queued`, ...description })).evolve({ pushing: false, showCsv: hasLines(left), csvDraft: hasLines(left) ? left : "" });
       },
       NotPushed: ({ why }) => $.evolve({ pushing: false, refusal: why }),
     });
@@ -158,7 +168,7 @@ export const QueuePage = Html.component({
           LabelledField(
             h,
             { label: "Factory" },
-            NativeSelect(h, { class: "w-full", value: factory?.id ?? "", onChange: ({ value }) => QueueMsg.CsvFactoryChanged({ value }) }).children(factoryOptions(h, factories)),
+            NativeSelect(h, { class: "w-full", value: factory?.id ?? "", onChange: ({ value }) => QueueMsg.CsvFactoryChanged({ value }) }).children(nativeSelectOptions(h, factoryChoices(factories))),
           ),
           LabelledField(
             h,

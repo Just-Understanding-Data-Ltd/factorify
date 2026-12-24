@@ -1,13 +1,15 @@
 /**
  * Moves the finished files of closed runs from the artifacts folder to R2, when `[storage]
- * move_local_files_to_r2` asks for it. It runs beside the maintenance sweeps rather than as one of
- * them, because an upload may take minutes and stale workers must not wait for it.
+ * move_local_files_to_r2` asks for it, and once a day clears what was cut short in that folder. It runs
+ * beside the maintenance sweeps rather than as one of them, because an upload may take minutes and stale
+ * workers must not wait for it.
  */
 import { type Dirent, existsSync, realpathSync } from "node:fs";
-import { readdir, statfs } from "node:fs/promises";
+import { readdir, rm, stat, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { Cause, Clock, Effect, Schedule } from "effect";
 import {
+  isPartial,
   isPublishedFolder,
   listSettledRuns,
   moveLocalFile,
@@ -15,7 +17,7 @@ import {
   publishedPath,
   removeEmptiedFolders,
 } from "@domains/factory-runs";
-import { type ControlPlaneError, isRecent, refuse } from "@factorify/runtime";
+import { type ControlPlaneError, DAY_MS, isRecent, refuse } from "@factorify/runtime";
 import type { ControlPlaneDeps } from "../platform/use-case";
 import { notify, type NotifyDeps } from "./notify";
 
@@ -24,7 +26,6 @@ type MoverDeps = NotifyDeps & Pick<ControlPlaneDeps, "db" | "instrumentation" | 
 /** A pass ends after this many files or bytes, so that its event comes soon and a new setting counts. */
 const FILES_PER_PASS = 50;
 const BYTES_PER_PASS = 4 * 1024 ** 3;
-const DAY_MS = 86_400_000;
 /** A worker whose run was just stopped may still be copying a file. */
 const QUIET_MS = 10 * 60_000;
 /** How long to leave R2 alone after it failed. */
@@ -43,6 +44,23 @@ const folderNames = (entries: ReadonlyArray<Dirent>) => entries.filter((entry) =
 const freeGb = (folder: string): Effect.Effect<number, ControlPlaneError> =>
   Effect.map(Effect.tryPromise({ try: () => statfs(folder), catch: (err) => diskError(String(err)) }), ({ bavail, bsize }) => (bavail * bsize) / 1024 ** 3);
 
+/**
+ * Delete what uploads and copies that a kill cut short have left. One that changed within a day may still go on. Its
+ * ctime says so: its mtime may be that of the file it is a copy of.
+ */
+const removeCutShort = (root: string, now: Date) =>
+  Effect.gen(function* () {
+    const inside = (path: string) => Effect.orElseSucceed(entriesOf(path), (): ReadonlyArray<Dirent> => []);
+    for (const runId of folderNames(yield* inside(root))) {
+      for (const folder of folderNames(yield* inside(join(root, runId))).filter(isPublishedFolder)) {
+        for (const { name } of (yield* inside(join(root, runId, folder))).filter((entry) => entry.isFile() && isPartial(entry.name))) {
+          const path = join(root, runId, folder, name);
+          yield* Effect.ignore(Effect.tryPromise(() => stat(path).then(({ ctimeMs }) => (ctimeMs < now.getTime() - DAY_MS ? rm(path) : undefined))));
+        }
+      }
+    }
+  });
+
 interface Tally {
   movedFiles: number;
   movedBytes: number;
@@ -59,6 +77,7 @@ interface Tally {
 export const makeLocalFileMover = (deps: MoverDeps): ((now: Date) => Effect.Effect<void, ControlPlaneError>) => {
   /** Files that could not be moved, by path, and when that was. */
   const setAside = new Map<string, number>();
+  let clearedAt: number | undefined;
   let r2FailedAt: number | undefined;
   let saidR2IsMissing = false;
 
@@ -141,8 +160,12 @@ export const makeLocalFileMover = (deps: MoverDeps): ((now: Date) => Effect.Effe
 
   return (now) =>
     Effect.gen(function* () {
-      if (!deps.configStore.getConfig().storage.moveLocalFilesToR2) return;
       const { r2Config, artifactsRoot } = deps;
+      if (!isRecent(clearedAt, DAY_MS, now)) {
+        clearedAt = now.getTime();
+        yield* removeCutShort(artifactsRoot, now);
+      }
+      if (!deps.configStore.getConfig().storage.moveLocalFilesToR2) return;
       if (!r2Config) {
         if (saidR2IsMissing) return;
         saidR2IsMissing = true;

@@ -23,7 +23,7 @@ it("leaves out what lowered it once, when that no longer counts", () => {
 });
 
 it("says what it may spend only where there is an end to that", () => {
-  expect(queueText({ ...queue, spend_cap_millicents: 500_000 })).toBe("1 running. Up to 4 at once. Spends up to $5.00 a day.");
+  expect(queueText({ ...queue, spend_cap_millicents: 500_000 })).toBe("1 running. Up to 4 at once. Spends up to $5.00 a day (UTC).");
 });
 
 it("says why a queue was slowed, once enough identical failures came in a row", () => {

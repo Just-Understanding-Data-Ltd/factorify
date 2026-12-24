@@ -1,5 +1,5 @@
 import type { ClaimSpendLimits, PaidCallLimits } from "@factorify/application/control-plane/worker";
-import type { StepUsage } from "@factorify/sdk/protocol";
+import { isNote, type StepUsage } from "@factorify/sdk/protocol";
 import type { OwedSpend } from "./owed-spend";
 import type { Spend } from "./runtime-config";
 
@@ -41,9 +41,12 @@ export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void
     },
     /** What the step used that the control plane has not been told, in the order it ended. */
     usageOf: (step: string): ReadonlyArray<StepUsage> | undefined => owed.get(step)?.usage,
-    /** The control plane could not be told what the step cost in all, so that is what is owed. */
+    /**
+     * The control plane could not be told what the step cost in all, so that is what is owed. Less than nothing takes
+     * back part of an estimate, and only the note that could not be saved does that: the next try saves it.
+     */
     owe: (step: string, { costMillicents = 0, providerId }: Spend): void => {
-      if (costMillicents === 0) return;
+      if (costMillicents <= 0) return;
       const usage = owed.get(step)?.usage;
       owed.set(step, { costMillicents, providerId, ...(usage ? { usage } : {}) });
       onOwed(stillOwed());
@@ -54,8 +57,9 @@ export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void
       const before = owed.get(step);
       if (before === undefined) return;
       const { usage: _told, ...cost } = before;
-      // One that was stopped as its answer came may not have heard yet what that cost, and said nothing of it.
-      if (costMillicents === 0 && cost.costMillicents !== 0) owed.set(step, cost);
+      // A step that was stopped as its answer came may not have heard yet what that cost, and said nothing of it.
+      // For a note only an estimate is held, and that goes with what the job did cost.
+      if (costMillicents === 0 && cost.costMillicents !== 0 && !isNote(step)) owed.set(step, cost);
       else owed.delete(step);
       onOwed(stillOwed());
     },

@@ -1,7 +1,8 @@
 import { noteChange, tryAgainWith } from "@domains/factories";
 import { BUILT_IN_FACTORIES } from "@domains/factory-runs/api";
 import { Effect, Schema } from "effect";
-import { describe, expect, it } from "vitest";
+import { test } from "@factorify/testing/testing";
+import { describe, expect } from "vitest";
 import { SystemDiagnosisSchema } from "../../platform/schemas-diagnosis";
 import { execute, failureCode } from "../../platform/testing";
 import { failed, later, t, useWorkflowTest } from "../../workflows/run-workflow/testing";
@@ -15,7 +16,6 @@ const start = () => startFactory.run(t.deps, { factoryId: "fac" });
 const stoppedOf = (id: string) => listFactories.run(t.deps, {}).pipe(Effect.map(({ factories }) => factories.find((each) => each.id === id)?.stopped));
 const findings = (runId: string) =>
   execute(t.deps, "runs.diagnose", { runId }).pipe(Effect.map(({ output }) => output));
-const test = <A, E>(name: string, body: () => Effect.Effect<A, E>) => it(name, () => Effect.runPromise(Effect.suspend(body)));
 const supervisor = { by: "supervisor", runId: "look-1" } as const;
 
 describe("a factory that a person stops", () => {

@@ -6,15 +6,14 @@ import { ProviderLogo } from "@wb/components/shared/provider-logo";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
 import { EmptyNote } from "@wb/components/ui/empty";
-import { TableCell, TableRow } from "@wb/components/ui/table";
+import { TableRow } from "@wb/components/ui/table";
 import { type EntryActions, EntryDetail } from "@wb/features/runs/components/entry-detail";
-import { HistoryRow, HistoryTable, OrderButton, RowArrow, UnfinishedButton } from "@wb/features/runs/components/history-table";
+import { AttemptCount, cellsOf, HistoryRow, HistoryTable, OrderButton, ROOMY, RowArrow, UnfinishedButton, WIDE } from "@wb/features/runs/components/history-table";
 import { currentEntries, entryDurationMs, entryKey, entryKindLabel, forgottenEntries, isUnfinished } from "@wb/lib/run-entries";
-import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
-import { cn } from "@wb/lib/utils";
+import { fmtDuration, fmtNumber, fmtShortTime, fmtUsd } from "@wb/lib/format";
 
 const verdict = ({ score, blockers }: RunEntry): string =>
-  score === null ? "-" : blockers === null || blockers === 0 ? String(score) : `${score}, ${counted(blockers, "blocker")}`;
+  score === null ? "-" : `${fmtNumber(score)}${blockers ? `, ${counted(blockers, "blocker")}` : ""}`;
 
 /** Each agent it asked once, by name, or by instance when it has none, with the model. */
 const agentsAsked = ({ agents = [] }: RunEntry) => [
@@ -44,16 +43,14 @@ const AgentsAsked = <Msg>(h: Html.H<Msg>, entry: RunEntry) => {
         );
 };
 
-/** Not shown where the table has too little room for them. What an open row says has them too. */
-const ROOMY = "hidden @2xl:table-cell";
-const WIDE = "hidden @5xl:table-cell";
-
 /** A run's entries in the order they started. Those it forgot are in a list of their own, closed at first. */
 export const EntryTable = <Msg>(
   h: Html.H<Msg>,
   opts: {
     readonly runId: string;
     readonly entries: ReadonlyArray<RunEntry>;
+    /** The attempts of the run that failed. */
+    readonly failedAttempts: ReadonlySet<number>;
     /** The key of the entry that is selected, here or in the graph. */
     readonly selected: string | null;
     readonly unfinishedOnly: boolean;
@@ -70,6 +67,7 @@ export const EntryTable = <Msg>(
   const current = currentEntries(opts.entries);
   const shown = opts.unfinishedOnly ? current.filter(isUnfinished) : current;
   const forgotten = forgottenEntries(opts.entries);
+  const cell = cellsOf(h);
 
   const table = (entries: ReadonlyArray<RunEntry>) =>
     HistoryTable(h, {
@@ -89,9 +87,8 @@ export const EntryTable = <Msg>(
       rows: opts.newestFirst ? [...entries].reverse() : entries,
       idOf: entryKey,
       openIds: opts.expandedIds,
-      row: (entry, { id, open }) => {
-        const cell = (extra = "") => TableCell(h, { class: cn("text-xs tabular-nums", extra) });
-        return TableRow(h, { class: "scroll-mt-9 cursor-pointer" })
+      row: (entry, { id, open }) =>
+        TableRow(h, { class: "scroll-mt-9 cursor-pointer" })
           .key(id)
           .ref(HistoryRow.at(id))
           .attrs({ "data-entry": id, ...(opts.selected === id ? { "data-state": "selected" } : {}) })
@@ -99,17 +96,16 @@ export const EntryTable = <Msg>(
           .children(
             cell().children(RowArrow(h, open, entry.name)),
             cell("max-w-[44cqw] font-mono font-medium whitespace-normal wrap-anywhere @2xl:max-w-[260px]").children(entry.name),
-            cell(cn(ROOMY, "text-muted-foreground")).children(entryKindLabel(entry.kind)),
+            cell(ROOMY, "text-muted-foreground").children(entryKindLabel(entry.kind)),
             cell().children(StatusBadge(h, entry.status)),
-            cell(cn(WIDE, entry.attempt > 1 ? "text-amber-300" : "text-muted-foreground")).children(String(entry.attempt)),
-            cell(cn(ROOMY, "max-w-[260px]")).children(AgentsAsked(h, entry)),
-            cell(cn(WIDE, "font-mono text-muted-foreground")).children(entry.workerId ?? "-"),
+            cell(WIDE).children(AttemptCount(h, entry.attempt, opts.failedAttempts.has(entry.attempt - 1))),
+            cell(ROOMY, "max-w-[260px]").children(AgentsAsked(h, entry)),
+            cell(WIDE, "font-mono text-muted-foreground").children(entry.workerId ?? "-"),
             cell().children(fmtDuration(entryDurationMs(entry))),
             cell(ROOMY).children(entry.costMillicents === null ? "-" : fmtUsd(entry.costMillicents)),
             cell(ROOMY).children(verdict(entry)),
-            cell(cn(WIDE, "text-muted-foreground")).children(fmtShortTime(entry.startedAt)),
-          );
-      },
+            cell(WIDE, "text-muted-foreground").children(fmtShortTime(entry.startedAt)),
+          ),
       detail: (entry) => EntryDetail(h, { runId: opts.runId, entries: opts.entries, entry, actions: opts.actions }),
     });
 

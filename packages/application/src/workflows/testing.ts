@@ -1,7 +1,8 @@
 /** A factory whose agent GEPA may improve, for tests of proposals on a real control plane. */
-import { type FactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
 import { ACCEPTED_STEP, PROPOSAL_FACTORY_ID, ProposalInput } from "@factorify/optimizer";
 import type { VerticalFactorySpec } from "@factorify/sdk/factory-settings";
+import { passes } from "@factorify/sdk/protocol";
 import { run } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { expect } from "vitest";
@@ -18,7 +19,7 @@ export const agents = [{ name: "writer", instructions: "Write in Markdown." }, {
 
 /** What the writer's step ends with, and who is noted as asked in it. */
 export const draftOf = (value: string) => ok({ value, thread: { instanceId: "claude", sessionId: "s", turn: 1 } });
-export const WRITTEN = { agents: [{ agent: "writer", instanceId: "claude" }] };
+const WRITTEN = { agents: [{ agent: "writer", instanceId: "claude" }] };
 
 interface Article {
   readonly text?: string;
@@ -27,6 +28,7 @@ interface Article {
   /** It fails with this after the draft, and nothing judges it. */
   readonly error?: string;
   readonly factoryId?: string;
+  readonly armId?: string;
 }
 
 const decodeInput = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ payload: ProposalInput, runConfigSha256: Schema.String })));
@@ -34,7 +36,11 @@ const decodeInput = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct
 /** The factory `news`, whose writer may be improved, with one active arm. */
 const openNews = (gepa: Partial<FactorifyConfig["gepa"]>, over: Partial<VerticalFactorySpec>, dbPath?: string) =>
   Effect.gen(function* () {
-    const test = yield* openWorkflowTest(mergeFactorifyConfig({ gepa, alerts: { andonConsecutiveFailures: 100 } }), dbPath);
+    const test = yield* openWorkflowTest({
+      ...defaultFactorifyConfig,
+      gepa: { ...defaultFactorifyConfig.gepa, ...gepa },
+      alerts: { ...defaultFactorifyConfig.alerts, andonConsecutiveFailures: 100 },
+    }, dbPath);
     const { raw } = test.db;
     const loaded = (more: Partial<VerticalFactorySpec>) =>
       registerVerticalPlugin(test.db, {
@@ -49,10 +55,10 @@ const openNews = (gepa: Partial<FactorifyConfig["gepa"]>, over: Partial<Vertical
     const load = (more = over) => run(loaded(more));
 
     /** A run in which the writer answers with a text and a judge gives its verdict. */
-    const article = (runId: string, score: number, { text = `Text of ${runId}`, evidence = `Evidence of ${runId}`, blockers = 0, error, factoryId = "news" }: Article = {}) =>
+    const article = (runId: string, score: number, { text = `Text of ${runId}`, evidence = `Evidence of ${runId}`, blockers = 0, error, factoryId = "news", armId }: Article = {}) =>
       run(
         Effect.gen(function* () {
-          yield* test.push(runId, factoryId);
+          yield* test.push(runId, factoryId, {}, armId);
           const attempt = yield* test.take(runId);
           yield* attempt.startStep("draft");
           yield* attempt.finishStep("draft", draftOf(text), WRITTEN);
@@ -61,7 +67,7 @@ const openNews = (gepa: Partial<FactorifyConfig["gepa"]>, over: Partial<Vertical
             yield* attempt.finishStep("shoot", failed(error));
             return yield* Effect.asVoid(attempt.finish(failed(error)));
           }
-          const passed = score >= 80 && blockers === 0;
+          const passed = passes({ score, blockers }, 80);
           const criteria = [
             { id: "clear", score, passed, evidence },
             { id: "short", score: 100, passed: true, evidence: "It is short" },

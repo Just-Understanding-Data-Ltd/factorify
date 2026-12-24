@@ -3,15 +3,14 @@
  * carries so the worker applies that arm's treatment, what a run counts for its arm, and the arm reads
  * and the change of status that benchmarks need. Takes the caller's Drizzle handle to join its transaction.
  */
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
-import { inFlightRunsByArm } from "@domains/factory-runs";
-import { type ControlPlaneSqlite, parseJsonObject } from "@factorify/runtime";
+import { factoryRuns } from "@domains/factory-runs/schema";
+import { type ControlPlaneSqlite, parseJsonObject, round3 } from "@factorify/runtime";
 import { ArmRoleSchema, type TwoLevelArmState } from "./arm-schema";
-import { type ArmSelection, type SelectedArm, selectOuterLoopArm } from "./evaluation-design";
+import { type SelectedArm, selectOuterLoopArm } from "./evaluation-design";
 import type { Pacing } from "./pacing";
 import type { ArmPacing } from "./pacing-schema";
-import { round3 } from "./sampling";
 import { banditArms } from "./schema";
 
 const ARM = {
@@ -52,18 +51,24 @@ export const toBanditState = (arm: FactoryArm): TwoLevelArmState => {
   };
 };
 
+/** An arm has its minimum share of so many runs. */
+const RUNS_THAT_SHARE = 100;
+
 /**
- * A pinned arm of this factory, found by id or slug, with its config (the run's treatment).
- * "default", "auto" and unknown arms give undefined.
+ * The arms of the last runs of a factory that went to its active arms, the newest first. They count whatever became of
+ * them: also while they are queued, so that one batch does not send every run to the same arm, and also when they ended
+ * without being a trial. They go by the order they were stored in, as the clock may have been put back.
  */
-const lookupPinnedArm = (
-  db: ControlPlaneSqlite,
-  factoryId: string,
-  armRef: string,
-): { readonly id: string; readonly config: Schema.JsonObject } | undefined => {
-  if (armRef === "default" || armRef === "auto") return undefined;
-  const row = db.select({ id: banditArms.id, config_json: banditArms.config_json }).from(banditArms).where(armNamed(factoryId, armRef)).limit(1).get();
-  return row ? { id: row.id, config: parseJsonObject(row.config_json) } : undefined;
+const recentArms = (db: ControlPlaneSqlite, factoryId: string): ReadonlyArray<string> => {
+  const active = db.select({ id: banditArms.id }).from(banditArms).where(and(eq(banditArms.factory_id, factoryId), eq(banditArms.status, "active")));
+  return db
+    .select({ armId: factoryRuns.arm_id })
+    .from(factoryRuns)
+    .where(and(eq(factoryRuns.factory_id, factoryId), inArray(factoryRuns.arm_id, active)))
+    .orderBy(desc(sql`rowid`))
+    .limit(RUNS_THAT_SHARE)
+    .all()
+    .map(({ armId }) => armId);
 };
 
 interface ChosenArm extends SelectedArm {
@@ -75,26 +80,22 @@ interface ChosenArm extends SelectedArm {
 /**
  * The arm that a run of this factory gets when nobody names one, or null when it has no active arm: the
  * outer-loop bandit (share floor, then Thompson sampling) among the active arms, under pacing when that is on.
- * This is the only place where the control plane chooses an arm.
+ * This is the only place where the control plane chooses an arm. Without a seed each choice is a draw of its own:
+ * many runs of one batch are queued in the same millisecond, so the time would give them all one arm.
  */
 export const chooseArm = (
   db: ControlPlaneSqlite,
   factoryId: string,
   pacing: Pacing,
-  { seed = Date.now(), ...options }: Pick<ArmSelection, "seed" | "minShareFloor"> = {},
+  { seed = Math.floor(Math.random() * 2 ** 32), ...options }: { readonly seed?: number | undefined; readonly minShareFloor?: number | undefined } = {},
+  recent = recentArms(db, factoryId),
 ): ChosenArm | null => {
   const rows = db
     .select(ARM)
     .from(banditArms)
     .where(and(eq(banditArms.factory_id, factoryId), eq(banditArms.status, "active")))
     .all();
-  // Runs already handed out but not finished count toward each arm's share, so one batch (or
-  // several ticks before anything completes) does not send every run to the same arm.
-  const inFlight = inFlightRunsByArm(db, factoryId);
-  const arms = rows.map((arm) => {
-    const state = toBanditState(arm);
-    return { ...state, windowPosts: state.windowPosts + (inFlight.get(arm.id) ?? 0) };
-  });
+  const arms = rows.map((arm) => ({ ...toBanditState(arm), windowPosts: recent.filter((id) => id === arm.id).length }));
   const usual = selectOuterLoopArm({ ...options, arms, seed });
   if (!usual) return null;
   const configOf = ({ arm: { id } }: SelectedArm) => parseJsonObject(rows.find((row) => row.id === id)?.config_json);
@@ -115,7 +116,7 @@ export const chooseArm = (
 };
 
 /** The arm of a run, with its config. */
-export interface RunArm {
+interface RunArm {
   readonly armId: string;
   readonly config: Schema.JsonObject;
   /** Why it is this one, for the run's manifest. */
@@ -126,17 +127,37 @@ export interface RunArm {
  * The arm a new run uses, whichever way the run is created: "auto" leaves the choice to `chooseArm`, an id
  * or slug pins that arm, which pacing never changes, and anything else is kept as it was given.
  */
-export const resolveRunArm = (db: ControlPlaneSqlite, factoryId: string, armRef: string, pacing: Pacing, seed?: number): RunArm => {
+export const resolveRunArm = (
+  db: ControlPlaneSqlite,
+  factoryId: string,
+  armRef: string,
+  pacing: Pacing,
+  seed?: number,
+  recent?: ReadonlyArray<string>,
+): RunArm => {
   if (armRef !== "auto") {
-    const pinned = lookupPinnedArm(db, factoryId, armRef);
-    return { armId: pinned?.id ?? armRef, config: pinned?.config ?? {}, why: { armSelectionReason: "pinned" } };
+    const pinned = armRef === "default" ? undefined : db.select(ARM).from(banditArms).where(armNamed(factoryId, armRef)).get();
+    return { armId: pinned?.id ?? armRef, config: parseJsonObject(pinned?.config_json), why: { armSelectionReason: "pinned" } };
   }
-  const chosen = chooseArm(db, factoryId, pacing, { seed });
+  const chosen = chooseArm(db, factoryId, pacing, { seed }, recent);
   if (!chosen) return { armId: "default", config: {}, why: { armSelectionReason: "fallback-no-active-arms" } };
   return {
     armId: chosen.arm.id,
     config: chosen.config,
     why: { armSelectionReason: chosen.reason, ...(chosen.pacing ? { armPacing: chosen.pacing } : {}) },
+  };
+};
+
+/**
+ * The arms of many new runs, for a caller that queues a run with each before it asks for the next, in one transaction.
+ * The last runs are read once, and those handed out here are put before them: a factory may have thousands.
+ */
+export const runArms = (db: ControlPlaneSqlite, factoryId: string, armRef: string, pacing: Pacing): (() => RunArm) => {
+  let recent = armRef === "auto" ? recentArms(db, factoryId) : [];
+  return () => {
+    const arm = resolveRunArm(db, factoryId, armRef, pacing, undefined, recent);
+    recent = [arm.armId, ...recent].slice(0, RUNS_THAT_SHARE);
+    return arm;
   };
 };
 
@@ -213,19 +234,24 @@ export interface ArmEvidence {
 }
 
 /**
- * The part of an arm's evidence that some of its runs brought. Decay leaves an arm with less than its runs
- * earned, so the part is a share of what is left. As with decay, trials are whole, and the rest keeps its ratio to them.
+ * The evidence of an arm with only this many of its trials, which are whole. The rest keeps its ratio to them, so there are
+ * never more successes or rewards than trials, and a success costs what it did.
  */
-export const shareOfEvidence = ({ trials, successes, rewardSum, costMillicents }: ArmEvidence, share: number): ArmEvidence => {
-  const part = Math.round(trials * share);
-  const ratio = trials > 0 ? part / trials : 0;
+export const withTrials = ({ trials, successes, rewardSum, costMillicents }: ArmEvidence, left: number): ArmEvidence => {
+  const ratio = trials > 0 ? left / trials : 0;
   return {
-    trials: part,
-    successes: Math.min(part, Math.round(successes * ratio)),
-    rewardSum: Math.min(part, Math.round(rewardSum * ratio * 10_000) / 10_000),
-    costMillicents: Math.round(costMillicents * share),
+    trials: left,
+    successes: Math.min(left, Math.round(successes * ratio)),
+    rewardSum: Math.min(left, Math.round(rewardSum * ratio * 10_000) / 10_000),
+    costMillicents: Math.round(costMillicents * ratio),
   };
 };
+
+/** The part of an arm's evidence that some of its runs brought. Decay leaves an arm with less than its runs earned, so the part is a share of what is left. */
+export const shareOfEvidence = (evidence: ArmEvidence, share: number): ArmEvidence => ({
+  ...withTrials(evidence, Math.round(evidence.trials * share)),
+  costMillicents: Math.round(evidence.costMillicents * share),
+});
 
 /** Add to an arm what runs counted for it on another control plane. */
 export const addArmEvidence = (db: ControlPlaneSqlite, armId: string, { trials, successes, rewardSum, costMillicents }: ArmEvidence, at: string): void => {

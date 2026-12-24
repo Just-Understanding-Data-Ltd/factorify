@@ -1,5 +1,5 @@
 /** Making images, video and audio for a run's steps, with the providers this worker has keys for. */
-import { buildR2SignedRequest, type ClaimSpendLimits, paidCallRefusal } from "@factorify/application/control-plane/worker";
+import { buildR2SignedRequest } from "@factorify/application/control-plane/worker";
 import { callProvider, isRateLimitSignature, mediaCapability, type MediaProvider, type MediaProviderError } from "@factorify/media-core";
 import { badReference, makeMedia, type MediaFailure } from "@factorify/media-core/node";
 import { elevenLabs } from "@factorify/media-elevenlabs";
@@ -63,12 +63,13 @@ export const mediaTool = (job: {
   readonly folder: string;
   readonly feedback: Feedback | undefined;
   readonly notes: StepNotes;
-  readonly spendLimits: ClaimSpendLimits | undefined;
+  /** Why the run may not pay for this call. */
+  readonly refusalOf: (call: { readonly providerId: string; readonly estimatedMillicents: number }) => StepError | undefined;
   readonly ledger: SpendLedger;
   /** A provider had no room: the queues in use take less for a while. */
   readonly onRateLimit: () => void;
 }): StepTools["generateMedia"] => {
-  const { runtime, run, client, step, folder, feedback, notes, spendLimits, ledger, onRateLimit } = job;
+  const { runtime, run, client, step, folder, feedback, notes, refusalOf, ledger, onRateLimit } = job;
   const make = makeMedia<StepError>({
     providers: runtime.media ?? [],
     readFile: readPublished({ runtime, run, client }),
@@ -78,8 +79,8 @@ export const mediaTool = (job: {
     notes,
     hold: ({ key, providerId, estimatedMillicents }) =>
       Effect.suspend(() => {
-        const refusal = paidCallRefusal(ledger.limits(spendLimits), { providerId, estimatedMillicents });
-        if (refusal) return new StepError({ signature: refusal.errorSignature, message: refusal.errorMessage, retryable: refusal.retryable });
+        const refusal = refusalOf({ providerId, estimatedMillicents });
+        if (refusal) return refusal;
         // Counted until the note is saved with the real cost, so that calls made at once cannot pass the limit together.
         ledger.add(noteName(step, key), { costMillicents: estimatedMillicents, providerId });
         return Effect.void;

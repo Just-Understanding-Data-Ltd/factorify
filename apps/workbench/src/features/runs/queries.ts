@@ -4,7 +4,8 @@ import { Effect, Layer, Schema } from "effect";
 import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
 import { WorkbenchApiError } from "@wb/lib/errors";
-import { optBool, optNum, optStr } from "@wb/lib/field-schemas";
+import { asking } from "@wb/lib/queries";
+import { optBool, optStr } from "@wb/lib/field-schemas";
 import { AnnotateTag, ConversationTag, DashboardTag, EventsTag, FactoriesTag, QueueTag, RunDetailTag, SessionsTag, WorkflowsTag } from "@wb/lib/tags";
 import { AgentConversationSchema, WorkflowHierarchyDataSchema } from "@wb/lib/types";
 
@@ -17,7 +18,7 @@ export class RunsListQuery extends Query.Service<RunsListQuery>()("workbench/Run
     search: optStr,
     cursor: optStr,
     rootsOnly: optBool,
-    limit: optNum,
+    limit: Schema.Number,
   },
   success: cp.runTelemetry.listRuns.output,
   error: WorkbenchApiError,
@@ -57,24 +58,11 @@ export const conversationArgs = ({ runId, sessionId, stageId }: { readonly runId
   ...(stageId === "" ? {} : { stageId }),
 });
 
-export class ResumeRunCommand extends Command.Service<ResumeRunCommand>()("workbench/ResumeRun", {
-  args: cp.runs.resumeRun.input.fields,
-  success: cp.runs.resumeRun.output,
-  error: WorkbenchApiError,
-  invalidates: () => [RunDetailTag, WorkflowsTag, SessionsTag, QueueTag, EventsTag],
-}) {
+export class ResumeRunCommand extends Command.Service<ResumeRunCommand>()("workbench/ResumeRun", asking(cp.runs.resumeRun, [RunDetailTag, WorkflowsTag, SessionsTag, QueueTag, EventsTag])) {
   static readonly layer = this.toLayer((resume) => api.ask(cp.runs.resumeRun, resume));
 }
 
-export class SendWorkflowSignalCommand extends Command.Service<SendWorkflowSignalCommand>()(
-  "workbench/SendWorkflowSignal",
-  {
-    args: cp.workflowSignals.sendRunSignal.input.fields,
-    success: cp.workflowSignals.sendRunSignal.output,
-    error: WorkbenchApiError,
-    invalidates: () => [RunDetailTag, DashboardTag, EventsTag],
-  },
-) {
+export class SendWorkflowSignalCommand extends Command.Service<SendWorkflowSignalCommand>()("workbench/SendWorkflowSignal", asking(cp.workflowSignals.sendRunSignal, [RunDetailTag, DashboardTag, EventsTag])) {
   static readonly layer = this.toLayer((signal) => api.ask(cp.workflowSignals.sendRunSignal, signal));
 }
 
@@ -92,21 +80,11 @@ export class UploadAttachmentsCommand extends Command.Service<UploadAttachmentsC
   static readonly layer = this.toLayer(({ runId, files }) => Effect.forEach(files, (file) => api.uploadAttachment(runId, file)));
 }
 
-export class SaveWorkflowViewCommand extends Command.Service<SaveWorkflowViewCommand>()("workbench/SaveWorkflowView", {
-  args: cp.factories.saveWorkflowView.input.fields,
-  success: cp.factories.saveWorkflowView.output,
-  error: WorkbenchApiError,
-  invalidates: () => [RunDetailTag, FactoriesTag],
-}) {
+export class SaveWorkflowViewCommand extends Command.Service<SaveWorkflowViewCommand>()("workbench/SaveWorkflowView", asking(cp.factories.saveWorkflowView, [RunDetailTag, FactoriesTag])) {
   static readonly layer = this.toLayer((config) => api.ask(cp.factories.saveWorkflowView, config));
 }
 
-export class ResetWorkflowViewCommand extends Command.Service<ResetWorkflowViewCommand>()("workbench/ResetWorkflowView", {
-  args: cp.factories.resetWorkflowView.input.fields,
-  success: cp.factories.resetWorkflowView.output,
-  error: WorkbenchApiError,
-  invalidates: () => [RunDetailTag, FactoriesTag],
-}) {
+export class ResetWorkflowViewCommand extends Command.Service<ResetWorkflowViewCommand>()("workbench/ResetWorkflowView", asking(cp.factories.resetWorkflowView, [RunDetailTag, FactoriesTag])) {
   static readonly layer = this.toLayer((factory) => api.ask(cp.factories.resetWorkflowView, factory));
 }
 

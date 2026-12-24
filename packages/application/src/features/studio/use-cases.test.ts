@@ -66,7 +66,7 @@ describe("what came of the runs in a range of days", () => {
       yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
       const { db, deps } = yield* openUseCaseTestDeps();
       for (const [event_type, occurred_at, rubricScore] of events) {
-        db.orm.insert(factoryEvents).values(createFactoryEventsFactory({ event_type, occurred_at, run_id: "r1", factory_id: "f1", payload_json: JSON.stringify({ rubricScore: rubricScore ?? null }) })).run();
+        db.orm.insert(factoryEvents).values(createFactoryEventsFactory({ event_type, occurred_at, source: "control-plane", run_id: "r1", factory_id: "f1", payload_json: JSON.stringify({ rubricScore: rubricScore ?? null }) })).run();
       }
       for (const [created_at, millicents] of bills) db.orm.insert(spendEntries).values(createSpendEntriesFactory({ cost_kind: "billed", millicents, created_at })).run();
       return { db, ask: (input: object) => execute(deps, "analytics.outcomes", input).pipe(Effect.map(({ output }) => output)) };

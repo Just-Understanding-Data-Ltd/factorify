@@ -1,9 +1,11 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tempDir } from "@factorify/testing/testing";
-import { beforeEach, describe, expect, it } from "vitest";
-import { parseGpuBusy, parseNvidiaSmi, readAmdGpus } from "./gpu-load";
-import { parseSwapUsedMb } from "./telemetry";
+import { Effect } from "effect";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { output, parseGpuBusy, parseNvidiaSmi, readAmdGpus } from "./gpu-load";
+import { makeHostLoadReader, parseSwapUsedMb } from "./telemetry";
+import { fakeProgram, linesOf } from "./testing";
 
 describe("the GPU's load on macOS", () => {
   it("is read from ioreg, and unknown when ioreg does not say", () => {
@@ -82,5 +84,66 @@ describe("swap in use", () => {
     expect(parseSwapUsedMb("vm.swapusage: total = 8192.00M  used = 6596.25M  free = 1595.75M")).toBe(6596.25);
     expect(parseSwapUsedMb("MemTotal: 62358012 kB\nSwapTotal:       8388608 kB\nSwapFree:        4194304 kB\n")).toBe(4096);
     expect(parseSwapUsedMb("")).toBe(0);
+  });
+});
+
+describe("a GPU whose program hangs", () => {
+  // Its worker stood still for as long: it lost its leases and its place on the GPU, while its step there went on beside the next one.
+  it("is unknown, holds up nothing else meanwhile, and is not asked again before that one is gone", async () => {
+    const bin = tempDir();
+    const asked = join(bin, "asked");
+    for (const name of ["ioreg", "nvidia-smi"]) fakeProgram(bin, name, [`echo asked >> '${asked}'`, "trap '' TERM", "while :; do sleep 0.1; done"]);
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    let lastMs = performance.now();
+    let longestMs = 0;
+    const ticking = setInterval(() => {
+      longestMs = Math.max(longestMs, performance.now() - lastMs);
+      lastMs = performance.now();
+    }, 10);
+    const read = makeHostLoadReader();
+    const first = Effect.runPromise(read);
+    await vi.waitFor(() => expect(linesOf(asked)).toHaveLength(1), { timeout: 10_000 });
+    const readings = [await Effect.runPromise(read), await first];
+    clearInterval(ticking);
+    expect(readings).toEqual([expect.objectContaining({ gpuBusy: undefined }), expect.objectContaining({ gpuBusy: undefined })]);
+    expect(readings.every(({ ramTotalGb }) => ramTotalGb > 0)).toBe(true);
+    expect(linesOf(asked)).toHaveLength(1);
+    expect(longestMs).toBeLessThan(1_000);
+  }, 20_000);
+});
+
+describe("a program that the system cannot start", () => {
+  // Node throws then in place of telling of it, as when there is no memory left. Nobody caught that, and the worker ended with all its runs.
+  // @spec INV-WF-148
+  it("says nothing, and is asked again the next time", async () => {
+    const bin = tempDir();
+    fakeProgram(bin, "said", ["echo said"]);
+    const words = ["x".repeat(8 * 1024 * 1024)];
+    const said = output(join(bin, "said"), words);
+    expect(await Effect.runPromise(said)).toBeUndefined();
+    words.pop();
+    expect(await Effect.runPromise(said)).toBe("said\n");
+  });
+});
+
+describe("the free memory on a Mac", () => {
+  afterEach(() => void vi.restoreAllMocks());
+
+  it("stays what it last was when vm_stat fails once, and is there also when it never answered", async () => {
+    const bin = tempDir();
+    const answers = join(bin, "answers");
+    const free = (gb: number) => writeFileSync(answers, `Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 65536.\nPages inactive: ${(gb - 1) * 65_536}.\n`);
+    fakeProgram(bin, "vm_stat", [`cat '${answers}'`]);
+    for (const name of ["sysctl", "ioreg"]) fakeProgram(bin, name, ["exit 1"]);
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
+    const read = Effect.map(makeHostLoadReader(), ({ ramFreeGb }) => ramFreeGb);
+    const readings = [await Effect.runPromise(read)];
+    for (const gb of [40, undefined, 30]) {
+      if (gb === undefined) rmSync(answers);
+      else free(gb);
+      readings.push(await Effect.runPromise(read));
+    }
+    expect(readings).toEqual([expect.any(Number), 40, 40, 30]);
   });
 });

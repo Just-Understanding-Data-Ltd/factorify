@@ -8,7 +8,8 @@ import { cancelRunFor } from "../../workflows/cancel-run";
 import { diagnoseRun } from "../../workflows/diagnosis/run-diagnosis";
 import { findFactory } from "../../workflows/find-factory";
 import * as held from "../../workflows/supervision/held";
-import { attendFactory, noteAsk, SUPERVISION_DEPS } from "../../workflows/supervision/launching";
+import { attendFactory, noteAsk, SUPERVISION_DEPS, tellOfTurnedOff } from "../../workflows/supervision/launching";
+import { NEWS_DEPS } from "../../workflows/supervision/news";
 import * as contract from "./contract";
 
 const LAUNCHES = 20;
@@ -16,9 +17,8 @@ const LAUNCHES = 20;
 const LOOKS = 200;
 
 const READ_DEPS = ["db", "factoryDefinitions", "configStore", "dispatch", "workerRegistry", "instrumentation"] as const;
-const OPERATOR_DEPS = [...SUPERVISION_DEPS, "dispatch", "workerRegistry"] as const;
 type ReadDeps = Pick<ControlPlaneDeps, (typeof READ_DEPS)[number]>;
-type OperatorDeps = Pick<ControlPlaneDeps, (typeof OPERATOR_DEPS)[number]>;
+type OperatorDeps = Pick<ControlPlaneDeps, (typeof SUPERVISION_DEPS)[number]>;
 
 /** A factory that somebody looks after, or how it gets one. */
 const findSupervised = (deps: Pick<ControlPlaneDeps, "factoryDefinitions">, factoryId: string) =>
@@ -27,14 +27,19 @@ const findSupervised = (deps: Pick<ControlPlaneDeps, "factoryDefinitions">, fact
     return supervisorOf(factory) ?? (yield* refuse("bad_request", `Nobody looks after "${factoryId}". Add \`supervisor: { agent, every, prompt }\` to its definition and load it again`));
   });
 
+/** A launch, as long as it is under way. */
+const openLaunch = ({ orm }: ControlPlaneDeps["db"], launchId: string | null | undefined) => {
+  const launch = launchId ? findRun(orm, launchId) : undefined;
+  return launch && !isTerminalRunStatus(launch.status) ? launch : undefined;
+};
+
 const standingOf = (deps: ReadDeps, factoryId: string) =>
   Effect.gen(function* () {
     const { orm } = deps.db;
     const settings = supervisorOf(yield* findFactory(deps, factoryId)) ?? null;
     const { supervisor, stop, launches, looks, open, isEnding, goesOnAt } = yield* attempt("read how a supervisor stands", () => {
       const row = findSupervisor(orm, factoryId);
-      const launch = row?.launch_id ? findRun(orm, row.launch_id) : undefined;
-      const open = launch && !isTerminalRunStatus(launch.status) ? launch : undefined;
+      const open = openLaunch(deps.db, row?.launch_id);
       return {
         supervisor: row,
         stop: openStop(orm, factoryId),
@@ -42,7 +47,7 @@ const standingOf = (deps: ReadDeps, factoryId: string) =>
         looks: Arr.groupBy(Arr.reverse(lastLooks(orm, factoryId, LOOKS)), ({ launchId }) => launchId),
         open,
         goesOnAt: open?.status === "sleeping" ? liveEntries(orm, open.id).find(({ awaited }) => awaited === 1)?.wake_at : undefined,
-        isEnding: launch !== undefined && pendingCancelRequest(orm, launch.id) !== undefined,
+        isEnding: open !== undefined && pendingCancelRequest(orm, open.id) !== undefined,
       };
     });
     const doing = open ? (yield* diagnoseRun(deps, open)).findings.map(({ text }) => text).join(" ") : null;
@@ -73,13 +78,9 @@ const attended = (deps: OperatorDeps, factoryId: string) => Effect.andThen(atten
 /** End the launch that is under way, if there is one. */
 const endOpen = (deps: OperatorDeps, factoryId: string, reason: string | undefined) =>
   Effect.gen(function* () {
-    const open = yield* attempt("get", () => {
-      const launchId = findSupervisor(deps.db.orm, factoryId)?.launch_id;
-      const run = launchId ? findRun(deps.db.orm, launchId) : undefined;
-      return run && !isTerminalRunStatus(run.status) ? run.id : undefined;
-    });
+    const open = yield* attempt("get", () => openLaunch(deps.db, findSupervisor(deps.db.orm, factoryId)?.launch_id));
     if (open === undefined) return false;
-    yield* cancelRunFor(deps, { runId: open, actor: "operator", reason, resourceType: "run" });
+    yield* cancelRunFor(deps, { runId: open.id, actor: "operator", reason, resourceType: "run" });
     return true;
   });
 
@@ -91,7 +92,7 @@ export const getSupervisor = useCase({
 
 export const lookNow = useCase({
   ...contract.lookNow,
-  deps: OPERATOR_DEPS,
+  deps: SUPERVISION_DEPS,
   run: (deps, { factoryId, message = "" }) =>
     Effect.gen(function* () {
       yield* findSupervised(deps, factoryId);
@@ -106,7 +107,7 @@ export const lookNow = useCase({
 
 export const endLaunch = useCase({
   ...contract.endLaunch,
-  deps: OPERATOR_DEPS,
+  deps: SUPERVISION_DEPS,
   run: (deps, { factoryId, reason }) =>
     Effect.gen(function* () {
       yield* findFactory(deps, factoryId);
@@ -117,7 +118,7 @@ export const endLaunch = useCase({
 
 export const turnSupervisor = useCase({
   ...contract.turnSupervisor,
-  deps: OPERATOR_DEPS,
+  deps: SUPERVISION_DEPS,
   run: (deps, { factoryId, on }) =>
     Effect.gen(function* () {
       yield* findSupervised(deps, factoryId);
@@ -134,7 +135,8 @@ export const turnSupervisor = useCase({
         yield* deps.instrumentation.emit({ eventType: "supervisor_updated", actor: "operator", factoryId, payload: { on } });
         deps.bus.emit("supervisor.updated", { factoryId });
       }
-      if (!on) yield* endOpen(deps, factoryId, "The supervisor was turned off");
+      // One that was at work is told of when it has ended.
+      if (!on && !(yield* endOpen(deps, factoryId, "The supervisor was turned off")) && isChanged) yield* tellOfTurnedOff(deps, factoryId);
       return yield* attended(deps, factoryId);
     }),
 });
@@ -145,7 +147,7 @@ const done = Effect.as({ ok: true as const });
 
 export const readNews = useCase({
   ...contract.readNews,
-  deps: ["db", "annotations"],
+  deps: NEWS_DEPS,
   run: (deps, claimed) => held.newsFor(deps, claimed),
 });
 
@@ -169,7 +171,7 @@ export const startSupervised = useCase({
 
 export const recordChange = useCase({
   ...contract.recordChange,
-  deps: ACT_DEPS,
+  deps: [...ACT_DEPS, "factoryDefinitions"],
   run: (deps, { changeId, changed, commit, ...claimed }) => Effect.map(held.recordChange(deps, claimed, { changeId, changed, commit }), (counted) => ({ ok: true as const, ...counted })),
 });
 

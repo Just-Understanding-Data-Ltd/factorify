@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeAnnotations } from "@domains/annotations";
 import { eq } from "drizzle-orm";
-import type { Schema } from "effect";
+import { Effect, type Schema } from "effect";
 import type { Preference, Side } from "@factorify/sdk/protocol";
 import { must, run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
@@ -206,7 +206,7 @@ describe("the reviewer's answer", () => {
     await run(answer(id, other));
     const { outcome } = await get(id);
     expect(outcome).toMatchObject({ better: other, reviewer: "ann", toJudge: 2 });
-    expect(outcome?.[side]).toEqual({ id: "r1", status: "waiting-human-review", ended: false, armId: "opus", version: "1.0.0", score: 61, costMillicents: 1200, createdAt: "2026-12-20T08:00:00.000Z", approvalId: approval, verdict: null });
+    expect(outcome?.[side]).toEqual({ id: "r1", status: "waiting-human-review", ended: false, armId: "opus", version: "1.0.0", score: 61, costMillicents: 1200, createdAt: "2026-12-20T08:00:00.000Z", approvalId: approval, verdict: null, wentOn: false });
     expect(outcome?.[other]).toMatchObject({ id: "r2", armId: "sonnet", version: "2.0.0" });
     expect(outcome?.differences).toEqual([
       { name: "input.script.opening", [side]: "Hi", [other]: "Hello" },
@@ -215,6 +215,56 @@ describe("the reviewer's answer", () => {
 
     await run(makeDurableWorkflow(db).resolveApprovalGate(approval, { decision: "rejected", reviewer: "ann" }));
     expect((await get(id)).outcome?.[side]).toMatchObject({ status: "rejected", ended: true, approvalId: null, verdict: "bad" });
+  });
+});
+
+describe("a run that has gone on since it was compared", () => {
+  /** The run is made anew and waits at its review again. Gives the new approval. */
+  const again = ({ raw, db }: ReturnType<typeof setup>, runId: string) => {
+    raw.prepare(`UPDATE factory_runs SET status = 'running', attempts = attempts + 1 WHERE id = ?`).run(runId);
+    return holdAtReview(db, { runId, gateId: "look", factoryId: "films" });
+  };
+
+  // @spec INV-DUR-033
+  it("is not decided about by what was said of it before", async () => {
+    const test = setup();
+    for (const id of ["r1", "r2"]) test.waits(id);
+    test.passed("done");
+    const [one, two] = [await test.open("r1", "r2"), await test.open("r1", "done")];
+    for (const id of [one, two]) await run(test.answer(id, "a"));
+    const seen = async (id: string, runId: string) => (await test.get(id)).outcome?.[test.sideOf(id, runId)];
+    expect(await seen(two, "done")).toMatchObject({ ended: true, verdict: null, wentOn: false });
+    again(test, "r1");
+    test.raw.exec(`UPDATE factory_runs SET attempts = attempts + 1 WHERE id = 'done'`);
+    expect(await seen(one, "r1")).toMatchObject({ approvalId: null, wentOn: true });
+    expect(await seen(one, "r2")).toMatchObject({ wentOn: false });
+    expect(await seen(two, "done")).toMatchObject({ ended: true, wentOn: true });
+  });
+
+  // @spec INV-DUR-033, INV-DUR-032
+  it.each(["is being made anew", "was made anew"])("is not judged, nor shown, as what it was when it %s", async (how) => {
+    const test = setup();
+    for (const id of ["r1", "r2"]) test.waits(id);
+    const id = await test.open("r1", "r2");
+    if (how === "was made anew") again(test, "r2");
+    else test.raw.exec(`UPDATE factory_runs SET status = 'queued' WHERE id = 'r2'`);
+    const refused = [await run(Effect.flip(test.answer(id, "a"))), await run(Effect.flip(test.comparisons.get(id))), await run(Effect.flip(test.comparisons.file(id, "a", 1)))];
+    expect(refused.map(({ code }) => code)).toEqual(["conflict", "conflict", "conflict"]);
+    expect(JSON.stringify(refused)).not.toMatch(/r1|r2/);
+    expect([await test.said("r1"), await test.said("r2")]).toEqual([[], []]);
+    if (how === "was made anew") expect(await test.open("r1", "r2")).not.toBe(id);
+  });
+
+  // A reviewer may have written about A and B already.
+  // @spec INV-DUR-032
+  it("is on the side that it was on when the two are opened again", async () => {
+    const test = setup();
+    for (const id of ["r1", "r2"]) test.waits(id);
+    const side = test.sideOf(await test.open("r1", "r2"), "r1");
+    for (const [runId, withRunId] of [["r1", "r2"], ["r2", "r1"], ["r1", "r2"], ["r2", "r1"], ["r1", "r2"], ["r2", "r1"]] as const) {
+      again(test, runId);
+      expect(test.sideOf(await test.open(runId, withRunId), "r1")).toBe(side);
+    }
   });
 });
 

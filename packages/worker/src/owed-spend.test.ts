@@ -83,6 +83,16 @@ describe("spend that is owed", () => {
     expect(ledger.total()).toBe(40);
   });
 
+  // The next try asks about the same job, and takes back the same.
+  // @spec INV-WF-141
+  it("is not made less by what a job cost less than was noted, when that could not be noted", () => {
+    const ledger = makeSpendLedger((owed) => store.keep({ ...attempt, owed }));
+    ledger.settle("film##job-1", 4000);
+    ledger.owe("film##job-1-paid", { costMillicents: -500, providerId: "p" });
+    expect(store.kept()).toEqual([]);
+    expect(ledger.total()).toBe(4000);
+  });
+
   // The system empties its folder for temporary files, on a restart among others.
   it("is kept in the user's own folder for state, and still found where earlier workers left it", () => {
     const state = tempDir();

@@ -5,3 +5,4 @@ export { mediaFromEnv } from "./media";
 export { findAgents } from "./oauth-driver";
 export { type LoadedWorkflows, loadWorkflows } from "./plugin-workflows";
 export { runProcess } from "@factorify/provider-core/node";
+export { supervisorIdOf } from "@factorify/supervisor/launch";

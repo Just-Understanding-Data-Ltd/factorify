@@ -3,5 +3,5 @@ import { Icon } from "@wb/lib/icon";
 import { ChevronDownIcon, ChevronRightIcon } from "@wb/lib/icons";
 
 /** The arrow of something that opens in place: down when it is open. */
-export const Chevron = <Msg>(h: Html.H<Msg>, open: boolean, classes = "size-3.5 text-muted-foreground") =>
-  Icon(h, open ? ChevronDownIcon : ChevronRightIcon, { class: classes });
+export const Chevron = <Msg>(h: Html.H<Msg>, open: boolean) =>
+  Icon(h, open ? ChevronDownIcon : ChevronRightIcon, { class: "size-3.5 text-muted-foreground" });

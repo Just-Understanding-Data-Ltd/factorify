@@ -41,6 +41,23 @@ describe("the benchmarks", () => {
       .expect(button("Make Best Arm Active")).toBeAbsent();
   });
 
+  it("say so when the baseline was not among the arms, and which one took its place", () => {
+    open().expect(text("The baseline")).toBeAbsent();
+    const missing = { ...matrix, missingBaselineArmId: "arm-2" };
+    open(missing).expect(text("The baseline warm was not among the arms compared, so the others are compared with dry instead.")).toExist();
+    open({ ...missing, untriedArms: ["warm"] }).expect(text("The baseline warm has no results yet, so the others are compared with dry instead.")).toExist();
+    // The control plane no longer has that arm.
+    open({ ...matrix, missingBaselineArmId: "arm-gone" }).expect(text("The baseline arm-gone was not among the arms compared, so the others are compared with dry instead.")).toExist();
+  });
+
+  // The control plane takes them by status and then by trials, and the page has them by what they earned.
+  it("say which arms are compared when none is picked, and count one as one", () => {
+    open()
+      .expect(text("Arms to Compare (leave unchecked for the 4 tried most, active ones first)")).toExist()
+      .expect(text("factory: articles · 1 frozen case")).toExist()
+      .expect(button(/^suite-1/)).toHaveText(/articles · 1 case · 1 comparison/);
+  });
+
   it("open on the first suite, and show no other suite's cases while the next one loads", () => {
     expect(Story.head(listed().current)).toEqual([Head.title("Benchmarks · Factorify")]);
     // Picking the suite that is shown already asks for nothing new.
@@ -53,8 +70,15 @@ describe("the benchmarks", () => {
       .loadFailed("detail", busy)
       .expect(text("Busy")).toExist()
       .expect(button(/^suite-2/)).toExist()
-      .click(button("Retry"))
+      .click(button("Try again"))
       .expectHas(refresh("all"));
+  });
+
+  it("say how to begin when there is no suite, and how a run is added to one", () => {
+    HtmlScene.start(BenchmarksPage, {}).loaded("suites", []).loaded("bandits", bandits).loaded("factories", factories)
+      .expect(text("No suites yet. Click New Suite to make one.")).toExist().expect(button("New Suite")).toExist();
+    listed().loaded("detail", { suite, cases: [], runs: [] })
+      .expect(text(`No cases frozen yet. Add a run on the command line: factorify cp benchmarks.addCase --suiteId ${suite.id} --runId <run id>`)).toExist();
   });
 
   it("are made from the form", () => {

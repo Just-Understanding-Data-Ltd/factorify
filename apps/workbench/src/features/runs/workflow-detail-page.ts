@@ -30,13 +30,13 @@ import {
   signalDraftFor,
 } from "@wb/features/runs/components/send-signal-modal";
 import { TimelineWaterfall } from "@wb/features/runs/components/timeline-waterfall";
-import { WorkflowDetailTabBar } from "@wb/features/runs/components/workflow-detail-tabs";
+import { WorkflowDetailTabBar, type WorkflowTabItem } from "@wb/features/runs/components/workflow-detail-tabs";
 import { WorkflowInputResultsPanel } from "@wb/features/runs/components/workflow-input-results";
 import { WorkflowSummaryHeader } from "@wb/features/runs/components/workflow-summary-header";
 import { showRow } from "@wb/features/runs/components/history-table";
 import { currentEntries, entryKey, entrySignals, isUnfinished } from "@wb/lib/run-entries";
 import { describeWaits } from "@wb/features/runs/run-waiting";
-import { buildCompactGroups, entryTimelineItems } from "@wb/features/runs/workflow-history";
+import { buildCompactGroups, entryTimelineItems, failedAttempts } from "@wb/features/runs/workflow-history";
 import { toggled } from "@wb/lib/utils";
 import {
   ResetWorkflowViewCommand,
@@ -46,10 +46,11 @@ import {
   WorkflowHierarchyQuery,
 } from "@wb/features/runs/queries";
 import { refresh } from "@wb/lib/queries";
-import { answeredBy, loadedOr } from "@wb/lib/results";
-import { NullableString } from "@wb/lib/field-schemas";
+import { answeredBy, lastLoaded } from "@wb/lib/results";
+import { NullableString, untilAnswered } from "@wb/lib/field-schemas";
 import { type DetailAction, DetailMsg } from "@wb/features/runs/workflow-detail-message";
-import { navigatePush, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
+import { navigatePush, navigateReplace, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
+import { filled } from "@wb/lib/table-url-state";
 
 const failed = (action: DetailAction) => (message: string) => DetailMsg.ActionFailed({ action, message });
 /** How the page hears that an action ended, and what it says once that went well. */
@@ -75,7 +76,7 @@ const DetailModel = Schema.Struct({
   /** What was typed for each entry to do differently, by the entry's key. */
   notes: Schema.Record(Schema.String, Schema.String),
   /** The key of the entry that the run is being sent back to. */
-  goingBackTo: NullableString,
+  goingBackTo: untilAnswered(NullableString, null),
   /** The step whose conversation is open, and which one of its conversations. */
   drawer: Schema.NullOr(Schema.Struct({ stageId: Schema.String, sessionId: NullableString })),
   signalModal: SignalModalStateSchema,
@@ -142,9 +143,9 @@ export const WorkflowDetailPage = Html.component({
       drawer: $.props.session ? { stageId: $.props.stage ?? "", sessionId: $.props.session } : null,
     };
   },
-  head: ({ props, queries }) => [Head.title(`${loadedOr(queries.hierarchy, null)?.run.title || props.runId} · Workflows · Factorify`)],
+  head: ({ props, queries }) => [Head.title(`${lastLoaded(queries.hierarchy)?.run.title || props.runId} · Workflows · Factorify`)],
   update: ($, message) => {
-    const hierarchy = loadedOr($.queries.hierarchy, null);
+    const hierarchy = lastLoaded($.queries.hierarchy);
     const signalModal = (change: Partial<SignalModalState>) => $.evolve({ signalModal: { ...$.model.signalModal, ...change } });
     const customizeView = (change: Partial<CustomizeViewModalState>) => $.evolve({ customizeView: { ...$.model.customizeView, ...change } });
     /** Opens an entry in the list and brings it into view. What was open there makes room, so that it stays near the graph. */
@@ -194,7 +195,12 @@ export const WorkflowDetailPage = Html.component({
       ToggleEventSort: () => $.evolve({ eventSortDesc: !$.model.eventSortDesc }),
       ToggleEventRow: ({ eventId }) => $.evolve({ expandedEventIds: toggled($.model.expandedEventIds, eventId) }),
       OpenAgentDrawer: ({ stageId, sessionId }) => $.evolve({ drawer: { stageId, sessionId } }),
-      CloseAgentDrawer: () => $.evolve({ drawer: null }),
+      CloseAgentDrawer: () => {
+        const { runId, session, tab } = $.props;
+        const closed = $.evolve({ drawer: null });
+        // Or it would open again with the page.
+        return session === undefined ? closed : closed.run(navigateReplace(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: filled({ tab }) })));
+      },
       OpenSignalModal: ({ name }) => {
         const entries = hierarchy?.workflowRun?.entries;
         const draft = signalDraftFor($.model.signalModal, entries && entrySignals(entries, hierarchy.pendingApprovals), name);
@@ -271,7 +277,7 @@ export const WorkflowDetailPage = Html.component({
         };
 
         const viewCfg = data.workflowViewConfig;
-        const allTabs: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: string; readonly count?: number }> = [
+        const allTabs: ReadonlyArray<WorkflowTabItem> = [
           entries
             ? { id: "compact", label: "Entries", count: currentEntries(entries).length }
             : { id: "compact", label: "Activities", count: groups.length },
@@ -334,6 +340,7 @@ export const WorkflowDetailPage = Html.component({
                   EntryTable(h, {
                     runId: data.run.id,
                     entries,
+                    failedAttempts: failedAttempts(data.activities),
                     selected: model.selectedEntry,
                     unfinishedOnly: model.failedOnly,
                     newestFirst: model.compactSortDesc,

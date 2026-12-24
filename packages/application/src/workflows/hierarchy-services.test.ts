@@ -1,36 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { makeAgentTranscripts } from "@domains/agents";
+import { agentSessions } from "@domains/agents/schema";
+import { createAgentSessionsFactory } from "@domains/agents/testing";
+import { artifacts } from "@domains/factory-runs/schema";
+import { createArtifactsFactory } from "@domains/factory-runs/testing";
 import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { openTestDb } from "../platform/testing";
 import type { SqliteDb } from "../platform/db/sqlite";
 
-// The transcript service against the control plane's real DDL, including the tables it reads
-// through interim SQL (artifacts, agent_sessions).
+// The transcript service against the control plane's real DDL, including the artifacts and sessions it reads.
 
-const addArtifact = (db: SqliteDb, id: string, runId: string, mimeType: string): void => {
-  db.raw
-    .prepare(
-      `INSERT INTO artifacts (id, run_id, filename, mime_type, backend, storage_key, uri, sha256, bytes, retention_class, created_at)
-       VALUES (?, ?, ?, ?, 'local', ?, ?, 'abc', 42, 'attachment', '2026-12-01T00:00:00.000Z')`,
-    )
-    .run(id, runId, `${id}.bin`, mimeType, id, `file:///${id}`);
-};
+const addArtifact = ({ orm }: SqliteDb, id: string, runId: string, mimeType: string) =>
+  orm.insert(artifacts).values(createArtifactsFactory({ id, run_id: runId, filename: `${id}.bin`, mime_type: mimeType, sha256: "abc", bytes: 42 })).run();
 
-const addSession = (
-  db: SqliteDb,
-  sessionId: string,
-  runId: string,
-  updatedAt: string,
-  fork?: { readonly parent: string; readonly turn: number },
-): void => {
-  db.raw
-    .prepare(
-      `INSERT INTO agent_sessions
-       (session_id, run_id, stage_id, protocol, provider_id, native_session_id, parent_session_id, forked_from_turn, created_at, updated_at)
-       VALUES (?, ?, 'edit', 'codex-app-server', 'codex', '', ?, ?, ?, ?)`,
-    )
-    .run(sessionId, runId, fork?.parent ?? null, fork?.turn ?? null, updatedAt, updatedAt);
-};
+const addSession = ({ orm }: SqliteDb, sessionId: string, runId: string, updatedAt: string, fork?: { readonly parent: string; readonly turn: number }) =>
+  orm
+    .insert(agentSessions)
+    .values(createAgentSessionsFactory({ session_id: sessionId, run_id: runId, parent_session_id: fork?.parent, forked_from_turn: fork?.turn, updated_at: updatedAt }))
+    .run();
 
 describe("agent transcript service", () => {
   it("resolves a message's attachments and refuses unknown, foreign or unsupported ones", async () => {

@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-import { failureOf, run } from "@factorify/testing/testing";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
+import { failureOf, plansOf, run } from "@factorify/testing/testing";
 import { BUILT_IN_FACTORIES, PROPOSAL_FACTORY_ID, SUPERVISOR_FACTORY_ID } from "./built-in";
 import { runAiPassed } from "./control-plane-runs";
 import { findRun, findRunRow, isRunBucket, makeRunList, RUN_BUCKETS, type RunListFilter } from "./run-list";
@@ -230,7 +231,7 @@ describe("what came of the runs of a time", () => {
   const withEvents = (...events: ReadonlyArray<readonly [type: string, minute: number, row?: Partial<typeof factoryEvents.$inferInsert>]>) => {
     const { db, raw, list } = setup();
     for (const [event_type, minute, row] of events) {
-      db.insert(factoryEvents).values(createFactoryEventsFactory({ event_type, occurred_at: at(minute), run_id: "r1", factory_id: "f1", payload_json: "{}", ...row })).run();
+      db.insert(factoryEvents).values(createFactoryEventsFactory({ event_type, occurred_at: at(minute), source: "control-plane", run_id: "r1", factory_id: "f1", payload_json: "{}", ...row })).run();
     }
     return { raw, list };
   };
@@ -271,14 +272,15 @@ describe("what came of the runs of a time", () => {
     expect(await run(list.outcomes(at(3), at(5)))).toEqual([{ factoryId: "f1", passed: 0, failed: 0, scores: null }]);
   });
 
-  it("is read by type and time, and never from all of the log", async () => {
+  it("goes by what the control plane saw, and not by what a program outside reported", async () => {
+    const [type, minute, row] = scored(1, 5);
+    const { list } = withEvents(scored(1, 90), [type, minute, { ...row, source: "cli" }], [type, minute, { ...row, source: "studio-worker", factory_id: "f2" }]);
+    expect(await run(list.outcomes(at(0), at(30)))).toEqual([{ factoryId: "f1", passed: 0, failed: 0, scores: { count: 1, average: 90, lowest: 90, highest: 90 } }]);
+  });
+
+  it("is read by type and time, and never from all of the log", () => {
     const { raw, list } = withEvents(["run_passed", 0]);
-    const prepare = vi.spyOn(raw, "prepare");
-    await run(list.outcomes(at(0), at(30)));
-    const [[read] = []] = prepare.mock.calls;
-    prepare.mockRestore();
-    const plan = raw.prepare(`EXPLAIN QUERY PLAN ${read}`).all(...Array.from({ length: String(read).split("?").length - 1 }, () => "x")).map(({ detail }) => detail);
-    expect(plan[0]).toBe("SEARCH factory_events USING INDEX idx_events_type (event_type=? AND occurred_at>? AND occurred_at<?)");
+    expect(plansOf(raw, () => Effect.runSync(list.outcomes(at(0), at(30))))).toEqual(["SEARCH factory_events USING INDEX idx_events_type (event_type=? AND occurred_at>? AND occurred_at<?)"]);
   });
 
   it("has the pass marks of factories, each once, the lowest first", async () => {

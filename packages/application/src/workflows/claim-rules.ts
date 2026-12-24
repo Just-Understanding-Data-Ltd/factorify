@@ -61,6 +61,8 @@ export interface QueuedRun {
   readonly workflow: string;
   /** What its next step needs, when it was put down for a worker that has it. */
   readonly needs: ReadonlyArray<string>;
+  /** The worker processes with the code from before a change, when it is to show that the change holds. */
+  readonly keptFrom: ReadonlyArray<string>;
 }
 
 /** Why a worker is given no run at all: it must be online, and hold fewer than it registered for (INV-DISPATCH-007). */
@@ -75,14 +77,15 @@ export const workerStop = (worker: WorkerClaimProfile | undefined): WorkerStop |
   return holds >= atMost ? { reason: "full", holds, atMost } : undefined;
 };
 
-/** What a worker lacks for a run, however idle it is (INV-DISPATCH-006). */
-export type WorkerLack = { readonly reason: "workflow" } | { readonly reason: "capabilities"; readonly missing: ReadonlyArray<string> };
+/** What a worker lacks for a run, however idle it is (INV-DISPATCH-006), or that it has older code than the run is to try (INV-WF-134). */
+export type WorkerLack = { readonly reason: "workflow" | "old_code" } | { readonly reason: "capabilities"; readonly missing: ReadonlyArray<string> };
 
 export const workerLack = (
-  { workflows, capabilities }: Pick<WorkerClaimProfile, "workflows" | "capabilities">,
-  { workflow, needs }: Pick<QueuedRun, "workflow" | "needs">,
+  { workflows, capabilities, instanceId }: Pick<WorkerClaimProfile, "workflows" | "capabilities" | "instanceId">,
+  { workflow, needs, keptFrom }: Pick<QueuedRun, "workflow" | "needs" | "keptFrom">,
 ): WorkerLack | undefined => {
   if (!workflows.includes(workflow)) return { reason: "workflow" };
+  if (instanceId !== null && keptFrom.includes(instanceId)) return { reason: "old_code" };
   const missing = needs.filter((need) => !capabilities.includes(need));
   return missing.length > 0 ? { reason: "capabilities", missing } : undefined;
 };

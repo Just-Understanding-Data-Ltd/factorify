@@ -1,12 +1,12 @@
 import { Effect } from "effect";
 import { expect, it, vi } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import type { StepUsage } from "@factorify/sdk/protocol";
 import { addQueue } from "../../platform/testing";
 import { failed, later, ok, openWorkflowTest, T0 } from "./testing";
 
 const spend = (over: Partial<typeof defaultFactorifyConfig.spend>) =>
-  mergeFactorifyConfig({ spend: { ...defaultFactorifyConfig.spend, enforced: true, perRunMaxMillicents: 100, ...over } });
+  ({ ...defaultFactorifyConfig, spend: { ...defaultFactorifyConfig.spend, enforced: true, perRunMaxMillicents: 100, ...over } });
 
 // @spec INV-DISPATCH-031, INV-DISPATCH-056
 it("counts what the runs under way may still spend against the daily cap, so runs claimed together cannot pass it together", () => Effect.runPromise(Effect.gen(function* () {
@@ -108,7 +108,7 @@ it("says with each step how far the run may go, by the cap that leaves the least
 })));
 
 const withTries = (maxAttempts: number, over: Parameters<typeof spend>[0]) =>
-  mergeFactorifyConfig({ ...spend(over), retry: { ...defaultFactorifyConfig.retry, maxAttempts } });
+  ({ ...spend(over), retry: { ...defaultFactorifyConfig.retry, maxAttempts } });
 
 // @spec INV-DISPATCH-071
 it.each([

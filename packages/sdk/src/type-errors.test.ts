@@ -17,7 +17,7 @@ export const article = workflow("article", { version: 1, input, agents: [Writer,
 const criteria = { length: { label: "300 words at most", blocker: true }, links: { label: "Every link works" } } satisfies Criteria;
 export const editorial = defineFactory({ workflow: article, rubric: { passMark: 85, criteria }, arms: { direct: { settings: { tone: "direct" } }, dry: { settings: { tone: "dry" } } } });
 const [title, workflow_] = ["A", { workflow: article }];
-const usual = { workflow: workflow("usual", { version: 1, input, agents: [Writer], settings: { mood: Schema.Literals(["warm", "cold"]).pipe(Schema.withDecodingDefaultKey(Effect.succeed("warm"))) } }, () => Effect.void) };
+const usual = { workflow: workflow("usual", { version: 1, input, agents: [Writer], settings: { mood: Schema.Literals(["warm", "cold"]).pipe(Schema.withDecodingDefaultKey(Effect.succeed("warm"))) } }, () => Effect.succeed("done")) };
 `;
 const TONES = '{ readonly tone: "direct" | "dry"; readonly words?: number; }';
 
@@ -49,7 +49,7 @@ const SLIPS = {
     'defineFactory({ ...usual, supervisor: { agent: Critic, ^every: 5, prompt: "Look." } });',
     "Type 'number' is not assignable to type '`${number} day` | `${number} days` | `${number} hour`",
   ],
-  "a setting that is called what an arm calls something else": ['workflow("a", { version: 1, input, settings: { ^model: Schema.String } }, () => Effect.void);', `"model means something else in an arm: give this setting another name"`],
+  "a setting that is called what an arm calls something else": ['workflow("a", { version: 1, input, settings: { ^model: Schema.String } }, () => Effect.succeed("done"));', `"model means something else in an arm: give this setting another name"`],
   "a setting that the code reads and nobody declared": ['workflow("a", { version: 1, input, settings }, (_, run) => Effect.succeed(run.settings.^tonne));', `Property 'tonne' does not exist on type '{ readonly tone: "direct" | "dry"; readonly words: number; }'. Did you mean 'tone'?`],
   "an arm of a child run that its factory does not have": ['export const a = runChild("a", editorial, { title, input: {}, ^arm: "drry" });', `Type '"drry"' is not assignable to type '"direct" | "dry" | undefined'. Did you mean '"dry"'?`],
   "an input that a child run does not take": ['export const b = runChild("b", editorial, { title, input: { ^audiense: "anglers" } });', "'audiense' does not exist in type '{ readonly audience?: string; }'. Did you mean to write 'audience'?"],
@@ -83,7 +83,8 @@ it("say what is wrong with a factory where it is wrong, and what there is", () =
   // Each error begins a line with its place, and what belongs to it is indented.
   const errors = stdout.split(/^(?=\S)/m);
   const first = SETUP.split("\n").length;
-  expect(errors.filter((error) => !error.startsWith("slips.ts(")), "errors of the SDK itself").toEqual([]);
+  const inSetup = (error: string) => Number(/^slips\.ts\((\d+),/.exec(error)?.[1] ?? 0) < first;
+  expect(errors.filter(inSetup), "errors of the SDK itself, or of the lines before the slips").toEqual([]);
   const missed = slips.flatMap(([slip, [code, says]], index) => {
     const said = errors.filter((error) => error.startsWith(`slips.ts(${first + index},`));
     const isThere = said.some((error) => error.startsWith(`slips.ts(${first + index},${code.indexOf("^") + 1})`) && error.includes(says));

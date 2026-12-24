@@ -1,5 +1,5 @@
 // @ts-check
-import { fileContext, importedName, isTestFile, memberName, staticString } from "../context.mjs";
+import { fileContext, importedName, isForTests, memberName, staticString } from "../context.mjs";
 
 const DB_METHODS = new Set(["select", "selectDistinct", "$count", "insert", "update", "delete"]);
 const DB_HANDLE_NAME = /^(?:db|tx|database)$/i;
@@ -20,15 +20,8 @@ const rule = {
   },
   create(context) {
     const { path } = fileContext(context);
-    const inScope =
-      path.startsWith("packages/application/") || path.startsWith("apps/");
-    if (
-      !inScope ||
-      isTestFile(path) ||
-      path.endsWith("/testing.ts")
-    ) {
-      return {};
-    }
+    const inScope = path.startsWith("packages/application/") || path.startsWith("apps/");
+    if (!inScope || isForTests(path)) return {};
 
     /** @type {Set<string>} */
     const dbConstructors = new Set();

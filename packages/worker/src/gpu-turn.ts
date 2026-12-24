@@ -21,8 +21,7 @@ export const takeGpu = ({ queue = "gpu:heavy", memoryGb, onWait, onTrouble }: {
   Effect.gen(function* () {
     const gpu = workerQueue(queue, { slots: 1, resource: "gpu", memoryGb });
     const queues = makeQueueKeeper([gpu], { machine: openMachineShare({ onTrouble }) });
-    const readHostLoad = makeHostLoadReader();
-    const look = Effect.sync(() => queues.look(readHostLoad()));
+    const look = Effect.map(makeHostLoadReader(), queues.look);
     yield* look;
     if ((yield* queues.room([gpu.name], false)) === "taken") return;
     onWait();

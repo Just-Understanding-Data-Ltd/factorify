@@ -91,7 +91,7 @@ export const importCommand: Command = {
     }
     const some = report.files.copy.length + report.evidence.length + report.tables.reduce((sum, { taken }) => sum + taken, 0) > 0;
     if (!some) return printed("There is nothing to take: all of it is here already.");
-    const again = `factorify import ${quoted(file)}${files === undefined ? "" : ` --files ${quoted(files)}`} --yes`;
+    const again = `pnpm factorify import ${quoted(file)}${files === undefined ? "" : ` --files ${quoted(files)}`} --yes`;
     return printed([...describe(report), report.done ? "Done. Start this control plane again." : `Nothing was changed. To do it: ${again}`].join("\n"));
   }),
 };

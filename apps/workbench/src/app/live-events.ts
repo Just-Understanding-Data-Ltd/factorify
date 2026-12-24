@@ -13,11 +13,13 @@ export const refreshScopeForEvent = (eventType: string): RefreshScope => {
   return "all";
 };
 
-/** Every part that one of these events can make stale, each once. "all" holds the others. */
-export const staleScopes = (eventTypes: ReadonlyArray<string>): ReadonlyArray<RefreshScope> => {
-  const scopes = new Set(eventTypes.map(refreshScopeForEvent));
-  return scopes.has("all") ? ["all"] : [...scopes];
-};
+/** These parts and another, each once. "all" holds the others. */
+export const withScope = (scopes: ReadonlyArray<RefreshScope>, scope: RefreshScope): ReadonlyArray<RefreshScope> =>
+  scope === "all" || scopes.includes("all") ? ["all"] : scopes.includes(scope) ? scopes : [...scopes, scope];
+
+/** Every part that one of these events can make stale. */
+export const staleScopes = (eventTypes: ReadonlyArray<string>): ReadonlyArray<RefreshScope> =>
+  eventTypes.map(refreshScopeForEvent).reduce(withScope, []);
 
 /**
  * What to refresh when the event stream (re)connects. Events sent while it was down are lost (the

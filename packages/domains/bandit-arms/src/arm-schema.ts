@@ -35,6 +35,7 @@ export const TwoLevelArmStateSchema = Schema.Struct({
   /** Effective Beta parameters: alpha = 1 + hits, beta = 1 + misses (less what `bandits.decay` took away). */
   alpha: Schema.Finite,
   beta: Schema.Finite,
+  /** Its trials; when an arm is chosen for a run, how many of the last 100 runs it had. */
   windowPosts: Schema.Finite,
 });
 export type TwoLevelArmState = typeof TwoLevelArmStateSchema.Type;

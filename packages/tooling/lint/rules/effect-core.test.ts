@@ -1,14 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./effect-core.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-const root = process.cwd();
 const service = resolve(root, "packages/domains/notes/src/service.ts");
 
-new RuleTester({ cwd: root }).run("effect-core", rule, {
+tester.run("effect-core", rule, {
   valid: [
     {
       filename: service,

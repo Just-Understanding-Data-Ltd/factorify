@@ -3,13 +3,13 @@
  * a queue) raises one alert per cooldown, listed for the workbench and acknowledged by an operator. Some wait for a
  * person to do something, and the others only tell them.
  */
-import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
-import type { Effect } from "effect";
+import { and, asc, desc, eq, gt, lte, type SQL, sql } from "drizzle-orm";
+import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId } from "@factorify/runtime";
 import type { Alert } from "./api";
 import { alerts } from "./schema";
 
-export interface AlertRaise {
+interface AlertRaise {
   readonly dedupeKey: string;
   readonly kind: string;
   readonly severity: string;
@@ -27,18 +27,20 @@ export interface AlertRaise {
 const MOST_ALERTS = 100;
 
 /** Whether an alert was raised, and its id: null when one with the same dedupe key held it back. */
-export interface RaisedAlert {
+interface RaisedAlert {
   readonly inserted: boolean;
   readonly id: string | null;
 }
 
 /** Raise an alert in the caller's transaction, unless one with the same dedupe key was raised within the cooldown. */
 export const raiseAlert = (db: ControlPlaneSqlite, params: AlertRaise): RaisedAlert => {
-  const cutoff = new Date(Date.now() - params.cooldownMinutes * 60_000).toISOString();
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - params.cooldownMinutes * 60_000).toISOString();
   const recent = db
     .select({ id: alerts.id })
     .from(alerts)
-    .where(and(eq(alerts.dedupe_key, params.dedupeKey), gt(alerts.created_at, cutoff)))
+    // One dated later than now, by a clock that was ahead, would silence the others until then.
+    .where(and(eq(alerts.dedupe_key, params.dedupeKey), gt(alerts.created_at, cutoff), lte(alerts.created_at, now.toISOString())))
     .limit(1)
     .get();
   if (recent) return { inserted: false, id: null };
@@ -53,7 +55,7 @@ export const raiseAlert = (db: ControlPlaneSqlite, params: AlertRaise): RaisedAl
       detail: params.detail,
       from_address: params.fromAddress,
       acknowledged: 0,
-      created_at: new Date().toISOString(),
+      created_at: now.toISOString(),
       factory_id: params.factoryId ?? null,
       run_id: params.runId ?? null,
       needs_you: params.needsYou === false ? 0 : 1,
@@ -61,6 +63,11 @@ export const raiseAlert = (db: ControlPlaneSqlite, params: AlertRaise): RaisedAl
     .run();
   return { inserted: true, id };
 };
+
+/** Mark these alerts acknowledged, and answer how many there were. */
+const markAcknowledged = (db: ControlPlaneSqlite, which: SQL | undefined): Effect.Effect<number, ControlPlaneError> =>
+  attempt("run", () => Number(db.update(alerts).set({ acknowledged: 1 }).where(which).run().changes));
+const IS_OPEN = eq(alerts.acknowledged, 0);
 
 /** The alerts service on the control-plane database. */
 export const makeAlerts = (db: ControlPlaneSqlite) => ({
@@ -76,13 +83,18 @@ export const makeAlerts = (db: ControlPlaneSqlite) => ({
         .all(),
     ),
 
+  /** How many alerts still wait for a person, as `waitsForYou` says of one. The list of them stops at 100. */
+  countWaiting: (): Effect.Effect<number, ControlPlaneError> =>
+    attempt("get", () => db.$count(alerts, and(IS_OPEN, eq(alerts.needs_you, 1))).sync()),
+
   /** Mark an alert acknowledged. False when no alert has the id. */
-  acknowledge: (id: string): Effect.Effect<boolean, ControlPlaneError> =>
-    attempt("run", () => Number(db.update(alerts).set({ acknowledged: 1 }).where(eq(alerts.id, id)).run().changes) > 0),
+  acknowledge: (id: string): Effect.Effect<boolean, ControlPlaneError> => Effect.map(markAcknowledged(db, eq(alerts.id, id)), (found) => found > 0),
 
   /** Mark every open alert acknowledged, and answer how many there were. */
-  acknowledgeAll: (): Effect.Effect<number, ControlPlaneError> =>
-    attempt("run", () => Number(db.update(alerts).set({ acknowledged: 1 }).where(eq(alerts.acknowledged, 0)).run().changes)),
+  acknowledgeAll: () => markAcknowledged(db, IS_OPEN),
+
+  /** The same for those of one kind about a factory, once what they ask for is done. */
+  settle: ({ factoryId, kind }: { readonly factoryId: string; readonly kind: string }) => markAcknowledged(db, and(IS_OPEN, eq(alerts.factory_id, factoryId), eq(alerts.kind, kind))),
 
   /** `raiseAlert` in a transaction of its own. */
   raiseDeduped: (params: AlertRaise): Effect.Effect<RaisedAlert, ControlPlaneError> =>

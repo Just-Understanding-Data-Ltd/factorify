@@ -1,14 +1,15 @@
 /** What a run's diagnosis says in every state a run can be in, over the control plane that put it there. */
 import { Effect, Schema } from "effect";
-import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { test } from "@factorify/testing/testing";
+import { describe, expect } from "vitest";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { pruneClosedRunHistory, timeOutExpiredRuns } from "@domains/factory-runs";
 import { sweepControlPlane } from "../maintenance";
 import { failed, later, ok, reopen, T0, t, useWorkflowTest } from "../run-workflow/testing";
 import { RunDiagnosisSchema } from "../../platform/schemas-diagnosis";
 import { execute, failureCode } from "../../platform/testing";
 
-useWorkflowTest(() => mergeFactorifyConfig({ retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 30, maxAttempts: 3 } }));
+useWorkflowTest(() => ({ ...defaultFactorifyConfig, retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 30, maxAttempts: 3 } }));
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
@@ -21,7 +22,6 @@ const findings = (runId: string) => diagnose(runId).pipe(Effect.map((diagnosis) 
 /** What it says of a run, without the times beside it. */
 const said = (runId: string) =>
   findings(runId).pipe(Effect.map((all) => all.map(({ since: _since, until: _until, ...finding }) => finding)));
-const test = <A, E>(name: string, body: () => Effect.Effect<A, E>) => it(name, () => Effect.runPromise(Effect.suspend(body)));
 
 const setQueue = (columns: string) => t.db.raw.exec(`UPDATE queues SET ${columns} WHERE id = 'default'`);
 const heartbeat = (workerId: string, load: object, inFlight = 0) =>
@@ -193,7 +193,7 @@ describe("a queued run", () => {
   }));
 
   test("says that its queue lowered its own limit", () => Effect.gen(function* () {
-    yield* reopen(mergeFactorifyConfig({ adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, enabled: true } }));
+    yield* reopen({ ...defaultFactorifyConfig, adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, enabled: true } });
     setQueue("cwnd = 1, last_signal = 'rate_limit'");
     yield* t.push("r1");
     yield* t.take("r1");
@@ -204,7 +204,7 @@ describe("a queued run", () => {
   }));
 
   test("says when a spend cap is reached, and until when", () => Effect.gen(function* () {
-    yield* reopen(mergeFactorifyConfig({ spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000, allowedBilledProviders: [] } }));
+    yield* reopen({ ...defaultFactorifyConfig, spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000, allowedBilledProviders: [] } });
     const first = yield* t.begin("r1");
     yield* first.startStep("draw");
     yield* first.finishStep("draw", ok(), { costMillicents: 600_000 });
@@ -247,7 +247,7 @@ describe("a queued run", () => {
       {
         code: "no_workflow",
         text: "No online worker has article@1. w1 (host) has article@2 and news@1; w2 (host) has none.",
-        todo: "Put the vertical that has article@1 on a worker's machine, and start that worker again.",
+        todo: "Start a worker that has it. If a new version took its place, name the old one in previousWorkflows of its factory until those runs are over, and start the workers again.",
       },
     ]);
   }));
@@ -262,6 +262,28 @@ describe("a queued run", () => {
         code: "lacks_capability",
         text: 'Its next step, "film", needs render and gpu. No online worker that has article@1 has both: w1 (host) lacks gpu.',
         todo: "Start a worker that has article@1 and offers render and gpu.",
+      },
+    ]);
+  }));
+
+  test("says how a worker comes to offer an agent", () => Effect.gen(function* () {
+    yield* t.register("w1", { capabilities: [] });
+    const attempt = yield* t.begin("r1");
+    yield* attempt.elsewhere("draft", ["agent:claude"]);
+    expect((yield* said("r1"))[0]?.todo).toBe(
+      "Start a worker that has article@1 and offers agent:claude. It offers an agent whose program is on its PATH and whose provider is on.",
+    );
+  }));
+
+  test("says that an agent is no provider that was set up, and which there are", () => Effect.gen(function* () {
+    yield* t.deps.providerCredentials.ensureDefaults();
+    const attempt = yield* t.begin("r1");
+    yield* attempt.elsewhere("draft", ["agent:claud"]);
+    expect(yield* said("r1")).toEqual([
+      {
+        code: "no_provider",
+        text: 'Its next step, "draft", asks "claud", and no provider has that id. There are: agy, claude, codex, cursor, kiro, openai-compat, opencode, pi and t3.',
+        todo: "Correct the instanceId in the workflow or its arm, or add a provider with that id on the workbench's Providers page.",
       },
     ]);
   }));
@@ -370,7 +392,7 @@ describe("a running run", () => {
 
   // How often the control plane looks was taken for how often a worker reports.
   test("does not say so of a worker that reports in time, however often the control plane looks", () => Effect.gen(function* () {
-    yield* reopen(mergeFactorifyConfig({ workers: { ...defaultFactorifyConfig.workers, heartbeatIntervalSec: 5 } }));
+    yield* reopen({ ...defaultFactorifyConfig, workers: { ...defaultFactorifyConfig.workers, heartbeatIntervalSec: 5 } });
     yield* t.push("r1");
     yield* (yield* t.take("r1")).startStep("draw");
     later(30 * SECOND);
@@ -378,7 +400,7 @@ describe("a running run", () => {
   }));
 
   test("says that its last attempt is lost with its worker", () => Effect.gen(function* () {
-    yield* reopen(mergeFactorifyConfig({ retry: { ...defaultFactorifyConfig.retry, maxAttempts: 1 } }));
+    yield* reopen({ ...defaultFactorifyConfig, retry: { ...defaultFactorifyConfig.retry, maxAttempts: 1 } });
     yield* t.push("r1");
     yield* (yield* t.take("r1")).startStep("draw");
     later(MINUTE);
@@ -492,6 +514,10 @@ describe("a run that waits", () => {
         since: at(0),
       },
     ]);
+    for (const [status, says] of [["running", "is running"], ["waiting-human-review", "waits for a person"], ["timed_out", "timed out"]] as const) {
+      t.db.raw.prepare("UPDATE factory_runs SET status = ? WHERE id = ?").run(status, child);
+      expect((yield* findings("r1"))[0]?.text).toMatch(new RegExp(`, which ${says}\\.$`));
+    }
   }));
 });
 
@@ -512,6 +538,15 @@ describe("a run that ended", () => {
         since: at(0),
       },
     ]);
+  }));
+
+  test("names the step that failed, not the one that then undid something", () => Effect.gen(function* () {
+    const attempt = yield* t.begin("r1");
+    yield* attempt.startStep("ship");
+    yield* attempt.finishStep("ship", failed("no_van", "There is no van"));
+    yield* attempt.step("give-back");
+    yield* attempt.finish(failed("no_van", "There is no van"));
+    expect((yield* said("r1"))[0]?.text).toBe('It failed at "ship" a moment ago: There is no van (no_van).');
   }));
 
   test("failed after every attempt it had", () => Effect.gen(function* () {

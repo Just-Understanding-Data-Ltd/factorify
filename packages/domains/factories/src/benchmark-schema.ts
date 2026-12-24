@@ -26,7 +26,10 @@ export type BenchmarkArmSummary = typeof BenchmarkArmSummary.Type;
 
 /** One comparison, stored as JSON in benchmark_runs.results_json. */
 export const BenchmarkComparisonMatrix = Schema.Struct({
+  /** The arm that the others are compared with. */
   baselineArmId: Schema.NullOr(Schema.String),
+  /** The baseline of the suite, when it was not among the arms compared and the first of them took its place. */
+  missingBaselineArmId: Schema.optionalKey(Schema.String),
   winnerArmId: Schema.NullOr(Schema.String),
   armSummaries: Schema.Array(BenchmarkArmSummary),
   /**

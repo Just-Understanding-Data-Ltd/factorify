@@ -89,7 +89,8 @@ export const navigatePush = (route: WorkbenchRouteValue) => Router.push(Workbenc
 export const navigateReplace = (route: WorkbenchRouteValue) => Router.replace(WorkbenchRoute, route).pipe(Command.asNoop);
 
 export const factoryPage = (factoryId: string) => WorkbenchRoute.Factory({ params: { factoryId } });
-export const runPage = (runId: string) => WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} });
+/** The page of a run, open at one of its steps if one is named. */
+export const runPage = (runId: string, stage?: string) => WorkbenchRoute.WorkflowDetail({ params: { runId }, search: filled({ stage }) });
 /** The review of a run: the one named `entry`, or the one that has waited longest. */
 const reviewPage = (runId: string, entry?: string) => WorkbenchRoute.AnnotateRun({ params: { runId }, search: filled({ entry }) });
 export const openRun = (runId: string) => navigatePush(runPage(runId));

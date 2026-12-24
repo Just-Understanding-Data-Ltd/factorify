@@ -1,9 +1,10 @@
 /** The supervisor of a factory: what it does or when it looks next, how to have it look, end it or keep it away, and what it found before. */
+import { MOST_TOLD } from "@factorify/application/control-plane/schemas";
 import { standingSessionId } from "@factorify/sdk/protocol";
 import type { Html } from "effect/ui/html";
 import { Folded } from "@wb/components/shared/folded";
 import { PageLink } from "@wb/components/shared/page-link";
-import { Section } from "@wb/components/shared/section";
+import { Section, SectionNote } from "@wb/components/shared/section";
 import { SettingsRow } from "@wb/components/shared/settings-section";
 import { DayAndTime, FromNow } from "@wb/components/shared/when";
 import { Button } from "@wb/components/ui/button";
@@ -33,13 +34,18 @@ export const SupervisorPanel = <Msg>(h: Html.H<Msg>, { busy, message, now, onEnd
     return Section(
       h,
       { title: "Supervisor" },
-      h.div.class("space-y-1 px-4 py-6 text-center text-xs text-muted-foreground").children(
-        h.p.class("text-sm text-foreground").children("Nobody looks after this factory"),
-        h.p.children("Give it a ", h.code.class("font-mono text-foreground").children("supervisor"), " in its code: an agent that looks at what it makes as often as you say, and puts right what goes wrong."),
+      SectionNote(
+        h,
+        "Nobody looks after this factory",
+        "Give it a ",
+        h.code.class("font-mono text-foreground").children("supervisor"),
+        " in its code: an agent that looks at what it makes as often as you say, and puts right what goes wrong.",
       ),
     );
   }
   const { dot, text, title } = standingInWords(supervision, now);
+  const { length } = message.trim();
+  const isTooLong = length > MOST_TOLD;
   return Section(
     h,
     { title: "Supervisor" },
@@ -57,14 +63,16 @@ export const SupervisorPanel = <Msg>(h: Html.H<Msg>, { busy, message, now, onEnd
       h.p.class("text-xs leading-relaxed text-muted-foreground").children(settingsInWords(settings)),
       Folded(h, { words: "What it is told to look at" }, h.p.class("pt-2 text-xs leading-relaxed break-words whitespace-pre-line text-foreground").children(settings.prompt)),
     ),
-    h.div.class("flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-end sm:px-4").children(
-      Textarea(h, { class: "min-h-9 flex-1 py-1.5", props: { value: message, disabled: busy }, onUpdate: ({ value }) => onType(value) }).attrs({
-        rows: "1",
-        maxlength: "4000",
-        "aria-label": "Message to the supervisor",
-        placeholder: "Tell it something, or leave this empty",
-      }),
-      Button(h, { class: "sm:h-9", props: { disabled: busy || isEnding } }).on("click", onLook).children(message.trim() === "" ? "Look now" : "Send, and look now"),
+    h.div.class("space-y-2 px-3 py-3 sm:px-4").children(
+      h.div.class("flex flex-col gap-2 sm:flex-row sm:items-end").children(
+        Textarea(h, { class: "min-h-9 flex-1 py-1.5", props: { value: message, disabled: busy }, onUpdate: ({ value }) => onType(value) }).attrs({
+          rows: "1",
+          "aria-label": "Message to the supervisor",
+          placeholder: "Tell it something, or leave this empty",
+        }),
+        Button(h, { class: "sm:h-9", props: { disabled: busy || isEnding || isTooLong } }).on("click", onLook).children(length === 0 ? "Look now" : "Send, and look now"),
+      ),
+      isTooLong && h.p.attr("role", "status").class("text-xs text-destructive").children(`This has ${length} characters, and it takes ${MOST_TOLD} at a time.`),
     ),
   );
 };

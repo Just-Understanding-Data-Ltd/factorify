@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 /** Folders untouched for a week are removed: long enough to recover by hand a file that could not be published. */
@@ -6,9 +6,9 @@ export const SCRATCH_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 
 const MAX_DEPTH = 4;
 
-/** Newest modification time anywhere in a folder, to a bounded depth. */
+/** Newest modification time anywhere in a folder, to a bounded depth. A link counts itself: what it leads to may be gone, or be somebody else's. */
 const newestMtimeMs = (path: string, depth: number): number => {
-  const stat = statSync(path);
+  const stat = lstatSync(path);
   if (!stat.isDirectory() || depth >= MAX_DEPTH) return stat.mtimeMs;
   let newest = stat.mtimeMs;
   for (const entry of readdirSync(path)) {

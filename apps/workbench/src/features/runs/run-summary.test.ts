@@ -7,24 +7,12 @@ import { fmtDateTime } from "../../lib/format";
 import { openRun } from "../../lib/routes";
 import type { WorkflowHierarchyData } from "../../lib/types";
 import { button } from "../../testing";
-import { article, entry, olderRunData, waitingRun, workflowRunData } from "../../testing/fixtures";
+import { article, attempt, entry, olderRunData, waitingRun, workflowRunData } from "../../testing/fixtures";
 import { WorkflowDetailPage } from "./workflow-detail-page";
 
 const { attr, inside, tag, text } = Locator;
 const top = tag("header");
 const facts = inside(top, tag("dl"));
-
-/** A worker had run_1 from one time of the day to another, or has it still. */
-const attempt = (number: number, from: string, to: string | null): WorkflowHierarchyData["activities"][number] => {
-  const at = (time: string) => `2026-12-21T${time}:00Z`;
-  return {
-    id: `att_${number}`, run_id: "run_1", stage_id: "facts", activity_name: "attempt", activity_kind: "attempt", attempt: number,
-    status: to === null ? "running" : "completed", worker_id: "studio-1", session_id: null, child_run_id: null, idempotency_key: null,
-    scheduled_at: at(from), started_at: at(from), completed_at: to === null ? null : at(to),
-    duration_ms: to === null ? null : Date.parse(at(to)) - Date.parse(at(from)),
-    input_json: "{}", output_json: null, failure_json: null, cost_millicents: 0, created_at: at(from), updated_at: at(to ?? from),
-  };
-};
 
 describe("the top of a run's page", () => {
   const open = (data: WorkflowHierarchyData) => HtmlScene.start(WorkflowDetailPage, { runId: data.run.id }).loaded("hierarchy", data);
@@ -47,10 +35,21 @@ describe("the top of a run's page", () => {
       .expect(facts).toHaveText(/Time taken\s*25m 0s so far/);
   });
 
+  // It said $0.00, as if the work had been free.
+  it("says that it does not know the cost of what an agent gave no price for, and why", () => {
+    const cost = (cost_millicents: number, ...unpricedProviders: ReadonlyArray<string>) => open({ ...workflowRunData(article, { run: { cost_millicents } }), unpricedProviders }).expect(facts);
+    cost(0, "codex").toHaveText(/Cost\s*Not known\s*Codex \(OpenAI\) does not say what its work costs/);
+    cost(120_000, "codex", "my-own").toHaveText(/Cost\s*At least \$1\.20\s*Codex \(OpenAI\) and my-own do not say what their work costs/);
+    cost(0).toHaveText(/Cost\s*\$0\.00/);
+  });
+
   it("says what a score lacks to pass", () => {
     const scored = (rubric_score: number, blocker_count: number) => open(workflowRunData([], { run: { rubric_score, blocker_count } }));
     scored(72, 0).expect(facts).toHaveText(/Score\s*72 out of 100\s*85 to pass/);
     scored(90, 2).expect(facts).toHaveText(/Score\s*90 out of 100\s*2 blockers/);
+    // Rounded up, it would read as if it had passed.
+    scored(84.96, 0).expect(facts).toHaveText(/Score\s*84\.9 out of 100\s*85 to pass/);
+    scored(64.16, 0).expect(facts).toHaveText(/Score\s*64\.2 out of 100/);
   });
 
   it("says why a run ended without a result", () => {

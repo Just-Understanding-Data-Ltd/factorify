@@ -1,10 +1,12 @@
-/** The fields for the runs that a schedule or a webhook starts: of which factory, in which queue and with which arm. */
+/** What the forms of schedules and webhooks show alike: the name, of which factory the runs are, in which queue and with which arm. */
 import type { Html } from "effect/ui/html";
+import { Input } from "@wb/components/ui/input";
 import { controlClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ANY_ARM, DEFAULT_QUEUE } from "@wb/features/schedules/run-target";
+import { factoryChoices } from "@wb/lib/factory-choice";
 import { WorkbenchRoute } from "@wb/lib/routes";
-import type { BanditArmRow, FactoryRow } from "@wb/lib/types";
+import type { BanditArmRow, FactoryRow, QueueRow } from "@wb/lib/types";
 
 interface Choice {
   readonly value: string;
@@ -16,9 +18,6 @@ const GONE = "(gone)";
 /** The choices, with the chosen one also when there is none of it any more. */
 const withChosen = (choices: ReadonlyArray<Choice>, chosen: string): ReadonlyArray<Choice> =>
   choices.some(({ value }) => value === chosen) ? choices : [...choices, { value: chosen, label: `${chosen} ${GONE}` }];
-
-const factoryChoices = (factories: ReadonlyArray<FactoryRow>): ReadonlyArray<Choice> =>
-  factories.map(({ id, name }) => ({ value: id, label: factories.some((other) => other.id !== id && other.name === name) ? `${name} (${id})` : name }));
 
 /** The arms of a factory that its runs can stay with. A retired one is only shown to who has it. */
 const armChoices = (arms: ReadonlyArray<BanditArmRow>, factoryId: string, chosen: string): ReadonlyArray<Choice> => [
@@ -35,22 +34,43 @@ export const armName = (arms: ReadonlyArray<BanditArmRow>, { factoryId, armId }:
 const Choose = <Msg>(h: Html.H<Msg>, opts: { readonly value: string; readonly choices: ReadonlyArray<Choice>; readonly onPick: (value: string) => Msg }) =>
   NativeSelect(h, { class: `w-full ${controlClass}`, value: opts.value, onChange: ({ value }) => opts.onPick(value) }).children(nativeSelectOptions(h, opts.choices));
 
+/** What has to be known before anything is filled in. */
+export const FormNotice = <Msg>(h: Html.H<Msg>, text: string | undefined) =>
+  text === undefined ? null : h.p.class("rounded-lg bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200").children(text);
+
 /** `factories` is null while they load. */
-export const FactoryField = <Msg>(
+export const FactoryAndName = <Msg>(
   h: Html.H<Msg>,
-  opts: { readonly factories: ReadonlyArray<FactoryRow> | null; readonly factoryId: string; readonly onPick: (factoryId: string) => Msg },
+  opts: {
+    readonly what: "schedule" | "webhook";
+    readonly factories: ReadonlyArray<FactoryRow> | null;
+    readonly factoryId: string;
+    readonly name: string;
+    /** Whether another has this name. */
+    readonly nameTaken: boolean;
+    readonly onPick: (factoryId: string) => Msg;
+    readonly onName: (name: string) => Msg;
+  },
 ) => {
-  const { factories, factoryId, onPick } = opts;
-  return LabelledField(h, { label: "Factory" }, Choose(h, { value: factoryId, choices: factories === null || factoryId === "" ? [] : withChosen(factoryChoices(factories), factoryId), onPick }));
+  const { factories, factoryId, name, onPick } = opts;
+  return h.div.class("grid gap-4 sm:grid-cols-2").children(
+    LabelledField(h, { label: "Factory" }, Choose(h, { value: factoryId, choices: factories === null || factoryId === "" ? [] : withChosen(factoryChoices(factories), factoryId), onPick })),
+    LabelledField(
+      h,
+      { label: "Name", hint: opts.nameTaken ? `Another ${opts.what} has this name too` : undefined },
+      Input(h, { class: controlClass, props: { value: name }, onUpdate: ({ value }) => opts.onName(value) }),
+    ),
+  );
 };
 
-/** `queues` is null while they load. */
+/** Of `queues` only those that take new runs in are offered. They are null while they load. */
 export const QueueField = <Msg>(
   h: Html.H<Msg>,
-  opts: { readonly queues: ReadonlyArray<string> | null; readonly queueId: string; readonly onPick: (queueId: string) => Msg },
+  opts: { readonly queues: ReadonlyArray<QueueRow> | null; readonly queueId: string; readonly onPick: (queueId: string) => Msg },
 ) => {
   const { queues, queueId, onPick } = opts;
-  const choices = [...new Set([DEFAULT_QUEUE, ...(queues ?? [queueId])])].map((id) => ({ value: id, label: id }));
+  const intake = queues?.filter(({ kind }) => kind === "intake").map(({ id }) => id) ?? [queueId];
+  const choices = [...new Set([DEFAULT_QUEUE, ...intake])].map((id) => ({ value: id, label: id }));
   return LabelledField(h, { label: "Queue", hint: "Where its runs wait for a worker" }, Choose(h, { value: queueId, choices: withChosen(choices, queueId), onPick }));
 };
 

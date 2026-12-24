@@ -26,21 +26,28 @@ export const giveName = (partial: string, target: string): void => {
 
 const onDisk = <A>(work: () => A): Effect.Effect<A, string> => Effect.try({ try: work, catch: String });
 
-/**
- * Put a finished file into a folder. `write` fills it under a name that nothing reads and answers with its own `name`,
- * which it gets once it is written through. Of one that fails nothing stays.
- */
+/** Whether a file is one that is not whole yet, or that a kill has left so. */
+export const isPartial = (name: string): boolean => name.startsWith(".") && name.endsWith(".part");
+
+/** Work on a file in `folder` under a name that nothing reads. What still has that name at the end is removed. */
+export const withPartial = <A, E>(folder: string, work: (partial: string) => Effect.Effect<A, E>): Effect.Effect<A, E> =>
+  Effect.suspend(() => {
+    const partial = join(folder, `.${randomUUID()}.part`);
+    return work(partial).pipe(Effect.ensuring(Effect.ignore(onDisk(() => rmSync(partial, { force: true })))));
+  });
+
+/** Put a finished file into a folder. `write` fills it and answers with its `name`, which it gets once it is written through. */
 export const keepFile = <A extends { readonly name: string }, E>(
   folder: string,
   write: (partial: string) => Effect.Effect<A, E>,
-): Effect.Effect<A & { readonly path: string }, E | string> => {
-  const partial = join(folder, `.${randomUUID()}.part`);
-  return Effect.gen(function* () {
-    yield* onDisk(() => mkdirSync(folder, { recursive: true }));
-    const file = yield* write(partial);
-    const path = join(folder, file.name);
-    yield* writeThrough(partial);
-    yield* onDisk(() => giveName(partial, path));
-    return { ...file, path };
-  }).pipe(Effect.ensuring(Effect.ignore(onDisk(() => rmSync(partial, { force: true })))));
-};
+): Effect.Effect<A & { readonly path: string }, E | string> =>
+  withPartial(folder, (partial) =>
+    Effect.gen(function* () {
+      yield* onDisk(() => mkdirSync(folder, { recursive: true }));
+      const file = yield* write(partial);
+      const path = join(folder, file.name);
+      yield* writeThrough(partial);
+      yield* onDisk(() => giveName(partial, path));
+      return { ...file, path };
+    }),
+  );

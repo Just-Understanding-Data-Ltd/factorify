@@ -5,7 +5,7 @@
  */
 import { createReadStream } from "node:fs";
 import type { ServerResponse } from "node:http";
-import { Readable } from "node:stream";
+import { pipeline, Readable } from "node:stream";
 import { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { Effect } from "effect";
 import {
@@ -37,15 +37,15 @@ const sendText = (res: ServerResponse, contentType: string, text: string): void 
   res.end(text);
 };
 
-/** Pipe a body stream to the response; a read error after the headers aborts the response. */
+/** Sends a body. When either side ends early, so does the other. */
 const pipeBody = (res: ServerResponse, stream: Readable): void => {
-  stream.on("error", () => {
-    if (!res.headersSent) res.writeHead(502, BASE_SECURITY_HEADERS);
-    res.destroy();
-  });
-  res.on("close", () => stream.destroy());
-  stream.pipe(res);
+  // A player that seeks drops its request, often before R2 has answered it.
+  if (res.destroyed) stream.destroy();
+  else pipeline(stream, res, () => undefined);
 };
+
+/** How much may wait for a reader of the live events. One that has stopped reading would have everything that happens kept for it. */
+const MAX_UNREAD_BYTES = 8 * 1024 * 1024;
 
 /** Server-sent events: every bus event, with keep-alive pings, until either side closes. */
 const streamEvents = (ctx: HttpCtx, deps: TransportDeps): void => {
@@ -55,6 +55,10 @@ const streamEvents = (ctx: HttpCtx, deps: TransportDeps): void => {
     "Cache-Control": "no-cache, no-transform",
     Connection: "keep-alive",
   });
+  if (ctx.req.method === "HEAD") {
+    ctx.res.end();
+    return;
+  }
   deps.activeSseResponses.add(ctx.res);
   let cleaned = false;
   let keepAlive: ReturnType<typeof setInterval> | undefined;
@@ -81,6 +85,8 @@ const streamEvents = (ctx: HttpCtx, deps: TransportDeps): void => {
     }
     try {
       ctx.res.write(chunk);
+      // Whoever reads on finds the stream ended, connects again and asks for what it missed.
+      if (ctx.res.writableLength > MAX_UNREAD_BYTES) ctx.res.destroy();
     } catch {
       cleanup();
     }
@@ -104,40 +110,31 @@ const streamEvents = (ctx: HttpCtx, deps: TransportDeps): void => {
   ctx.res.on("error", cleanup);
 };
 
+/** The part that was asked for is past the end of the file, as after a seek too far, which a player handles itself. */
+const sendNoSuchPart = (res: ServerResponse, contentRange: string | null | undefined): void => {
+  res.writeHead(416, { ...BASE_SECURITY_HEADERS, ...(contentRange ? { "Content-Range": contentRange } : {}) });
+  res.end();
+};
+
 /** Stream a stored file from local disk or R2 with HTTP Range (206/416) and a strict MIME allowlist. */
 export const sendArtifact = (ctx: HttpCtx, mimeType: string, source: ArtifactSource): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
-    const isHead = ctx.method === "HEAD";
+    const isHead = ctx.req.method === "HEAD";
     const rangeHeader = ctx.req.headers.range;
     const mimeHeaders = safeArtifactHeaders(mimeType);
 
     if (source.kind === "local") {
       const range = parseByteRange(rangeHeader, source.size);
-      if (range.kind === "unsatisfiable") {
-        ctx.res.writeHead(416, { ...BASE_SECURITY_HEADERS, "Content-Range": `bytes */${source.size}` });
-        ctx.res.end();
-        return;
-      }
-      ctx.res.writeHead(range.kind === "partial" ? 206 : 200, {
+      if (range.kind === "unsatisfiable") return sendNoSuchPart(ctx.res, `bytes */${source.size}`);
+      const part = range.kind === "partial" ? { start: range.start, end: range.end } : undefined;
+      ctx.res.writeHead(part ? 206 : 200, {
         ...mimeHeaders,
-        ...(range.kind === "partial"
-          ? {
-              "Content-Length": String(range.end - range.start + 1),
-              "Content-Range": `bytes ${range.start}-${range.end}/${source.size}`,
-            }
-          : { "Content-Length": String(source.size) }),
+        "Content-Length": String(part ? part.end - part.start + 1 : source.size),
+        ...(part ? { "Content-Range": `bytes ${part.start}-${part.end}/${source.size}` } : {}),
         "Accept-Ranges": "bytes",
       });
-      if (isHead) {
-        ctx.res.end();
-        return;
-      }
-      pipeBody(
-        ctx.res,
-        range.kind === "partial"
-          ? createReadStream(source.path, { start: range.start, end: range.end })
-          : createReadStream(source.path),
-      );
+      if (isHead) ctx.res.end();
+      else pipeBody(ctx.res, createReadStream(source.path, part));
       return;
     }
 
@@ -150,16 +147,8 @@ export const sendArtifact = (ctx: HttpCtx, mimeType: string, source: ArtifactSou
       }).pipe(Effect.mapError((e) => refuse("external_error", e.message)));
       if (upstream.status !== 200 && upstream.status !== 206) {
         void upstream.body?.cancel().catch(() => undefined);
-        // A seek past the end is the player's to handle; only a missing object is a 404, and
-        // R2 auth or availability errors are server-side failures.
-        if (upstream.status === 416) {
-          ctx.res.writeHead(416, {
-            ...BASE_SECURITY_HEADERS,
-            ...(upstream.contentRange ? { "Content-Range": upstream.contentRange } : {}),
-          });
-          ctx.res.end();
-          return;
-        }
+        if (upstream.status === 416) return sendNoSuchPart(ctx.res, upstream.contentRange);
+        // R2 that refuses or cannot be reached is a failure of the server, and not a missing file.
         return yield* refuse(upstream.status === 404 ? "not_found" : "external_error", `R2 object returned HTTP ${upstream.status}`);
       }
       ctx.res.writeHead(upstream.status, {
@@ -184,24 +173,25 @@ export const sendArtifact = (ctx: HttpCtx, mimeType: string, source: ArtifactSou
 export const handleTransportRoute = (ctx: HttpCtx, deps: TransportDeps): Effect.Effect<boolean, ControlPlaneError> =>
   Effect.gen(function* () {
     const { method, pathname } = ctx;
-    if (method === "GET" && pathname === "/v1/openapi.json") {
+    if (method !== "GET") return false;
+    if (pathname === "/v1/openapi.json") {
       sendJson(ctx.res, 200, buildOpenApiSpec());
       return true;
     }
-    if (method === "GET" && (pathname === "/v1/docs" || pathname === "/v1/docs/")) {
+    if (pathname === "/v1/docs" || pathname === "/v1/docs/") {
       sendText(ctx.res, "text/html; charset=utf-8", renderInteractiveDocsHtml());
       return true;
     }
-    if (method === "GET" && pathname === "/v1/docs/worker-api.md") {
+    if (pathname === "/v1/docs/worker-api.md") {
       sendText(ctx.res, "text/markdown; charset=utf-8", renderWorkerApiMarkdown());
       return true;
     }
-    if (method === "GET" && pathname === "/v1/events") {
+    if (pathname === "/v1/events") {
       streamEvents(ctx, deps);
       return true;
     }
     const artifactMatch = /^\/v1\/artifacts\/([^/]+)\/([^/]+)$/.exec(pathname);
-    if ((method === "GET" || method === "HEAD") && artifactMatch) {
+    if (artifactMatch) {
       const runId = yield* safeDecodePathSegment(artifactMatch[1] ?? "", "runId");
       const filename = yield* safeDecodePathSegment(artifactMatch[2] ?? "", "filename");
       const { mimeType, source } = yield* locateRunArtifact(deps, runId, filename);
@@ -209,7 +199,7 @@ export const handleTransportRoute = (ctx: HttpCtx, deps: TransportDeps): Effect.
       return true;
     }
     const comparedMatch = /^\/v1\/comparisons\/([^/]+)\/files\/([ab])\/(\d{1,6})$/.exec(pathname);
-    if ((method === "GET" || method === "HEAD") && comparedMatch) {
+    if (comparedMatch) {
       const comparisonId = yield* safeDecodePathSegment(comparedMatch[1] ?? "", "comparisonId");
       const { mimeType, source } = yield* locateComparedFile(deps, { comparisonId, side: comparedMatch[2] === "a" ? "a" : "b", n: Number(comparedMatch[3]) });
       yield* sendArtifact(ctx, mimeType, source);

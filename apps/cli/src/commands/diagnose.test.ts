@@ -1,6 +1,7 @@
 /** What the diagnosis and the status look like in a terminal, from a real control plane. */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { exampleVerticals } from "@factorify/control-plane/testing";
 import { expect, it } from "vitest";
 import { parseJson, tempDir } from "@factorify/testing/testing";
 import { runFactorifyCli } from "../factorify-cli";
@@ -56,6 +57,24 @@ it("goes over the whole system, marks what needs doing, and ends with 1 until it
   expect(broken.stdout).toContain("!!  No worker is registered, so no run is carried out.\n    To do: Start one: pnpm factorify worker start\n");
   // The page and the backup are missing too.
   expect(lines.at(-2)).toBe("4 things to do.");
+});
+
+it("says which vertical did not load, in the diagnosis and in the status", async () => {
+  const verticalsDir = exampleVerticals();
+  mkdirSync(join(verticalsDir, "films"));
+  writeFileSync(join(verticalsDir, "films", "index.mjs"), 'throw new Error("There is no key");');
+  const cp = await open({ verticalsDir });
+  const told = [
+    "!!  When the control plane started, 1 part of the verticals could not be used.",
+    "      Failed to load vertical plugin films: There is no key",
+    "    To do: Put it right, see that pnpm factorify verticals finds nothing wrong, and restart the control plane.",
+    "",
+  ].join("\n");
+  for (const [command, code] of [["diagnose", 1], ["status", 0]] as const) {
+    const { exitCode, stdout } = await cp.cli(command);
+    expect(stdout).toContain(told);
+    expect(exitCode).toBe(code);
+  }
 });
 
 it("ends with 0 once nothing needs doing", async () => {

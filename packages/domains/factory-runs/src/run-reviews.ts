@@ -2,21 +2,21 @@
  * Judging a run: what a person is shown of it, and what they say about it outside a review. Their answer to
  * a review that waits goes through its approval gate (approval-gates.ts), which moves the run on.
  */
-import { and, asc, eq, ne, sql } from "drizzle-orm";
-import { type Effect, Option, Schema } from "effect";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { Array as Arr, type Effect, Option, Schema } from "effect";
 import { insertAnnotation } from "@domains/annotations";
-import { type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
 import { answerIn, criteriaIn, isNote, type ReviewFile, type ReviewStep, type ReviewSubject, type RunEntry } from "@factorify/sdk/protocol";
 import { rewindTargetOf } from "./approval-gates";
-import { runAiPassed } from "./control-plane-runs";
+import { runAiPassed, RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
 import { artifactUrl } from "./published-file";
-import { entryWait, listRunEntries, liveEntries, placesToGoBack } from "./run-entries";
+import { asEntryRow, entryWait, listRunEntries, LIVE_ENTRY, liveEntries, placesToGoBack } from "./run-entries";
 import { MEDIA_PROBE_ENRICHER } from "./run-enrichments";
 import { findRunRow } from "./run-list";
 import type { RunRemark } from "./run-requests";
 import { isTerminalRunStatus } from "./run-status";
 import { runInput } from "./run-version-pin";
-import { approvalGates, artifacts, factoryRuns, runEnrichments } from "./schema";
+import { approvalGates, artifacts, factoryRuns, runEnrichments, workflowJournal } from "./schema";
 
 /** What a run that is judged has to show. */
 export type RunUnderReview = Omit<ReviewSubject, "annotations" | "settings" | "compareWith" | "stillMaking">;
@@ -30,6 +30,37 @@ export const waitingGate = (db: ControlPlaneSqlite, runId: string, entry?: strin
     .orderBy(asc(approvalGates.created_at), asc(sql`rowid`))
     .limit(1)
     .get();
+
+/** The reviews that wait for a person, the longest first, each with where it may send its run back to. */
+const waitingReviews = (db: ControlPlaneSqlite, factoryId: string | undefined) => {
+  const reviews = db
+    .select({
+      approvalId: approvalGates.id,
+      review: approvalGates.gate_id,
+      runId: approvalGates.run_id,
+      title: factoryRuns.title,
+      factoryId: approvalGates.factory_id,
+      score: factoryRuns.rubric_score,
+      passMark: sql.raw(RUN_PASS_THRESHOLD_SQL).mapWith(Number),
+      blockers: sql`COALESCE(${factoryRuns.blocker_count}, 0)`.mapWith(Number),
+      since: approvalGates.created_at,
+    })
+    .from(approvalGates)
+    .innerJoin(factoryRuns, eq(factoryRuns.id, approvalGates.run_id))
+    // A run that went on without its answer takes none any more.
+    .where(and(eq(approvalGates.status, "pending"), eq(factoryRuns.status, "waiting-human-review"), factoryId === undefined ? undefined : eq(approvalGates.factory_id, factoryId)))
+    .orderBy(asc(approvalGates.created_at), asc(sql`${approvalGates}.rowid`))
+    .all();
+  const { run_id, activity_name, kind, started_seq, finished_seq, wait_json } = workflowJournal;
+  const waiting = db.select({ id: approvalGates.run_id }).from(approvalGates).where(eq(approvalGates.status, "pending"));
+  // Without what each step gave, which can be megabytes.
+  const entries = db.select({ run_id, activity_name, kind, started_seq, finished_seq, wait_json }).from(workflowJournal).where(and(inArray(run_id, waiting), LIVE_ENTRY)).orderBy(asc(started_seq)).all();
+  const byRun = Arr.groupBy(entries.flatMap((row) => asEntryRow(row) ?? []), (entry) => entry.run_id);
+  return reviews.map((review) => {
+    const live = byRun[review.runId] ?? [];
+    return { ...review, steps: placesToGoBack(live), goesBackTo: rewindTargetOf(live, review.review) ?? null };
+  });
+};
 
 /** What the run has finished, in order, without what it waited for and what a step only noted. */
 const reviewSteps = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<ReviewStep> =>
@@ -191,6 +222,9 @@ export const makeRunReviews = (db: ControlPlaneSqlite) => ({
   /** Everything a person needs to judge a run, by the review of that name when one is given, or undefined when there is no such run. */
   subject: (runId: string, entry?: string): Effect.Effect<RunUnderReview | undefined, ControlPlaneError> =>
     inTransaction(db, (tx) => findRunUnderReview(tx, runId, entry), "deferred"),
+
+  /** Every review that waits, of one factory or of all. */
+  waiting: (factoryId?: string) => attempt("all", () => waitingReviews(db, factoryId)),
 });
 
 export type RunReviews = ReturnType<typeof makeRunReviews>;

@@ -4,8 +4,9 @@
  * person starts again. A supervisor starts what it stopped itself, and when it changed the code meanwhile, only once
  * a run that was made again shows that the change holds (INV-DISPATCH-095 to 098).
  */
-import { isTerminalRunStatus, runStatus } from "@domains/factory-runs";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { isTerminalRunStatus, lastSentBackBy, runStatus } from "@domains/factory-runs";
+import { factoryEvents } from "@domains/factory-runs/schema";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import type { FactoryStop } from "./factory-schema";
 import { factoryStops } from "./schema";
@@ -57,6 +58,27 @@ export const isHeldBy = (stop: FactoryStopRow, run: { readonly id: string; reado
   return free === null || (run.id !== free && run.root_run_id !== free);
 };
 
+/** As much of a commit's hash as names it to a person. */
+const SHORT_SHA = 12;
+
+/** What a supervisor says that it changed, with where that is. */
+export const changeInWords = ({ changed, commit }: { readonly changed: string; readonly commit?: string | null | undefined }): string =>
+  commit === undefined || commit === null ? changed : `${changed.replace(/\.$/, "")} (commit ${commit.slice(0, SHORT_SHA)})`;
+
+/** What a launch had changed already when it stops the factory, and the run that it sent back since. That change is to be shown to hold as well. */
+const changedBefore = (db: ControlPlaneSqlite, factoryId: string, launchId: string): Pick<FactoryStopRow, "changed" | "trial_run_id"> => {
+  const said = (field: "changed" | "commit") => sql`json_extract(${factoryEvents.payload_json}, ${`$.${field}`})`;
+  const changes = db
+    .select({ at: factoryEvents.occurred_at, changed: said("changed").mapWith(String), commit: said("commit").mapWith(String) })
+    .from(factoryEvents)
+    .where(and(eq(factoryEvents.run_id, launchId), eq(factoryEvents.event_type, "supervisor_change_loaded")))
+    .orderBy(asc(factoryEvents.occurred_at), asc(sql`rowid`))
+    .all();
+  const last = changes.at(-1);
+  if (last === undefined) return { changed: null, trial_run_id: null };
+  return { changed: changes.map(changeInWords).join("\n"), trial_run_id: lastSentBackBy(db, factoryId, "supervisor", last.at) ?? null };
+};
+
 /**
  * Stop a factory. One that is stopped already stays in the stop it is in, and a person's word goes over the
  * supervisor's: the stop is theirs from then on. Joins the caller's transaction.
@@ -68,7 +90,8 @@ export const stopFactory = (
   const who = { stopped_by: actor.by, stopped_by_run: actor.by === "supervisor" ? actor.runId : null };
   const open = openStop(db, factoryId);
   if (open === undefined) {
-    const stop: FactoryStopRow = { id: newId("stp"), factory_id: factoryId, reason, ...who, stopped_at: at, started_by: null, started_at: null, changed: null, trial_run_id: null };
+    const before = actor.by === "supervisor" ? changedBefore(db, factoryId, actor.runId) : { changed: null, trial_run_id: null };
+    const stop: FactoryStopRow = { id: newId("stp"), factory_id: factoryId, reason, ...who, stopped_at: at, started_by: null, started_at: null, ...before };
     db.insert(factoryStops).values(stop).run();
     return { isNew: true, stop };
   }

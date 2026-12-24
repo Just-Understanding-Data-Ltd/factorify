@@ -21,9 +21,9 @@ export interface ExecutionOutcome {
 }
 
 export interface WorkerRuntimeConfig {
-  readonly media?: ReadonlyArray<MediaProvider>;
+  readonly media?: ReadonlyArray<MediaProvider> | undefined;
   /** Where files are published, when this worker has its own way into R2. */
-  readonly r2?: R2S3Config;
+  readonly r2?: R2S3Config | undefined;
   /** The control plane's artifacts folder, when this worker shares its disk: where files go without R2. */
-  readonly artifactsRoot?: string;
+  readonly artifactsRoot?: string | undefined;
 }

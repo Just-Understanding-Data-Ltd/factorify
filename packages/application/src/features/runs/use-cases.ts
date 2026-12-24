@@ -5,11 +5,11 @@
  */
 import { Effect } from "effect";
 import { artifactUrl, firstDivergence } from "@domains/factory-runs";
-import { newHexId } from "@factorify/runtime";
+import { unpricedProviders } from "@domains/spend";
+import { attempt, newHexId } from "@factorify/runtime";
 import type { ReviewSubject } from "@factorify/sdk/protocol";
 import { storeRunBytes } from "../../workflows/artifacts";
 import { diagnoseRun as diagnose } from "../../workflows/diagnosis/run-diagnosis";
-import { waitingReviews } from "../../workflows/diagnosis/waiting-reviews";
 import type { ControlPlaneError } from "../../platform/schemas";
 import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";
 import { resumeRunFromStage } from "../../workflows/workflow-engine";
@@ -64,6 +64,7 @@ export const getRunHierarchy = useCase({
       const filter = { sessionId };
       const factory = yield* deps.factoryDefinitions.find(run.factory_id);
       const arm = yield* deps.arms.find(run.factory_id, run.arm_id);
+      const unpriced = yield* attempt("all", () => unpricedProviders(deps.db.orm, { runId }));
       const breadcrumb = yield* deps.runHierarchy.breadcrumb(runId);
       const childrenTree = yield* deps.runHierarchy.childrenTree(runId);
       const activities = yield* deps.runHierarchy.listActivities(runId);
@@ -80,6 +81,7 @@ export const getRunHierarchy = useCase({
         run,
         ...(factory ? { factoryName: factory.name } : {}),
         ...(arm ? { armSlug: arm.slug } : {}),
+        ...(unpriced.length > 0 ? { unpricedProviders: unpriced } : {}),
         breadcrumb,
         childrenTree,
         activities,
@@ -130,8 +132,8 @@ export const diagnoseRun = useCase({
 
 export const listWaitingReviews = useCase({
   ...contract.listWaitingReviews,
-  deps: ["db", "dispatch", "workflow"],
-  run: (deps, { factoryId }) => waitingReviews(deps, factoryId),
+  deps: ["runReviews"],
+  run: (deps, { factoryId }) => deps.runReviews.waiting(factoryId).pipe(Effect.map((reviews) => ({ reviews }))),
 });
 
 export const spawnChildRun = useCase({

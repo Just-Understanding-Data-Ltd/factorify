@@ -10,7 +10,7 @@ import type { ServerResponse } from "node:http";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Schema, Struct } from "effect";
 import {
   type ControlPlaneDeps,
   type ControlPlaneError,
@@ -65,9 +65,10 @@ export const makeUseCaseMcp = (
   tokens: ControlPlaneTokens,
   runPromise: <A>(effect: Effect.Effect<A>) => Promise<A>,
 ) => {
-  const tools = deriveControlPlaneMcpTools();
+  const derived = deriveControlPlaneMcpTools();
+  const tools = derived.map(Struct.omit(["useCaseId"]));
   const routes = new Map(
-    tools.flatMap((tool) => {
+    derived.flatMap((tool) => {
       const useCase = useCases.find((candidate) => candidate.id === tool.useCaseId);
       const entry = findCatalogEntry(tool.useCaseId);
       return useCase && entry ? [[tool.name, { useCase, entry }] as const] : [];
@@ -95,16 +96,7 @@ export const makeUseCaseMcp = (
 
   const serve = async (ctx: HttpCtx): Promise<void> => {
     const server = new Server({ name: "factorify-control-plane", version: "0.1.0" }, { capabilities: { tools: {} } });
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: tools.map(({ name, title, description, inputSchema, outputSchema, annotations }) => ({
-        name,
-        title,
-        description,
-        inputSchema,
-        outputSchema,
-        annotations,
-      })),
-    }));
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
     server.setRequestHandler(CallToolRequestSchema, ({ params }) => callTool(params.name, params.arguments ?? {}, ctx.authHeader));
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     await server.connect(transport);

@@ -3,28 +3,30 @@
  * and removal. Claiming and lease reclaim run inside the caller's transaction on factory_runs
  * and use the free functions here for the worker side.
  */
-import { and, asc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { type Effect, Option, Schema } from "effect";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite, countOf, decodeStrings, inTransaction } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, countOf, inTransaction, parseStrings } from "@factorify/runtime";
 import { workers } from "./schema";
 import type { WorkerHeartbeatInput, WorkerRegisterInput } from "./worker-inputs";
 import { WorkerLoadSchema } from "./worker-load";
 import type { Worker } from "./worker-schema";
 
-export type WorkerStatus = Worker["status"];
+type WorkerStatus = Worker["status"];
 
-export interface WorkerRegistration extends Omit<WorkerRegisterInput, "instanceId"> {
+interface WorkerRegistration extends Omit<WorkerRegisterInput, "instanceId"> {
   /** The process that registers. Another one keeps the name while it was heard since `heardSince`. */
   readonly instance?: { readonly id: string; readonly heardSince: string } | undefined;
 }
 
-export type WorkerBeat = Omit<WorkerHeartbeatInput, "instanceId">;
+type WorkerBeat = Omit<WorkerHeartbeatInput, "instanceId">;
 
 const decodeLoad = Schema.decodeUnknownOption(Schema.fromJsonString(WorkerLoadSchema));
 
 /** What claim checks about a worker: its registration and how many leases it already holds. */
 export interface WorkerClaimProfile {
   readonly status: WorkerStatus;
+  /** The process that it is; null when it does not say. */
+  readonly instanceId: string | null;
   /** The capabilities it registered: the only ones claim trusts. */
   readonly capabilities: ReadonlyArray<string>;
   /** The typed workflows it registered, each `name@version`. */
@@ -42,6 +44,7 @@ export const workerClaimProfile = (db: ControlPlaneSqlite, workerId: string): Wo
   const worker = db
     .select({
       status: workers.status,
+      instance_id: workers.instance_id,
       capabilities_json: workers.capabilities_json,
       workflows_json: workers.workflows_json,
       max_concurrency: workers.max_concurrency,
@@ -52,12 +55,22 @@ export const workerClaimProfile = (db: ControlPlaneSqlite, workerId: string): Wo
   if (!worker) return undefined;
   return {
     status: worker.status,
-    capabilities: Option.getOrElse(decodeStrings(worker.capabilities_json), () => []),
-    workflows: Option.getOrElse(decodeStrings(worker.workflows_json), () => []),
+    instanceId: worker.instance_id,
+    capabilities: parseStrings(worker.capabilities_json),
+    workflows: parseStrings(worker.workflows_json),
     maxConcurrency: worker.max_concurrency,
     runningLeases: countOf(db, sql`SELECT COUNT(*) AS n FROM factory_runs WHERE leased_by_worker = ${workerId} AND status = 'running'`),
   };
 };
+
+/** All registered workers, also those that are away for now: which process each is, if it says so, and its workflows, each as `name@version`. */
+export const workerProcesses = (db: ControlPlaneSqlite) =>
+  db
+    .select({ workerId: workers.worker_id, instanceId: workers.instance_id, workflows: workers.workflows_json })
+    .from(workers)
+    .orderBy(asc(workers.worker_id))
+    .all()
+    .map(({ workflows, ...worker }) => ({ ...worker, workflows: parseStrings(workflows) }));
 
 /** The online workers that list this workflow, as `name@version`, and this capability, by their ids. */
 export const workersOffering = (db: ControlPlaneSqlite, { workflow, capability }: { readonly workflow: string; readonly capability: string }): ReadonlyArray<string> =>
@@ -67,17 +80,10 @@ export const workersOffering = (db: ControlPlaneSqlite, { workflow, capability }
     .where(eq(workers.status, "online"))
     .orderBy(asc(workers.worker_id))
     .all()
-    .flatMap(({ id, capabilities, workflows }) =>
-      Option.exists(decodeStrings(capabilities), (names) => names.includes(capability)) && Option.exists(decodeStrings(workflows), (names) => names.includes(workflow)) ? [id] : [],
-    );
+    .flatMap(({ id, capabilities, workflows }) => (parseStrings(capabilities).includes(capability) && parseStrings(workflows).includes(workflow) ? [id] : []));
 
 /** Whether any registered worker lists this workflow, as `name@version`, also one that is away for now. */
-export const someWorkerHas = (db: ControlPlaneSqlite, workflow: string): boolean =>
-  db
-    .select({ workflows: workers.workflows_json })
-    .from(workers)
-    .all()
-    .some((worker) => Option.exists(decodeStrings(worker.workflows), (names) => names.includes(workflow)));
+export const someWorkerHas = (db: ControlPlaneSqlite, workflow: string): boolean => workerProcesses(db).some(({ workflows }) => workflows.includes(workflow));
 
 /**
  * The workers that still count as live (online or draining) but last beat before `cutoff`.
@@ -91,9 +97,17 @@ export const staleWorkerIds = (db: ControlPlaneSqlite, cutoff: string): Readonly
     .all()
     .map((row) => row.worker_id);
 
-/** Mark a worker offline. Joins the caller's transaction. */
+/** Count the workers that were heard of later than now, by a clock that was ahead, as heard of now. Joins the caller's transaction. */
+export const putBackHeartbeats = (db: ControlPlaneSqlite, now: string): void => {
+  db.update(workers).set({ last_heartbeat_at: now }).where(gt(workers.last_heartbeat_at, now)).run();
+};
+
+/** Whether it was drained and not resumed since, also when it went offline after that. */
+const IS_DRAINED = sql`(${workers.status} = 'draining' OR ${workers.drained})`;
+
+/** Mark a worker offline, and remember whether it was drained. Joins the caller's transaction. */
 export const markWorkerOffline = (db: ControlPlaneSqlite, workerId: string): void => {
-  db.update(workers).set({ status: "offline" }).where(eq(workers.worker_id, workerId)).run();
+  db.update(workers).set({ status: "offline", drained: IS_DRAINED }).where(eq(workers.worker_id, workerId)).run();
 };
 
 /** Delete a worker. Joins the caller's transaction. */
@@ -113,8 +127,8 @@ export const registeredByAnother = (db: ControlPlaneSqlite, workerId: string, in
     .where(and(eq(workers.worker_id, workerId), ne(workers.instance_id, instanceId)))
     .get() !== undefined;
 
-/** Online, unless an operator drained it. */
-const KEEP_DRAINING = sql`CASE WHEN ${workers.status} = 'draining' THEN 'draining' ELSE 'online' END`;
+/** Online, unless an operator drained it (INV-DISPATCH-099). */
+const KEEP_DRAINING = sql`CASE WHEN ${IS_DRAINED} THEN 'draining' ELSE 'online' END`;
 
 /** The worker registry service on the control-plane database. */
 export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
@@ -145,7 +159,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
         .values({ worker_id: input.workerId, ...refreshed, in_flight: 0, cwnd: 1, registered_at: ts })
         .onConflictDoUpdate({
           target: workers.worker_id,
-          set: input.refresh ? { ...refreshed, status: KEEP_DRAINING } : { ...refreshed, load_json: null },
+          set: input.refresh ? { ...refreshed, status: KEEP_DRAINING } : { ...refreshed, drained: false, load_json: null },
           ...(free ? { setWhere: free } : {}),
         })
         .run();
@@ -153,7 +167,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
     }),
 
   /**
-   * Record a heartbeat: the worker is online again unless it is draining, and its measurements are
+   * Record a heartbeat: the worker is online again unless it is drained, and its measurements are
    * updated. False when the worker, or this process of it, is not registered, in which case nothing
    * is recorded.
    */
@@ -197,7 +211,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
     attempt("get", () =>
       db
         .update(workers)
-        .set({ status: sql`CASE WHEN ${workers.status} = 'draining' THEN 'online' ELSE ${workers.status} END` })
+        .set({ drained: false, status: sql`CASE WHEN ${workers.status} = 'draining' THEN 'online' ELSE ${workers.status} END` })
         .where(eq(workers.worker_id, workerId))
         .returning({ status: workers.status })
         .get()?.status,

@@ -7,4 +7,4 @@ export * from "./platform/calendar";
 export * from "./platform/live-event-names";
 export { BUILT_IN_FACTORIES, PROPOSAL_FACTORY_ID, SUPERVISOR_FACTORY_ID } from "@domains/factory-runs/api";
 export { waitsForYou } from "@domains/audit/api";
-export { DEFAULT_TRIES } from "@factorify/supervisor/launch";
+export { DEFAULT_TRIES, MOST_TOLD } from "@factorify/supervisor/launch";

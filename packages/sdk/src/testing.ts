@@ -11,7 +11,7 @@
  * factory says and no run used, `neverUsed(editorial)` tells at the end.
  */
 import type { MediaKind, MediaRequest } from "@factorify/media-core";
-import { type Duration, Effect, Schema } from "effect";
+import { Duration, Effect, Schema } from "effect";
 import { choiceOf } from "./settings";
 import { runWorkflow } from "./engine";
 import { armNamed, type Factory } from "./factory";
@@ -20,7 +20,7 @@ import { type AgentAsk, type AgentReply, type CommandRun, JournalError, type Run
 import { type MemoryEntry, memoryRun, type MemoryRunOptions } from "./memory-run";
 import { watch } from "./never-used";
 import { whatItShares } from "./plugin";
-import { type Artifact, type ComparedResult, DEFAULT_REVIEW_SETTINGS, type EntryError, type EntryKind, type EntryOutcome, type Remarks, type ReviewSettings, type ReviewSubject } from "./protocol";
+import { type Artifact, type ComparedResult, DEFAULT_PASS_MARK, DEFAULT_REVIEW_SETTINGS, type EntryError, type EntryKind, type EntryOutcome, type Remarks, type ReviewSettings, type ReviewSubject } from "./protocol";
 import type { CompareProps } from "./review/compare";
 import type { ReviewProps } from "./review/page";
 import { waitForSignal } from "./wait";
@@ -143,6 +143,7 @@ export interface WorkflowTest<O> {
   /** End a child run with what it produced. */
   readonly finishChild: (name: string, value: Schema.Json) => Effect.Effect<TestState<O>>;
   readonly failChild: (name: string, error: EntryError) => Effect.Effect<TestState<O>>;
+  /** Let time pass. Every timer rings when it is due, also one that the run sets meanwhile. */
   readonly passTime: (duration: Duration.Input) => Effect.Effect<TestState<O>>;
   /** Run a failed run again from what finished. */
   readonly rerun: Effect.Effect<TestState<O>>;
@@ -213,7 +214,17 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
         }),
       finishChild: (name, value) => answer(name, { ok: true, value }),
       failChild: (name, error) => answer(name, { ok: false, error }),
-      passTime: (duration) => after(() => memory.passTime(duration)),
+      passTime: (duration) =>
+        Effect.gen(function* () {
+          let left = Duration.toMillis(duration);
+          // From one timer to the next, since what the run does then may set another.
+          for (;;) {
+            const next = memory.untilNextTimer();
+            if (next === undefined || next > left) return yield* after(() => memory.passTime(left));
+            yield* after(() => memory.passTime(next));
+            left -= next;
+          }
+        }),
       rerun: after(memory.rerun),
     };
   });
@@ -277,7 +288,7 @@ export interface Replayed {
 const THE_END = "the-end-of-the-replay";
 
 /** Replay what a run has done through changed code, to see before a deploy whether that code still fits it. Carries nothing out. */
-export const replayRun = (workflow: AnyWorkflow, { input, entries, passMark = 80, ...more }: RunHistory): Effect.Effect<Replayed> =>
+export const replayRun = (workflow: AnyWorkflow, { input, entries, passMark = DEFAULT_PASS_MARK, ...more }: RunHistory): Effect.Effect<Replayed> =>
   Effect.gen(function* () {
     let found: Replayed = { fits: true };
     const stop = new JournalError({ reason: "lease_lost", message: "The replay is over" });

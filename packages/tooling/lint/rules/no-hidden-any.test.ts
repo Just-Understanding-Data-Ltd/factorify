@@ -1,17 +1,13 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./no-hidden-any.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-const root = process.cwd();
 const filename = resolve(root, "packages/domains/notes/src/service.ts");
 const valid = (code: string) => ({ filename, code });
 const invalid = (code: string, message: string | RegExp, errors = 1) => ({ filename, code, errors: Array.from({ length: errors }, () => ({ message })) });
 const decode = /Schema\.decodeEffect\(Schema\.fromJsonString\(TheSchema\)\)\(text\)/;
 
-new RuleTester({ cwd: root }).run("no-hidden-any", rule, {
+tester.run("no-hidden-any", rule, {
   valid: [
     valid("const read = Schema.decodeEffect(Schema.fromJsonString(Note))(await response.text());"),
     // On its own line nothing takes the value.

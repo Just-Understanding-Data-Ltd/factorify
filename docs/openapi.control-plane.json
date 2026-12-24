@@ -3,7 +3,7 @@
   "info": {
     "title": "Factorify Control Plane & Worker API",
     "version": "1.0.0",
-    "description": "Auto-generated directly from Factorify Effect 4.2.1 runtime Schemas. Covers outbound worker lifecycle, TCP AIMD backpressure, lease fencing, keyset-paginated runs, W3C spans, standardized instrumentation events, DurableDeferred approvals, and immutable audit logs."
+    "description": "Everything that operators, workers and webhook senders can ask of a control plane."
   },
   "servers": [
     {
@@ -16,7 +16,7 @@
       "workerBearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Constant-time verified FACTORIFY_WORKER_TOKEN"
+        "description": "FACTORIFY_WORKER_TOKEN, or the token of a service account for workers"
       },
       "operatorBearer": {
         "type": "http",
@@ -2676,6 +2676,19 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "waits": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -3052,7 +3065,9 @@
           "spendCapMillicents": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
               },
               {
                 "type": "null"
@@ -3267,7 +3282,12 @@
                 "title",
                 "payloadJson"
               ],
-              "additionalProperties": true
+              "allOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              ]
             }
           }
         },
@@ -6409,6 +6429,12 @@
           },
           "armSlug": {
             "type": "string"
+          },
+          "unpricedProviders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "breadcrumb": {
             "type": "array",
@@ -12130,6 +12156,9 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "wentOn": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -12142,7 +12171,8 @@
                       "costMillicents",
                       "createdAt",
                       "approvalId",
-                      "verdict"
+                      "verdict",
+                      "wentOn"
                     ],
                     "additionalProperties": true
                   },
@@ -12206,6 +12236,9 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "wentOn": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -12218,7 +12251,8 @@
                       "costMillicents",
                       "createdAt",
                       "approvalId",
-                      "verdict"
+                      "verdict",
+                      "wentOn"
                     ],
                     "additionalProperties": true
                   },
@@ -12606,6 +12640,9 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "wentOn": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -12618,7 +12655,8 @@
                           "costMillicents",
                           "createdAt",
                           "approvalId",
-                          "verdict"
+                          "verdict",
+                          "wentOn"
                         ],
                         "additionalProperties": true
                       },
@@ -12682,6 +12720,9 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "wentOn": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -12694,7 +12735,8 @@
                           "costMillicents",
                           "createdAt",
                           "approvalId",
-                          "verdict"
+                          "verdict",
+                          "wentOn"
                         ],
                         "additionalProperties": true
                       },
@@ -14422,7 +14464,19 @@
             "type": "string"
           },
           "protocol": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "claude-agent-rpc",
+              "codex-app-server",
+              "agy-stream-json",
+              "pi-rpc",
+              "cursor-acp",
+              "kiro-acp",
+              "opencode-acp",
+              "t3-mcp",
+              "openai-compat",
+              "acp"
+            ]
           },
           "authMode": {
             "type": "string",
@@ -15805,6 +15859,9 @@
                 "type": "null"
               }
             ]
+          },
+          "missingBaselineArmId": {
+            "type": "string"
           },
           "winnerArmId": {
             "anyOf": [
@@ -18336,6 +18393,9 @@
                   },
                   "status": {
                     "type": "string"
+                  },
+                  "waitsBecause": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -18890,7 +18950,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Other online workers that have the code of the factory. They go on with what they have until it is brought up to date there and they are started again."
+            "description": "The other workers that take runs of the factory, those that are away for now included. They go on with the code they have until it is brought up to date there and they are started again."
           }
         },
         "required": [
@@ -23318,7 +23378,7 @@
           "Queues"
         ],
         "summary": "Push a CSV of up to 500 rows (one run per data row, titled by its title, topic or name column) onto a queue.",
-        "description": "Every column is in the run's payload: as text, or where the workflow takes no text there, as the number, the true or false or the JSON that is written, and an empty cell is left out. Duplicates are skipped and inputs are checked as in queues.push. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "description": "The first comma, semicolon or tab in the first line is what separates the columns. A heading names a field of the workflow's input whatever its case. Every column is in the run's payload: as text, or where the workflow takes no text there, as the number, the true or false or the JSON that is written, and an empty cell is left out. Duplicates are skipped and inputs are checked as in queues.push. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -26685,6 +26745,9 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "Nobody has answered, and one of the two has gone on since they were put side by side"
           }
         }
       }
@@ -26746,7 +26809,7 @@
             "description": "There is no such record"
           },
           "409": {
-            "description": "Somebody has answered already"
+            "description": "Somebody has answered already, or one of the two has gone on since they were put side by side"
           }
         }
       }
@@ -29794,7 +29857,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Select an active arm for a factory, as for a run that names none.",
-        "description": "An arm with less than `minShareFloor` of the runs (10% unless told otherwise) goes first; otherwise the choice is by Thompson sampling. While pacing is on (`[provider_pacing]`), what is left of the limits of each arm's agents counts too, and `pacing` says what that did. For operators: needs the operator token when the control plane has one.",
+        "description": "An arm that had less than `minShareFloor` (10% unless told otherwise) of the last 100 runs of the active arms goes first; otherwise the choice is by Thompson sampling. While pacing is on (`[provider_pacing]`), what is left of the limits of each arm's agents counts too, and `pacing` says what that did. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []

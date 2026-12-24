@@ -15,8 +15,9 @@ import { ReviewQueuePage } from "../features/review/review-queue-page";
 import { SchedulesPage } from "../features/schedules/schedules-page";
 import { WorkflowDetailPage } from "../features/runs/workflow-detail-page";
 import { WorkflowsPage } from "../features/runs/workflows-page";
-import { refresh } from "../lib/queries";
+import { refresh, RefreshTagsCommand } from "../lib/queries";
 import { navigatePush, WorkbenchRoute, type WorkbenchRouteValue } from "../lib/routes";
+import type { RefreshScope } from "../lib/tags";
 import { notification } from "../testing/fixtures";
 
 const shown = (route: WorkbenchRouteValue) => expect(HtmlScene.start(RouteContent, { route }).root);
@@ -84,6 +85,13 @@ it("counts what waits for a person beside the notifications, on a phone too", ()
     .expectHas(navigatePush(WorkbenchRoute.Notifications()));
 });
 
+it("does not say that there are a hundred notifications when the list of them just stops there", () => {
+  HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) })
+    .loaded("approvals", [])
+    .loaded("notifications", Array.from({ length: 100 }, (_, n) => notification({ id: `alert-${n}` })))
+    .expect(HtmlLocator.role("link", { name: "Notifications" })).toHaveText("99+");
+});
+
 // Whatever happened while the event stream was down stayed unseen: the dashboard, the queues and the approvals.
 it("reads everything again once the event stream is back, and nothing when it first connects", () => {
   const first = HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").keepPending("notifications").subscription("workbench/SseEvents", { _tag: "SseConnected" });
@@ -91,7 +99,43 @@ it("reads everything again once the event stream is back, and nothing when it fi
   first.subscription("workbench/SseEvents", { _tag: "SseConnected" }).expectHas(refresh("all"));
 });
 
+// An open page went on saying that a run was running and all workers were online, long after the control plane was gone.
+it("says that a page may be out of date once the connection is lost and cannot be made again, until it is back", () => {
+  const page = HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").keepPending("notifications");
+  const notice = () => page.expect(HtmlLocator.role("status"));
+  page.subscription("workbench/SseEvents", { _tag: "SseConnected" }).subscription("workbench/SseEvents", { _tag: "SseLost" });
+  notice().toHaveText("");
+  page.subscription("workbench/SseEvents", { _tag: "SseLost" });
+  notice().toHaveText(/^No connection to Factorify/);
+  page.subscription("workbench/SseEvents", { _tag: "SseConnected" });
+  notice().toHaveText("");
+});
+
+// A browser lets all its tabs hold six connections to one address, so the seventh tab with a stream of its own never loaded.
+it("listens to the control plane's events only while the page can be seen", () => {
+  const page = HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").keepPending("notifications");
+  expect(page.subscriptions).toContain("workbench/SseEvents");
+  expect(page.visibility(false).subscriptions).not.toContain("workbench/SseEvents");
+  expect(page.visibility(false).visibility(true).subscriptions).toContain("workbench/SseEvents");
+});
+
 it("reads again what the control plane's events made stale", () => {
   HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").keepPending("notifications").subscription("workbench/SseEvents", { _tag: "Stale", scope: "annotate" })
     .expectHas(refresh("annotate"));
+});
+
+// A refresh breaks off the reads that are under way. With one each second, a read that took longer was never answered.
+it("asks for nothing new until the last refresh is answered, and then for all that went stale meanwhile", () => {
+  const page = HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").keepPending("notifications");
+  const goStale = (...scopes: ReadonlyArray<RefreshScope>) => scopes.forEach((scope) => page.subscription("workbench/SseEvents", { _tag: "Stale", scope }));
+  const isRead = () => page.resolve(RefreshTagsCommand, { ok: true });
+
+  goStale("annotate");
+  isRead().expectExact(refresh("annotate")).keepPending(RefreshTagsCommand);
+  goStale("conversation", "bandits", "conversation");
+  page.expectExact(refresh("annotate")).loaded("approvals", []).expectExact(refresh("conversation"));
+  isRead().expectExact(refresh("bandits")).keepPending(RefreshTagsCommand);
+  goStale("conversation", "all", "providers");
+  isRead().expectExact(refresh("all"));
+  isRead().loaded("approvals", []).loaded("notifications", []).expectExact();
 });

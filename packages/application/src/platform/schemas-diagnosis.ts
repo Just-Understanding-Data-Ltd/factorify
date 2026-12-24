@@ -2,7 +2,7 @@
 import { Schema } from "effect";
 
 /** One thing a diagnosis found, in plain words. */
-export const FindingSchema = Schema.Struct({
+const FindingSchema = Schema.Struct({
   /** What it is, for a program. */
   code: Schema.String,
   text: Schema.String,
@@ -56,7 +56,7 @@ export const SystemDiagnosisSchema = Schema.Struct({
 export type SystemDiagnosis = typeof SystemDiagnosisSchema.Type;
 
 /** A review that waits for a person. */
-export const WaitingReviewSchema = Schema.Struct({
+const WaitingReviewSchema = Schema.Struct({
   approvalId: Schema.String,
   /** What its workflow calls it. */
   review: Schema.String,

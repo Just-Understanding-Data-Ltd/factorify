@@ -90,7 +90,12 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
   const queues = queuesText === undefined ? undefined : parseWorkerQueues(queuesText);
   if (queues?.ok === false) return yield* Effect.fail(`Worker queues: ${queues.message}`);
 
-  const folder = resolve(flags.get("verticals") ?? env["FACTORIFY_VERTICALS_DIR"] ?? "verticals");
+  const name = flags.get("name") ?? (env["FACTORIFY_WORKER_NAME"] || undefined);
+  const id = env["FACTORIFY_WORKER_ID"] || undefined;
+  // Its id has nothing else of the name, so two such workers would be one.
+  if (id === undefined && name !== undefined && !/[a-z\d]/i.test(name)) return yield* Effect.fail(`The name "${name}" needs a letter from a to z or a digit`);
+
+  const folder = resolve(flags.get("verticals") ?? (env["FACTORIFY_VERTICALS_DIR"] || "verticals"));
   if (!(yield* isThere(folder))) {
     return yield* Effect.fail(`No folder ${folder}. Start in your project, or say where your workflows are with --verticals.`);
   }
@@ -113,8 +118,8 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     );
 
   const { found: agents, missing } = yield* findAgents(env);
-  if (agents.length === 0) print(`Warning: no agent program found on PATH (${missing.join(", ")}). Steps that ask an agent will fail here.`);
-  else if (missing.length > 0) print(`Not on PATH, so steps that ask for them will fail here: ${missing.join(", ")}`);
+  if (agents.length === 0) print(`Warning: no agent program found on PATH (${missing.join(", ")}). Runs that ask an agent wait for a worker that has one.`);
+  else if (missing.length > 0) print(`Not on PATH, so runs that ask for them wait for a worker that has them: ${missing.join(", ")}`);
 
   const typed = flags.get("token");
   const token = typed ? { value: typed, source: "--token" } : yield* findToken(env, print);
@@ -125,8 +130,8 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     workflows,
     supervised,
     queues: queues?.settings,
-    id: env["FACTORIFY_WORKER_ID"] || undefined,
-    name: flags.get("name") ?? (env["FACTORIFY_WORKER_NAME"] || undefined),
+    id,
+    name,
     hostSlug: env["FACTORIFY_HOST_SLUG"] || undefined,
     version: codeVersion(machine.checkout),
     pollIntervalMs,

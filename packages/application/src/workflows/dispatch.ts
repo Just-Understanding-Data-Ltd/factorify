@@ -22,14 +22,16 @@ import {
   openAttempt,
   openRunWorkflows,
   pinnedWorkflow,
+  putBackLeases,
   releaseRuns,
   renewRunLease,
   type RetryPolicy,
   transitionRun,
 } from "@domains/factory-runs";
-import { type FactoryStopRow, isHeldBy, letThrough, openStop, stoppedFactories } from "@domains/factories";
+import { type FactoryStopRow, isHeldBy, letThrough, openStop, stoppedFactories, trialsOfChanges } from "@domains/factories";
+import { LEASE_TTL_MAX_SEC } from "@factorify/config/schema";
 import { workflowKey } from "@factorify/sdk/protocol";
-import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, registeredByAnother, removeWorker, staleWorkerIds, workerClaimProfile } from "@domains/hosts";
+import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, putBackHeartbeats, registeredByAnother, removeWorker, staleWorkerIds, type WorkerClaimProfile, workerClaimProfile } from "@domains/hosts";
 import { attempt, type ControlPlaneError, decodeStrings, inTransaction, refuse, utcDayStart } from "@factorify/runtime";
 import { type ClaimLimits, type QueuedRun, type WorkerLack, workerLack, type WorkerStop, workerStop } from "./claim-rules";
 import type { SqliteDb } from "../platform/db/sqlite";
@@ -41,7 +43,7 @@ interface ClaimedRun {
 }
 
 /** The answer to a claim. */
-export interface RunClaim {
+interface RunClaim {
   readonly claimed: ClaimedRun | undefined;
   /** What the first run in line needs that this worker could take but for the room; absent when there is none. */
   readonly passedOver: ReadonlyArray<string> | undefined;
@@ -74,6 +76,8 @@ export interface UnservedRuns {
 }
 
 const NOTHING_TO_CLAIM = { claimed: undefined, passedOver: undefined };
+/** While a factory is not stopped, whoever has its workflow takes a run that was to try a change for longer than this. */
+const TRIED_FOR_MS = 7 * 24 * 3600_000;
 /** After every retry that waits. */
 const WHENEVER = "9999-12-31T23:59:59.999Z";
 
@@ -86,10 +90,19 @@ export const makeDispatch = (db: SqliteDb) => {
   /** A run with its pass mark, so a reader can tell whether its score passes. */
   const getRun = (id: string) => attempt("get", () => findRun(db.orm, id));
 
-  /** The runs in line at `at`, in the order they are claimed, with what each asks of a worker. Those that the stop of their factory holds are in none (INV-DISPATCH-095). */
-  function* inLine(at: string): Generator<QueuedRun> {
-    const stopped = [...stoppedFactories(db.orm).values()].map((stop) => ({ factoryId: stop.factory_id, butFor: letThrough(stop) }));
-    for (const run of queuedRuns(db.orm, at, stopped)) {
+  /** The worker processes that a run is kept from as the trial of a change: of one since any of these stops began, and of the last week. */
+  const keptFrom = (stops: ReadonlyMap<string, FactoryStopRow>) => {
+    const since = [...stops.values()].reduce((first, { stopped_at: at }) => (at < first ? at : first), new Date(Date.now() - TRIED_FOR_MS).toISOString());
+    const trials = trialsOfChanges(db.orm, since);
+    return ({ id, root_run_id }: { readonly id: string; readonly root_run_id: string | null }): ReadonlyArray<string> => trials.get(id) ?? trials.get(root_run_id ?? "") ?? [];
+  };
+
+  /** The runs in line at `at`, in the order they are claimed, with what each asks of a worker. Those that the stop of their factory holds are in none (INV-DISPATCH-095). With `workflows`, only the runs of those. */
+  function* inLine(at: string, workflows?: ReadonlyArray<string>): Generator<QueuedRun> {
+    const stops = stoppedFactories(db.orm);
+    const stopped = [...stops.values()].map((stop) => ({ factoryId: stop.factory_id, butFor: letThrough(stop) }));
+    const keptFromOf = keptFrom(stops);
+    for (const run of queuedRuns(db.orm, at, stopped, workflows)) {
       yield {
         id: run.id,
         queueId: run.queue_id,
@@ -97,6 +110,7 @@ export const makeDispatch = (db: SqliteDb) => {
         attempts: run.attempts,
         workflow: workflowKey({ name: run.workflow_name, version: run.workflow_version }),
         needs: needsOf(run.required_capabilities),
+        keptFrom: keptFromOf(run),
       };
     }
   }
@@ -127,16 +141,17 @@ export const makeDispatch = (db: SqliteDb) => {
   /**
    * The highest-priority queued run this worker may take now: claimable (no retry backoff left),
    * on a queue that admits one more run (INV-DISPATCH-008), of a workflow the worker registered, and
-   * put down for no capability it lacks or has no room for (INV-DISPATCH-006). Runs that fail a check are
+   * put down for no capability it lacks or has no room for (INV-DISPATCH-006), nor kept from it as a
+   * trial of newer code (INV-WF-134). Runs that fail a check are
    * skipped for the next one, and `passedOver` is what the first needs that only lacks the room.
    */
   const nextClaimable = (
-    worker: { readonly capabilities: ReadonlyArray<string>; readonly workflows: ReadonlyArray<string>; readonly withRoom: ReadonlyArray<string> },
+    worker: Pick<WorkerClaimProfile, "capabilities" | "workflows" | "instanceId"> & { readonly withRoom: ReadonlyArray<string> },
     limits: ClaimLimits & { readonly now: Date; readonly noRoomFor?: ReadonlyArray<ReadonlyArray<string>> },
   ) => {
     let passedOver: ReadonlyArray<string> | undefined;
     const refusalOf = queueRefusals(limits);
-    for (const candidate of inLine(limits.now.toISOString())) {
+    for (const candidate of inLine(limits.now.toISOString(), worker.workflows)) {
       if (workerLack(worker, candidate) !== undefined || refusalOf(candidate.queueId) !== undefined) continue;
       if (hasCapabilities(worker.withRoom, candidate.needs) && !limits.noRoomFor?.some((together) => hasCapabilities(candidate.needs, together))) return { candidate, passedOver };
       passedOver ??= candidate.needs;
@@ -145,8 +160,7 @@ export const makeDispatch = (db: SqliteDb) => {
   };
 
   return {
-    createOrUpdateQueue: (queue: QueueSettings) =>
-      inTransaction(db.orm, (tx) => upsertQueue(tx, queue, nowIso()) ?? refuse("db_error", `The queue "${queue.id}" was not saved`)),
+    createOrUpdateQueue: (queue: QueueSettings) => inTransaction(db.orm, (tx) => upsertQueue(tx, queue, nowIso())),
 
     /** Every queue, with how many of its runs are queued, how many run now and may, and whether that limit adapts. */
     listQueues: (rules: QueueRules) =>
@@ -170,9 +184,13 @@ export const makeDispatch = (db: SqliteDb) => {
     /**
      * Mark workers whose last heartbeat is older than `ttlSec` offline and release their runs, then
      * release every other run whose own lease has expired (even when its worker restarted in time).
+     * What a clock that was ahead dated counts from now (INV-DISPATCH-110).
      */
     reclaimStaleWorkers: ({ ttlSec, retry, now }: { readonly ttlSec: number; readonly retry: RetryPolicy; readonly now: Date }) =>
       inTransaction(db.orm, (tx) => {
+        const at = now.toISOString();
+        putBackHeartbeats(tx, at);
+        putBackLeases(tx, new Date(now.getTime() + LEASE_TTL_MAX_SEC * 1000).toISOString());
         const reclaim = (held: { readonly by: string } | { readonly expiredAt: string }) =>
           releaseRuns(tx, { held, kind: "reclaim", actor: "system:reaper", retry, now });
         const stale = staleWorkerIds(tx, new Date(now.getTime() - ttlSec * 1000).toISOString());
@@ -180,7 +198,7 @@ export const makeDispatch = (db: SqliteDb) => {
           markWorkerOffline(tx, workerId);
           return reclaim({ by: workerId });
         });
-        released.push(reclaim({ expiredAt: now.toISOString() }));
+        released.push(reclaim({ expiredAt: at }));
         return {
           offlineWorkers: stale,
           reclaimedRuns: released.reduce((sum, r) => sum + r.requeued, 0),
@@ -253,11 +271,12 @@ export const makeDispatch = (db: SqliteDb) => {
         const refusalOf = queueRefusals(limits);
         const queue = refusalOf(run.queue_id);
         const retryAt = run.not_before !== null && waitsForRetry(run.not_before, at) ? run.not_before : undefined;
+        const kept = keptFrom(stoppedFactories(db.orm))(run);
         const profiles = workerIds.map((workerId) => ({ workerId, profile: workerClaimProfile(db.orm, workerId) }));
         const workers = profiles.map(({ workerId, profile }) => ({
           workerId,
           stop: workerStop(profile),
-          lack: profile && workflow !== undefined ? workerLack(profile, { workflow, needs }) : undefined,
+          lack: profile && workflow !== undefined ? workerLack(profile, { workflow, needs, keptFrom: kept }) : undefined,
         }));
         // The ones that will ask again, and could then take it.
         const takers = profiles.flatMap(({ profile }, index) =>
@@ -299,7 +318,7 @@ export const makeDispatch = (db: SqliteDb) => {
           if (lacks.includes(undefined)) continue;
           // Of the workers with its workflow, the one that comes closest says what is missing.
           const [missing] = lacks
-            .flatMap((lack) => (lack?.reason === "capabilities" ? [lack.missing] : []))
+            .flatMap((lack) => (lack?.reason === "capabilities" ? [lack.missing] : lack?.reason === "old_code" ? [["the last change of its code"]] : []))
             .sort((a, b) => a.length - b.length);
           const key = JSON.stringify([run.workflow, missing]);
           const group = groups.get(key) ?? { workflow: run.workflow, missing, runIds: [] };

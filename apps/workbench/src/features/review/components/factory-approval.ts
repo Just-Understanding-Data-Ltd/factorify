@@ -9,7 +9,7 @@ import { Button } from "@wb/components/ui/button";
 import { Input } from "@wb/components/ui/input";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { Segmented } from "@wb/components/ui/toggle-group";
-import { NullableString } from "@wb/lib/field-schemas";
+import { Busy, NullableString, untilAnswered } from "@wb/lib/field-schemas";
 import { answeredBy } from "@wb/lib/results";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
 
@@ -30,7 +30,7 @@ const Message = UiSchema.TaggedEnum({
   GaveScore: { value: Schema.String },
   WentBack: {},
   /** The choice is kept, and what this page shows has been read again. */
-  Chose: { mode: ModeSchema },
+  Chose: { mode: ModeSchema, minScore: Schema.NullOr(Schema.Finite) },
   NotChosen: { why: Schema.String },
   LetGo: {},
   WentOn: { wentOn: Schema.Finite, waiting: Schema.Finite },
@@ -40,7 +40,7 @@ const Message = UiSchema.TaggedEnum({
 
 /** What a person is told once the runs that waited were let go. */
 export const wentOnToast = ({ waiting, wentOn }: { readonly waiting: number; readonly wentOn: number }) => {
-  const still = `${counted(waiting, "run")} still ${waiting === 1 ? "waits" : "wait"} for you.`;
+  const still = `${counted(waiting, "run still waits", "runs still wait")} for you.`;
   return wentOn === 0
     ? toast.info({ id: "approval-went-on", title: "None of them can go on", description: still })
     : toast.success({ id: "approval-went-on", title: `${counted(wentOn, "run")} went on`, description: waiting > 0 ? still : "Their results will be on the Review page, under Finished." });
@@ -51,6 +51,9 @@ export const notLetGoToast = (why: string) => toast.error({ id: "approval-went-o
 const scoreIn = Schema.decodeUnknownOption(Schema.FiniteFromString.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 100 }))));
 const readScore = (typed: string): { readonly minScore: number | null } | undefined =>
   typed.trim() === "" ? { minScore: null } : Option.getOrUndefined(Option.map(scoreIn(typed.trim()), (minScore) => ({ minScore })));
+
+/** The last of its runs that waited went on, and with it the button that somebody pressed for that. */
+export const FactoryApprovalEvents = UiSchema.TaggedEnum({ NoneWaits: {} });
 
 export const FactoryApproval = Html.component({
   name: "FactoryApproval",
@@ -65,14 +68,15 @@ export const FactoryApproval = Html.component({
   }),
   model: Schema.Struct({
     /** What was picked last, until the control plane has it. */
-    picked: Schema.NullOr(ModeSchema),
+    picked: untilAnswered(Schema.NullOr(ModeSchema), null),
     /** The score as it is typed; null while nobody types one. */
     score: NullableString,
     /** The score that was given is no score. */
     wrong: Schema.Boolean,
-    lettingGo: Schema.Boolean,
+    lettingGo: Busy,
   }),
   message: Message,
+  events: FactoryApprovalEvents,
 }).make({
   init: () => ({ picked: null, score: null, wrong: false, lettingGo: false }),
   update: ($, message) => {
@@ -81,7 +85,7 @@ export const FactoryApproval = Html.component({
     const choose = (rule: Rule | null) =>
       ChooseApprovalCommand.make({ factoryId, rule }).pipe(
         Command.afterRefetch("5 seconds"),
-        answeredBy((why) => Message.NotChosen({ why }))(({ approval: { mode } }) => Message.Chose({ mode })),
+        answeredBy((why) => Message.NotChosen({ why }))(({ approval: { minScore, mode } }) => Message.Chose({ mode, minScore })),
       );
     const pick = (rule: Rule) => $.evolve({ picked: rule.mode }).run(choose(rule));
 
@@ -95,16 +99,24 @@ export const FactoryApproval = Html.component({
       GaveScore: ({ value }) => {
         const given = readScore(value);
         if (given === undefined) return $.evolve({ score: value, wrong: true });
-        return given.minScore === approval.minScore ? $.evolve({ score: null, wrong: false }) : pick({ mode: "auto_approve", ...given });
+        return given.minScore === approval.minScore && $.model.picked === null ? $.evolve({ score: null, wrong: false }) : pick({ mode: "auto_approve", ...given });
       },
       WentBack: () => $.evolve({ picked: approval.byCode.mode }).run(choose(null)),
-      Chose: ({ mode }) => $.send(ToastProvider, toast.success({ ...said, title: MODES[mode].told, description: name })).evolve({ picked: null, score: null }),
+      Chose: ({ minScore, mode }) => {
+        const { score } = $.model;
+        // Another score may have been typed since.
+        const isSaved = score === null || mode !== "auto_approve" || readScore(score)?.minScore === minScore;
+        return $.send(ToastProvider, toast.success({ ...said, title: MODES[mode].told, description: name })).evolve({ picked: null, score: isSaved ? null : score });
+      },
       NotChosen: ({ why }) => $.send(ToastProvider, toast.error({ ...said, title: "That was not saved", description: why })).evolve({ picked: null }),
       LetGo: () =>
         $.evolve({ lettingGo: true }).run(
           LetGoOnCommand.make({ factoryIds: [factoryId] }).pipe(Command.afterRefetch("5 seconds"), answeredBy((why) => Message.NotLetGo({ why }))((answer) => Message.WentOn(answer))),
         ),
-      WentOn: (answer) => $.send(ToastProvider, wentOnToast(answer)).evolve({ lettingGo: false }),
+      WentOn: (answer) => {
+        const told = $.send(ToastProvider, wentOnToast(answer)).evolve({ lettingGo: false });
+        return answer.waiting === 0 ? told.emit(FactoryApprovalEvents.NoneWaits()) : told;
+      },
       NotLetGo: ({ why }) => $.send(ToastProvider, notLetGoToast(why)).evolve({ lettingGo: false }),
       OpenedReviews: () => $.run(navigatePush(WorkbenchRoute.Annotate({ search: { factory: factoryId, queue: "waiting" } }))),
     });
@@ -137,11 +149,10 @@ export const FactoryApproval = Html.component({
         ),
       waiting > 0 &&
         h.div.class("flex flex-wrap items-center gap-2 text-xs").children(
-          h.span.class("mr-1 text-amber-300").children(`${counted(waiting, "run")} ${waiting === 1 ? "waits" : "wait"} for you`),
+          h.span.class("mr-1 text-amber-300").children(`${counted(waiting, "run waits", "runs wait")} for you`),
           Button(h, { variant: "outline", size: "xs" }).on("click", Message.OpenedReviews()).children("Review them"),
           mode !== "needs_human_approve" &&
-            Button(h, { variant: "outline", size: "xs", props: { disabled: model.lettingGo } })
-              .on("click", Message.LetGo())
+            Button(h, { variant: "outline", size: "xs", props: { disabled: model.lettingGo, focusableWhenDisabled: true }, onPress: Message.LetGo() })
               .children(mode === "review_after" ? "Let them go on" : "Let those that score enough go on"),
         ),
     );

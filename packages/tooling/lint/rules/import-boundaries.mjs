@@ -1,5 +1,5 @@
 // @ts-check
-import { domainPackageNames, fileContext, importVisitors, workspacePackage } from "../context.mjs";
+import { domainPackageNames, fileContext, importVisitors, isForTests, workspacePackage } from "../context.mjs";
 
 /** What each package besides the domains lets others import. A domain, `@domains/<name>`, offers its root, /schema and /api. */
 const PUBLIC_ENTRIES = new Set([
@@ -80,7 +80,6 @@ const BENEATH = new Map([
 const PLACED_ELSEWHERE = /^packages\/(?:application|domains|providers|tooling|worker)\//;
 /** A package of this workspace, and the entry of it that is imported. */
 const OURS = /^(@(?:factorify|domains)\/[^/]+)(?:\/(.*))?$/;
-const TEST_FILE = /\.test\.[cm]?tsx?$|\/testing\.ts$/;
 const TEST_HELPER = /^@factorify\/provider-testing$|(?:^|\/)testing(?:\.[cm]?[jt]s)?$/;
 
 /**
@@ -132,7 +131,7 @@ const rule = {
     const provider = /^packages\/providers\/([^/]+)\//.exec(path)?.[1];
     const browser = path.startsWith("apps/workbench/");
     const beneath = path.startsWith("packages/") && !PLACED_ELSEWHERE.test(path) ? (BENEATH.get(workspacePackage(path)) ?? []) : undefined;
-    const testFile = TEST_FILE.test(path);
+    const testFile = isForTests(path);
     const domains = domainPackageNames(root);
 
     /** @param {string} specifier */
