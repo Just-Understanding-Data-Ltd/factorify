@@ -62,6 +62,15 @@ describe("a run whose page shows two at once", () => {
     open({ compareWith: null }).expect(HtmlLocator.role("alert")).toBeAbsent();
   });
 
+  it("stays by itself once a reviewer has begun on it, and says when the other is there", () => {
+    shownAlone(open({ compareWith: null, stillMaking: 1 }).loaded("subject", reviewProps(blind)).expectNone().expect(HtmlLocator.role("alert")).toHaveText(/Another of this title is there now/));
+  });
+
+  it("is done with once compared, and the third of its title comes next", () => {
+    paired({}, ["run_9", "run_3"]).loaded("subject", reviewProps({ ...blind, compareWith: "run_3" })).props({ runId: "run_1", place: "1 of 2", others: ["run_3"] })
+      .childEmit(RunComparison, "cmp_1", RunComparisonEvents.WentOn()).emitted(RunReviewEvents.WentOn({ runId: "run_3" }));
+  });
+
   it("is reviewed by itself where the page shows one at a time", () => {
     shownAlone(open({ settings: { mode: "single" } }).expectNone());
   });

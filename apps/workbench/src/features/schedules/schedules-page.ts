@@ -100,6 +100,8 @@ export const SchedulesPage = Html.component({
     schedules: { query: SchedulesQuery, args: () => ({}) },
     factories: { query: FactoriesQuery, args: () => ({}) },
   },
+  // As `notBusy`.
+  restore: (model) => ({ ...model, busy: [] }),
 }).make({
   init: () => ({ now: null, form: null, menu: null, deleting: null, busy: [] }),
   head: () => [Head.title("Schedules · Factorify")],

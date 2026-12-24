@@ -34,6 +34,7 @@ import { navigatePush, navigateReplace, navigateTable, WorkbenchRoute } from "@w
 import { statusWords } from "@wb/lib/run-status";
 import { mergeUrlSearch, readTableUrlState, TableChange } from "@wb/lib/table-url-state";
 import type { BanditArmRow, BanditsPageData } from "@wb/lib/types";
+import { notBusy } from "@wb/lib/utils";
 
 /** What old results are worth after they were made to count less. */
 const KEPT = 0.95;
@@ -88,6 +89,7 @@ export const BanditsPage = Html.component({
     annotations: { query: AnnotationsQuery, args: ({ props }) => ({ factoryId: props.factory, limit: "1" }), dropPrevious: true },
     providers: { query: ProvidersListQuery, args: () => ({}) },
   },
+  restore: notBusy,
 }).make({
   init: () => ({ editing: null, isAsking: false, busy: false, refusal: null }),
   head: () => [Head.title("Bandits · Factorify")],

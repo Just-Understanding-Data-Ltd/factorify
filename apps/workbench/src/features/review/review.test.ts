@@ -124,6 +124,17 @@ describe("a run under review", () => {
     });
   });
 
+  it("says so when the run waits for another review than the one the reviewer began on, whose note is still in the page", () => {
+    const waiting = (name: string, approvalId: string): TestReview => ({ review: { approvalId, name } });
+    const moved = text("Another review of this run waits now");
+    const script = () => open(waiting("script", "appr_1"));
+    script().loaded("subject", reviewProps(waiting("script", "appr_2"))).expect(moved).toBeAbsent();
+    script().loaded("subject", reviewProps({ review: null })).loaded("subject", reviewProps(waiting("cut", "appr_2"))).expect(moved).toExist().childEmit(page, "0", ReviewEvents.Skipped()).emitted(RunReviewEvents.WentOn({ runId: "run_2" }));
+    // Not after an answer given here: the page starts afresh with the one that waits then.
+    saved(open({ ...waiting("script", "appr_1"), settings: { autoAdvance: false } }).childEmit(page, "0", ReviewEvents.Approved({})), waiting("cut", "appr_2"))
+      .sent(ToastProvider, toast.success({ id: "review-run_1", title: "Approved", description: "A run" })).expect(moved).toBeAbsent();
+  });
+
   // The page would have closed, with all that the reviewer had filled in, each time the control plane started again.
   it("keeps the page when the run can't be read again", () => {
     open().loadFailed("subject", busy).expect(text("This may be out of date")).toExist().childEmit(page, "0", ReviewEvents.Skipped()).emitted(RunReviewEvents.WentOn({ runId: "run_2" }));

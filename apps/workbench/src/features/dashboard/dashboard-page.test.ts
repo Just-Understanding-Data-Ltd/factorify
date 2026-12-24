@@ -65,6 +65,7 @@ describe("what is true now", () => {
 
   it("says nothing of a limit that does not count", () => {
     open({ config: { ...snapshot.config, spend: { ...snapshot.config.spend, enforced: false } } }).expect(list).toHaveText(/workers online$/).expect(text("Spending has no daily limit")).toExist();
+    open({ config: { ...snapshot.config, spend: { ...snapshot.config.spend, perRunMaxMillicents: 100_000, dailyUtcMaxMillicents: null } } }).expect(text("Spending has no daily limit")).toExist();
     open().expect(text("Spending has no daily limit")).toBeAbsent();
   });
 

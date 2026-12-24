@@ -18,7 +18,7 @@ import { SendIcon } from "@wb/lib/icons";
 import { answeredBy } from "@wb/lib/results";
 import type { StartField } from "@wb/lib/start-values";
 import type { WebhookTriggerView } from "@wb/lib/types";
-import { cn } from "@wb/lib/utils";
+import { cn, notBusy } from "@wb/lib/utils";
 
 const OutcomeSchema = Schema.Struct({ text: Schema.String, runId: Schema.NullOr(Schema.String) });
 type Outcome = typeof OutcomeSchema.Type;
@@ -58,6 +58,7 @@ export const WebhookTest = Html.component({
   model: Schema.Struct({ body: Schema.String, busy: Schema.Boolean, outcome: Schema.NullOr(OutcomeSchema) }),
   message: Message,
   events: WebhookTestEvents,
+  restore: notBusy,
 }).make({
   init: ({ props: { webhook, fields } }) => ({ body: prettyJson(exampleBody(webhook, fields)), busy: false, outcome: null }),
   update: {

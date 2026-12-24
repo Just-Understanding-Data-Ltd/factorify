@@ -84,6 +84,8 @@ export const WebhooksSection = Html.component({
     webhooks: { query: WebhooksListQuery, args: () => ({}) },
     factories: { query: FactoriesQuery, args: () => ({}) },
   },
+  // As `notBusy`.
+  restore: (model) => ({ ...model, busy: [] }),
 }).make({
   init: () => ({ opened: null, menu: null, calls: [], busy: [] }),
   update: ($, message) => {

@@ -25,7 +25,7 @@ import { FactoriesQuery } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
 import { startFieldsOf } from "@wb/lib/start-values";
 import type { FactoryRow, WorkflowScheduleRow } from "@wb/lib/types";
-import { sentence } from "@wb/lib/utils";
+import { notBusy, sentence } from "@wb/lib/utils";
 
 const ScheduleSchema = cp.schedules.listSchedules.output.fields.schedules.value;
 
@@ -96,6 +96,7 @@ export const ScheduleForm = Html.component({
     bandits: { query: BanditsQuery, args: () => ({}) },
     queues: { query: IntakeQueuesQuery, args: () => ({}) },
   },
+  restore: notBusy,
 }).make({
   init: ({ props: { saved, timing } }) => ({ draft: saved === null ? newDraft(timing, ownZone()) : draftOf(saved), restOpen: null, busy: false, refusal: null }),
   update: {

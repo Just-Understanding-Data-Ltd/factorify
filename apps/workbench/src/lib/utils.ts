@@ -15,6 +15,12 @@ export function cn(...inputs: ReadonlyArray<ClassValue>) {
 export const toggled = (list: ReadonlyArray<string>, item: string): ReadonlyArray<string> =>
   list.includes(item) ? list.filter((other) => other !== item) : [...list, item]
 
+/**
+ * What a component leaves in the browser's history. Whoever goes back to it never hears the answer to what it was
+ * sending, so it must not go on waiting for one.
+ */
+export const notBusy = <M extends { readonly busy: boolean }>(model: M): M => ({ ...model, busy: false })
+
 /** Words as a sentence begins with them. */
 export const sentence = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1)
 

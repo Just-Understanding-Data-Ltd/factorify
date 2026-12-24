@@ -13,7 +13,7 @@ import { Button } from "@wb/components/ui/button";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { Textarea } from "@wb/components/ui/textarea";
-import { DraftSchema, emptyDraft, isBlank, messageOf } from "@wb/features/runs/agent-turn";
+import { type Draft, DraftSchema, emptyDraft, isBlank, messageOf } from "@wb/features/runs/agent-turn";
 import { ResumeRunCommand, UploadAttachmentsCommand } from "@wb/features/runs/queries";
 import { ContextUseSchema } from "@wb/lib/conversations";
 import { fmtBytes, fmtDateTime } from "@wb/lib/format";
@@ -53,6 +53,10 @@ const LINE = "flex items-start gap-2 border-b border-foreground/[0.06] px-4 py-2
 
 const AGENTS = AGENT_PROTOCOLS.map((protocol) => ({ value: protocol, label: infoForProtocol(protocol)?.displayName ?? protocol }));
 const decodeProtocol = Schema.decodeUnknownOption(AgentProtocolSchema);
+
+/** The agent that a person picked instead of the conversation's own, which counts for a copy and for a conversation that begins. */
+const pickedFor = ({ sessionId, copy }: { readonly sessionId: string | null; readonly copy: Draft["copy"] }, { protocol }: Pick<Draft, "protocol">) =>
+  sessionId !== null && copy === null ? null : protocol;
 
 export const ConversationComposer = Html.component({
   name: "ConversationComposer",
@@ -113,12 +117,12 @@ export const ConversationComposer = Html.component({
       },
       ToggledCopy: () => {
         if (sessionId === null) return $.model;
-        return $.evolve({ draft: copy === null ? draft : { ...draft, protocol: null } }).emit(ComposerEvents.CopyChanged({ copy: copy === null ? { sessionId, after: null } : null }));
+        return $.evolve({ draft: { ...draft, protocol: null } }).emit(ComposerEvents.CopyChanged({ copy: copy === null ? { sessionId, after: null } : null }));
       },
       Submitted: () => {
         if (doing !== null || isRunning || isBlank(draft)) return $.model;
         return $.evolve({ doing: "sending", problem: null }).run(
-          ResumeRunCommand.make(messageOf({ ...draft, copy }, { runId, stageId, sessionId })).pipe(answeredBy(failed)((answer) => Message.Sent({ sessionId: answer.sessionId ?? sessionId }))),
+          ResumeRunCommand.make(messageOf({ ...draft, copy, protocol: pickedFor($.props, draft) }, { runId, stageId, sessionId })).pipe(answeredBy(failed)((answer) => Message.Sent({ sessionId: answer.sessionId ?? sessionId }))),
         );
       },
       Sent: (sent) =>
@@ -133,7 +137,7 @@ export const ConversationComposer = Html.component({
   },
   view: (h, { draft, doing, problem, isOver, byTouch }) => {
     const { sessionId, isRunning, copy, contextUse } = h.props;
-    const protocol = draft.protocol ?? h.props.protocol;
+    const protocol = pickedFor(h.props, draft) ?? h.props.protocol;
     const holdsBack =
       doing === "sending" ? "Sending" : doing === "uploading" ? "Wait until the files are uploaded" : isRunning ? "The run is at work" : isBlank(draft) ? "Write a message first" : null;
 

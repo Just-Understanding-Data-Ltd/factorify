@@ -22,7 +22,7 @@ export const Foot = <Msg>(
 ) =>
   h.footer.class("flex flex-wrap items-center gap-x-6 gap-y-3 pt-2 text-xs text-muted-foreground").children(
     version && h.span.children(`Version ${version}`),
-    config.spend.enforced ? null : h.span.children("Spending has no daily limit"),
+    config.spend.enforced && config.spend.dailyUtcMaxMillicents !== null ? null : h.span.children("Spending has no daily limit"),
     Button(h, { variant: "outline", size: "xs", props: { disabled: busy } }).on("click", () => onBackUp).children("Back up now"),
     settingsNotice(h, configWarnings),
   );

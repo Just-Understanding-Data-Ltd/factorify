@@ -85,6 +85,8 @@ export const QueuePage = Html.component({
       }),
     },
   },
+  // As `notBusy`.
+  restore: (model) => ({ ...model, pushing: false }),
 }).make({
   init: () => ({
     cursorHistory: [],

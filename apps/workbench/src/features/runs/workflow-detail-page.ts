@@ -1,9 +1,10 @@
 import { type WorkflowViewTabId, WorkflowViewTabIdSchema } from "@factorify/application/control-plane/schemas";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { Head } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AgentConversation } from "@wb/features/runs/components/agent-conversation";
-import { QueryView } from "@wb/components/shared/query-view";
+import { LoadProblem, QueryView } from "@wb/components/shared/query-view";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { ChildRuns } from "@wb/features/runs/components/child-runs";
 import { CompactHistoryTable } from "@wb/features/runs/components/compact-history-table";
@@ -46,7 +47,7 @@ import {
   WorkflowHierarchyQuery,
 } from "@wb/features/runs/queries";
 import { refresh } from "@wb/lib/queries";
-import { answeredBy, loadedOr } from "@wb/lib/results";
+import { answeredBy, lastLoaded, whyNotLoaded } from "@wb/lib/results";
 import { NullableString } from "@wb/lib/field-schemas";
 import { type DetailAction, DetailMsg } from "@wb/features/runs/workflow-detail-message";
 import { navigatePush, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
@@ -142,9 +143,9 @@ export const WorkflowDetailPage = Html.component({
       drawer: $.props.session ? { stageId: $.props.stage ?? "", sessionId: $.props.session } : null,
     };
   },
-  head: ({ props, queries }) => [Head.title(`${loadedOr(queries.hierarchy, null)?.run.title || props.runId} · Workflows · Factorify`)],
+  head: ({ props, queries }) => [Head.title(`${lastLoaded(queries.hierarchy)?.run.title || props.runId} · Workflows · Factorify`)],
   update: ($, message) => {
-    const hierarchy = loadedOr($.queries.hierarchy, null);
+    const hierarchy = lastLoaded($.queries.hierarchy);
     const signalModal = (change: Partial<SignalModalState>) => $.evolve({ signalModal: { ...$.model.signalModal, ...change } });
     const customizeView = (change: Partial<CustomizeViewModalState>) => $.evolve({ customizeView: { ...$.model.customizeView, ...change } });
     /** Opens an entry in the list and brings it into view. What was open there makes room, so that it stays near the graph. */
@@ -248,8 +249,11 @@ export const WorkflowDetailPage = Html.component({
       },
     });
   },
-  view: (h, model) =>
-    QueryView(h, h.queries.hierarchy, {
+  view: (h, model) => {
+    const latest = h.queries.hierarchy;
+    /** What was read last, also when it can't be read again: a message or a remark that is being written stays where it is. */
+    const read = AsyncResult.isFailure(latest) ? Option.getOrElse(latest.previousSuccess, () => latest) : latest;
+    return QueryView(h, read, {
       errorTitle: "This run can't be shown",
       onRetry: DetailMsg.Refresh(),
       render: (data) => {
@@ -283,6 +287,8 @@ export const WorkflowDetailPage = Html.component({
         const effectiveTab: WorkflowViewTabId = tabs.some((tab) => tab.id === wantedTab) ? wantedTab : (tabs[0]?.id ?? "compact");
 
         return h.div.class("space-y-3").children(
+          AsyncResult.isFailure(latest) ? LoadProblem(h, { title: "This may be out of date", why: whyNotLoaded(latest), onRetry: DetailMsg.Refresh() }) : null,
+
           WorkflowSummaryHeader(h, {
             data,
             onBack: DetailMsg.GoBack(),
@@ -407,5 +413,6 @@ export const WorkflowDetailPage = Html.component({
           }),
         );
       },
-    }),
+    });
+  },
 });

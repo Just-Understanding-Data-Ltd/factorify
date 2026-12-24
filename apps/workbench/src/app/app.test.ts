@@ -15,8 +15,9 @@ import { ReviewQueuePage } from "../features/review/review-queue-page";
 import { SchedulesPage } from "../features/schedules/schedules-page";
 import { WorkflowDetailPage } from "../features/runs/workflow-detail-page";
 import { WorkflowsPage } from "../features/runs/workflows-page";
-import { refresh } from "../lib/queries";
+import { refresh, RefreshTagsCommand } from "../lib/queries";
 import { navigatePush, WorkbenchRoute, type WorkbenchRouteValue } from "../lib/routes";
+import type { RefreshScope } from "../lib/tags";
 import { notification } from "../testing/fixtures";
 
 const shown = (route: WorkbenchRouteValue) => expect(HtmlScene.start(RouteContent, { route }).root);
@@ -91,7 +92,31 @@ it("reads everything again once the event stream is back, and nothing when it fi
   first.subscription("workbench/SseEvents", { _tag: "SseConnected" }).expectHas(refresh("all"));
 });
 
+// A browser lets all its tabs hold six connections to one address, so the seventh tab with a stream of its own never loaded.
+it("listens to the control plane's events only while the page can be seen", () => {
+  const page = HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").keepPending("notifications");
+  expect(page.subscriptions).toContain("workbench/SseEvents");
+  expect(page.visibility(false).subscriptions).not.toContain("workbench/SseEvents");
+  expect(page.visibility(false).visibility(true).subscriptions).toContain("workbench/SseEvents");
+});
+
 it("reads again what the control plane's events made stale", () => {
   HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").keepPending("notifications").subscription("workbench/SseEvents", { _tag: "Stale", scope: "annotate" })
     .expectHas(refresh("annotate"));
+});
+
+// A refresh breaks off the reads that are under way. With one each second, a read that took longer was never answered.
+it("asks for nothing new until the last refresh is answered, and then for all that went stale meanwhile", () => {
+  const page = HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").keepPending("notifications");
+  const goStale = (...scopes: ReadonlyArray<RefreshScope>) => scopes.forEach((scope) => page.subscription("workbench/SseEvents", { _tag: "Stale", scope }));
+  const isRead = () => page.resolve(RefreshTagsCommand, { ok: true });
+
+  goStale("annotate");
+  isRead().expectExact(refresh("annotate")).keepPending(RefreshTagsCommand);
+  goStale("conversation", "bandits", "conversation");
+  page.expectExact(refresh("annotate")).loaded("approvals", []).expectExact(refresh("conversation"));
+  isRead().expectExact(refresh("bandits")).keepPending(RefreshTagsCommand);
+  goStale("conversation", "all", "providers");
+  isRead().expectExact(refresh("all"));
+  isRead().loaded("approvals", []).loaded("notifications", []).expectExact();
 });

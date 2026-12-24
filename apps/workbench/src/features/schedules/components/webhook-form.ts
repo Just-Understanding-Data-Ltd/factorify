@@ -38,7 +38,7 @@ import { PlusIcon, XIcon } from "@wb/lib/icons";
 import { FactoriesQuery } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
 import type { FactoryRow, WebhookTriggerView } from "@wb/lib/types";
-import { cn } from "@wb/lib/utils";
+import { cn, notBusy } from "@wb/lib/utils";
 
 const WebhookSchema = cp.webhooks.listWebhooks.output.fields.triggers.value;
 
@@ -206,6 +206,7 @@ export const WebhookForm = Html.component({
     bandits: { query: BanditsQuery, args: () => ({}) },
     queues: { query: IntakeQueuesQuery, args: () => ({}) },
   },
+  restore: notBusy,
 }).make({
   init: ({ props: { saved } }) => ({ draft: saved === null ? newWebhookDraft : webhookDraftOf(saved), restOpen: false, busy: false, refusal: null }),
   update: {

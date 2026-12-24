@@ -136,6 +136,12 @@ describe("a message into a copy", () => {
     other().click(button("Do not make a copy")).emitted(ComposerEvents.CopyChanged({ copy: null })).props(given()).expect(agent).toHaveValue("claude-agent-rpc");
     start({ copy: whole }).change(agent, "claude-agent-rpc").expect(agent).toHaveValue("claude-agent-rpc");
   });
+
+  it("is not made of another conversation that is gone on to, whose own agent answers there", () => {
+    start().change(agent, "codex-app-server").emitted(ComposerEvents.CopyChanged({ copy: whole })).props(given({ copy: whole })).props(given({ sessionId: "s2" }))
+      .expect(agent).toHaveValue("claude-agent-rpc")
+      .type(field, "Shorter").emitted(ComposerEvents.DraftChanged({ isBlank: false })).click(send).expectHas(turn({ sessionId: "s2" }).pipe(anyAnswer));
+  });
 });
 
 it("says how much of its context the agent has used, or that nobody knows", () => {

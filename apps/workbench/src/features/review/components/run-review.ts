@@ -1,5 +1,4 @@
 /** One run under review: the page it is reviewed on, or the one it is compared with another on, and what becomes of the reviewer's answer. */
-import type { ReviewSubject } from "@factorify/sdk/protocol";
 import { type ReviewEvent, ReviewEvents, standardPage } from "@factorify/sdk/review";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -27,7 +26,7 @@ const Message = UiSchema.TaggedEnum({
   /** The run has been read, for the first time or again. */
   Loaded: {},
   /** It stands next to another now. */
-  Paired: { comparisonId: Schema.String },
+  Paired: { comparisonId: Schema.String, withRunId: Schema.String },
   NotPaired: { why: Schema.String },
   /** Leaves the comparison, to see this run by itself. */
   WantedAlone: {},
@@ -56,9 +55,6 @@ const VERDICTS = { Approved: "good", Rejected: "bad", SentBack: "rewind", Noted:
 /** What the reviewer is told once their answer is in. */
 const TOLD = { Approved: "Approved", Rejected: "Rejected", SentBack: "Sent back", Noted: "Saved" } as const;
 
-/** The run to show next to this one, when its factory's page shows two at once. */
-const partnerOf = ({ compareWith, settings }: ReviewSubject): string | null => (settings.mode === "blind-comparison" ? compareWith : null);
-
 export const RunReview = Html.component({
   name: "RunReview",
   props: Schema.Struct({
@@ -74,9 +70,11 @@ export const RunReview = Html.component({
     sending: Schema.Boolean,
     /** Counts the answers given here. The page starts afresh after each. */
     round: Schema.Int,
+    /** The name of the review that was there to answer when the page started, which is what has been filled in is about. */
+    began: NullableString,
     form: Schema.NullOr(Schema.Literals(["settings", "compare"])),
-    /** Whether it is compared with another, when its page does that: `alone` once the reviewer wants to see it by itself. */
-    pair: Schema.Union([Schema.Literals(["none", "asked", "alone"]), Schema.Struct({ comparisonId: Schema.String })]),
+    /** Whether it is compared with another, when its page does that: `alone` once the reviewer wants to see it by itself, `early` when they began on it before there was another. */
+    pair: Schema.Union([Schema.Literals(["none", "asked", "alone", "early"]), Schema.Struct({ comparisonId: Schema.String, withRunId: Schema.String })]),
   }),
   message: Message,
   events: RunReviewEvents,
@@ -85,23 +83,28 @@ export const RunReview = Html.component({
   },
 }).make({
   // Who came for one review of a run has seen whose it is, and is shown that one.
-  init: ({ props }) => ({ sending: false, round: 0, form: null, pair: props.entry === undefined ? "none" : "alone" }),
+  init: ({ props }) => ({ sending: false, round: 0, began: null, form: null, pair: props.entry === undefined ? "none" : "alone" }),
   update: {
     Loaded: ($) => {
       const subject = lastLoaded($.queries.subject);
-      const partner = subject && partnerOf(subject);
-      if (partner === null || $.model.pair !== "none") return $.model;
-      return $.evolve({ pair: "asked" }).run(
-        OpenComparisonCommand.make({ runId: $.props.runId, withRunId: partner }).pipe(answeredBy((why) => Message.NotPaired({ why }))(({ comparisonId }) => Message.Paired({ comparisonId }))),
+      const began = $.model.began ?? subject?.review?.name ?? null;
+      if (subject?.settings.mode !== "blind-comparison" || $.model.pair !== "none") return $.evolve({ began });
+      const withRunId = subject.compareWith;
+      // One that arrives later does not take the page from under the reviewer's hands.
+      if (withRunId === null) return $.evolve({ began, pair: "early" });
+      return $.evolve({ began, pair: "asked" }).run(
+        OpenComparisonCommand.make({ runId: $.props.runId, withRunId }).pipe(answeredBy((why) => Message.NotPaired({ why }))(({ comparisonId }) => Message.Paired({ comparisonId, withRunId }))),
       );
     },
-    Paired: ($, { comparisonId }) => $.evolve({ pair: { comparisonId } }),
+    Paired: ($, pair) => $.evolve({ pair: { comparisonId: pair.comparisonId, withRunId: pair.withRunId } }),
     NotPaired: ($, { why }) => $.send(ToastProvider, toast.error({ id: "review-err", title: "It can't be compared, so it is shown by itself", description: why })).evolve({ pair: "alone" }),
     WantedAlone: ($) => $.evolve({ pair: "alone" }),
     Compared: ($) => {
-      const subject = lastLoaded($.queries.subject);
-      // The other of the two would only bring the reviewer back to the same comparison.
-      const next = $.props.others.find((runId) => runId !== subject?.compareWith);
+      const { pair } = $.model;
+      const partner = typeof pair === "string" ? null : pair.withRunId;
+      // Until they are answered, the other of the two would only bring the reviewer back to the same comparison.
+      const unanswered = lastLoaded($.queries.subject)?.compareWith === partner;
+      const next = $.props.others.find((runId) => !unanswered || runId !== partner);
       return next === undefined ? $.send(ToastProvider, NO_OTHER) : $.emit(RunReviewEvents.WentOn({ runId: next }));
     },
     Answered: ($, { event }) => {
@@ -126,11 +129,12 @@ export const RunReview = Html.component({
     },
     Sent: ($, { title, next, decided }) => {
       const { runId, entry } = $.props;
-      const told = $.send(ToastProvider, toast.success({ id: `review-${runId}`, title, description: lastLoaded($.queries.subject)?.run.title }));
+      const subject = lastLoaded($.queries.subject);
+      const told = $.send(ToastProvider, toast.success({ id: `review-${runId}`, title, description: subject?.run.title }));
       if (next !== null) return told.emit(RunReviewEvents.WentOn({ runId: next }));
       // Who came for one review came from its run, and there is nothing left to do here.
       if (decided && entry !== undefined) return told.run(openRun(runId));
-      return told.evolve({ sending: false, round: (round) => round + 1 });
+      return told.evolve({ sending: false, round: (round) => round + 1, began: subject?.review?.name ?? null });
     },
     NotSent: ($, { why }) => $.send(ToastProvider, toast.error({ id: "review-err", title: "Your answer was not saved", description: why })).evolve({ sending: false }),
     Retried: ($) => $.run(refresh("annotate")),
@@ -142,11 +146,11 @@ export const RunReview = Html.component({
     const subject = lastLoaded(h.queries.subject);
     if (subject === null) return QueryView(h, h.queries.subject, { errorTitle: "This run can't be shown", onRetry: Message.Retried(), render: () => loading(h) });
 
-    const { run, settings, stillMaking } = subject;
+    const { compareWith, review, run, settings, stillMaking } = subject;
     const chosen = choosePage(reviewPages, { page: subject.page, factoryId: run.factoryId });
     const { pair } = model;
     // Nothing of this run by itself is shown while it is compared: that would give away which of the two it is.
-    const compared = settings.mode === "blind-comparison" && pair !== "alone" && (pair !== "none" || partnerOf(subject) !== null);
+    const compared = settings.mode === "blind-comparison" && pair !== "alone" && pair !== "early" && (pair !== "none" || compareWith !== null);
     const page = () => {
       const options = { key: `${model.round}`, props: { ...subject, sending: model.sending }, onEmit: (event: ReviewEvent) => Message.Answered({ event }) };
       return onItsPage(h, chosen, { own: ({ component }, fallback) => component(h, { ...options, fallback }), standard: () => standardPage.component(h, options) });
@@ -172,11 +176,15 @@ export const RunReview = Html.component({
         ),
       ),
       AsyncResult.isFailure(h.queries.subject) && notice(h, "This may be out of date", "The run could not be read again. What you have filled in is still here."),
-      h.props.entry !== undefined && subject.review === null && !model.sending &&
+      h.props.entry !== undefined && review === null && !model.sending &&
         notice(h, "This review no longer waits", "It has been answered, or the run has moved on and asks for it again if it still needs it. The run as it is now is below."),
-      settings.mode === "blind-comparison" && !compared && stillMaking > 0 &&
-        notice(h, `${stillMaking} more of this title ${stillMaking === 1 ? "is" : "are"} still being made`, "Skip this one to compare it when the other is there, or judge it by itself now."),
-      !compared ? page() : typeof pair === "string" ? loading(h) : RunComparison(h, { key: pair.comparisonId, props: pair, onEmit: { WentOn: () => Message.Compared() } }),
+      review !== null && model.began !== null && model.began !== review.name && !compared && !model.sending &&
+        notice(h, "Another review of this run waits now", `It is "${review.name}". The one you began on, "${model.began}", no longer waits. What you have filled in is still here, and would go with your answer to this one.`),
+      settings.mode === "blind-comparison" && !compared &&
+        (pair === "early" && compareWith !== null
+          ? notice(h, "Another of this title is there now", "Skip this one to compare the two, or judge it by itself now.")
+          : stillMaking > 0 && notice(h, `${stillMaking} more of this title ${stillMaking === 1 ? "is" : "are"} still being made`, "Skip this one to compare it when the other is there, or judge it by itself now.")),
+      !compared ? page() : typeof pair === "string" ? loading(h) : RunComparison(h, { key: pair.comparisonId, props: { comparisonId: pair.comparisonId }, onEmit: { WentOn: () => Message.Compared() } }),
       model.form === "settings" && ReviewSettingsForm(h, { props: { factoryId: run.factoryId, settings, page: chosen.page?.file ?? null }, onEmit: { Closed: () => Message.Closed() } }),
       model.form === "compare" && CompareWith(h, { props: { runId: run.id, factoryId: run.factoryId, title: run.title }, onEmit: { Closed: () => Message.Closed() } }),
     );

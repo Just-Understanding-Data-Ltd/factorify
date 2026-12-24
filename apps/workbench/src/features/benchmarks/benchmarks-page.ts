@@ -15,7 +15,7 @@ import { LabelledField } from "@wb/components/ui/labelled-field";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { Icon } from "@wb/lib/icon";
 import { BadgeCheckIcon, ArrowRightIcon, PlusIcon, Trash2Icon } from "@wb/lib/icons";
-import { cn, toggled } from "@wb/lib/utils";
+import { cn, notBusy, toggled } from "@wb/lib/utils";
 import { BanditsQuery } from "@wb/features/bandits/queries";
 import {
   BenchmarkDetailQuery,
@@ -81,6 +81,7 @@ export const BenchmarksPage = Html.component({
     bandits: { query: BanditsQuery, args: () => ({ factoryId: undefined }) },
     factories: { query: FactoriesQuery, args: () => ({}) },
   },
+  restore: notBusy,
 }).make({
   init: ($) => ({
     selectedSuiteId: $.props.suiteId ?? "",
