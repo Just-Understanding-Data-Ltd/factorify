@@ -25,6 +25,9 @@ describe("how a supervisor stands", () => {
     const sleeping = { runId: "run_1", status: "sleeping", startedAt: "2026-12-23T03:10:00Z", endedAt: null, costMillicents: 0, looks: [] };
     expect(standing({ doing: "It sleeps until its timer is due.", launches: [sleeping], nextLookAt: "2026-12-23T03:22:00Z" })).toBe("Looks again in 2 minutes. It is not done yet: it waits to see how what it set going turns out.");
     expect(standing({ isOn: false, nextLookAt: null })).toBe("Turned off. It only comes when you ask it to look.");
+    const stopped = { by: "supervisor", reason: "Two outfits", at: "2026-12-23T03:00:00Z", changed: null, trialRunId: null } as const;
+    expect(standing({ isOn: false, nextLookAt: null, stopped })).toBe("Turned off. It had stopped the factory, which stays so until you start it, or ask the supervisor to look.");
+    expect(standing({ isOn: false, nextLookAt: null, stopped: { ...stopped, by: "operator" } })).toBe("Turned off. It only comes when you ask it to look.");
   });
 });
 

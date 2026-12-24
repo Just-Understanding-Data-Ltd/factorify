@@ -3,7 +3,7 @@
  * launch, and the factory is always the one that this launch looks after. Nothing is done any more once a person has
  * ended the launch, whether or not its worker knows yet, nor what its settings do not allow (INV-WF-117).
  */
-import { changesTried, findSupervisor, isChangeOnRecord, isHeldBy, launchInput, listStops, lookedUntil, noteChange, openStop, tryAgainWith } from "@domains/factories";
+import { changeInWords, changesTried, findSupervisor, isChangeOnRecord, isHeldBy, launchInput, listStops, lookedUntil, noteChange, openStop, tryAgainWith } from "@domains/factories";
 import {
   appendFactoryEvent,
   findRunRow,
@@ -19,6 +19,7 @@ import {
 import { workerProcesses } from "@domains/hosts";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
 import type { SupervisorSettings } from "@factorify/sdk/factory-settings";
+import { workflowKey } from "@factorify/sdk/protocol";
 import { DEFAULT_TRIES, supervisorIdOf } from "@factorify/supervisor/launch";
 import { Effect } from "effect";
 import type { ControlPlaneDeps } from "../../platform/use-case";
@@ -27,7 +28,6 @@ import { startFactoryFor, stopFactoryFor } from "../factory-stops";
 import { notify, type NotifyDeps } from "../notify";
 import { resetRun } from "../reset-run";
 import { type NEWS_DEPS, newsOf } from "./news";
-import { workersWithCode } from "./workers";
 
 /** The launch that a worker acts for. */
 export interface Claimed {
@@ -68,8 +68,9 @@ const heldLaunch = (db: ControlPlaneSqlite, claimed: Claimed, needs: May): Effec
 export const newsFor = (deps: Pick<ControlPlaneDeps, (typeof NEWS_DEPS)[number]>, claimed: Claimed) =>
   Effect.gen(function* () {
     const { factoryId, launchedAt } = yield* heldLaunch(deps.db.orm, claimed, "tell");
-    const since = yield* attempt("get", () => lookedUntil(deps.db.orm, factoryId) ?? findSupervisor(deps.db.orm, factoryId)?.first_seen_at ?? launchedAt);
-    return yield* newsOf(deps, factoryId, { since, until: new Date().toISOString() });
+    const until = new Date().toISOString();
+    const since = yield* attempt("get", () => lookedUntil(deps.db.orm, factoryId, until) ?? findSupervisor(deps.db.orm, factoryId)?.first_seen_at ?? launchedAt);
+    return yield* newsOf(deps, factoryId, { since, until });
   });
 
 const REMARKS = 50;
@@ -103,8 +104,6 @@ type ActDeps = NoticeDeps & Pick<ControlPlaneDeps, "auditLog" | "instrumentation
 /** Something that people are only told: it asks nothing of them. */
 const report = (deps: NoticeDeps, { factoryId, runId }: Held, kind: string, title: string, detail: string) => notify(deps, { factoryId, runId, kind, title, detail, needsYou: false });
 
-/** As much of a commit's hash as names it to a person. */
-const SHORT_SHA = 12;
 const HOW_BACK = "To take it back, write to its supervisor, or undo the commit and restart the worker.";
 
 export const stopAsSupervisor = (deps: ActDeps, claimed: Claimed, reason: string) =>
@@ -128,8 +127,11 @@ export const startAsSupervisor = (deps: ActDeps, claimed: Claimed) =>
     yield* report(deps, held, "supervisor_started", `"${factoryName}" runs again`, detail);
   });
 
+/** The workers beside the one that a launch is carried out next to, which gets what it changes. */
+const othersThan = (db: ControlPlaneSqlite, { workerId: supervisor }: Claimed) => workerProcesses(db).filter(({ workerId }) => supervisorIdOf(workerId) !== supervisor);
+
 /** Count a change that is about to be used. Answers how many more there may be for the problem it is about, and which other workers do not get it. */
-export const recordChange = (deps: ActDeps, claimed: Claimed, { changeId, changed, commit }: { readonly changeId: string; readonly changed: string; readonly commit?: string | undefined }) =>
+export const recordChange = (deps: ActDeps & Pick<ControlPlaneDeps, "factoryDefinitions">, claimed: Claimed, { changeId, changed, commit }: { readonly changeId: string; readonly changed: string; readonly commit?: string | undefined }) =>
   Effect.gen(function* () {
     const done = yield* inTransaction(deps.db.orm, (tx) => {
       const held = holding(tx, claimed, "fix");
@@ -142,8 +144,8 @@ export const recordChange = (deps: ActDeps, claimed: Claimed, { changeId, change
         return refuse("conflict", `You have loaded ${counted(tried, "change")} for this problem, which is as many as you may. Leave the factory stopped, and tell the person what you tried`);
       }
       const at = new Date().toISOString();
-      const behind = workerProcesses(tx).flatMap(({ workerId, instanceId }) => (supervisorIdOf(workerId) === claimed.workerId ? [] : [instanceId]));
-      const words = commit === undefined ? changed : `${changed.replace(/\.$/, "")} (commit ${commit.slice(0, SHORT_SHA)})`;
+      const behind = othersThan(tx, claimed).flatMap(({ instanceId }) => instanceId ?? []);
+      const words = changeInWords({ changed, commit });
       const { event } = appendFactoryEvent(
         tx,
         makeFactoryEventEnvelope({ eventType: "supervisor_change_loaded", actor: "supervisor", runId, factoryId, occurredAt: at, payload: { changeId, changed, commit: commit ?? null, behind: JSON.stringify(behind) } }),
@@ -157,7 +159,9 @@ export const recordChange = (deps: ActDeps, claimed: Claimed, { changeId, change
       if (!done.whileStopped) yield* report(deps, held, "supervisor_changed", `The code of "${held.factoryName}" was changed by its supervisor`, `${sentence(words)} ${HOW_BACK}`);
       deps.bus.emit("supervisor.updated", { factoryId: held.factoryId });
     }
-    const elsewhere = yield* attempt("all", () => workersWithCode(deps.db.orm, done.held.factoryId).filter((id) => id !== claimed.workerId));
+    const factory = yield* deps.factoryDefinitions.find(done.held.factoryId);
+    const workflow = workflowKey({ name: factory?.workflow_name ?? "", version: factory?.workflow_version ?? 0 });
+    const elsewhere = yield* attempt("all", () => othersThan(deps.db.orm, claimed).flatMap(({ workerId, workflows }) => (workflows.includes(workflow) ? [workerId] : [])));
     return { left: done.left, elsewhere };
   });
 

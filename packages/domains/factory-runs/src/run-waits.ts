@@ -3,7 +3,7 @@
  * doing, and wakes the run only when it was put down for that wait, so an answer that comes while a
  * worker still holds the run is never lost. Every function joins the caller's transaction.
  */
-import { and, eq, exists, isNull, lte, ne, notInArray } from "drizzle-orm";
+import { and, eq, exists, gt, isNull, lte, ne, notInArray } from "drizzle-orm";
 import { Option } from "effect";
 import { type ControlPlaneSqlite, decodeJson } from "@factorify/runtime";
 import { type EntryOutcome, whyItDoesNotFit } from "@factorify/sdk/protocol";
@@ -65,12 +65,25 @@ export const finishDueTimers = (db: ControlPlaneSqlite, runId: string, at: strin
   for (const timer of dueTimers(db, at, runId)) finishEntry(db, timer, { outcome: { ok: true, value: null }, at });
 };
 
+/** Have the timers that began later than now, by a clock that was ahead, end no later than their whole time from now. */
+const putBackTimers = (db: ControlPlaneSqlite, now: string): void => {
+  const isAhead = and(eq(workflowJournal.status, "sleeping"), eq(workflowJournal.kind, "timer"), gt(workflowJournal.started_at, now));
+  for (const timer of db.select().from(workflowJournal).where(isAhead).all().flatMap((row) => asEntryRow(row) ?? [])) {
+    const wait = entryWait(timer);
+    if (wait?.kind !== "timer") continue;
+    const wake_at = new Date(Date.parse(now) + wait.durationMs).toISOString();
+    db.update(workflowJournal).set({ wake_at }).where(and(eq(workflowJournal.id, timer.id), gt(workflowJournal.wake_at, wake_at))).run();
+  }
+};
+
 /**
  * Finish the timers that are due, of one run or of all, and wake the runs that were put down for one. Returns what
  * was recorded for each timer.
  */
-export const ringDueTimers = (db: ControlPlaneSqlite, at: string, runId?: string): ReadonlyArray<ReadonlyArray<FactoryEventEnvelope>> =>
-  dueTimers(db, at, runId).map((timer) => answerWait(db, timer, { outcome: { ok: true, value: null }, actor: "clock", reason: "timer_due", at }));
+export const ringDueTimers = (db: ControlPlaneSqlite, at: string, runId?: string): ReadonlyArray<ReadonlyArray<FactoryEventEnvelope>> => {
+  putBackTimers(db, at);
+  return dueTimers(db, at, runId).map((timer) => answerWait(db, timer, { outcome: { ok: true, value: null }, actor: "clock", reason: "timer_due", at }));
+};
 
 /** Let the timers that a run sleeps on ring now, before their time, and wake it. Returns the events recorded. */
 export const wakeEarly = (db: ControlPlaneSqlite, runId: string, by: { readonly actor: string; readonly reason: string; readonly at: string }): ReadonlyArray<FactoryEventEnvelope> =>

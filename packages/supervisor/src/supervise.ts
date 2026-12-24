@@ -9,7 +9,7 @@ import { everyMs } from "@factorify/sdk/factory-settings";
 import { Duration, Effect, type Schema } from "effect";
 import { codeCapability, LaunchInput, Launched, Look, LOOK, LookAnswer, type News, SUPERVISOR_FACTORY_ID } from "./launch";
 import { toolsFor } from "./tools";
-import { briefing, goingOn, ONCE_MORE } from "./words";
+import { briefing, goingOn, ONCE_MORE, type PutBack, putBackText } from "./words";
 
 /** An agent that mends something runs tests and waits for them, so it has long. */
 const LONGEST_LOOK = "3 hours";
@@ -33,6 +33,8 @@ export interface SupervisionHost {
   readonly edit: (path: string, before: string, after: string) => Done<void>;
   /** Whether files were written or edited since the code was last loaded. What a command changes is not seen. */
   readonly hasUnloaded: () => boolean;
+  /** The files that its worker put back when it started, because the code did not load with what was left in them, and where that is kept. The person is told as well. Answered once. */
+  readonly putBack: Done<PutBack | void>;
   /** `byPerson`: a person had stopped it before, so it is theirs to start. */
   readonly stop: (reason: string) => Done<{ readonly byPerson: boolean }>;
   /**
@@ -58,7 +60,9 @@ const look = (host: SupervisionHost, launch: LaunchInput, isFirst: boolean) =>
         tools: toolsFor(host, launch.supervisor),
         standing: { folder: host.folder, goesOnFrom: launch.goesOnFrom },
       });
-    const { value } = yield* ask(isFirst ? briefing(launch, news, host.folder) : goingOn(news)).pipe(
+    const putBack = yield* host.putBack;
+    const prompt = isFirst ? briefing(launch, news, host.folder) : goingOn(news);
+    const { value } = yield* ask(putBack ? `${putBackText(putBack)}\n\n${prompt}` : prompt).pipe(
       // What it did is done, so it is not to do all of it again for want of a well-formed answer.
       Effect.catchIf(({ signature }) => signature === "answer_does_not_fit", () => ask(ONCE_MORE)),
     );

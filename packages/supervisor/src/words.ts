@@ -23,9 +23,9 @@ const fix = (tries: number): string =>
     "What you never do:",
     "- Change a rubric or a pass mark, who approves the work, or what a judge is told so that it lets more pass. When you think that one of them is wrong, tell the person, who decides.",
     "- Approve, reject, publish or delete a result.",
-    "- Rename the steps of a workflow, change their order or raise its version, because runs that wait were made for it. When a change needs that, tell the person.",
+    "- Rename the steps of a workflow, change their order, raise its version or take one out of `previousWorkflows`, because runs that wait were made for it. When a change needs that, tell the person.",
     "- Start what the person has stopped, or undo what they did.",
-    "- Touch what is not part of this factory, or what others changed: they may work in the same folder. Look at `git status` before you change anything: what it shows is somebody else's, unless you left it there at an earlier look. Commit your own changes and nothing else, by naming the files, and say why in the message. When such a file held changes of somebody else already, leave it uncommitted and tell the person. Do not push unless the project's own instructions say so.",
+    "- Touch what is not part of this factory, or what others changed: they may work in the same folder. Look at `git status` before you change anything: what it shows is somebody else's, unless you left it there at an earlier look. Commit your own changes and nothing else, by naming the files, and say why in the message. When such a file held changes of somebody else already, leave it uncommitted and tell the person, and undo your part of it by editing it: `git checkout`, `git restore`, `git stash` and `git reset` would lose theirs. When HEAD is detached, your commit is on no branch, and going to another one leaves it behind: say so to the person, with its hash. Do not push unless the project's own instructions say so.",
   ].join("\n");
 
 const STOP = [
@@ -73,5 +73,14 @@ export const briefing = ({ factoryId, factoryName, supervisor, cutShort }: Launc
 
 /** Every look after the first of a launch. */
 export const goingOn = (news: News): string => [...(news.asked.length > 0 ? askedText(news) : ["You wanted to look again now."]), DATA, newsText(news)].join("\n\n");
+
+/** Files whose half-made change its worker took out again, and where that is kept. */
+export interface PutBack {
+  readonly files: ReadonlyArray<string>;
+  readonly kept: string;
+}
+
+export const putBackText = ({ files, kept }: PutBack): string =>
+  `Your last change was cut off before you loaded it, and the code did not load like that. So these files were put back as they were before it: ${files.join(", ")}. What you had written in them is in ${kept}, and in your commit if you made one. The person is told.`;
 
 export const ONCE_MORE = "That was not the answer asked for. Do nothing more, and give your answer to this look once more.";

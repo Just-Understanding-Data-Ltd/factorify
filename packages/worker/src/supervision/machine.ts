@@ -1,6 +1,6 @@
 /** This machine, which has the code of a factory, as the supervisor of that factory uses it. */
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { type AnswerOf, controlPlaneContracts, pathSegment } from "@factorify/application/control-plane/catalog";
 import { runProcess } from "@factorify/provider-core/node";
@@ -11,6 +11,7 @@ import { Effect, type Schema } from "effect";
 import { type ControlPlaneClient, isTransient, patiently, type RunHeld, type WorkerClientError } from "../client";
 import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "../scratch-sweep";
 import { environment, type SupervisedFactory } from "./factory-code";
+import { looksIn, makePlace, unloadedIn } from "./unloaded";
 
 /** The end of what a command printed is what matters, and an agent reads no more than this at once. */
 const MAX_PRINTED = 30_000;
@@ -79,12 +80,7 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
       return { isWell: end?.exitCode === 0 && !end.timedOut, text: [...(isCut ? [`[only the last ${MAX_PRINTED} characters]`] : []), printed.trimEnd(), `[${how}]`].filter(Boolean).join("\n") };
     });
 
-  const looks = join(folder, ".factorify", "looks");
-  /** Make a folder among them, which the project's own version control does not see. */
-  const makePlace = (place: string) => {
-    mkdirSync(place, { recursive: true });
-    writeFileSync(join(looks, ".gitignore"), "*\n");
-  };
+  const looks = looksIn(folder);
   /** A folder for what a run made. */
   const placeFor = (run: string): Effect.Effect<string, StepError> => {
     const name = pathSegment(run);
@@ -92,17 +88,13 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
     return onDisk(() => {
       sweepStaleScratch([looks], SCRATCH_MAX_AGE_MS, Date.now());
       const place = join(looks, name);
-      makePlace(place);
+      makePlace(folder, place);
       return place;
     });
   };
 
-  /** There from when its agent changes a file until it loads that, and not kept in memory: a worker that is started again has the change in use, and nobody was told of it. */
-  const unloaded = join(looks, `unloaded-${encodeURIComponent(factory.id)}`);
-  const noteUnloaded = () => {
-    makePlace(looks);
-    writeFileSync(unloaded, "");
-  };
+  /** Not kept in memory: a worker that is started again has the change in use, and nobody was told of it. */
+  const unloaded = unloadedIn(folder, factory.id);
 
   /** Where each file that was fetched came from. One that is made again has the name of the one before. */
   const cameFrom = new Map<string, string>();
@@ -153,8 +145,8 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
       Effect.flatMap(inFolder(path), (place) =>
         onDisk(() => {
           mkdirSync(dirname(place), { recursive: true });
+          unloaded.add(place, text);
           writeFileSync(place, text);
-          noteUnloaded();
         }),
       ),
     edit: (path, before, after) =>
@@ -163,11 +155,22 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
         const parts = (yield* onDisk(() => readFileSync(place, "utf8"))).split(before);
         if (parts.length !== 2) return yield* failed("text_not_found_once", parts.length === 1 ? `${path} does not hold that text` : `${path} holds that text ${parts.length - 1} times. Give more of what is around it`);
         yield* onDisk(() => {
+          unloaded.add(place, parts.join(after));
           writeFileSync(place, parts.join(after));
-          noteUnloaded();
         });
       }),
-    hasUnloaded: () => existsSync(unloaded),
+    hasUnloaded: unloaded.isAny,
+    putBack: Effect.suspend(() => {
+      const putBack = unloaded.takePutBack();
+      if (putBack === undefined) return Effect.void;
+      const files = putBack.files.join(", ");
+      const notice = {
+        title: "A change that was cut off is out of the code again",
+        detail: `The supervisor had changed ${files} in ${folder} and not loaded that when its worker ended. The code did not load like that, so every factory in it would have stood still. When the worker started again it put the files back as they were before. What they held is kept in ${putBack.kept}. A commit that holds it is still there.`,
+        needsThem: false,
+      };
+      return Effect.as(asLaunch((launch) => client.tellPerson({ ...launch, ...notice })), putBack);
+    }),
     stop: (reason) => asLaunch((launch) => client.stopSupervised({ ...launch, reason })),
     start: asLaunch(client.startSupervised),
     makeAgain: (again) => asLaunch((launch) => client.makeRunAgain({ ...launch, ...again })),
@@ -188,7 +191,7 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
         const { left, elsewhere } = yield* asLaunch((launch) => client.recordChange({ ...launch, changeId, changed, ...(commit === undefined ? {} : { commit }) }));
         yield* Effect.mapError(registry.renew(workflows), ({ message }) => unusable(message));
         use();
-        yield* onDisk(() => rmSync(unloaded, { force: true }));
+        yield* onDisk(unloaded.clear);
         return { left, elsewhere };
       }),
   };

@@ -5,7 +5,7 @@ import { SUPERVISOR_FACTORY_ID } from "@factorify/supervisor/launch";
 import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { stopFactory } from "./factory-stops";
-import { asksWithin, changesTried, lastLooks, launchInput, listLaunches, lookedUntil } from "./launches";
+import { asksWithin, changesTried, lastLooks, launchInput, listLaunches, lookedUntil, trialsOfChanges } from "./launches";
 import { factoryStops } from "./schema";
 
 const at = (time: string) => `2026-12-23T${time}:00.000Z`;
@@ -43,7 +43,7 @@ describe("the launches of a factory's supervisor", () => {
 
   it("have looked up to where their last look began that came to its end, however the launch ended", () => {
     const { db, launch, look, entry } = setup();
-    expect(lookedUntil(db, "films")).toBeUndefined();
+    expect(lookedUntil(db, "films", at("23:00"))).toBeUndefined();
     launch("l1", "10:00");
     look("l1", 1, "10:01");
     launch("l2", "10:30", { status: "cancelled" });
@@ -55,7 +55,10 @@ describe("the launches of a factory's supervisor", () => {
     launch("l3", "11:00", { status: "failed" });
     launch("other", "11:30", {}, "news");
     look("other", 1, "11:31");
-    expect(lookedUntil(db, "films")).toBe(at("10:45"));
+    expect(lookedUntil(db, "films", at("23:00"))).toBe(at("10:45"));
+    // By a clock that said 10:40 since, the second look of the second launch has yet to be.
+    expect(lookedUntil(db, "films", at("10:40"))).toBe(at("10:31"));
+    expect(lookedUntil(db, "films", at("10:20"))).toBe(at("10:01"));
     expect(lastLooks(db, "films", 2)).toEqual([
       { launchId: "l2", step: "look-2", until: at("10:45"), found: "Up to 10:45" },
       { launchId: "l2", step: "look-1", until: at("10:31"), found: "Up to 10:31" },
@@ -67,7 +70,8 @@ describe("the launches of a factory's supervisor", () => {
     launch("l1", "10:00", { history_pruned_at: at("12:00") });
     launch("l2", "10:30", { history_pruned_at: at("12:00") });
     launch("l3", "11:00", { status: "failed", history_pruned_at: at("12:00") });
-    expect(lookedUntil(db, "films")).toBe(at("10:30"));
+    expect(lookedUntil(db, "films", at("10:20"))).toBe(at("10:00"));
+    expect(lookedUntil(db, "films", at("23:00"))).toBe(at("10:30"));
   });
 });
 
@@ -105,6 +109,29 @@ describe("the changes that a supervisor has tried", () => {
     expect(changesTried(db, "films", at("09:00"))).toBe(2);
     event("factory_started", "10:15");
     expect(changesTried(db, "films", at("09:00"))).toBe(1);
+  });
+});
+
+describe("the runs that are to show whether a change holds", () => {
+  it("are those that supervisors sent back since the last change of their factory, each kept from whom that change went by", () => {
+    const { db, event } = setup();
+    const by = (actor: string, run_id: string, factory_id = "films") => ({ actor, run_id, factory_id });
+    event("supervisor_change_loaded", "10:00", { behind: '["laptop-1"]' });
+    event("run_reset", "10:01", {}, by("supervisor", "one"));
+    event("run_reset", "10:02", {}, by("operator", "two"));
+    event("supervisor_change_loaded", "10:03", { behind: '["laptop-2"]' }, { factory_id: "news" });
+    event("run_reset", "10:04", {}, by("supervisor", "story", "news"));
+    expect([...trialsOfChanges(db, at("10:00"))]).toEqual([["one", ["laptop-1"]], ["story", ["laptop-2"]]]);
+    event("supervisor_change_loaded", "10:05", { behind: "[]" });
+    expect([...trialsOfChanges(db, at("10:00"))]).toEqual([["story", ["laptop-2"]]]);
+    expect([...trialsOfChanges(db, at("10:04"))]).toEqual([]);
+  });
+
+  // Every claim asks for them.
+  it("are not looked for in all that ever happened", () => {
+    const { db, raw, event } = setup();
+    event("supervisor_change_loaded", "10:00", { behind: "[]" });
+    for (const plan of plansOf(raw, () => trialsOfChanges(db, at("09:00")))) expect(plan).toContain("idx_events_type (event_type=? AND occurred_at>?)");
   });
 });
 

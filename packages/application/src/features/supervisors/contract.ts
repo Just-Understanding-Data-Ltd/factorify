@@ -146,7 +146,7 @@ export const recordChange = contract({
   output: Schema.Struct({
     ok: Schema.Literal(true),
     left: Schema.Int,
-    elsewhere: Schema.Array(Schema.String).annotate({ description: "Other online workers that have the code of the factory. They go on with what they have until it is brought up to date there and they are started again." }),
+    elsewhere: Schema.Array(Schema.String).annotate({ description: "The other workers that take runs of the factory, those that are away for now included. They go on with the code they have until it is brought up to date there and they are started again." }),
   }),
   effects: WRITE_IDEMPOTENT,
 });

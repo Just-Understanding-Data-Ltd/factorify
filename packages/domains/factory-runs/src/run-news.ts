@@ -1,5 +1,5 @@
 /** What became of a factory's runs within a time and how the others stand, for whoever looks after the factory. It only reads. */
-import { and, count, desc, eq, gt, inArray, lte, max, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, gte, inArray, lte, max, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/sqlite-core";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { findEntry } from "./run-entries";
@@ -78,12 +78,13 @@ export const runsByStatus = (db: ControlPlaneSqlite, factoryId: string): Readonl
       .map(({ status, runs }) => [status, runs]),
   );
 
-/** The run of a factory that this one sent back last. */
-export const lastSentBackBy = (db: ControlPlaneSqlite, factoryId: string, actor: string): string | undefined =>
+/** The run of a factory that this one sent back last, since this time where one is given. */
+export const lastSentBackBy = (db: ControlPlaneSqlite, factoryId: string, actor: string, since = ""): string | undefined =>
   db
     .select({ runId: factoryEvents.run_id })
     .from(factoryEvents)
-    .where(and(eq(factoryEvents.factory_id, factoryId), eq(factoryEvents.event_type, "run_reset"), eq(factoryEvents.actor, actor)))
+    // The plus keeps SQLite from the index on factories, by which it would go through everything that happened in this one.
+    .where(and(eq(sql`+${factoryEvents.factory_id}`, factoryId), eq(factoryEvents.event_type, "run_reset"), eq(factoryEvents.actor, actor), gte(factoryEvents.occurred_at, since)))
     .orderBy(desc(factoryEvents.occurred_at), desc(sql`rowid`))
     .limit(1)
     .get()?.runId ?? undefined;

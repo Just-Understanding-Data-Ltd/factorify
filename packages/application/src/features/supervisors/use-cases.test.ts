@@ -158,9 +158,13 @@ describe("what a supervisor does through its worker", () => {
     expect(yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions run into each other" })).toEqual({ ok: true, byPerson: false });
     yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions run into each other" });
     const change = { changeId: "c1", changed: "Numbers stay together.", commit: "abc123def456789012345678901234567890abcd" };
-    expect(yield* recordChange.run(t.deps, { ...claimed, ...change })).toEqual({ ok: true, left: 2, elsewhere: [] });
-    yield* addKeeper("laptop");
-    expect(yield* recordChange.run(t.deps, { ...claimed, ...change })).toEqual({ ok: true, left: 2, elsewhere: ["laptop"] });
+    // It says who else takes runs of the factory, whether or not a supervisor is carried out beside them, and no other worker.
+    yield* addKeeper("studio-supervisor");
+    yield* t.register("books", { workflows: ["book@1"] });
+    expect(yield* recordChange.run(t.deps, { ...claimed, ...change })).toEqual({ ok: true, left: 2, elsewhere: ["w1"] });
+    yield* t.register("laptop");
+    t.db.raw.prepare(`UPDATE workers SET status = 'offline' WHERE worker_id = 'laptop'`).run();
+    expect(yield* recordChange.run(t.deps, { ...claimed, ...change })).toEqual({ ok: true, left: 2, elsewhere: ["laptop", "w1"] });
     expect(yield* failureCode(startSupervised.run(t.deps, claimed))).toBe("conflict");
     yield* makeRunAgain.run(t.deps, { ...claimed, run: "one", fromStep: "write", note: "Keep the numbers together" });
     expect(yield* refusal(makeRunAgain.run(t.deps, { ...claimed, run: "one", fromStep: "write", note: "Again" }))).toBe('Run "one" is being made again already (queued). See what comes of it first');
@@ -239,6 +243,38 @@ describe("what a supervisor does through its worker", () => {
     yield* removeWorkers("desk");
     yield* worker("laptop", "laptop-2");
     expect(yield* claims("laptop", "laptop-2")).toBe("one");
+  }));
+
+  // @spec INV-WF-134
+  test("has it made again only by a worker that has the change also when it never stopped the factory, or stopped it afterwards", () => Effect.gen(function* () {
+    yield* openFilms();
+    yield* film("one", { score: 40 });
+    const worker = (workerId: string) => registerWorker.run(t.deps, { workerId, instanceId: `${workerId}-1`, hostSlug: "host", name: workerId, capabilities: [], workflows: ["article@1"] });
+    const claims = (workerId: string) => Effect.map(claimRun.run(t.deps, { workerId, instanceId: `${workerId}-1` }), ({ job }) => job?.id);
+    yield* worker("desk");
+    yield* worker("laptop");
+    yield* addKeeper("desk-supervisor");
+    yield* sweepAfter(30);
+    const { runId, attempt } = yield* t.take(newest(), "desk-supervisor");
+    const claimed = { workerId: "desk-supervisor", runId, attempt };
+    yield* t.push("two", "films");
+    yield* recordChange.run(t.deps, { ...claimed, changeId: "a", changed: "Numbers stay together" });
+    yield* makeRunAgain.run(t.deps, { ...claimed, run: "one", fromStep: "write", note: "Keep the numbers together" });
+    // Everything else is still for anybody.
+    expect([yield* claims("laptop"), yield* claims("laptop")]).toEqual(["two", undefined]);
+    yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions still run into each other" });
+    expect([yield* claims("laptop"), yield* claims("desk")]).toEqual([undefined, "one"]);
+  }));
+
+  // @spec INV-DISPATCH-097
+  test("starts the factory only once its change is shown to hold also when it stopped it after the change", () => Effect.gen(function* () {
+    const { claimed } = yield* working();
+    const start = () => startSupervised.run(t.deps, claimed);
+    yield* recordChange.run(t.deps, { ...claimed, changeId: "a", changed: "Numbers stay together", commit: "0123456789abcdef" });
+    yield* stopSupervised.run(t.deps, { ...claimed, reason: "Nothing gets better" });
+    expect(yield* refusal(start())).toContain("nothing shows yet that the change holds");
+    yield* makeRunAgain.run(t.deps, { ...claimed, run: "one", fromStep: "write", note: "Again" });
+    expect(yield* refusal(start())).toContain("is still being made again");
   }));
 
   // @spec INV-WF-118

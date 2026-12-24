@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { insertRuns } from "@domains/factory-runs/testing";
-import { factoryRuns } from "@domains/factory-runs/schema";
+import { createFactoryEventsFactory, insertRuns } from "@domains/factory-runs/testing";
+import { factoryEvents, factoryRuns } from "@domains/factory-runs/schema";
 import { openTestDb } from "@factorify/testing/testing";
 import { eq } from "drizzle-orm";
 import { isHeldBy, listStops, noteChange, openStop, startFactory, stopFactory, stoppedFactories, tryAgainWith } from "./factory-stops";
 import { factoryStops } from "./schema";
 
-const setup = () => openTestDb(factoryStops, factoryRuns).db;
+const setup = () => openTestDb(factoryStops, factoryRuns, factoryEvents).db;
 
 const bySupervisor = { by: "supervisor", runId: "look-1" } as const;
 
@@ -104,6 +104,23 @@ describe("the code of a stopped factory that was changed", () => {
   });
 
   // @spec INV-DISPATCH-097
+  // @spec INV-DISPATCH-097
+  it("counts with the stop as well when it was changed first and stopped after that, by the same launch", () => {
+    const db = setup();
+    const event = (event_type: string, run_id: string, occurred_at: string, payload = {}) =>
+      db.insert(factoryEvents).values(createFactoryEventsFactory({ event_type, factory_id: "films", run_id, occurred_at, actor: "supervisor", payload_json: JSON.stringify(payload) })).run();
+    event("supervisor_change_loaded", "look-0", "08:00", { changed: "Long ago", commit: null });
+    event("supervisor_change_loaded", "look-1", "09:00", { changed: "Captions are wider.", commit: "0123456789abcdef" });
+    event("run_reset", "one", "09:01");
+    event("supervisor_change_loaded", "look-1", "09:10", { changed: "Numbers stay together", commit: null });
+    insertRuns(db, { id: "two", factory_id: "films", status: "queued" });
+    event("run_reset", "two", "09:11");
+    const { stop } = stopFactory(db, { factoryId: "films", reason: "Nothing gets better", ...bySupervisor, at: "10:00" });
+    expect(stop).toMatchObject({ changed: "Captions are wider (commit 0123456789ab)\nNumbers stay together", trial_run_id: "two" });
+    expect(openStop(db, "films")).toEqual(stop);
+    expect(startFactory(db, { factoryId: "films", ...bySupervisor, at: "10:01" })).toMatchObject({ refused: "still_tried" });
+  });
+
   it("is no matter to a person, who starts it when they like", () => {
     const { db } = changed();
     noteChange(db, "films", "Numbers stay together");

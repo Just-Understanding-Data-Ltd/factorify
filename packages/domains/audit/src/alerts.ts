@@ -3,7 +3,7 @@
  * a queue) raises one alert per cooldown, listed for the workbench and acknowledged by an operator. Some wait for a
  * person to do something, and the others only tell them.
  */
-import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lte, sql } from "drizzle-orm";
 import type { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId } from "@factorify/runtime";
 import type { Alert } from "./api";
@@ -34,11 +34,13 @@ interface RaisedAlert {
 
 /** Raise an alert in the caller's transaction, unless one with the same dedupe key was raised within the cooldown. */
 export const raiseAlert = (db: ControlPlaneSqlite, params: AlertRaise): RaisedAlert => {
-  const cutoff = new Date(Date.now() - params.cooldownMinutes * 60_000).toISOString();
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - params.cooldownMinutes * 60_000).toISOString();
   const recent = db
     .select({ id: alerts.id })
     .from(alerts)
-    .where(and(eq(alerts.dedupe_key, params.dedupeKey), gt(alerts.created_at, cutoff)))
+    // One dated later than now was dated by a clock that was ahead, and would silence the others until then.
+    .where(and(eq(alerts.dedupe_key, params.dedupeKey), gt(alerts.created_at, cutoff), lte(alerts.created_at, now.toISOString())))
     .limit(1)
     .get();
   if (recent) return { inserted: false, id: null };
@@ -53,7 +55,7 @@ export const raiseAlert = (db: ControlPlaneSqlite, params: AlertRaise): RaisedAl
       detail: params.detail,
       from_address: params.fromAddress,
       acknowledged: 0,
-      created_at: new Date().toISOString(),
+      created_at: now.toISOString(),
       factory_id: params.factoryId ?? null,
       run_id: params.runId ?? null,
       needs_you: params.needsYou === false ? 0 : 1,

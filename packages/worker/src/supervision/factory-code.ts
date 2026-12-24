@@ -5,9 +5,11 @@ import { fileURLToPath } from "node:url";
 import { definitionOf, importPluginFile, type PluginFile } from "@factorify/application/control-plane/worker";
 import { buildSanitizedOAuthEnv, quickCommand, runProcess } from "@factorify/provider-core/node";
 import type { AnyWorkflow, Tool } from "@factorify/sdk";
+import { workflowKey } from "@factorify/sdk/protocol";
 import { Effect, Option, Schema } from "effect";
 import { programEnvironment } from "../machine-share";
 import { freshAddress } from "./fresh-import";
+import { putBackUnloaded } from "./unloaded";
 
 /** A factory that an agent looks after, and whose code this machine has. */
 export interface SupervisedFactory {
@@ -53,6 +55,38 @@ const folderOf = (vertical: string): Effect.Effect<string> =>
     return isIgnored ? vertical : root;
   });
 
+/**
+ * The same files, without what supervisors had changed and not loaded when their worker ended, where one that does not
+ * load does so then. The problems say what was put back.
+ */
+export const withoutHalfChanges = (found: ReadonlyArray<PluginFile>): Effect.Effect<{ readonly files: ReadonlyArray<PluginFile>; readonly problems: ReadonlyArray<string> }> =>
+  Effect.gen(function* () {
+    const files = [...found];
+    const problems: Array<string> = [];
+    const broken = yield* Effect.forEach(found.filter(({ problem }) => problem !== undefined), (file) => {
+      const entryFile = realpathSync(file.entryFile);
+      return Effect.map(folderOf(dirname(entryFile)), (folder) => ({ file, entryFile, folder }));
+    });
+    for (const folder of new Set(broken.map((each) => each.folder))) {
+      const putBack = putBackUnloaded(folder);
+      if (putBack === undefined) continue;
+      const again = yield* Effect.forEach(broken.filter((each) => each.folder === folder), ({ file, entryFile }) =>
+        Effect.map(importPluginFile({ source: file.source, entryFile }, freshAddress(entryFile, folder)), (now) => ({ file, now: { ...now, entryFile: file.entryFile } })),
+      );
+      const mended = again.filter(({ now }) => now.problem === undefined);
+      if (mended.length === 0) {
+        putBack.undo();
+        continue;
+      }
+      putBack.keep();
+      for (const { file, now } of mended) {
+        files[files.indexOf(file)] = now;
+        problems.push(`${file.problem}. That was a change its supervisor had not finished, so these files were put back as they were before it: ${putBack.files.join(", ")}. It loads now`);
+      }
+    }
+    return { files, problems };
+  });
+
 const Item = Schema.StructWithRest(Schema.Struct({ id: Schema.String }), [Schema.Record(Schema.String, Schema.Json)]);
 const Definition = Schema.fromJsonString(Schema.Struct({ factories: Schema.Array(Item), rubrics: Schema.Array(Item), arms: Schema.Array(Item) }));
 const decodeDefinition = Schema.decodeOption(Definition);
@@ -74,6 +108,9 @@ export const whatDiffers = (before: string, after: string): ReadonlyArray<string
   return found.length === 0 ? ["the vertical itself"] : found;
 };
 
+const forAPerson = (differs: string): string =>
+  `Only a person decides this, and it is not what Factorify was started with: ${differs}. If you changed it, put it back and tell them what you suggest. If they did, tell them that it is used once Factorify is started again`;
+
 /** The code of one vertical, which all its factories share. */
 export const verticalCode = (
   file: PluginFile,
@@ -84,7 +121,8 @@ export const verticalCode = (
     const entryFile = realpathSync(file.entryFile);
     const folder = yield* folderOf(dirname(entryFile));
     const definition = definitionOf(file.exported);
-    let { toolsOf } = partsOf(file.exported);
+    const inUse = partsOf(file.exported);
+    let { toolsOf } = inUse;
 
     const check = Effect.gen(function* () {
       let printed = "";
@@ -103,15 +141,17 @@ export const verticalCode = (
       if (answer.problem !== undefined) return yield* Effect.fail(answer.problem);
       const changed = whatDiffers(definition, answer.definition);
       if (changed.length === 0) return;
-      return yield* Effect.fail(
-        `Only a person decides this, and it is not what Factorify was started with: ${changed.join("; ")}. If you changed it, put it back and tell them what you suggest. If they did, tell them that it is used once Factorify is started again`,
-      );
+      return yield* Effect.fail(forAPerson(changed.join("; ")));
     });
 
     const load = Effect.gen(function* () {
       const { exported, problem } = yield* importPluginFile({ ...file, entryFile }, freshAddress(entryFile, folder));
       if (problem !== undefined) return yield* Effect.fail(problem);
       const { workflows, toolsOf: changed } = partsOf(exported);
+      const has = new Set(workflows.map(workflowKey));
+      const gone = inUse.workflows.map(workflowKey).filter((key) => !has.has(key));
+      // This worker would go on with it until it is started again, and the runs that wait for it would then wait for ever.
+      if (gone.length > 0) return yield* Effect.fail(forAPerson(`it no longer has ${gone.join(", ")}, which runs may still wait for`));
       return {
         workflows,
         use: () => {

@@ -60,7 +60,7 @@ export const toolsFor = (host: SupervisionHost, { may = "fix", test }: LaunchInp
   return [
     ...stop,
     Tool("run_command", {
-      description: `Run a shell command in your folder. It answers with what the command printed and how it ended. It is stopped after ${COMMAND_MINUTES} minutes unless you say otherwise.`,
+      description: `Run a shell command in your folder. It answers with what the command printed and how it ended. It is stopped after ${COMMAND_MINUTES} minutes unless you say otherwise. Change files with write_file and edit_file, and not with a command: what those change is put back when you are cut off and the code does not load with it.`,
       input: Schema.Struct({ command: Schema.NonEmptyString, timeout_minutes: Schema.optionalKey(minutes) }),
       run: ({ command, timeout_minutes: most = COMMAND_MINUTES }) => host.run(command, most),
     }),

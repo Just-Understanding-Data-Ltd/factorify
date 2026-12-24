@@ -3,13 +3,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { StepContext, workflow } from "@factorify/sdk";
 import { type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
-import { failureOf, git, parseJson, run, tempDir } from "@factorify/testing/testing";
+import { failureOf, git, must, parseJson, run, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeControlPlaneClient } from "../client";
 import { type Answers, fakeControlPlane } from "../testing";
 import type { SupervisedFactory } from "./factory-code";
 import { supervisionHost } from "./machine";
+import { putBackUnloaded } from "./unloaded";
 
 const films = (says: string) => workflow("films", { version: 1, input: Schema.Struct({}) }, () => Effect.succeed(says));
 
@@ -102,6 +103,18 @@ describe("a change that a supervisor loads", () => {
     expect([host.hasUnloaded(), again("films").hasUnloaded()]).toEqual([false, false]);
     await run(asStep(host.edit("captions.ts", "a", "b")));
     expect(again("films").hasUnloaded()).toBe(true);
+  });
+
+  // @spec INV-WF-144
+  it("is told of once when its worker put it back", async () => {
+    const { folder, host, cp } = await open();
+    await run(asStep(host.write("captions.ts", "const")));
+    must(putBackUnloaded(folder), "what is put back").keep();
+    expect([existsSync(join(folder, "captions.ts")), host.hasUnloaded()]).toEqual([false, false]);
+    const kept = join(folder, ".factorify/looks/put-back-films.json");
+    expect([await run(asStep(host.putBack)), await run(asStep(host.putBack))]).toEqual([{ files: ["captions.ts"], kept }, undefined]);
+    expect(cp.sent("tell")).toMatchObject([{ title: "A change that was cut off is out of the code again", needsThem: false }]);
+    expect(readFileSync(kept, "utf8")).toContain("const");
   });
 
   // @spec INV-WF-119

@@ -45,6 +45,13 @@ describe("alerts", () => {
     });
   });
 
+  it("raises one again when the last was dated by a clock that was ahead, which would silence it until then", async () => {
+    const { db, service } = setup();
+    db.insert(alerts).values(createAlertsFactory({ id: "alt_ahead", dedupe_key: andon.dedupeKey, created_at: minutesAgo(-24 * 60) })).run();
+    expect((await run(service.raiseDeduped(andon))).inserted).toBe(true);
+    expect((await run(service.raiseDeduped(andon))).inserted).toBe(false);
+  });
+
   it("lists the 100 most recent alerts, newest first", async () => {
     const { db, service } = setup();
     for (let i = 0; i < 102; i += 1) {

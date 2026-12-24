@@ -40,7 +40,7 @@ export const newsOf = (deps: Pick<ControlPlaneDeps, (typeof NEWS_DEPS)[number]>,
       return {
         ...span,
         asked: asksWithin(orm, factoryId, span),
-        before: lastLooks(orm, factoryId, LOOKS_BEFORE).map(({ until, found }) => ({ at: until, found })),
+        before: lastLooks(orm, factoryId, LOOKS_BEFORE, span.until).map(({ until, found }) => ({ at: until, found })),
         made: made.slice(0, MOST).map(({ id: run, title, status, at, score, error }) => {
           const said = error === null ? lastFindings(orm, run) : oneLine(error);
           return { run, title, status: statusInWords(status), at, ...(score === null ? {} : { score }), ...(said === undefined ? {} : { said }) };

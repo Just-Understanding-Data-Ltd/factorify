@@ -1,6 +1,6 @@
 /** Verticals loaded, changed and loaded again, each by a process of its own: a test runner loads modules in its own way. */
 import { execFile } from "node:child_process";
-import { mkdirSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -8,11 +8,13 @@ import { git, must, parseJson, tempDir, writeFiles } from "@factorify/testing/te
 import { describe, expect, it } from "vitest";
 import { whatDiffers } from "./factory-code";
 import type { Reload } from "./testing";
+import { unloadedIn } from "./unloaded";
 
 const PROGRAM = fileURLToPath(new URL("./testing.ts", import.meta.url));
 const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
 
-const film = ({ passMark = 80, body = "" } = {}) => `
+const EARLIER = `previousWorkflows: [workflow("films", { version: 0, input: Schema.Struct({}) }, () => Effect.succeed("before"))],`;
+const film = ({ passMark = 80, body = "", earlier = EARLIER } = {}) => `
 import { Agent, defineFactory, definePlugin, Tool, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
 import { said } from "../../lib/said";
@@ -25,6 +27,7 @@ export default definePlugin({
       name: "Films",
       outputType: "text/markdown",
       workflow: workflow("films", { version: 1, input: Schema.Struct({}) }, () => Effect.succeed(said)),
+      ${earlier}
       rubric: { passMark: ${passMark}, criteria: [] },
       arms: [],
       supervisor: {
@@ -50,8 +53,8 @@ const checkout = ({ isGit = true, type = "module" } = {}) => {
 };
 
 /** Loads the verticals, and then makes each change and loads it. */
-const reload = async (verticals: string, changes: Reload["changes"]) => {
-  const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", PROGRAM, JSON.stringify({ verticals, changes } satisfies Reload)], { cwd: REPO });
+const reload = async (verticals: string, changes: Reload["changes"], leaves: Reload["leaves"] = []) => {
+  const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", PROGRAM, JSON.stringify({ verticals, changes, leaves } satisfies Reload)], { cwd: REPO });
   return parseJson(must(stdout.trimEnd().split("\n").at(-1), "its answer"));
 };
 
@@ -74,6 +77,7 @@ describe("the code of a factory that is looked after", () => {
     ["does not parse", { body: "const cut = ;" }, /index\.ts/],
     ["imports what is not there", { body: `import { gone } from "../../lib/gone";\nconsole.log(gone);` }, /gone/],
     ["ends the program that loads it", { body: "process.exit(0);" }, /It ended before it was loaded/],
+    ["drops an earlier version, which runs may still wait for", { earlier: "" }, /no longer has films@0/],
     ["has another pass mark, which only a person decides", { passMark: 60 }, /not what Factorify was started with: rubric films-rubric \(passThreshold\)/],
   ])("stays in use as it was when a change %s", async (_, change, why) => {
     const { verticals, index } = checkout();
@@ -88,6 +92,54 @@ describe("the code of a factory that is looked after", () => {
     writeFiles(ignored.root, { ".gitignore": "factories/*\n" });
     const found = await Promise.all([alone, ignored].map(({ verticals }) => reload(verticals, [])));
     expect(found).toEqual([alone, ignored].map(({ verticals }) => ({ factories: [{ id: "films", folder: join(verticals, "films") }], loads: [] })));
+  });
+});
+
+describe("a change that a supervisor was cut off in", () => {
+  const BROKEN = "export const said: string = (";
+
+  // @spec INV-WF-144
+  it("is put back when the code does not load with it, as each file was before, which somebody else may have changed", async () => {
+    const { root, verticals, index } = checkout();
+    const [said, word, added] = [join(root, "lib/said.ts"), join(root, "lib/word.ts"), join(root, "lib/added.ts")];
+    git(root, "add", ".");
+    git(root, "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "--quiet", "-m", "Before");
+    // What a person was at, in the very file that the supervisor changes, and in another one.
+    writeFiles(root, { "lib/said.ts": saying("a person's") });
+    const mine = film({ body: "// Mine" });
+    writeFiles(root, { "factories/films/index.ts": mine });
+    await reload(verticals, [], [{ path: said, text: saying("half") }, { path: said, text: BROKEN }, { path: added, text: "export {" }, { path: word, text: `export const word = "cut";\n` }]);
+    writeFiles(root, { "lib/word.ts": `export const word = "a person's since";\n` });
+
+    const answer = await reload(verticals, [[]]);
+    expect(answer).toMatchObject({ factories: [{ id: "films" }], loads: [{ outcome: "loaded", says: "a person's a person's since" }] });
+    expect(JSON.stringify(answer)).toMatch(/That was a change its supervisor had not finished, so these files were put back as they were before it: lib\/said\.ts, lib\/added\.ts/);
+    expect([readFileSync(said, "utf8"), existsSync(added), readFileSync(index, "utf8")]).toEqual([saying("a person's"), false, mine]);
+    // Its supervisor hears of it once, and what it had written is kept.
+    const { takePutBack } = unloadedIn(root, "films");
+    const taken = must(takePutBack(), "what was put back");
+    expect(taken.files).toContain("lib/said.ts");
+    expect(readFileSync(taken.kept, "utf8")).toContain(BROKEN);
+    expect(takePutBack()).toBeUndefined();
+  });
+
+  // @spec INV-WF-144
+  it("is left as it is when the code loads with it, does not load without it either, or its supervisor is at work", async () => {
+    const { root, verticals } = checkout();
+    const said = join(root, "lib/said.ts");
+    await reload(verticals, [], [{ path: said, text: saying("unloaded") }]);
+    expect(await reload(verticals, [[]])).toMatchObject({ loads: [{ says: "unloaded draft" }] });
+
+    await reload(verticals, [], [{ path: said, text: BROKEN }]);
+    writeFiles(root, { "factories/films/index.ts": film({ body: "const cut = ;" }) });
+    expect(await reload(verticals, [])).toMatchObject({ factories: [] });
+    expect([readFileSync(said, "utf8"), unloadedIn(root, "films").isAny()]).toEqual([BROKEN, true]);
+
+    writeFiles(root, { "factories/films/index.ts": film(), "lib/said.ts": saying("first") });
+    unloadedIn(root, "films").add(said, BROKEN);
+    writeFiles(root, { "lib/said.ts": BROKEN });
+    expect(await reload(verticals, [])).toMatchObject({ factories: [] });
+    expect(readFileSync(said, "utf8")).toBe(BROKEN);
   });
 });
 

@@ -63,13 +63,14 @@ export const workerClaimProfile = (db: ControlPlaneSqlite, workerId: string): Wo
   };
 };
 
-/** The processes of all registered workers, those that are away for now included. One that does not say which it is, is left out. */
+/** All registered workers, those that are away for now included: which process each is, if it says so, and the workflows it lists, each as `name@version`. */
 export const workerProcesses = (db: ControlPlaneSqlite) =>
   db
-    .select({ workerId: workers.worker_id, instanceId: workers.instance_id })
+    .select({ workerId: workers.worker_id, instanceId: workers.instance_id, workflows: workers.workflows_json })
     .from(workers)
+    .orderBy(asc(workers.worker_id))
     .all()
-    .flatMap(({ workerId, instanceId }) => (instanceId === null ? [] : [{ workerId, instanceId }]));
+    .map(({ workflows, ...worker }) => ({ ...worker, workflows: Option.getOrElse(decodeStrings(workflows), (): ReadonlyArray<string> => []) }));
 
 /** The online workers that list this workflow, as `name@version`, and this capability, by their ids. */
 export const workersOffering = (db: ControlPlaneSqlite, { workflow, capability }: { readonly workflow: string; readonly capability: string }): ReadonlyArray<string> =>
@@ -84,12 +85,7 @@ export const workersOffering = (db: ControlPlaneSqlite, { workflow, capability }
     );
 
 /** Whether any registered worker lists this workflow, as `name@version`, also one that is away for now. */
-export const someWorkerHas = (db: ControlPlaneSqlite, workflow: string): boolean =>
-  db
-    .select({ workflows: workers.workflows_json })
-    .from(workers)
-    .all()
-    .some((worker) => Option.exists(decodeStrings(worker.workflows), (names) => names.includes(workflow)));
+export const someWorkerHas = (db: ControlPlaneSqlite, workflow: string): boolean => workerProcesses(db).some(({ workflows }) => workflows.includes(workflow));
 
 /**
  * The workers that still count as live (online or draining) but last beat before `cutoff`.

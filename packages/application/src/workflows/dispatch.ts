@@ -27,7 +27,7 @@ import {
   type RetryPolicy,
   transitionRun,
 } from "@domains/factory-runs";
-import { type FactoryStopRow, isHeldBy, letThrough, openStop, stoppedFactories, trialOfChange } from "@domains/factories";
+import { type FactoryStopRow, isHeldBy, letThrough, openStop, stoppedFactories, trialsOfChanges } from "@domains/factories";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, registeredByAnother, removeWorker, staleWorkerIds, type WorkerClaimProfile, workerClaimProfile } from "@domains/hosts";
 import { attempt, type ControlPlaneError, decodeStrings, inTransaction, refuse, utcDayStart } from "@factorify/runtime";
@@ -74,6 +74,8 @@ export interface UnservedRuns {
 }
 
 const NOTHING_TO_CLAIM = { claimed: undefined, passedOver: undefined };
+/** While a factory is not stopped, whoever has its workflow takes a run that was to try a change for longer than this. */
+const TRIED_FOR_MS = 7 * 24 * 3600_000;
 /** After every retry that waits. */
 const WHENEVER = "9999-12-31T23:59:59.999Z";
 
@@ -86,9 +88,10 @@ export const makeDispatch = (db: SqliteDb) => {
   /** A run with its pass mark, so a reader can tell whether its score passes. */
   const getRun = (id: string) => attempt("get", () => findRun(db.orm, id));
 
-  /** The worker processes that a run is kept from, by the changes that runs are to try while these factories are stopped. */
+  /** The worker processes that a run is kept from as the trial of a change: of one since any of these stops began, and of the last week. */
   const keptFrom = (stops: ReadonlyMap<string, FactoryStopRow>) => {
-    const trials = new Map([...stops.values()].flatMap((stop) => trialOfChange(db.orm, stop) ?? []).map((trial) => [trial.runId, trial.keptFrom]));
+    const since = [...stops.values()].reduce((first, { stopped_at: at }) => (at < first ? at : first), new Date(Date.now() - TRIED_FOR_MS).toISOString());
+    const trials = trialsOfChanges(db.orm, since);
     return ({ id, root_run_id }: { readonly id: string; readonly root_run_id: string | null }): ReadonlyArray<string> => trials.get(id) ?? trials.get(root_run_id ?? "") ?? [];
   };
 

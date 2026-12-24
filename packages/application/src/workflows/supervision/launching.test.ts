@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { cancelRun } from "../../features/runs/run-control";
 import { listAlerts } from "../../features/studio/use-cases";
 import { failureCode } from "../../platform/testing";
-import { makeRunAgain, tellPerson } from "../../features/supervisors/use-cases";
+import { makeRunAgain, tellPerson, turnSupervisor } from "../../features/supervisors/use-cases";
 import { startFactoryFor, stopFactoryFor } from "../factory-stops";
 import { failed, later, ok, reopen, t, useWorkflowTest } from "../run-workflow/testing";
 import { noteAsk } from "./launching";
@@ -115,6 +115,64 @@ describe("a supervisor that is due", () => {
     expect(statuses()).toEqual(["queued"]);
     expect(Date.parse(row()?.next_look_at ?? "")).toBeGreaterThan(Date.now());
   }));
+
+  const DAY = 24 * 60;
+  const waiting = () => launches().filter(({ status }) => status === "queued");
+
+  // All that it had been told of was dated a day ahead, so it was not started again before that day.
+  // @spec INV-WF-113
+  test("goes on as usual once a clock is put right by which it had looked tomorrow", () => Effect.gen(function* () {
+    yield* openFilms();
+    yield* film("one");
+    yield* sweepAfter(DAY);
+    yield* carryOut();
+    yield* sweep();
+    later(-DAY * MINUTE);
+    yield* sweep();
+    yield* film("two");
+    yield* sweepAfter(30);
+    const [next, ...others] = waiting();
+    expect(others).toEqual([]);
+    const attempt = yield* t.take(next?.id ?? "none", "keeper");
+    yield* attempt.step("look-1", looked());
+    yield* attempt.finish(ok({ looks: 1, found: "All is well" }));
+
+    yield* sweepAfter(30);
+    expect(row()?.not_started).toBe("Nothing is new since the last look");
+    yield* ask("Look at the captions of Tides");
+    yield* sweep();
+    expect(waiting().map(({ id }) => inputOf(id))).toMatchObject([{ payload: { goesOnFrom: next?.id } }]);
+  }));
+
+  // @spec INV-WF-113
+  test("looks at what is made after a clock is put right by which it was first seen tomorrow", () => Effect.gen(function* () {
+    later(DAY * MINUTE);
+    yield* openFilms();
+    later(-DAY * MINUTE);
+    yield* sweepAfter(1);
+    yield* film("one");
+    yield* sweepAfter(30);
+    expect(statuses()).toEqual(["queued"]);
+  }));
+
+  // @spec INV-WF-113
+  test("wakes from its wait when that was begun by a clock that was a day ahead", () => Effect.gen(function* () {
+    yield* openFilms();
+    yield* film("one");
+    yield* sweepAfter(DAY);
+    const attempt = yield* begin();
+    yield* attempt.ask({ kind: "timer", name: "wait-1", durationMs: 20 * MINUTE });
+    yield* attempt.waitFor("wait-1");
+    later(-DAY * MINUTE);
+    const ring = () => Effect.suspend(() => t.deps.workflow.wakeDueClocks({ now: new Date().toISOString() }));
+    yield* ring();
+    later(19 * MINUTE);
+    yield* ring();
+    expect(statuses()).toEqual(["sleeping"]);
+    later(MINUTE);
+    yield* ring();
+    expect(statuses()).toEqual(["queued"]);
+  }));
 });
 
 describe("supervisors of several factories", () => {
@@ -205,7 +263,7 @@ describe("a supervisor that is ended", () => {
     expect(yield* told()).toEqual([
       {
         title: '"Films" stays stopped',
-        detail: "Its supervisor had stopped it (The captions run into each other), and was ended before it was done. It looks again in 30 minutes. Start the factory yourself if you do not want to wait.",
+        detail: "Its supervisor had stopped it (The captions run into each other), and was ended before it was done. It looks again in 30 minutes, unless it is turned off. Start the factory yourself if you do not want to wait.",
         needsYou: false,
       },
     ]);
@@ -223,11 +281,30 @@ describe("a supervisor that is ended", () => {
     }
     expect(statuses()).toEqual(["failed", "failed", "failed"]);
     expect(inputOf(newest())).toMatchObject({ payload: { cutShort: { by: "failure", why: "Claude is signed out" } } });
-    expect(yield* told()).toEqual([{ title: 'The supervisor of "Films" broke off', detail: "Claude is signed out. It is started again in 30 minutes.", needsYou: true }]);
+    expect(yield* told()).toEqual([{ title: 'The supervisor of "Films" broke off', detail: "Claude is signed out. It is started again in 30 minutes, unless it is turned off.", needsYou: true }]);
     yield* sweepAfter(12 * 60);
     yield* (yield* begin()).finish(failed("signed_out", "Claude is signed out"));
     yield* sweep();
     expect(yield* told()).toHaveLength(2);
+  }));
+
+  // @spec INV-WF-137
+  test("by a failure is told of again when the factory is stopped by then, and once for that stop", () => Effect.gen(function* () {
+    yield* openFilms();
+    yield* film("one");
+    for (let launch = 0; launch < 3; launch += 1) {
+      yield* sweepAfter(30);
+      const attempt = yield* begin();
+      yield* attempt.startStep("look-1");
+      // The first broke off before it did anything.
+      if (launch === 1) yield* stopIt();
+      yield* attempt.finish(failed("signed_out", "Claude is signed out"));
+      yield* sweep();
+    }
+    expect((yield* told()).map(({ detail }) => detail)).toEqual([
+      "Claude is signed out. The factory is stopped meanwhile. It is started again in 30 minutes, unless it is turned off.",
+      "Claude is signed out. It is started again in 30 minutes, unless it is turned off.",
+    ]);
   }));
 
   // @spec INV-WF-115
@@ -368,7 +445,7 @@ describe("a supervisor that has stopped the factory", () => {
     yield* sweep();
     const waits = {
       title: '"Films" stays stopped',
-      detail: 'Its supervisor had stopped it (The captions run into each other), and run "one" is still being made again to show whether that is put right. It looks again in 30 minutes. Start the factory yourself if you do not want to wait.',
+      detail: 'Its supervisor had stopped it (The captions run into each other), and run "one" is still being made again to show whether that is put right. It looks again in 30 minutes, unless it is turned off. Start the factory yourself if you do not want to wait.',
       needsYou: false,
     };
     expect(yield* told()).toEqual([waits]);
@@ -379,6 +456,26 @@ describe("a supervisor that has stopped the factory", () => {
     yield* carryOut("It is no better");
     yield* sweep();
     expect(yield* told()).toEqual([{ title: '"Films" is stopped and needs you', detail: "Its supervisor stopped it and leaves it stopped: The captions run into each other.", needsYou: true }, waits]);
+  }));
+
+  // It went on saying that it looks again in 30 minutes, and nobody was told that the factory now waited for them.
+  // @spec INV-WF-137
+  test("and is turned off leaves the factory to a person, who is told so once", () => Effect.gen(function* () {
+    yield* sentBack();
+    yield* sweep();
+    const turn = (on: boolean) => turnSupervisor.run(t.deps, { factoryId: "films", on });
+    const toStart = () => listAlerts.run(t.deps, {}).pipe(Effect.map(({ alerts }) => alerts.filter(waitsForYou).map(({ detail }) => detail)));
+    expect(yield* toStart()).toEqual([]);
+    later(MINUTE);
+    for (const on of [false, false, true, false]) yield* turn(on);
+    expect(yield* toStart()).toEqual(["Its supervisor had stopped it (The captions run into each other), and was turned off. Nobody looks after it now, so start the factory yourself once that is put right."]);
+    yield* startFactoryFor(t.deps, { factoryId: "films", by: "operator" });
+    expect(yield* toStart()).toEqual([]);
+    // One that runs, or that a person stopped, needs nobody told.
+    for (const on of [true, false]) yield* turn(on);
+    yield* stopFactoryFor(t.deps, { factoryId: "films", by: "operator", reason: "Mine" });
+    for (const on of [true, false]) yield* turn(on);
+    expect(yield* toStart()).toEqual([]);
   }));
 
   // @spec INV-WF-135
@@ -468,7 +565,7 @@ describe("a supervisor that nobody can carry out", () => {
     expect(yield* told()).toEqual([
       {
         title: 'Nobody looks after "Films"',
-        detail: 'Its supervisor has waited for 15 minutes, because no online worker has the code of "films". Start one: pnpm factorify worker start',
+        detail: 'Its supervisor has waited for 15 minutes, because no online worker has the code of "films". If one is running, its log says why that code did not load. Otherwise start one: pnpm factorify worker start',
         needsYou: true,
       },
     ]);

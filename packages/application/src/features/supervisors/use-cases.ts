@@ -8,7 +8,7 @@ import { cancelRunFor } from "../../workflows/cancel-run";
 import { diagnoseRun } from "../../workflows/diagnosis/run-diagnosis";
 import { findFactory } from "../../workflows/find-factory";
 import * as held from "../../workflows/supervision/held";
-import { attendFactory, noteAsk, SUPERVISION_DEPS } from "../../workflows/supervision/launching";
+import { attendFactory, noteAsk, SUPERVISION_DEPS, tellOfTurnedOff } from "../../workflows/supervision/launching";
 import { NEWS_DEPS } from "../../workflows/supervision/news";
 import * as contract from "./contract";
 
@@ -135,7 +135,8 @@ export const turnSupervisor = useCase({
         yield* deps.instrumentation.emit({ eventType: "supervisor_updated", actor: "operator", factoryId, payload: { on } });
         deps.bus.emit("supervisor.updated", { factoryId });
       }
-      if (!on) yield* endOpen(deps, factoryId, "The supervisor was turned off");
+      // One that was at work is told of when it has ended.
+      if (!on && !(yield* endOpen(deps, factoryId, "The supervisor was turned off")) && isChanged) yield* tellOfTurnedOff(deps, factoryId);
       return yield* attended(deps, factoryId);
     }),
 });
@@ -170,7 +171,7 @@ export const startSupervised = useCase({
 
 export const recordChange = useCase({
   ...contract.recordChange,
-  deps: ACT_DEPS,
+  deps: [...ACT_DEPS, "factoryDefinitions"],
   run: (deps, { changeId, changed, commit, ...claimed }) => Effect.map(held.recordChange(deps, claimed, { changeId, changed, commit }), (counted) => ({ ok: true as const, ...counted })),
 });
 
