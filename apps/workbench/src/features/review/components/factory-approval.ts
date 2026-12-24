@@ -9,7 +9,7 @@ import { Button } from "@wb/components/ui/button";
 import { Input } from "@wb/components/ui/input";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { Segmented } from "@wb/components/ui/toggle-group";
-import { NullableString } from "@wb/lib/field-schemas";
+import { Busy, NullableString, untilAnswered } from "@wb/lib/field-schemas";
 import { answeredBy } from "@wb/lib/results";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
 
@@ -30,7 +30,7 @@ const Message = UiSchema.TaggedEnum({
   GaveScore: { value: Schema.String },
   WentBack: {},
   /** The choice is kept, and what this page shows has been read again. */
-  Chose: { mode: ModeSchema },
+  Chose: { mode: ModeSchema, minScore: Schema.NullOr(Schema.Finite) },
   NotChosen: { why: Schema.String },
   LetGo: {},
   WentOn: { wentOn: Schema.Finite, waiting: Schema.Finite },
@@ -65,12 +65,12 @@ export const FactoryApproval = Html.component({
   }),
   model: Schema.Struct({
     /** What was picked last, until the control plane has it. */
-    picked: Schema.NullOr(ModeSchema),
+    picked: untilAnswered(Schema.NullOr(ModeSchema), null),
     /** The score as it is typed; null while nobody types one. */
     score: NullableString,
     /** The score that was given is no score. */
     wrong: Schema.Boolean,
-    lettingGo: Schema.Boolean,
+    lettingGo: Busy,
   }),
   message: Message,
 }).make({
@@ -81,7 +81,7 @@ export const FactoryApproval = Html.component({
     const choose = (rule: Rule | null) =>
       ChooseApprovalCommand.make({ factoryId, rule }).pipe(
         Command.afterRefetch("5 seconds"),
-        answeredBy((why) => Message.NotChosen({ why }))(({ approval: { mode } }) => Message.Chose({ mode })),
+        answeredBy((why) => Message.NotChosen({ why }))(({ approval: { minScore, mode } }) => Message.Chose({ mode, minScore })),
       );
     const pick = (rule: Rule) => $.evolve({ picked: rule.mode }).run(choose(rule));
 
@@ -95,10 +95,15 @@ export const FactoryApproval = Html.component({
       GaveScore: ({ value }) => {
         const given = readScore(value);
         if (given === undefined) return $.evolve({ score: value, wrong: true });
-        return given.minScore === approval.minScore ? $.evolve({ score: null, wrong: false }) : pick({ mode: "auto_approve", ...given });
+        return given.minScore === approval.minScore && $.model.picked === null ? $.evolve({ score: null, wrong: false }) : pick({ mode: "auto_approve", ...given });
       },
       WentBack: () => $.evolve({ picked: approval.byCode.mode }).run(choose(null)),
-      Chose: ({ mode }) => $.send(ToastProvider, toast.success({ ...said, title: MODES[mode].told, description: name })).evolve({ picked: null, score: null }),
+      Chose: ({ minScore, mode }) => {
+        const { score } = $.model;
+        // Another score may have been typed since.
+        const isSaved = score === null || mode !== "auto_approve" || readScore(score)?.minScore === minScore;
+        return $.send(ToastProvider, toast.success({ ...said, title: MODES[mode].told, description: name })).evolve({ picked: null, score: isSaved ? null : score });
+      },
       NotChosen: ({ why }) => $.send(ToastProvider, toast.error({ ...said, title: "That was not saved", description: why })).evolve({ picked: null }),
       LetGo: () =>
         $.evolve({ lettingGo: true }).run(

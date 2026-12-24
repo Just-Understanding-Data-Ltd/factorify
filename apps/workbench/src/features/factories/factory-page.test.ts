@@ -10,7 +10,7 @@ import { DismissCommand } from "../notifications/queries";
 import { FactoryPage } from "./factory-page";
 import { EndSupervisorCommand, LookNowCommand, StartFactoryCommand, StopFactoryCommand, TurnSupervisorCommand } from "./queries";
 
-const { text } = Locator;
+const { attr, text } = Locator;
 const { label, role } = HtmlLocator;
 const section = (name: string) => role("region", { name });
 const factoryId = "articles";
@@ -61,6 +61,20 @@ describe("its supervisor", () => {
       .expect(message).toHaveValue("");
     // What was typed is not lost.
     open().type(message, "Look at the captions").click(button("Send, and look now")).fail(LookNowCommand, busy).expect(message).toHaveValue("Look at the captions");
+  });
+
+  it("keeps all of a message that is too long for it, and says so", () => {
+    const long = "word ".repeat(820).trim();
+    const tooLong = text("This has 4099 characters, and it takes 4000 at a time.");
+    open()
+      .type(message, long)
+      .expect(message).toHaveValue(long)
+      .expect(attr("maxlength", "4000")).toBeAbsent()
+      .expect(tooLong).toExist()
+      .expect(button("Send, and look now")).toBeDisabled()
+      .type(message, long.slice(0, 4000))
+      .expect(tooLong).toBeAbsent()
+      .click(button("Send, and look now")).expectHas(LookNowCommand.make({ factoryId, message: long.slice(0, 4000).trim() }).pipe(anyAnswer));
   });
 
   it("is ended in the middle of its work, and only then", () => {

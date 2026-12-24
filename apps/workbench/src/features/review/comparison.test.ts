@@ -18,7 +18,7 @@ import { busy, runRow } from "../../testing/fixtures";
 const { text } = Locator;
 
 const run = (id: string, over: Partial<ComparisonOutcome["a"]> = {}): ComparisonOutcome["a"] => ({
-  id, status: "waiting-human-review", ended: false, armId: "warm", version: "1.0.0", score: 80, costMillicents: 120_000, createdAt: "2026-12-21T09:00:00.000Z", approvalId: `appr_${id}`, verdict: null, ...over,
+  id, status: "waiting-human-review", ended: false, armId: "warm", version: "1.0.0", score: 80, costMillicents: 120_000, createdAt: "2026-12-21T09:00:00.000Z", approvalId: `appr_${id}`, verdict: null, wentOn: false, ...over,
 });
 const outcome = (over: Partial<ComparisonOutcome> = {}): ComparisonOutcome => ({
   better: "a", reviewer: "operator", answeredAt: "2026-12-22T09:00:00.000Z", a: run("one"), b: run("two", { armId: "cold" }), differences: [], toJudge: 0, ...over,
@@ -147,6 +147,17 @@ describe("what two results turned out to be", () => {
     const ended = { status: "passed", ended: true, approvalId: null };
     open({ a: run("one", ended), b: run("two", ended) }).click(button("Approve A and reject B")).expectHas(decided({ runId: "one", approvalId: null, verdict: "good" }, { runId: "two", approvalId: null, verdict: "bad" }));
     open({ a: run("one", { ...ended, verdict: "good" }), b: run("two", { ...ended, verdict: "bad" }) }).expect(text("What becomes of A")).toBeAbsent().click(button("Go on")).emitted(ComparisonResultEvents.Done());
+  });
+
+  // @spec INV-DUR-033
+  it("decides nothing about a run that has gone on since, and says so", () => {
+    const says = text("A may be another piece of work by now, as it has gone on since the two were compared. Open it to judge it by itself.");
+    const made = run("one", { status: "passed", ended: true, approvalId: null, verdict: "rewind", wentOn: true });
+    for (const over of [{}, { verdict: null }]) {
+      open({ a: { ...made, ...over } }).expect(text("What becomes of A")).toBeAbsent().expect(says).toExist()
+        .click(button("Reject B")).expectHas(decided({ runId: "two", approvalId: "appr_two", verdict: "bad" }));
+    }
+    open({ a: { ...made, verdict: "good" } }).expect(says).toBeAbsent();
   });
 
   it("stays when the page does not go on by itself, or not everything was saved", () => {

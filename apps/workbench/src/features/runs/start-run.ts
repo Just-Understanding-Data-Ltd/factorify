@@ -12,7 +12,7 @@ import { BanditsQuery } from "@wb/features/bandits/queries";
 import { PushRunCommand, QueuesQuery } from "@wb/features/queues/queries";
 import { ReviewQuery } from "@wb/features/review/queries";
 import { RunsListQuery } from "@wb/features/runs/queries";
-import { NullableString, optStr } from "@wb/lib/field-schemas";
+import { Busy, NullableString, optStr } from "@wb/lib/field-schemas";
 import { fmtList } from "@wb/lib/format";
 import { FactoriesQuery } from "@wb/lib/queries";
 import { answeredBy, loadedOr } from "@wb/lib/results";
@@ -76,7 +76,7 @@ export const StartRun = Html.component({
     seen: Schema.JsonObject,
     /** The last run of the factory, and how much is known of what that was given. */
     like: Schema.NullOr(Schema.Struct({ title: Schema.String, queueId: Schema.String, given: Schema.Literals(["something", "nothing", "unknown"]) })),
-    isStarting: Schema.Boolean,
+    isStarting: Busy,
     /** Why nothing was started the last time. */
     refusal: NullableString,
     /** The run that there is already with this title and input. */

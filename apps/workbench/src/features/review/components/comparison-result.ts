@@ -7,6 +7,7 @@ import { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
+import { Busy } from "@wb/lib/field-schemas";
 import { fmtDateTime, fmtUsd } from "@wb/lib/format";
 import { DecideComparedCommand } from "@wb/features/review/queries";
 import { answeredBy } from "@wb/lib/results";
@@ -29,8 +30,11 @@ const FATES: Readonly<Record<Fate, string>> = { good: "Approve", bad: "Reject", 
 
 export const ComparisonResultEvents = UiSchema.TaggedEnum({ Done: {} });
 
-/** Whether a run is still to be judged: at the review it waits for, or once it has ended. */
-const isUndecided = ({ approvalId, ended, verdict }: ComparedRun): boolean => approvalId !== null || (ended && verdict === null);
+/** Whether a run is still to be judged as what was compared: at the review it waits for, or once it has ended. */
+const isUndecided = ({ approvalId, ended, verdict, wentOn }: ComparedRun): boolean => !wentOn && (approvalId !== null || (ended && verdict === null));
+
+/** Whether it has made something since that nobody has approved or rejected. */
+const isLeftOpen = ({ verdict, wentOn }: ComparedRun): boolean => wentOn && verdict !== "good" && verdict !== "bad";
 
 /** The runs that something is decided about, and what the button says of each. */
 const decisionsIn = (outcome: ComparisonOutcome, fates: Readonly<Record<Side, Fate>>) =>
@@ -52,7 +56,7 @@ export const ComparisonResult = Html.component({
     autoAdvance: Schema.Boolean,
     outcome: ComparisonOutcomeSchema,
   }),
-  model: Schema.Struct({ a: FateSchema, b: FateSchema, sending: Schema.Boolean }),
+  model: Schema.Struct({ a: FateSchema, b: FateSchema, sending: Busy }),
   message: Message,
   events: ComparisonResultEvents,
 }).make({
@@ -131,6 +135,9 @@ export const ComparisonResult = Html.component({
               ),
             ),
           ),
+        SideSchema.literals.filter((side) => isLeftOpen(outcome[side])).map((side) =>
+          h.p.key(side).class("text-muted-foreground").children(`${side.toUpperCase()} may be another piece of work by now, as it has gone on since the two were compared. Open it to judge it by itself.`),
+        ),
         toJudge > 0 && h.p.class("text-muted-foreground").children(`${toJudge} more of this title ${toJudge === 1 ? "is" : "are"} still to be judged, so the better one can wait to be compared with ${toJudge === 1 ? "it" : "them"}.`),
         Button(h, { size: "lg", class: "w-full", props: { disabled: model.sending } })
           .on("click", Message.Confirmed())

@@ -7,24 +7,12 @@ import { fmtDateTime } from "../../lib/format";
 import { openRun } from "../../lib/routes";
 import type { WorkflowHierarchyData } from "../../lib/types";
 import { button } from "../../testing";
-import { article, entry, olderRunData, waitingRun, workflowRunData } from "../../testing/fixtures";
+import { article, attempt, entry, olderRunData, waitingRun, workflowRunData } from "../../testing/fixtures";
 import { WorkflowDetailPage } from "./workflow-detail-page";
 
 const { attr, inside, tag, text } = Locator;
 const top = tag("header");
 const facts = inside(top, tag("dl"));
-
-/** A worker had run_1 from one time of the day to another, or has it still. */
-const attempt = (number: number, from: string, to: string | null): WorkflowHierarchyData["activities"][number] => {
-  const at = (time: string) => `2026-12-21T${time}:00Z`;
-  return {
-    id: `att_${number}`, run_id: "run_1", stage_id: "facts", activity_name: "attempt", activity_kind: "attempt", attempt: number,
-    status: to === null ? "running" : "completed", worker_id: "studio-1", session_id: null, child_run_id: null, idempotency_key: null,
-    scheduled_at: at(from), started_at: at(from), completed_at: to === null ? null : at(to),
-    duration_ms: to === null ? null : Date.parse(at(to)) - Date.parse(at(from)),
-    input_json: "{}", output_json: null, failure_json: null, cost_millicents: 0, created_at: at(from), updated_at: at(to ?? from),
-  };
-};
 
 describe("the top of a run's page", () => {
   const open = (data: WorkflowHierarchyData) => HtmlScene.start(WorkflowDetailPage, { runId: data.run.id }).loaded("hierarchy", data);

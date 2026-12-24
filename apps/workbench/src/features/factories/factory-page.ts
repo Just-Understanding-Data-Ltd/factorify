@@ -14,6 +14,7 @@ import { SupervisorHistory, SupervisorPanel } from "@wb/features/factories/compo
 import { EndSupervisorCommand, LookNowCommand, StartFactoryCommand, StopFactoryCommand, SupervisorQuery, TurnSupervisorCommand } from "@wb/features/factories/queries";
 import { DismissCommand, NotificationsQuery } from "@wb/features/notifications/queries";
 import { clock } from "@wb/lib/clock";
+import { Busy } from "@wb/lib/field-schemas";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded, whyNotLoaded } from "@wb/lib/results";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
@@ -46,7 +47,7 @@ const workflowOf = ({ workflow_name: name, workflow_version: version }: FactoryR
 export const FactoryPage = Html.component({
   name: "FactoryPage",
   props: Schema.Struct({ factoryId: Schema.String }),
-  model: Schema.Struct({ now: Schema.NullOr(Schema.Number), text: Schema.String, busy: Schema.Boolean }),
+  model: Schema.Struct({ now: Schema.NullOr(Schema.Number), text: Schema.String, busy: Busy }),
   message: Message,
   queries: {
     factories: { query: FactoriesQuery, args: () => ({}) },

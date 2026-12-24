@@ -4,7 +4,7 @@ import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/applicati
 import { defaultWorkflowDetailViewConfig, type Finding } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "../lib/errors";
-import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, NotificationRow, OutcomesData, ProviderCredentialView, RunRow, Supervision, WorkerRow, WorkflowHierarchyData } from "../lib/types";
+import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, NotificationRow, OutcomesData, ProviderCredentialView, RunActivityRow, RunRow, Supervision, WorkerRow, WorkflowHierarchyData } from "../lib/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;
 const decodeEntry = Schema.decodeSync(RunEntrySchema);
@@ -253,6 +253,18 @@ export const olderRunData = (over: Partial<WorkflowHierarchyData["run"]> = {}, d
   pendingApprovals: [],
   ...did,
 });
+
+/** A worker had run_1 from one time of the day to another, or has it still. */
+export const attempt = (number: number, from: string, to: string | null, over: Partial<RunActivityRow> = {}): RunActivityRow => {
+  const at = (time: string) => `2026-12-21T${time}:00Z`;
+  return {
+    id: `att_${number}`, run_id: "run_1", stage_id: "facts", activity_name: "attempt", activity_kind: "attempt", attempt: number,
+    status: to === null ? "running" : "completed", worker_id: "studio-1", session_id: null, child_run_id: null, idempotency_key: null,
+    scheduled_at: at(from), started_at: at(from), completed_at: to === null ? null : at(to),
+    duration_ms: to === null ? null : Date.parse(at(to)) - Date.parse(at(from)),
+    input_json: "{}", output_json: null, failure_json: null, cost_millicents: 0, created_at: at(from), updated_at: at(to ?? from), ...over,
+  };
+};
 
 /** The entries of a run that has done one of them again, and waits for a child run and for a review. */
 export const article: ReadonlyArray<RunEntry> = [

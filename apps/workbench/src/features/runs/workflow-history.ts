@@ -12,6 +12,8 @@ export interface CompactActivityGroup {
   readonly status: string;
   readonly attempt: number;
   readonly totalAttempts: number;
+  /** One of its attempts failed, and it was tried again. */
+  readonly isAfterFailure: boolean;
   readonly workerId: string | null;
   readonly sessionId: string | null;
   readonly childRunId: string | null;
@@ -53,6 +55,13 @@ const mapCategory = (raw: string): CompactActivityGroup["category"] => {
   return "activity";
 };
 
+/** Whether it failed, or was lost with its worker. */
+const hasFailed = ({ status }: RunActivityRow): boolean => status === "failed" || status === "timed_out";
+
+/** The attempts of a run that failed. One that stopped for a review, or for another worker, did not. */
+export const failedAttempts = (activities: ReadonlyArray<RunActivityRow>): ReadonlySet<number> =>
+  new Set(activities.filter((activity) => activity.activity_kind === "attempt" && hasFailed(activity)).map(({ attempt }) => attempt));
+
 /** What a run from before workflows did: its activities, its spans and its child runs. Such a run has no entries. */
 export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<CompactActivityGroup> => {
   const groups: Array<CompactActivityGroup> = [];
@@ -77,6 +86,7 @@ export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<C
       status: latest.status,
       attempt: latest.attempt,
       totalAttempts: attempts.length,
+      isAfterFailure: attempts.slice(0, -1).some(hasFailed),
       workerId: latest.worker_id,
       sessionId: latest.session_id ?? sessionOf(latest.stage_id),
       childRunId: latest.child_run_id,
@@ -104,6 +114,7 @@ export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<C
       status,
       attempt: 1,
       totalAttempts: 1,
+      isAfterFailure: false,
       workerId: sp.worker_id,
       sessionId: sp.session_id ?? sessionOf(sp.stage_id),
       childRunId: null,
@@ -129,6 +140,7 @@ export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<C
       status: child.status === "passed" ? "completed" : child.status,
       attempt: attempts,
       totalAttempts: attempts,
+      isAfterFailure: false,
       workerId: null,
       sessionId: null,
       childRunId: child.id,

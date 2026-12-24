@@ -12,13 +12,14 @@ import { actionsId } from "@wb/features/schedules/components/list-row";
 import { RunLink } from "@wb/features/schedules/components/run-link";
 import { TestWebhookCommand } from "@wb/features/schedules/queries";
 import { exampleBody, obstacleInWords, verdictOn } from "@wb/features/schedules/webhook-words";
+import { Busy } from "@wb/lib/field-schemas";
 import { prettyJson } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { SendIcon } from "@wb/lib/icons";
 import { answeredBy } from "@wb/lib/results";
 import type { StartField } from "@wb/lib/start-values";
 import type { WebhookTriggerView } from "@wb/lib/types";
-import { cn, notBusy } from "@wb/lib/utils";
+import { cn } from "@wb/lib/utils";
 
 const OutcomeSchema = Schema.Struct({ text: Schema.String, runId: Schema.NullOr(Schema.String) });
 type Outcome = typeof OutcomeSchema.Type;
@@ -55,10 +56,9 @@ export const WebhookTest = Html.component({
     /** What the workflow of its factory reads, as far as it says. */
     fields: Schema.Array(FactoryInputFieldSchema),
   }),
-  model: Schema.Struct({ body: Schema.String, busy: Schema.Boolean, outcome: Schema.NullOr(OutcomeSchema) }),
+  model: Schema.Struct({ body: Schema.String, busy: Busy, outcome: Schema.NullOr(OutcomeSchema) }),
   message: Message,
   events: WebhookTestEvents,
-  restore: notBusy,
 }).make({
   init: ({ props: { webhook, fields } }) => ({ body: prettyJson(exampleBody(webhook, fields)), busy: false, outcome: null }),
   update: {

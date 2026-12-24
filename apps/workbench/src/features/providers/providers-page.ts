@@ -116,7 +116,8 @@ export const ProvidersPage = Html.component({
       header,
       problem,
       machines.length > 0 ? null : workers.some(({ status }) => status === "online") ? NoWorkerForAgents(h) : NoWorker(h),
-      h.div.class("grid items-start gap-x-8 gap-y-9 @min-[44rem]/providers:grid-cols-[17rem_minmax(0,1fr)]").children(
+      // By its key it stays what it was when one of those above comes or goes, with what is typed in it.
+      h.div.key("providers").class("grid items-start gap-x-8 gap-y-9 @min-[44rem]/providers:grid-cols-[17rem_minmax(0,1fr)]").children(
         ProviderList(h, { rows, chosenId: chosen?.provider.providerId, onChoose: (providerId) => Message.Chosen({ providerId }), onAdd: Message.AddAsked() }),
         h.div.class("min-w-0").children(
           h.div.ref(BelowTheList).class("scroll-mt-20 @min-[44rem]/providers:hidden"),

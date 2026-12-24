@@ -16,6 +16,7 @@ import { WebhookForm } from "@wb/features/schedules/components/webhook-form";
 import { WebhookRow } from "@wb/features/schedules/components/webhook-row";
 import { WebhookTest } from "@wb/features/schedules/components/webhook-test";
 import { DeleteWebhookCommand, UpdateWebhookCommand, WebhooksListQuery } from "@wb/features/schedules/queries";
+import { untilAnswered } from "@wb/lib/field-schemas";
 import { Icon } from "@wb/lib/icon";
 import { PlusIcon, WebhookIcon } from "@wb/lib/icons";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
@@ -77,15 +78,13 @@ export const WebhooksSection = Html.component({
     /** Those whose last calls are shown. */
     calls: Schema.Array(Schema.String),
     /** Those that something is being done with. */
-    busy: Schema.Array(Schema.String),
+    busy: untilAnswered(Schema.Array(Schema.String), []),
   }),
   message: Message,
   queries: {
     webhooks: { query: WebhooksListQuery, args: () => ({}) },
     factories: { query: FactoriesQuery, args: () => ({}) },
   },
-  // As `notBusy`.
-  restore: (model) => ({ ...model, busy: [] }),
 }).make({
   init: () => ({ opened: null, menu: null, calls: [], busy: [] }),
   update: ($, message) => {

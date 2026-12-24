@@ -21,11 +21,12 @@ import { nextInWords, obstacleInWords, unmetNeeds } from "@wb/features/schedules
 import { ownZone } from "@wb/features/schedules/time-zones";
 import { TimingChoiceSchema } from "@wb/features/schedules/timing-choice";
 import { chosenFactory } from "@wb/lib/factory-choice";
+import { Busy } from "@wb/lib/field-schemas";
 import { FactoriesQuery } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
 import { startFieldsOf } from "@wb/lib/start-values";
 import type { FactoryRow, WorkflowScheduleRow } from "@wb/lib/types";
-import { notBusy, sentence } from "@wb/lib/utils";
+import { sentence } from "@wb/lib/utils";
 
 const ScheduleSchema = cp.schedules.listSchedules.output.fields.schedules.value;
 
@@ -84,7 +85,7 @@ export const ScheduleForm = Html.component({
     draft: ScheduleDraftSchema,
     /** Null until somebody opens or closes it: until then it is open when what has to be put right is in it. */
     restOpen: Schema.NullOr(Schema.Boolean),
-    busy: Schema.Boolean,
+    busy: Busy,
     /** Why it was not saved, until something is changed. */
     refusal: Schema.NullOr(Schema.String),
   }),
@@ -96,7 +97,6 @@ export const ScheduleForm = Html.component({
     bandits: { query: BanditsQuery, args: () => ({}) },
     queues: { query: IntakeQueuesQuery, args: () => ({}) },
   },
-  restore: notBusy,
 }).make({
   init: ({ props: { saved, timing } }) => ({ draft: saved === null ? newDraft(timing, ownZone()) : draftOf(saved), restOpen: null, busy: false, refusal: null }),
   update: {

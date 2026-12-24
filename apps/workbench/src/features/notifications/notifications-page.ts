@@ -11,6 +11,7 @@ import { Button } from "@wb/components/ui/button";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { DismissAllCommand, DismissCommand, NotificationsQuery } from "@wb/features/notifications/queries";
 import { clock } from "@wb/lib/clock";
+import { Busy } from "@wb/lib/field-schemas";
 import { refresh } from "@wb/lib/queries";
 import { answeredBy } from "@wb/lib/results";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
@@ -33,7 +34,7 @@ const IN_VIEW = 20;
 export const NotificationsPage = Html.component({
   name: "NotificationsPage",
   props: Schema.Struct({}),
-  model: Schema.Struct({ now: Schema.NullOr(Schema.Number), busy: Schema.Boolean }),
+  model: Schema.Struct({ now: Schema.NullOr(Schema.Number), busy: Busy }),
   message: Message,
   queries: { notifications: { query: NotificationsQuery, args: () => ({}) } },
 }).make({

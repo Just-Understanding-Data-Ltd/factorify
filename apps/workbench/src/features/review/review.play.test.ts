@@ -5,7 +5,7 @@ import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { expect, it } from "vitest";
 import { WorkbenchRoute } from "../../lib/routes";
-import { button, inWorkbench, stubControlPlane } from "../../testing";
+import { button, inWorkbench, refuseAt, stubControlPlane } from "../../testing";
 
 const underReview = Locator.make("the run under review", (root) => Locator.all(root, Locator.tag("header")).slice(-1));
 
@@ -36,6 +36,84 @@ it("goes through the runs that wait, each on the page of its factory", () => {
       yield* play.expect(HtmlLocator.label("Note")).toHaveValue("");
       yield* play.click(button(/^Approve/));
       expect(sent.at(-1)).toEqual({ path: "/v1/approvals/appr_moons/resolve", body: JSON.stringify({ decision: "approved", reviewer: "operator" }) });
+    }),
+  );
+});
+
+const waiting = [
+  { run: { id: "tides", title: "Tides", factoryId: "letters" }, review: { name: "approve", steps: ["research"] }, show: "The moon pulls the sea." },
+  { run: { id: "moons", title: "Moons", factoryId: "letters" }, show: "Dear moon" },
+];
+const note = HtmlLocator.label("Note");
+
+it("can be done with the keyboard, one run after the other", () => {
+  const sent = stubControlPlane(waiting);
+  return inWorkbench("/annotate", (play) =>
+    Effect.gen(function* () {
+      yield* play.press("r");
+      yield* play.expect(note).toBeFocused();
+      yield* play.type(note, "Say why the sea bulges twice");
+      yield* play.blur(note);
+      yield* play.press("r");
+      yield* play.expect(Locator.text("Dear moon")).toExist();
+      yield* play.press("g");
+      yield* play.expect(Locator.text("Approved")).toExist();
+      expect(sent).toEqual([
+        { path: "/v1/approvals/appr_tides/resolve", body: JSON.stringify({ decision: "rewind", reviewer: "operator", note: "Say why the sea bulges twice" }) },
+        { path: "/v1/approvals/appr_moons/resolve", body: JSON.stringify({ decision: "approved", reviewer: "operator" }) },
+      ]);
+    }),
+  );
+});
+
+// It once said that the run was still being made, below a note that nobody was going to read.
+it("says that somebody else was first, and keeps what the reviewer wrote", () => {
+  stubControlPlane(waiting);
+  refuseAt("/v1/approvals/appr_tides/resolve", "Somebody has answered already");
+  return inWorkbench("/annotate", (play) =>
+    Effect.gen(function* () {
+      yield* play.type(note, "Too long");
+      yield* play.click(button(/^Approve/));
+      yield* play.expect(Locator.text("Somebody has answered already")).toExist();
+      yield* play.expect(Locator.text("This review no longer waits")).toExist();
+      yield* play.expect(note).toHaveValue("Too long");
+      yield* play.click(button(/^Skip/));
+      yield* play.expect(Locator.text("Dear moon")).toExist();
+      yield* play.expect(Locator.text("This review no longer waits")).toBeAbsent();
+    }),
+  );
+});
+
+// The notice says so, and once took the place of the page with all that was in it.
+it("keeps what the reviewer wrote when the run can't be read again", () => {
+  const sent = stubControlPlane(waiting);
+  return inWorkbench("/annotate", (play) =>
+    Effect.gen(function* () {
+      yield* play.type(note, "Too long");
+      const field = play.root.get(note);
+      refuseAt("/v1/runs/tides/review", "Restarting");
+      yield* play.click(button("Page settings"));
+      yield* play.click(button("Save"));
+      yield* play.expect(Locator.text("What you have filled in is still here.")).toExist();
+      yield* play.expect(note).toHaveValue("Too long");
+      // Another field in its place would not have the focus, and the next letter of the note would then be a verdict.
+      expect(play.root.get(note) === field).toBe(true);
+      yield* play.press("b");
+      yield* play.expect(Locator.text("Rejected")).toExist();
+      expect(sent.at(-1)).toEqual({ path: "/v1/approvals/appr_tides/resolve", body: JSON.stringify({ decision: "rejected", reviewer: "operator", note: "Too long" }) });
+    }),
+  );
+});
+
+// It stood first in the list each time that the list was opened, so nobody got to the runs behind it.
+it("goes on past a run that can't be shown", () => {
+  stubControlPlane(waiting);
+  refuseAt("/v1/runs/tides/review", "Its files are gone");
+  return inWorkbench("/annotate", (play) =>
+    Effect.gen(function* () {
+      yield* play.expect(Locator.text("Its files are gone")).toExist();
+      yield* play.click(button("Go on to the next run"));
+      yield* play.expect(Locator.text("Dear moon")).toExist();
     }),
   );
 });

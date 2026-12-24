@@ -14,6 +14,9 @@ import { conversationPage, type WorkbenchRouteValue } from "@wb/lib/routes";
 import type { Supervision } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
 
+/** How many characters it can be told at a time. */
+const MOST_CHARACTERS = 4000;
+
 interface Options<Msg> {
   readonly supervision: Supervision;
   readonly now: number | null;
@@ -40,6 +43,8 @@ export const SupervisorPanel = <Msg>(h: Html.H<Msg>, { busy, message, now, onEnd
     );
   }
   const { dot, text, title } = standingInWords(supervision, now);
+  const { length } = message.trim();
+  const isTooLong = length > MOST_CHARACTERS;
   return Section(
     h,
     { title: "Supervisor" },
@@ -57,14 +62,16 @@ export const SupervisorPanel = <Msg>(h: Html.H<Msg>, { busy, message, now, onEnd
       h.p.class("text-xs leading-relaxed text-muted-foreground").children(settingsInWords(settings)),
       Folded(h, { words: "What it is told to look at" }, h.p.class("pt-2 text-xs leading-relaxed break-words whitespace-pre-line text-foreground").children(settings.prompt)),
     ),
-    h.div.class("flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-end sm:px-4").children(
-      Textarea(h, { class: "min-h-9 flex-1 py-1.5", props: { value: message, disabled: busy }, onUpdate: ({ value }) => onType(value) }).attrs({
-        rows: "1",
-        maxlength: "4000",
-        "aria-label": "Message to the supervisor",
-        placeholder: "Tell it something, or leave this empty",
-      }),
-      Button(h, { class: "sm:h-9", props: { disabled: busy || isEnding } }).on("click", onLook).children(message.trim() === "" ? "Look now" : "Send, and look now"),
+    h.div.class("space-y-2 px-3 py-3 sm:px-4").children(
+      h.div.class("flex flex-col gap-2 sm:flex-row sm:items-end").children(
+        Textarea(h, { class: "min-h-9 flex-1 py-1.5", props: { value: message, disabled: busy }, onUpdate: ({ value }) => onType(value) }).attrs({
+          rows: "1",
+          "aria-label": "Message to the supervisor",
+          placeholder: "Tell it something, or leave this empty",
+        }),
+        Button(h, { class: "sm:h-9", props: { disabled: busy || isEnding || isTooLong } }).on("click", onLook).children(length === 0 ? "Look now" : "Send, and look now"),
+      ),
+      isTooLong && h.p.attr("role", "status").class("text-xs text-destructive").children(`This has ${length} characters, and it takes ${MOST_CHARACTERS} at a time.`),
     ),
   );
 };

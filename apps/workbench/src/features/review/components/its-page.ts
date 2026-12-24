@@ -19,7 +19,8 @@ export const onItsPage = <M>(
     readonly standard: () => View.Content<M>;
   },
 ): View.Content<M> => {
-  const standard = (why: string | null) => h.div.class("space-y-4").children(why !== null && notice(h, "This is the standard review page", why), draw.standard());
+  // By its key it is still the same page when a notice comes to stand above it. Without one it began anew, with nothing filled in.
+  const standard = (why: string | null) => h.div.key("page").class("space-y-4").children(why !== null && notice(h, "This is the standard review page", why), draw.standard());
   if (page === null) return standard(problem);
   return draw.own(page, (result) =>
     result._tag === "Initial"

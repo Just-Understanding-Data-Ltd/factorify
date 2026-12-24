@@ -42,7 +42,7 @@ export const anyAnswer = Command.match({ onSuccess: answered, onFailure: answere
 type RunToReview = TestReview & { readonly run: { readonly id: string; readonly factoryId: string; readonly title: string } };
 
 const comparedRun = ({ id }: RunToReview["run"]): ComparedRun => ({
-  id, status: "waiting-human-review", ended: false, armId: `the settings of ${id}`, version: null, score: null, costMillicents: 0, createdAt: "2026-12-21T09:00:00.000Z", approvalId: `appr_${id}`, verdict: null,
+  id, status: "waiting-human-review", ended: false, armId: `the settings of ${id}`, version: null, score: null, costMillicents: 0, createdAt: "2026-12-21T09:00:00.000Z", approvalId: `appr_${id}`, verdict: null, wentOn: false,
 });
 /** The entries of a run on its own page: a step for each that the review may send it back to, then the review. */
 const entriesOf = ({ review, show }: RunToReview, waits: boolean) => {
@@ -90,7 +90,7 @@ export const stubControlPlane = (runs: ReadonlyArray<RunToReview>) => {
       case "/v1/comparisons":
         return { ok: true, comparisonId: "cmp_1", created: true, contests: [] };
       case "/v1/runs": {
-        const listed = bucket === "human-approval" ? [...waiting.values()].map(({ run }) => runRow({ id: run.id, title: run.title, factory_id: run.factoryId })) : [];
+        const listed = bucket === null || bucket === "human-approval" ? [...waiting.values()].map(({ run }) => runRow({ id: run.id, title: run.title, factory_id: run.factoryId })) : [];
         return { runs: listed, totalCount: listed.length, hasMore: false, nextCursor: null };
       }
       case "/v1/factories":
@@ -112,6 +112,15 @@ export const stubControlPlane = (runs: ReadonlyArray<RunToReview>) => {
     return Promise.resolve(Response.json(answer(pathname, searchParams.get("bucket"))));
   });
   return sent;
+};
+
+/** Has the requests to one address refused from now on. What they ask for is done all the same, as by somebody who was first. */
+export const refuseAt = (path: string, error: string) => {
+  const answer = fetch;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const answered = await answer(url, init);
+    return new URL(url, "http://workbench").pathname === path ? Response.json({ error }, { status: 409 }) : answered;
+  });
 };
 
 const mounted = HtmlPlay.make(App, Router.props(WorkbenchRoute));

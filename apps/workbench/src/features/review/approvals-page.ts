@@ -10,6 +10,7 @@ import { QueryView } from "@wb/components/shared/query-view";
 import { SettingsGroup, SettingsRow, SettingsSection } from "@wb/components/shared/settings-section";
 import { Button } from "@wb/components/ui/button";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
+import { Busy } from "@wb/lib/field-schemas";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
 import type { ApprovalRow } from "@wb/lib/types";
@@ -40,7 +41,7 @@ const CHOICES = [
 export const ApprovalsPage = Html.component({
   name: "ApprovalsPage",
   props: Schema.Struct({}),
-  model: Schema.Struct({ busy: Schema.Boolean }),
+  model: Schema.Struct({ busy: Busy }),
   message: Message,
   queries: {
     factories: { query: FactoriesQuery, args: () => ({}) },

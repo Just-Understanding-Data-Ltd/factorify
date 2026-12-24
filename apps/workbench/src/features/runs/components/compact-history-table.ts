@@ -5,7 +5,7 @@ import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
 import { EmptyNote } from "@wb/components/ui/empty";
 import { TableCell, TableRow } from "@wb/components/ui/table";
-import { HistoryTable, OrderButton, RowArrow, UnfinishedButton } from "@wb/features/runs/components/history-table";
+import { AttemptCount, HistoryTable, OrderButton, RowArrow, UnfinishedButton } from "@wb/features/runs/components/history-table";
 import type { CompactActivityGroup } from "@wb/features/runs/workflow-history";
 import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
@@ -89,7 +89,7 @@ export const CompactHistoryTable = <Msg>(
                 ),
                 cell(cn(ROOMY, "text-muted-foreground")).children(kindOf(g.category)),
                 cell().children(StatusBadge(h, g.status)),
-                cell(cn(WIDE, g.totalAttempts > 1 ? "text-amber-300" : "text-muted-foreground")).children(String(g.totalAttempts)),
+                cell(WIDE).children(AttemptCount(h, g.totalAttempts, g.isAfterFailure)),
                 cell(cn(WIDE, "font-mono text-muted-foreground")).children(g.workerId ?? "-"),
                 cell(ROOMY).children(g.completedAt === null ? "-" : fmtDuration(g.durationMs)),
                 cell(cn(WIDE, "text-muted-foreground")).children(fmtShortTime(g.startedAt)),

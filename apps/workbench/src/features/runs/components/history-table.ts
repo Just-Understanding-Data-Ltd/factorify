@@ -34,6 +34,10 @@ export const RowArrow = <Msg>(h: Html.H<Msg>, open: boolean, of: string) =>
     .attrs({ type: "button", "aria-expanded": `${open}`, "aria-label": `Details of ${of}` })
     .children(Chevron(h, open));
 
+/** How many attempts there were by then. It stands out where one of them failed: a review begins an attempt too, and nothing went wrong then. */
+export const AttemptCount = <Msg>(h: Html.H<Msg>, count: number, afterFailure: boolean) =>
+  h.span.class(afterFailure ? "text-amber-300" : "text-muted-foreground").attrs(afterFailure ? { title: "An attempt before this one failed" } : {}).children(String(count));
+
 export const UnfinishedButton = <Msg>(h: Html.H<Msg>, only: boolean, onToggle: Msg) =>
   Button(h, { variant: only ? "default" : "outline", size: "xs" }).attr("aria-pressed", `${only}`).on("click", onToggle).children("Pending or failed");
 

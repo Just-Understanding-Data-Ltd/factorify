@@ -37,7 +37,7 @@ import { WorkflowSummaryHeader } from "@wb/features/runs/components/workflow-sum
 import { showRow } from "@wb/features/runs/components/history-table";
 import { currentEntries, entryKey, entrySignals, isUnfinished } from "@wb/lib/run-entries";
 import { describeWaits } from "@wb/features/runs/run-waiting";
-import { buildCompactGroups, entryTimelineItems } from "@wb/features/runs/workflow-history";
+import { buildCompactGroups, entryTimelineItems, failedAttempts } from "@wb/features/runs/workflow-history";
 import { toggled } from "@wb/lib/utils";
 import {
   ResetWorkflowViewCommand,
@@ -48,7 +48,7 @@ import {
 } from "@wb/features/runs/queries";
 import { refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded, whyNotLoaded } from "@wb/lib/results";
-import { NullableString } from "@wb/lib/field-schemas";
+import { NullableString, untilAnswered } from "@wb/lib/field-schemas";
 import { type DetailAction, DetailMsg } from "@wb/features/runs/workflow-detail-message";
 import { navigatePush, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
 
@@ -76,7 +76,7 @@ const DetailModel = Schema.Struct({
   /** What was typed for each entry to do differently, by the entry's key. */
   notes: Schema.Record(Schema.String, Schema.String),
   /** The key of the entry that the run is being sent back to. */
-  goingBackTo: NullableString,
+  goingBackTo: untilAnswered(NullableString, null),
   /** The step whose conversation is open, and which one of its conversations. */
   drawer: Schema.NullOr(Schema.Struct({ stageId: Schema.String, sessionId: NullableString })),
   signalModal: SignalModalStateSchema,
@@ -340,6 +340,7 @@ export const WorkflowDetailPage = Html.component({
                   EntryTable(h, {
                     runId: data.run.id,
                     entries,
+                    failedAttempts: failedAttempts(data.activities),
                     selected: model.selectedEntry,
                     unfinishedOnly: model.failedOnly,
                     newestFirst: model.compactSortDesc,

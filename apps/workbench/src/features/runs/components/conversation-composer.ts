@@ -5,7 +5,7 @@
 import { ATTACHMENT_ENDINGS, AgentProtocolSchema, AttachmentRefSchema } from "@factorify/application/control-plane/schemas";
 import { AGENT_PROTOCOLS, infoForProtocol } from "@factorify/provider-registry/catalog";
 import { Option, Schema } from "effect";
-import { UiSchema } from "effect/ui";
+import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ContextMeter } from "@wb/components/shared/conversation-marks";
 import { ProviderLogo } from "@wb/components/shared/provider-logo";
@@ -16,6 +16,7 @@ import { Textarea } from "@wb/components/ui/textarea";
 import { type Draft, DraftSchema, emptyDraft, isBlank, messageOf } from "@wb/features/runs/agent-turn";
 import { ResumeRunCommand, UploadAttachmentsCommand } from "@wb/features/runs/queries";
 import { ContextUseSchema } from "@wb/lib/conversations";
+import { untilAnswered } from "@wb/lib/field-schemas";
 import { fmtBytes, fmtDateTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { ArrowUpIcon, FileIcon, GitBranchIcon, InfoIcon, Loader2Icon, PaperclipIcon, VideoIcon, XIcon } from "@wb/lib/icons";
@@ -35,7 +36,7 @@ const Message = UiSchema.TaggedEnum({
   PickedAgent: { protocol: Schema.String },
   ToggledCopy: {},
   Submitted: {},
-  Sent: { sessionId: Schema.NullOr(Schema.String) },
+  Sent: { sessionId: Schema.NullOr(Schema.String), text: Schema.String },
   Failed: { why: Schema.String },
 });
 
@@ -74,7 +75,7 @@ export const ConversationComposer = Html.component({
   }),
   model: Schema.Struct({
     draft: Schema.Struct({ text: DraftSchema.fields.text, files: DraftSchema.fields.files, protocol: DraftSchema.fields.protocol }),
-    doing: Schema.NullOr(Schema.Literals(["uploading", "sending"])),
+    doing: untilAnswered(Schema.NullOr(Schema.Literals(["uploading", "sending"])), null),
     problem: Schema.NullOr(Schema.String),
     isOver: Schema.Boolean,
     byTouch: Schema.Boolean,
@@ -122,16 +123,20 @@ export const ConversationComposer = Html.component({
       Submitted: () => {
         if (doing !== null || isRunning || isBlank(draft)) return $.model;
         return $.evolve({ doing: "sending", problem: null }).run(
-          ResumeRunCommand.make(messageOf({ ...draft, copy, protocol: pickedFor($.props, draft) }, { runId, stageId, sessionId })).pipe(answeredBy(failed)((answer) => Message.Sent({ sessionId: answer.sessionId ?? sessionId }))),
+          ResumeRunCommand.make(messageOf({ ...draft, copy, protocol: pickedFor($.props, draft) }, { runId, stageId, sessionId })).pipe(answeredBy(failed)((answer) => Message.Sent({ sessionId: answer.sessionId ?? sessionId, text: draft.text }))),
         );
       },
-      Sent: (sent) =>
-        $.send(
+      Sent: (sent) => {
+        // The next message may have been begun since, behind this one or in its place.
+        const text = draft.text.startsWith(sent.text) ? draft.text.slice(sent.text.length).trimStart() : draft.text;
+        const next = { text, files: [], protocol: null };
+        return $.send(
           ToastProvider,
           toast.success({ id: `turn-${sent.sessionId ?? "new"}`, title: copy === null ? "Sent to the agent. The run carries on from there." : "Sent into a copy. The run carries on from there." }),
         )
-          .evolve({ draft: { text: "", files: [], protocol: null }, doing: null, problem: null })
-          .emit(ComposerEvents.DraftChanged({ isBlank: true }), ComposerEvents.Sent({ sessionId: sent.sessionId })),
+          .evolve({ draft: next, doing: null, problem: null })
+          .emit(ComposerEvents.DraftChanged({ isBlank: isBlank(next) }), ComposerEvents.Sent({ sessionId: sent.sessionId }));
+      },
       Failed: ({ why }) => $.evolve({ doing: null, problem: why }),
     });
   },
@@ -248,8 +253,11 @@ export const ConversationComposer = Html.component({
   },
 });
 
-/** In place of the composer, once nobody answers any more: why that is. */
-export const ClosedConversation = <Msg>(h: Html.H<Msg>, { why, contextUse }: { readonly why: string; readonly contextUse: typeof ContextUseSchema.Type | null }) =>
+/** In place of the composer, once nobody answers any more: why that is, and a link to where somebody does. */
+export const ClosedConversation = <Msg>(
+  h: Html.H<Msg>,
+  { why, elsewhere, contextUse }: { readonly why: string; readonly elsewhere: View.Input<Msg>; readonly contextUse: typeof ContextUseSchema.Type | null },
+) =>
   h.div
     .class("mx-auto flex min-h-12 w-full max-w-[46rem] items-center gap-4 rounded-2xl border border-foreground/10 bg-card py-2.5 pr-4 pl-5 text-sm leading-snug text-muted-foreground")
-    .children(h.p.class("min-w-0 flex-1").children(why), contextUse === null ? null : ContextMeter(h, contextUse));
+    .children(h.p.class("min-w-0 flex-1").children(why), elsewhere, contextUse === null ? null : ContextMeter(h, contextUse));

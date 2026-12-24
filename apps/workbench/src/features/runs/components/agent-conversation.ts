@@ -5,11 +5,12 @@ import { Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Dialog } from "effect/ui/kit";
 import { CopyButton } from "@wb/components/shared/copy-button";
+import { PageLink } from "@wb/components/shared/page-link";
 import { Button } from "@wb/components/ui/button";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { ProvidersListQuery } from "@wb/features/providers/queries";
 import { SubmitReviewCommand } from "@wb/features/review/queries";
-import { DraftSchema, whyClosed } from "@wb/features/runs/agent-turn";
+import { DraftSchema, lookedAfter, whyClosed } from "@wb/features/runs/agent-turn";
 import { AgentThread } from "@wb/features/runs/components/agent-thread";
 import { ClosedConversation, ConversationComposer } from "@wb/features/runs/components/conversation-composer";
 import { ConversationMenu, ConversationTitle } from "@wb/features/runs/components/conversation-head";
@@ -17,10 +18,12 @@ import { PendingReview } from "@wb/features/runs/components/conversation-review"
 import { contextUsage } from "@wb/features/runs/context-usage";
 import { conversationArgs, ConversationQuery, WorkflowHierarchyQuery } from "@wb/features/runs/queries";
 import { agentInWords, agentName, agentsAsked, conversationAt, conversationsOf, conversationState, type ConversationState } from "@wb/lib/conversations";
+import { Busy } from "@wb/lib/field-schemas";
 import { Icon } from "@wb/lib/icon";
 import { XIcon } from "@wb/lib/icons";
 import { refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
+import { factoryPage, navigatePush, WorkbenchRoute } from "@wb/lib/routes";
 import type { WorkflowHierarchyData } from "@wb/lib/types";
 
 const Verdict = Schema.Literals(["good", "bad", "rewind"]);
@@ -37,6 +40,7 @@ const Message = UiSchema.TaggedEnum({
   Decided: { approvalId: Schema.String, verdict: Verdict },
   Told: { verdict: Verdict },
   NotTold: { why: Schema.String },
+  WentTo: { route: WorkbenchRoute },
   /** `byButton` is a press on the button that closes it, and not Escape or a press beside it. */
   AskedToClose: { byButton: Schema.Boolean },
   Settled: { open: Schema.Boolean },
@@ -78,7 +82,7 @@ const Model = Schema.Struct({
   hasDraft: Schema.Boolean,
   /** It was asked to close over a message that is not sent. */
   isWarned: Schema.Boolean,
-  isDeciding: Schema.Boolean,
+  isDeciding: Busy,
 });
 
 /** The conversation that is shown, among all of the run's. */
@@ -131,6 +135,7 @@ export const AgentConversation = Html.component({
       },
       Told: ({ verdict }) => $.send(ToastProvider, toast.success({ id: "conversation-review", title: SAID_OF[verdict] })).evolve({ isDeciding: false }),
       NotTold: ({ why }) => $.send(ToastProvider, toast.error({ id: "conversation-review", title: "The review was not taken", description: why })).evolve({ isDeciding: false }),
+      WentTo: ({ route }) => $.run(navigatePush(route)),
       AskedToClose: ({ byButton }) => (byButton || !$.model.hasDraft || $.model.isWarned ? $.evolve({ isOpen: false }) : $.evolve({ isWarned: true })),
       Settled: ({ open }) => (open ? $.model : $.emit(AgentConversationEvents.Closed())),
     }),
@@ -142,6 +147,7 @@ export const AgentConversation = Html.component({
     const session = conversation?.session ?? null;
     const state = session === null ? null : conversationState(session, run.status);
     const why = whyClosed(run, workflowRun === undefined);
+    const supervised = lookedAfter(run);
     const did = lastLoaded(h.queries.conversation);
     // A copy begins with what was said before it, but how much its agent has in mind is its own.
     const contextUse = did === null ? null : contextUsage(did.items.filter(({ session_id }) => session === null || session_id === session.session_id));
@@ -210,7 +216,11 @@ export const AgentConversation = Html.component({
                           Sent: ({ sessionId }) => Message.Sent({ sessionId }),
                         },
                       })
-                    : ClosedConversation(h, { why, contextUse }),
+                    : ClosedConversation(h, {
+                        why,
+                        elsewhere: supervised !== null && PageLink(h, factoryPage(supervised), (route) => Message.WentTo({ route })).class("shrink-0 text-foreground").children("Open its factory"),
+                        contextUse,
+                      }),
                 ),
               ),
           ),

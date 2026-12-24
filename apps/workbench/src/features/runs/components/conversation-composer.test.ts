@@ -69,6 +69,20 @@ describe("writing to an agent", () => {
       .expect(field).toHaveValue("").expect(send).toBeDisabled();
   });
 
+  it("keeps what is written for the next message while this one is being sent", () => {
+    const after = (words: string, left: string) =>
+      written("Shorter")
+        .click(send).keepPending(ResumeRunCommand)
+        .type(field, words)
+        .resolve(ResumeRunCommand, sent)
+        .sent(ToastProvider, toast.success({ id: "turn-s1", title: "Sent to the agent. The run carries on from there." }))
+        .emitted(ComposerEvents.DraftChanged({ isBlank: false }))
+        .emitted(ComposerEvents.Sent({ sessionId: "s1" }))
+        .expect(field).toHaveValue(left);
+    after("Shorter\nAnd warmer", "And warmer");
+    after("Longer", "Longer");
+  });
+
   it("begins a conversation with a step that has none, which cannot be copied", () => {
     written("Shorter", { sessionId: null }).expect(button("In a copy")).toBeAbsent().click(send).expectHas(ResumeRunCommand.make({ runId: "run_1", fromStage: "draft", invalidateDownstream: true, mode: "resume", prompt: "Shorter" }).pipe(anyAnswer));
   });

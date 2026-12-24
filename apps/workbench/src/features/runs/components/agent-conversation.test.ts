@@ -1,4 +1,4 @@
-import { PROPOSAL_FACTORY_ID } from "@factorify/application/control-plane/schemas";
+import { PROPOSAL_FACTORY_ID, SUPERVISOR_FACTORY_ID } from "@factorify/application/control-plane/schemas";
 import type { AskedAgent } from "@factorify/sdk/protocol";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Dialog, DialogEvents, type DialogDismissReason, Menu, MenuEvents } from "effect/ui/kit";
@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
 import { WorkbenchApiError } from "../../../lib/errors";
 import { refresh } from "../../../lib/queries";
+import { factoryPage, navigatePush } from "../../../lib/routes";
 import type { AgentStreamItemRow, ApprovalRow, SessionRow, WorkflowHierarchyData } from "../../../lib/types";
 import { anyAnswer, button } from "../../../testing";
 import { answered, asked, at, did, session } from "../../../testing/conversation";
@@ -104,6 +105,14 @@ describe("a conversation that nobody can go on with", () => {
       .expect(text("The history of this run was deleted, so it cannot be resumed. Queue its input again as a new run.")).toExist();
     closed(olderRunData()).expect(text("This run is of an older kind that no agent can go on with. Queue its input again as a new run.")).toExist();
     closed(workflowRunData([], { run: { status: "passed", factory_id: PROPOSAL_FACTORY_ID } })).expect(text("A proposal is made only once, so this conversation ends here. Ask for a new one instead.")).toExist();
+  });
+
+  it("says where to write to a supervisor instead, and leads there", () => {
+    const launch = (manifest: string) =>
+      closed(workflowRunData([], { run: { factory_id: SUPERVISOR_FACTORY_ID, manifest_json: manifest } })).expect(text('To tell it something, send a message with "Look now" on the page of its factory.')).toExist();
+    const link = role("link", { name: "Open its factory" });
+    launch('{"workflow":{"name":"supervisor","version":1},"payload":{"factoryId":"articles"}}').expect(link).toHaveAttribute("href", "/factories/articles").click(link).expectHas(navigatePush(factoryPage("articles")));
+    launch("{}").expect(link).toBeAbsent();
   });
 
   it("still says how much of its context was used", () => {

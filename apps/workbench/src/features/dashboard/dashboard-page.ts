@@ -25,6 +25,7 @@ import {
 import { DismissCommand, NotificationsQuery } from "@wb/features/notifications/queries";
 import { clock } from "@wb/lib/clock";
 import { DateRange, dateRangeSearch, dayIn, readDateRange } from "@wb/lib/date-range";
+import { Busy } from "@wb/lib/field-schemas";
 import { answeredBy, lastLoaded, whyNotLoaded } from "@wb/lib/results";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
 import { mergeUrlSearch } from "@wb/lib/table-url-state";
@@ -60,7 +61,7 @@ const DashboardModel = Schema.Struct({
   draft: Schema.NullOr(QueueDraft),
   /** The factory whose latest run is shown. */
   openFactory: Schema.NullOr(Schema.String),
-  busy: Schema.Boolean,
+  busy: Busy,
 });
 
 /** The days that the address asks for, once it is known what day it is. */

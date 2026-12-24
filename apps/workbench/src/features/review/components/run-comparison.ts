@@ -9,6 +9,7 @@ import { QueryView } from "@wb/components/shared/query-view";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { choosePage, reviewPages } from "@wb/features/review/review-pages";
 import { AnswerComparisonCommand, ComparisonQuery } from "@wb/features/review/queries";
+import { Busy } from "@wb/lib/field-schemas";
 import { refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
 
@@ -30,7 +31,7 @@ export const RunComparisonEvents = UiSchema.TaggedEnum({
 export const RunComparison = Html.component({
   name: "RunComparison",
   props: Schema.Struct({ comparisonId: Schema.String }),
-  model: Schema.Struct({ sending: Schema.Boolean }),
+  model: Schema.Struct({ sending: Busy }),
   message: Message,
   events: RunComparisonEvents,
   queries: { comparison: { query: ComparisonQuery, args: ({ props }) => ({ comparisonId: props.comparisonId }) } },

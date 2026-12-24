@@ -4,6 +4,7 @@ import { Command, Head, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlHead, HtmlSubscription } from "effect/ui/html";
 import { WorkbenchShell } from "@wb/app/workbench-shell";
 import { Toaster, ToastProvider } from "@wb/components/ui/sonner";
+import { untilAnswered } from "@wb/lib/field-schemas";
 import { filled } from "@wb/lib/table-url-state";
 import { refreshScopeOnStreamConnect, withScope } from "@wb/app/live-events";
 import { makeOnePlayer } from "@wb/app/one-player";
@@ -110,15 +111,13 @@ export const App = Html.component({
     visible: Schema.Boolean,
     sseConnectedBefore: Schema.Boolean,
     /** What went stale since the refresh that is under way began, or null when there is none. */
-    staleSince: Schema.NullOr(Schema.Array(RefreshScope)),
+    staleSince: untilAnswered(Schema.NullOr(Schema.Array(RefreshScope)), null),
   }),
   message: AppMsg,
   queries: {
     approvals: { query: ApprovalsQuery, args: () => ({}) },
     notifications: { query: NotificationsQuery, args: () => ({}) },
   },
-  // As `notBusy`: nothing would be read again.
-  restore: (model) => ({ ...model, staleSince: null }),
 }).make({
   init: ($) => ({
     route: $.props.route,

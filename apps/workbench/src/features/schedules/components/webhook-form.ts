@@ -33,12 +33,13 @@ import {
 } from "@wb/features/schedules/webhook-draft";
 import { obstacleInWords } from "@wb/features/schedules/webhook-words";
 import { chosenFactory } from "@wb/lib/factory-choice";
+import { Busy } from "@wb/lib/field-schemas";
 import { Icon } from "@wb/lib/icon";
 import { PlusIcon, XIcon } from "@wb/lib/icons";
 import { FactoriesQuery } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
 import type { FactoryRow, WebhookTriggerView } from "@wb/lib/types";
-import { cn, notBusy } from "@wb/lib/utils";
+import { cn } from "@wb/lib/utils";
 
 const WebhookSchema = cp.webhooks.listWebhooks.output.fields.triggers.value;
 
@@ -194,7 +195,7 @@ export const WebhookForm = Html.component({
   model: Schema.Struct({
     draft: WebhookDraftSchema,
     restOpen: Schema.Boolean,
-    busy: Schema.Boolean,
+    busy: Busy,
     /** Why it was not saved, until something is changed. */
     refusal: Schema.NullOr(Schema.String),
   }),
@@ -206,7 +207,6 @@ export const WebhookForm = Html.component({
     bandits: { query: BanditsQuery, args: () => ({}) },
     queues: { query: IntakeQueuesQuery, args: () => ({}) },
   },
-  restore: notBusy,
 }).make({
   init: ({ props: { saved } }) => ({ draft: saved === null ? newWebhookDraft : webhookDraftOf(saved), restOpen: false, busy: false, refusal: null }),
   update: {

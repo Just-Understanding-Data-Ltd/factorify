@@ -219,6 +219,12 @@ describe("the page of a run from before workflows were code", () => {
       .expect(text("judge")).toExist();
   });
 
+  it("marks what was tried again after it failed, and not what only had more than one attempt", () => {
+    const tried = (status: string) => open(olderRunData({}, { activities: [{ ...activity, status }, { ...activity, id: "act_2", attempt: 2 }] })).expect(attr("title", "An attempt before this one failed"));
+    tried("completed").toBeAbsent();
+    tried("failed").toHaveText("2");
+  });
+
   it("offers nothing that would carry on with it", () => {
     open(older)
       .click(button("Details of write"))

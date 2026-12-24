@@ -5,6 +5,7 @@ import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-sele
 import { ChoiceCard } from "@wb/components/shared/choice-card";
 import { PageHeader } from "@wb/components/shared/page-title";
 import { chosenFactory, factoryChoices } from "@wb/lib/factory-choice";
+import { Busy } from "@wb/lib/field-schemas";
 import { QueryView } from "@wb/components/shared/query-view";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
@@ -15,7 +16,7 @@ import { LabelledField } from "@wb/components/ui/labelled-field";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { Icon } from "@wb/lib/icon";
 import { BadgeCheckIcon, ArrowRightIcon, PlusIcon, Trash2Icon } from "@wb/lib/icons";
-import { cn, notBusy, toggled } from "@wb/lib/utils";
+import { cn, toggled } from "@wb/lib/utils";
 import { BanditsQuery } from "@wb/features/bandits/queries";
 import {
   BenchmarkDetailQuery,
@@ -64,7 +65,7 @@ export const BenchmarksPage = Html.component({
     /** Empty until one is picked. */
     factoryId: Schema.String,
     description: Schema.String,
-    busy: Schema.Boolean,
+    busy: Busy,
   }),
   message: BenchMsg,
   queries: {
@@ -81,7 +82,6 @@ export const BenchmarksPage = Html.component({
     bandits: { query: BanditsQuery, args: () => ({ factoryId: undefined }) },
     factories: { query: FactoriesQuery, args: () => ({}) },
   },
-  restore: notBusy,
 }).make({
   init: ($) => ({
     selectedSuiteId: $.props.suiteId ?? "",

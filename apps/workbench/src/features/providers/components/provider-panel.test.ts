@@ -66,6 +66,22 @@ describe("the settings of one provider", () => {
       .expect(button("Save")).toBeAbsent();
   });
 
+  it("keep what was typed while others of them were being saved", () => {
+    open(claude({ ...saved, authMode: "api_key", hasApiKey: true }))
+      .type(label("API key"), "a-key")
+      .type(label("Default model"), "opus")
+      .click(button("Save")).keepPending(UpdateProviderCommand)
+      .type(label("Default model"), "opus-next")
+      .type(label("Settings folder"), "/other")
+      .resolve(UpdateProviderCommand, { provider: claude() })
+      .sent(ToastProvider, toast.success({ id: "provider-claude", title: "Claude Code was saved" }))
+      .expect(label("API key")).toHaveValue("")
+      .expect(label("Default model")).toHaveValue("opus-next")
+      .expect(label("Settings folder")).toHaveValue("/other")
+      .click(button("Save"))
+      .expectHas(updates({ defaultModel: "opus-next", homePath: "/other" }));
+  });
+
   it("cannot be saved while something is missing, and say what", () => {
     open(claude())
       .childEmit(Ways, { _tag: "Picked", value: "api_key" })

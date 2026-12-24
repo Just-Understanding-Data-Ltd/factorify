@@ -28,13 +28,13 @@ import { ProvidersListQuery } from "@wb/features/providers/queries";
 import { AnnotationsQuery } from "@wb/features/review/queries";
 import { armLike, nameLike, namesTaken } from "@wb/lib/arm-agents";
 import { rowsMatching } from "@wb/lib/data-table-utils";
+import { Busy } from "@wb/lib/field-schemas";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded, loadedOr } from "@wb/lib/results";
 import { navigatePush, navigateReplace, navigateTable, WorkbenchRoute } from "@wb/lib/routes";
 import { statusWords } from "@wb/lib/run-status";
 import { mergeUrlSearch, readTableUrlState, TableChange } from "@wb/lib/table-url-state";
 import type { BanditArmRow, BanditsPageData } from "@wb/lib/types";
-import { notBusy } from "@wb/lib/utils";
 
 /** What old results are worth after they were made to count less. */
 const KEPT = 0.95;
@@ -76,7 +76,7 @@ export const BanditsPage = Html.component({
     editing: Schema.NullOr(Schema.Struct({ armId: Schema.String, slug: Schema.String, config: Schema.JsonObject })),
     /** Whether the reader is asked if old results should count less, which can't be undone. */
     isAsking: Schema.Boolean,
-    busy: Schema.Boolean,
+    busy: Busy,
     /** Why what the open dialog asked for was not done, until something is changed in it. */
     refusal: Schema.NullOr(Schema.String),
   }),
@@ -89,7 +89,6 @@ export const BanditsPage = Html.component({
     annotations: { query: AnnotationsQuery, args: ({ props }) => ({ factoryId: props.factory, limit: "1" }), dropPrevious: true },
     providers: { query: ProvidersListQuery, args: () => ({}) },
   },
-  restore: notBusy,
 }).make({
   init: () => ({ editing: null, isAsking: false, busy: false, refusal: null }),
   head: () => [Head.title("Bandits · Factorify")],

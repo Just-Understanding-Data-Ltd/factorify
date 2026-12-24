@@ -3,6 +3,7 @@ import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { counted, isTerminalRunStatus } from "@factorify/application/control-plane/schemas";
 import { chosenFactory } from "@wb/lib/factory-choice";
+import { Busy } from "@wb/lib/field-schemas";
 import { QueryView } from "@wb/components/shared/query-view";
 import { FactoryFilter, factoryOptions, SearchFilter } from "@wb/components/shared/factory-filter";
 import { PageHeader } from "@wb/components/shared/page-title";
@@ -65,7 +66,7 @@ export const QueuePage = Html.component({
     csvDraft: Schema.String,
     /** Empty until one is picked: the batch is for the factory that the list is filtered to. */
     csvFactoryId: Schema.String,
-    pushing: Schema.Boolean,
+    pushing: Busy,
     /** Why the last try started no run. */
     refusal: Schema.NullOr(Schema.String),
   }),
@@ -85,8 +86,6 @@ export const QueuePage = Html.component({
       }),
     },
   },
-  // As `notBusy`.
-  restore: (model) => ({ ...model, pushing: false }),
 }).make({
   init: () => ({
     cursorHistory: [],

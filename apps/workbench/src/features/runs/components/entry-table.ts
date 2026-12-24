@@ -8,7 +8,7 @@ import { Button } from "@wb/components/ui/button";
 import { EmptyNote } from "@wb/components/ui/empty";
 import { TableCell, TableRow } from "@wb/components/ui/table";
 import { type EntryActions, EntryDetail } from "@wb/features/runs/components/entry-detail";
-import { HistoryRow, HistoryTable, OrderButton, RowArrow, UnfinishedButton } from "@wb/features/runs/components/history-table";
+import { AttemptCount, HistoryRow, HistoryTable, OrderButton, RowArrow, UnfinishedButton } from "@wb/features/runs/components/history-table";
 import { currentEntries, entryDurationMs, entryKey, entryKindLabel, forgottenEntries, isUnfinished } from "@wb/lib/run-entries";
 import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
 import { cn } from "@wb/lib/utils";
@@ -54,6 +54,8 @@ export const EntryTable = <Msg>(
   opts: {
     readonly runId: string;
     readonly entries: ReadonlyArray<RunEntry>;
+    /** The attempts of the run that failed. */
+    readonly failedAttempts: ReadonlySet<number>;
     /** The key of the entry that is selected, here or in the graph. */
     readonly selected: string | null;
     readonly unfinishedOnly: boolean;
@@ -101,7 +103,7 @@ export const EntryTable = <Msg>(
             cell("max-w-[44cqw] font-mono font-medium whitespace-normal wrap-anywhere @2xl:max-w-[260px]").children(entry.name),
             cell(cn(ROOMY, "text-muted-foreground")).children(entryKindLabel(entry.kind)),
             cell().children(StatusBadge(h, entry.status)),
-            cell(cn(WIDE, entry.attempt > 1 ? "text-amber-300" : "text-muted-foreground")).children(String(entry.attempt)),
+            cell(WIDE).children(AttemptCount(h, entry.attempt, opts.failedAttempts.has(entry.attempt - 1))),
             cell(cn(ROOMY, "max-w-[260px]")).children(AgentsAsked(h, entry)),
             cell(cn(WIDE, "font-mono text-muted-foreground")).children(entry.workerId ?? "-"),
             cell().children(fmtDuration(entryDurationMs(entry))),
