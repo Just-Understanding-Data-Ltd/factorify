@@ -53,7 +53,7 @@ describe("a mistake that the workflow's code swallows", () => {
           expect({ status, entries }).toEqual({ status: "failed", entries: ["draft"] });
         }
         // At once, before anything else has begun.
-        const { entries } = yield* attemptAt((work) => Effect.andThen(Effect.exit(work("no name")), work("next")));
+        const { entries } = yield* attemptAt((work) => Effect.andThen(Effect.exit(work("no name?")), work("next")));
         expect(entries).toEqual([]);
       }),
     ));
@@ -76,7 +76,7 @@ describe("a mistake that the workflow's code swallows", () => {
 
   // @spec INV-WF-004
   it.each<[string, string, (work: Work) => Code]>([
-    ["a name that cannot be used", '"my draft" cannot be a name', (work) => work("my draft")],
+    ["a name that cannot be used", '"draft?" cannot be a name', (work) => work("draft?")],
     ["a step inside a step", '"inner" is inside a step', () => Activity.make({ name: "outer", execute: Effect.asVoid(Effect.exit(inner)) })],
   ])("can be another one: %s", (_, message, code) =>
     Effect.runPromise(

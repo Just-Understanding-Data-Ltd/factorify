@@ -49,9 +49,6 @@ const isEntryName = Schema.is(EntryNameSchema);
 /** Says which entry held a value that its schema refused, where Effect only says that one did. */
 const named = (name: string) => Effect.catchDefect((defect) => Effect.die(Schema.isSchemaError(defect) ? unreadable(name, defect) : defect));
 
-/** Where the result of a deferred that the run completes itself is kept, apart from the signal of that name. */
-const resultName = (deferred: string) => `${deferred}/result`;
-
 /** How a child ended, its values as its own schemas have them. */
 type Ended = Workflow.Result<Schema.Top["Type"], Schema.Top["Type"]>;
 /** Typed as Effect has the answer of `execute`: nothing where the child was left to itself, or else how it ended. It always is that here. */
@@ -64,6 +61,8 @@ export const makeWorkflowEngine = (attempt: Attempt, info: RunInfo): WorkflowEng
   const { runId } = info;
   const unsupported = (what: string) => attempt.mistake(`${what} is not available here`);
   const clocks = new Map<string, number>();
+  /** Where the result of a deferred that the run completes itself is kept, apart from the signal of that name. A race within an Activity is nobody else's. */
+  const resultName = (deferred: string) => (deferred.startsWith("raceAll/") ? attempt.nameHere(`${deferred}/result`) : Effect.succeed(`${deferred}/result`));
   /** Deferreds the workflow awaits, with what completes them from inside the run. */
   const awaited = new Map<string, Deferred.Deferred<EntryOutcome>>();
 
@@ -107,8 +106,11 @@ export const makeWorkflowEngine = (attempt: Attempt, info: RunInfo): WorkflowEng
       const { name } = deferred;
       const asked = yield* waitFor(deferred);
       const exitWith = (outcome: EntryOutcome) => Option.some(exitOf(name, outcome, schemaOf(deferred, "errorSchema")));
+      const waitInside = yield* attempt.inside;
+      // Given nothing, Effect has the Activity stop.
+      if (waitInside && asked.kind === "timer") return Option.flatMap(yield* waitInside(asked), exitWith);
       // Whichever completed it first: the run itself, or a signal from outside.
-      const before = yield* attempt.recall({ name: resultName(name), kind: "step" }, { name, kind: asked.kind });
+      const before = yield* attempt.recall({ name: yield* resultName(name), kind: "step" }, { name, kind: asked.kind });
       if (Option.isSome(before)) return exitWith(before.value);
       // A race looks for a result from before; only its own branches can give it one now.
       if (name.startsWith("raceAll/")) return Option.none();
@@ -151,7 +153,7 @@ export const makeWorkflowEngine = (attempt: Attempt, info: RunInfo): WorkflowEng
           onSuccess: outcomeOf,
           onFailure: (error): EntryOutcome => ({ ok: false, error: describeFailure(Cause.fail(error)) }),
         });
-        yield* attempt.record(resultName(deferredName), outcome);
+        yield* attempt.record(yield* resultName(deferredName), outcome);
         const waiting = awaited.get(deferredName);
         if (waiting) yield* Deferred.succeed(waiting, outcome);
       });
@@ -169,17 +171,26 @@ export const makeWorkflowEngine = (attempt: Attempt, info: RunInfo): WorkflowEng
         if (discard === true) return yield* attempt.mistake(`${child._tag}.execute with discard is not available here: a run that goes on by itself is started from a step`);
         const key = child.idempotencyKey(payload);
         const byKey = `${child._tag}/${key}`;
-        const name = isEntryName(byKey) && !isNote(byKey) ? byKey : `${child._tag}/${executionId}`;
+        const name = isEntryName(yield* attempt.nameHere(byKey)) && !isNote(byKey) ? byKey : `${child._tag}/${executionId}`;
         const as = { ...Context.get(child.annotations, RunAs), ...(yield* RunAs) };
         const input = yield* Effect.orDie(writtenAs(child.payloadSchema, payload));
         const whose = JSON.stringify([as.factoryId, as.armId, as.title, as.parentClosePolicy]);
-        const before = childNames.get(name);
-        if (before === undefined) yield* attempt.claim(name);
-        else if (before !== whose) {
+        const waitInside = yield* attempt.inside;
+        const nameHere = yield* attempt.nameHere(name);
+        const before = childNames.get(nameHere);
+        if (before === undefined && !waitInside) yield* attempt.claim(name);
+        if (before !== undefined && before !== whose) {
           return yield* attempt.mistake(`${child._tag} is executed twice with the idempotency key "${key}", but not with the same RunAs. They are one run, so the second would be given what the first made: have the key say what differs`);
         }
-        childNames.set(name, whose);
-        const outcome = yield* attempt.wait({ ...as, kind: "child", name, factoryId: as.factoryId ?? child._tag, title: as.title ?? (key || child._tag), input });
+        childNames.set(nameHere, whose);
+        const wait = { ...as, kind: "child", name, factoryId: as.factoryId ?? child._tag, title: as.title ?? (key || child._tag), input } as const;
+        const ended = waitInside ? yield* waitInside(wait) : Option.some(yield* attempt.wait(wait));
+        if (Option.isNone(ended)) {
+          // Effect has the Activity stop, once every child that it asks for side by side with this one is under way.
+          children.set(executionId, new Workflow.Suspended({}));
+          return yield* made.execute(child, options);
+        }
+        const outcome = ended.value;
         const exit = outcome.ok
           ? Exit.succeed(yield* Effect.orDie(readFrom(child.successSchema, outcome.value, name)))
           : yield* Option.match(foreseen(outcome.error, name, child.errorSchema), {

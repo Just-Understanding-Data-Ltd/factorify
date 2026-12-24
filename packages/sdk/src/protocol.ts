@@ -47,9 +47,10 @@ export const whyJournalIsFull = ({ entries, bytes }: JournalSize): string | unde
 /** The longest a timer may last: ten years. One past this is a mistake, and its wake time would no longer compare as text. */
 export const MAX_TIMER_MS = 10 * 365 * 86_400_000;
 
-/** Names become journal keys and appear in the workbench: letters, digits, and . _ - / # between them. */
+/** What a name has, in words. Names become journal keys and appear in the workbench, and none of these means anything to a search. */
+export const ENTRY_NAME_HAS = "letters, digits, spaces and . _ - / # : @ + = ,";
 export const EntryNameSchema = Schema.String.pipe(
-  Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._\-/#]{0,119}$/)),
+  Schema.check(Schema.isPattern(/^[A-Za-z0-9](?:[A-Za-z0-9 ._\-/#:@+=,]{0,118}[A-Za-z0-9._\-/#:@+=,])?$/)),
 );
 
 /** What a step failed with whose last attempt was lost with its worker. */

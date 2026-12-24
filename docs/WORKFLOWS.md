@@ -47,6 +47,16 @@ An item with the title and the input of an earlier run of the factory is skipped
 
 Runs of one queue go in order of priority and then of age, whichever factory they are of. Give a large batch a queue of its own, or low priority, so that it does not hold up other work.
 
+### Workflows that you already have
+
+A workflow written for `effect/workflow` goes in as it is, its layer with the services it uses:
+
+```ts
+export const welcome = defineFactory({ workflow: WelcomeEmail, layer: WelcomeEmailLive.pipe(Layer.provide(Mailbox.layer)) });
+```
+
+Its runs then survive crashes and show in the workbench, and you can add the rest when you want it: `.annotate(Needs, ["gpu"])` on an activity that needs the GPU or an agent, a review, a judge, arms. Look through [what differs from Effect's own engine](#what-differs-from-effects-own-engine) first, and [try it without a server](#testing-without-a-server).
+
 ## A whole factory
 
 ```ts
@@ -112,7 +122,7 @@ const lines = yield* Activity.make({
 }).annotate(Needs, ["gpu:light"]);
 ```
 
-- **`name`** is unique in a run. In a loop, number it: `draft-1`, `draft-2`. It has no spaces.
+- **`name`** is unique in a run. In a loop, number it: `draft-1`, `draft-2`.
 - **`success`** is the schema of the value. Put anything over 262,144 characters in a [file](#files).
 - **`error`** is what `execute` may fail with. `command`, `askAgent` and `publishFile` fail with a `StepError`. Add your own as `Schema.Union([StepError, SoldOut])`, and catch it by its tag. `Effect.catchCause(asStepError)` makes a `StepError` of any failure. What the platform fails it with, such as `worker_lost`, is a `StepError` too, and fails the run when `error` leaves that out.
 - **`Needs`** names the [worker queues](SETTINGS.md#worker-queues) the activity takes room in, and the [agents](#agents) it asks. A run goes to a worker that has them.
@@ -120,7 +130,9 @@ const lines = yield* Activity.make({
 - **A command that buys something** prints a JSON object with `costMillicents`, in thousandths of a cent. Name the provider it pays, as in `command(["./buy.sh"], { spends: "voice-shop" })`, and it is not started once the run has reached a spend limit, or when `allowed_billed_providers` leaves that provider out. Without `spends`, its cost counts but nothing stops it.
 - **Time:** an activity may take 24 hours, a command or a media job in it 1 hour and an agent 15 minutes, unless you give the call a `timeoutSec`. For less, put `Effect.timeout` into `execute`. Give a call to a service a short one, or a service that never answers holds the run all day.
 
-An activity never goes inside another. To do several at once, use Effect's own concurrency:
+An activity never goes inside another. It can wait with a `DurableClock.sleep` or the `execute` of another workflow, as in Effect: it then stops and gives up its room, and **is done again from its start** when that has ended. So have it wait before it buys or sends anything, or let the workflow wait between two activities.
+
+To do several at once, use Effect's own concurrency:
 
 ```ts
 const drafts = yield* Effect.forEach([1, 2, 3], (n) => agent(`draft-${n}`, { prompt: `Version ${n}` }), { concurrency: 3 });
@@ -685,10 +697,12 @@ With launchd, use the same command with `KeepAlive` and `RunAtLoad`. `PATH` must
 - **A run is queued,** by a person, a schedule, a webhook or a parent, and not started with `execute` from outside. Two queued runs are the same when they have the same title and payload, whatever the `idempotencyKey` says. That names a child within its parent, so each parent gets a child of its own.
 - **In a workflow,** `execute` with `discard`, `poll`, `interrupt` and `resume` are not there. The run fails with `workflow_mistake` and says so.
 - **A deferred** is completed by the run itself, by a signal, or on the Review page. An Effect program elsewhere cannot complete it.
-- **An activity** that fails for now is [tried again by the platform](#when-a-step-fails), unless `Activity.retry` is there.
+- **An activity** that fails for now is [tried again by the platform](#when-a-step-fails), unless `Activity.retry` is there. In its `execute`, only a `DurableClock` and another workflow can be waited for: a deferred, a review or a second activity there fails the run with `workflow_mistake`. The child runs and clocks of an activity are its own, whatever another one calls its own.
+- **`SuspendOnFailure`** changes nothing. A run that fails can always be [run again](#when-a-step-fails) from where it failed.
+- **`DurableQueue`** is not there. `Needs` limits how many activities of a kind a worker does at once.
 - **`withCompensation`** undoes things when the workflow fails, and not when somebody cancels the run or it runs out of time or of steps, so rent things with an expiry of their own. What was undone still counts as finished: run a failed run again from that step.
 - **A layer** is built once for each worker, and not for each run.
-- **Names** have up to 120 letters, digits and `.`, `_`, `-`, `/` or `#`.
+- **Names** have up to 120 letters, digits, spaces and `. _ - / # : @ + = ,`.
 
 ## Going further
 

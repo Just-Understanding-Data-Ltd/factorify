@@ -35,7 +35,7 @@ import { queuedRun } from "./queued-run";
 type Deps = Pick<ControlPlaneDeps, "db" | "configStore" | "dispatch" | "workerRegistry" | "instrumentation">;
 type Run = FactoryRunRow & { readonly pass_threshold: number };
 
-const sendCommand = (runId: string, signal: string): string => `pnpm factorify cp signals.send --runId ${runId} --signalName ${signal}`;
+const sendCommand = (runId: string, signal: string): string => `pnpm factorify cp signals.send --runId ${runId} --signalName ${signal.includes(" ") ? `"${signal}"` : signal}`;
 
 /** A worker says every 15 seconds that it is alive, so one that was quiet for this long is not just late. */
 const QUIET_MS = 45_000;

@@ -8,12 +8,15 @@ import { type Workflow as Flow, workflow } from "../../workflow";
 import { type Dice, digest } from "./dice";
 import { type Code, WORDS, type WrittenWith } from "./words";
 
+/** What a step waits for itself. */
+export type Inner = "clock" | "child" | "both";
+
 /** How often a step fails before it succeeds. `always` fails for now each time, and `broken` for good at once. */
 export type Fails = number | "always" | "broken";
 
 export type Work =
-  /** `paid` starts a job first and keeps a note of it, as `generate` does. */
-  | { readonly kind: "step"; readonly id: string; readonly fails: Fails; readonly paid: boolean }
+  /** `paid` starts a job first and keeps a note of it, as `generate` does. One that `waits` does so under way, and is then done again from its start. */
+  | { readonly kind: "step"; readonly id: string; readonly fails: Fails; readonly paid: boolean; readonly waits?: Inner }
   | { readonly kind: "eval"; readonly id: string; readonly fails: Fails; readonly score: number };
 export type Part =
   | Work
@@ -36,7 +39,7 @@ export const undoName = (name: string) => `${name}-undo`;
 // Making them.
 
 const work = (dice: Dice, id: string, fails: Fails): Part =>
-  dice.chance(0.15) ? { kind: "eval", id: `e${id}`, fails, score: dice.pick([10, 85, 100]) } : { kind: "step", id: `s${id}`, fails, paid: dice.chance(0.2) };
+  dice.chance(0.15) ? { kind: "eval", id: `e${id}`, fails, score: dice.pick([10, 85, 100]) } : { kind: "step", id: `s${id}`, fails, paid: dice.chance(0.2), ...(dice.chance(0.2) ? { waits: dice.pick(["clock", "child", "both"]) } : {}) };
 
 export const makeProgram = (dice: Dice): Part => {
   let ids = 0;
@@ -147,7 +150,7 @@ export const print = (part: Part, indent = ""): string => {
     case "step":
     case "eval": {
       const fails = part.fails === 0 ? "" : typeof part.fails === "number" ? `, fails ${part.fails} times first` : part.fails === "always" ? ", fails for now each time" : ", fails for good";
-      return `${indent}${part.kind} ${part.id}${part.kind === "eval" ? ` scores ${part.score}` : part.paid ? " with a paid job" : ""}${fails}`;
+      return `${indent}${part.kind} ${part.id}${part.kind === "eval" ? ` scores ${part.score}` : `${part.paid ? " with a paid job" : ""}${part.waits ? `, waits for ${part.waits}` : ""}`}${fails}`;
     }
     case "sleep":
       return `${indent}sleep ${part.id} ${part.ms} ms`;
@@ -173,6 +176,8 @@ export type Within = ReadonlyArray<string>;
 export interface Watch {
   /** What a step's handler does: it answers with the step's value, made from what it was given. */
   readonly work: (work: { readonly name: string; readonly fails: Fails; readonly given: string; readonly within: Within }) => StepHandler<string, StepError>;
+  /** What a step pays each time that it comes to its wait. */
+  readonly fee: (name: string) => StepHandler<void, StepError>;
   /** A step answered with a value that was made from `madeFrom`, and the workflow gave it `given`. */
   readonly answered: (name: string, given: string, madeFrom: string) => void;
   /** Something of a race is asked for. */
@@ -193,7 +198,8 @@ export const flowOf = (ref: { readonly name: string; readonly version: number },
     watch.enters(name, within);
     const value = watch.work({ name, fails: part.fails, given, within });
     const handler = Effect.map(part.kind === "step" && part.paid ? Effect.andThen(command(["pay"]), value) : value, (each) => ({ from: given, value: each }));
-    return Effect.map(part.kind === "step" ? words.step(name, handler) : words.judge(name, part.score, handler), (each) => {
+    const doIt = () => (part.kind === "eval" ? words.judge(name, part.score, handler) : part.waits ? words.waiting(name, part.waits, watch.fee(name), handler) : words.step(name, handler));
+    return Effect.map(doIt(), (each) => {
       watch.answered(name, given, each.from);
       return each.value;
     });

@@ -19,7 +19,7 @@ Factorify is a self-hosted control plane, a worker and a web workbench, built on
 
 ## A workflow
 
-A workflow is one of Effect's own, written with [`effect/workflow`](https://effect.website):
+A workflow is one of Effect's own, written with [`effect/workflow`](https://effect.website). One that you already have [goes in as it is](docs/WORKFLOWS.md#workflows-that-you-already-have).
 
 ```typescript
 import { Agent, ArtifactSchema, askAgent, command, defineFactory, ForReview, Needs, publishFile, Reviewed, StepError } from "@factorify/sdk";

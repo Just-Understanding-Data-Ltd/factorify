@@ -4,7 +4,7 @@ import { Activity } from "effect/workflow";
 import { type AttemptEnd, runWorkflow } from "../../../engine";
 import { JournalError, type RunJournal, type StepHost, StepError } from "../../../journal";
 import type { MemoryRunStatus } from "../../../memory-run";
-import { type EntryKind, type EntryOutcome, firstTryOf, isNote, noteName, tryName, type Wait, WORKER_LOST } from "../../../protocol";
+import { type EntryKind, type EntryOutcome, firstTryOf, isNote, noteName, stepOfEntry, tryName, type Wait, WORKER_LOST } from "../../../protocol";
 import { StepContext } from "../../../runtime";
 import { testHost } from "../../../testing";
 import { type ApprovalRule, type JournalTrial, TRIAL } from "../../testing";
@@ -544,6 +544,17 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, wri
             failed.set(name, before + 1);
             return yield* new StepError({ ...BROKEN, retryable: true });
           }),
+        fee: (name) =>
+          Effect.gen(function* () {
+            const { addCost } = yield* StepContext;
+            const tried = tryName(name, yield* Activity.CurrentAttempt);
+            if (by.dead) return yield* Effect.never;
+            say(`#${by.number} comes to the wait of ${tried}`);
+            const millicents = 1 + delay(20, "fee", name);
+            costOf(by, tried, millicents);
+            yield* addCost({ millicents });
+            yield* during(by);
+          }),
         answered: (name, given, madeFrom) => {
           if (by === holder && !by.dead && given !== madeFrom && !tainted()) complain(`${name} answers with what it made from ${madeFrom}, and was given ${given}`);
         },
@@ -670,7 +681,8 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, wri
         notes += 1;
         const note = `note ${notes}`;
         say(`${review} sends the run back to ${found?.name}`);
-        const again = (entry: SeenEntry) => entry.name === to.name || entry.startedSeq > (to.finishedSeq ?? 0);
+        const isItsWait = ({ name, kind }: SeenEntry) => isNote(name) && stepOfEntry(name) === to.name && kind !== "step";
+        const again = (entry: SeenEntry) => entry.name === to.name || isItsWait(entry) || entry.startedSeq > (to.finishedSeq ?? 0);
         const before = last;
         return Effect.tap(
           alone(

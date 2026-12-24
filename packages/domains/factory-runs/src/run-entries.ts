@@ -284,12 +284,12 @@ export const failedEntries = (entries: ReadonlyArray<RunEntryRow>): ReadonlyArra
 /**
  * What a run does again when it goes back to `row`: that entry, and every one that started after it
  * finished. An entry that started before then cannot have used its value, so it stands. So does what the later tries
- * of an activity noted for the next.
+ * of an activity noted for the next, but what the step waited for itself it waits for anew.
  */
 export const entriesFrom = (entries: ReadonlyArray<RunEntryRow>, row: RunEntryRow): ReadonlyArray<RunEntryRow> => {
   const { finished_seq: finished, activity_name: step } = row;
   const isItsNote = (name: string) => isNote(name) && stepOfEntry(name) === step;
-  return entries.filter((entry) => entry.id === row.id || (finished !== null && entry.started_seq > finished && !isItsNote(entry.activity_name)));
+  return entries.filter((entry) => entry.id === row.id || (isItsNote(entry.activity_name) ? entry.wait_json !== null : finished !== null && entry.started_seq > finished));
 };
 
 /**

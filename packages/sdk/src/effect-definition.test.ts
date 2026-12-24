@@ -359,7 +359,7 @@ describe("a deferred", () => {
 });
 
 describe("another workflow's execute", () => {
-  const Clip = Workflow.make("clip", { payload: { scene: Schema.Number }, success: Schema.String, error: Refused, idempotencyKey: ({ scene }) => `scene ${scene}` }).annotate(RunAs, { factoryId: "clips" });
+  const Clip = Workflow.make("clip", { payload: { scene: Schema.Number }, success: Schema.String, error: Refused, idempotencyKey: ({ scene }) => `scene (${scene})` }).annotate(RunAs, { factoryId: "clips" });
   const films = () => {
     const Film = Workflow.make("film", { payload: {}, success: Schema.String, error: Refused, idempotencyKey: () => "one" });
     return defineFactory({
@@ -427,7 +427,7 @@ describe("another workflow's execute", () => {
           error: {
             signature: "workflow_mistake",
             message:
-              'clip is executed twice with the idempotency key "scene 1", but not with the same RunAs. They are one run, so the second would be given what the first made: have the key say what differs',
+              'clip is executed twice with the idempotency key "scene (1)", but not with the same RunAs. They are one run, so the second would be given what the first made: have the key say what differs',
           },
         });
       }),
@@ -444,14 +444,14 @@ describe("another workflow's execute", () => {
       }),
     ));
 
-  it("cannot be left to itself, polled or asked for from inside an activity", () =>
+  it("cannot be left to itself or polled, and an activity cannot be inside another", () =>
     run(
       Effect.gen(function* () {
         const mistakes = yield* Effect.forEach(
           [
             Effect.asVoid(Clip.execute({ scene: 1 }, { discard: true })),
             Effect.asVoid(Clip.poll("run-2")),
-            Activity.make({ name: "outer", execute: DurableClock.sleep({ name: "nap", duration: "1 hour" }) }),
+            Activity.make({ name: "outer", execute: Activity.make({ name: "inner", execute: Effect.void }) }),
           ],
           (code) => {
             const Film = Workflow.make("film", { payload: {}, idempotencyKey: () => "one" });
@@ -461,7 +461,7 @@ describe("another workflow's execute", () => {
         expect(mistakes).toMatchObject([
           { status: "failed", error: { signature: "workflow_mistake", message: "clip.execute with discard is not available here: a run that goes on by itself is started from a step" } },
           { status: "failed", error: { signature: "workflow_mistake", message: "Polling another run is not available here" } },
-          { status: "failed", error: { signature: "workflow_mistake", message: '"DurableClock/nap" is inside a step. Steps and waits belong in the workflow, between steps' } },
+          { status: "failed", error: { signature: "workflow_mistake", message: '"inner" is inside a step. Steps and waits belong in the workflow, between steps: in one, only a DurableClock and the execute of another workflow can wait' } },
         ]);
       }),
     ));

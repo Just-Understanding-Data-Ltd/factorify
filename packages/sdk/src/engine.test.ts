@@ -567,7 +567,7 @@ describe("failures", () => {
           signature: "workflow_mistake",
           message: 'Two things in this run are named "draft". Number the ones in a loop, like "draft-1"',
         });
-        expect((yield* failureOf(workflow("w", options, () => step("my draft", Effect.succeed("text")))))?.message).toContain('"my draft" cannot be a name');
+        expect((yield* failureOf(workflow("w", options, () => step("draft?", Effect.succeed("text")))))?.message).toContain('"draft?" cannot be a name');
         expect(yield* failureOf(workflow("w", options, () => Effect.succeed(Number.NaN)))).toMatchObject({ signature: "value_not_json" });
         expect(yield* failureOf(workflow("w", options, () => step("s", Effect.succeed("x".repeat(MAX_ENTRY_VALUE_CHARS)))))).toMatchObject({ signature: "value_too_large" });
         expect(yield* failureOf(workflow("w", options, () => Effect.succeed("x".repeat(MAX_ENTRY_VALUE_CHARS))))).toMatchObject({ signature: "value_too_large" });

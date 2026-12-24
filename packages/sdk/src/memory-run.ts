@@ -423,8 +423,9 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
       if (finishedSeq === undefined || isNote(to)) return false;
       sentBack.delete(to);
       sentBack.set(to, { step: to, note, ...more });
-      // What started before the step finished cannot depend on what it produced.
-      again((entry) => entry.name === to || (entry.startedSeq > finishedSeq && !(isNote(entry.name) && stepOfEntry(entry.name) === to)));
+      // What started before the step finished cannot depend on what it produced. What it waited for itself, it does again.
+      const isItsNote = ({ name }: MemoryEntry) => isNote(name) && stepOfEntry(name) === to;
+      again((entry) => entry.name === to || (isItsNote(entry) ? entry.wait !== undefined : entry.startedSeq > finishedSeq));
       return true;
     },
     rerun: () => again(() => false),

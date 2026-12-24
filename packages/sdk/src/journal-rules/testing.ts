@@ -641,6 +641,31 @@ export const journalRules: ReadonlyArray<JournalRule> = [
     }),
   },
   {
+    rule: "what a step waited for itself is there for its later attempts, and it waits anew when the run is sent back to it",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const [nap, note] = [noteName("poll", "nap"), noteName("poll", "job")];
+      const first = yield* trial.claim;
+      yield* start(first, "poll");
+      yield* done(first, note);
+      yield* first.askWait(timer(nap, 60_000));
+      yield* waitFor(first, nap);
+      yield* trial.passTime(60_000);
+      const second = yield* trial.claim;
+      same(namesIn(yield* second.open), [note, nap], "once the timer has rung");
+      same(yield* failForNow(second, "poll"), "retry");
+      const third = yield* trial.claim;
+      same(namesIn(yield* third.open), [note, nap], "after a retry");
+      yield* done(third, "poll");
+      yield* putDown(third, "ok");
+      yield* trial.sendBack("ok", "poll", "Look again");
+      const fourth = yield* trial.claim;
+      same(namesIn(yield* fourth.open), [note], "after a send-back");
+      yield* start(fourth, "poll");
+      same(yield* fourth.askWait(timer(nap, 60_000)), { state: "waiting" });
+    }),
+  },
+  {
     rule: "a failed run that is run again keeps what finished, and starts the rest anew",
     check: Effect.fnUntraced(function* (open, same) {
       const trial = yield* open();

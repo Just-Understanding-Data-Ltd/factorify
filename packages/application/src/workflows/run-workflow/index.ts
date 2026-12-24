@@ -507,7 +507,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     Effect.gen(function* () {
       const { runId, attempt, because } = input;
       const decision = yield* leased(workerId, input, (run, at): LeaveDecision | ControlPlaneError => {
-        const stageId = because.reason === "waiting" ? (because.names[0] ?? run.current_stage) : because.step;
+        const stageId = because.reason === "waiting" ? stepOfEntry(because.names[0] ?? run.current_stage) : because.step;
         // An attempt that ends the run, or that failed, ends as any completed attempt does.
         if (pendingCancelRequest(orm, runId) !== undefined) {
           return { complete: { runId, attempt, stageId, ok: false, durationMs: 0, errorSignature: "cancelled" } };
