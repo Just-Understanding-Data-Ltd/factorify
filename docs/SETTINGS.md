@@ -20,7 +20,7 @@ A queue under `[[queues]]` that does not exist yet is made at the start. One tha
 | `FACTORIFY_URL` | CLI | The control plane to talk to. `factorify worker start` and `factorify install worker` take it too, before `FACTORIFY_CONTROL_PLANE_URL` |
 | `FACTORIFY_CONTROL_PLANE_URL` | worker | The control plane to work for, when `FACTORIFY_URL` is not set. Default `http://127.0.0.1:4310`. The CLI goes by it too |
 | `FACTORIFY_ARTIFACTS_ROOT` | both | Where finished files go without R2. The control plane's default is `artifacts` beside its database. Set it on a worker only when both share that folder |
-| `FACTORIFY_VERTICALS_DIR` | both | Where your factories live. Default `verticals` |
+| `FACTORIFY_VERTICALS_DIR` | both, and the workbench's build | Where your factories and their review pages live. Default `verticals`. `factorify install` and `factorify update` build the workbench with the folder of the control plane's service |
 | `FACTORIFY_QUEUES` | worker | [How much of each kind of work](#worker-queues) it does at once |
 | `FACTORIFY_WORKER_NAME` | worker | Tells two workers on one machine apart. It is part of the worker's id. A second worker with the name of one that runs does not start |
 | `FACTORIFY_WORKER_ID` | worker | The worker's whole id, for a machine whose name may change |

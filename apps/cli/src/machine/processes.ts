@@ -75,7 +75,7 @@ const folderOf = Effect.fnUntraced(function* (machine: Machine, { pid }: Process
 /** What stands behind an option on a command line, which has lost its quotes by now. */
 const optionOf = (command: string, name: string): string | undefined => new RegExp(` --${name}[= ](.+?)(?= --|$)`).exec(command)?.[1];
 
-const VERTICALS_DIR = "FACTORIFY_VERTICALS_DIR";
+export const VERTICALS_DIR = "FACTORIFY_VERTICALS_DIR";
 
 /** Options of `worker start` that stand for a setting. */
 const OPTIONS = [["url", "FACTORIFY_URL"], ["name", "FACTORIFY_WORKER_NAME"], ["token", "FACTORIFY_WORKER_TOKEN"], ["verticals", VERTICALS_DIR]] as const;

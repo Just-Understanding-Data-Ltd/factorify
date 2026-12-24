@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { MIGRATIONS } from "../machine/checkout";
 import type { Machine } from "../machine/machine";
+import type { Settings } from "../machine/processes";
 import { systemdFile } from "../machine/service-files";
 import { carryOut, factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
 import { cliOn, open } from "./testing";
@@ -496,6 +497,41 @@ describe("factorify update", { timeout: 30_000 }, () => {
     expect(tried.splice(0)).toEqual([work, work]);
     publish("fifth", { "a.ts": "5" });
     expect([(await update()).exitCode, tried]).toEqual([0, [own, own]]);
+  });
+
+  it("builds the page with the review pages of the control plane that shows it, whatever the shell says", async () => {
+    const [shown, workers, shell] = [tempDir(), tempDir(), tempDir()];
+    /** Where the review pages of each page that was built are from. */
+    const built: Array<string | undefined> = [];
+    const { publish, folder, machine, configure, pids } = await setup({
+      programs: { corepack: pagePnpm((verticals) => (built.push(verticals), "page")) },
+    });
+    const own = join(folder, "verticals");
+    const update = (count: string, env: Settings = { FACTORIFY_VERTICALS_DIR: shell }) => {
+      publish(count, { "a.ts": count });
+      return cliOn(machine, env, "update").cli();
+    };
+    configure("worker", `FACTORIFY_VERTICALS_DIR=${workers}`);
+    expect((await update("2")).lines).toContain("Building the workbench's page");
+    configure("control-plane", `FACTORIFY_VERTICALS_DIR=${shown}`);
+    expect((await update("3")).lines).toContain(`Building the workbench's page, with the review pages in ${shown}`);
+    expect(built.splice(0)).toEqual([own, shown]);
+
+    // There is one page for all control planes of a checkout, so the one that runs goes first.
+    writeFiles(machine.home, {
+      ".config/systemd/user/factorify-a-spare.service": systemdFile({ role: "control-plane", checkout: folder, envFile: join(machine.home, "spare.env"), node: "node", path: "/bin" }),
+      "spare.env": `FACTORIFY_VERTICALS_DIR=${workers}\nFACTORIFY_SQLITE_PATH=${join(machine.home, "spare.db")}\n`,
+    });
+    pids["factorify-a-spare.service"] = 0;
+    const { exitCode, lines } = await update("4");
+    expect([exitCode, built.splice(0)]).toEqual([0, [shown]]);
+    expect(lines).toContain(`  It goes without those in ${workers}: a checkout has one page, and another control plane takes its verticals from there`);
+
+    // Without a control plane it is for one that this shell would start.
+    for (const id of Object.keys(pids)) delete pids[id];
+    await update("5");
+    await update("6", {});
+    expect(built).toEqual([shell, own]);
   });
 
   // @spec INV-DUR-054

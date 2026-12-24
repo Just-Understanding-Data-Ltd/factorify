@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { codeVersion } from "@factorify/config";
 import { postJson } from "@factorify/control-plane/testing";
-import { freePort, git, must, writeFiles } from "@factorify/testing/testing";
+import { freePort, git, must, tempDir, writeFiles } from "@factorify/testing/testing";
 import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
 import type { Machine } from "../machine/machine";
@@ -177,6 +177,18 @@ describe("factorify install", () => {
     expect((await other.cli("install", "control-plane", "--port", String(other.port))).stdout).toContain(`  Database  ${join(other.folder, ".factorify/local.db")}\n`);
     expect(parseEnv(other.read(".config/factorify/control-plane.env"))).toEqual({ FACTORIFY_PORT: String(other.port), FACTORIFY_SQLITE_PATH: join(other.folder, ".factorify/local.db") });
     expect([folder, base]).not.toContain(other.folder);
+  }, 20_000);
+
+  it("builds the page with the review pages of its settings, whatever the shell says", async () => {
+    const verticals = tempDir();
+    const built: Array<string | undefined> = [];
+    const { port, cli, at } = await setup({
+      env: { FACTORIFY_VERTICALS_DIR: "/elsewhere" },
+      programs: { corepack: pagePnpm((from) => (built.push(from), "page")) },
+    });
+    writeFiles(at(""), { ".config/factorify/control-plane.env": `FACTORIFY_PORT=${port}\nFACTORIFY_VERTICALS_DIR=${verticals}\n` });
+    expect((await cli("install", "control-plane")).lines).toContain(`Building the workbench's page, with the review pages in ${verticals}`);
+    expect(built).toEqual([verticals]);
   }, 20_000);
 
   it.each<[string, Setup, (machine: Awaited<ReturnType<typeof setup>>) => Promise<ReadonlyArray<string>> | ReadonlyArray<string>, RegExp]>([

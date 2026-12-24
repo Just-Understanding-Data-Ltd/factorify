@@ -274,7 +274,7 @@ export default reviewPage(FilmReview);
 - **The other pieces** are `Ticks` for faults, `mediaTime` and `playMedia` to mark a moment in a film and go back to it, `Section`, `Press`, `Value`, `Scores`, `Steps` and `Earlier`. Tailwind's classes work too.
 - **For one review,** name another page: `humanReview("cut", { page: "film-cut" })` uses `review/film-cut.ts`.
 
-Build the workbench after you change a page (`pnpm --filter @factorify/workbench build`). While you write one, `pnpm --filter @factorify/workbench dev` shows each change at once. When a page breaks, the standard one takes its place and says why.
+Build the workbench after you change a page: `pnpm --filter @factorify/workbench build`, with `FACTORIFY_VERTICALS_DIR` set when your factories live elsewhere. While you write one, `pnpm --filter @factorify/workbench dev` shows each change at once. When a page breaks, the standard one takes its place and says why.
 
 A page runs in the browser. What it shares with the workflow, such as the schema of a step's value, goes in a file that imports nothing from Node. To test one, give it `reviewProps` from `@factorify/sdk/testing`, as [the example does](../verticals/example/review/example-editorial.test.ts).
 

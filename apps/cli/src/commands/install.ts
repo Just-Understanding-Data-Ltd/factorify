@@ -9,7 +9,7 @@ import { buildPage, usePage } from "../machine/checkout";
 import { envFileOf, SETTINGS, writeEnvFile } from "../machine/env-file";
 import { isThere } from "../machine/files";
 import { type Machine, mustRun } from "../machine/machine";
-import { readSettings, type Role, type Settings } from "../machine/processes";
+import { readSettings, type Role, type Settings, verticalsOf } from "../machine/processes";
 import { bringUp, makeDrain, type Running, runningOf, signOf, untilIdle } from "../machine/running";
 import { readServiceFile } from "../machine/service-files";
 import { findServices, serviceManager } from "../machine/services";
@@ -164,8 +164,7 @@ export const install: Command = {
       if ((kept.value.mode & 0o077) !== 0) print(`Others on this machine can read them. To stop that: chmod 600 ${envFile}`);
     }
     if (role === "control-plane") {
-      print("Building the workbench's page");
-      yield* buildPage(machine);
+      yield* buildPage(context, verticalsOf(checkout, settings));
       yield* usePage(machine);
     }
     const path = yield* lastingPath(env["PATH"] ?? "");

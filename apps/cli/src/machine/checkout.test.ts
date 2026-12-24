@@ -128,7 +128,7 @@ describe("getting a checkout ready", () => {
     const shown = join(folder, "apps/workbench/dist/index.html");
     expect(await attempt(isPageBuilt(machine))).toBe(false);
     writeFiles(folder, { "apps/workbench/dist/index.html": "old", "apps/workbench/dist/old.js": "" });
-    await attempt(buildPage(machine));
+    await attempt(buildPage({ machine, print: () => undefined }, folder));
     expect(readFileSync(shown, "utf8")).toBe("old");
     await attempt(usePage(machine));
     expect(readFileSync(shown, "utf8")).toBe("new");
@@ -137,7 +137,7 @@ describe("getting a checkout ready", () => {
     expect(git(folder, "status", "--porcelain")).toBe("");
 
     page = undefined;
-    expect(await attempt(buildPage(machine))).toMatchObject({ message: "Building the workbench's page failed:\n  error during build" });
+    expect(await attempt(buildPage({ machine, print: () => undefined }, folder))).toMatchObject({ message: "Building the workbench's page failed:\n  error during build" });
     expect(readFileSync(shown, "utf8")).toBe("new");
   });
 });

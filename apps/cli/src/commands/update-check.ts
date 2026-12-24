@@ -98,6 +98,10 @@ export const look = Effect.fnUntraced(function* (context: CommandContext, { valu
     { concurrency: "unbounded" },
   );
   const cutOff = yield* wasCutOff(machine);
+  /** Where what this shell starts would take its verticals from. */
+  const shells = verticalsOf(machine.checkout, context.env);
+  const planes = fromHere.filter(({ role }) => role === "control-plane");
+  const up = planes.filter(({ id }) => services.some((service) => service.id === id && service.pid !== undefined));
   return {
     target,
     version: codeVersion(machine.checkout),
@@ -110,7 +114,9 @@ export const look = Effect.fnUntraced(function* (context: CommandContext, { valu
     fresh: yield* readNote(machine),
     parts,
     /** Where the services of this checkout take their verticals from, also those that are stopped. Without any, where what this shell starts would. */
-    folders: [...new Set(fromHere.length === 0 ? [verticalsOf(machine.checkout, context.env)] : fromHere.map(({ verticals }) => verticals))],
+    folders: [...new Set(fromHere.length === 0 ? [shells] : fromHere.map(({ verticals }) => verticals))],
+    /** Where the control planes of this checkout take theirs from, those that run first: the page that they show is built with the review pages there. */
+    pages: [...new Set(planes.length === 0 ? [shells] : [...up, ...planes].map(({ verticals }) => verticals))],
     /** Services of this checkout that have no process now. */
     stopped: services.flatMap(({ id, pid, code }) => (pid === undefined && code?.folder === machine.checkout ? [id] : [])),
     /** Where each control plane of this checkout keeps its database, whether it has a process now or not. */

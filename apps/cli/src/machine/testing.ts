@@ -19,10 +19,10 @@ export type StandInProgram = (args: ReadonlyArray<string>, options: RunOptions) 
 /** What a stand-in for a program says. */
 export const said = (stdout = "", exitCode = 0, stderr = ""): Ran => ({ exitCode, stdout, stderr });
 
-/** A pnpm (corepack) that installs nothing, and builds this page where it is told to. */
-export const pagePnpm = (page: () => string = () => "page"): StandInProgram => (args) => {
+/** A pnpm (corepack) that installs nothing, and builds this page where it is told to. The page is told where the review pages are. */
+export const pagePnpm = (page: (verticals: string | undefined) => string = () => "page"): StandInProgram => (args, { env }) => {
   const out = args[args.indexOf("--outDir") + 1];
-  if (args.includes("build") && out !== undefined) writeFiles(out, { "index.html": page() });
+  if (args.includes("build") && out !== undefined) writeFiles(out, { "index.html": page(env?.["FACTORIFY_VERTICALS_DIR"]) });
   return said();
 };
 
