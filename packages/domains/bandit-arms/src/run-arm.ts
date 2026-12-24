@@ -3,9 +3,10 @@
  * carries so the worker applies that arm's treatment, what a run counts for its arm, and the arm reads
  * and the change of status that benchmarks need. Takes the caller's Drizzle handle to join its transaction.
  */
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { inFlightRunsByArm } from "@domains/factory-runs";
+import { factoryRuns } from "@domains/factory-runs/schema";
 import { type ControlPlaneSqlite, parseJsonObject } from "@factorify/runtime";
 import { ArmRoleSchema, type TwoLevelArmState } from "./arm-schema";
 import { type ArmSelection, type SelectedArm, selectOuterLoopArm } from "./evaluation-design";
@@ -66,6 +67,21 @@ const lookupPinnedArm = (
   return row ? { id: row.id, config: parseJsonObject(row.config_json) } : undefined;
 };
 
+/**
+ * Runs that ended without being a trial of their arm, per arm of a factory: out of time, over a spend limit, lost with
+ * their worker. One that a person called off is not among them, and may be given again.
+ */
+const endedWithoutTrial = (db: ControlPlaneSqlite, factoryId: string): ReadonlyMap<string, number> =>
+  new Map(
+    db
+      .select({ armId: factoryRuns.arm_id, runs: count() })
+      .from(factoryRuns)
+      .where(and(eq(factoryRuns.factory_id, factoryId), inArray(factoryRuns.status, ["failed", "rejected", "timed_out"]), isNull(factoryRuns.arm_reward)))
+      .groupBy(factoryRuns.arm_id)
+      .all()
+      .map(({ armId, runs }) => [armId, runs]),
+  );
+
 interface ChosenArm extends SelectedArm {
   readonly config: Schema.JsonObject;
   /** Absent while pacing is off. */
@@ -89,11 +105,12 @@ export const chooseArm = (
     .where(and(eq(banditArms.factory_id, factoryId), eq(banditArms.status, "active")))
     .all();
   // Runs already handed out but not finished count toward each arm's share, so one batch (or
-  // several ticks before anything completes) does not send every run to the same arm.
-  const inFlight = inFlightRunsByArm(db, factoryId);
+  // several ticks before anything completes) does not send every run to the same arm. So do those that
+  // told nothing of their arm, or one whose runs all end that way would be short of its share for ever.
+  const others = [inFlightRunsByArm(db, factoryId), endedWithoutTrial(db, factoryId)];
   const arms = rows.map((arm) => {
     const state = toBanditState(arm);
-    return { ...state, windowPosts: state.windowPosts + (inFlight.get(arm.id) ?? 0) };
+    return { ...state, windowPosts: others.reduce((runs, more) => runs + (more.get(arm.id) ?? 0), state.windowPosts) };
   });
   const usual = selectOuterLoopArm({ ...options, arms, seed });
   if (!usual) return null;

@@ -1,12 +1,14 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import { factoryRuns } from "@domains/factory-runs/schema";
+import { insertRuns } from "@domains/factory-runs/testing";
 import { openTestDb } from "@factorify/testing/testing";
-import { addArmEvidence, listFactoryArms, recordArmTrial, setArmStatus, shareOfEvidence, takeBackArmTrial } from "./run-arm";
+import { addArmEvidence, chooseArm, listFactoryArms, recordArmTrial, setArmStatus, shareOfEvidence, takeBackArmTrial } from "./run-arm";
 import { banditArms } from "./schema";
 import { createBanditArmsFactory } from "./testing";
 
 const setup = () => {
-  const { db } = openTestDb(banditArms);
+  const { db } = openTestDb(banditArms, factoryRuns);
   const add = (id: string, row: Partial<typeof banditArms.$inferInsert> = {}) =>
     db.insert(banditArms).values(createBanditArmsFactory({ id, slug: id, factory_id: "news", updated_at: "then", ...row })).run();
   const arm = (id: string) =>
@@ -79,4 +81,32 @@ it("adds what an arm earned elsewhere to one arm", () => {
   for (const id of ["a", "b"]) add(id, { trials: 1, successes: 1, reward_sum: 0.5 });
   addArmEvidence(db, "a", EARNED, "now");
   expect(listFactoryArms(db, "news")).toMatchObject([{ id: "a", trials: 8, reward_sum: 4.7 }, { id: "b", trials: 1, reward_sum: 0.5 }]);
+});
+
+describe("the arm of a run that names none", () => {
+  const PACING_OFF = { isOn: false, multiplierOf: () => 1 };
+
+  // It was short of its share each time, so it got every run, and nothing of the others was ever learnt.
+  it.each(["timed_out", "rejected", "failed"])("is not always the one whose runs end without being a trial: %s", (status) => {
+    const { db, add } = setup();
+    add("lost");
+    add("fine", { trials: 20, successes: 20, reward_sum: 18 });
+    const chosen = Array.from({ length: 40 }, (_, seed) => {
+      const choice = chooseArm(db, "news", PACING_OFF, { seed });
+      insertRuns(db, { id: `run_${seed}`, factory_id: "news", arm_id: choice?.arm.id, status, arm_reward: choice?.arm.id === "lost" ? null : 0.9 });
+      return choice?.arm.id;
+    });
+    expect(chosen.slice(0, 3)).toEqual(["lost", "lost", "lost"]);
+    expect(chosen.filter((id) => id === "fine").length).toBeGreaterThan(20);
+  });
+
+  it("is again the one that is short of its share, when a person called its run off", () => {
+    const { db, add } = setup();
+    add("new");
+    add("known", { trials: 5, successes: 5, reward_sum: 5 });
+    for (const status of ["cancelled", "terminated"]) insertRuns(db, { id: status, factory_id: "news", arm_id: "new", status });
+    expect(chooseArm(db, "news", PACING_OFF, { seed: 1 })).toMatchObject({ arm: { id: "new", windowPosts: 0 }, reason: "floor" });
+    insertRuns(db, { id: "under_way", factory_id: "news", arm_id: "new", status: "running" });
+    expect(chooseArm(db, "news", PACING_OFF, { seed: 1 })).toMatchObject({ reason: "thompson" });
+  });
 });
