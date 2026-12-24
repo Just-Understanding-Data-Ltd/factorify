@@ -38,6 +38,14 @@ describe("arms compared by their estimates", () => {
     ]);
   });
 
+  it("are compared with the first one when the baseline is not among them, and it is said which one that was to be", () => {
+    const arms = [arm, { ...arm, id: "arm-new", slug: "new", reward_sum: 9 }];
+    expect(compare(arms, "arm-gone")).toMatchObject({ baselineArmId: "arm-base", missingBaselineArmId: "arm-gone", armSummaries: [{ armId: "arm-new", deltaVsBaseline: 15 }, { armId: "arm-base", isBaseline: true }] });
+    // Nothing is missing where the baseline was compared, or none was ever chosen.
+    expect(compare(arms, "arm-new")).not.toHaveProperty("missingBaselineArmId");
+    expect(compare(arms)).not.toHaveProperty("missingBaselineArmId");
+  });
+
   it("have the same score when their means are the same, whatever their ids, and the first one wins", () => {
     const twins = ["arm-1", "arm-2", "arm-3"].map((id) => ({ ...arm, id, slug: id }));
     expect(new Set(compare(twins).armSummaries.map(({ avgScore }) => avgScore))).toEqual(new Set([75]));

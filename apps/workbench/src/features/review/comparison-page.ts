@@ -24,7 +24,7 @@ export const ComparisonPage = Html.component({
     const { factoryId, title } = lastLoaded(h.queries.comparison) ?? { factoryId: "", title: null };
     return h.div.class("space-y-4").children(
       PageTitle(h, { title: title ?? "Two results", text: factoryId }),
-      RunComparison(h, { props: h.props, onEmit: { WentOn: () => Message.WentOn() } }),
+      RunComparison(h, { props: h.props, onEmit: { WentOn: () => Message.WentOn(), WantedNew: () => Message.WentOn() } }),
     );
   },
 });

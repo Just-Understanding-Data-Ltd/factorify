@@ -1,5 +1,6 @@
 /** What the top of a run's page says of the run, in words. */
 import { counted, isTerminalRunStatus, readJsonPath, type WorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
+import { PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
 import { isNote, passes } from "@factorify/sdk/protocol";
 import { Schema } from "effect";
 import { fmtDateTime, fmtDuration, fmtNumber, fmtUsd, parseJsonSafe } from "../../lib/format";
@@ -51,9 +52,17 @@ const scoreOf = ({ rubric_score: score, blocker_count, pass_threshold: mark }: W
   };
 };
 
+/** What a run cost, as far as anybody knows. What a provider named no price for was not free. */
+const costOf = (millicents: number, unpriced: ReadonlyArray<string>): RunFact => {
+  const label = "Cost";
+  if (unpriced.length === 0) return { label, value: fmtUsd(millicents) };
+  const who = unpriced.map((provider) => PROVIDER_CATALOG.find(({ id }) => id === provider)?.displayName ?? provider).join(" and ");
+  return { label, value: millicents > 0 ? `At least ${fmtUsd(millicents)}` : "Not known", more: unpriced.length === 1 ? `${who} does not say what its work costs` : `${who} do not say what their work costs` };
+};
+
 /** What a person wants to know of a run, the first things first, and then the fields of its input that its factory's page names. */
 export const runFacts = (
-  { run, activities, factoryName, armSlug }: Pick<WorkflowHierarchyData, "run" | "activities" | "factoryName" | "armSlug">,
+  { run, activities, factoryName, armSlug, unpricedProviders = [] }: Pick<WorkflowHierarchyData, "run" | "activities" | "factoryName" | "armSlug" | "unpricedProviders">,
   fields: WorkflowDetailViewConfig["customMetadataFields"],
 ): ReadonlyArray<RunFact> => {
   const work = workOn(activities);
@@ -66,7 +75,7 @@ export const runFacts = (
     worked === null
       ? null
       : { label: "Time taken", value: `${fmtDuration(worked)}${work.working_since === null ? "" : " so far"}`, hint: "How long it was worked on, without its waits" },
-    { label: "Cost", value: fmtUsd(run.cost_millicents) },
+    costOf(run.cost_millicents, unpricedProviders),
     scoreOf(run),
     arm === null ? null : { label: "Arm", value: arm, ...(run.arm_reward == null ? {} : { more: `Earned it ${run.arm_reward.toFixed(2)} of 1` }) },
     { label: "Factory", value: factoryName ?? run.factory_id },

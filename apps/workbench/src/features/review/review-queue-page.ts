@@ -47,12 +47,21 @@ const props = Schema.Struct({
 /** What the address keeps while the reviewer goes through a list. */
 const listAddress = ({ factory, queue }: typeof props.Type) => filled({ factory, queue });
 
-/** Where a run stands in the list, and the others from there on. The last is followed by the first. */
-const placeOf = (runId: string, { runs, totalCount }: Pick<RunsPageData, "runs" | "totalCount">) => {
-  const ids = runs.map(({ id }) => id);
+const idsOf = (list: Pick<RunsPageData, "runs"> | null): ReadonlyArray<string> => list?.runs.map(({ id }) => id) ?? [];
+
+/**
+ * Where a run stands in the list, and the others from there on. The last is followed by the first. `before` is the list
+ * as it was when it last held this run, whose place it has left once something was decided about it.
+ */
+const placeOf = (runId: string, list: Pick<RunsPageData, "runs" | "totalCount"> | null, before: ReadonlyArray<string>) => {
+  const ids = idsOf(list);
+  const totalCount = list?.totalCount ?? 0;
   const at = ids.indexOf(runId);
-  const place = totalCount === 0 ? "" : at < 0 ? `${totalCount} to review` : `${at + 1} of ${totalCount}`;
-  return { place, others: [...ids.slice(at + 1), ...ids.slice(0, Math.max(at, 0))] };
+  if (at >= 0) return { place: `${at + 1} of ${totalCount}`, others: [...ids.slice(at + 1), ...ids.slice(0, at)] };
+  const passed = new Set(before.slice(0, Math.max(before.indexOf(runId), 0)));
+  const after = new Set(before.slice(passed.size));
+  const [next, added, last] = [ids.filter((id) => after.has(id)), ids.filter((id) => !passed.has(id) && !after.has(id)), ids.filter((id) => passed.has(id))];
+  return { place: totalCount === 0 ? "" : `${totalCount} to review`, others: [...next, ...added, ...last] };
 };
 
 /** The runs of a list; of the one that is not looked at, only how many there are. */
@@ -71,21 +80,28 @@ const listOf = (name: QueueName) => ({
 export const ReviewQueuePage = Html.component({
   name: "ReviewQueuePage",
   props,
-  model: Schema.Struct({}),
+  model: Schema.Struct({
+    /** The list as it was when it last held the run that is looked at. */
+    before: Schema.Array(Schema.String),
+  }),
   message: Message,
   queries: { factories: { query: FactoriesQuery, args: () => ({}) }, waiting: listOf("waiting"), unjudged: listOf("unjudged") },
 }).make({
-  init: () => ({}),
+  init: () => ({ before: [] }),
   // Another list says itself when it is there; what is loaded now is still the old one.
   onPropsChange: (now, before) =>
-    now.runId === undefined && now.factory === before.factory && queueOf(now) === queueOf(before) ? Message.Listed() : undefined,
+    now.factory === before.factory && queueOf(now) === queueOf(before) ? Message.Listed() : undefined,
   head: () => [Head.title("Review · Factorify")],
   update: {
     // The run stays put from then on: one that joins the list later does not take its place under the reviewer's hands.
     Listed: ($) => {
       const { queue, runId } = $.props;
-      if (runId !== undefined) return $.model;
-      const first = lastLoaded($.queries[queueOf($.props)])?.runs[0];
+      const list = lastLoaded($.queries[queueOf($.props)]);
+      if (runId !== undefined) {
+        const ids = idsOf(list);
+        return ids.includes(runId) ? $.evolve({ before: ids }) : $.model;
+      }
+      const first = list?.runs[0];
       if (first) return $.run(navigateReplace(WorkbenchRoute.AnnotateRun({ params: { runId: first.id }, search: listAddress($.props) })));
       // Whoever only came to review is shown what has finished when nothing waits.
       const goesOn = queue === undefined && lastLoaded($.queries.waiting)?.totalCount === 0 && (lastLoaded($.queries.unjudged)?.totalCount ?? 0) > 0;
@@ -97,7 +113,7 @@ export const ReviewQueuePage = Html.component({
     OpenedApprovals: ($) => $.run(navigatePush(WorkbenchRoute.Approvals())),
     Retried: ($) => $.run(refresh("queue")),
   },
-  view: (h) => {
+  view: (h, { before }) => {
     const queue = queueOf(h.props);
     const other: QueueName = queue === "waiting" ? "unjudged" : "waiting";
     const list = lastLoaded(h.queries[queue]);
@@ -134,7 +150,7 @@ export const ReviewQueuePage = Html.component({
           })
         : RunReview(h, {
             key: entry === undefined ? runId : `${runId} ${entry}`,
-            props: { runId, ...filled({ entry }), ...placeOf(runId, list ?? { runs: [], totalCount: 0 }) },
+            props: { runId, ...filled({ entry }), ...placeOf(runId, list, before) },
             onEmit: { WentOn: ({ runId: next }) => Message.WentOn({ runId: next }) },
           }),
     );

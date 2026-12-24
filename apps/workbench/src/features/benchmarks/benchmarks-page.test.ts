@@ -41,6 +41,15 @@ describe("the benchmarks", () => {
       .expect(button("Make Best Arm Active")).toBeAbsent();
   });
 
+  it("say so when the baseline was not among the arms, and which one took its place", () => {
+    open().expect(text("The baseline")).toBeAbsent();
+    const missing = { ...matrix, missingBaselineArmId: "arm-2" };
+    open(missing).expect(text("The baseline warm was not among the arms compared, so the others are compared with dry instead.")).toExist();
+    open({ ...missing, untriedArms: ["warm"] }).expect(text("The baseline warm has no results yet, so the others are compared with dry instead.")).toExist();
+    // The control plane no longer has that arm.
+    open({ ...matrix, missingBaselineArmId: "arm-gone" }).expect(text("The baseline arm-gone was not among the arms compared, so the others are compared with dry instead.")).toExist();
+  });
+
   // The control plane takes them by status and then by trials, and the page has them by what they earned.
   it("say which arms are compared when none is picked, and count one as one", () => {
     open()

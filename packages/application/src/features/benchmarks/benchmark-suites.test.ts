@@ -157,6 +157,16 @@ describe("benchmarks service", () => {
     expect(untried?.matrix).toEqual({ baselineArmId: null, winnerArmId: null, armSummaries: [], cells: [], untriedArms: ["b"] });
   });
 
+  it("says so when the baseline of the suite was not among the arms compared", async () => {
+    const { benchmarks } = await setup();
+    const added = await Effect.runPromise(benchmarks.addRunToBenchmark({ suiteId: "auto", runId: "run-a" }));
+    const suiteId = added?.suite.id ?? "";
+    await Effect.runPromise(benchmarks.promoteWinnerArm(suiteId, "arm-a2"));
+    await Effect.runPromise(benchmarks.runSuiteReplay({ suiteId, armIds: ["arm-a1"] }));
+    const detail = await Effect.runPromise(benchmarks.getSuiteDetail(suiteId));
+    expect(detail?.runs[0]?.matrix).toMatchObject({ baselineArmId: "arm-a1", missingBaselineArmId: "arm-a2" });
+  });
+
   it("still reads a comparison stored with costs and durations", async () => {
     const { db, benchmarks } = await setup();
     const suite = createBenchmarkSuitesFactory({ factory_id: "fac-a" });

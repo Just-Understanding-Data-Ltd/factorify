@@ -1,4 +1,5 @@
 /** One run under review: the page it is reviewed on, or the one it is compared with another on, and what becomes of the reviewer's answer. */
+import { type ReviewSubject, ReviewSubjectSchema } from "@factorify/sdk/protocol";
 import { type ReviewEvent, ReviewEvents, standardPage } from "@factorify/sdk/review";
 import { Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
@@ -12,6 +13,7 @@ import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { Busy, NullableString, optStr } from "@wb/lib/field-schemas";
+import { focusOn } from "@wb/lib/focus";
 import { Icon } from "@wb/lib/icon";
 import { GitBranchIcon, Settings2Icon } from "@wb/lib/icons";
 import { choosePage, reviewPages } from "@wb/features/review/review-pages";
@@ -29,6 +31,9 @@ const Message = UiSchema.TaggedEnum({
   /** It stands next to another now. */
   Paired: { comparisonId: Schema.String, withRunId: Schema.String },
   NotPaired: { why: Schema.String },
+  /** Asks for the two as they are now, one of which was made again. */
+  WantedNewPair: {},
+  NotPairedAgain: { why: Schema.String },
   /** Leaves the comparison, to see this run by itself. */
   WantedAlone: {},
   /** Done with the comparison. */
@@ -38,6 +43,8 @@ const Message = UiSchema.TaggedEnum({
   Sent: { title: Schema.String, next: NullableString, decided: Schema.Boolean },
   NotSent: { why: Schema.String },
   Retried: {},
+  /** Asks for the run as it is now, in place of what it was when they opened it. */
+  WantedNew: {},
   /** Goes on past a run that could not be read. */
   PassedBy: { runId: Schema.String },
   OpenedRun: {},
@@ -46,12 +53,32 @@ const Message = UiSchema.TaggedEnum({
 });
 const ends = answeredBy((why) => Message.NotSent({ why }));
 
+/** Puts a run next to another, or finds where the two are already. */
+const openPair = (runId: string, withRunId: string, failed: (why: string) => typeof Message.Type) =>
+  OpenComparisonCommand.make({ runId, withRunId }).pipe(answeredBy(failed)(({ comparisonId }) => Message.Paired({ comparisonId, withRunId })));
+
 export const RunReviewEvents = UiSchema.TaggedEnum({
   /** Done with this run, for now or for good. */
   WentOn: { runId: Schema.String },
 });
 
 const NO_OTHER = toast.info({ id: "review-next", title: "There is no other run to go on to" });
+
+const LOOK_FIRST = toast.info({ id: "review-err", title: "Look at the new version first", description: "This work was made again since you opened it, so nothing was decided." });
+
+const BegunSchema = Schema.NullOr(Schema.Struct({ approvalId: Schema.String, name: Schema.String }));
+
+/** Whether the run waits for another answer than the one that the reviewer is about to give. */
+const asksAnew = (began: typeof BegunSchema.Type, subject: ReviewSubject): boolean => began !== null && subject.review !== null && subject.review.approvalId !== began.approvalId;
+
+/** What there is to judge. A file is named after what is in it. */
+const workOf = ({ files, main, page, run, show, steps }: ReviewSubject): string => JSON.stringify([run.input, page, show, steps, files, main]);
+
+/** Where the focus goes once the button that was pressed is gone. */
+const Title = Html.ref("RunReview.title", "h2");
+
+/** What a page begins with that nothing has been filled in on. */
+const afresh = (subject: ReviewSubject | null) => ({ began: subject?.review ?? null, shown: subject });
 
 const VERDICTS = { Approved: "good", Rejected: "bad", SentBack: "rewind", Noted: "note" } as const;
 
@@ -70,8 +97,10 @@ export const RunReview = Html.component({
     sending: Busy,
     /** Counts the answers given here. The page starts afresh after each. */
     round: Schema.Int,
-    /** The name of the review that was there to answer when the page started, which is what has been filled in is about. */
-    began: NullableString,
+    /** The review that was there to answer when the page started, which is what has been filled in is about. */
+    began: BegunSchema,
+    /** The run as it is on the page. One that was made again waits until the reviewer asks for it. */
+    shown: Schema.NullOr(Schema.toType(ReviewSubjectSchema)),
     form: Schema.NullOr(Schema.Literals(["settings", "compare"])),
     /** Whether it is compared with another, when its page does that: `alone` once the reviewer wants to see it by itself, `early` when they began on it before there was another. */
     pair: Schema.Union([Schema.Literals(["none", "asked", "alone", "early"]), Schema.Struct({ comparisonId: Schema.String, withRunId: Schema.String })]),
@@ -85,28 +114,36 @@ export const RunReview = Html.component({
   restore: (model) => (model.pair === "asked" ? { ...model, pair: "early" as const } : model),
 }).make({
   // Who came for one review of a run has seen whose it is, and is shown that one.
-  init: ({ props }) => ({ sending: false, round: 0, began: null, form: null, pair: props.entry === undefined ? "none" : "alone" }),
+  init: ({ props }) => ({ sending: false, round: 0, began: null, shown: null, form: null, pair: props.entry === undefined ? "none" : "alone" }),
   update: {
     Loaded: ($) => {
       const subject = lastLoaded($.queries.subject);
-      const began = $.model.began ?? subject?.review?.name ?? null;
-      if (subject?.settings.mode !== "blind-comparison" || $.model.pair !== "none") return $.evolve({ began });
+      if (subject === null) return $.model;
+      const { began, pair, shown } = $.model;
+      const isNew = asksAnew(began, subject) && (shown === null || workOf(shown) !== workOf(subject) || began?.name !== subject.review?.name);
+      const now = $.evolve(isNew ? {} : { began: subject.review ?? began, shown: subject });
+      if (subject.settings.mode !== "blind-comparison" || pair !== "none") return now;
       const withRunId = subject.compareWith;
       // One that arrives later does not take the page from under the reviewer's hands.
-      if (withRunId === null) return $.evolve({ began, pair: "early" });
-      return $.evolve({ began, pair: "asked" }).run(
-        OpenComparisonCommand.make({ runId: $.props.runId, withRunId }).pipe(answeredBy((why) => Message.NotPaired({ why }))(({ comparisonId }) => Message.Paired({ comparisonId, withRunId }))),
-      );
+      if (withRunId === null) return now.evolve({ pair: "early" });
+      return now.evolve({ pair: "asked" }).run(openPair($.props.runId, withRunId, (why) => Message.NotPaired({ why })));
     },
     Paired: ($, pair) => $.evolve({ pair: { comparisonId: pair.comparisonId, withRunId: pair.withRunId } }),
-    NotPaired: ($, { why }) => $.send(ToastProvider, toast.error({ id: "review-err", title: "It can't be compared, so it is shown by itself", description: why })).evolve({ pair: "alone" }),
-    WantedAlone: ($) => $.evolve({ pair: "alone" }),
+    NotPaired: ($, { why }) => $.send(ToastProvider, toast.error({ id: "review-err", title: "It can't be compared, so it is shown by itself", description: why })).evolve({ ...afresh(lastLoaded($.queries.subject)), pair: "alone" }),
+    WantedNewPair: ($) => {
+      const { pair } = $.model;
+      if (typeof pair === "string") return $.model;
+      return $.run(openPair($.props.runId, pair.withRunId, (why) => Message.NotPairedAgain({ why })), focusOn(Title));
+    },
+    NotPairedAgain: ($, { why }) => $.send(ToastProvider, toast.error({ id: "review-err", title: "The new version can't be compared yet", description: why })),
+    WantedAlone: ($) => $.evolve({ ...afresh(lastLoaded($.queries.subject)), pair: "alone" }),
     Compared: ($) => {
       const { pair } = $.model;
       const partner = typeof pair === "string" ? null : pair.withRunId;
-      // Until they are answered, the other of the two would only bring the reviewer back to the same comparison.
+      const { others } = $.props;
+      // The other of the two was just looked at. Until they are answered, it would only bring the reviewer back to the same comparison.
       const unanswered = lastLoaded($.queries.subject)?.compareWith === partner;
-      const next = $.props.others.find((runId) => !unanswered || runId !== partner);
+      const next = others.find((runId) => runId !== partner) ?? (unanswered ? undefined : others[0]);
       return next === undefined ? $.send(ToastProvider, NO_OTHER) : $.emit(RunReviewEvents.WentOn({ runId: next }));
     },
     Answered: ($, { event }) => {
@@ -120,6 +157,7 @@ export const RunReview = Html.component({
       const { _tag, ...said } = event;
       const verdict = VERDICTS[_tag];
       const { review, run, settings } = subject;
+      if (verdict !== "note" && asksAnew($.model.began, subject)) return $.send(ToastProvider, LOOK_FIRST);
       // The list is read again before the answer is reported, and then no longer holds this run: the next one is the next one now.
       const decided = verdict !== "note";
       const after = settings.autoAdvance && decided ? next : null;
@@ -137,10 +175,11 @@ export const RunReview = Html.component({
       if (next !== null) return told.emit(RunReviewEvents.WentOn({ runId: next }));
       // Who came for one review came from its run, and there is nothing left to do here.
       if (decided && entry !== undefined) return told.run(openRun(runId));
-      return told.evolve({ sending: false, round: (round) => round + 1, began: subject?.review?.name ?? null });
+      return told.evolve({ sending: false, round: (round) => round + 1, ...(decided ? afresh(subject) : {}) });
     },
     NotSent: ($, { why }) => $.send(ToastProvider, toast.error({ id: "review-err", title: "Your answer was not saved", description: why })).evolve({ sending: false }),
     Retried: ($) => $.run(refresh("annotate")),
+    WantedNew: ($) => $.evolve(afresh(lastLoaded($.queries.subject))).run(focusOn(Title)),
     PassedBy: ($, { runId }) => $.emit(RunReviewEvents.WentOn({ runId })),
     OpenedRun: ($) => $.run(openRun($.props.runId)),
     Opened: ($, { form }) => $.evolve({ form }),
@@ -158,20 +197,31 @@ export const RunReview = Html.component({
     }
 
     const { compareWith, review, run, settings, stillMaking } = subject;
-    const chosen = choosePage(reviewPages, { page: subject.page, factoryId: run.factoryId });
-    const { pair } = model;
+    const shown = model.shown ?? subject;
+    const chosen = choosePage(reviewPages, { page: shown.page, factoryId: run.factoryId });
+    const { began, pair } = model;
     // Nothing of this run by itself is shown while it is compared: that would give away which of the two it is.
     const compared = settings.mode === "blind-comparison" && pair !== "alone" && pair !== "early" && (pair !== "none" || compareWith !== null);
     const page = () => {
-      const options = { key: `${model.round}`, props: { ...subject, sending: model.sending }, onEmit: (event: ReviewEvent) => Message.Answered({ event }) };
+      const options = { key: `${model.round}`, props: { ...shown, sending: model.sending }, onEmit: (event: ReviewEvent) => Message.Answered({ event }) };
       return onItsPage(h, chosen, { own: ({ component }, fallback) => component(h, { ...options, fallback }), standard: () => standardPage.component(h, options) });
+    };
+
+    /** That the run on the page is no longer the one that waits. */
+    const isNew = () => {
+      if (began === null || review === null || compared || model.sending || !asksAnew(began, subject)) return null;
+      const stays = `What stands below is still what you opened${shown.page === subject.page ? ", and what you have filled in is kept" : ". The new one has another page, so copy what you want to keep"}.`;
+      const show = Button(h, { variant: "outline", size: "xs" }).on("click", Message.WantedNew()).children("Show the new version");
+      return began.name === review.name
+        ? notice(h, "This work was made again since you opened it", `The run was sent back or went on without you. ${stays} Look at the new version before you decide.`, show)
+        : notice(h, "Another review of this run waits now", `It is "${review.name}". The one you began on, "${began.name}", no longer waits. ${stays} Look at the new version before you decide.`, show);
     };
 
     return h.div.class("space-y-4").children(
       h.header.class("flex flex-wrap items-center justify-between gap-2").children(
         h.div.class("flex min-w-0 flex-wrap items-center gap-2").children(
           !compared && StatusBadge(h, run.status),
-          h.h2.class("min-w-0 break-words text-sm font-medium").children(run.title),
+          h.h2.ref(Title).attr("tabindex", "-1").class("min-w-0 break-words text-sm font-medium outline-none").children(run.title),
           h.span.class("font-mono text-xs text-muted-foreground").children(run.factoryId),
           h.props.entry !== undefined && h.span.class("text-xs text-muted-foreground").children("Review ", h.span.class("font-mono").children(h.props.entry)),
         ),
@@ -187,15 +237,15 @@ export const RunReview = Html.component({
         ),
       ),
       why !== null && OutOfDate(h, { why, onRetry: Message.Retried() }),
-      (h.props.entry !== undefined || model.began !== null) && review === null && !compared && !model.sending &&
+      (h.props.entry !== undefined || began !== null) && review === null && !compared && !model.sending &&
         notice(h, "This review no longer waits", "It has been answered, or the run has moved on and asks for it again if it still needs it. The run as it is now is below."),
-      review !== null && model.began !== null && model.began !== review.name && !compared && !model.sending &&
-        notice(h, "Another review of this run waits now", `It is "${review.name}". The one you began on, "${model.began}", no longer waits. What you have filled in is still here, and would go with your answer to this one.`),
+      isNew(),
       settings.mode === "blind-comparison" && !compared &&
         (pair === "early" && compareWith !== null
           ? notice(h, "Another of this title is there now", "Skip this one to compare the two, or judge it by itself now.")
           : stillMaking > 0 && notice(h, `${stillMaking} more of this title ${stillMaking === 1 ? "is" : "are"} still being made`, "Skip this one to compare it when the other is there, or judge it by itself now.")),
-      !compared ? page() : typeof pair === "string" ? loading(h) : RunComparison(h, { key: pair.comparisonId, props: { comparisonId: pair.comparisonId }, onEmit: { WentOn: () => Message.Compared() } }),
+      // By its key it is the same page when the two are opened again, with all that was written of each.
+      !compared ? page() : typeof pair === "string" ? loading(h) : RunComparison(h, { key: pair.withRunId, props: { comparisonId: pair.comparisonId, canOpenAnew: true }, onEmit: { WentOn: () => Message.Compared(), WantedNew: () => Message.WantedNewPair() } }),
       model.form === "settings" && ReviewSettingsForm(h, { props: { factoryId: run.factoryId, settings, page: chosen.page?.file ?? null }, onEmit: { Closed: () => Message.Closed() } }),
       model.form === "compare" && CompareWith(h, { props: { runId: run.id, factoryId: run.factoryId, title: run.title }, onEmit: { Closed: () => Message.Closed() } }),
     );

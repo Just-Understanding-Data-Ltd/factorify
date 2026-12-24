@@ -25,6 +25,11 @@ describe("the graph over the entries of a run", () => {
     graph(null).expect(attr("data-graph-node")).toHaveCount(5).expect(picked).toBeAbsent().click(step("draft-1")).emitted(EntryGraphEvents.Picked({ name: "draft-1" }));
   });
 
+  it("has a name, for who cannot see it", () => {
+    const steps = HtmlLocator.role("group", { name: "Steps of the run" });
+    graph(null).expect(step("draft-1").pipe(Locator.inside(steps))).toExist();
+  });
+
   it("marks the entry that is selected in the list, and none for one that the run forgot", () => {
     graph("draft-1@5").expect(picked).toHaveCount(1).expect(picked).toHaveAttribute("data-graph-node", "draft-1");
     graph("draft-1@3").expect(picked).toBeAbsent();

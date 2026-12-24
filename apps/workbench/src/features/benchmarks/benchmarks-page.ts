@@ -199,6 +199,9 @@ export const BenchmarksPage = Html.component({
                       const latestRun = detail.runs.find(({ matrix }) => matrix.untriedArms !== undefined);
                       const untried = latestRun?.matrix.untriedArms ?? [];
                       const winnerArmId = latestRun?.winnerArmId;
+                      const missing = latestRun?.matrix.missingBaselineArmId;
+                      const missingName = suiteArms.find(({ id }) => id === missing)?.slug ?? missing;
+                      const insteadOfIt = latestRun?.matrix.armSummaries.find(({ isBaseline }) => isBaseline)?.armSlug;
 
                       return h.div.class("space-y-4").children(
                         Card(h, { size: "sm", class: "bg-zinc-950/85 border-border/70" }).children(
@@ -302,6 +305,11 @@ export const BenchmarksPage = Html.component({
                                 ),
                               ),
                               CardContent(h, { class: "space-y-3" }).children(
+                                missingName === undefined
+                                  ? null
+                                  : h.p.class("text-xs text-amber-300").children(
+                                      `The baseline ${missingName} ${untried.includes(missingName) ? "has no results yet" : "was not among the arms compared"}, so the others are compared with ${insteadOfIt} instead.`,
+                                    ),
                                 h.div.class("overflow-x-auto").children(
                                   h.table.class("w-full text-xs border-collapse").children(
                                     h.thead.children(

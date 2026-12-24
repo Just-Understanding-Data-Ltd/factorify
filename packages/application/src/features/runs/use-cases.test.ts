@@ -67,6 +67,20 @@ describe("run use cases", () => {
     expect(await named("run_root")).toEqual({ factoryName: "Weekly letter", armSlug: "warm-tone" });
   });
 
+  // Its page said $0.00, as if it had been free.
+  it("says which providers a key paid that did not say what their work costs", async () => {
+    const { deps } = await setup();
+    const unpriced = () => run(getRunHierarchy.run(deps, { runId: "run_root", eventLimit: 10, withoutTranscript: true })).then(({ unpricedProviders }) => unpricedProviders);
+    await run(claimForW1(deps));
+    const step = { runId: "run_root", attempt: 1, name: "draft", kind: "step" } as const;
+    const answer = { authMode: "api_key", ok: true, durationMs: 1 } as const;
+    await run(deps.runWorkflow.startStep("w1", step));
+    expect(await unpriced()).toBeUndefined();
+    const usage = [{ ...answer, providerId: "claude", listPriceMillicents: 900 }, { ...answer, providerId: "codex" }, { ...answer, providerId: "pi", authMode: "oauth" }] as const;
+    await run(deps.runWorkflow.finishStep("w1", { ...step, outcome: { ok: true, value: "A draft" }, durationMs: 1, usage }));
+    expect(await unpriced()).toEqual(["codex"]);
+  });
+
   it("says when the run has more events than it lists", async () => {
     const { deps } = await setup();
     const listed = (eventLimit: number) =>

@@ -116,6 +116,26 @@ describe("deciding a gate whose run moved on", () => {
   });
 });
 
+describe("deciding a review that waits again under another approval", () => {
+  // The workbench, the CLI and MCP all name the approval that they answer. Whoever saw the first draft has not seen the second.
+  // @spec INV-DUR-017
+  it.each(["sent back by somebody else", "woken while it was held"])("is refused for the approval of before, once the run was %s", async (how) => {
+    const { raw, db } = openDurableWorkflowDb();
+    const workflow = makeDurableWorkflow(db);
+    seedRun(raw, { id: "r1" });
+    finishEntry(db, startEntry(db, { runId: "r1", name: "draft", kind: "step", attempt: 1, workerId: "w1", at: AT }), { outcome: { ok: true, value: "v1" }, at: AT });
+    const first = holdAtReview(db, { runId: "r1", gateId: "look" });
+    if (how === "sent back by somebody else") await run(workflow.resolveApprovalGate(first, { decision: "rewind", reviewer: "bob", note: "Shorter" }));
+    raw.prepare(`UPDATE factory_runs SET status = 'running' WHERE id = 'r1'`).run();
+    const second = holdAtReview(db, { runId: "r1", gateId: "look" });
+    const before = annotationCount(raw, "r1");
+    for (const decision of ["approved", "rejected", "rewind"] as const) expect(await failureCode(workflow.resolveApprovalGate(first, { decision, reviewer: "ann" }))).toBe("conflict");
+    expect(annotationCount(raw, "r1")).toBe(before);
+    expect((await run(workflow.listPendingApprovals("r1"))).map(({ id }) => id)).toEqual([second]);
+    expect(runState(raw, "r1").status).toBe("waiting-human-review");
+  });
+});
+
 describe("what a reviewer says with a decision", () => {
   const said = { tags: ["hands"], data: { likeness: 2, faults: ["Lip sync"] } };
 

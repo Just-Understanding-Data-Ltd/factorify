@@ -2,6 +2,7 @@ import { controlPlaneContracts as cp } from "@factorify/application/control-plan
 import { Effect, Layer } from "effect";
 import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
+import { outlastsDoubleClick } from "@wb/lib/double-click";
 import { WorkbenchApiError } from "@wb/lib/errors";
 import { optStr } from "@wb/lib/field-schemas";
 import { asking } from "@wb/lib/queries";
@@ -19,7 +20,7 @@ export class NotificationsQuery extends Query.Service<NotificationsQuery>()("wor
 }
 
 export class DismissCommand extends Command.Service<DismissCommand>()("workbench/DismissNotification", asking(cp.studio.acknowledgeAlert, [NotificationsTag])) {
-  static readonly layer = this.toLayer((alert) => api.ask(cp.studio.acknowledgeAlert, alert));
+  static readonly layer = this.toLayer((alert) => outlastsDoubleClick(api.ask(cp.studio.acknowledgeAlert, alert)));
 }
 
 export class DismissAllCommand extends Command.Service<DismissAllCommand>()("workbench/DismissAllNotifications", asking(cp.studio.acknowledgeAllAlerts, [NotificationsTag])) {

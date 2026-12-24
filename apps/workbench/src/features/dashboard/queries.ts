@@ -3,6 +3,7 @@ import { Effect, Layer, Schema } from "effect";
 import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
 import { comparedDays, DateRange } from "@wb/lib/date-range";
+import { outlastsDoubleClick } from "@wb/lib/double-click";
 import { WorkbenchApiError } from "@wb/lib/errors";
 import { asking } from "@wb/lib/queries";
 import { AuditTag, DashboardTag, NotificationsTag, QueueTag, WorkflowsTag } from "@wb/lib/tags";
@@ -71,7 +72,7 @@ export class QueueActionCommand extends Command.Service<QueueActionCommand>()("w
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag, QueueTag],
 }) {
-  static readonly layer = this.toLayer(({ queueId, action }) => api.ask(QUEUE_ACTIONS[action], { queueId }));
+  static readonly layer = this.toLayer(({ queueId, action }) => outlastsDoubleClick(api.ask(QUEUE_ACTIONS[action], { queueId })));
 }
 
 export class DrainWorkerCommand extends Command.Service<DrainWorkerCommand>()("workbench/DrainWorker", asking(cp.workers.drainWorker, [DashboardTag])) {

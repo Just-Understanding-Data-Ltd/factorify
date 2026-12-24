@@ -254,6 +254,18 @@ describe("a run that has gone on since it was compared", () => {
     expect([await test.said("r1"), await test.said("r2")]).toEqual([[], []]);
     if (how === "was made anew") expect(await test.open("r1", "r2")).not.toBe(id);
   });
+
+  // Whoever was comparing the two has written about A and about B.
+  // @spec INV-DUR-032
+  it("is on the side that it was on when the two are opened again", async () => {
+    const test = setup();
+    for (const id of ["r1", "r2"]) test.waits(id);
+    const side = test.sideOf(await test.open("r1", "r2"), "r1");
+    for (const [runId, withRunId] of [["r1", "r2"], ["r2", "r1"], ["r1", "r2"], ["r2", "r1"], ["r1", "r2"], ["r2", "r1"]] as const) {
+      again(test, runId);
+      expect(test.sideOf(await test.open(runId, withRunId), "r1")).toBe(side);
+    }
+  });
 });
 
 describe("what a run can be compared with", () => {

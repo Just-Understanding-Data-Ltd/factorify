@@ -3,6 +3,7 @@ import { AnnotationVerdictSchema, ContestSchema, PreferenceSchema, RemarksSchema
 import { Effect, Layer, Schema } from "effect";
 import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
+import { outlastsDoubleClick } from "@wb/lib/double-click";
 import { WorkbenchApiError } from "@wb/lib/errors";
 import { asking } from "@wb/lib/queries";
 import { optStr } from "@wb/lib/field-schemas";
@@ -79,7 +80,7 @@ export class SubmitReviewCommand extends Command.Service<SubmitReviewCommand>()(
   error: WorkbenchApiError,
   invalidates: () => [AnnotateTag, QueueTag, WorkflowsTag, DashboardTag, RunDetailTag],
 }) {
-  static readonly layer = this.toLayer(api.submitReview);
+  static readonly layer = this.toLayer((answer) => outlastsDoubleClick(api.submitReview(answer)));
 }
 
 /** Puts two results side by side for the reviewer. */
@@ -110,7 +111,7 @@ export class DecideComparedCommand extends Command.Service<DecideComparedCommand
   error: WorkbenchApiError,
   invalidates: () => [AnnotateTag, QueueTag, WorkflowsTag, DashboardTag, RunDetailTag],
 }) {
-  static readonly layer = this.toLayer(({ decisions }) => Effect.as(Effect.forEach(decisions, api.submitReview, { discard: true }), { ok: true }));
+  static readonly layer = this.toLayer(({ decisions }) => outlastsDoubleClick(Effect.as(Effect.forEach(decisions, api.submitReview, { discard: true }), { ok: true })));
 }
 
 export class SaveReviewSettingsCommand extends Command.Service<SaveReviewSettingsCommand>()("workbench/SaveReviewSettings", {

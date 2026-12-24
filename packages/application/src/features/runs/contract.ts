@@ -61,6 +61,8 @@ export const getRunHierarchy = contract({
     /** What its factory is called, and the arm it was made with, if there was one. Absent from an older control plane. */
     factoryName: Schema.optionalKey(Schema.String),
     armSlug: Schema.optionalKey(Schema.String),
+    /** The providers that a key paid for an answer, and that did not say what it cost, so the run's cost leaves that out. Absent when there is none. */
+    unpricedProviders: Schema.optionalKey(Schema.Array(Schema.String)),
     breadcrumb: Schema.Array(RunBreadcrumbNode),
     childrenTree: Schema.Array(ChildWorkflowNodeSchema),
     activities: Activities,

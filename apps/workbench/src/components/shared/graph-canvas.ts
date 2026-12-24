@@ -67,6 +67,8 @@ export const ShowNode = Command.make("GraphCanvas.showNode", { args: { id: Schem
 export const GraphCanvas = <Msg>(
   h: Html.H<Msg>,
   opts: ClassOption & {
+    /** What a screen reader calls it. */
+    readonly name: string;
     readonly drawing: GraphDrawing;
     readonly zoomPct: number;
     readonly selectedId: string | null;
@@ -75,7 +77,7 @@ export const GraphCanvas = <Msg>(
 ) => {
   const { nodes, paths, frames = [], width, height } = opts.drawing;
   const scale = opts.zoomPct / 100;
-  return h.div.class(cn("overflow-x-auto rounded-xl border border-border/70 bg-background", opts.class)).children(
+  return h.div.attrs({ role: "group", "aria-label": opts.name }).class(cn("overflow-x-auto rounded-xl border border-border/70 bg-background", opts.class)).children(
     h.div
       .class("relative origin-top-left")
       .style({ width: `${Math.round(width * scale)}px`, height: `${Math.round(height * scale)}px` })

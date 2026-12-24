@@ -1,9 +1,9 @@
 /** All that people were told of: what waits for them, and what was done without them. */
 import { waitsForYou } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
-import { Head, UiSchema } from "effect/ui";
+import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { NotificationRows } from "@wb/components/shared/notification-rows";
+import { besideIt, focusBeside, NotificationRows } from "@wb/components/shared/notification-rows";
 import { PageTitle } from "@wb/components/shared/page-title";
 import { QueryView } from "@wb/components/shared/query-view";
 import { Section } from "@wb/components/shared/section";
@@ -13,7 +13,7 @@ import { DismissAllCommand, DismissCommand, NotificationsQuery } from "@wb/featu
 import { clock } from "@wb/lib/clock";
 import { Busy } from "@wb/lib/field-schemas";
 import { refresh } from "@wb/lib/queries";
-import { answeredBy } from "@wb/lib/results";
+import { answeredBy, loadedOr } from "@wb/lib/results";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
 
 const Message = UiSchema.TaggedEnum({
@@ -22,11 +22,12 @@ const Message = UiSchema.TaggedEnum({
   WentTo: { route: WorkbenchRoute },
   Dismisses: { alertId: Schema.String },
   DismissesAll: {},
-  Dismissed: {},
+  /** `beside` stood next to what was dismissed. */
+  Dismissed: { beside: Schema.NullOr(Schema.String) },
   Failed: { why: Schema.String },
 });
 
-const ends = answeredBy((why) => Message.Failed({ why }))(() => Message.Dismissed());
+const ends = (beside: string | null) => answeredBy((why) => Message.Failed({ why }))(() => Message.Dismissed({ beside }));
 
 /** How many of those that nobody has to act on are in view. */
 const IN_VIEW = 20;
@@ -46,9 +47,9 @@ export const NotificationsPage = Html.component({
       Ticked: ({ now }) => $.evolve({ now }),
       AskedAgain: () => $.run(refresh("notifications")),
       WentTo: ({ route }) => $.run(navigatePush(route)),
-      Dismisses: ({ alertId }) => $.evolve({ busy: true }).run(DismissCommand.make({ alertId }).pipe(ends)),
-      DismissesAll: () => $.evolve({ busy: true }).run(DismissAllCommand.make({}).pipe(ends)),
-      Dismissed: () => $.evolve({ busy: false }),
+      Dismisses: ({ alertId }) => $.evolve({ busy: true }).run(DismissCommand.make({ alertId }).pipe(Command.afterRefetch("5 seconds"), ends(besideIt(loadedOr($.queries.notifications, []), alertId)))),
+      DismissesAll: () => $.evolve({ busy: true }).run(DismissAllCommand.make({}).pipe(Command.afterRefetch("5 seconds"), ends(null))),
+      Dismissed: ({ beside }) => $.evolve({ busy: false }).run(focusBeside(loadedOr($.queries.notifications, []), beside)),
       Failed: ({ why }) => $.send(ToastProvider, toast.error({ id: "notifications", title: "That did not work", description: why })).evolve({ busy: false }),
     }),
   view: (h, { busy, now }) =>
@@ -69,7 +70,7 @@ export const NotificationsPage = Html.component({
               h,
               {
                 title: "Needs you",
-                action: open.length > 1 && Button(h, { variant: "outline", size: "xs", props: { disabled: busy } }).on("click", Message.DismissesAll()).children("Dismiss all"),
+                action: open.length > 1 && Button(h, { variant: "outline", size: "xs", props: { disabled: busy, focusableWhenDisabled: true }, onPress: Message.DismissesAll() }).children("Dismiss all"),
               },
               open.length === 0 ? h.p.class("px-4 py-6 text-center text-xs text-muted-foreground").children("Nothing waits for you.") : NotificationRows(h, { ...rows, notifications: open, inView: open.length }),
             ),

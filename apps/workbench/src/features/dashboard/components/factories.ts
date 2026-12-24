@@ -41,7 +41,7 @@ export const FactoryShape = Html.component({
         StatusBadge(h, run.status),
         FromNow(h, run.created_at, h.props.now),
       ),
-      entries.length === 0 ? null : GraphCanvas(h, { drawing: entryDrawing(entries), zoomPct: 85, selectedId: null, onSelect: (name) => ShapeMsg.WentTo({ route: runPage(run.id, name) }) }),
+      entries.length === 0 ? null : GraphCanvas(h, { name: `Steps of ${run.title || run.id}`, drawing: entryDrawing(entries), zoomPct: 85, selectedId: null, onSelect: (name) => ShapeMsg.WentTo({ route: runPage(run.id, name) }) }),
     );
   },
 });

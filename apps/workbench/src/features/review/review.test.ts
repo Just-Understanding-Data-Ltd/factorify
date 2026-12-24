@@ -2,6 +2,7 @@
 import { ReviewEvents, standardPage } from "@factorify/sdk/review";
 import { reviewProps, type TestReview } from "@factorify/sdk/testing";
 import { Cause } from "effect";
+import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Scene } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
@@ -124,15 +125,45 @@ describe("a run under review", () => {
     });
   });
 
-  it("says so when the run waits for another review than the one the reviewer began on, whose note is still in the page", () => {
-    const waiting = (name: string, approvalId: string): TestReview => ({ review: { approvalId, name } });
-    const moved = text("Another review of this run waits now");
-    const script = () => open(waiting("script", "appr_1"));
-    script().loaded("subject", reviewProps(waiting("script", "appr_2"))).expect(moved).toBeAbsent();
-    script().loaded("subject", reviewProps({ review: null })).loaded("subject", reviewProps(waiting("cut", "appr_2"))).expect(moved).toExist().childEmit(page, "0", ReviewEvents.Skipped()).emitted(RunReviewEvents.WentOn({ runId: "run_2" }));
-    // Not after an answer given here: the page starts afresh with the one that waits then.
-    saved(open({ ...waiting("script", "appr_1"), settings: { autoAdvance: false } }).childEmit(page, "0", ReviewEvents.Approved({})), waiting("cut", "appr_2"))
-      .sent(ToastProvider, toast.success({ id: "review-run_1", title: "Approved", description: "A run" })).expect(moved).toBeAbsent();
+  describe("whose work was made again while the reviewer was on it", () => {
+    const waiting = (name: string, approvalId: string, show: string): TestReview => ({ review: { approvalId, name, steps: ["draft"] }, show });
+    const first = waiting("script", "appr_1", "The first draft");
+    const second = waiting("script", "appr_2", "The second draft");
+    const again = text("This work was made again since you opened it");
+    const shown = (scene: ReturnType<typeof open>) => expect(Scene.children(scene.view, page));
+    const madeAgain = () => open(first).loaded("subject", reviewProps(second));
+
+    it("says so, and leaves what they are writing about where it is until they ask for the new version", () => {
+      const scene = madeAgain().expect(again).toExist();
+      shown(scene).toMatchObject([{ key: "0", props: { show: "The first draft" } }]);
+      const now = scene.click(button("Show the new version")).resolve(HtmlCommand.Focus, { found: true }).expect(again).toBeAbsent();
+      // By its key it is the same page, with the note that they wrote.
+      shown(now).toMatchObject([{ key: "0", props: { show: "The second draft" } }]);
+      now.childEmit(page, "0", ReviewEvents.Approved({ note: "Good" })).expectHas(SubmitReviewCommand.make({ ...answered, approvalId: "appr_2", verdict: "good", note: "Good" }).pipe(anyAnswer));
+    });
+
+    it("can't be decided before they have seen it, whatever page it is on, but can be passed by", () => {
+      const told = toast.info({ id: "review-err", title: "Look at the new version first", description: "This work was made again since you opened it, so nothing was decided." });
+      for (const said of [ReviewEvents.Approved({}), ReviewEvents.Rejected({}), ReviewEvents.SentBack({ note: "Shorter" })]) madeAgain().childEmit(page, "0", said).sent(ToastProvider, told).expectNone();
+      madeAgain().childEmit(page, "0", ReviewEvents.Skipped()).emitted(RunReviewEvents.WentOn({ runId: "run_2" }));
+    });
+
+    it("still says so after a note, which decides nothing", () => {
+      const scene = madeAgain().childEmit(page, "0", ReviewEvents.Noted({ note: "Look at the hands" }));
+      shown(saved(scene, second).sent(ToastProvider, toast.success({ id: "review-run_1", title: "Saved", description: "A run" })).expect(again).toExist()).toMatchObject([{ key: "1", props: { show: "The first draft" } }]);
+    });
+
+    it("says so also when they saw it being made, and which review it is when that is another one", () => {
+      const between = open(first).loaded("subject", reviewProps({ review: null })).expect(again).toBeAbsent();
+      between.loaded("subject", reviewProps(second)).expect(again).toExist();
+      between.loaded("subject", reviewProps(waiting("cut", "appr_2", "The film"))).expect(again).toBeAbsent().expect(text("Another review of this run waits now")).toExist().childEmit(page, "0", ReviewEvents.Skipped()).emitted(RunReviewEvents.WentOn({ runId: "run_2" }));
+    });
+
+    it("says nothing after an answer given here: the page starts afresh with what waits then", () => {
+      const scene = saved(open({ ...first, settings: { autoAdvance: false } }).childEmit(page, "0", ReviewEvents.SentBack({ note: "Shorter" })), second)
+        .sent(ToastProvider, toast.success({ id: "review-run_1", title: "Sent back", description: "A run" })).expect(again).toBeAbsent();
+      shown(scene).toMatchObject([{ key: "1", props: { show: "The second draft" } }]);
+    });
   });
 
   // The page would have closed, with all that the reviewer had filled in, each time the control plane started again.
@@ -225,6 +256,12 @@ describe("going through the runs to review", () => {
     const scene = open({ runId: "b", queue: "unjudged", factory: "films" }, none, list(["a", "b"], 122));
     expect(shown(scene)).toEqual([{ key: "b", props: { runId: "b", place: "2 of 122", others: ["a"] } }]);
     scene.childEmit(RunReview, "b", RunReviewEvents.WentOn({ runId: "a" })).expectHas(navigatePush(AnnotateRun({ params: { runId: "a" }, search: { factory: "films", queue: "unjudged" } })));
+  });
+
+  it("goes on from where a run stood that has left the list, and comes to those before it last, after the new ones", () => {
+    const scene = open({ runId: "c" }, list(["a", "b", "c", "d", "e"])).loaded("waiting", list(["new", "a", "b", "d", "e"]));
+    expect(shown(scene)).toMatchObject([{ props: { place: "5 to review", others: ["d", "e", "new", "a", "b"] } }]);
+    expect(shown(scene.props({ runId: "d" }).loaded("waiting", list(["new", "a", "b", "e"])))).toMatchObject([{ props: { others: ["e", "new", "a", "b"] } }]);
   });
 
   it("opens a run for the review that is asked for, and goes on to the next run without it", () => {

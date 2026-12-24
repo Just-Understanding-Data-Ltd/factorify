@@ -4,6 +4,7 @@ import { Router } from "effect/ui";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { expect, it } from "vitest";
+import { DOUBLE_CLICK } from "../../lib/double-click";
 import { WorkbenchRoute } from "../../lib/routes";
 import { button, inWorkbench, refuseAt, stubControlPlane } from "../../testing";
 
@@ -66,6 +67,23 @@ it("can be done with the keyboard, one run after the other", () => {
   );
 });
 
+// The next run has the same buttons in the same place. The second click approved it, and nobody had seen it.
+it("takes a double click for one answer", () => {
+  const sent = stubControlPlane(waiting);
+  return inWorkbench("/annotate", (play) =>
+    Effect.gen(function* () {
+      const approve = button(/^Approve/);
+      yield* play.click(approve);
+      yield* play.expect(Locator.text("The moon pulls the sea.")).toExist();
+      yield* play.expect(approve).toBeDisabled();
+      yield* Effect.sleep(DOUBLE_CLICK);
+      yield* play.expect(Locator.text("Dear moon")).toExist();
+      expect(sent.map(({ path }) => path)).toEqual(["/v1/approvals/appr_tides/resolve"]);
+    }),
+    DOUBLE_CLICK,
+  );
+});
+
 // It once said that the run was still being made, below a note that nobody was going to read.
 it("says that somebody else was first, and keeps what the reviewer wrote", () => {
   stubControlPlane(waiting);
@@ -80,6 +98,32 @@ it("says that somebody else was first, and keeps what the reviewer wrote", () =>
       yield* play.click(button(/^Skip/));
       yield* play.expect(Locator.text("Dear moon")).toExist();
       yield* play.expect(Locator.text("This review no longer waits")).toBeAbsent();
+    }),
+  );
+});
+
+// The new version stood there under the old note, and Approve counted for it.
+it("shows a run that was made again meanwhile only once the reviewer asks for it, with what they wrote", () => {
+  stubControlPlane(waiting);
+  return inWorkbench("/annotate/tides", (play) =>
+    Effect.gen(function* () {
+      yield* play.type(note, "Too long");
+      const sent = stubControlPlane([{ run: { id: "tides", title: "Tides", factoryId: "letters" }, review: { name: "approve", approvalId: "appr_tides_2" }, show: "The sea bulges twice." }]);
+      // Saving has the page read again what it shows, as news of the run does.
+      yield* play.click(button("Page settings"));
+      yield* play.click(button("Save"));
+      yield* play.expect(Locator.text("This work was made again since you opened it")).toExist();
+      yield* play.expect(Locator.text("The moon pulls the sea.")).toExist();
+      yield* play.click(button(/^Approve/));
+      yield* play.expect(Locator.text("Look at the new version first")).toExist();
+      expect(sent.filter(({ path }) => path.startsWith("/v1/approvals"))).toEqual([]);
+
+      yield* play.click(button("Show the new version"));
+      yield* play.expect(Locator.text("The sea bulges twice.")).toExist();
+      yield* play.expect(HtmlLocator.role("heading", { name: "Tides" })).toBeFocused();
+      yield* play.expect(note).toHaveValue("Too long");
+      yield* play.click(button(/^Reject/));
+      expect(sent.at(-1)).toEqual({ path: "/v1/approvals/appr_tides_2/resolve", body: JSON.stringify({ decision: "rejected", reviewer: "operator", note: "Too long" }) });
     }),
   );
 });
@@ -175,6 +219,54 @@ it("compares two results of one title without saying which is which, and goes on
         { path: "/v1/approvals/appr_warm/resolve", body: JSON.stringify({ decision: "approved", reviewer: "operator" }) },
         { path: "/v1/approvals/appr_cold/resolve", body: JSON.stringify({ decision: "rejected", reviewer: "operator" }) },
       ]);
+    }),
+  );
+});
+
+it("keeps what was written of each of two that are compared when one was made again, and compares them as they are now", () => {
+  const settings = { mode: "blind-comparison" } as const;
+  const tides = (id: string, show: string) => ({ run: { id, title: "Tides", factoryId: "letters" }, show, settings });
+  stubControlPlane([tides("warm", "The moon pulls the sea."), tides("cold", "The sea is pulled.")]);
+  return inWorkbench("/annotate/warm", (play) =>
+    Effect.gen(function* () {
+      yield* play.type(HtmlLocator.label("Note on B"), "Says it backwards");
+      const sent = stubControlPlane([tides("warm", "The moon pulls the sea."), tides("cold", "The sea bulges twice.")], "cmp_2");
+      refuseAt("/v1/comparisons/cmp_1", "One of these two has gone on");
+      yield* play.click(button("Page settings"));
+      yield* play.click(button("Save"));
+      yield* play.expect(Locator.text("One of these two was made again since you opened them")).toExist();
+      yield* play.expect(Locator.text("The sea is pulled.")).toExist();
+      yield* play.click(button(/^A/));
+      yield* play.expect(Locator.text("Look at the new version first")).toExist();
+
+      yield* play.click(button("Show the new version"));
+      yield* play.expect(Locator.text("The sea bulges twice.")).toExist();
+      yield* play.expect(button("Show the new version")).toBeAbsent();
+      yield* play.expect(HtmlLocator.label("Note on B")).toHaveValue("Says it backwards");
+      yield* play.click(button(/^A/));
+      expect(sent.at(-1)).toEqual({ path: "/v1/comparisons/cmp_2/answer", body: JSON.stringify({ better: "a", b: { note: "Says it backwards" }, reviewer: "operator" }) });
+    }),
+  );
+});
+
+// With "Later" for both, they came back after each comparison that was decided.
+it("comes back to two that were left for later only after all the others", () => {
+  const settings = { mode: "blind-comparison" } as const;
+  const one = (id: string, title: string) => ({ run: { id, title, factoryId: "letters" }, show: `This is ${id}`, settings });
+  // The stub puts only the first two of one title next to each other.
+  stubControlPlane([one("moon-1", "Moons"), one("tide-1", "Tides"), one("tide-2", "Tides"), one("suns", "Suns"), one("stars", "Stars")]);
+  return inWorkbench("/annotate", (play) =>
+    Effect.gen(function* () {
+      yield* play.expect(underReview).toHaveText(/Moons.*1 of 5/);
+      yield* play.click(button(/^Skip/));
+      yield* play.expect(underReview).toHaveText(/Tides.*2 of 5/);
+      yield* play.click(button(/^A/));
+      yield* play.click(button("Approve A and reject B"));
+      yield* play.expect(underReview).toHaveText(/Suns.*2 of 3/);
+      yield* play.click(button(/^Approve/));
+      yield* play.expect(underReview).toHaveText(/Stars.*2 of 2/);
+      yield* play.click(button(/^Approve/));
+      yield* play.expect(underReview).toHaveText(/Moons.*1 of 1/);
     }),
   );
 });

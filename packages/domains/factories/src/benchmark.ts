@@ -39,6 +39,7 @@ export const estimateCell = (c: EstimatedCase, arm: EstimatedArm, passMark: numb
 
 /**
  * The estimates put side by side: each arm's mean score, how far it is from the baseline, and the best arm.
+ * Where the baseline is not among them, the first arm takes its place, and the answer says so.
  * Arms that do equally well keep the order they are given in. `untriedArms` have no results to estimate from.
  */
 export const computeBenchmarkComparison = (
@@ -72,8 +73,11 @@ export const computeBenchmarkComparison = (
     isWinner: s.armId === winnerArmId,
   }));
 
+  const isMissing = baselineArmId !== null && baseline !== undefined && baseline.armId !== baselineArmId;
+
   return {
     baselineArmId: baseline?.armId ?? null,
+    ...(isMissing ? { missingBaselineArmId: baselineArmId } : {}),
     winnerArmId,
     armSummaries,
     untriedArms,

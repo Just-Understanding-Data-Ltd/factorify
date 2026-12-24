@@ -1,10 +1,11 @@
 /** One factory: whether its runs start, who looks after it and what was told of it. */
 import { workflowKey } from "@factorify/sdk/protocol";
 import { Schema } from "effect";
-import { Head, UiSchema } from "effect/ui";
+import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { NotificationRows } from "@wb/components/shared/notification-rows";
+import { besideIt, focusBeside, NotificationRows } from "@wb/components/shared/notification-rows";
 import { PageLink } from "@wb/components/shared/page-link";
+import { PageHeading } from "@wb/components/shared/page-title";
 import { LoadProblem, QueryView } from "@wb/components/shared/query-view";
 import { Section } from "@wb/components/shared/section";
 import { Button } from "@wb/components/ui/button";
@@ -32,6 +33,7 @@ const Message = UiSchema.TaggedEnum({
   StopsFactory: {},
   StartsFactory: {},
   Dismisses: { alertId: Schema.String },
+  Dismissed: { beside: Schema.NullOr(Schema.String) },
   Did: { what: Schema.String },
   Failed: { why: Schema.String },
 });
@@ -74,7 +76,12 @@ export const FactoryPage = Html.component({
       TurnsSupervisor: ({ on }) => $.evolve({ busy: true }).run(TurnSupervisorCommand.make({ factoryId, on }).pipe(did(on ? "The supervisor is on" : "The supervisor stays away"))),
       StopsFactory: () => $.evolve({ busy: true }).run(StopFactoryCommand.make({ factoryId }).pipe(did("The factory is stopped"))),
       StartsFactory: () => $.evolve({ busy: true }).run(StartFactoryCommand.make({ factoryId }).pipe(did("The factory runs again"))),
-      Dismisses: ({ alertId }) => $.evolve({ busy: true }).run(DismissCommand.make({ alertId }).pipe(did("Dismissed"))),
+      Dismisses: ({ alertId }) => {
+        const beside = besideIt(lastLoaded($.queries.notifications) ?? [], alertId);
+        return $.evolve({ busy: true }).run(DismissCommand.make({ alertId }).pipe(Command.afterRefetch("5 seconds"), ends(() => Message.Dismissed({ beside }))));
+      },
+      Dismissed: ({ beside }) =>
+        $.send(ToastProvider, toast.success({ id: "factory", title: "Dismissed" })).evolve({ busy: false }).run(focusBeside(lastLoaded($.queries.notifications) ?? [], beside)),
       Did: ({ what }) => $.send(ToastProvider, toast.success({ id: "factory", title: what })).evolve({ busy: false }),
       Failed: ({ why }) => $.send(ToastProvider, toast.error({ id: "factory", title: "That did not work", description: why })).evolve({ busy: false }),
     });
@@ -98,7 +105,7 @@ export const FactoryPage = Html.component({
         return h.div.class("mx-auto max-w-4xl space-y-6").children(
           h.header.class("flex flex-wrap items-start justify-between gap-x-4 gap-y-3").children(
             h.div.class("min-w-0 space-y-1").children(
-              h.h1.class("text-xl font-semibold tracking-tight break-words").children(factory?.name),
+              h.h1.ref(PageHeading).attr("tabindex", "-1").class("text-xl font-semibold tracking-tight break-words outline-none").children(factory?.name),
               h.p.class("font-mono text-xs break-all text-muted-foreground").children((factory && workflowOf(factory)) ?? "No workflow, so it can take no runs"),
               h.div.class("flex flex-wrap gap-x-4 gap-y-1 text-xs").children(
                 PageLink(h, WorkbenchRoute.Workflows({ search: { factory: factoryId } }), onGo).children("Its runs"),

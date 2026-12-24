@@ -1,7 +1,9 @@
 import { DateTime, Equal, Schema } from "effect";
-import { Head, UiSchema } from "effect/ui";
+import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { DateRangePicker } from "@wb/components/shared/date-range-picker";
+import { besideIt, focusBeside } from "@wb/components/shared/notification-rows";
+import { PageHeading } from "@wb/components/shared/page-title";
 import { LoadProblem } from "@wb/components/shared/query-view";
 import { Skeleton } from "@wb/components/ui/skeleton";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
@@ -43,6 +45,7 @@ const DashboardMsg = UiSchema.TaggedEnum({
   QueueAction: { queueId: Schema.String, action: Schema.Literals(["pause", "resume"]) },
   StopsWork: { workerId: Schema.String },
   Dismisses: { alertId: Schema.String },
+  Dismissed: { beside: Schema.NullOr(Schema.String) },
   BacksUp: {},
   Did: { what: Schema.String },
   Failed: { why: Schema.String },
@@ -117,7 +120,12 @@ export const DashboardPage = Html.component({
       QueueAction: ({ queueId, action }) =>
         $.evolve({ busy: true }).run(QueueActionCommand.make({ queueId, action }).pipe(did(action === "pause" ? `${queueId} is paused` : `${queueId} goes on`))),
       StopsWork: ({ workerId }) => $.evolve({ busy: true }).run(DrainWorkerCommand.make({ workerId }).pipe(did(`${workerId} takes no new work`))),
-      Dismisses: ({ alertId }) => $.evolve({ busy: true }).run(DismissCommand.make({ alertId }).pipe(did("Dismissed"))),
+      Dismisses: ({ alertId }) => {
+        const beside = besideIt(lastLoaded($.queries.notifications) ?? [], alertId);
+        return $.evolve({ busy: true }).run(DismissCommand.make({ alertId }).pipe(Command.afterRefetch("5 seconds"), ends(() => DashboardMsg.Dismissed({ beside }))));
+      },
+      Dismissed: ({ beside }) =>
+        $.send(ToastProvider, toast.success({ id: "dash-Dismissed", title: "Dismissed" })).evolve({ busy: false }).run(focusBeside(lastLoaded($.queries.notifications) ?? [], beside)),
       BacksUp: () => $.evolve({ busy: true }).run(BackupDbCommand.make({}).pipe(did("Backed up"))),
       Did: ({ what }) => $.send(ToastProvider, toast.success({ id: `dash-${what}`, title: what })).evolve({ busy: false }),
       Failed: ({ why }) => $.send(ToastProvider, toast.error({ id: "dash-err", title: "That did not work", description: why })).evolve({ busy: false }),
@@ -134,7 +142,7 @@ export const DashboardPage = Html.component({
 
     return h.div.class("space-y-6").children(
       h.header.class("flex flex-wrap items-center justify-between gap-x-4 gap-y-3").children(
-        h.h1.class("text-xl font-semibold tracking-tight").children("Dashboard"),
+        h.h1.ref(PageHeading).attr("tabindex", "-1").class("text-xl font-semibold tracking-tight outline-none").children("Dashboard"),
         h.div.class("min-h-8").children(days && DateRangePicker(h, { props: { range: days.range, today: days.today }, onEmit: { Chose: ({ range }) => DashboardMsg.ChoseRange({ range }) } })),
       ),
       data ? RightNow(h, { ...data, onGo }) : snapshot._tag === "Initial" ? Skeleton(h, { class: "h-5 w-80 max-w-full" }) : null,

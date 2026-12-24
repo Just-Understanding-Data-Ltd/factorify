@@ -58,15 +58,13 @@ const openComparison = (
   if (one.factory_id !== other.factory_id) return refuse("bad_request", `Run ${runId} belongs to factory ${one.factory_id} and run ${withRunId} to ${other.factory_id}. Compare two runs of one factory`);
   const unfinished = [one, other].find((run) => !isMade(run));
   if (unfinished) return refuse("conflict", `Run ${unfinished.id} is ${unfinished.status}, so there is nothing to compare yet`);
-  const waits = db
-    .select()
-    .from(runComparisons)
-    .where(and(isNull(runComparisons.better), isPairOf(runId, withRunId)))
-    .all()
-    .find((row) => (row.a_run_id === runId ? !whyNotJudged(row, one, other) : !whyNotJudged(row, other, one)));
+  const unanswered = db.select().from(runComparisons).where(and(isNull(runComparisons.better), isPairOf(runId, withRunId))).all();
+  const waits = unanswered.find((row) => (row.a_run_id === runId ? !whyNotJudged(row, one, other) : !whyNotJudged(row, other, one)));
   if (waits) return { id: waits.id, created: false };
   const id = newId("cmp");
-  const [a, b] = randomInt(2) === 0 ? [one, other] : [other, one];
+  const before = unanswered.at(-1);
+  // Whoever was comparing the two as they were has written about A and about B.
+  const [a, b] = (before ? before.a_run_id === runId : randomInt(2) === 0) ? [one, other] : [other, one];
   db.insert(runComparisons).values({ id, factory_id: one.factory_id, a_run_id: a.id, b_run_id: b.id, a_attempts: a.attempts, b_attempts: b.attempts, created_at: at }).run();
   return { id, created: true };
 };

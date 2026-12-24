@@ -2,6 +2,7 @@ import { controlPlaneContracts as cp } from "@factorify/application/control-plan
 import { Layer } from "effect";
 import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
+import { outlastsDoubleClick } from "@wb/lib/double-click";
 import { WorkbenchApiError } from "@wb/lib/errors";
 import { asking } from "@wb/lib/queries";
 import { FactoriesTag, SupervisorTag } from "@wb/lib/tags";
@@ -30,11 +31,11 @@ export class TurnSupervisorCommand extends Command.Service<TurnSupervisorCommand
 }
 
 export class StopFactoryCommand extends Command.Service<StopFactoryCommand>()("workbench/StopFactory", asking(cp.factories.stopFactory, [FactoriesTag, SupervisorTag])) {
-  static readonly layer = this.toLayer((stop) => api.ask(cp.factories.stopFactory, stop));
+  static readonly layer = this.toLayer((stop) => outlastsDoubleClick(api.ask(cp.factories.stopFactory, stop)));
 }
 
 export class StartFactoryCommand extends Command.Service<StartFactoryCommand>()("workbench/StartFactory", asking(cp.factories.startFactory, [FactoriesTag, SupervisorTag])) {
-  static readonly layer = this.toLayer((start) => api.ask(cp.factories.startFactory, start));
+  static readonly layer = this.toLayer((start) => outlastsDoubleClick(api.ask(cp.factories.startFactory, start)));
 }
 
 export const FactoriesQueriesLayer = Layer.mergeAll(

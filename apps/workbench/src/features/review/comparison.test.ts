@@ -2,8 +2,9 @@
 import type { Comparison, ComparisonOutcome } from "@factorify/sdk/protocol";
 import { CompareEvents, ReviewEvents, standardComparison, standardPage } from "@factorify/sdk/review";
 import { compareProps, reviewProps, type TestReview } from "@factorify/sdk/testing";
+import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
+import { Locator, Scene } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import { CompareWith, CompareWithEvents } from "./components/compare-with";
 import { ComparisonResult, ComparisonResultEvents } from "./components/comparison-result";
@@ -11,6 +12,7 @@ import { RunComparison, RunComparisonEvents } from "./components/run-comparison"
 import { RunReview, RunReviewEvents } from "./components/run-review";
 import { toast, ToastProvider } from "../../components/ui/sonner";
 import { AnswerComparisonCommand, DecideComparedCommand, OpenComparisonCommand } from "./queries";
+import { WorkbenchApiError } from "../../lib/errors";
 import { openComparisonPage, openRun } from "../../lib/routes";
 import { anyAnswer, button, choice, escaped } from "../../testing";
 import { busy, runRow } from "../../testing/fixtures";
@@ -39,17 +41,18 @@ describe("a run whose page shows two at once", () => {
       .expect(button("Open the run")).toBeAbsent()
       .expect(text("Your verdict")).toBeAbsent()
       .resolve(OpenComparisonCommand, { ok: true, comparisonId: "cmp_1", created: false })
-      .childEmit(RunComparison, "cmp_1", RunComparisonEvents.WentOn())
+      .childEmit(RunComparison, "run_9", RunComparisonEvents.WentOn())
       // Not to the other of the two, which would open the same comparison again.
       .emitted(RunReviewEvents.WentOn({ runId: "run_2" }));
   });
 
-  it("stays compared once it is answered, though it has no other to be compared with any more", () => {
-    paired().loaded("subject", reviewProps({ ...blind, compareWith: null })).expectNone().childEmit(RunComparison, "cmp_1", RunComparisonEvents.WentOn()).emitted(RunReviewEvents.WentOn({ runId: "run_9" }));
+  it("stays compared once it is answered, and the other of the two comes last when it was left for later", () => {
+    paired().loaded("subject", reviewProps({ ...blind, compareWith: null })).expectNone().childEmit(RunComparison, "run_9", RunComparisonEvents.WentOn()).emitted(RunReviewEvents.WentOn({ runId: "run_2" }));
+    paired({}, ["run_9"]).loaded("subject", reviewProps({ ...blind, compareWith: null })).childEmit(RunComparison, "run_9", RunComparisonEvents.WentOn()).emitted(RunReviewEvents.WentOn({ runId: "run_9" }));
   });
 
   it("says so when there is nothing to go on to", () => {
-    paired({}, ["run_9"]).childEmit(RunComparison, "cmp_1", RunComparisonEvents.WentOn()).sent(ToastProvider, toast.info({ id: "review-next", title: "There is no other run to go on to" }));
+    paired({}, ["run_9"]).childEmit(RunComparison, "run_9", RunComparisonEvents.WentOn()).sent(ToastProvider, toast.info({ id: "review-next", title: "There is no other run to go on to" }));
   });
 
   it("can be seen by itself", () => {
@@ -66,9 +69,17 @@ describe("a run whose page shows two at once", () => {
     shownAlone(open({ compareWith: null, stillMaking: 1 }).loaded("subject", reviewProps(blind)).expectNone().expect(HtmlLocator.role("alert")).toHaveText(/Another of this title is there now/));
   });
 
+  it("is shown with the other as they are now once one was made again, on the page that the reviewer writes on", () => {
+    const made = () => paired().childEmit(RunComparison, "run_9", RunComparisonEvents.WantedNew()).expectHas(OpenComparisonCommand.make({ runId: "run_1", withRunId: "run_9" }).pipe(anyAnswer)).resolve(HtmlCommand.Focus, { found: true });
+    const now = made().resolve(OpenComparisonCommand, { ok: true, comparisonId: "cmp_2", created: true });
+    expect(Scene.children(now.view, RunComparison)).toMatchObject([{ key: "run_9", props: { comparisonId: "cmp_2" } }]);
+    const notYet = made().fail(OpenComparisonCommand, busy).sent(ToastProvider, toast.error({ id: "review-err", title: "The new version can't be compared yet", description: "Busy" }));
+    expect(Scene.children(notYet.view, RunComparison)).toMatchObject([{ key: "run_9", props: { comparisonId: "cmp_1" } }]);
+  });
+
   it("is done with once compared, and the third of its title comes next", () => {
     paired({}, ["run_9", "run_3"]).loaded("subject", reviewProps({ ...blind, compareWith: "run_3" })).props({ runId: "run_1", place: "1 of 2", others: ["run_3"] })
-      .childEmit(RunComparison, "cmp_1", RunComparisonEvents.WentOn()).emitted(RunReviewEvents.WentOn({ runId: "run_3" }));
+      .childEmit(RunComparison, "run_9", RunComparisonEvents.WentOn()).emitted(RunReviewEvents.WentOn({ runId: "run_3" }));
   });
 
   it("is reviewed by itself where the page shows one at a time", () => {
@@ -101,6 +112,17 @@ describe("two results side by side", () => {
 
   it("goes on without an answer", () => {
     open().childEmit(page, CompareEvents.Skipped()).emitted(RunComparisonEvents.WentOn());
+  });
+
+  it("says that one of them was made again, stays as it was, and asks for the two as they are now", () => {
+    const goneOn = new WorkbenchApiError({ status: 409, message: "One of these two has gone on", path: "/v1/comparisons/cmp_1" });
+    const again = text("One of these two was made again since you opened them");
+    open().expect(again).toBeAbsent().loadFailed("comparison", busy).expect(again).toBeAbsent().expect(text("This may be out of date")).toExist();
+    const scene = HtmlScene.start(RunComparison, { comparisonId: "cmp_1", canOpenAnew: true }).loaded("comparison", comparison()).loadFailed("comparison", goneOn).expect(again).toExist().expect(text("This may be out of date")).toBeAbsent();
+    scene.childEmit(page, answered).sent(ToastProvider, toast.info({ id: "review-err", title: "Look at the new version first", description: "One of these two was made again since you opened them, so your answer was not saved." })).expectNone();
+    scene.click(button("Show the new version")).emitted(RunComparisonEvents.WantedNew());
+    // At an address of its own nobody knows which two they are.
+    open().loadFailed("comparison", goneOn).expect(again).toExist().expect(button("Show the new version")).toBeAbsent();
   });
 
   it("says why when it can't be read", () => {
