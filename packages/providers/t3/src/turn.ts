@@ -1,9 +1,10 @@
-/** One turn: a new thread in T3 Code, or another message in one, followed until T3 says that it has ended. */
+/** One turn: a new thread in T3 Code, or another message in one, followed until T3 says that its run has ended. */
 import { randomUUID } from "node:crypto";
 import {
   AGENT_KILL_GRACE_MS,
   callEvent,
   classifyToolType,
+  lendByMessage,
   makeTurnLog,
   messageEvent,
   type NormalizedStreamEvent,
@@ -17,6 +18,7 @@ import {
   type TurnSettings,
 } from "@factorify/provider-core";
 import { Effect, Schema } from "effect";
+import { t3Info } from "./info";
 import type { Mcp } from "./mcp";
 import { projectFor } from "./projects";
 import { asTurnFailure, T3Error } from "./server";
@@ -27,7 +29,10 @@ const TITLE_CHARS = 60;
 /** The most T3 gives of one item at a time. */
 const MAX_ITEM_CHARS = 20_000;
 
-/** T3's strictest mode. Nobody is there to approve anything, so a thread that asks is stopped. */
+/**
+ * T3's strictest mode. Nobody is there to approve anything, so a thread that asks is stopped. It also asks before an
+ * agent calls a tool of a server that its project has, so a turn's tools are lent by message.
+ */
 const RUNTIME_MODE = "approval-required";
 const ALONE = "(Nobody watches this thread. Do not ask questions or for approval: do what you may do without it, and give your answer as your last message.)";
 
@@ -146,7 +151,8 @@ const makeReader = (mcp: Mcp, threadId: string, turnId: string, log: TurnLog, st
   };
 };
 
-const follow = (mcp: Mcp, started: Started, { turnId }: TurnRequest, log: TurnLog, after: number, onEnd: () => void): Effect.Effect<TurnResult, TurnFailure | T3Error> =>
+/** Follow a run to its end. Gives the agent's answer. */
+const follow = (mcp: Mcp, started: Started, { turnId }: TurnRequest, log: TurnLog, after: number, onEnd: () => void): Effect.Effect<string, TurnFailure | T3Error> =>
   Effect.gen(function* () {
     log.add({ nativeSessionId: started.threadId, events: [] });
     const reader = makeReader(mcp, started.threadId, turnId, log, after);
@@ -164,8 +170,7 @@ const follow = (mcp: Mcp, started: Started, { turnId }: TurnRequest, log: TurnLo
       }
       if (run.status === "failed") return yield* fail(reader.problem() || "T3 Code says that the turn failed, and not why");
       if (run.status !== "completed") return yield* fail("The turn was stopped in T3 Code");
-      const text = yield* reader.answer(run.runId);
-      return text ? { ...log.facts(), text } : yield* fail(reader.problem() || "The agent ended without an answer");
+      return (yield* reader.answer(run.runId)) || (yield* fail(reader.problem() || "The agent ended without an answer"));
     }
   });
 
@@ -196,6 +201,13 @@ interface Message {
   readonly after: number;
 }
 
+/** How to send a message to a thread that is there. */
+const messageIn = (mcp: Mcp, threadId: string, message: string) =>
+  Effect.map(
+    mcp.call("t3_thread_read", { threadId, view: "activity", runLimit: 1, limit: 1, maxCharsPerItem: 1 }, Page),
+    ({ items }): Message => ({ tool: "t3_thread_send", input: { threadId, message }, after: items.at(-1)?.position ?? -1 }),
+  );
+
 /** How to send the prompt. */
 const messageFor = (mcp: Mcp, records: string, { conversation, prompt, workspacePath }: TurnRequest, model: ThreadModel | undefined, settings: TurnSettings) =>
   Effect.gen(function* () {
@@ -205,8 +217,7 @@ const messageFor = (mcp: Mcp, records: string, { conversation, prompt, workspace
       const { nativeSessionId: threadId } = conversation;
       // A message cannot name a model: its thread has one.
       if (modelSelection) yield* mcp.call("t3_thread_configure", { threadId, modelSelection }, Schema.Json);
-      const { items } = yield* mcp.call("t3_thread_read", { threadId, view: "activity", runLimit: 1, limit: 1, maxCharsPerItem: 1 }, Page);
-      return { tool: "t3_thread_send", input: { threadId, message: prompt }, after: items.at(-1)?.position ?? -1 } satisfies Message;
+      return yield* messageIn(mcp, threadId, prompt);
     }
     const projectId = yield* projectFor(mcp, records, workspacePath);
     return {
@@ -225,17 +236,30 @@ const messageFor = (mcp: Mcp, records: string, { conversation, prompt, workspace
   });
 
 /** T3 takes 120,000 characters in one message. */
-export const LONGEST_PROMPT = 120_000 - ALONE.length - 2;
+const LONGEST_PROMPT = 120_000 - ALONE.length - 2;
 
 export const runThread = (mcp: Mcp, records: string, request: TurnRequest, model: ThreadModel | undefined, settings: TurnSettings): Effect.Effect<TurnResult, TurnFailure> =>
   Effect.gen(function* () {
-    const { tool, input, after } = yield* messageFor(mcp, records, request, model, settings);
     const log = makeTurnLog(request.onOutput);
-    let ended = false;
-    return yield* Effect.acquireUseRelease(
-      // Never interrupted between sending the prompt and learning which thread to stop.
-      mcp.call(tool, { ...input, clientRequestId: randomUUID() }, Started),
-      (started) => follow(mcp, started, request, log, after, () => (ended = true)),
-      (started) => (ended ? Effect.void : stop(mcp, started)),
-    );
+    /** Known once the prompt has been sent. */
+    let threadId: string | undefined;
+    const say = (prompt: string) =>
+      Effect.gen(function* () {
+        if (prompt.length > LONGEST_PROMPT) {
+          return yield* turnFailure("failed", `The prompt has ${prompt.length} characters, and ${t3Info.displayName} takes ${LONGEST_PROMPT} at most`);
+        }
+        const { tool, input, after } = yield* threadId === undefined ? messageFor(mcp, records, { ...request, prompt }, model, settings) : messageIn(mcp, threadId, prompt);
+        let ended = false;
+        return yield* Effect.acquireUseRelease(
+          // Never interrupted between sending a message and learning which thread to stop.
+          mcp.call(tool, { ...input, clientRequestId: randomUUID() }, Started),
+          (started) => {
+            threadId = started.threadId;
+            return follow(mcp, started, request, log, after, () => (ended = true));
+          },
+          (started) => (ended ? Effect.void : stop(mcp, started)),
+        );
+      });
+    const text = yield* lendByMessage(request, log, say, LONGEST_PROMPT);
+    return { ...log.facts(), text };
   }).pipe(Effect.mapError((error) => (error instanceof T3Error ? asTurnFailure(error) : error)));

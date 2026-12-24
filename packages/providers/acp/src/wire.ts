@@ -23,6 +23,7 @@ export const decodeInitialized = Schema.decodeUnknownOption(
     agentCapabilities: lenient(
       Schema.Struct({
         loadSession: lenient(Schema.Boolean),
+        mcpCapabilities: lenient(Schema.Struct({ http: lenient(Schema.Boolean) } satisfies Reads<acp.McpCapabilities>)),
         sessionCapabilities: lenient(Schema.Struct({ resume: lenient(Schema.JsonObject) } satisfies Reads<acp.SessionCapabilities>)),
       } satisfies Reads<acp.AgentCapabilities>),
     ),
@@ -104,5 +105,7 @@ export const decodePermission = Schema.decodeUnknownOption(
   Schema.Struct({
     toolCall: ToolCall,
     options: Schema.Array(Schema.Struct({ optionId: Schema.String, kind: Schema.String } satisfies Reads<acp.PermissionOption>)),
+    /** What the agent says besides, in a form of its own. */
+    _meta: lenient(Schema.Json),
   } satisfies Reads<acp.RequestPermissionRequest>),
 );

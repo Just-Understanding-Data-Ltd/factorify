@@ -243,7 +243,7 @@ yield* agent("offer", { prompt: "Write an offer for A1.", tools: [lookUpPrice] }
 
 `run` may do what a handler may. When it fails, the agent is told why and goes on. A step that is tried again may call a tool twice. Every call within a step sees the same `idempotencyKey`, so add what was asked for: `${idempotencyKey}/${sku}`.
 
-Claude Code, Codex, pi, OpenCode and services with OpenAI's chat API take tools. With Cursor, Kiro, Antigravity and T3 Code the step fails before the agent starts.
+Every agent takes tools. In Cursor and T3 Code it asks for each call in a message and is told the answer in the next one, so a thread in T3 shows both.
 
 ### Better instructions by themselves
 
@@ -450,7 +450,7 @@ defineFactory({
 
 What it did is on the Notifications page. The bell rings, and an email goes out, only for what waits for you.
 
-- It needs an agent that takes [tools](#tools-of-your-own), on a machine whose worker has the factory's code. The worker starts a second one beside itself for it, whose id ends in `-supervisor`.
+- It needs a machine whose worker has the factory's code. That worker starts a second one beside itself for it, whose id ends in `-supervisor`.
 - **Its commands run as the user that runs the worker**, as those of your workflows do. They are not given the worker's token or keys. For an agent that changes nothing, set `may` to `"stop"` or `"tell"`: it then has no shell.
 - A fix reaches the worker that made it. When others have the same code, the agent names them to you: update and restart those. Until you do, they are not given the run that is to prove the fix.
 

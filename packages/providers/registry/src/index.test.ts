@@ -1,10 +1,10 @@
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { describe, expect, it, onTestFinished } from "@effect/vitest";
 import { turnProcess } from "@factorify/provider-core/node";
 import { piAgent } from "@factorify/provider-pi";
 import { Effect } from "effect";
-import { describe, expect, it, onTestFinished } from "vitest";
 import { AGENT_PROTOCOLS, currentProtocol, infoForProtocol, PROVIDER_CATALOG, settingsForProtocol } from "./catalog";
 import { AGENT_PROVIDERS, providerById, providerForProtocol } from "./index";
 
@@ -28,10 +28,6 @@ describe("the built-in providers", () => {
   });
 
   // The workbench offers what the catalog says, and only a provider itself knows what it does with that.
-  it("say whether they take the tools that a workflow lends", () => {
-    for (const { info, capabilities } of AGENT_PROVIDERS) expect([info.id, settingsForProtocol(info.protocol).takesTools]).toEqual([info.id, capabilities.tools]);
-  });
-
   it("are offered a sign-in, an API key and a settings folder where they take one, and nowhere else", () => {
     const isolatedHome = mkdtempSync(join(tmpdir(), "factorify-registry-"));
     onTestFinished(() => rmSync(isolatedHome, { recursive: true }));
@@ -48,7 +44,7 @@ describe("the built-in providers", () => {
     }
     expect(settingsForProtocol("t3-mcp").settingsFolder).toBe("~/.t3");
     // One that this version does not know may take either.
-    expect(settingsForProtocol("carrier-pigeon")).toEqual({ takesApiKey: true, takesSignIn: true, takesTools: true });
+    expect(settingsForProtocol("carrier-pigeon")).toEqual({ takesApiKey: true, takesSignIn: true });
   });
 
   // Databases hold these. Changing one would leave its sessions and keys without a provider.
@@ -69,14 +65,14 @@ describe("the built-in providers", () => {
 
   // Workers list the models of every agent they find, so a test that starts one must find none:
   // it would run the developer's own agents with copies of the developer's own sign-ins.
-  it("are not found by tests, whatever is installed on the machine", async () => {
+  it.live("are not found by tests, whatever is installed on the machine", () => Effect.gen(function* () {
     const host = { env: process.env, home: homedir(), isolatedHome: tmpdir() };
     const programs = AGENT_PROVIDERS.filter(({ info }) => info.id !== "openai-compat");
     for (const provider of programs) {
-      expect([provider.info.id, await Effect.runPromise(provider.isPresent({ setup: {}, host }))]).toEqual([provider.info.id, false]);
-      if (provider.signIn) expect((await Effect.runPromise(provider.signIn.status(host))).oauthStatus, provider.info.id).not.toBe("authenticated");
+      expect([provider.info.id, yield* provider.isPresent({ setup: {}, host })]).toEqual([provider.info.id, false]);
+      if (provider.signIn) expect((yield* provider.signIn.status(host)).oauthStatus, provider.info.id).not.toBe("authenticated");
     }
     expect(readdirSync(homedir())).toEqual([]);
     expect(process.env["T3CODE_HOME"]).toBeUndefined();
-  });
+  }));
 });

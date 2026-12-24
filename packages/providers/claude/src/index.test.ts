@@ -12,6 +12,7 @@ import type {
   SDKSystemMessage,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import { describe, expect, it, vi } from "@effect/vitest";
 import type { ReasoningLevel, TokensByKind, TurnOutput, TurnRequest } from "@factorify/provider-core";
 import {
   ANSWER,
@@ -29,7 +30,6 @@ import {
 } from "@factorify/provider-testing";
 import { Effect, Fiber, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { describe, expect, it, vi } from "vitest";
 import { claudeProvider } from "./index";
 import { messageReader } from "./messages";
 
@@ -133,16 +133,16 @@ const saying = (messages: ReadonlyArray<SDKMessage>, ...script: ReadonlyArray<st
 
 const decodeStart = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ args: Schema.Array(Schema.String), env: Schema.Record(Schema.String, Schema.String) })));
 /** What the program of a turn was started with, and what it was sent. */
-const start = async (changes: RequestChanges = {}) => {
-  const trial = await tryTurn(claudeProvider, standIn, "answers", { prompt: "Go", ...changes });
-  await trial.run();
+const start = (changes: RequestChanges = {}) => Effect.gen(function* () {
+  const trial = yield* tryTurn(claudeProvider, standIn, "answers", { prompt: "Go", ...changes });
+  yield* trial.run();
   const [first = "", ...sent] = trial.seen().trim().split("\n");
   return { ...decodeStart(first), sent };
-};
+});
 
 describe("Claude Code's program", { timeout: 30_000 }, () => {
-  it("is started without the user's settings, hooks, commands and servers, and may do only what needs no permission", async () => {
-    const { args, sent } = await start({ model: "claude-cli:auto" });
+  it.live("is started without the user's settings, hooks, commands and servers, and may do only what needs no permission", () => Effect.gen(function* () {
+    const { args, sent } = yield* start({ model: "claude-cli:auto" });
     expect(args.join(" ")).toBe(
       "--output-format stream-json --verbose --input-format stream-json --model=sonnet --setting-sources= --strict-mcp-config " +
         '--permission-mode=dontAsk --include-partial-messages --disable-slash-commands --settings {"disableAllHooks":true}',
@@ -151,12 +151,12 @@ describe("Claude Code's program", { timeout: 30_000 }, () => {
     expect(sent).toHaveLength(2);
     expect(sent[0]).toMatch(/"request":\{"subtype":"initialize"\}/);
     expect(sent[1]).toContain('"text":"Go"');
-  });
+  }));
 
   // @spec INV-WF-057
-  it("is allowed the turn's tools and nothing more, and no argument holds their token", async () => {
+  it.live("is allowed the turn's tools and nothing more, and no argument holds their token", () => Effect.gen(function* () {
     const tool = (name: string) => ({ name, description: "", inputSchema: {}, call: () => Effect.succeed({ text: "", isError: false }) });
-    const { args, env } = await start({ tools: [tool("look_up"), tool("note")] });
+    const { args, env } = yield* start({ tools: [tool("look_up"), tool("note")] });
     const server = {
       type: "http",
       url: "${FACTORIFY_TOOLS_URL}",
@@ -164,7 +164,7 @@ describe("Claude Code's program", { timeout: 30_000 }, () => {
       timeout: 86_400_000,
       alwaysLoad: true,
     };
-    const { args: bare } = await start();
+    const { args: bare } = yield* start();
     expect(args.filter((arg) => !bare.includes(arg))).toEqual([
       "--allowedTools=mcp__factorify__look_up,mcp__factorify__note",
       "--mcp-config",
@@ -174,35 +174,35 @@ describe("Claude Code's program", { timeout: 30_000 }, () => {
     expect(args.join(" ")).not.toContain(env["FACTORIFY_TOOLS_TOKEN"]);
     // It would otherwise answer without a tool that takes over two minutes.
     expect(env["CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS"]).toBe("0");
-  });
+  }));
 
-  it("starts, resumes and forks a conversation", async () => {
-    const flags = async (fork?: boolean) => (await start(fork === undefined ? {} : { conversation: { nativeSessionId: "n-1", fork } })).args.join(" ");
-    expect(await flags()).not.toMatch(/--resume|--fork-session/);
-    expect(await flags(false)).toContain("--resume=n-1");
-    expect(await flags(false)).not.toContain("--fork-session");
-    expect(await flags(true)).toMatch(/--resume=n-1.*--fork-session/);
-  });
+  it.live("starts, resumes and forks a conversation", () => Effect.gen(function* () {
+    const flags = (fork?: boolean) => Effect.map(start(fork === undefined ? {} : { conversation: { nativeSessionId: "n-1", fork } }), ({ args }) => args.join(" "));
+    expect(yield* flags()).not.toMatch(/--resume|--fork-session/);
+    expect(yield* flags(false)).toContain("--resume=n-1");
+    expect(yield* flags(false)).not.toContain("--fork-session");
+    expect(yield* flags(true)).toMatch(/--resume=n-1.*--fork-session/);
+  }));
 
-  it("checks a model by its full name too, and its default when none is named", async () => {
-    const reasonFor = async (model: string, reasoning: ReasoningLevel) => {
-      const ended = await (await tryTurn(claudeProvider, standIn, "answers", { model, reasoning })).run();
+  it.live("checks a model by its full name too, and its default when none is named", () => Effect.gen(function* () {
+    const reasonFor = (model: string, reasoning: ReasoningLevel) => Effect.gen(function* () {
+      const ended = yield* (yield* tryTurn(claudeProvider, standIn, "answers", { model, reasoning })).run();
       return ended._tag === "Failure" ? ended.failure.message : "answered";
-    };
-    expect(await reasonFor("claude-opus-9", "max")).toBe("answered");
-    expect(await reasonFor("auto", "medium")).toBe("answered");
-    expect(await reasonFor("auto", "max")).toMatch(/"sonnet" does not take the reasoning level "max". It takes: low, medium, high/);
-    expect(await reasonFor("haiku", "low")).toMatch(/does not let its reasoning be set/);
-  });
+    });
+    expect(yield* reasonFor("claude-opus-9", "max")).toBe("answered");
+    expect(yield* reasonFor("auto", "medium")).toBe("answered");
+    expect(yield* reasonFor("auto", "max")).toMatch(/"sonnet" does not take the reasoning level "max". It takes: low, medium, high/);
+    expect(yield* reasonFor("haiku", "low")).toMatch(/does not let its reasoning be set/);
+  }));
 
-  it("gets the settings folder, key and address the operator set, and nothing else that the worker has", async () => {
+  it.live("gets the settings folder, key and address the operator set, and nothing else that the worker has", () => Effect.gen(function* () {
     // The SDK runs in the worker, so what it adds must not come from there.
     vi.stubEnv("A_SECRET_OF_THE_WORKER", "secret");
     vi.stubEnv("ANTHROPIC_API_KEY", "of the worker");
     const setup = { homePath: "/srv/claude-b", apiKey: " user-key ", baseUrl: "https://gateway.example/v1" };
     const set = { CLAUDE_CONFIG_DIR: "/srv/claude-b", ANTHROPIC_API_KEY: "user-key", ANTHROPIC_BASE_URL: "https://gateway.example/v1" };
-    expect((await start({ setup, env: { ANTHROPIC_API_KEY: "host" } })).env).toMatchObject(set);
-    const { env } = await start({ env: { ANTHROPIC_API_KEY: "host", LANG: "C" } });
+    expect((yield* start({ setup, env: { ANTHROPIC_API_KEY: "host" } })).env).toMatchObject(set);
+    const { env } = yield* start({ env: { ANTHROPIC_API_KEY: "host", LANG: "C" } });
     const fromSystem = ["PWD", "OLDPWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"];
     expect(Object.keys(env).filter((name) => !fromSystem.includes(name)).sort()).toEqual([
       "BUN_ENABLE_CRASH_REPORTING",
@@ -212,7 +212,7 @@ describe("Claude Code's program", { timeout: 30_000 }, () => {
       "LANG",
       "PATH",
     ]);
-  });
+  }));
 
   it("signs in with the operator's program and folder, and opens no page on the worker", () => {
     const { host } = turnRequest({ env: { ANTHROPIC_API_KEY: "host" } });
@@ -221,9 +221,9 @@ describe("Claude Code's program", { timeout: 30_000 }, () => {
     expect(login?.env).not.toHaveProperty("ANTHROPIC_API_KEY");
   });
 
-  it("that dies half way fails the turn with what it had said, and why", async () => {
-    const trial = await tryTurn(claudeProvider, saying([init, writes("Half "), writes("an ans")], "echo 'out of memory' >&2", "exit 3"), "answers");
-    expect(failureOf(await trial.run())).toMatchObject({
+  it.live("that dies half way fails the turn with what it had said, and why", () => Effect.gen(function* () {
+    const trial = yield* tryTurn(claudeProvider, saying([init, writes("Half "), writes("an ans")], "echo 'out of memory' >&2", "exit 3"), "answers");
+    expect(failureOf(yield* trial.run())).toMatchObject({
       reason: "crashed",
       retryable: true,
       exitCode: 3,
@@ -231,33 +231,30 @@ describe("Claude Code's program", { timeout: 30_000 }, () => {
       message: "out of memory",
       nativeSessionId: "claude-uuid-1",
     });
-  });
+  }));
 
-  it("that is no Claude Code at all fails the turn, and the list of models", async () => {
-    const trial = await tryTurn(claudeProvider, standIn, "answers", { setup: { binaryPath: "/usr/bin/false" } });
-    expect(failureOf(await trial.run())).toMatchObject({ reason: "crashed", exitCode: 1 });
-    expect(await Effect.runPromise(Effect.flip(claudeProvider.models(trial.instance)))).toMatchObject({ reason: "crashed", message: "Claude Code did not list its models" });
-  });
+  it.live("that is no Claude Code at all fails the turn, and the list of models", () => Effect.gen(function* () {
+    const trial = yield* tryTurn(claudeProvider, standIn, "answers", { setup: { binaryPath: "/usr/bin/false" } });
+    expect(failureOf(yield* trial.run())).toMatchObject({ reason: "crashed", exitCode: 1 });
+    expect(yield* Effect.flip(claudeProvider.models(trial.instance))).toMatchObject({ reason: "crashed", message: "Claude Code did not list its models" });
+  }));
 
-  it("that never answers is not waited for when it is asked for its models", async () => {
-    const trial = await tryTurn(claudeProvider, standIn, "answers");
+  it.effect("that never answers is not waited for when it is asked for its models", () => Effect.gen(function* () {
+    const trial = yield* tryTurn(claudeProvider, standIn, "answers");
     rmSync(join(trial.setup.binaryPath ?? "", "..", "introduction"));
-    const failure = await Effect.gen(function* () {
-      const asking = yield* Effect.forkChild(Effect.flip(claudeProvider.models(trial.instance)));
-      yield* Effect.promise(() => vi.waitFor(() => expect(trial.seen()).toContain("initialize"), { timeout: 10_000 }));
-      yield* TestClock.adjust("20 seconds");
-      return yield* Fiber.join(asking);
-    }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
-    expect(failure).toMatchObject({ reason: "crashed", retryable: true });
+    const asking = yield* Effect.forkChild(Effect.flip(claudeProvider.models(trial.instance)));
+    yield* Effect.promise(() => vi.waitFor(() => expect(trial.seen()).toContain("initialize"), { timeout: 10_000 }));
+    yield* TestClock.adjust("20 seconds");
+    expect(yield* Fiber.join(asking)).toMatchObject({ reason: "crashed", retryable: true });
     expect(trial.isRunning()).toBe(false);
-  });
+  }));
 });
 
 describe("Claude Code's limits", { timeout: 30_000 }, () => {
-  const asked = async (usage?: object) => {
-    const trial = await tryTurn(claudeProvider, claudeStandIn(RECORDINGS, MODELS, usage), "answers");
-    return { trial, limits: await limitsOf(claudeProvider, trial) };
-  };
+  const asked = (usage?: object) => Effect.gen(function* () {
+    const trial = yield* tryTurn(claudeProvider, claudeStandIn(RECORDINGS, MODELS, usage), "answers");
+    return { trial, limits: yield* limitsOf(claudeProvider, trial) };
+  });
   const answer = (rate_limits: SDKControlGetUsageResponse["rate_limits"], rate_limits_available = true): SDKControlGetUsageResponse => ({
     session: { total_cost_usd: 0, total_api_duration_ms: 0, total_duration_ms: 0, total_lines_added: 0, total_lines_removed: 0, model_usage: {} },
     subscription_type: "max",
@@ -268,8 +265,8 @@ describe("Claude Code's limits", { timeout: 30_000 }, () => {
   const RESTART = "2027-03-01T12:00:00.000Z";
   const used = (utilization: number | null) => ({ utilization, resets_at: RESTART });
 
-  it("are read for all models together and for each that has its own, without a turn", async () => {
-    const { trial, limits } = await asked(
+  it.live("are read for all models together and for each that has its own, without a turn", () => Effect.gen(function* () {
+    const { trial, limits } = yield* asked(
       answer({
         five_hour: { utilization: 0, resets_at: null },
         seven_day: used(61),
@@ -294,23 +291,23 @@ describe("Claude Code's limits", { timeout: 30_000 }, () => {
     expect(trial.seen()).not.toContain('"type":"user"');
     expect(trial.starts()).toBe(1);
     expect(trial.isRunning()).toBe(false);
-  });
+  }));
 
-  it("are none for a sign-in that has none", async () => {
-    expect((await asked(answer(null, false))).limits).toEqual(Result.succeed([]));
-  });
+  it.live("are none for a sign-in that has none", () => Effect.gen(function* () {
+    expect((yield* asked(answer(null, false))).limits).toEqual(Result.succeed([]));
+  }));
 
-  it("are read past what this version does not know", async () => {
+  it.live("are read past what this version does not know", () => Effect.gen(function* () {
     const odd = { rate_limits_available: true, rate_limits: { five_hour: "soon", seven_day: { utilization: 10, resets_at: 7 }, model_scoped: [{ name: "Opus" }, 7], seven_day_opus: { utilization: "all" } } };
-    expect((await asked(odd)).limits).toEqual(Result.succeed([{ name: "Weekly", periodMinutes: 10_080, remainingPct: 90 }]));
-  });
+    expect((yield* asked(odd)).limits).toEqual(Result.succeed([{ name: "Weekly", periodMinutes: 10_080, remainingPct: 90 }]));
+  }));
 
-  it("are unknown, not absent, when it does not say", async () => {
-    const older = Result.getOrThrow(Result.flip((await asked()).limits));
+  it.live("are unknown, not absent, when it does not say", () => Effect.gen(function* () {
+    const older = Result.getOrThrow(Result.flip((yield* asked()).limits));
     expect(older.message).toMatch(/^Claude Code did not say what is left of its limits: .*get_usage/);
     const silent = [answer(null), answer({ five_hour: null, seven_day: used(null) }), { rate_limits_available: "yes" }, { rate_limits: {} }];
-    for (const { limits } of await Promise.all(silent.map(asked))) expect(limits).toMatchObject({ failure: { message: "Claude Code did not say what is left of its limits" } });
-  });
+    for (const { limits } of yield* Effect.forEach(silent, asked, { concurrency: "unbounded" })) expect(limits).toMatchObject({ failure: { message: "Claude Code did not say what is left of its limits" } });
+  }));
 });
 
 /** What a turn's messages come to, one output each. */
@@ -411,18 +408,18 @@ describe("Claude Code's messages", () => {
     expect(fine.finalAssistantText).toBe("Done.");
   });
 
-  it("fail a turn that had begun to answer", async () => {
-    const trial = await tryTurn(claudeProvider, saying([init, assistant([text("Half an ans")]), result({ is_error: true, result: SOMETHING_BROKE })]), "answers");
-    const failure = failureOf(await trial.run());
+  it.live("fail a turn that had begun to answer", () => Effect.gen(function* () {
+    const trial = yield* tryTurn(claudeProvider, saying([init, assistant([text("Half an ans")]), result({ is_error: true, result: SOMETHING_BROKE })]), "answers");
+    const failure = failureOf(yield* trial.run());
     expect(failure).toMatchObject({ reason: "failed", said: "Half an ans" });
     expect(failure.message).toContain(SOMETHING_BROKE);
-  });
+  }));
 
-  it("say what a turn cost, whether it answered or not", async () => {
-    const trial = await tryTurn(claudeProvider, standIn, "answers");
-    expect(await trial.run()).toMatchObject({ success: { costMillicents: 1230, nativeSessionId: "claude-uuid-1" } });
+  it.live("say what a turn cost, whether it answered or not", () => Effect.gen(function* () {
+    const trial = yield* tryTurn(claudeProvider, standIn, "answers");
+    expect(yield* trial.run()).toMatchObject({ success: { costMillicents: 1230, nativeSessionId: "claude-uuid-1" } });
     expect(readOne(result({ is_error: true, result: "x", total_cost_usd: 0.000001 })).costMillicents).toBe(1);
-  });
+  }));
 
   const tokens = (input: number, cacheRead: number, cacheWrite: number, output: number): TokensByKind => ({ input, cacheRead, cacheWrite, output });
   const modelUsage = ({ input, cacheRead, cacheWrite, output }: TokensByKind, costUSD: number): ModelUsage => ({
@@ -484,9 +481,9 @@ describe("Claude Code's messages", () => {
     expect(readOne(init).model).toBe("claude-sonnet-9");
   });
 
-  it("have no tokens when the program tells of none, rather than having used nothing", async () => {
+  it.live("have no tokens when the program tells of none, rather than having used nothing", () => Effect.gen(function* () {
     const line = JSON.stringify({ type: "result", result: ANSWER, total_cost_usd: 0.03 });
-    const trial = await tryTurn(claudeProvider, (_scene, dir) => fakeClaude(dir, ["cat > /dev/null", `echo '${line}'`]), "answers");
-    expect(await trial.run()).toMatchObject({ success: { costMillicents: 3_000, tokens: undefined } });
-  });
+    const trial = yield* tryTurn(claudeProvider, (_scene, dir) => fakeClaude(dir, ["cat > /dev/null", `echo '${line}'`]), "answers");
+    expect(yield* trial.run()).toMatchObject({ success: { costMillicents: 3_000, tokens: undefined } });
+  }));
 });

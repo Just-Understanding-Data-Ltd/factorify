@@ -317,12 +317,12 @@ invariants:
     subsystem: agents
     test_ref: packages/sdk/src/tool.test.ts
   - id: INV-WF-056
-    rule: "When an agent cannot be given tools, a step that gives it some shall fail before the agent is started, naming the agent and the tools. An agent's program that answered without having looked at its tools shall fail the step too, and that failure may be tried again."
+    rule: "An agent that is lent its tools by a server and answered without having looked at them shall fail the step, and that failure may be tried again. When its program on the machine takes no server, such as an older version, the step shall fail before the agent is asked anything, naming the agent and the tools."
     enforcement: integration_test
     subsystem: agents
-    test_ref: packages/worker/src/step-host.test.ts
+    test_ref: packages/providers/testing/src/contract.ts
   - id: INV-WF-057
-    rule: "The tools of a turn shall be served to its agent's program on this machine's own address only, for as long as the turn lasts, and to nobody without that turn's token, which shall never be in an argument or a file. The agent shall be allowed these tools and nothing else that it is not allowed without them. When the turn ends, the server and every call under way shall end with it."
+    rule: "The tools of a turn shall be served to its agent's program on this machine's own address only, for as long as the turn lasts, and to nobody without that turn's token, which shall never be in an argument, nor in a file that others can read or that outlives the turn. The agent shall be allowed these tools and nothing else that it is not allowed without them. When the turn ends, the server and every call under way shall end with it."
     enforcement: integration_test
     subsystem: agents
     test_ref: packages/providers/testing/src/contract.ts

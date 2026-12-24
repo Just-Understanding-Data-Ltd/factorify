@@ -4,6 +4,7 @@ import type { SessionConfigOption, SessionUpdate } from "@agentclientprotocol/sd
 import type { ModelInfo, SDKControlInitializeResponse, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderInstance, ProviderSetup } from "@factorify/provider-core";
 import { isAlive } from "@factorify/provider-core/node";
+import { Schema } from "effect";
 import type { AcpPlan, WrittenPlan } from "./acp-plan";
 import type { FakeFile } from "./fake-record";
 import type { TalkPlan } from "./talk-plan";
@@ -41,9 +42,13 @@ export interface StandIn {
   readonly isRunning: () => boolean;
   /** How often it was started or called. */
   readonly starts: () => number;
+  /** The server of its turn's tools, as the agent found it; undefined when it found none. Left out when there is no program to find one. */
+  readonly toolServer?: () => { readonly url: string; readonly token: string } | undefined;
   /** Leaves what an earlier turn on the same machine would have, such as a sign-in that the provider keeps. */
   readonly prepare?: (instance: ProviderInstance) => void;
 }
+
+const decodeServer = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ url: Schema.String, token: Schema.String })));
 
 /** A program at `dir`/`name` that runs a fake with what was written for it: one of those here, or another by its full path. */
 export const program = (dir: string, fake: string, files: Readonly<Partial<Record<FakeFile, string>>>, name = "agent"): StandIn => {
@@ -53,12 +58,13 @@ export const program = (dir: string, fake: string, files: Readonly<Partial<Recor
   writeFileSync(join(dir, "node"), `${process.execPath}\n`);
   symlinkSync(resolve(import.meta.dirname, fake), join(dir, "fake.ts"));
   symlinkSync(join(import.meta.dirname, "fake-agent.sh"), binaryPath);
-  const read = (file: "seen" | "pids") => (existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8") : "");
+  const read = (file: "seen" | "pids" | "server") => (existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8") : "");
   return {
     setup: { binaryPath },
     seen: () => read("seen"),
     starts: () => read("seen").split("\n").filter((line) => line.startsWith('{"args":')).length,
     isRunning: () => read("pids").split("\n").some((pid) => pid !== "" && isAlive(Number(pid))),
+    toolServer: () => read("server").trimEnd().split("\n").filter(Boolean).map((line) => decodeServer(line)).at(-1),
   };
 };
 
@@ -68,11 +74,8 @@ export interface Recording {
   readonly exitCode?: number;
 }
 
-/** What a program that runs once per turn prints in each scene. */
-export type CliRecordings = Readonly<Record<"answers" | "fails" | "is rate limited" | "is signed out", Recording>> & {
-  /** Left out for a program that cannot be given tools. ANSWER stands for what the tool told it. */
-  readonly "uses a tool"?: Recording;
-};
+/** What a program that runs once per turn prints in each scene. When it uses a tool, ANSWER stands for what that told it. */
+export type CliRecordings = Readonly<Record<"answers" | "uses a tool" | "fails" | "is rate limited" | "is signed out", Recording>>;
 
 const GARBAGE = ["\u0000\u0007not json", '{"type":"assistant","message":', "null", "42", '{"type":7,"message":[{}],"result":[],"error":3}', "{}"];
 
@@ -81,7 +84,7 @@ export const cliStandIn =
   (recordings: CliRecordings) =>
   (scene: Scene, dir: string): StandIn => {
     const recording: Recording =
-      scene === "says nothing" ? { lines: [] } : scene === "hangs" || scene === "answers among garbage" ? recordings.answers : (recordings[scene] ?? { lines: [] });
+      scene === "says nothing" ? { lines: [] } : scene === "hangs" || scene === "answers among garbage" ? recordings.answers : recordings[scene];
     const printed = recording.lines.map((line) => JSON.stringify(line));
     return program(dir, "fake-cli.ts", {
       lines: (scene === "answers among garbage" ? printed.flatMap((line) => [...GARBAGE, line]) : printed).map((line) => `${line}\n`).join(""),
@@ -198,7 +201,7 @@ export const acpStandIn =
       ...(scene === "uses a tool" ? { tool: JSON.stringify(GIVEN_TOOL) } : {}),
       plan: JSON.stringify({ ...({
         protocolVersion: 1,
-        capabilities: { loadSession: true },
+        capabilities: { loadSession: true, mcpCapabilities: { http: true } },
         session: {},
         settings: [],
         models: ACP_MODELS,
@@ -208,6 +211,7 @@ export const acpStandIn =
         firstUpdates: [],
         updates: ANSWERING,
         asks: [],
+        toolAsk: { toolCall: { title: `factorify: ${GIVEN_TOOL.name}`, kind: "other" } },
         garbled: false,
         ends: { stopReason: "end_turn" },
         ...PROMPT_ENDS[scene],

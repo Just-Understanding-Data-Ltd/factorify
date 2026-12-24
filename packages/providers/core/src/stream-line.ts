@@ -60,7 +60,7 @@ export const lenient = <S extends Schema.Top & { readonly DecodingServices: neve
 export const classifyToolType = (toolName: string): NormalizedStreamEvent["itemType"] => {
   const lower = toolName.toLowerCase();
   // Its name is its author's choice, and says nothing of its kind.
-  if (lower.startsWith("mcp__")) return "mcp_tool_call";
+  if (lower.startsWith("mcp_")) return "mcp_tool_call";
   if (lower.includes("bash") || lower.includes("command") || lower.includes("shell") || lower.includes("exec")) {
     return "command_execution";
   }
@@ -76,11 +76,12 @@ export const classifyToolType = (toolName: string): NormalizedStreamEvent["itemT
 /** The most that is kept of what came out of one call. */
 const MAX_OUTPUT_CHARS = 20_000;
 
-/** Without its middle when it is very long: how it began and how it ended say most. */
-const shortened = (output: string): string => {
-  const over = output.length - MAX_OUTPUT_CHARS;
+/** Without its middle when it is longer than that: how it began and how it ended say most. */
+export const shortened = (output: string, longest: number): string => {
+  const over = output.length - longest;
   if (over <= 0) return output;
-  return `${output.slice(0, MAX_OUTPUT_CHARS / 2)}\n\n(${over} characters left out)\n\n${output.slice(-MAX_OUTPUT_CHARS / 2)}`;
+  const half = Math.max(1, Math.floor(longest / 2));
+  return `${output.slice(0, half)}\n\n(${over} characters left out)\n\n${output.slice(-half)}`;
 };
 
 /** A tool that an agent calls, or a command that it runs. */
@@ -99,7 +100,7 @@ export interface AgentCall extends Pick<NormalizedStreamEvent, "itemId" | "itemT
  */
 export const callEvent = ({ itemId, itemType, title, ...asked }: AgentCall, status: NormalizedStreamEvent["status"], output = ""): NormalizedStreamEvent => {
   const payloadJson = JSON.stringify(asked);
-  return { itemId, itemType, status, title, detailText: shortened(output), ...(payloadJson === "{}" ? {} : { payloadJson }) };
+  return { itemId, itemType, status, title, detailText: shortened(output, MAX_OUTPUT_CHARS), ...(payloadJson === "{}" ? {} : { payloadJson }) };
 };
 
 const decodeTold = Schema.decodeUnknownOption(

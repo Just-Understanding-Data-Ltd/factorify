@@ -21,8 +21,7 @@ import {
   VerticalRubricSpecSchema,
 } from "@factorify/sdk/factory-settings";
 import { ReviewSettingsSchema, WorkflowSchemasSchema } from "@factorify/sdk/protocol";
-import { choicesSetBy, choose } from "@factorify/sdk/settings";
-import { PROVIDER_CATALOG, settingsForProtocol } from "@factorify/provider-registry/catalog";
+import { choicesSetBy } from "@factorify/sdk/settings";
 import { checkArmAgents } from "./arm-agents";
 import { attempt, inTransaction, isJsonObject, parseJsonObject } from "@factorify/runtime";
 import type { SqliteDb } from "../platform/db/sqlite";
@@ -98,20 +97,9 @@ const readImprove = (
 
 const decodeSupervisor = Schema.decodeUnknownResult(SupervisorSchema);
 
-/** The providers that are set up, as far as it matters which agent each of them runs. */
-type SetUp = ReadonlyArray<Pick<PublicProviderView, "providerId" | "protocol">>;
-
-/** What a factory's `supervisor` holds, or why it cannot be used. A provider that is not known here may be set up later. */
-const readSupervisor = (given: Schema.Json, providers: SetUp): Result.Result<SupervisorSettings, string> =>
-  Result.gen(function* () {
-    const supervisor = yield* Result.mapError(decodeSupervisor(given), ({ message }) => `has an invalid supervisor (${oneLine(message)})`);
-    const { choice } = yield* choose({}, { agent: supervisor.agent });
-    const protocolOf = (id: string) => providers.find(({ providerId }) => providerId === id)?.protocol ?? PROVIDER_CATALOG.find((info) => info.id === id)?.protocol;
-    const protocol = protocolOf(choice.instanceId);
-    if (protocol === undefined || settingsForProtocol(protocol).takesTools) return supervisor;
-    const able = PROVIDER_CATALOG.filter((info) => settingsForProtocol(info.protocol).takesTools).map(({ displayName }) => displayName);
-    return yield* Result.fail(`has a supervisor that asks "${choice.instanceId}", whose agents take no tools. These do: ${able.join(", ")}`);
-  });
+/** What a factory's `supervisor` holds, or why it cannot be used. */
+const readSupervisor = (given: Schema.Json): Result.Result<SupervisorSettings, string> =>
+  Result.mapError(decodeSupervisor(given), ({ message }) => `has an invalid supervisor (${oneLine(message)})`);
 
 /** The arms that their workflows can read, as far as these say what an arm can set, and what to say of the rest. */
 const readableArms = (source: string, factories: FactorifyVerticalPlugin["factories"], arms: FactorifyVerticalPlugin["arms"]) => {
@@ -153,9 +141,9 @@ interface CheckedVertical {
  * it, and a setting that makes no sense is left out, so one typo never hides a whole vertical or stores
  * what cannot be used.
  *
- * `taken` says who has each factory id, and by what each rubric judges. Verticals that are loaded together share it. `providers` are those that are set up.
+ * `taken` says who has each factory id, and by what each rubric judges. Verticals that are loaded together share it.
  */
-export const checkVerticalPlugin = (source: string, candidate: object | undefined, taken = new Map<string, string>(), providers: SetUp = []): CheckedVertical => {
+export const checkVerticalPlugin = (source: string, candidate: object | undefined, taken = new Map<string, string>()): CheckedVertical => {
   const header = decodeHeader(definitionOf(candidate));
   if (Option.isNone(header)) {
     return {
@@ -185,7 +173,7 @@ export const checkVerticalPlugin = (source: string, candidate: object | undefine
         };
         const reward = optIn("reward", (given) => Result.mapError(decodeReward(given), ({ message }) => `has an invalid reward (${message})`), "its arms earn by score alone");
         const improve = optIn("improve", (given) => readImprove(given, core.agents, reward), "nothing will propose improvements to it");
-        const supervisor = optIn("supervisor", (given) => readSupervisor(given, providers), "nobody looks after it");
+        const supervisor = optIn("supervisor", readSupervisor, "nobody looks after it");
         const schemas = optIn("schemas", (given) => Result.mapError(decodeSchemas(given), ({ message }) => `has schemas that cannot be read (${oneLine(message)})`), "what its runs and arms are given is not checked");
         const review = optIn("review", (given) => Result.mapError(decodeReview(given), ({ message }) => `has an invalid review (${message})`), "its review page has the default settings");
         const unit = optIn("unit", (given) => Result.mapError(decodeUnit(given), ({ message }) => `has an invalid unit (${message})`), "its costs are not told for each piece of work");
@@ -346,7 +334,7 @@ const armsOfOthers = (db: SqliteDb, source: string, { arms }: FactorifyVerticalP
     }),
   );
 
-/** `providers` says which models and settings each provider offers, to check the arms and the supervisors with. */
+/** `providers` says which models and settings each provider offers, to check the arms with. */
 export const loadVerticalPluginsFromDir = (
   db: SqliteDb,
   verticalsDir: string,
@@ -361,7 +349,7 @@ export const loadVerticalPluginsFromDir = (
         loaded.push({ ...NOT_LOADED, warnings: [problem], hints: [] });
         continue;
       }
-      const { namedArms, ...checked } = checkVerticalPlugin(source, exported, taken, providers);
+      const { namedArms, ...checked } = checkVerticalPlugin(source, exported, taken);
       const usable = checked.plugin ? yield* withoutUnusableArms(source, checked.plugin, providers) : undefined;
       const warnings = [...checked.warnings, ...(usable?.warnings ?? [])];
       const hints = [...checked.hints, ...(usable ? yield* armsLeftBehind(db, source, usable.plugin, namedArms) : [])];

@@ -93,7 +93,7 @@ export interface AgentAsk extends AgentChoice {
   /** Instead of a thread: the question goes on where the conversation is by now. */
   readonly standing?: StandingConversation;
   readonly timeoutSec?: number;
-  /** Tools of the workflow's own. An agent that cannot be given any fails the step before it is asked. */
+  /** Tools of the workflow's own. */
   readonly tools?: ReadonlyArray<TurnTool>;
 }
 

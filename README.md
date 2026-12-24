@@ -85,7 +85,7 @@ const lookUpPrice = Tool("look_up_price", {
 yield* agent("offer", { agent: Writer, prompt: "Write an offer for A1.", tools: [lookUpPrice] });
 ```
 
-This works with Claude Code, Codex, pi, OpenCode and services with OpenAI's chat API. With [any other agent](docs/WORKFLOWS.md#tools-of-your-own) the step fails and says so.
+This works with [every agent](docs/WORKFLOWS.md#tools-of-your-own).
 
 ## Quick start
 
@@ -171,7 +171,7 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 | Workflows of `effect/workflow`: activities, `Activity.retry`, [timers and signals](docs/WORKFLOWS.md#waiting) for minutes or months, child runs, compensation, versions | Working, with [written rules](docs/tx/design/typed-workflow-invariants.md) |
 | Queues, leases, retries, dead-lettering, cancel, schedules, signed webhooks, CSV import | Working |
 | Agents: Claude Code, Codex, pi and others, with the model, settings and tools chosen per step | Working, through each agent's own login |
-| Agents that T3 Code runs | New, and tried with T3 Code 0.1.16. It reports no tokens or cost, and takes no tools |
+| Agents that T3 Code runs | New, and tried with T3 Code 0.1.16. It reports no tokens or cost |
 | Images, video and sound | ElevenLabs only so far. Other providers need [an adapter](docs/WORKFLOWS.md#images-video-and-sound) |
 | Judges, rework and human review | Working. [When a run waits for you](docs/WORKFLOWS.md#asking-a-person) is your choice for each factory: always, below a score, or never. A score is optional, and [can be recorded after the run](docs/WORKFLOWS.md#rewarding-what-happened-afterwards) |
 | [Review pages of your own](docs/WORKFLOWS.md#a-review-page-of-your-own), one per factory or per review, written with Effect UI | Working. What people say on any of them is kept in one list |

@@ -25,7 +25,7 @@ export const openCodeAgent: AcpAgent = {
   info: openCodeInfo,
   bin: "opencode",
   args: ["acp"],
-  tools: true,
+  tools: { by: "settings" },
   homeVariable: undefined,
   safeguards: [],
   signIn: {

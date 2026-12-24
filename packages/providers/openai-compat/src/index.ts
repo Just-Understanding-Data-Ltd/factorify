@@ -4,9 +4,11 @@ import {
   type AgentProvider,
   eventData,
   makeTurnLog,
+  MAX_ROUNDS,
   messageEvent,
   millicentsOf,
   modelsPerInstance,
+  neverAnswered,
   type OptionDescriptor,
   type ProviderModel,
   type ProviderSetup,
@@ -139,9 +141,6 @@ const listModels = (setup: ProviderSetup): Effect.Effect<ReadonlyArray<ProviderM
     }),
   ).pipe(Effect.timeoutOrElse({ duration: "20 seconds", orElse: () => Effect.fail(turnFailure("timed_out", "The service took too long to list its models")) }));
 
-/** A model that calls tools for ever is stopped here. */
-const MAX_ROUNDS = 50;
-
 /** One streamed answer to the whole conversation: what the model said, and the tools it wants called before it goes on. */
 const askOnce = (request: TurnRequest, settings: TurnSettings, signal: AbortSignal, log: TurnLog, messages: ReadonlyArray<Schema.JsonObject>) =>
   Effect.gen(function* () {
@@ -211,7 +210,7 @@ const ask = (request: TurnRequest, settings: TurnSettings, signal: AbortSignal):
       }
       messages.push(...(yield* answerCalls(request, log, round, said, calls)));
     }
-    return yield* turnFailure("failed", `The model was still calling tools after ${MAX_ROUNDS} answers`, log.facts());
+    return yield* neverAnswered(log);
   });
 
 const models = modelsPerInstance(({ setup }) => listModels(setup));
@@ -220,7 +219,7 @@ const fallbackOptions = [effortOption(REASONING_LEVELS)];
 
 export const openAiCompatProvider: AgentProvider = {
   info: openAiCompatInfo,
-  capabilities: { resume: false, fork: false, tools: true },
+  capabilities: { resume: false, fork: false },
   // Without an address or a key there is nowhere this conversation was meant to go.
   missingSetup: ({ baseUrl, apiKey }) => (baseUrl || apiKey ? undefined : "it has no base URL or API key"),
   // There is no program to look for: a service can be called from any machine.

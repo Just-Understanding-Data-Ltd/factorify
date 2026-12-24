@@ -53,23 +53,21 @@ export interface ProviderSettings {
   readonly takesApiKey: boolean;
   /** False for a service that has no accounts to sign in to, only keys. */
   readonly takesSignIn: boolean;
-  /** Whether its agents can use the tools that a workflow lends them. */
-  readonly takesTools: boolean;
   /** Where it keeps its account and settings, unless it is told of another folder. Absent when it takes no other. */
   readonly settingsFolder?: string;
 }
 
-const EITHER: ProviderSettings = { takesApiKey: true, takesSignIn: true, takesTools: true };
+const EITHER: ProviderSettings = { takesApiKey: true, takesSignIn: true };
 
 const SETTINGS: Readonly<Record<ProviderId, ProviderSettings>> = {
   claude: { ...EITHER, settingsFolder: "~/.claude" },
   codex: { ...EITHER, settingsFolder: "~/.codex" },
-  agy: { ...EITHER, takesTools: false },
+  agy: EITHER,
   pi: { ...EITHER, settingsFolder: "~/.pi/agent" },
-  cursor: { ...EITHER, takesTools: false, settingsFolder: "~/.cursor" },
-  kiro: { ...EITHER, takesTools: false, settingsFolder: "~/.kiro" },
+  cursor: { ...EITHER, settingsFolder: "~/.cursor" },
+  kiro: { ...EITHER, settingsFolder: "~/.kiro" },
   opencode: { ...EITHER, takesApiKey: false },
-  t3: { takesApiKey: false, takesSignIn: true, takesTools: false, settingsFolder: "~/.t3" },
+  t3: { ...EITHER, takesApiKey: false, settingsFolder: "~/.t3" },
   "openai-compat": { ...EITHER, takesSignIn: false },
 };
 

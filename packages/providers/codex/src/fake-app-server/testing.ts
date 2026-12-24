@@ -115,7 +115,8 @@ const startTurn = (id: RequestId) => {
   tellOfOthers();
   if (plan.litters) startStubbornHelper();
   for (const [index, method] of plan.asks.entries()) write({ id: `ask-${index}`, method, params: { threadId, turnId: TURN } });
-  if (written("tool") !== undefined) void answerOfTool().then(finish);
+  const told = answerOfTool();
+  if (written("tool") !== undefined) void told.then(finish);
   else if (plan.asks.length === 0) finish();
   if (plan.hasty) answer();
 };

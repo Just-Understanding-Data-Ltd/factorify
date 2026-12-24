@@ -182,7 +182,7 @@ const decodeAuthStatus = Schema.decodeUnknownOption(
 
 export const claudeProvider = programProvider({
   info: claudeInfo,
-  capabilities: { resume: true, fork: true, tools: true },
+  capabilities: { resume: true, fork: true },
   bin: BIN,
   homeVariable: HOME_VARIABLE,
   chosenModel: nameOf,
