@@ -62,7 +62,7 @@ const checkVerticals = Effect.fnUntraced(function* (folder: string) {
     return { name, holds: kinds.flatMap(([kind, all = []]) => all.map(({ id }) => `${kind} ${id}`)), problems: warnings, hints };
   });
   /** Folders that are no vertical, though they may have been meant as one. */
-  const others = foldersWithoutPlugin(folder).map(({ source, hint }): Vertical => ({ name: nameOf(source), holds: [], problems: [], hints: [hint] }));
+  const others = foldersWithoutPlugin(folder).map(({ hint }) => `! ${hint}`);
   return { found, others };
 });
 
@@ -94,8 +94,7 @@ export const verticals: Command = {
     const exitCode = clash !== undefined || found.some(({ problems }) => problems.length > 0) ? 1 : 0;
     // Without the others: an update refuses when a vertical that is new to it holds nothing.
     if (switches.has("json")) return printed(encodeAnswer({ verticals: found, workflows }), exitCode);
-    const all = [...found, ...others];
-    if (all.length === 0) return printed(`There is no vertical in ${folder}.`);
-    return printed([...all.flatMap(describe), ...(clash === undefined ? [] : [`!! ${clash}`])].join("\n"), exitCode);
+    if (found.length + others.length === 0) return printed(`There is no vertical in ${folder}.`);
+    return printed([...found.flatMap(describe), ...others, ...(clash === undefined ? [] : [`!! ${clash}`])].join("\n"), exitCode);
   }),
 };

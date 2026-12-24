@@ -2,9 +2,10 @@
 import { dirname, join } from "node:path";
 import { counted } from "@factorify/application/control-plane/schemas";
 import { Effect, FileSystem } from "effect";
-import { refuse } from "../commands/command";
+import { type CommandContext, refuse } from "../commands/command";
 import { isThere, removeFile, writeFile } from "./files";
 import { answerOf, type Machine, mustRun } from "./machine";
+import { VERTICALS_DIR, verticalsOf } from "./processes";
 
 interface Checkout {
   /** The commit it is at. */
@@ -138,14 +139,14 @@ export const oneAtATime = <A, E, R>(machine: Machine, update: Effect.Effect<A, E
 };
 
 /** The pnpm that the checkout names, through corepack. Newer versions of Node come without that. */
-const pnpm = Effect.fnUntraced(function* (machine: Machine, what: string, ...args: ReadonlyArray<string>) {
+const pnpm = Effect.fnUntraced(function* (machine: Machine, what: string, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) {
   // In CI pnpm asks nothing, and nobody would answer here either.
-  const options = { cwd: machine.checkout, env: { CI: "true", COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" } };
+  const options = { cwd: machine.checkout, env: { CI: "true", COREPACK_ENABLE_DOWNLOAD_PROMPT: "0", ...env } };
   const ran = yield* machine.run("corepack", ["pnpm", ...args], options);
   return yield* ran.exitCode === 127 ? mustRun(machine, what, "pnpm", args, options) : answerOf(what, ran);
 });
 
-export const installPackages = (machine: Machine) => pnpm(machine, "Installing the packages", "install", "--frozen-lockfile");
+export const installPackages = (machine: Machine) => pnpm(machine, "Installing the packages", ["install", "--frozen-lockfile"]);
 
 const PAGE = "apps/workbench/dist";
 /** Where the next page waits, and the last one goes. Git ignores both. */
@@ -154,9 +155,13 @@ const LAST_PAGE = ".factorify/last-page";
 
 export const isPageBuilt = (machine: Machine) => isThere(join(machine.checkout, PAGE, "index.html"));
 
-/** Builds the workbench's page aside: the one that is shown stays whole until `usePage`. */
-export const buildPage = (machine: Machine) =>
-  pnpm(machine, "Building the workbench's page", "--filter", "@factorify/workbench", "build", "--outDir", join(machine.checkout, NEXT_PAGE), "--emptyOutDir");
+/** Builds the workbench's page aside, with the review pages of this folder of verticals: the one that is shown stays whole until `usePage`. */
+export const buildPage = Effect.fnUntraced(function* ({ machine, print }: Pick<CommandContext, "machine" | "print">, verticals: string) {
+  const what = "Building the workbench's page";
+  print(verticals === verticalsOf(machine.checkout, {}) ? what : `${what}, with the review pages in ${verticals}`);
+  const build = ["--filter", "@factorify/workbench", "build", "--outDir", join(machine.checkout, NEXT_PAGE), "--emptyOutDir"];
+  return yield* pnpm(machine, what, build, { [VERTICALS_DIR]: verticals });
+});
 
 /** Shows the page that `buildPage` built. */
 export const usePage = (machine: Machine) =>

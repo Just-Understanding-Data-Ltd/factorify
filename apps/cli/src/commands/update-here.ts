@@ -126,8 +126,8 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
   const { machine, print } = context;
   const isPatient = !line.switches.has("now");
   yield* noteVerticals(machine, namesIn(line.values.get("verticals")));
-  const { target, version, next, changed, cutOff, pageBuilt, fresh, parts, folders, stopped, others, databases, unknown } = yield* look(context, line);
   const own = ownVerticals(machine);
+  const { target, version, next, changed, cutOff, pageBuilt, fresh, parts, folders, pages: [page = own, ...unshown], stopped, others, databases, unknown } = yield* look(context, line);
   if (changed.length > 0) {
     return yield* refuse(`These files in ${machine.checkout} have changes, which an update would lose. Commit them or undo them first:\n${changed.map((file) => `  ${file}`).join("\n")}`);
   }
@@ -229,8 +229,8 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
     if (isNew) yield* moveTo(machine, target.commit);
     print("Installing the packages");
     yield* installPackages(machine);
-    print("Building the workbench's page");
-    yield* buildPage(machine);
+    yield* buildPage(context, page);
+    for (const folder of unshown) print(`  It goes without those in ${folder}: a checkout has one page, and another control plane takes its verticals from there`);
     const workflows = new Map<string, ReadonlyArray<string> | undefined>();
     for (const one of tried) {
       print(`Checking the verticals${one.folder === own ? "" : ` in ${one.folder}`}`);

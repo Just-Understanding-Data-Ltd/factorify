@@ -12,7 +12,7 @@ if (existsSync(devEnv)) process.loadEnvFile(devEnv);
 const controlPlane = `http://127.0.0.1:${process.env["FACTORIFY_PORT"] ?? "4310"}`;
 
 // The verticals bring the pages their runs are reviewed on (src/features/review/review-pages.ts). A linked worktree has links to the private ones.
-const verticals = resolve(repo, process.env["FACTORIFY_VERTICALS_DIR"] ?? "verticals");
+const verticals = resolve(repo, process.env["FACTORIFY_VERTICALS_DIR"] || "verticals");
 const linkedTo = (existsSync(verticals) ? readdirSync(verticals) : [])
   .map((name) => join(verticals, name))
   .filter((path) => existsSync(path))
