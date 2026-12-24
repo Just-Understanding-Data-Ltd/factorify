@@ -143,6 +143,8 @@ describe("a factory that its supervisor stops", () => {
     yield* again.step("polish");
     expect(yield* again.finish()).toBe("passed");
 
+    // Entries of one instant come in any order.
+    later(1000);
     expect(yield* startIt()).toMatchObject({ changed: "The captions are split at their pauses", trialRunId: "faulty" });
     expect((yield* t.claim())?.id).toBe("next");
     const [entry] = yield* t.deps.auditLog.page({ limit: 1 });
