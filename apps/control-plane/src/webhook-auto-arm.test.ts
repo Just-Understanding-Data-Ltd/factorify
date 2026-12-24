@@ -1,35 +1,19 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { signWebhookPayload } from "@domains/factories/testing";
-import { addFactories, boot, postJson, readJson, WebhookCreated } from "./testing";
+import { addArms, addFactories, boot, deliver, postJson, readJson, WebhookCreated } from "./testing";
 
 describe("webhook runs with arm=auto", () => {
   // By raw reward totals the arm with the most trials would always win.
   it("arm=auto samples arms like schedules do instead of picking the largest reward total", async () => {
     const { srv, base } = await boot({ dbPath: ":memory:" });
     await addFactories(srv.db, "auto-fac");
-    srv.db.raw
-      .prepare(
-        `INSERT INTO bandit_arms (id, factory_id, slug, status, trials, reward_sum, config_json, updated_at)
-         VALUES ('arm-many', 'auto-fac', 'many', 'active', 100, 50, '{}', datetime('now')),
-                ('arm-good', 'auto-fac', 'good', 'active', 20, 19, '{}', datetime('now'))`,
-      )
-      .run();
+    addArms(srv.db, "auto-fac", { id: "arm-many", trials: 100, reward: 50 }, { id: "arm-good", trials: 20, reward: 19 });
     const created = await postJson(`${base}/v1/webhooks`, { name: "Auto Hook", factoryId: "auto-fac", queueId: "default", armId: "auto" });
     expect(created.status).toBe(201);
-    const { trigger, signingSecretOnce } = await readJson(created, WebhookCreated);
+    const hook = await readJson(created, WebhookCreated);
     const arms: Array<string> = [];
     for (let i = 0; i < 20; i += 1) {
-      const body = JSON.stringify({ title: `Topic ${i}` });
-      const res = await fetch(`${base}${trigger.ingestPath}`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-factorify-signature": signWebhookPayload(body, signingSecretOnce),
-          "x-delivery-id": `auto-${i}`,
-        },
-        body,
-      });
+      const res = await deliver(base, hook, { title: `Topic ${i}` }, { "x-delivery-id": `auto-${i}` });
       expect(res.status).toBe(201);
       const { runId } = await readJson(res, Schema.Struct({ runId: Schema.String }));
       const row = srv.db.raw.prepare("SELECT arm_id FROM factory_runs WHERE id = ?").get(runId);

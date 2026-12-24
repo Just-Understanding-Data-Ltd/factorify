@@ -4,16 +4,11 @@ import { createConnection } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fakeR2Config, interceptFetch } from "@factorify/testing/testing";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { boot } from "./testing";
+import { addFilmInR2, boot } from "./testing";
 
 it("lets go of a film in R2 whose player has gone before R2 answered, as each seek does", async () => {
   const { srv, base } = await boot({ r2Config: fakeR2Config });
-  srv.db.raw
-    .prepare(
-      `INSERT INTO artifacts (id, run_id, filename, mime_type, backend, storage_key, uri, sha256, bytes, created_at)
-       VALUES ('a1', 'run-r2', 'final.mp4', 'video/mp4', 'cloudflare-r2', 'runs/run-r2/final.mp4', 'r2://media/runs/run-r2/final.mp4', 'x', 100, '2026-12-21T00:00:00Z')`,
-    )
-    .run();
+  addFilmInR2(srv.db, "run-r2", "final.mp4");
   let [asked, letGo] = [false, false];
   const film = new ReadableStream({ pull: (stream) => stream.enqueue(new Uint8Array(64 * 1024)), cancel: () => void (letGo = true) });
   interceptFetch((url) => {

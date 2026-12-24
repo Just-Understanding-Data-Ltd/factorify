@@ -11,7 +11,7 @@ import type { Machine } from "../machine/machine";
 import type { Settings } from "../machine/processes";
 import { readServiceFile } from "../machine/service-files";
 import { factorifyRemote, freePort, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
-import { inAMoment, open } from "./testing";
+import { cliOn, inAMoment, open } from "./testing";
 
 const PLANE = "factorify-control-plane.service";
 const WORKER_TOKEN = "worker-token-of-this-test";
@@ -80,17 +80,7 @@ const setup = async ({ env = {}, about = {}, programs = {} }: Setup = {}) => {
       ...programs,
     },
   );
-  const running = (...argv: ReadonlyArray<string>) => {
-    const stopping = new AbortController();
-    const lines: Array<string> = [];
-    const shell = { PATH: `${folder}/node_modules/.bin:/usr/local/bin:/usr/bin:/usr/local/bin`, ...env };
-    const done = runFactorifyCli(argv, { machine, env: shell, print: (line) => void lines.push(line), stop: stopping.signal });
-    return { lines, done, stop: () => stopping.abort() };
-  };
-  const cli = async (...argv: ReadonlyArray<string>) => {
-    const { lines, done } = running(...argv);
-    return { ...(await done), lines };
-  };
+  const { running, cli } = cliOn(machine, { PATH: `${folder}/node_modules/.bin:/usr/local/bin:/usr/bin:/usr/local/bin`, ...env });
   const at = (path: string) => join(machine.home, path);
   const read = (path: string) => readFileSync(at(path), "utf8");
   /** Every file in this machine's home folder. */

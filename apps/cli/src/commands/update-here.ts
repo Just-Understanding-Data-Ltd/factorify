@@ -10,7 +10,7 @@ import { serviceManager } from "../machine/services";
 import { type CommandContext, printed, refuse } from "./command";
 import { describeFleet } from "./status";
 import { forgetVerticals, isCurrent, look, namesIn, noteVerticals, type Part } from "./update-check";
-import { askVerticals, clashOf, readVerticals, readWorkflows, type Vertical } from "./verticals";
+import { askVerticals, clashOf, type Vertical } from "./verticals";
 
 /**
  * Refuses when a vertical lost something since `before`, when one of `fresh`, which were just changed, has any problem, or
@@ -18,14 +18,13 @@ import { askVerticals, clashOf, readVerticals, readWorkflows, type Vertical } fr
  * version does not say.
  */
 const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: CommandContext, before: ReadonlyArray<Vertical> | undefined, fresh: ReadonlyArray<string>, restartsWorker: boolean) {
-  const ran = yield* askVerticals(machine);
-  const now = readVerticals(ran.stdout);
-  if (now === undefined) {
+  const { ran, answer } = yield* askVerticals(machine);
+  if (answer === undefined) {
     if (ran.exitCode !== 2) return yield* refuse(`The new version does not start:\n${lastWords(ran)}`);
     print("  This version cannot check them");
     return undefined;
   }
-  for (const { name, holds, problems, hints = [] } of now) {
+  for (const { name, holds, problems, hints = [] } of answer.verticals) {
     const earlier = before?.find((vertical) => vertical.name === name);
     const lost = earlier === undefined ? (holds.length === 0 ? ["anything"] : []) : earlier.holds.filter((item) => !holds.includes(item));
     const words = problems.map((problem) => `  ${problem}`).join("\n");
@@ -34,7 +33,7 @@ const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: Comman
     if (problems.length > 0) print(words);
     for (const hint of hints) print(`  ${hint}`);
   }
-  const workflows = readWorkflows(ran.stdout);
+  const { workflows } = answer;
   const clash = clashOf(workflows ?? []);
   if (clash !== undefined && restartsWorker) return yield* refuse(clash);
   if (clash !== undefined) print(`  ${clash}`);
@@ -115,7 +114,7 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
   const restarts = line.values.has("services") || fresh.length > 0 || cutOff ? parts : parts.filter((part) => !isCurrent(part));
   if (!isNew && pageBuilt && restarts.length === 0) {
     // The code is what it was, so whatever else does not load did not load before either.
-    if (fresh.length > 0) yield* compareVerticals(context, readVerticals((yield* askVerticals(machine)).stdout), fresh, false);
+    if (fresh.length > 0) yield* compareVerticals(context, (yield* askVerticals(machine)).answer?.verticals, fresh, false);
     yield* forgetVerticals(machine);
     return printed([`Nothing is new: this is ${version}.`, ...(yield* describeFleets(parts))].join("\n"));
   }
@@ -149,7 +148,7 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
           ]
         : [`That keeps the database as it is. The copy from before this update: ${listed(copies)}`]),
   ];
-  const before = readVerticals((yield* askVerticals(machine)).stdout);
+  const before = (yield* askVerticals(machine)).answer?.verticals;
   const prepare = Effect.gen(function* () {
     if (isNew) yield* moveTo(machine, target.commit);
     print("Installing the packages");

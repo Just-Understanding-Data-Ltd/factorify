@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
 import { runProgram, type RunOptions } from "../machine/machine";
 import { factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
+import { cliOn } from "./testing";
 
 // Each test clones checkouts and starts services, which a busy machine takes a while over.
 vi.setConfig({ testTimeout: 30_000 });
@@ -72,17 +73,7 @@ const setup = (settings = "") => {
     ".config/factorify/config.toml":
       settings || ['[[machines]]\nname = "studio"\nssh = "me@studio"\nfolder = "~/factorify"\nverticals = ["my-work"]', '[[machines]]\nname = "attic"\nssh = "attic"\nfolder = "~/factorify/"'].join("\n\n"),
   });
-  /** The command under way: what it printed so far, and how it ends. */
-  const updating = (...args: ReadonlyArray<string>) => {
-    const stopping = new AbortController();
-    const lines: Array<string> = [];
-    const done = runFactorifyCli(["update", "--all", ...args], { machine, env: {}, print: (text) => void lines.push(text), stop: stopping.signal });
-    return { lines, done, stop: () => stopping.abort() };
-  };
-  const update = async (...args: ReadonlyArray<string>) => {
-    const { lines, done } = updating(...args);
-    return { ...(await done), lines };
-  };
+  const { running: updating, cli: update } = cliOn(machine, {}, "update", "--all");
   return { ...remote, machine, ran, updating, update, studio, attic, reached, verticals, line };
 };
 

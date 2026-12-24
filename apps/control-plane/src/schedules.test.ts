@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { addFactories, boot, postJson, readJson, ScheduleCreated } from "./testing";
+import { addArms, addFactories, boot, postJson, readJson, ScheduleCreated } from "./testing";
 
 const ScheduleTriggered = Schema.Struct({ outcome: Schema.String, createdRunIds: Schema.Array(Schema.String) });
 
@@ -111,14 +111,7 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
   it("spreads an auto batch across the factory's active arms", async () => {
     const { srv, base } = await boot();
     await addFactories(srv.db, "batch-fac");
-    srv.db.raw
-      .prepare(
-        `INSERT INTO bandit_arms (id, factory_id, slug, status, trials, reward_sum, config_json, updated_at)
-         VALUES ('arm-a', 'batch-fac', 'a', 'active', 0, 0, '{}', datetime('now')),
-                ('arm-b', 'batch-fac', 'b', 'active', 0, 0, '{}', datetime('now')),
-                ('arm-c', 'batch-fac', 'c', 'active', 0, 0, '{}', datetime('now'))`,
-      )
-      .run();
+    addArms(srv.db, "batch-fac", { id: "arm-a" }, { id: "arm-b" }, { id: "arm-c" });
     const created = await postJson(`${base}/v1/schedules`, {
       name: "Batch Auto",
       factoryId: "batch-fac",

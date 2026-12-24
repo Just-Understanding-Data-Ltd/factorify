@@ -1,9 +1,8 @@
 import { request as httpRequest } from "node:http";
-import { signWebhookPayload } from "@domains/factories/testing";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeFactoryEventEnvelope } from "@factorify/application/control-plane/worker";
-import { boot, postJson, readJson, WebhookCreated } from "./testing";
+import { boot, deliver, postJson, readJson, WebhookCreated } from "./testing";
 
 const start = (workerBearerToken?: string) =>
   boot({ dbPath: ":memory:", ...(workerBearerToken ? { workerBearerToken } : {}) });
@@ -120,13 +119,7 @@ describe("control-plane request pipeline", () => {
   it("takes a webhook delivery whatever Origin its sender names, as its signature says who it is from", async () => {
     const { base } = await start();
     const made = await postJson(`${base}/v1/webhooks`, { name: "Hook", factoryId: "example-editorial", queueId: "default" });
-    const { trigger, signingSecretOnce } = await readJson(made, WebhookCreated);
-    const body = JSON.stringify({ title: "From afar" });
-    const sent = await fetch(`${base}${trigger.ingestPath}`, {
-      method: "POST",
-      headers: { Origin: "https://cms.example", "x-factorify-signature": signWebhookPayload(body, signingSecretOnce) },
-      body,
-    });
+    const sent = await deliver(base, await readJson(made, WebhookCreated), { title: "From afar" }, { Origin: "https://cms.example" });
     expect(sent.status).toBe(201);
   });
 

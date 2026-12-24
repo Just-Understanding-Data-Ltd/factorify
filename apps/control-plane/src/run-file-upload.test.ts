@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fakeR2Config, interceptFetch, must, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { boot as bootPlane, readJson, Refused } from "./testing";
+import { addFilmInR2, boot as bootPlane, readJson, Refused } from "./testing";
 
 const token = "worker-secret-token";
 const Stored = Schema.Struct({ uri: Schema.String, sha256: Schema.String, mimeType: Schema.String, bytes: Schema.Number });
@@ -256,13 +256,8 @@ describe("files a worker sends for a run it holds", () => {
   }, 15_000);
 
   it("answers with an error of the server, which a worker tries again on, when a file is in R2 and it has no R2 settings", async () => {
-    const { base, raw } = await boot();
-    raw
-      .prepare(
-        `INSERT INTO artifacts (id, run_id, filename, mime_type, backend, storage_key, uri, sha256, bytes, created_at)
-         VALUES ('a1', 'run_child', 'clip.mp4', 'video/mp4', 'cloudflare-r2', 'runs/run_child/attempt-1/clip.mp4', 'r2://media/runs/run_child/attempt-1/clip.mp4', 'x', 1, '2026-12-21T00:00:00Z')`,
-      )
-      .run();
+    const { base, srv } = await boot();
+    addFilmInR2(srv.db, "run_child", "clip.mp4", "runs/run_child/attempt-1/clip.mp4");
     const uri = "file:///artifacts/run_child/attempt-1/clip.mp4";
     for (const answer of [
       await fetch(`${base}/v1/workers/w1/runs/run_a/published-file?${new URLSearchParams({ attempt: "2", uri })}`, { headers: { Authorization: `Bearer ${token}` } }),

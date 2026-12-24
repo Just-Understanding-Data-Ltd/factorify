@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { tempDir, writeFiles } from "@factorify/testing/testing";
 import { expect, it } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
-import { readVerticals, readWorkflows } from "./verticals";
+import { readAnswer } from "./verticals";
 
 const plugin = (id: string, more: object = {}) =>
   `export const plugin = ${JSON.stringify({
@@ -25,13 +25,13 @@ it("says what each vertical holds, and ends with 0 when all of them load", async
     stderr: "",
   });
   const { stdout } = await runFactorifyCli(["verticals", "--folder", folder, "--json"]);
-  expect(readVerticals(`something that a vertical prints\n${stdout}`)).toEqual([{ name: "news", holds: ["factory news-films", "rubric rb"], problems: [], hints: [] }]);
+  expect(readAnswer(`something that a vertical prints\n${stdout}`)?.verticals).toEqual([{ name: "news", holds: ["factory news-films", "rubric rb"], problems: [], hints: [] }]);
 });
 
 it("lists every workflow that a worker with them has, its own included", async () => {
   const { stdout } = await runFactorifyCli(["verticals", "--folder", fileURLToPath(new URL("../test-verticals", import.meta.url)), "--json"]);
-  expect(readWorkflows(stdout)).toEqual(["crash@1", "page@1", "factorify-gepa@1"]);
-  expect(readWorkflows('{"verticals":[]}')).toBeUndefined();
+  expect(readAnswer(stdout)?.workflows).toEqual(["crash@1", "page@1", "factorify-gepa@1"]);
+  expect(readAnswer('{"verticals":[]}')?.workflows).toBeUndefined();
 });
 
 it("ends with 1 when one does not load, or something in it has to be left out, and says why", async () => {
@@ -52,7 +52,7 @@ it("ends with 1 when one does not load, or something in it has to be left out, a
   ]);
   const json = await runFactorifyCli(["verticals", "--json"], { env });
   expect(json.exitCode).toBe(1);
-  expect(readVerticals(json.stdout)?.map(({ name, holds }) => [name, holds])).toEqual([["broken", []], ["empty", []], ["half", ["rubric rb"]]]);
+  expect(readAnswer(json.stdout)?.verticals.map(({ name, holds }) => [name, holds])).toEqual([["broken", []], ["empty", []], ["half", ["rubric rb"]]]);
 });
 
 it("ends with 0 when something in one works but is likely a mistake, which it says all the same", async () => {
@@ -62,7 +62,7 @@ it("ends with 0 when something in one works but is likely a mistake, which it sa
   expect(exitCode).toBe(0);
   expect(stdout).toContain('\n  ! verticals/b: "Films" has the id "news-films", which "Films" in verticals/a has too.');
   // An older version does not speak of hints.
-  expect(readVerticals('{"verticals":[{"name":"news","holds":[],"problems":[]}]}')).toEqual([{ name: "news", holds: [], problems: [] }]);
+  expect(readAnswer('{"verticals":[{"name":"news","holds":[],"problems":[]}]}')?.verticals).toEqual([{ name: "news", holds: [], problems: [] }]);
 });
 
 it("ends with 1 when two of them have a workflow of one name and version, as a copy of the example has: no worker starts with these", async () => {
@@ -84,6 +84,6 @@ it("says so when there is none, or no such folder", async () => {
 });
 
 it("cannot be read from what is not its answer", () => {
-  expect(readVerticals("")).toBeUndefined();
-  expect(readVerticals("SyntaxError: Unexpected token\n    at main")).toBeUndefined();
+  expect(readAnswer("")).toBeUndefined();
+  expect(readAnswer("SyntaxError: Unexpected token\n    at main")).toBeUndefined();
 });

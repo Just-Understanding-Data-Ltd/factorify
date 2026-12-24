@@ -2,11 +2,10 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
-import { signWebhookPayload } from "@domains/factories/testing";
 import { describe, expect, it } from "vitest";
 import { sweepControlPlane } from "@factorify/application/control-plane";
 import { fakeR2Config, interceptFetch, must, tempDir } from "@factorify/testing/testing";
-import { addFactories, articleWorker, boot as bootPlane, Enqueued, postJson, readJson, Refused, WebhookCreated } from "./testing";
+import { addArms, addFactories, addFilmInR2, articleWorker, boot as bootPlane, deliver, Enqueued, postJson, pushRun, readJson, Refused, WebhookCreated } from "./testing";
 
 const OPERATOR_TOKEN = "operator-token-for-tests";
 const TOKEN = "sweep-worker-token-0123456789abcdef";
@@ -28,11 +27,11 @@ describe("control plane security regressions", () => {
     return boot(dir);
   };
 
-  /** Register worker w1, push one example run and claim it, so the run is running on w1. `more` can name another factory, or an arm. */
-  const claimRun = async (base: string, runId: string, more: object = {}) => {
+  /** Register worker w1, push one example run and claim it, so the run is running on w1. */
+  const claimRun = async (base: string, runId: string, more?: object) => {
     const worker = articleWorker(base, "w1", TOKEN);
     expect((await worker.register()).status).toBe(200);
-    expect((await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", ...more, items: [{ runId, title: runId, payloadJson: "{}" }] })).status).toBe(200);
+    expect((await pushRun(base, runId, more)).status).toBe(200);
     expect(await worker.claim()).toMatchObject({ id: runId, attempts: 1 });
     return worker;
   };
@@ -77,12 +76,7 @@ describe("control plane security regressions", () => {
 
   it("a judge's score is bounded before it becomes arm reward", async () => {
     const { base, srv } = await boot();
-    srv.db.raw
-      .prepare(
-        `INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at)
-         VALUES ('arm-bounded', 'example-editorial', 'bounded', 'active', '{}', datetime('now'))`,
-      )
-      .run();
+    addArms(srv.db, "example-editorial", { id: "arm-bounded" });
     const worker = await claimRun(base, "run_high_score", { armId: "arm-bounded" });
     expect(await worker.finish("run_high_score", 1, { score: 250 })).toEqual({ status: "passed" });
     const arm = Schema.decodeUnknownSync(Schema.Struct({ trials: Schema.Number, reward_sum: Schema.Number }))(
@@ -94,13 +88,8 @@ describe("control plane security regressions", () => {
   it("a child run keeps its payload and does not credit another factory's arm", async () => {
     const { base, srv } = await boot();
     await addFactories(srv.db, "other-fac");
-    srv.db.raw
-      .prepare(
-        `INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at)
-         VALUES ('arm-parent', 'example-editorial', 'parent-arm', 'active', '{}', datetime('now'))`,
-      )
-      .run();
-    await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", armId: "arm-parent", items: [{ runId: "run_parent_x", title: "Parent", payloadJson: "{}" }] });
+    addArms(srv.db, "example-editorial", { id: "arm-parent" });
+    await pushRun(base, "run_parent_x", { armId: "arm-parent" });
     const spawned = await postJson(`${base}/v1/runs/run_parent_x/children`, { parentStageId: "script", factoryId: "other-fac", title: "Slides", payloadJson: '{"slideCount":6}', runId: "run_child_x" });
     expect(spawned.status).toBe(201);
     const child = Schema.decodeUnknownSync(
@@ -198,7 +187,7 @@ describe("control plane security regressions", () => {
     const { base } = await boot(dir);
     const worker = await claimRun(base, "run_cap_1");
     expect(await worker.finish("run_cap_1", 1, { costMillicents: 1200, providerId: "elevenlabs" })).toEqual({ status: "passed" });
-    await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", items: [{ runId: "run_cap_2", title: "run_cap_2", payloadJson: "{}" }] });
+    await pushRun(base, "run_cap_2");
     expect(await worker.claim()).toBeNull();
   });
 
@@ -250,17 +239,7 @@ describe("control plane security regressions", () => {
 
     const created = await create("hook-fac");
     expect(created.status).toBe(201);
-    const { trigger, signingSecretOnce } = await readJson(created, WebhookCreated);
-    const body = JSON.stringify({ title: "From the CMS" });
-    const ingest = await fetch(`${base}${trigger.ingestPath}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-factorify-signature": signWebhookPayload(body, signingSecretOnce),
-        "x-delivery-id": "dlv-1",
-      },
-      body,
-    });
+    const ingest = await deliver(base, await readJson(created, WebhookCreated), { title: "From the CMS" }, { "x-delivery-id": "dlv-1" });
     expect(ingest.status).toBe(201);
     const { runId } = await readJson(ingest, Schema.Struct({ runId: Schema.String }));
 
@@ -315,13 +294,9 @@ describe("control plane security regressions", () => {
   // A repeat with the same input returns the child it made (INV-DUR-024).
   it("a child run id is validated like a pushed one, and a repeated id with another input is a conflict", async () => {
     const { base } = await boot();
-    const pushed = await fetch(`${base}/v1/queues/default/push-csv?factoryId=example-editorial`, {
-      method: "POST",
-      body: "title\nParent\n",
-    });
-    const [parentId] = (await readJson(pushed, Enqueued)).enqueued;
+    await pushRun(base, "run_parent");
     const spawn = (runId: string, title = "Child") =>
-      postJson(`${base}/v1/runs/${parentId}/children`, { parentStageId: "script", factoryId: "example-editorial", title, payloadJson: "{}", runId });
+      postJson(`${base}/v1/runs/run_parent/children`, { parentStageId: "script", factoryId: "example-editorial", title, payloadJson: "{}", runId });
     expect((await spawn("../escape")).status).toBe(400);
     expect((await spawn("child_1")).status).toBe(201);
     expect((await spawn("child_1")).status).toBe(201);
@@ -332,21 +307,17 @@ describe("control plane security regressions", () => {
   // worker then runs as an agent instruction) or stream items to any run.
   it("only the worker can write run messages and stream items", async () => {
     const { base } = await boot();
-    const pushed = await fetch(`${base}/v1/queues/default/push-csv?factoryId=example-editorial`, {
-      method: "POST",
-      body: "title\nGuarded\n",
-    });
-    const [runId] = (await readJson(pushed, Enqueued)).enqueued;
+    await pushRun(base, "run_guarded");
     const message = JSON.stringify({ sessionId: "s1", stageId: "build", role: "user", contentText: "rm -rf" });
     const item = JSON.stringify({ itemId: "x1", sessionId: "s1", stageId: "build", itemType: "reasoning" });
     for (const [path, body] of [["messages", message], ["stream-events", item]] as const) {
-      const anon = await fetch(`${base}/v1/runs/${runId}/${path}`, {
+      const anon = await fetch(`${base}/v1/runs/run_guarded/${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body,
       });
       expect(anon.status).toBe(401);
-      const worker = await fetch(`${base}/v1/runs/${runId}/${path}`, { method: "POST", headers: auth, body });
+      const worker = await fetch(`${base}/v1/runs/run_guarded/${path}`, { method: "POST", headers: auth, body });
       expect(worker.status).toBeLessThan(300);
     }
   });
@@ -424,7 +395,7 @@ describe("control plane security regressions", () => {
 
   it("an attachment that is too large, or a form with one, is told so", async () => {
     const { base } = await boot();
-    await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", items: [{ runId: "run_a", title: "A", payloadJson: "{}" }] });
+    await pushRun(base, "run_a");
     const upload = (body: FormData | Uint8Array<ArrayBuffer>, headers: Record<string, string> = {}) => fetch(`${base}/v1/runs/run_a/attachments`, { method: "POST", headers, body });
     const picture = new Uint8Array(16 * 1024 * 1024);
     // A closed connection reaches the client before the answer only some of the time.
@@ -441,7 +412,7 @@ describe("control plane security regressions", () => {
 
   it("an attachment is kept under its own name and the ending of its type, which its first bytes must show", async () => {
     const { base } = await boot();
-    await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", items: [{ runId: "run_a", title: "A", payloadJson: "{}" }] });
+    await pushRun(base, "run_a");
     const upload = (type: string, body: string) =>
       fetch(`${base}/v1/runs/run_a/attachments?filename=${encodeURIComponent("my take.exe")}`, { method: "POST", headers: { "Content-Type": type }, body: Buffer.from(body, "latin1") });
     const Attached = Schema.Struct({ attachment: Schema.Struct({ originalFilename: Schema.String }) });
@@ -454,12 +425,7 @@ describe("control plane security regressions", () => {
   // A player recovers from a 416 after a seek past the end, and an R2 outage is not a missing file.
   it("artifact playback passes through R2's 416 and reports R2 failures as server errors", async () => {
     const { srv, base } = await bootPlane({ r2Config: fakeR2Config });
-    srv.db.raw
-      .prepare(
-        `INSERT INTO artifacts (id, run_id, filename, mime_type, backend, storage_key, uri, sha256, bytes, created_at)
-         VALUES ('a1', 'run-r2', 'final.mp4', 'video/mp4', 'cloudflare-r2', 'runs/run-r2/final.mp4', 'r2://media/runs/run-r2/final.mp4', 'x', 100, '2026-12-21T00:00:00Z')`,
-      )
-      .run();
+    addFilmInR2(srv.db, "run-r2", "final.mp4");
     let r2Status = 416;
     interceptFetch((url) =>
       url.includes("r2.cloudflarestorage.com")

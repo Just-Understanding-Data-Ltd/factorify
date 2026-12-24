@@ -27,14 +27,12 @@ const makeDiary = (print: CommandContext["print"]) => {
   };
 };
 
-const asJson = (event: PlaneEvent): string => JSON.stringify(event);
-
 const watchRun = Effect.fnUntraced(function* (typed: string, { plane, print }: CommandContext, json: boolean) {
   const { run } = (yield* findRun(plane, typed)).value;
   const feed = makeEventFeed(plane, { types: RUN_EVENTS, runId: run.id });
   const note = makeDiary(print);
   const tell = (event: PlaneEvent): void => {
-    if (json) return print(asJson(event));
+    if (json) return print(JSON.stringify(event));
     const line = ofRun(event);
     if (line !== undefined) note(event.occurredAt, line);
   };
@@ -92,7 +90,7 @@ const watchEverything = Effect.fnUntraced(function* ({ plane, print }: CommandCo
       return `  "${title}"`;
     }).pipe(Effect.orElseSucceed(() => ""));
   const tell = Effect.fnUntraced(function* (event: PlaneEvent) {
-    if (json) return print(asJson(event));
+    if (json) return print(JSON.stringify(event));
     const { runId, occurredAt } = event;
     const ofARun = ofRun(event);
     const rest = ofTheRest(event);

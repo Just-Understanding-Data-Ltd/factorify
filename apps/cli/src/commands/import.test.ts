@@ -5,8 +5,8 @@ import { openSqliteDb, runMigrations, type SqliteDb } from "@factorify/applicati
 import { run, tempDir, writeFiles } from "@factorify/testing/testing";
 import { Effect } from "effect";
 import { expect, it } from "vitest";
-import { runFactorifyCli } from "../factorify-cli";
 import { makeMachine } from "../machine/testing";
+import { cliOn } from "./testing";
 
 const AT = "2026-06-01T12:00:00.000Z";
 const FILM = "a film";
@@ -39,10 +39,7 @@ const setup = async () => {
     db.raw.exec(`INSERT INTO workers (worker_id, host_slug, name, capabilities_json, registered_at, last_heartbeat_at) VALUES ('w9', 'attic', 'w9', '[]', '${AT}', '${AT}')`);
   });
   await run(theirs.close());
-  const cli = (...argv: ReadonlyArray<string>) => {
-    const printed: Array<string> = [];
-    return runFactorifyCli(["import", join(other, "factorify.db"), ...argv], { machine, env: {}, print: (line) => printed.push(line) }).then((result) => ({ ...result, printed }));
-  };
+  const { cli } = cliOn(machine, {}, "import", join(other, "factorify.db"));
   return { cli, home: machine.home, ours: join(home, "ours.db"), from: join(other, "factorify.db"), files: join(other, "files") };
 };
 
@@ -60,7 +57,7 @@ it("says what it would take, where it would go and what stays behind, and does i
   expect({ ...said, stdout: said.stdout.split("\n") }).toEqual({
     exitCode: 0,
     stderr: "",
-    printed: [`From ${from} into ${ours}\n`],
+    lines: [`From ${from} into ${ours}\n`],
     stdout: [
       "To take:",
       "  1 file (1 MB)",
@@ -84,7 +81,7 @@ it("says what it would take, where it would go and what stays behind, and does i
   const done = await cli("--files", files, "--yes");
   expect(done.exitCode).toBe(0);
   expect(done.stdout).toMatch(/^Taken:\n[^]*Done\. Start this control plane again\.\n$/);
-  expect(done.printed[1]).toMatch(/^Kept a copy of this control plane's database: .*\/plane\/backups\/factorify-.*\.db$/);
+  expect(done.lines[1]).toMatch(/^Kept a copy of this control plane's database: .*\/plane\/backups\/factorify-.*\.db$/);
   expect(await runsIn(ours)).toEqual(["run-1"]);
   expect(readFileSync(join(home, "films/run-1/attempt-1/film.mp4"), "utf8")).toBe(FILM);
   expect(await cli("--files", files, "--yes")).toMatchObject({ exitCode: 0, stdout: "There is nothing to take: all of it is here already.\n" });

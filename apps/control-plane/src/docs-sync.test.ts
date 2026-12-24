@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
-import { CONTROL_PLANE_ENDPOINTS, buildOpenApiSpec, renderInstrumentationMarkdown, renderWorkerApiMarkdown } from "./api-docs";
+import { buildOpenApiSpec, renderInstrumentationMarkdown, renderWorkerApiMarkdown } from "./api-docs";
+import { CONTROL_PLANE_ENDPOINTS } from "./api-docs-derived";
 import { renderInvariantDocs } from "./invariant-docs";
 
 describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () => {

@@ -29,11 +29,8 @@ const Answer = Schema.fromJsonString(
 const encodeAnswer = Schema.encodeSync(Answer);
 const decodeAnswer = Schema.decodeOption(Answer);
 
-/** The last line of what `factorify verticals --json` printed, as a vertical may print something of its own. */
-const readAnswer = (stdout: string) => Option.getOrUndefined(decodeAnswer(stdout.trimEnd().split("\n").at(-1) ?? ""));
-/** The verticals it found, and the workflows. Undefined for any other output. */
-export const readVerticals = (stdout: string): ReadonlyArray<Vertical> | undefined => readAnswer(stdout)?.verticals;
-export const readWorkflows = (stdout: string): ReadonlyArray<string> | undefined => readAnswer(stdout)?.workflows;
+/** The last line of what `factorify verticals --json` printed, as a vertical may print something of its own. Undefined for any other output. */
+export const readAnswer = (stdout: string) => Option.getOrUndefined(decodeAnswer(stdout.trimEnd().split("\n").at(-1) ?? ""));
 
 /** Why no worker starts with these workflows, when two of them go by one name and version. */
 export const clashOf = (workflows: ReadonlyArray<string>): string | undefined => {
@@ -43,7 +40,7 @@ export const clashOf = (workflows: ReadonlyArray<string>): string | undefined =>
 
 /** Asks the code that is in the checkout now, in a process of its own, what it can load of the verticals there. */
 export const askVerticals = ({ checkout, run }: Machine) =>
-  run("node", ["--import", "tsx", "apps/cli/src/factorify-cli.ts", "verticals", "--folder", join(checkout, "verticals"), "--json"], { cwd: checkout });
+  Effect.map(run("node", ["--import", "tsx", "apps/cli/src/factorify-cli.ts", "verticals", "--folder", join(checkout, "verticals"), "--json"], { cwd: checkout }), (ran) => ({ ran, answer: readAnswer(ran.stdout) }));
 
 const checkVerticals = Effect.fnUntraced(function* (folder: string) {
   // Loaded here alone: it takes seconds, and every other command can do without.

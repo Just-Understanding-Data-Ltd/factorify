@@ -149,22 +149,21 @@ export const sendJson = (res: ServerResponse, status: number, body: object) => {
   res.end(JSON.stringify(body));
 };
 
+const STATUS_OF: Readonly<Record<ControlPlaneError["code"], number>> = {
+  bad_request: 400,
+  unauthorized: 401,
+  not_found: 404,
+  conflict: 409,
+  payload_too_large: 413,
+  db_error: 500,
+  external_error: 500,
+};
+
 /** How a control-plane failure answers: its status, and a body that never leaks database detail. */
 export const errorResponse = (
   err: ControlPlaneError,
 ): { readonly status: number; readonly body: { readonly error: string; readonly code: ControlPlaneError["code"] } } => ({
-  status:
-    err.code === "bad_request"
-      ? 400
-      : err.code === "unauthorized"
-        ? 401
-        : err.code === "not_found"
-          ? 404
-          : err.code === "conflict"
-            ? 409
-            : err.code === "payload_too_large"
-              ? 413
-              : 500,
+  status: STATUS_OF[err.code],
   body: { error: err.code === "db_error" ? "Internal database error" : err.message, code: err.code },
 });
 

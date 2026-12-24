@@ -27,7 +27,7 @@ import {
 } from "@factorify/application/control-plane";
 import { BUILD_PAGE } from "@factorify/application/control-plane/schemas";
 import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isAllowedHost, logServerError, sendJson, verifyOperator } from "./http-security";
-import { handleRunAttachmentUpload } from "./media-upload";
+import { handleRunAttachmentUpload, isRunAttachmentUpload } from "./media-upload";
 import { collectBody } from "./request-body";
 import { handlePublishedFileRead, handleRunFileUpload, isRunFileUpload } from "./run-file-upload";
 import { handleTransportRoute } from "./routes-transport";
@@ -45,14 +45,6 @@ const BODY_TIMEOUT = "120 seconds";
  * STOP_TIMEOUT_SEC, and the database is closed after this.
  */
 const CLOSE_GRACE_MS = 5_000;
-
-const endSseSafely = (res: ServerResponse): void => {
-  try {
-    res.end();
-  } catch {
-    // already closed
-  }
-};
 
 const readBody = (req: IncomingMessage): Effect.Effect<string, ControlPlaneError> =>
   collectBody(req, {
@@ -221,9 +213,8 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         if (!URL.canParse(rawReqUrl, here)) return yield* refuse("bad_request", "The address of the request cannot be read");
         const url = new URL(rawReqUrl, here);
         const method = req.method === undefined || req.method === "HEAD" ? "GET" : req.method;
-        const isBinaryAttachmentUpload = method === "POST" && /^\/v1\/runs\/[^/]+\/attachments$/.test(url.pathname);
         const bodyText =
-          method === "GET" || isBinaryAttachmentUpload || isRunFileUpload(method, url.pathname)
+          method === "GET" || isRunAttachmentUpload(method, url.pathname) || isRunFileUpload(method, url.pathname)
             ? ""
             : yield* readBody(req).pipe(
                 Effect.timeoutOrElse({
@@ -307,9 +298,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       );
     }, configStore.getConfig().workers.heartbeatIntervalSec * 1000);
 
-    const schedulerFiber = yield* runScheduleTicker(useCaseDeps).pipe(Effect.forkDetach);
-    const localFilesFiber = yield* runLocalFileMover(useCaseDeps).pipe(Effect.forkDetach);
-    const backupsFiber = yield* runDatabaseBackups(useCaseDeps).pipe(Effect.forkDetach);
+    const background = yield* Effect.forEach([runScheduleTicker(useCaseDeps), runLocalFileMover(useCaseDeps), runDatabaseBackups(useCaseDeps)], (work) => Effect.forkDetach(work));
 
     return {
       ...useCaseDeps,
@@ -317,13 +306,8 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       close: () =>
         Effect.gen(function* () {
           clearInterval(reaperTimer);
-          yield* Fiber.interrupt(schedulerFiber);
-          yield* Fiber.interrupt(localFilesFiber);
-          yield* Fiber.interrupt(backupsFiber);
-          for (const sseRes of Array.from(activeSseResponses)) {
-            endSseSafely(sseRes);
-          }
-          activeSseResponses.clear();
+          yield* Fiber.interruptAll(background);
+          for (const stream of activeSseResponses) stream.end();
           yield* Effect.callback<void>((resume) => {
             const idle = setInterval(() => server.closeIdleConnections(), 50);
             const last = setTimeout(() => server.closeAllConnections(), CLOSE_GRACE_MS);

@@ -1,7 +1,6 @@
 import { Schema } from "effect";
-import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { boot as bootPlane, Enqueued, postJson, readJson } from "./testing";
+import { boot as bootPlane, postJson, pushRun, readJson } from "./testing";
 
 const token = "r11-secret-token";
 
@@ -48,14 +47,8 @@ describe("guards on event ingest, enrichments and run filters", () => {
 
   it("enforces Bearer auth, JSON validation and non-destructive partial upserts on enrichments", async () => {
     const { base } = await boot();
-    const pushRes = await readJson(
-      postJson(`${base}/v1/queues/default/push`, {
-        factoryId: "example-editorial",
-        items: [{ title: "Enrich Test", payloadJson: "{}" }],
-      }),
-      Enqueued,
-    );
-    const runId = must(pushRes.enqueued[0], "an enqueued run");
+    const runId = "run_enriched";
+    await pushRun(base, runId);
 
     // Unauthenticated POST rejected
     const unauth = await postJson(`${base}/v1/runs/${runId}/enrichments`, { enricherId: "core-media-probe", tags: ["video"] });

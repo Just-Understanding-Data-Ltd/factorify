@@ -6,12 +6,11 @@ import { closeWithTest, git, interceptFetch, must, parseJson, writeFiles } from 
 import { codeVersion } from "@factorify/config";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { runFactorifyCli } from "../factorify-cli";
 import { MIGRATIONS } from "../machine/checkout";
 import type { Machine } from "../machine/machine";
 import { systemdFile } from "../machine/service-files";
 import { carryOut, factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
-import { open } from "./testing";
+import { cliOn, open } from "./testing";
 import type { Vertical } from "./verticals";
 
 // Each test clones checkouts and starts services, which a busy machine takes a while over.
@@ -90,17 +89,7 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [], noCopies
   install(PLANE, "control-plane");
   install(WORKER, "worker");
 
-  /** `factorify update` under way: what it printed so far, and how it ends. */
-  const updating = (...args: ReadonlyArray<string>) => {
-    const stopping = new AbortController();
-    const lines: Array<string> = [];
-    const done = runFactorifyCli(["update", ...args], { machine, env: {}, print: (line) => void lines.push(line), stop: stopping.signal });
-    return { lines, done, stop: () => stopping.abort() };
-  };
-  const update = async (...args: ReadonlyArray<string>) => {
-    const { lines, done } = updating(...args);
-    return { ...(await done), lines };
-  };
+  const { running: updating, cli: update } = cliOn(machine, {}, "update");
   const page = () => readFileSync(join(folder, "apps/workbench/dist/index.html"), "utf8");
   const statusOf = async () => /w1 \(studio\) +(\S+) +(\S+)/.exec((await plane.cli("status")).stdout)?.slice(1);
   return { ...remote, folder, head, take, happened, pids, machine, ran, install, updating, update, page, statusOf, base, plane: () => plane, push: (runId: string, title?: string) => plane.push(runId, title) };
