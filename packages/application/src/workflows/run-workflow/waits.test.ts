@@ -664,6 +664,32 @@ describe("child runs", () => {
     expect((yield* t.journal(below)).at(0)).toBe("voice:completed");
   })));
 
+  // @spec INV-DUR-059
+  it("goes on when its parent is resumed before the child's worker has stopped it", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(child("part"));
+    yield* run.waitFor("part");
+    const childId = yield* lastChildOf("r1", "part");
+    const part = yield* t.take(childId);
+    yield* part.step("film", "clip");
+    yield* part.startStep("upload");
+    yield* cancelRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
+    expect(t.runRow(childId).status).toBe("running");
+    yield* t.resume("r1");
+    const parent = yield* t.take("r1");
+    yield* parent.ask(child("part"));
+    yield* parent.waitFor("part");
+    // Its worker had been told to stop, and says that it has.
+    yield* part.stopStep("upload", 7).pipe(Effect.ignore);
+    yield* part.finish(failed("cancelled")).pipe(Effect.ignore);
+    const again = yield* t.take(childId);
+    expect(yield* t.journal(childId)).toEqual(["film:completed", "upload:forgotten"]);
+    yield* again.step("upload");
+    yield* again.finish(ok("clip"));
+    expect(t.spendOf(childId)).toBe(7);
+    expect(yield* (yield* t.take("r1")).ask(child("part"))).toEqual({ state: "ready", outcome: ok("clip") });
+  })));
+
   /** The child that the resumed parent gets when it asks for one with this input. */
   const childAgain = Effect.fnUntraced(function* (n: number) {
     const parent = yield* t.take("r1");

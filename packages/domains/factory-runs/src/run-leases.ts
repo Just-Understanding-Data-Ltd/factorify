@@ -71,7 +71,7 @@ interface LeaseRelease {
 }
 
 /**
- * Take running runs off their worker (deregister, offline worker or expired lease), each through
+ * Take running runs off their worker (deregister, offline worker, expired lease, or a parent that goes on), each through
  * the run state machine. A run holding a pending cancel request ends cancelled with reason
  * cancel_requested and its scope closed (INV-DISPATCH-004). A worker that is stopped releases its runs,
  * which may be claimed again at once. A lost lease is a try, after which a run waits for the retry backoff
@@ -88,8 +88,8 @@ export const releaseRuns = (
     retry,
     now,
   }: {
-    /** The runs one worker holds, or those whose lease had expired at an instant. */
-    readonly held: { readonly by: string } | { readonly expiredAt: string };
+    /** One run, the runs one worker holds, or those whose lease had expired at an instant. */
+    readonly held: { readonly runId: string } | { readonly by: string } | { readonly expiredAt: string };
     /** A worker that is stopped releases them; from one that is gone they are reclaimed. */
     readonly kind: "release" | "reclaim";
     readonly actor: string;
@@ -108,7 +108,12 @@ export const releaseRuns = (
       holder: factoryRuns.leased_by_worker,
     })
     .from(factoryRuns)
-    .where(and(eq(factoryRuns.status, "running"), "by" in held ? eq(factoryRuns.leased_by_worker, held.by) : lte(factoryRuns.lease_expires_at, held.expiredAt)))
+    .where(
+      and(
+        eq(factoryRuns.status, "running"),
+        "runId" in held ? eq(factoryRuns.id, held.runId) : "by" in held ? eq(factoryRuns.leased_by_worker, held.by) : lte(factoryRuns.lease_expires_at, held.expiredAt),
+      ),
+    )
     .all();
   const counts = { requeued: 0, released: 0, dead_lettered: 0, cancelled: 0 };
   const events: Array<FactoryEventEnvelope> = [];

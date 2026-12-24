@@ -50,6 +50,7 @@ import {
   recordStepOutput,
   recordStepStopped,
   registerSignalWaiter,
+  releaseRuns,
   restartEntry,
   type R2S3Config,
   type RunEntryRow,
@@ -383,6 +384,11 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     const childRunId = childLeftOff(orm, runId, wait);
     const child = childRunId === undefined ? undefined : findWorkflowRun(orm, childRunId);
     if (childRunId === undefined || !child) return undefined;
+    const actor = `run:${runId}`;
+    // It was to end with its parent and its worker has yet to stop it. That attempt ends now, or its end would be the parent's answer.
+    const stopped = pendingCancelRequest(orm, childRunId)
+      ? releaseRuns(orm, { held: { runId: childRunId }, kind: "release", actor, retry: deps.getConfig().retry, now: new Date(at) }).events
+      : [];
     if (!isTerminalRunStatus(runStatus(orm, childRunId))) return { childRunId, events: [] };
     const versionOf = (manifestJson: string) => {
       const workflow = pinnedWorkflow(manifestJson);
@@ -392,10 +398,10 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     // A new child of the same version would wait for a worker just as long.
     if (version !== versionOf(pinRunManifest(orm, wait.factoryId, "{}")) && !someWorkerHas(orm, version)) return undefined;
     const planned = planRunReset(orm, { runId: childRunId, invalidateDownstream: true });
-    const reset = planned.ok ? applyRunReset(orm, planned.plan, { mode: "resume", actor: `run:${runId}`, at }) : planned;
+    const reset = planned.ok ? applyRunReset(orm, planned.plan, { mode: "resume", actor, at }) : planned;
     if (!planned.ok || !reset.ok) return undefined;
     takeBackArmTrial(orm, { ...planned.plan, passed: planned.plan.fromStatus === "passed", at });
-    return { childRunId, events: [...reset.relatedEvents, reset.event] };
+    return { childRunId, events: [...stopped, ...reset.relatedEvents, reset.event] };
   };
 
   /** Start a wait: set the timer, start the child run, or let the factory's rule approve the review. */

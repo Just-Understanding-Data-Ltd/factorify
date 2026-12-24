@@ -31,7 +31,7 @@ export interface RunResetPlan {
   readonly toStage: string;
   /** The journal entries the reset forgets. */
   readonly entries: ReadonlyArray<RunEntryRow>;
-  /** The step the run was sent back to, if any. */
+  /** The step that the run does again, or goes on with, if any. A note is for that one. */
   readonly sentBackTo: string | undefined;
 }
 
@@ -64,13 +64,15 @@ const planAgain = (
   if (toStage !== undefined && isNote(toStage)) return undefined;
   const live = liveEntries(db, run.runId);
   const target = live.find((entry) => entry.activity_name === toStage);
+  const wasStarted = (name: string): boolean => listRunEntries(db, run.runId).some((entry) => entry.name === name);
   // A step the run was already sent back past, and has not done again yet, may be named once more.
-  if (toStage !== undefined && !target && !listRunEntries(db, run.runId).some((entry) => entry.name === toStage)) return undefined;
+  if (toStage !== undefined && !target && !wasStarted(toStage)) return undefined;
   const unread = run.status === "failed" ? unreadSignal(db, run.runId, live) : undefined;
   const failed = isTerminalRunStatus(run.status) && run.status !== "passed" ? live.filter((entry) => entry.status === "failed" || entry === unread) : [];
   const again = new Set([...failed, ...(target ? (params.invalidateDownstream ? entriesFrom(live, target) : [target]) : [])]);
-  // The run may have got over the failures before the last one.
-  const sentBackTo = toStage ?? failed.at(-1)?.activity_name;
+  const isUnderWay = !live.some((entry) => entry.activity_name === run.currentStage && entry.finished_seq !== null) && wasStarted(run.currentStage);
+  // The run may have got over the failures before the last one. With none it was stopped, maybe in the middle of a step.
+  const sentBackTo = toStage ?? failed.at(-1)?.activity_name ?? (isUnderWay ? run.currentStage : undefined);
   return { toStage: sentBackTo ?? run.currentStage, entries: live.filter((entry) => again.has(entry)), sentBackTo };
 };
 
