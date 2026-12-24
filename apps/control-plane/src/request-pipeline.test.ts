@@ -1,8 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { request as httpRequest } from "node:http";
+import { setTimeout } from "node:timers/promises";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeFactoryEventEnvelope } from "@factorify/application/control-plane/worker";
-import { boot, deliver, postJson, readJson, WebhookCreated } from "./testing";
+import { articleWorker, boot, deliver, postJson, pushRun, readJson, WebhookCreated } from "./testing";
 
 const start = (workerBearerToken?: string) =>
   boot({ dbPath: ":memory:", ...(workerBearerToken ? { workerBearerToken } : {}) });
@@ -171,5 +173,29 @@ describe("control-plane request pipeline", () => {
     expect(await readJson(res, Schema.Json)).toEqual({ ok: true, queueId: "default", status: "paused" });
     const queues = await Effect.runPromise(srv.dispatch.listQueues({ adaptive: false, repeatedFailures: 3 }));
     expect(queues.find((q) => q.id === "default")?.status).toBe("paused");
+  });
+
+  // After a machine slept, the claims were answered of workers that had long given up on them. Each run was
+  // leased to nobody, and lost a try when its lease ran out.
+  it("gives a run to nobody who hung up while it stood still, and yet counts how such a worker's run ended", async () => {
+    const { srv, base } = await start();
+    const worker = articleWorker(base, "desk");
+    await worker.register();
+    await pushRun(base, "tides");
+    /** One call and its end, while this process, and with it the control plane, answers nothing. */
+    const callAndHangUp = (path: string, body: object) => {
+      const text = JSON.stringify(body);
+      const request = `POST /v1/workers/desk/${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: ${text.length}\r\n\r\n${text}`;
+      const caller = `const socket = require("node:net").connect(${srv.port}, "127.0.0.1", () => socket.end(process.argv[1], () => socket.destroy()));`;
+      execFileSync(process.execPath, ["-e", caller, request]);
+    };
+    for (let asked = 0; asked < 3; asked += 1) callAndHangUp("claim", {});
+    // They come before the next claim.
+    await setTimeout(200);
+    const job = await worker.claim();
+    expect(job).toMatchObject({ id: "tides", attempts: 1 });
+
+    callAndHangUp("finish-run", { runId: "tides", attempt: 1, outcome: { ok: true, value: null } });
+    await expect.poll(async () => (await Effect.runPromise(srv.dispatch.getRun("tides")))?.status).toBe("passed");
   });
 });

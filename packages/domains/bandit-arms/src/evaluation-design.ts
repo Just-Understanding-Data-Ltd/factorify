@@ -35,7 +35,7 @@ export interface SelectedArm {
   readonly draw: number;
 }
 
-/** Thompson sampling in which an arm below its minimum share of posts (10%) goes first, so none starves early. */
+/** Thompson sampling in which an arm below its minimum share of the last runs (10%) goes first, so none starves early. */
 export const selectOuterLoopArm = ({ arms, minShareFloor = 0.1, seed, multipliers = new Map() }: ArmSelection): SelectedArm | null => {
   const active = arms.filter((a) => a.status === "active");
   // Queues never stop, so when every arm would be left out the choice is made as if nothing was multiplied.

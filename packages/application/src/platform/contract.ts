@@ -44,6 +44,11 @@ export interface UseCaseHttp<S = never> {
   readonly rawBodyField?: string;
   /** The input field that receives the request headers, names lower-cased. */
   readonly headersField?: string;
+  /**
+   * It hands something to its caller, so it is not carried out for one that has hung up before its turn came, as after
+   * the control plane stood still. Whatever else such a caller asked for or told still counts.
+   */
+  readonly onlyWhileConnected?: true;
   /** The answers besides the usual one that a caller should be ready for, and what each says. */
   readonly otherStatuses?: Readonly<Record<number, string>>;
 }

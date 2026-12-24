@@ -17,7 +17,8 @@ export const QueueCreateInputSchema = Schema.Struct({
   id: Schema.String,
   kind: Schema.optional(Schema.Literals(["intake", "resource"])),
   maxConcurrency: Schema.optional(Schema.Finite),
-  spendCapMillicents: Schema.optional(Schema.NullOr(Schema.Finite)),
+  /** What config.toml can hold: another number would be read back as a different one. */
+  spendCapMillicents: Schema.optional(Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))),
 });
 
 export const RunResumeInputSchema = Schema.Struct({

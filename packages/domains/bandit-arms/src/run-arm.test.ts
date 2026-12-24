@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { factoryRuns } from "@domains/factory-runs/schema";
-import { insertRuns } from "@domains/factory-runs/testing";
+import { insertRuns, type RunRow } from "@domains/factory-runs/testing";
 import { openTestDb } from "@factorify/testing/testing";
 import { addArmEvidence, chooseArm, listFactoryArms, recordArmTrial, runArms, setArmStatus, shareOfEvidence, takeBackArmTrial } from "./run-arm";
 import { banditArms } from "./schema";
@@ -99,18 +99,42 @@ describe("the arm of a run that names none", () => {
     for (const id of ["bold", "calm"]) expect(given.filter((armId) => armId === id).length).toBeGreaterThan(15);
   });
 
-  // It was short of its share each time, so it got every run, and nothing of the others was ever learnt.
-  it.each(["timed_out", "rejected", "failed"])("is not always the one whose runs end without being a trial: %s", (status) => {
-    const { db, add } = setup();
-    add("lost");
-    add("fine", { trials: 20, successes: 20, reward_sum: 18 });
-    const chosen = Array.from({ length: 40 }, (_, seed) => {
-      const choice = chooseArm(db, "news", PACING_OFF, { seed });
-      insertRuns(db, { id: `run_${seed}`, factory_id: "news", arm_id: choice?.arm.id, status, arm_reward: choice?.arm.id === "lost" ? null : 0.9 });
-      return choice?.arm.id;
+  /** Choose an arm for each of so many runs, one after the other. Each run ends as this says for its arm. */
+  const choices = (db: ReturnType<typeof setup>["db"], runs: number, ending: (armId: string | undefined) => RunRow) =>
+    Array.from({ length: runs }, (_, seed) => {
+      const armId = chooseArm(db, "news", PACING_OFF, { seed })?.arm.id;
+      insertRuns(db, { id: `run_${seed}`, factory_id: "news", arm_id: armId, ...ending(armId) });
+      return armId;
     });
-    expect(chosen.slice(0, 3)).toEqual(["lost", "lost", "lost"]);
-    expect(chosen.filter((id) => id === "fine").length).toBeGreaterThan(20);
+  const shareOf = (chosen: ReadonlyArray<string | undefined>, id: string) => chosen.filter((armId) => armId === id).length;
+
+  // An arm was short of its share of all that was ever tried, so a new one had every run of the next weeks.
+  // @spec INV-DISPATCH-109
+  it.each(["timed_out", "rejected", "failed", "passed", "queued", "cancelled"])("is a new one for a tenth of the runs, however many there were before it and however its own end: %s", (status) => {
+    const { db, add } = setup();
+    add("known", { trials: 2000, successes: 2000, reward_sum: 2000 });
+    add("new");
+    // What a clock that was years ahead dated counts no longer than the rest.
+    for (let run = 0; run < 150; run += 1) insertRuns(db, { id: `old_${run}`, factory_id: "news", arm_id: "known", status: "passed", arm_reward: 1, created_at: "2036-01-01T00:00:00.000Z" });
+    const chosen = choices(db, 300, (armId) => ({ status: armId === "new" ? status : "passed" }));
+    for (const from of [0, 100, 200]) expect(shareOf(chosen.slice(from, from + 100), "new")).toBe(10);
+  });
+
+  // @spec INV-DISPATCH-109
+  it("is a new one for a tenth of the runs within a batch as well, and runs of arms that are retired do not count", () => {
+    const { db, add } = setup();
+    add("known", { trials: 2000, successes: 2000, reward_sum: 2000 });
+    add("old", { trials: 2000, status: "retired" });
+    add("new");
+    for (let run = 0; run < 120; run += 1) insertRuns(db, { id: `known_${run}`, factory_id: "news", arm_id: "known", status: "passed" });
+    for (let run = 0; run < 120; run += 1) insertRuns(db, { id: `old_${run}`, factory_id: "news", arm_id: "old", status: "passed" });
+    const next = runArms(db, "news", "auto", PACING_OFF);
+    const given = Array.from({ length: 300 }, () => next().armId);
+    for (const from of [0, 100, 200]) {
+      expect(shareOf(given.slice(from, from + 100), "new")).toBeGreaterThanOrEqual(10);
+      // Each draw is by chance here, and once in 2,000 times the new one's is the highest.
+      expect(shareOf(given.slice(from, from + 100), "new")).toBeLessThan(20);
+    }
   });
 
   it("is one of its own factory, also when another factory's is short of its share", () => {
@@ -119,15 +143,5 @@ describe("the arm of a run that names none", () => {
     expect(chooseArm(db, "news", PACING_OFF, { seed: 1 })).toBeNull();
     add("ours", { trials: 9, successes: 1, reward_sum: 1 });
     expect(chooseArm(db, "news", PACING_OFF, { seed: 1 })).toMatchObject({ arm: { id: "ours" } });
-  });
-
-  it("is again the one that is short of its share, when a person called its run off", () => {
-    const { db, add } = setup();
-    add("new");
-    add("known", { trials: 5, successes: 5, reward_sum: 5 });
-    for (const status of ["cancelled", "terminated"]) insertRuns(db, { id: status, factory_id: "news", arm_id: "new", status });
-    expect(chooseArm(db, "news", PACING_OFF, { seed: 1 })).toMatchObject({ arm: { id: "new", windowPosts: 0 }, reason: "floor" });
-    insertRuns(db, { id: "under_way", factory_id: "news", arm_id: "new", status: "running" });
-    expect(chooseArm(db, "news", PACING_OFF, { seed: 1 })).toMatchObject({ reason: "thompson" });
   });
 });

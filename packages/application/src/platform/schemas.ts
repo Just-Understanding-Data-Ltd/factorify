@@ -64,18 +64,21 @@ export type WorkerCompleteInput = typeof WorkerCompleteInputSchema.Type;
 /** How many runs may be asked for at once. */
 export const MAX_BATCH_ITEMS = 500;
 
+const Item = Schema.Struct({ runId: Schema.optional(Schema.String), title: Schema.String, payloadJson: RunPayloadJsonSchema });
+/** Refuses what an item cannot hold: an `armId` that is meant for one item would otherwise be left out without a word. */
+const PushItem = Schema.StructWithRest(Item, [Schema.Record(Schema.String, Schema.Json)]).check(
+  Schema.makeFilter((item) => {
+    const others = Object.keys(item).filter((name) => !(name in Item.fields));
+    return others.length === 0 ? undefined : `An item takes ${Object.keys(Item.fields).join(", ")}, and not ${others.join(", ")}. An arm or a priority is given beside \`items\`, for all of them`;
+  }),
+);
+
 export const QueuePushBodySchema = Schema.Struct({
   factoryId: Schema.String,
   armId: Schema.optional(Schema.String),
   priority: Schema.optional(RunPrioritySchema),
   executionTimeoutSec: ExecutionTimeoutSecSchema,
-  items: Schema.Array(
-    Schema.Struct({
-      runId: Schema.optional(Schema.String),
-      title: Schema.String,
-      payloadJson: RunPayloadJsonSchema,
-    }),
-  ),
+  items: Schema.Array(PushItem),
 });
 export type QueuePushBody = typeof QueuePushBodySchema.Type;
 

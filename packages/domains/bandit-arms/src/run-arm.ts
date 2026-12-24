@@ -3,9 +3,8 @@
  * carries so the worker applies that arm's treatment, what a run counts for its arm, and the arm reads
  * and the change of status that benchmarks need. Takes the caller's Drizzle handle to join its transaction.
  */
-import { and, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
-import { OPEN_RUN_STATUSES } from "@domains/factory-runs";
 import { factoryRuns } from "@domains/factory-runs/schema";
 import { type ControlPlaneSqlite, parseJsonObject, round3 } from "@factorify/runtime";
 import { ArmRoleSchema, type TwoLevelArmState } from "./arm-schema";
@@ -66,25 +65,24 @@ const lookupPinnedArm = (
   return row ? { id: row.id, config: parseJsonObject(row.config_json) } : undefined;
 };
 
+/** An arm has its minimum share of so many runs. */
+const RUNS_THAT_SHARE = 100;
+
 /**
- * The runs of a factory that count toward the share of their arm beside its trials, per arm. Those that were handed out
- * and have not finished, so that one batch (or several ticks before anything completes) does not send every run to the
- * same arm. And those that ended without being a trial (out of time, over a spend limit, lost with their worker), or an
- * arm whose runs all end that way would be short of its share for ever. One that a person called off is not among them,
- * and may be given again.
+ * The arms of the last runs of a factory that went to its active arms, the newest first. They count whatever became of
+ * them: also while they are queued, so that one batch does not send every run to the same arm, and also when they ended
+ * without being a trial. They go by the order they were stored in, as the clock may have been put back.
  */
-const runsBesideTrials = (db: ControlPlaneSqlite, factoryId: string): ReadonlyMap<string, number> => {
-  const { arm_id, arm_reward, factory_id, status } = factoryRuns;
-  const endedWithoutTrial = and(inArray(status, ["failed", "rejected", "timed_out"]), isNull(arm_reward));
-  return new Map(
-    db
-      .select({ armId: arm_id, runs: count() })
-      .from(factoryRuns)
-      .where(and(eq(factory_id, factoryId), or(inArray(status, [...OPEN_RUN_STATUSES]), endedWithoutTrial)))
-      .groupBy(arm_id)
-      .all()
-      .map(({ armId, runs }) => [armId, runs]),
-  );
+const recentArms = (db: ControlPlaneSqlite, factoryId: string): ReadonlyArray<string> => {
+  const active = db.select({ id: banditArms.id }).from(banditArms).where(and(eq(banditArms.factory_id, factoryId), eq(banditArms.status, "active")));
+  return db
+    .select({ armId: factoryRuns.arm_id })
+    .from(factoryRuns)
+    .where(and(eq(factoryRuns.factory_id, factoryId), inArray(factoryRuns.arm_id, active)))
+    .orderBy(desc(sql`rowid`))
+    .limit(RUNS_THAT_SHARE)
+    .all()
+    .map(({ armId }) => armId);
 };
 
 interface ChosenArm extends SelectedArm {
@@ -104,17 +102,14 @@ export const chooseArm = (
   factoryId: string,
   pacing: Pacing,
   { seed = Math.floor(Math.random() * 2 ** 32), ...options }: { readonly seed?: number | undefined; readonly minShareFloor?: number | undefined } = {},
-  others = runsBesideTrials(db, factoryId),
+  recent = recentArms(db, factoryId),
 ): ChosenArm | null => {
   const rows = db
     .select(ARM)
     .from(banditArms)
     .where(and(eq(banditArms.factory_id, factoryId), eq(banditArms.status, "active")))
     .all();
-  const arms = rows.map((arm) => {
-    const state = toBanditState(arm);
-    return { ...state, windowPosts: state.windowPosts + (others.get(arm.id) ?? 0) };
-  });
+  const arms = rows.map((arm) => ({ ...toBanditState(arm), windowPosts: recent.filter((id) => id === arm.id).length }));
   const usual = selectOuterLoopArm({ ...options, arms, seed });
   if (!usual) return null;
   const configOf = ({ arm: { id } }: SelectedArm) => parseJsonObject(rows.find((row) => row.id === id)?.config_json);
@@ -152,13 +147,13 @@ export const resolveRunArm = (
   armRef: string,
   pacing: Pacing,
   seed?: number,
-  others?: ReadonlyMap<string, number>,
+  recent?: ReadonlyArray<string>,
 ): RunArm => {
   if (armRef !== "auto") {
     const pinned = lookupPinnedArm(db, factoryId, armRef);
     return { armId: pinned?.id ?? armRef, config: pinned?.config ?? {}, why: { armSelectionReason: "pinned" } };
   }
-  const chosen = chooseArm(db, factoryId, pacing, { seed }, others);
+  const chosen = chooseArm(db, factoryId, pacing, { seed }, recent);
   if (!chosen) return { armId: "default", config: {}, why: { armSelectionReason: "fallback-no-active-arms" } };
   return {
     armId: chosen.arm.id,
@@ -169,13 +164,13 @@ export const resolveRunArm = (
 
 /**
  * The arms of many new runs, for a caller that queues a run with each before it asks for the next, in one transaction.
- * The runs that each arm has are counted once, and those handed out here are added: a factory may have thousands.
+ * The last runs are read once, and those handed out here are put before them: a factory may have thousands.
  */
 export const runArms = (db: ControlPlaneSqlite, factoryId: string, armRef: string, pacing: Pacing): (() => RunArm) => {
-  const others = new Map(armRef === "auto" ? runsBesideTrials(db, factoryId) : []);
+  let recent = armRef === "auto" ? recentArms(db, factoryId) : [];
   return () => {
-    const arm = resolveRunArm(db, factoryId, armRef, pacing, undefined, others);
-    others.set(arm.armId, (others.get(arm.armId) ?? 0) + 1);
+    const arm = resolveRunArm(db, factoryId, armRef, pacing, undefined, recent);
+    recent = [arm.armId, ...recent].slice(0, RUNS_THAT_SHARE);
     return arm;
   };
 };

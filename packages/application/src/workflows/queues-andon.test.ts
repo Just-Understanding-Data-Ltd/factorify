@@ -529,16 +529,16 @@ it("has every run of a push on record, and the push itself, by the time it tells
   expect(new Set(onRecord)).toEqual(new Set([4]));
 });
 
-it("counts the runs that each arm has once for a push, however many items it holds", async () => {
+it("reads the last runs of the factory once for a push, however many items it holds", async () => {
   const { db, deps } = await setup();
   for (const slug of ["bold", "calm", "dry"]) {
     db.raw.prepare(`INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at) VALUES (?, ?, ?, 'active', '{}', 'then')`).run(slug, FACTORY, slug);
   }
   const prepare = vi.spyOn(db.raw, "prepare");
   await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: Array.from({ length: 12 }, (_, n) => ({ title: `item ${n}`, payloadJson: "{}" })) }));
-  const counts = prepare.mock.calls.filter(([statement]) => statement.includes('group by "factory_runs"."arm_id"'));
+  const reads = prepare.mock.calls.filter(([statement]) => statement.startsWith('select "arm_id" from "factory_runs"'));
   prepare.mockRestore();
-  expect(counts).toHaveLength(1);
+  expect(reads).toHaveLength(1);
   // Each had its share, so what the push had already given out was counted too.
   expect(db.raw.prepare("SELECT DISTINCT arm_id FROM factory_runs").all()).toHaveLength(3);
 });

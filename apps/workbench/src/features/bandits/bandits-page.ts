@@ -110,7 +110,7 @@ export const BanditsPage = Html.component({
           SampleBanditCommand.make({ factoryId }).pipe(
             ends(({ selected: { arm, pacing, reason } }) => {
               const usual = chosenArm(arms, pacing?.insteadOf);
-              const why = reason === "floor" ? "It has had fewer runs than its share, so it goes first." : "It was drawn by how well each arm does, so another draw can end otherwise.";
+              const why = reason === "floor" ? "It has had fewer of the last 100 runs than its share, so it goes first." : "It was drawn by how well each arm does, so another draw can end otherwise.";
               return did(`This time it is "${arm.slug}"`, `${why}${usual ? ` Without pacing it would have been "${usual.slug}".` : ""} No run was started.`);
             }),
           ),
