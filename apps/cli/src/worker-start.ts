@@ -90,7 +90,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
   const queues = queuesText === undefined ? undefined : parseWorkerQueues(queuesText);
   if (queues?.ok === false) return yield* Effect.fail(`Worker queues: ${queues.message}`);
 
-  const folder = resolve(flags.get("verticals") ?? env["FACTORIFY_VERTICALS_DIR"] ?? "verticals");
+  const folder = resolve(flags.get("verticals") ?? (env["FACTORIFY_VERTICALS_DIR"] || "verticals"));
   if (!(yield* isThere(folder))) {
     return yield* Effect.fail(`No folder ${folder}. Start in your project, or say where your workflows are with --verticals.`);
   }

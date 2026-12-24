@@ -5,7 +5,7 @@
  */
 import { createReadStream } from "node:fs";
 import type { ServerResponse } from "node:http";
-import { Readable } from "node:stream";
+import { pipeline, Readable } from "node:stream";
 import { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { Effect } from "effect";
 import {
@@ -37,15 +37,15 @@ const sendText = (res: ServerResponse, contentType: string, text: string): void 
   res.end(text);
 };
 
-/** Pipe a body stream to the response; a read error after the headers aborts the response. */
+/** Sends a body. When either side ends early, so does the other. */
 const pipeBody = (res: ServerResponse, stream: Readable): void => {
-  stream.on("error", () => {
-    if (!res.headersSent) res.writeHead(502, BASE_SECURITY_HEADERS);
-    res.destroy();
-  });
-  res.on("close", () => stream.destroy());
-  stream.pipe(res);
+  // A player that seeks drops its request, often before R2 has answered it.
+  if (res.destroyed) stream.destroy();
+  else pipeline(stream, res, () => undefined);
 };
+
+/** How much may wait for a reader of the live events. One that has stopped reading would have everything that happens kept for it. */
+const MAX_UNREAD_BYTES = 8 * 1024 * 1024;
 
 /** Server-sent events: every bus event, with keep-alive pings, until either side closes. */
 const streamEvents = (ctx: HttpCtx, deps: TransportDeps): void => {
@@ -81,6 +81,8 @@ const streamEvents = (ctx: HttpCtx, deps: TransportDeps): void => {
     }
     try {
       ctx.res.write(chunk);
+      // Whoever reads on finds the stream ended, connects again and asks for what it missed.
+      if (ctx.res.writableLength > MAX_UNREAD_BYTES) ctx.res.destroy();
     } catch {
       cleanup();
     }

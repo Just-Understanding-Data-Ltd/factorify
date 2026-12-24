@@ -78,10 +78,19 @@ export const signOf = (running: Running) =>
     ? Effect.map(rowOf(running), (row): Sign | undefined => row && { version: row.version ?? undefined, status: row.status, at: row.last_heartbeat_at })
     : Effect.map(running.plane.ask(cp.admin.checkHealth, {}), ({ value: { version } }): Sign | undefined => ({ version, status: "online", at: undefined }));
 
+/** The worker that one starts beside itself when agents look after its factories. It is of the same service, so it ends with it. */
+const besideOf = (worker: RunningWorker): RunningWorker => ({ ...worker, workerId: `${worker.workerId}-supervisor` });
+
+/** Asks this of a worker, and of the one beside it if there is one. */
+const askBoth = (worker: RunningWorker, contract: typeof cp.workers.drainWorker | typeof cp.workers.resumeWorker) => {
+  const ask = ({ plane, workerId }: RunningWorker) => plane.ask(contract, { workerId });
+  return Effect.andThen(ask(worker), Effect.catchIf(ask(besideOf(worker)), ({ code }) => code === "not_found", () => Effect.void)).pipe(Effect.asVoid);
+};
+
 /** Lets a worker finish what it holds, and take nothing new. */
-export const drain = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.ask(cp.workers.drainWorker, { workerId }));
+export const drain = (worker: RunningWorker) => askBoth(worker, cp.workers.drainWorker);
 /** Lets a worker that was drained take runs again. */
-export const resume = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.ask(cp.workers.resumeWorker, { workerId }));
+export const resume = (worker: RunningWorker) => askBoth(worker, cp.workers.resumeWorker);
 
 /** Takes a drain back, and says so when that does not work. A worker that its control plane does not have takes nothing anyway. */
 export const giveBack = (worker: RunningWorker, print: CommandContext["print"]) =>
@@ -119,7 +128,7 @@ export const untilIdle = Effect.fnUntraced(function* (workers: ReadonlyArray<Run
     }
     return holds.length === 0;
   });
-  yield* Effect.forEach(workers, holdsNothing).pipe(
+  yield* Effect.forEach(workers.flatMap((worker) => [worker, besideOf(worker)]), holdsNothing).pipe(
     Effect.retry({ while: ({ code }) => code === "transport", schedule: Schedule.spaced(machine.pace).pipe(Schedule.upTo({ duration: MAY_BE_AWAY })) }),
     Effect.repeat({ until: (all) => all.every(Boolean), schedule: Schedule.spaced(machine.pace) }),
   );

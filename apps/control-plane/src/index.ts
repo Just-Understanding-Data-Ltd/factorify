@@ -344,10 +344,11 @@ const isMain = Boolean(
       resolve(process.argv[1]).endsWith("/control-plane.mjs")),
 );
 if (isMain) {
-  const host = process.env.FACTORIFY_BIND_HOST ?? CONTROL_PLANE_DEFAULTS.host;
-  const port = Number(process.env.FACTORIFY_PORT ?? CONTROL_PLANE_DEFAULTS.port);
-  const dbPath = process.env.FACTORIFY_SQLITE_PATH ?? CONTROL_PLANE_DEFAULTS.sqlitePath;
-  const verticalsDir = process.env.FACTORIFY_VERTICALS_DIR ?? resolve(process.cwd(), "verticals");
+  // One that is left blank is not set, as everywhere: SQLite would keep a database without a name nowhere.
+  const host = process.env.FACTORIFY_BIND_HOST || CONTROL_PLANE_DEFAULTS.host;
+  const port = Number(process.env.FACTORIFY_PORT || CONTROL_PLANE_DEFAULTS.port);
+  const dbPath = process.env.FACTORIFY_SQLITE_PATH || CONTROL_PLANE_DEFAULTS.sqlitePath;
+  const verticalsDir = process.env.FACTORIFY_VERTICALS_DIR || resolve(process.cwd(), "verticals");
   const r2Config = r2FromEnv(process.env);
   const missing = missingR2Settings(process.env);
   if (missing.length > 0) {
@@ -359,7 +360,7 @@ if (isMain) {
       host,
       port,
       dbPath,
-      configPath: process.env.FACTORIFY_CONFIG_PATH ?? CONTROL_PLANE_DEFAULTS.configPath,
+      configPath: process.env.FACTORIFY_CONFIG_PATH || CONTROL_PLANE_DEFAULTS.configPath,
       verticalsDir,
       webDistDir: resolve(process.cwd(), "apps/workbench/dist"),
       version: codeVersion(),

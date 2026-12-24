@@ -10,13 +10,14 @@ import { serviceManager } from "../machine/services";
 import { type CommandContext, printed, refuse } from "./command";
 import { describeFleet } from "./status";
 import { forgetVerticals, isCurrent, look, namesIn, noteVerticals, type Part } from "./update-check";
-import { askVerticals, readVerticals, readWorkflows, type Vertical } from "./verticals";
+import { askVerticals, clashOf, readVerticals, readWorkflows, type Vertical } from "./verticals";
 
 /**
- * Refuses when a vertical lost something since `before`, or when one of `fresh`, which were just changed, has any problem.
- * Answers with the workflows that a worker has now, unless this version does not say.
+ * Refuses when a vertical lost something since `before`, when one of `fresh`, which were just changed, has any problem, or
+ * when a worker that is to be restarted would not start. Answers with the workflows that a worker has now, unless this
+ * version does not say.
  */
-const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: CommandContext, before: ReadonlyArray<Vertical> | undefined, fresh: ReadonlyArray<string>) {
+const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: CommandContext, before: ReadonlyArray<Vertical> | undefined, fresh: ReadonlyArray<string>, restartsWorker: boolean) {
   const ran = yield* askVerticals(machine);
   const now = readVerticals(ran.stdout);
   if (now === undefined) {
@@ -33,7 +34,11 @@ const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: Comman
     if (problems.length > 0) print(words);
     for (const hint of hints) print(`  ${hint}`);
   }
-  return readWorkflows(ran.stdout);
+  const workflows = readWorkflows(ran.stdout);
+  const clash = clashOf(workflows ?? []);
+  if (clash !== undefined && restartsWorker) return yield* refuse(clash);
+  if (clash !== undefined) print(`  ${clash}`);
+  return workflows;
 });
 
 /** Says which workflow versions the runs that are not over need, and no worker will have once these are restarted with `workflows`. */
@@ -109,7 +114,7 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
   const restarts = line.values.has("services") || fresh.length > 0 ? parts : parts.filter((part) => !isCurrent(part));
   if (!isNew && pageBuilt && restarts.length === 0) {
     // The code is what it was, so whatever else does not load did not load before either.
-    if (fresh.length > 0) yield* compareVerticals(context, readVerticals((yield* askVerticals(machine)).stdout), fresh);
+    if (fresh.length > 0) yield* compareVerticals(context, readVerticals((yield* askVerticals(machine)).stdout), fresh, false);
     yield* forgetVerticals(machine);
     return printed([`Nothing is new: this is ${version}.`, ...(yield* describeFleets(parts))].join("\n"));
   }
@@ -150,7 +155,7 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
     print("Building the workbench's page");
     yield* buildPage(machine);
     print("Checking the verticals");
-    const workflows = yield* compareVerticals(context, before, fresh);
+    const workflows = yield* compareVerticals(context, before, fresh, workers.length > 0);
     if (workflows !== undefined) yield* warnOfMissing(workers, workflows, print);
     if (isPatient && workers.length > 0) {
       print(`Letting ${listed(workers.map(({ workerId }) => workerId))} finish what ${workers.length === 1 ? "it holds" : "they hold"}. Ctrl-C ends the update instead, and --now would not wait.`);

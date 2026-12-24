@@ -35,6 +35,12 @@ const readAnswer = (stdout: string) => Option.getOrUndefined(decodeAnswer(stdout
 export const readVerticals = (stdout: string): ReadonlyArray<Vertical> | undefined => readAnswer(stdout)?.verticals;
 export const readWorkflows = (stdout: string): ReadonlyArray<string> | undefined => readAnswer(stdout)?.workflows;
 
+/** Why no worker starts with these workflows, when two of them go by one name and version. */
+export const clashOf = (workflows: ReadonlyArray<string>): string | undefined => {
+  const twice = new Set(workflows.filter((key, i) => workflows.indexOf(key) !== i));
+  return twice.size === 0 ? undefined : `No worker starts with these: two workflows are ${listed([...twice])}. Rename one, or raise its version.`;
+};
+
 /** Asks the code that is in the checkout now, in a process of its own, what it can load of the verticals there. */
 export const askVerticals = ({ checkout, run }: Machine) =>
   run("node", ["--import", "tsx", "apps/cli/src/factorify-cli.ts", "verticals", "--folder", join(checkout, "verticals"), "--json"], { cwd: checkout });
@@ -66,7 +72,8 @@ export const verticals: Command = {
     "Usage: factorify verticals [--folder <folder>] [--json]",
     "",
     "Loads every vertical as the control plane does, and says what each holds and what is wrong with it.",
-    "It ends with 1 when something had to be left out (!!), and not for what works but is likely a mistake (!).",
+    "It ends with 1 when something had to be left out or no worker would start (!!), and not for what works but is",
+    "likely a mistake (!).",
     "factorify update runs it before it restarts anything.",
     "",
     "  --folder <folder>  Where they are. Default: FACTORIFY_VERTICALS_DIR or ./verticals",
@@ -76,12 +83,12 @@ export const verticals: Command = {
     const folder = resolve(values.get("folder") ?? (env["FACTORIFY_VERTICALS_DIR"] || "verticals"));
     if (!(yield* isThere(folder))) return yield* refuse(`There is no folder ${folder}.`);
     const found = yield* checkVerticals(folder);
-    const exitCode = found.some(({ problems }) => problems.length > 0) ? 1 : 0;
-    if (switches.has("json")) {
-      const { BUILT_IN_WORKFLOWS, loadWorkflows } = yield* Effect.promise(() => import("@factorify/worker"));
-      const { workflows } = yield* loadWorkflows(folder);
-      return printed(encodeAnswer({ verticals: found, workflows: [...workflows, ...BUILT_IN_WORKFLOWS].map(workflowKey) }), exitCode);
-    }
-    return printed(found.length === 0 ? `There is no vertical in ${folder}.` : found.flatMap(describe).join("\n"), exitCode);
+    const { BUILT_IN_WORKFLOWS, loadWorkflows } = yield* Effect.promise(() => import("@factorify/worker"));
+    const workflows = [...(yield* loadWorkflows(folder)).workflows, ...BUILT_IN_WORKFLOWS].map(workflowKey);
+    const clash = clashOf(workflows);
+    const exitCode = clash !== undefined || found.some(({ problems }) => problems.length > 0) ? 1 : 0;
+    if (switches.has("json")) return printed(encodeAnswer({ verticals: found, workflows }), exitCode);
+    if (found.length === 0) return printed(`There is no vertical in ${folder}.`);
+    return printed([...found.flatMap(describe), ...(clash === undefined ? [] : [`!! ${clash}`])].join("\n"), exitCode);
   }),
 };

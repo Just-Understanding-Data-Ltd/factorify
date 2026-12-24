@@ -309,6 +309,12 @@ describe("factorify update", { timeout: 30_000 }, () => {
       ["Everything is as it was, and nothing was restarted."],
     ],
     [
+      "no worker would start with the verticals",
+      { workflows: () => ["film@1", "page@1", "film@1"] },
+      "No worker starts with these: two workflows are film@1. Rename one, or raise its version.\n",
+      ["Everything is as it was, and nothing was restarted."],
+    ],
+    [
       "the new code does not start",
       { programs: { node: () => said("", 1, "SyntaxError: Unexpected token") } },
       "The new version does not start:\n  SyntaxError: Unexpected token\n",

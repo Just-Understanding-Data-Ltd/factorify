@@ -65,6 +65,18 @@ it("ends with 0 when something in one works but is likely a mistake, which it sa
   expect(readVerticals('{"verticals":[{"name":"news","holds":[],"problems":[]}]}')).toEqual([{ name: "news", holds: [], problems: [] }]);
 });
 
+it("ends with 1 when two of them have a workflow of one name and version, as a copy of the example has: no worker starts with these", async () => {
+  const folder = tempDir();
+  // How @factorify/sdk marks a workflow, which code outside the repository cannot import here.
+  const code = (id: string) => `${plugin(id)}\nplugin.factories[0].workflow = { name: "film", version: 1, "~@factorify/sdk/Workflow": () => undefined };`;
+  writeFiles(folder, { "a/index.mjs": code("a") });
+  expect((await runFactorifyCli(["verticals", "--folder", folder])).exitCode).toBe(0);
+  writeFiles(folder, { "b/index.mjs": code("b") });
+  const { exitCode, stdout } = await runFactorifyCli(["verticals", "--folder", folder]);
+  expect(stdout.split("\n").slice(-2)).toEqual(["!! No worker starts with these: two workflows are film@1. Rename one, or raise its version.", ""]);
+  expect(exitCode).toBe(1);
+});
+
 it("says so when there is none, or no such folder", async () => {
   const folder = tempDir();
   expect(await runFactorifyCli(["verticals", "--folder", folder])).toEqual({ exitCode: 0, stdout: `There is no vertical in ${folder}.\n`, stderr: "" });

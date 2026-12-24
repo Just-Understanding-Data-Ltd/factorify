@@ -77,6 +77,8 @@ describe("files a worker sends for a run it holds", () => {
     for (const [name, type] of [["take.mov", "video/quicktime"], ["voice.wav", "audio/wav"], ["loop.gif", "image/gif"], ["chart.svg", "image/svg+xml"]] as const) {
       expect(await served(name, type)).toEqual([type, null]);
     }
+    // Without its characters named, a browser shows every accent and curly quote as two or three wrong ones.
+    expect(await served("notes.txt", "text/plain")).toEqual(["text/plain; charset=utf-8", null]);
     expect(await served("page.html", "text/html")).toEqual(["application/octet-stream", "attachment"]);
   });
 

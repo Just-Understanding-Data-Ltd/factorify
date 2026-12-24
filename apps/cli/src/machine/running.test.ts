@@ -103,6 +103,29 @@ describe("letting workers finish", () => {
     await carryOut(resume(workerOf(both)));
     expect((await worker.take()).runId).toBe("run_next");
   });
+
+  // @spec INV-DISPATCH-058
+  it("does the same with the worker beside one, for the agents that look after its factories: both end with the service", async () => {
+    const plane = await open();
+    const { printed, context, find } = setup();
+    const one = workerOf(await find(service("worker", { FACTORIFY_URL: plane.base, FACTORIFY_WORKER_ID: "w1" })));
+    await plane.worker("w1");
+    const beside = await plane.worker("w1-supervisor");
+    await plane.push("run_look", "Look after films");
+    const run = await beside.take();
+    await run.start("look-1");
+    await plane.push("run_next");
+
+    await carryOut(drain(one));
+    await expect(beside.take()).rejects.toThrow("a run to claim");
+    const idle = carryOut(untilIdle([one], context));
+    await vi.waitFor(() => expect(printed.map(inAMoment)).toEqual(['  "Look after films" (run_look): "look-1" has run for a moment on w1-supervisor (studio).']));
+    await run.end();
+    await idle;
+
+    await carryOut(resume(one));
+    expect((await beside.take()).runId).toBe("run_next");
+  });
 });
 
 describe("restarting a service", () => {

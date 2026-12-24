@@ -38,7 +38,7 @@ export const safeArtifactHeaders = (mimeType: string): Readonly<Record<string, s
   if (INLINE_MIME_ALLOWLIST.has(normalized)) {
     return {
       ...BASE_SECURITY_HEADERS,
-      "Content-Type": normalized,
+      "Content-Type": normalized === "text/plain" ? "text/plain; charset=utf-8" : normalized,
       "Content-Security-Policy": "sandbox; default-src 'none'; media-src 'self'; img-src 'self'",
     };
   }
