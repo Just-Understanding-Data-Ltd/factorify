@@ -520,7 +520,7 @@ describe("factorify update", { timeout: 30_000 }, () => {
 
   // @spec INV-DUR-054
   it("says once that no such copy can be made, and goes on without it only with --now", async () => {
-    const { publish, head, first, update, plane, pids } = await setup({ noCopies: true });
+    const { publish, head, first, update, plane, pids, happened } = await setup({ noCopies: true });
     await plane().close();
     const newest = publish("second", tables(2));
     const why = new RegExp(`No copy of the database of ${PLANE} was made: Local backup failed: .*EEXIST`);
@@ -529,6 +529,8 @@ describe("factorify update", { timeout: 30_000 }, () => {
     const refused = await update();
     expect([refused.exitCode, head()]).toEqual([1, first]);
     expect(refused.stderr).toMatch(new RegExp(`^${why.source}.*\nPut that right, or go on without one: --now\n$`));
+    // The checkout never went anywhere, so nothing in it is put back.
+    expect([refused.lines.at(-1), refused.lines.filter((line) => line.startsWith("Putting")), happened]).toEqual(["Everything is as it was, and nothing was restarted.", [], []]);
     for (const id of [PLANE, WORKER]) pids[id] = 11;
     const { exitCode, lines } = await update("--now");
     expect([exitCode, head(), lines.filter((line) => line.includes("copy of the database"))]).toEqual([0, newest, [expect.stringMatching(why)]]);

@@ -102,10 +102,25 @@ const describeFleets = Effect.fnUntraced(function* (parts: ReadonlyArray<Part>) 
   return fleets.flatMap((lines) => ["", ...lines]);
 });
 
+const AS_IT_WAS = "Everything is as it was, and nothing was restarted.";
 const HOW_TO_RESTORE = "docs/ARCHITECTURE.md#going-back-after-an-update";
 
 /** Whether a version refuses a database that a newer one has used. One from before the tables had a number refuses none. */
 const isTooOldFor = (older: number | undefined, newer: number | undefined): boolean => older !== undefined && newer !== undefined && older < newer;
+
+/** Loaded while the code is still that of this version. After an update that was cut off it may lack a package, which this one installs. */
+const databaseTools = Effect.tryPromise(() => import("@factorify/application/control-plane")).pipe(
+  Effect.match({
+    onSuccess: (loaded) => ({ tablesOf: loaded.tablesOf, copyFile: (path: string) => Effect.mapError(loaded.copyDatabaseFile(path), ({ message }) => refuse(message)) }),
+    onFailure: () => ({ tablesOf: () => Effect.succeed(undefined), copyFile: () => Effect.fail(refuse("A package is missing.")) }),
+  }),
+);
+
+const whyNoneRestarted = (parts: ReadonlyArray<Part>, stopped: ReadonlyArray<string>): string => {
+  if (parts.length > 0) return "the services run it already";
+  if (stopped.length === 0) return "no service here runs from this checkout";
+  return `${listed(stopped)} ${stopped.length === 1 ? "is stopped. It runs" : "are stopped. They run"} the new version once started`;
+};
 
 export const updateHere = Effect.fnUntraced(function* (line: CommandLine, context: CommandContext) {
   const { machine, print } = context;
@@ -126,13 +141,7 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
     return printed([`Nothing is new: this is ${version}.`, ...(yield* describeFleets(parts))].join("\n"));
   }
   const [tables, nextTables] = yield* Effect.all([tablesAt(machine, target.from), tablesAt(machine, target.commit)]);
-  // Loaded while the code is still that of this version. After an update that was cut off it may lack a package, which this one installs.
-  const { tablesOf, copyFile } = yield* Effect.tryPromise(() => import("@factorify/application/control-plane")).pipe(
-    Effect.match({
-      onSuccess: (loaded) => ({ tablesOf: loaded.tablesOf, copyFile: (path: string) => Effect.mapError(loaded.copyDatabaseFile(path), ({ message }) => refuse(message)) }),
-      onFailure: () => ({ tablesOf: () => Effect.succeed(undefined), copyFile: () => Effect.fail(refuse("A package is missing.")) }),
-    }),
-  );
+  const { tablesOf, copyFile } = yield* databaseTools;
   for (const { id, path } of databases) {
     const found = yield* tablesOf(path);
     // One that cannot be read has the tables of the version that uses it.
@@ -211,10 +220,12 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
       ({ answer }): Tried => ({ folder, before: answer?.verticals, fresh: folder === own ? fresh : [], restartsWorker: ours.some(({ verticals }) => verticals === folder) }),
     ),
   );
+  let isMoved = false;
   const prepare = Effect.gen(function* () {
     yield* copyUnasked;
     // From then on a control plane that starts again by itself has the new code, and the workers may take hours to finish.
     if (changesTables) yield* copyDatabases;
+    isMoved = isNew;
     if (isNew) yield* moveTo(machine, target.commit);
     print("Installing the packages");
     yield* installPackages(machine);
@@ -236,7 +247,7 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
   const namesOf = (services: ReadonlyArray<{ readonly id: string }>): string => listed(services.map(({ id }) => id));
   const putBack = Effect.gen(function* () {
     yield* draining.undo;
-    if (!isNew) return print("Everything is as it was, and nothing was restarted.");
+    if (!isMoved) return print(AS_IT_WAS);
     const overtaken = changesTables ? yield* Effect.filter(databases, ({ path }) => Effect.map(tablesOf(path), (has) => isTooOldFor(tables, has))) : [];
     if (overtaken.length > 0) {
       const why = `${namesOf(overtaken)} started with ${next} by itself and changed the tables of its database, so the checkout stays at that version.`;
@@ -251,7 +262,7 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
     if (!cutOff) yield* markReady(machine);
     print(
       early.length === 0
-        ? "Everything is as it was, and nothing was restarted."
+        ? AS_IT_WAS
         : [`The checkout is as it was, but ${namesOf(early.map(({ service }) => service))} started with ${next} by itself. To go on: pnpm factorify update`, ...wayBack()].join("\n"),
     );
   }).pipe(Effect.catch(({ message }) => Effect.sync(() => print(message))));
@@ -270,16 +281,10 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
     Effect.mapError(({ message }) => refuse(isNew ? [message, "", ...wayBack("--now")].join("\n") : message)),
   );
   yield* forgetVerticals(machine);
-  const whyNone =
-    parts.length > 0
-      ? "the services run it already"
-      : stopped.length > 0
-        ? `${listed(stopped)} ${stopped.length === 1 ? "is" : "are"} stopped. ${stopped.length === 1 ? "It runs" : "They run"} the new version once started`
-        : "no service here runs from this checkout";
   return printed(
     [
       isNew ? `Updated to ${next}.` : restarts.length > 0 ? `Restarted with ${next}.` : "Built the workbench's page.",
-      ...(restarts.length === 0 && isNew ? [`Nothing was restarted, as ${whyNone}.`] : []),
+      ...(restarts.length === 0 && isNew ? [`Nothing was restarted, as ${whyNoneRestarted(parts, stopped)}.`] : []),
       ...(yield* describeFleets(parts)),
       ...(isNew ? ["", ...wayBack()] : []),
     ].join("\n"),
