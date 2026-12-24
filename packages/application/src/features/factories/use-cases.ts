@@ -193,7 +193,8 @@ export const stopFactory = useCase({
   run: (deps, { factoryId, reason = "" }) =>
     Effect.gen(function* () {
       yield* findFactory(deps, factoryId);
-      return { ok: true as const, factoryId, stopped: yield* stopFactoryFor(deps, { factoryId, reason: reason.trim(), by: "operator" }) };
+      const { stop } = yield* stopFactoryFor(deps, { factoryId, reason: reason.trim(), by: "operator" });
+      return { ok: true as const, factoryId, stopped: stop };
     }),
 });
 

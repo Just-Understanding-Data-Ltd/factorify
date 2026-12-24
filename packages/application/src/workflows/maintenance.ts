@@ -5,6 +5,7 @@
 import { Cause, Clock, type Duration, Effect, Schedule } from "effect";
 import { pruneClosedRunHistory, timeOutExpiredRuns } from "@domains/factory-runs";
 import { sweepProposals } from "./gepa";
+import { superviseFactories } from "./supervision/launching";
 import type { ControlPlaneError } from "../platform/schemas";
 import type { ControlPlaneDeps } from "../platform/use-case";
 
@@ -145,6 +146,7 @@ const MAINTENANCE_SWEEPS: ReadonlyArray<readonly [string, MaintenanceSweep]> = [
   ["prune closed-run history", pruneClosedRunHistoryDaily],
   ["time out overdue runs", timeOutOverdueRuns],
   ["GEPA proposals", sweepProposals],
+  ["supervisors", superviseFactories],
 ];
 
 /** Run every periodic sweep as of `now`. The server calls it on each heartbeat interval. */

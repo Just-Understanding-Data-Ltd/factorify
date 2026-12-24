@@ -16995,6 +16995,1994 @@
         ],
         "additionalProperties": true
       },
+      "SupervisorsGetOutput": {
+        "type": "object",
+        "properties": {
+          "factoryId": {
+            "type": "string"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "agent": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "instanceId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "model": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "reasoning": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "minimal",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      "options": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        }
+                      },
+                      "instructions": {
+                        "type": "string"
+                      },
+                      "tools": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "every": {
+                    "type": "string",
+                    "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)? (?:minute|minutes|hour|hours|day|days)$"
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "may": {
+                    "type": "string",
+                    "enum": [
+                      "fix",
+                      "stop",
+                      "tell"
+                    ]
+                  },
+                  "test": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "tries": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  }
+                },
+                "required": [
+                  "agent",
+                  "every",
+                  "prompt"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the code of the factory says of it. Null when nobody looks after the factory."
+          },
+          "isOn": {
+            "type": "boolean",
+            "description": "False while a person keeps it away."
+          },
+          "nextLookAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it is started next, unless it is at work then. Null while it is off or was never seen."
+          },
+          "notStarted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it was not started when it was last due. Null when it was."
+          },
+          "doing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it is doing or waits for, in a sentence. Null while it is away."
+          },
+          "isEnding": {
+            "type": "boolean",
+            "description": "Whether a person has ended it and its worker has yet to stop."
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "operator",
+                      "supervisor"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "string"
+                  },
+                  "changed": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "trialRunId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "by",
+                  "reason",
+                  "at",
+                  "changed",
+                  "trialRunId"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stop that the factory is in. Null while its runs start."
+          },
+          "launches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "type": "string",
+                  "description": "The run that it is, which holds the conversation of its looks."
+                },
+                "status": {
+                  "type": "string"
+                },
+                "startedAt": {
+                  "type": "string"
+                },
+                "endedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "costMillicents": {
+                  "type": "number"
+                },
+                "looks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "at": {
+                        "type": "string"
+                      },
+                      "found": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "at",
+                      "found"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "description": "What came of each of its looks, the first first."
+                }
+              },
+              "required": [
+                "runId",
+                "status",
+                "startedAt",
+                "endedAt",
+                "costMillicents",
+                "looks"
+              ],
+              "additionalProperties": true
+            },
+            "description": "The last 20 times that it was started, the newest first."
+          }
+        },
+        "required": [
+          "factoryId",
+          "settings",
+          "isOn",
+          "nextLookAt",
+          "notStarted",
+          "doing",
+          "isEnding",
+          "stopped",
+          "launches"
+        ],
+        "additionalProperties": true
+      },
+      "SupervisorsLookNowInput": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "description": "What you want to tell it or have it do. It takes this as your word.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": []
+      },
+      "SupervisorsLookNowOutput": {
+        "type": "object",
+        "properties": {
+          "factoryId": {
+            "type": "string"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "agent": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "instanceId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "model": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "reasoning": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "minimal",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      "options": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        }
+                      },
+                      "instructions": {
+                        "type": "string"
+                      },
+                      "tools": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "every": {
+                    "type": "string",
+                    "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)? (?:minute|minutes|hour|hours|day|days)$"
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "may": {
+                    "type": "string",
+                    "enum": [
+                      "fix",
+                      "stop",
+                      "tell"
+                    ]
+                  },
+                  "test": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "tries": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  }
+                },
+                "required": [
+                  "agent",
+                  "every",
+                  "prompt"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the code of the factory says of it. Null when nobody looks after the factory."
+          },
+          "isOn": {
+            "type": "boolean",
+            "description": "False while a person keeps it away."
+          },
+          "nextLookAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it is started next, unless it is at work then. Null while it is off or was never seen."
+          },
+          "notStarted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it was not started when it was last due. Null when it was."
+          },
+          "doing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it is doing or waits for, in a sentence. Null while it is away."
+          },
+          "isEnding": {
+            "type": "boolean",
+            "description": "Whether a person has ended it and its worker has yet to stop."
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "operator",
+                      "supervisor"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "string"
+                  },
+                  "changed": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "trialRunId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "by",
+                  "reason",
+                  "at",
+                  "changed",
+                  "trialRunId"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stop that the factory is in. Null while its runs start."
+          },
+          "launches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "type": "string",
+                  "description": "The run that it is, which holds the conversation of its looks."
+                },
+                "status": {
+                  "type": "string"
+                },
+                "startedAt": {
+                  "type": "string"
+                },
+                "endedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "costMillicents": {
+                  "type": "number"
+                },
+                "looks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "at": {
+                        "type": "string"
+                      },
+                      "found": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "at",
+                      "found"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "description": "What came of each of its looks, the first first."
+                }
+              },
+              "required": [
+                "runId",
+                "status",
+                "startedAt",
+                "endedAt",
+                "costMillicents",
+                "looks"
+              ],
+              "additionalProperties": true
+            },
+            "description": "The last 20 times that it was started, the newest first."
+          }
+        },
+        "required": [
+          "factoryId",
+          "settings",
+          "isOn",
+          "nextLookAt",
+          "notStarted",
+          "doing",
+          "isEnding",
+          "stopped",
+          "launches"
+        ],
+        "additionalProperties": true
+      },
+      "SupervisorsStopInput": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "description": "It is told this.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": []
+      },
+      "SupervisorsStopOutput": {
+        "type": "object",
+        "properties": {
+          "factoryId": {
+            "type": "string"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "agent": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "instanceId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "model": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "reasoning": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "minimal",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      "options": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        }
+                      },
+                      "instructions": {
+                        "type": "string"
+                      },
+                      "tools": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "every": {
+                    "type": "string",
+                    "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)? (?:minute|minutes|hour|hours|day|days)$"
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "may": {
+                    "type": "string",
+                    "enum": [
+                      "fix",
+                      "stop",
+                      "tell"
+                    ]
+                  },
+                  "test": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "tries": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  }
+                },
+                "required": [
+                  "agent",
+                  "every",
+                  "prompt"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the code of the factory says of it. Null when nobody looks after the factory."
+          },
+          "isOn": {
+            "type": "boolean",
+            "description": "False while a person keeps it away."
+          },
+          "nextLookAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it is started next, unless it is at work then. Null while it is off or was never seen."
+          },
+          "notStarted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it was not started when it was last due. Null when it was."
+          },
+          "doing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it is doing or waits for, in a sentence. Null while it is away."
+          },
+          "isEnding": {
+            "type": "boolean",
+            "description": "Whether a person has ended it and its worker has yet to stop."
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "operator",
+                      "supervisor"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "string"
+                  },
+                  "changed": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "trialRunId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "by",
+                  "reason",
+                  "at",
+                  "changed",
+                  "trialRunId"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stop that the factory is in. Null while its runs start."
+          },
+          "launches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "type": "string",
+                  "description": "The run that it is, which holds the conversation of its looks."
+                },
+                "status": {
+                  "type": "string"
+                },
+                "startedAt": {
+                  "type": "string"
+                },
+                "endedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "costMillicents": {
+                  "type": "number"
+                },
+                "looks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "at": {
+                        "type": "string"
+                      },
+                      "found": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "at",
+                      "found"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "description": "What came of each of its looks, the first first."
+                }
+              },
+              "required": [
+                "runId",
+                "status",
+                "startedAt",
+                "endedAt",
+                "costMillicents",
+                "looks"
+              ],
+              "additionalProperties": true
+            },
+            "description": "The last 20 times that it was started, the newest first."
+          }
+        },
+        "required": [
+          "factoryId",
+          "settings",
+          "isOn",
+          "nextLookAt",
+          "notStarted",
+          "doing",
+          "isEnding",
+          "stopped",
+          "launches"
+        ],
+        "additionalProperties": true
+      },
+      "SupervisorsTurnInput": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "SupervisorsTurnOutput": {
+        "type": "object",
+        "properties": {
+          "factoryId": {
+            "type": "string"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "agent": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "instanceId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "model": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "reasoning": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "minimal",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      "options": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        }
+                      },
+                      "instructions": {
+                        "type": "string"
+                      },
+                      "tools": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "every": {
+                    "type": "string",
+                    "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)? (?:minute|minutes|hour|hours|day|days)$"
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "may": {
+                    "type": "string",
+                    "enum": [
+                      "fix",
+                      "stop",
+                      "tell"
+                    ]
+                  },
+                  "test": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "tries": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  }
+                },
+                "required": [
+                  "agent",
+                  "every",
+                  "prompt"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the code of the factory says of it. Null when nobody looks after the factory."
+          },
+          "isOn": {
+            "type": "boolean",
+            "description": "False while a person keeps it away."
+          },
+          "nextLookAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it is started next, unless it is at work then. Null while it is off or was never seen."
+          },
+          "notStarted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it was not started when it was last due. Null when it was."
+          },
+          "doing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it is doing or waits for, in a sentence. Null while it is away."
+          },
+          "isEnding": {
+            "type": "boolean",
+            "description": "Whether a person has ended it and its worker has yet to stop."
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "operator",
+                      "supervisor"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "string"
+                  },
+                  "changed": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "trialRunId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "by",
+                  "reason",
+                  "at",
+                  "changed",
+                  "trialRunId"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stop that the factory is in. Null while its runs start."
+          },
+          "launches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runId": {
+                  "type": "string",
+                  "description": "The run that it is, which holds the conversation of its looks."
+                },
+                "status": {
+                  "type": "string"
+                },
+                "startedAt": {
+                  "type": "string"
+                },
+                "endedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "costMillicents": {
+                  "type": "number"
+                },
+                "looks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "at": {
+                        "type": "string"
+                      },
+                      "found": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "at",
+                      "found"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "description": "What came of each of its looks, the first first."
+                }
+              },
+              "required": [
+                "runId",
+                "status",
+                "startedAt",
+                "endedAt",
+                "costMillicents",
+                "looks"
+              ],
+              "additionalProperties": true
+            },
+            "description": "The last 20 times that it was started, the newest first."
+          }
+        },
+        "required": [
+          "factoryId",
+          "settings",
+          "isOn",
+          "nextLookAt",
+          "notStarted",
+          "doing",
+          "isEnding",
+          "stopped",
+          "launches"
+        ],
+        "additionalProperties": true
+      },
+      "SupervisorsNewsInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "runId",
+          "attempt"
+        ]
+      },
+      "SupervisorsNewsOutput": {
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string"
+          },
+          "asked": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "at"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "before": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "string"
+                },
+                "found": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "at",
+                "found"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "made": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "run": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "number"
+                },
+                "said": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "run",
+                "title",
+                "status",
+                "at"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "madeInAll": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "remarks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "run": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "run",
+                "title",
+                "at",
+                "verdict",
+                "note"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "underWay": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "run": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "step": {
+                  "type": "string"
+                },
+                "since": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "run",
+                "title",
+                "step",
+                "since"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "queued": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "waitForAPerson": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "stopped": {
+            "type": "object",
+            "properties": {
+              "by": {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "you"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "changed": {
+                "type": "string"
+              },
+              "madeAgain": {
+                "type": "object",
+                "properties": {
+                  "run": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "run",
+                  "status"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "by",
+              "reason",
+              "at"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "since",
+          "until",
+          "asked",
+          "before",
+          "made",
+          "madeInAll",
+          "remarks",
+          "underWay",
+          "queued",
+          "waitForAPerson"
+        ],
+        "additionalProperties": true
+      },
+      "SupervisorsReadRunInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "number"
+          },
+          "run": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "run"
+        ]
+      },
+      "SupervisorsReadRunOutput": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "factoryId": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "ended": {
+                "type": "boolean"
+              },
+              "armId": {
+                "type": "string"
+              },
+              "input": {},
+              "score": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "createdAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "factoryId",
+              "title",
+              "status",
+              "ended",
+              "armId",
+              "input",
+              "score",
+              "createdAt"
+            ],
+            "additionalProperties": true
+          },
+          "waitsAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The review that it waits at."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "step",
+                    "eval",
+                    "review",
+                    "timer",
+                    "signal",
+                    "child"
+                  ]
+                },
+                "value": {},
+                "error": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "signature": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "step": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "signature",
+                        "message"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "score": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "blockers": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "criteria": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "score": {
+                        "type": "number"
+                      },
+                      "passed": {
+                        "type": "boolean"
+                      },
+                      "evidence": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "score",
+                      "passed",
+                      "evidence"
+                    ],
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "kind",
+                "value",
+                "error",
+                "score",
+                "blockers",
+                "criteria"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "mimeType": {
+                  "type": "string"
+                },
+                "bytes": {
+                  "type": "number"
+                },
+                "step": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "width": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "height": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "seconds": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "uri": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Where it was published, by which the worker fetches it."
+                },
+                "isMain": {
+                  "type": "boolean",
+                  "description": "Whether it is what a reviewer sees first."
+                }
+              },
+              "required": [
+                "name",
+                "url",
+                "mimeType",
+                "bytes",
+                "step",
+                "width",
+                "height",
+                "seconds",
+                "uri",
+                "isMain"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "said": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "runId": {
+                  "type": "string"
+                },
+                "runTitle": {
+                  "type": "string"
+                },
+                "factoryId": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "type": "string",
+                  "enum": [
+                    "good",
+                    "bad",
+                    "rewind",
+                    "note",
+                    "better",
+                    "worse",
+                    "same"
+                  ]
+                },
+                "reviewer": {
+                  "type": "string"
+                },
+                "note": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "review": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "data": {
+                  "type": "object"
+                },
+                "judgePassed": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "comparison": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "createdAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "runId",
+                "runTitle",
+                "factoryId",
+                "verdict",
+                "reviewer",
+                "note",
+                "tags",
+                "review",
+                "data",
+                "judgePassed",
+                "comparison",
+                "createdAt"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "run",
+          "waitsAt",
+          "steps",
+          "files",
+          "said"
+        ],
+        "additionalProperties": true
+      },
+      "SupervisorsStopFactoryInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "reason"
+        ]
+      },
+      "SupervisorsStopFactoryOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "byPerson": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "byPerson"
+        ],
+        "additionalProperties": true
+      },
+      "SupervisorsStartFactoryInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "runId",
+          "attempt"
+        ]
+      },
+      "SupervisorsStartFactoryOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
+      "SupervisorsRecordChangeInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "number"
+          },
+          "changeId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "changed": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "changeId",
+          "changed"
+        ]
+      },
+      "SupervisorsRecordChangeOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "left": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "ok",
+          "left"
+        ],
+        "additionalProperties": true
+      },
+      "SupervisorsMakeAgainInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "number"
+          },
+          "run": {
+            "type": "string"
+          },
+          "fromStep": {
+            "type": "string",
+            "minLength": 1
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "run",
+          "fromStep",
+          "note"
+        ]
+      },
+      "SupervisorsMakeAgainOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
+      "SupervisorsTellInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "number"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "needsThem": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "title",
+          "detail",
+          "needsThem"
+        ]
+      },
+      "SupervisorsTellOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
       "Cost": {
         "type": "object",
         "properties": {
@@ -26974,6 +28962,636 @@
           },
           "404": {
             "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/factories/{factoryId}/supervisor": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Read how the supervisor of a factory stands: its settings, what it is doing or when it looks next, and what it found and did before.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorsGetOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Turn the supervisor of a factory off, which also ends what it is doing, or on again.",
+        "description": "The choice outlasts restarts and new code. While it is off it only comes when you ask for a look. Turned on, it looks at once if there is something new. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupervisorsTurnInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorsTurnOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/factories/{factoryId}/supervisor/look": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Have the supervisor of a factory look now, also when nothing is new, and tell it something if you like.",
+        "description": "One that is away is started, also while it is turned off, and one that waits between two looks goes on at once. One in the middle of a look hears of it right after. It also gets all its tries again for the problem at hand. Its next look by itself stays where it was. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupervisorsLookNowInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorsLookNowOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/factories/{factoryId}/supervisor/stop": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "End what the supervisor of a factory is doing, whatever that is. It comes back after its usual time and is told that you ended it.",
+        "description": "From then on the control plane refuses everything it still tries. A factory that it had stopped stays stopped. To keep it away, turn it off with supervisors.turn. To stop the factory, use factories.stop. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupervisorsStopInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorsStopOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/supervision/news": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Read what is new of the factory that a launch looks after, since its supervisor's last look that came to its end.",
+        "description": "Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupervisorsNewsInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorsNewsOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this launch, a person has ended it, or how the factory stands does not allow it"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/supervision/read-run": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Read a run of the factory that a launch looks after: its input, steps, scores and files, and what people said of it.",
+        "description": "Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupervisorsReadRunInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorsReadRunOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this launch, a person has ended it, or how the factory stands does not allow it"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/supervision/stop-factory": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Stop the factory that a launch looks after, as its supervisor.",
+        "description": "`byPerson` says that a person had stopped it before, so that it stays theirs to start. Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupervisorsStopFactoryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorsStopFactoryOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this launch, a person has ended it, or how the factory stands does not allow it"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/supervision/start-factory": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Start the factory again that its supervisor stopped.",
+        "description": "Refused when a person stopped it, and, when its code was changed meanwhile, until a run that was made again since has come out well. Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupervisorsStartFactoryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorsStartFactoryOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this launch, a person has ended it, or how the factory stands does not allow it"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/supervision/record-change": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Count a change of the factory's code that its supervisor is about to use, and read how many more it may use for this problem.",
+        "description": "Refused once `tries` are used up. The same `changeId` counts once. Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupervisorsRecordChangeInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorsRecordChangeOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this launch, a person has ended it, or how the factory stands does not allow it"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/supervision/make-again": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Send one run of the factory back to a step, which is done again with all that follows, also while its supervisor keeps the factory stopped.",
+        "description": "One at a time. Refused for a run that a person found good, or whose result is published, and while a person has stopped the factory. Can start work that costs money. Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupervisorsMakeAgainInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorsMakeAgainOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this launch, a person has ended it, or how the factory stands does not allow it"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/supervision/tell": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Put a message of a supervisor into the list of notifications.",
+        "description": "Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupervisorsTellInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorsTellOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this launch, a person has ended it, or how the factory stands does not allow it"
           }
         }
       }

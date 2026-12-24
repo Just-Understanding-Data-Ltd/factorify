@@ -26,6 +26,7 @@ import { runUseCases } from "./features/runs/use-cases";
 import { scheduleUseCases } from "./features/schedules/use-cases";
 import { sessionUseCases } from "./features/sessions/use-cases";
 import { studioUseCases } from "./features/studio/use-cases";
+import { supervisorUseCases } from "./features/supervisors/use-cases";
 import { webhookUseCases } from "./features/webhooks/use-cases";
 import { workerUseCases } from "./features/workers/use-cases";
 import { workflowSignalUseCases } from "./features/workflow-signals/use-cases";
@@ -52,6 +53,7 @@ export const controlPlaneUseCases: ReadonlyArray<RegisteredUseCase> = [
   ...workflowSignalUseCases,
   ...studioUseCases,
   ...factoryUseCases,
+  ...supervisorUseCases,
   ...economicsUseCases,
   ...annotationUseCases,
   ...comparisonUseCases,

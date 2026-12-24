@@ -1,5 +1,5 @@
 /** Why a run is where it is, in plain words, and what to do about it. It only reads. */
-import { Effect, Option, Schema } from "effect";
+import { Effect } from "effect";
 import {
   attemptsUsed,
   attemptStartedAt,
@@ -25,7 +25,8 @@ import { attempt } from "@factorify/runtime";
 import { MAX_JOURNAL_BYTES, MAX_LIVE_ENTRIES, WORKER_LOST, workflowKey } from "@factorify/sdk/protocol";
 import type { Finding, RunDiagnosis } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
-import { ago, duration, endedBy, errorText, listed, scoredText, sentence, START_WORKER } from "../../platform/words";
+import { ago, duration, errorText, listed, scoredText, sentence, START_WORKER } from "../../platform/words";
+import { closingOf } from "../closing";
 import { lastHeardFrom, nameOf, workflowsOf } from "./parts";
 import { queuedRun } from "./queued-run";
 import { waysBack } from "./waiting-reviews";
@@ -231,20 +232,8 @@ const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
     };
   });
 
-const decodeReason = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      reason: Schema.optional(Schema.NullOr(Schema.String)),
-      requestedBy: Schema.optional(Schema.NullOr(Schema.String)),
-      requestReason: Schema.optional(Schema.NullOr(Schema.String)),
-    }),
-  ),
-);
-
 const endedRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: number) {
-  const { events } = yield* deps.instrumentation.listEventsKeyset({ runId: run.id, eventTypes: CLOSING_EVENTS[run.status] ?? [], limit: 1 });
-  const [closed] = events;
-  const at = closed?.occurred_at ?? run.updated_at;
+  const { at, actor: by, who, why } = yield* closingOf(deps, run);
   const when = ago(at, now);
   switch (run.status) {
     case "passed":
@@ -256,7 +245,6 @@ const endedRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: number)
       return { code: "timed_out", text: `It ran out of time ${when}${limit}.`, todo: `To give it that long again: ${resumeCommand(run.id)}`, since: at } satisfies Finding;
     }
     case "rejected": {
-      const by = closed?.actor ?? "somebody";
       const review = finishedEntries(yield* attempt("read who rejected a run", () => liveEntries(deps.db.orm, run.id)))
         .filter(({ row, outcome }) => row.kind === "review" && !outcome.ok)
         .at(-1);
@@ -264,10 +252,8 @@ const endedRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: number)
       const note = review && !review.outcome.ok && review.outcome.error.message !== `Rejected by ${by}` ? `: ${sentence(review.outcome.error.message)}` : ".";
       return { code: "rejected", text: `${by} rejected it${place} ${when}${note}`, since: at } satisfies Finding;
     }
-    default: {
-      const { who, why } = endedBy(closed?.actor ?? "somebody", Option.getOrElse(decodeReason(closed?.payload_json), () => ({})));
+    default:
       return { code: run.status, text: `${who} ${run.status} it ${when}${why === undefined ? "." : `: ${sentence(why)}`}`, since: at } satisfies Finding;
-    }
   }
 });
 

@@ -187,7 +187,10 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
       VALUES ('eval-read', 'run-read', 'rb', '1', 90, 1, 'judge', '2026-12-01T00:00:00Z');
     INSERT INTO provider_quotas (provider_id, weekly_remaining_pct, weekly_reset_at, updated_at)
       VALUES ('claude', 50, '2026-12-08T00:00:00Z', '2026-12-01T00:00:00Z');
+    INSERT INTO supervisors (factory_id, first_seen_at, next_look_at, updated_at)
+      VALUES ('f-read', '2026-12-01T00:00:00Z', '2026-12-01T00:30:00Z', '2026-12-01T00:00:00Z');
   `);
+  await seed(deps, "factories.stop", { factoryId: IDS.factoryId, reason: "The captions are cut off" });
   await seed(deps, "factories.saveReviewSettings", { factoryId: IDS.factoryId, quickTags: ["hands"], autoPlay: true, autoAdvance: true });
   const { config: workflowView } = await Effect.runPromise(getWorkflowView.run(deps, { factoryId: IDS.factoryId }));
   await Effect.runPromise(saveWorkflowView.run(deps, { ...workflowView, factoryId: IDS.factoryId }));

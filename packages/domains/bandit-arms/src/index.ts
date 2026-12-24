@@ -8,3 +8,4 @@ export * from "./arm-settings";
 export { currentPaces, currentPacing, type Pacing, type PacingSettings } from "./pacing";
 export * from "./proposal-evidence";
 export * from "./proposals";
+export { lastFindings } from "./run-evidence";

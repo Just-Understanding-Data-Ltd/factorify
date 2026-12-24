@@ -17,12 +17,12 @@ const onRecord = (deps: Deps, change: "stopped" | "started", factoryId: string, 
     deps.bus.emit(`factory.${change}`, { factoryId });
   });
 
-/** Stop a factory, and answer the stop that it is in then: a person's stays theirs (INV-DISPATCH-096). */
+/** Stop a factory, and answer the stop that it is in then, and whether that is a new one: a person's stays theirs (INV-DISPATCH-096). */
 export const stopFactoryFor = (deps: Deps, { factoryId, reason, ...actor }: StopActor & { readonly factoryId: string; readonly reason: string }) =>
   Effect.gen(function* () {
-    const { stop } = yield* inTransaction(deps.db.orm, (tx) => stopFactory(tx, { factoryId, reason, at: new Date().toISOString(), ...byWhom(actor) }));
+    const { isNew, stop } = yield* inTransaction(deps.db.orm, (tx) => stopFactory(tx, { factoryId, reason, at: new Date().toISOString(), ...byWhom(actor) }));
     if (stop.stopped_by === actor.by) yield* onRecord(deps, "stopped", factoryId, actor, { reason });
-    return stopOf(stop);
+    return { isNew, stop: stopOf(stop) };
   });
 
 /** Why a factory stays stopped, in words for whoever wanted to start it. */

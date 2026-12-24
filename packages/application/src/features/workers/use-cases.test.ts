@@ -53,13 +53,23 @@ const GIVING_IT_UP: typeof ON_A_CLAIMED_RUN = [
   ["workers.finishRun", { outcome: { ok: true, value: "text" } }],
   ["workers.complete", { stageId: "script", ok: false, durationMs: 5, costMillicents: 300 }],
 ];
+/** What a supervisor's worker asks for its factory, which no other run may: this one is told that it is no supervisor. */
+const FOR_A_SUPERVISOR: typeof ON_A_CLAIMED_RUN = [
+  ["supervisors.news", {}],
+  ["supervisors.readRun", { run: "run_a" }],
+  ["supervisors.stopFactory", { reason: "The captions are cut off" }],
+  ["supervisors.startFactory", {}],
+  ["supervisors.recordChange", { changeId: "change-1", changed: "Longer lines are broken in two" }],
+  ["supervisors.makeAgain", { run: "run_a", fromStep: "script", note: "Break the long lines" }],
+  ["supervisors.tell", { title: "The captions are right again", detail: "Three films in a row are good", needsThem: false }],
+];
 /** What a worker may write without its attempt, as an older one does. */
 const MAY_NAME_NO_ATTEMPT = ["enrichments.upsert", "events.ingest", "sessions.upsert", "transcripts.recordMessage", "transcripts.recordStreamItem"];
 
 describe("worker calls name their attempt", () => {
   // @spec INV-DISPATCH-001
   it("refuses every call on a claimed run without the attempt, or with another one, changing nothing", async () => {
-    const calls = [...ON_A_CLAIMED_RUN, ...GIVING_IT_UP];
+    const calls = [...ON_A_CLAIMED_RUN, ...GIVING_IT_UP, ...FOR_A_SUPERVISOR];
     const aboutARun = controlPlaneCatalog.filter(({ auth, input }) => auth === "worker-bearer" && JSON.stringify(Schema.toJsonSchemaDocument(input)).includes('"runId":'));
     expect(aboutARun.map(({ id }) => id).sort()).toEqual([...calls.map(([id]) => id), ...MAY_NAME_NO_ATTEMPT].sort());
 
@@ -72,7 +82,7 @@ describe("worker calls name their attempt", () => {
       expect(await run(failureCode(execute(deps, id, call))), id).toBe("bad_request");
       const other = execute(deps, id, { ...call, ...(id === "workers.recordFile" ? fileOf(2) : {}), attempt: 2 });
       if (id === "workers.renewLease") expect((await run(other)).output).toMatchObject({ renewed: false });
-      else expect(await run(failureCode(other)), id).toBe("conflict");
+      else expect(await run(failureCode(other)), id).toBe(id.startsWith("supervisors.") ? "not_found" : "conflict");
       expect(state(), id).toBe(before);
     }
   });

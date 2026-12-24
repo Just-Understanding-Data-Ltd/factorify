@@ -115,3 +115,18 @@ export const changesTried = (db: ControlPlaneSqlite, factoryId: string, launched
       .get()?.n ?? 0
   );
 };
+
+/** Whether this change is on record already. A worker that lost the answer says it once more. */
+export const isChangeOnRecord = (db: ControlPlaneSqlite, factoryId: string, changeId: string): boolean =>
+  db
+    .select({ id: factoryEvents.event_id })
+    .from(factoryEvents)
+    .where(
+      and(
+        eq(factoryEvents.factory_id, factoryId),
+        eq(factoryEvents.event_type, "supervisor_change_loaded"),
+        sql`json_extract(${factoryEvents.payload_json}, '$.changeId') = ${changeId}`,
+      ),
+    )
+    .limit(1)
+    .get() !== undefined;

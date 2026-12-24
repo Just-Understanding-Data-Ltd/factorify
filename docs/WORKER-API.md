@@ -205,6 +205,17 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `GET /v1/alerts` | operator | List what people were told of: what queues, runs and spend caps ran into, and what supervisors did |
 | `POST /v1/alerts/{alertId}/ack` | operator | Acknowledge an alert so it stops showing as open |
 | `POST /v1/alerts/ack-all` | operator | Acknowledge every open alert |
+| `GET /v1/factories/{factoryId}/supervisor` | operator | Read how the supervisor of a factory stands: its settings, what it is doing or when it looks next, and what it found and did before |
+| `POST /v1/factories/{factoryId}/supervisor/look` | operator | Have the supervisor of a factory look now, also when nothing is new, and tell it something if you like |
+| `POST /v1/factories/{factoryId}/supervisor/stop` | operator | End what the supervisor of a factory is doing, whatever that is. It comes back after its usual time and is told that you ended it |
+| `PUT /v1/factories/{factoryId}/supervisor` | operator | Turn the supervisor of a factory off, which also ends what it is doing, or on again |
+| `POST /v1/workers/{workerId}/supervision/news` | worker | Read what is new of the factory that a launch looks after, since its supervisor's last look that came to its end |
+| `POST /v1/workers/{workerId}/supervision/read-run` | worker | Read a run of the factory that a launch looks after: its input, steps, scores and files, and what people said of it |
+| `POST /v1/workers/{workerId}/supervision/stop-factory` | worker | Stop the factory that a launch looks after, as its supervisor |
+| `POST /v1/workers/{workerId}/supervision/start-factory` | worker | Start the factory again that its supervisor stopped |
+| `POST /v1/workers/{workerId}/supervision/record-change` | worker | Count a change of the factory's code that its supervisor is about to use, and read how many more it may use for this problem |
+| `POST /v1/workers/{workerId}/supervision/make-again` | worker | Send one run of the factory back to a step, which is done again with all that follows, also while its supervisor keeps the factory stopped |
+| `POST /v1/workers/{workerId}/supervision/tell` | worker | Put a message of a supervisor into the list of notifications |
 | `GET /v1/factories/{factoryId}/economics` | operator | Read what the work of a factory cost, split into making, rework, scrap and stopped runs, and what one good unit of it did |
 | `GET /v1/bandits` | operator | List the arms with how well each does, how sure that is, and which to retire, factory by factory |
 | `POST /v1/bandits/arms` | operator | Create a bandit arm from an operator-typed config, stamped with its role and config hash |
