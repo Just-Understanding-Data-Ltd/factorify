@@ -136,20 +136,38 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
 
   const workers = restarts.flatMap(({ running }) => (running?.role === "worker" ? [running] : []));
   const draining = makeDrain(print);
-  const copies: Array<string> = [];
+  const copies = new Map<Part, string>();
+  const changesTables = isTooOldFor(tables, nextTables);
+  const copyDatabases = Effect.gen(function* () {
+    for (const part of restarts) {
+      const { running, runs } = part;
+      if (running?.role !== "control-plane") continue;
+      if (Result.isFailure(runs)) {
+        print(`No copy of the database was made: ${runs.failure.message}`);
+        continue;
+      }
+      // One that went down meanwhile came back as the new version, which changed the tables. The copy from before that stays the one to go back to.
+      if (changesTables && copies.has(part) && (yield* running.plane.ask(cp.admin.checkHealth, {})).value.version === next) continue;
+      const copy = yield* copyDatabase(running);
+      copies.set(part, copy);
+      print(`Copied the database to ${copy}`);
+    }
+  });
   const wayBack = (...more: ReadonlyArray<string>): ReadonlyArray<string> => [
     ["To go back: pnpm factorify update --to", target.from.slice(0, 12), ...more].join(" "),
-    ...(copies.length === 0
+    ...(copies.size === 0
       ? []
-      : isTooOldFor(tables, nextTables)
+      : changesTables
         ? [
             "The older version cannot open the database once it has been used with this one, so put back the copy from before this update first.",
-            `The copy: ${listed(copies)}. How: ${HOW_TO_RESTORE}`,
+            `The copy: ${listed([...copies.values()])}. How: ${HOW_TO_RESTORE}`,
           ]
-        : [`That keeps the database as it is. The copy from before this update: ${listed(copies)}`]),
+        : [`That keeps the database as it is. The copy from before this update: ${listed([...copies.values()])}`]),
   ];
   const before = (yield* askVerticals(machine)).answer?.verticals;
   const prepare = Effect.gen(function* () {
+    // From then on a control plane that starts again by itself has the new code, and the workers may take hours to finish.
+    if (changesTables) yield* copyDatabases;
     if (isNew) yield* moveTo(machine, target.commit);
     print("Installing the packages");
     yield* installPackages(machine);
@@ -163,16 +181,7 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
       yield* Effect.forEach(workers, draining.begin);
       yield* untilIdle(workers, context);
     }
-    for (const { running, runs } of restarts) {
-      if (running?.role !== "control-plane") continue;
-      if (Result.isFailure(runs)) {
-        print(`No copy of the database was made: ${runs.failure.message}`);
-        continue;
-      }
-      const copy = yield* copyDatabase(running);
-      copies.push(copy);
-      print(`Copied the database to ${copy}`);
-    }
+    yield* copyDatabases;
   });
   const putBack = Effect.gen(function* () {
     yield* draining.undo;

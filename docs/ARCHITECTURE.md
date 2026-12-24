@@ -169,7 +169,7 @@ The [supervisor](WORKFLOWS.md#a-supervisor) of a factory is a run too, a *launch
 
 Its agent acts through tools that the worker carries out (`packages/worker/src/supervision`):
 
-- **On the factory**, by asking the control plane. The control plane answers only the worker that holds the launch, only for that factory, and nothing once a person has ended it. It counts the changes, and after one it refuses a start until a run made again came out well (`workflows/supervision/held.ts`).
+- **On the factory**, by asking the control plane. The control plane answers only the worker that holds the launch, only for that factory, and nothing once a person has ended it. It counts the changes, and after one it refuses a start until a run made again came out well (`workflows/supervision/held.ts`). That run is not given to a worker process that was there with the code from before (`trialOfChange`).
 - **On the code**, in its folder. Changed code is first loaded in a process of its own. When it says the same as data, which is what the control plane goes by, the worker imports it afresh, and the runs it takes up from then on are carried out with it.
 
 Only a worker with the factory's code can carry out its launches. It does so in a second worker beside the main one, so that a supervisor never takes the place of the work it looks after.
@@ -232,7 +232,7 @@ A version that does not have the command yet needs `git pull --ff-only && corepa
 
 `factorify update --to <commit>` takes the code back, and keeps the database as it is. That is enough unless the newer version has changed the tables. The older version then refuses to open the database, so the command says so and changes nothing.
 
-Before it restarts a control plane, `factorify update` copies the database and prints where the copy is: in `backups/` beside the database, or under `backups/sqlite/` in your bucket when R2 is set up. On the disk the newest 24 copies are kept. In the bucket the newest 3 stay, and this one counts: download it before three more are made if you may need it, or [keep more](SETTINGS.md#database-backups). To go back with that copy:
+Before it restarts a control plane, `factorify update` copies the database and prints where the copy is: in `backups/` beside the database, or under `backups/sqlite/` in your bucket when R2 is set up. On the disk the newest 24 copies are kept. In the bucket the newest 3 stay, and this one counts: download it before three more are made if you may need it, or [keep more](SETTINGS.md#database-backups). When the newer version changes the tables, it makes a copy before it touches the code too, for a control plane that goes down meanwhile and comes back as the new version. To go back with that copy:
 
 1. Stop the control plane and its workers: `systemctl --user stop factorify-control-plane.service factorify-worker.service`, or on a Mac `launchctl bootout gui/$(id -u)/com.factorify.control-plane`, and the same for `com.factorify.worker`.
 2. Put the copy in the place of the database, which is here unless your settings say otherwise, and remove the two files that belong to the old one. Whatever was done since the update is lost, so keep the old database until you are sure:

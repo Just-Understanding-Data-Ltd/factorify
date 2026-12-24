@@ -90,6 +90,10 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
   const queues = queuesText === undefined ? undefined : parseWorkerQueues(queuesText);
   if (queues?.ok === false) return yield* Effect.fail(`Worker queues: ${queues.message}`);
 
+  const name = flags.get("name") ?? (env["FACTORIFY_WORKER_NAME"] || undefined);
+  // Its id has nothing else of the name, so two such workers would be one.
+  if (name !== undefined && !/[a-z\d]/i.test(name)) return yield* Effect.fail(`The name "${name}" needs a letter from a to z or a digit`);
+
   const folder = resolve(flags.get("verticals") ?? (env["FACTORIFY_VERTICALS_DIR"] || "verticals"));
   if (!(yield* isThere(folder))) {
     return yield* Effect.fail(`No folder ${folder}. Start in your project, or say where your workflows are with --verticals.`);
@@ -126,7 +130,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     supervised,
     queues: queues?.settings,
     id: env["FACTORIFY_WORKER_ID"] || undefined,
-    name: flags.get("name") ?? (env["FACTORIFY_WORKER_NAME"] || undefined),
+    name,
     hostSlug: env["FACTORIFY_HOST_SLUG"] || undefined,
     version: codeVersion(machine.checkout),
     pollIntervalMs,

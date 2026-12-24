@@ -7,9 +7,9 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { git, tempDir } from "@factorify/testing/testing";
+import { freePort, git, tempDir } from "@factorify/testing/testing";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { factorifyRemote, freePort } from "./machine/testing";
+import { factorifyRemote } from "./machine/testing";
 
 const HERE = fileURLToPath(new URL("../../..", import.meta.url));
 const STAND_INS = join(HERE, "packages/testing/src/stand-ins.ts");

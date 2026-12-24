@@ -228,6 +228,8 @@ describe("factorify worker start", () => {
     const cp = await controlPlane();
     expect((await run(["--queues", "gpu"], env, cp.url)).stderr).toContain("Worker queues:");
     expect((await run([], { ...env, FACTORIFY_QUEUES: "gpu=0" }, cp.url)).stderr).toContain("Worker queues:");
+    // Its id would be that of a worker without a name.
+    expect((await run(["--name", "夜"], env, cp.url)).stderr).toContain('The name "夜" needs a letter from a to z or a digit');
     for (const [args, problem] of [
       [["--tokn", "x"], "Unknown option: --tokn"],
       [["--name"], "--name needs a value"],

@@ -222,6 +222,13 @@ describe("a command line that is wrong", () => {
     ["workers drain w1 w2", "Unexpected argument: w2"],
     ["events list --typ run.failed", "Unknown option: --typ"],
     ["backup-db now", "Unexpected argument: now"],
+    // Without a word, the control plane would answer with 50, or with 200.
+    ["runs list --limit x", '--limit cannot be "x". It takes a number: How many, up to 200. By default 50.'],
+    ["runs list --limit 500", '--limit cannot be "500". It takes a number: How many, up to 200. By default 50.'],
+    ["events list --limit 0", '--limit cannot be "0". It takes a number: How many, up to 200. By default 50.'],
+    ["cp runs.list --limit 2.5", '--limit cannot be "2.5". It takes a number: How many, up to 200. By default 50.'],
+    ["cp runs.list --rootsOnly yes", '--rootsOnly cannot be "yes". It takes true or false: true for only runs that no other run started.'],
+    ["bandits decay --factory films --factory news", "--factory is there twice"],
     // An empty variable of a shell, as in "$FACTORY".
     ["queues push-csv items.csv morning ", "An argument is empty"],
     ["workers drain ", "An argument is empty"],
@@ -230,6 +237,14 @@ describe("a command line that is wrong", () => {
     const { exitCode, stderr } = await runFactorifyCli(line.split(" "), r);
     expect([exitCode, stderr.split("\n")[0], r.sent]).toEqual([2, why, []]);
     expect(stderr).toContain("\nUsage: factorify ");
+  });
+
+  it("names the event types when one of those that were typed is none", async () => {
+    const r = recorder();
+    const { exitCode, stderr } = await runFactorifyCli(["events", "list", "--type", "run_passed,run.failed"], r);
+    expect([exitCode, r.sent]).toEqual([2, []]);
+    expect(stderr).toMatch(/^There is no event type "run\.failed"\. There are: run_created, .*\brun_failed\b/);
+    expect((await runFactorifyCli(["events", "list", "--type", "run_passed, run_failed"], r)).exitCode).toBe(0);
   });
 
   it("asks for help without doing it", async () => {
@@ -344,6 +359,26 @@ describe("factorify cp", () => {
       expect([refused.exitCode, refused.stderr.split(".").slice(0, 2).join(".")]).toEqual([2, `${id} has no field "nothing"`]);
     }
     expect(r.sent).toEqual([]);
+  });
+
+  it("lists the fields that a use case takes, with what each is and whether it is needed", async () => {
+    const help = async (id: string) => (await runFactorifyCli(["cp", id, "--help"], recorder())).stdout.split("\n");
+    expect(await help("proposals.decide")).toEqual([
+      "Usage: factorify cp proposals.decide [--<field> <value> ...] [--json '{...}']",
+      "",
+      expect.stringMatching(/^Activate or retire the candidate arm of a proposal\b.* needs the operator token\b/),
+      "",
+      "  --decision    needed  one of activate, retire",
+      "  --proposalId  needed  text",
+      "",
+    ]);
+    expect(await help("queues.create")).toContainEqual(expect.stringMatching(/^ {2}--maxConcurrency {2,}a number$/));
+    expect(await help("queues.push")).toContainEqual(expect.stringMatching(/^ {2}--items +needed {2}a list in JSON$/));
+    expect(await help("runs.list")).toContainEqual(expect.stringMatching(/^ {2}--limit +a number\. How many, up to 200\. By default 50\.$/));
+    expect(await help("queues.list")).toContain("It takes no fields.");
+    for (const { id } of controlPlaneCatalog) {
+      for (const line of (await help(id)).slice(4, -1)) expect(line, id).toMatch(/^It takes no fields\.$|^ {2}--\w+ +(needed +)?(text|an? .*number|true or false|an? .+ in JSON|one of \w)/);
+    }
   });
 
   it("exits 2 for an unknown use case or a flag without a value", async () => {

@@ -45,7 +45,7 @@ it("ends with 1 when one does not load, or something in it has to be left out, a
     "  !! Failed to load vertical plugin broken: There is no key.",
     "     Get one.",
     "verticals/empty does not load.",
-    "  !! verticals/empty: export a plugin with id, name, version, factories, rubrics and arms",
+    "  !! verticals/empty: it needs `export default definePlugin({ id, factories })`",
     "verticals/half holds rubric rb.",
     "  !! verticals/half: factory typo has no workflow, so nothing could carry out its runs, and was skipped",
     "",
@@ -53,6 +53,17 @@ it("ends with 1 when one does not load, or something in it has to be left out, a
   const json = await runFactorifyCli(["verticals", "--json"], { env });
   expect(json.exitCode).toBe(1);
   expect(readAnswer(json.stdout)?.verticals.map(({ name, holds }) => [name, holds])).toEqual([["broken", []], ["empty", []], ["half", ["rubric rb"]]]);
+});
+
+it("leaves out the arms that the control plane does, such as one that sets an agent its factory does not have", async () => {
+  const folder = tempDir();
+  const arm = (id: string, config: object) => ({ id, factoryId: "news-films", slug: id, configJson: JSON.stringify(config), status: "active" });
+  writeFiles(folder, { "news/index.mjs": plugin("news", { arms: [arm("good", { model: "small" }), arm("typo", { agents: { wirter: { model: "small" } } }), arm("deep", { reasoning: "huge" })] }) });
+  const { exitCode, stdout } = await runFactorifyCli(["verticals", "--folder", folder]);
+  expect(exitCode).toBe(1);
+  expect(stdout).toContain("verticals/news holds factory news-films, rubric rb and arm good.");
+  expect(stdout).toContain('  !! verticals/news: arm typo was skipped: The arm sets "wirter", which the factory does not declare. Its agents: none');
+  expect(stdout).toContain("  !! verticals/news: arm deep was skipped: The arm's settings for agents cannot be used");
 });
 
 it("ends with 0 when something in one works but is likely a mistake, which it says all the same", async () => {

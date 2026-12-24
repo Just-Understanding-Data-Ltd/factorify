@@ -4,13 +4,13 @@ import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { codeVersion } from "@factorify/config";
 import { postJson } from "@factorify/control-plane/testing";
-import { git, must, writeFiles } from "@factorify/testing/testing";
+import { freePort, git, must, writeFiles } from "@factorify/testing/testing";
 import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
 import type { Machine } from "../machine/machine";
 import type { Settings } from "../machine/processes";
 import { readServiceFile } from "../machine/service-files";
-import { factorifyRemote, freePort, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
+import { factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
 import { cliOn, inAMoment, open } from "./testing";
 
 const PLANE = "factorify-control-plane.service";

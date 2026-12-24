@@ -95,8 +95,8 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [], noCopies
   return { ...remote, folder, head, take, happened, pids, machine, ran, install, updating, update, page, statusOf, base, plane: () => plane, push: (runId: string, title?: string) => plane.push(runId, title) };
 };
 
-/** Where the copy of the database is, from what was printed. */
-const copyIn = (lines: ReadonlyArray<string>) => /^Copied the database to (.+)$/m.exec(lines.join("\n"))?.[1] ?? "no copy";
+/** Where the newest copy of the database is, from what was printed. */
+const copyIn = (lines: ReadonlyArray<string>) => lines.flatMap((line) => /^Copied the database to (.+)$/.exec(line)?.[1] ?? []).at(-1) ?? "no copy";
 
 describe("factorify update", { timeout: 30_000 }, () => {
   // @spec INV-DISPATCH-058, INV-DUR-054
@@ -170,6 +170,35 @@ describe("factorify update", { timeout: 30_000 }, () => {
     for (const id of [PLANE, WORKER]) pids[id] = 0;
     expect(await update("--to", first)).toMatchObject({ exitCode: 0 });
     expect(head()).toBe(first);
+  });
+
+  // @spec INV-DUR-054
+  it("has a copy from before the tables changed also when the control plane went down during the update and came back with the new version", async () => {
+    const { first, publish, head, updating, take, push, machine } = await setup();
+    const newest = publish("second", tables(2));
+    await push("run_rivers");
+    const run = await take();
+    await run.start("write");
+    const waits = updating();
+    await vi.waitFor(() => expect(waits.lines.at(-1)).toContain("run_rivers"), 10_000);
+    // Nothing but the code decides which tables a control plane makes, so the copy has to be there before the code is.
+    const copy = copyIn(waits.lines);
+    expect(existsSync(copy)).toBe(true);
+    expect(waits.lines.indexOf(`Copied the database to ${copy}`)).toBeLessThan(waits.lines.indexOf("Installing the packages"));
+
+    const ended = () => closeWithTest(new DatabaseSync(copy, { readOnly: true })).prepare("SELECT status FROM factory_runs").all();
+    await carryOut(machine.run("systemctl", ["--user", "restart", PLANE]));
+    await vi.waitFor(async () => expect((await updating("--check").done).stdout).toMatch(new RegExp(`${PLANE} +1\\.4\\.0\\+${newest.slice(0, 7)}`)), 10_000);
+    await run.finish("write", { outcome: { ok: true, value: "x" } });
+    await run.end();
+    const { exitCode, stdout } = await waits.done;
+    expect([exitCode, head(), ended()]).toEqual([0, newest, [{ status: "running" }]]);
+    expect(stdout.split("\n").slice(-4)).toEqual([
+      `To go back: pnpm factorify update --to ${first.slice(0, 12)}`,
+      "The older version cannot open the database once it has been used with this one, so put back the copy from before this update first.",
+      `The copy: ${copy}. How: ${HOW_TO_RESTORE}`,
+      "",
+    ]);
   });
 
   // @spec INV-DISPATCH-052

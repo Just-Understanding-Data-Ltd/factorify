@@ -4,6 +4,7 @@ import { ago, BUILD_PAGE, listed, START_WORKER, workerName } from "@factorify/ap
 import { Clock, Effect, Option } from "effect";
 import type { ControlPlane } from "../control-plane";
 import { type Command, printed } from "./command";
+import { check } from "./diagnose";
 import { decodeNames } from "./json-text";
 import { table } from "./table";
 
@@ -27,6 +28,13 @@ const queueRow = ({ id, status, running, queued, limit, max_concurrency }: Answe
   queued === undefined ? "" : `${queued} waiting`,
 ];
 
+/** What a control plane could not use of its verticals. One that does not say holds up nothing else. */
+const verticalsLeftOut = (plane: ControlPlane) =>
+  plane.ask(cp.admin.diagnoseSystem, {}).pipe(
+    Effect.map(({ value }) => value.checks.filter(({ code }) => code === "verticals").map(check)),
+    Effect.orElseSucceed(() => []),
+  );
+
 /** A control plane and its workers, each with its machine and its version, as lines. */
 export const describeFleet = Effect.fnUntraced(function* (plane: ControlPlane) {
   const { version, pageBuilt } = (yield* plane.ask(cp.admin.checkHealth, {})).value;
@@ -35,6 +43,7 @@ export const describeFleet = Effect.fnUntraced(function* (plane: ControlPlane) {
   const page = pageBuilt === undefined ? "" : pageBuilt ? " The workbench's page is built." : ` The workbench's page is not built: ${BUILD_PAGE}`;
   return [
     `Factorify ${version ?? "of an unknown version"} at ${plane.baseUrl}.${page}`,
+    ...(yield* verticalsLeftOut(plane)),
     "",
     "Workers",
     ...(workers.length === 0 ? [`  None is registered. Start one: ${START_WORKER}`] : table(workers.map((worker) => workerRow(worker, version, now)))),

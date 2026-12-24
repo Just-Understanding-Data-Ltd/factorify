@@ -5,6 +5,8 @@ import { MISSING } from "../flags";
 import { type Command, misuse } from "./command";
 import { relay } from "./cp";
 import { decodeJson } from "./json-text";
+import { namesIn } from "./update-check";
+import { whyReplaced } from "./use-case-fields";
 
 interface Shortcut {
   /** What follows its name. */
@@ -17,9 +19,11 @@ interface Shortcut {
   readonly needs?: ReadonlyArray<string>;
   /** Fields that are always sent. */
   readonly fixed?: Schema.JsonObject;
+  /** What is wrong with the options, when the control plane would not say so. */
+  readonly problem?: (values: ReadonlyMap<string, string>) => string | undefined;
 }
 
-const shortcut = (name: string, entry: UseCaseContract, { usage = "", words = [], options = {}, needs = words, fixed = {} }: Shortcut = {}): [string, Command] => [
+const shortcut = (name: string, entry: UseCaseContract, { usage = "", words = [], options = {}, needs = words, fixed = {}, problem = () => undefined }: Shortcut = {}): [string, Command] => [
   name,
   {
     usage: [`Usage: factorify ${name} ${usage}`.trimEnd()],
@@ -27,7 +31,9 @@ const shortcut = (name: string, entry: UseCaseContract, { usage = "", words = []
     run: ({ words: typed, values }, { plane }) => {
       const pairs = [...words.map((field, i) => [field, typed[i]] as const), ...Object.entries(options).map(([option, field]) => [field, values.get(option)] as const)];
       const input = Object.fromEntries(pairs.flatMap(([field, value]) => (value === undefined ? [] : [[field, value] as const])));
-      return needs.some((field) => input[field] === undefined) ? Effect.fail(misuse(MISSING)) : relay(plane, plane.call(entry, { ...input, ...fixed }));
+      if (needs.some((field) => input[field] === undefined)) return Effect.fail(misuse(MISSING));
+      const why = problem(values) ?? whyReplaced(entry, input);
+      return why === undefined ? relay(plane, plane.call(entry, { ...input, ...fixed })) : Effect.fail(misuse(why));
     },
   },
 ];
@@ -77,6 +83,8 @@ const decay: Command = {
   },
 };
 
+const EVENT_TYPES: ReadonlyArray<string> = cp.events.ingestEvent.input.fields.eventType.literals;
+
 export const SHORTCUTS: ReadonlyArray<[string, Command]> = [
   shortcut("health", cp.admin.checkHealth),
   shortcut("backup-db", cp.admin.backupDatabase),
@@ -102,5 +110,10 @@ export const SHORTCUTS: ReadonlyArray<[string, Command]> = [
   shortcut("events list", cp.events.eventLog, {
     usage: "[--type <eventType>] [--run <runId>] [--factory <id>] [--worker <id>] [--limit 50] [--cursor <nextCursor>]",
     options: { type: "eventType", run: "runId", factory: "factoryId", worker: "workerId", cursor: "cursor", limit: "limit" },
+    // The control plane finds none of a type that it does not know, as this command may be newer.
+    problem: (values) => {
+      const unknown = namesIn(values.get("type")).find((type) => !EVENT_TYPES.includes(type));
+      return unknown === undefined ? undefined : `There is no event type "${unknown}". There are: ${EVENT_TYPES.join(", ")}`;
+    },
   }),
 ];
