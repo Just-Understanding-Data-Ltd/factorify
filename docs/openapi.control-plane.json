@@ -28857,7 +28857,7 @@
             "name": "factoryId",
             "in": "query",
             "required": false,
-            "description": "",
+            "description": "Only what is about this factory.",
             "schema": {
               "type": "string"
             }

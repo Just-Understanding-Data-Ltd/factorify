@@ -122,7 +122,7 @@ export const listAlerts = contract({
   details: "At most 100. Those that still wait for a person to do something (`needs_you`) come first, and otherwise the newest.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/alerts" },
-  input: Schema.Struct({ factoryId: Schema.optional(Schema.String.annotate({ description: "Only what is about this factory." })) }),
+  input: Schema.Struct({ factoryId: Schema.optional(Schema.String).annotate({ description: "Only what is about this factory." }) }),
   output: Schema.Struct({ alerts: Schema.Array(AlertSchema) }),
 });
 
