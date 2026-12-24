@@ -297,8 +297,9 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           return { reply: { next: "continue", outcome }, reported: run, published: made instanceof ControlPlaneError ? [] : made };
         },
         (run, at) => {
-          // The lease has moved on, and the money is gone.
-          if (isReached(run)) spendOn(run, input, at);
+          // The lease has moved on, and the money is gone. A note that takes back part of an estimate is not saved, so the
+          // attempt that has the run now takes it back.
+          if (isReached(run)) spendOn(run, { ...input, costMillicents: Math.max(0, input.costMillicents ?? 0) }, at);
           return undefined;
         },
       );

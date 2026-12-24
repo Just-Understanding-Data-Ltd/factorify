@@ -173,12 +173,15 @@ const settle = (deps: Deps, looked: Looked, supervisor: SupervisorRow, now: Date
     return isSaved ? settled : supervisor;
   });
 
+/** How a run stands that is still being made. Whether the one made again is among those that the news names says nothing: they are only some. */
+const NOT_MADE_YET: ReadonlyArray<string> = ["queued", "running", "sleeping", "paused"];
+
 /** Why there is nothing to look at, or undefined when there is. */
 const whyNothingToLookAt = ({ made, remarks, queued, underWay, stopped }: News, { since, until }: Span, every: number): string | undefined => {
   if (made.length > 0 || remarks.length > 0) return undefined;
   // While it keeps the factory stopped itself, only the run that it sent back is to get on.
   const { madeAgain } = stopped?.by === "you" ? stopped : {};
-  const isTried = madeAgain !== undefined && (madeAgain.status === "queued" || underWay.some(({ run }) => run === madeAgain.run));
+  const isTried = madeAgain !== undefined && NOT_MADE_YET.includes(madeAgain.status);
   const isWaiting = stopped ? isTried : queued + underWay.length > 0;
   if (isWaiting && Date.parse(until) - Date.parse(since) >= STILL_AFTER * every) return undefined;
   return stopped ? "The factory is stopped, and nothing is new" : "Nothing is new since the last look";

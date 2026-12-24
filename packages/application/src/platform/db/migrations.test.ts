@@ -5,11 +5,12 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { OPEN_RUN_STATUSES, openReviewGate } from "@domains/factory-runs";
 import { addFactories, openWorkflowTest, type WorkflowTest } from "../../workflows/run-workflow/testing";
+import { getComparison, openComparison } from "../../features/comparisons/use-cases";
 import { spawnChildRun } from "../../features/runs/use-cases";
 import { cancelRun } from "../../features/runs/run-control";
 import { runMigrations, SCHEMA_VERSION } from "./migrations";
 import type { SqliteDb } from "./sqlite";
-import { openTestDb } from "../testing";
+import { failureCode, openTestDb } from "../testing";
 
 const now = "2026-01-01T00:00:00.000Z";
 
@@ -111,6 +112,26 @@ it("gives a run that passed before its arm's reward was kept with it what it had
   expect(rewards()).toEqual(earned);
   yield* runMigrations(t.db);
   expect(rewards()).toEqual(earned);
+})));
+
+it("keeps a comparison from before the attempts were noted with it, unless a run has gone on since", () => Effect.runPromise(Effect.gen(function* () {
+  const t = yield* openWorkflowTest();
+  for (const id of ["stays", "goes-on", "beside"]) {
+    yield* t.push(id);
+    yield* (yield* t.take(id)).finish();
+  }
+  const open = (withRunId: string) => Effect.map(openComparison.run(t.deps, { runId: "stays", withRunId }), ({ comparisonId }) => comparisonId);
+  const kept = yield* open("beside");
+  const outdated = yield* open("goes-on");
+  yield* Effect.sleep(3);
+  yield* t.resume("goes-on");
+  yield* (yield* t.take("goes-on")).finish();
+  t.db.raw.exec("UPDATE run_comparisons SET a_attempts = NULL, b_attempts = NULL");
+
+  yield* runMigrations(t.db);
+
+  const read = (comparisonId: string) => failureCode(getComparison.run(t.deps, { comparisonId }));
+  expect([yield* read(kept), yield* read(outdated)]).toEqual(["succeeded", "conflict"]);
 })));
 
 /** Put a database back to how it was when factories were lists of stages. */

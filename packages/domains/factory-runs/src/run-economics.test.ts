@@ -1,10 +1,10 @@
 /** What older runs cost, of which less was kept, and how the rows are looked up. How runs of today are split is tested where they are carried out. */
 import { Effect } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { tellEconomics, TotalsSum } from "@domains/spend";
 import { spendEntries, stepUsage } from "@domains/spend/schema";
 import { createSpendEntriesFactory } from "@domains/spend/testing";
-import { openTestDb, run } from "@factorify/testing/testing";
+import { openTestDb, plansOf, run } from "@factorify/testing/testing";
 import { readEconomics } from "./run-economics";
 import { entryKey } from "./run-entries";
 import { billedOfFactory } from "./run-spend";
@@ -134,24 +134,18 @@ describe("what an older run cost", () => {
   });
 });
 
-it("looks up what belongs to each run, and never reads all of the log or of the ledger", async () => {
-  const { raw, db, read } = setup({ id: "r1" });
-  const prepare = vi.spyOn(raw, "prepare");
-  await read();
-  billedOfFactory(db, { factoryId: "f1", from: at(0), until: at(9) });
-  const statements = prepare.mock.calls.map(([statement]) => statement);
-  prepare.mockRestore();
-  const plans = statements.flatMap((statement) =>
-    raw
-      .prepare(`EXPLAIN QUERY PLAN ${statement}`)
-      .all(...Array.from({ length: statement.split("?").length - 1 }, () => "x"))
-      .flatMap(({ detail }) => (/^(?:SEARCH|SCAN) /.test(String(detail)) ? [String(detail)] : [])),
-  );
-  // Reviews are few, and only those of runs from before their closings were kept are asked for.
-  expect(plans.filter((plan) => plan.startsWith("SCAN"))).toEqual(["SCAN approval_gates"]);
+// @spec INV-DISPATCH-102
+it("looks up what belongs to each run, and never reads all of the log or of the ledger", () => {
+  // With one run or a few SQLite would look its events up by the run by itself.
+  const { raw, db } = setup(...Array.from({ length: 20 }, (_, n) => ({ id: `r${n}` })));
+  const plans = plansOf(raw, () => {
+    Effect.runSync(readEconomics(db, { factoryId: "f1" }));
+    billedOfFactory(db, { factoryId: "f1", from: at(0), until: at(9) });
+  });
+  expect(plans.filter((plan) => plan.startsWith("SCAN"))).toEqual([]);
+  expect([...new Set(plans.filter((plan) => plan.includes("factory_events")))]).toEqual(["SEARCH factory_events USING INDEX idx_events_run (run_id=?)"]);
   expect(plans).toEqual(
     expect.arrayContaining([
-      "SEARCH factory_events USING INDEX idx_events_run (run_id=?)",
       "SEARCH spend_entries USING INDEX idx_spend_run (run_id=?)",
       "SEARCH spend_entries USING INDEX idx_spend_factory (factory_id=? AND created_at>? AND created_at<?)",
     ]),

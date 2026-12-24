@@ -3,6 +3,7 @@ import { and, asc, desc, eq, exists, inArray, isNull, max, or, type SQL, sql } f
 import { Option, Schema } from "effect";
 import { type RewardFormula, RewardFormulaSchema, SCORE_METRIC } from "@factorify/sdk/factory-settings";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { eventTypeInRun } from "./factory-event-log";
 import { type KnownOfRun, rewardOf, type StrictReward, strictRewardOf } from "./metrics";
 import { addToArm } from "./run-spend";
 import { factoryEvents, factoryRuns, runMetrics } from "./schema";
@@ -132,7 +133,7 @@ export const measuredRuns = (db: ControlPlaneSqlite, { factoryId, arm, formula, 
 /** The events of something being recorded that a formula counts. */
 export const recordedFor = (formula: RewardFormula): SQL | undefined =>
   and(
-    eq(factoryEvents.event_type, "metric_recorded"),
+    eq(eventTypeInRun, "metric_recorded"),
     inArray(inPayload("metricKey"), [...countedKeys(formula), ...(formula.scoreWeight > 0 ? [SCORE_METRIC] : [])]),
   );
 

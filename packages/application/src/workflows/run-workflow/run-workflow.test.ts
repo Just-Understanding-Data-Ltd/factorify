@@ -325,6 +325,29 @@ describe("a lease that moved on", () => {
     expect(kept()).toEqual(before[1]);
   })));
 
+  // @spec INV-WF-141
+  it("takes back once what a job cost less than was noted for it, when the attempt that said so had lost the run", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const old = yield* t.take("r1");
+    yield* old.startStep("clip");
+    yield* old.startStep("clip##job-1");
+    yield* old.finishStep("clip##job-1", ok({ requestId: "req-1" }), { costMillicents: 4000, providerId: "p" });
+    yield* old.startStep("clip##job-1-paid");
+    later(3_600_000);
+    expect(yield* t.code(old.finishStep("clip##job-1-paid", ok(3500), { costMillicents: -500, providerId: "p" }))).toBe("conflict");
+    expect(t.spendOf("r1")).toBe(4000);
+    yield* sweepControlPlane(t.deps, new Date());
+    later(3_600_000);
+    yield* t.register("w2");
+    // The next attempt asks about the same job, and hears the same.
+    const now = yield* t.take("r1", "w2");
+    yield* now.startStep("clip");
+    yield* now.startStep("clip##job-1-paid");
+    yield* now.finishStep("clip##job-1-paid", ok(3500), { costMillicents: -500, providerId: "p" });
+    expect(t.spendOf("r1")).toBe(3500);
+    expect(t.runRow("r1").cost_millicents).toBe(3500);
+  })));
+
   // @spec INV-WF-006, INV-WF-007
   it("changes nothing for the old attempt except what its step cost, once, while the new one carries on", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");

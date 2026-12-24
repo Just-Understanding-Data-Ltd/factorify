@@ -103,13 +103,13 @@ export const chooseArm = (
   factoryId: string,
   pacing: Pacing,
   { seed = Date.now(), ...options }: Pick<ArmSelection, "seed" | "minShareFloor"> = {},
+  others = runsBesideTrials(db, factoryId),
 ): ChosenArm | null => {
   const rows = db
     .select(ARM)
     .from(banditArms)
     .where(and(eq(banditArms.factory_id, factoryId), eq(banditArms.status, "active")))
     .all();
-  const others = runsBesideTrials(db, factoryId);
   const arms = rows.map((arm) => {
     const state = toBanditState(arm);
     return { ...state, windowPosts: state.windowPosts + (others.get(arm.id) ?? 0) };
@@ -145,17 +145,37 @@ interface RunArm {
  * The arm a new run uses, whichever way the run is created: "auto" leaves the choice to `chooseArm`, an id
  * or slug pins that arm, which pacing never changes, and anything else is kept as it was given.
  */
-export const resolveRunArm = (db: ControlPlaneSqlite, factoryId: string, armRef: string, pacing: Pacing, seed?: number): RunArm => {
+export const resolveRunArm = (
+  db: ControlPlaneSqlite,
+  factoryId: string,
+  armRef: string,
+  pacing: Pacing,
+  seed?: number,
+  others?: ReadonlyMap<string, number>,
+): RunArm => {
   if (armRef !== "auto") {
     const pinned = lookupPinnedArm(db, factoryId, armRef);
     return { armId: pinned?.id ?? armRef, config: pinned?.config ?? {}, why: { armSelectionReason: "pinned" } };
   }
-  const chosen = chooseArm(db, factoryId, pacing, { seed });
+  const chosen = chooseArm(db, factoryId, pacing, { seed }, others);
   if (!chosen) return { armId: "default", config: {}, why: { armSelectionReason: "fallback-no-active-arms" } };
   return {
     armId: chosen.arm.id,
     config: chosen.config,
     why: { armSelectionReason: chosen.reason, ...(chosen.pacing ? { armPacing: chosen.pacing } : {}) },
+  };
+};
+
+/**
+ * The arms of many new runs, for a caller that queues a run with each before it asks for the next, in one transaction.
+ * The runs that each arm has are counted once, and those handed out here are added: a factory may have thousands.
+ */
+export const runArms = (db: ControlPlaneSqlite, factoryId: string, armRef: string, pacing: Pacing): (() => RunArm) => {
+  const others = new Map(armRef === "auto" ? runsBesideTrials(db, factoryId) : []);
+  return () => {
+    const arm = resolveRunArm(db, factoryId, armRef, pacing, undefined, others);
+    others.set(arm.armId, (others.get(arm.armId) ?? 0) + 1);
+    return arm;
   };
 };
 

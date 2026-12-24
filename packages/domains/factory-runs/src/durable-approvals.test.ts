@@ -7,7 +7,7 @@ import { run } from "@factorify/testing/testing";
 import { holdRunForReview } from "./control-plane-runs";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { entryOutcome, findEntry, finishEntry, startEntry } from "./run-entries";
-import { lastSentBack } from "./run-progress";
+import { lastSentBack, recordDecidedGate } from "./run-progress";
 import { RUN_STATUSES } from "./run-status";
 import { failureCode, holdAtReview, openDurableWorkflowDb, runState, seedRun, signalLimits, signalsOf } from "./testing";
 
@@ -192,6 +192,26 @@ describe("what a reviewer says with a decision", () => {
     seedRun(raw, { id: "r2" });
     await run(workflow.resolveApprovalGate(reviewedPass(db, "r2"), { decision: "rewind", reviewer: "ann", note: "Again", tags: [], data: {} }));
     expect(lastSentBack(db, "r2")).toEqual({ step: "layout", note: "Again" });
+  });
+
+  // @spec INV-DUR-030
+  it("is kept until that step has finished well, whatever other steps and other runs do meanwhile", () => {
+    const { raw, db } = openDurableWorkflowDb();
+    const minute = (n: number) => `2026-12-21T01:0${n}:00.000Z`;
+    const finish = (runId: string, name: string, ok: boolean, at: string) =>
+      finishEntry(db, startEntry(db, { runId, name, kind: "step", attempt: 2, workerId: "w1", at }), { outcome: ok ? { ok, value: name } : { ok, error: { signature: "busy", message: "" } }, at });
+    const sendBack = (toStage: string, note: string, at: string) =>
+      recordDecidedGate(db, { runId: "r1", factoryId: "fac", gateId: toStage, decision: "rewind", toStage, note, by: "ann", at });
+    for (const id of ["r1", "r2"]) seedRun(raw, { id });
+    sendBack("draft", "Shorter", minute(1));
+    sendBack("image", "Brighter", minute(2));
+    finish("r2", "draft", true, minute(3));
+    finish("r1", "image", true, minute(3));
+    expect(lastSentBack(db, "r1")).toEqual({ step: "draft", note: "Shorter" });
+    expect(lastSentBack(db, "r1", "image")).toBeUndefined();
+    expect(lastSentBack(db, "r2")).toBeUndefined();
+    finish("r1", "draft", false, minute(4));
+    expect(lastSentBack(db, "r1", "draft")).toEqual({ step: "draft", note: "Shorter" });
   });
 });
 

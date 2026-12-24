@@ -11,6 +11,7 @@ import { type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import type { ApprovalMode } from "@factorify/sdk/factory-settings";
 import { type FailedTry, type Feedback, NOTE_MARK, triesUsed } from "@factorify/sdk/protocol";
 import { RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
+import { eventTypeInRun } from "./factory-event-log";
 import { ATTEMPT_ACTIVITY_KIND, decodeFailure } from "./run-attempts";
 import { approvalGates, factoryEvents, factoryRuns, runActivities, workflowJournal } from "./schema";
 
@@ -118,7 +119,7 @@ export const attemptsUsed = (
   const lastReset = db
     .select({ attempt: sql`MAX(json_extract(${factoryEvents.payload_json}, '$.attempt'))`.mapWith(Number) })
     .from(factoryEvents)
-    .where(and(eq(factoryEvents.run_id, runId), eq(factoryEvents.event_type, "run_reset")))
+    .where(and(eq(factoryEvents.run_id, runId), eq(eventTypeInRun, "run_reset")))
     .get()?.attempt;
   const failed = db
     .select({ endedAt: runActivities.completed_at, failure: runActivities.failure_json })

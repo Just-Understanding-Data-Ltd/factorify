@@ -1,15 +1,17 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import { factoryRuns, runActivities } from "@domains/factory-runs/schema";
 import { rowBuilder } from "@factorify/testing";
 import { failureOf, openTestDb, run } from "@factorify/testing/testing";
 import { addArm, makeArms } from "./arms";
+import { measureArms } from "./proposal-evidence";
 import { recordArmTrial } from "./run-arm";
 import { banditArms } from "./schema";
 
 const buildArm = rowBuilder(banditArms);
 
 const setup = (...given: ReadonlyArray<Partial<typeof banditArms.$inferInsert>>) => {
-  const { raw, db } = openTestDb(banditArms);
+  const { raw, db } = openTestDb(banditArms, factoryRuns, runActivities);
   for (const row of given) db.insert(banditArms).values(buildArm({ factory_id: "news", ...row })).run();
   const arm = (id: string) => db.select().from(banditArms).where(eq(banditArms.id, id)).get();
   return { raw, db, arms: makeArms(db), arm };
@@ -108,6 +110,16 @@ describe("decay", () => {
     expect(arm("tiny")).toMatchObject({ trials: 0, successes: 0, reward_sum: 0 });
     expect(arm("big")).toMatchObject({ trials: 190, successes: 95, reward_sum: 95 });
     expect(arm("new")).toMatchObject({ trials: 0, successes: 0, reward_sum: 0 });
+  });
+
+  // The cost of all its runs over the passes that were left made an arm dearer each time, and a new one cheap beside it.
+  it("leaves what a pass has cost as it was", async () => {
+    const { db, arms, arm } = setup({ id: "a", trials: 200, successes: 100, reward_sum: 100, total_cost_millicents: 1_000_000 }, { id: "tiny", trials: 1, successes: 1, total_cost_millicents: 700 });
+    const costPerPass = () => measureArms(db, "news", 85).map(({ costMillicentsPerPass }) => costMillicentsPerPass);
+    expect(costPerPass()).toEqual([10_000, 700]);
+    await run(arms.decay({ decayFactor: 0.5 }));
+    expect(costPerPass()).toEqual([10_000, Infinity]);
+    expect([arm("a")?.total_cost_millicents, arm("tiny")?.total_cost_millicents]).toEqual([500_000, 0]);
   });
 
   it("leaves arms alone when the factor is 1", async () => {

@@ -48,13 +48,28 @@ export const inputFromTexts = (db: ControlPlaneSqlite, factoryId: string) => {
     );
 };
 
+/** SQLite reads no JSON of more than 1000 levels, and an input is some levels down in what is kept of its run. */
+const MOST_LEVELS = 500;
+
+const isTooDeep = (given: Schema.Json): boolean => {
+  let level: ReadonlyArray<Schema.Json> = [given];
+  for (let depth = 0; depth < MOST_LEVELS && level.length > 0; depth += 1) {
+    level = level.flatMap((value) => (typeof value === "object" && value !== null ? Object.values(value) : []));
+  }
+  return level.length > 0;
+};
+
 /**
  * Says why a run of the factory could only fail with an input, as the rest of a sentence about it: 'does not fit what
  * "news" takes: ...'. Undefined when the input fits, as far as anybody knows. The factory is read once, for any number of inputs.
+ *
+ * One that is nested too deep is refused whatever the factory takes: it would fail the search for the next run, and so
+ * hold up every run there is (INV-DISPATCH-104).
  */
 export const inputMisfit = (db: ControlPlaneSqlite, factoryId: string) => {
   const { input } = schemasOf(db, factoryId);
   return (given: Schema.Json): string | undefined => {
+    if (isTooDeep(given)) return `is nested more than ${MOST_LEVELS} levels deep`;
     const why = input && whyItDoesNotFit(input, given);
     return why === undefined ? undefined : `does not fit what "${factoryId}" takes: ${why}`;
   };

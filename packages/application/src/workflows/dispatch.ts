@@ -86,10 +86,10 @@ export const makeDispatch = (db: SqliteDb) => {
   /** A run with its pass mark, so a reader can tell whether its score passes. */
   const getRun = (id: string) => attempt("get", () => findRun(db.orm, id));
 
-  /** The runs in line at `at`, in the order they are claimed, with what each asks of a worker. Those that the stop of their factory holds are in none (INV-DISPATCH-095). */
-  function* inLine(at: string): Generator<QueuedRun> {
+  /** The runs in line at `at`, in the order they are claimed, with what each asks of a worker. Those that the stop of their factory holds are in none (INV-DISPATCH-095). With `workflows`, only the runs of those. */
+  function* inLine(at: string, workflows?: ReadonlyArray<string>): Generator<QueuedRun> {
     const stopped = [...stoppedFactories(db.orm).values()].map((stop) => ({ factoryId: stop.factory_id, butFor: letThrough(stop) }));
-    for (const run of queuedRuns(db.orm, at, stopped)) {
+    for (const run of queuedRuns(db.orm, at, stopped, workflows)) {
       yield {
         id: run.id,
         queueId: run.queue_id,
@@ -136,7 +136,7 @@ export const makeDispatch = (db: SqliteDb) => {
   ) => {
     let passedOver: ReadonlyArray<string> | undefined;
     const refusalOf = queueRefusals(limits);
-    for (const candidate of inLine(limits.now.toISOString())) {
+    for (const candidate of inLine(limits.now.toISOString(), worker.workflows)) {
       if (workerLack(worker, candidate) !== undefined || refusalOf(candidate.queueId) !== undefined) continue;
       if (hasCapabilities(worker.withRoom, candidate.needs) && !limits.noRoomFor?.some((together) => hasCapabilities(candidate.needs, together))) return { candidate, passedOver };
       passedOver ??= candidate.needs;

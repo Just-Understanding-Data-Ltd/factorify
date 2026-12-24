@@ -176,6 +176,11 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-092 | When an operator switches pacing on or off, the control plane shall write it to config.toml and go by it from the next run on, without a restart. If it cannot write the file, then it shall refuse, saying so, and pacing shall stay as it was. (pacing) | integration_test | packages/application/src/features/bandits/pacing.test.ts |
 | INV-DISPATCH-099 | A worker that was drained shall take no new run until it is resumed or its process starts anew, also when it was offline in between. One that is resumed while it is offline takes runs again when it comes back. (workers) | integration_test | packages/domains/hosts/src/worker-registry.test.ts |
 | INV-DISPATCH-100 | When a CSV is pushed, the first comma, semicolon or tab outside quotes in its first line shall separate the cells of every line; without one, each line is one cell. A heading that differs from a field of the workflow's input only by its case shall name that field, unless another heading is written as the field is, and the headings title, topic and name shall give a run its title whatever their case. (queues) | integration_test | packages/application/src/workflows/queues-andon.test.ts |
+| INV-DISPATCH-102 | While the log, the journal and the reviews grow, what is asked about given runs shall be looked up by those runs, never by going through every event of a kind, every finished step or every review there ever was, and a claim shall read only the queued runs of the workflows that its worker has. (runs) | integration_test | packages/domains/factory-runs/src/event-lookups.test.ts |
+| INV-DISPATCH-103 | When runs are pushed, the events that they were created and that they were pushed shall be recorded in the transaction that queues them, and told only after it. (queues) | integration_test | packages/application/src/workflows/queues-andon.test.ts |
+| INV-DISPATCH-104 | If the input of a run is nested more than 500 levels deep, then it shall be refused as a bad request, whichever way the run is asked for, and the workers shall go on taking the other runs. (queues) | integration_test | packages/application/src/workflows/run-workflow/creation.test.ts |
+| INV-DISPATCH-105 | When a worker that a script started ends by itself, it shall log why, unless the script asked to be told of its start. (stopping) | integration_test | packages/worker/src/create-worker.test.ts |
+| INV-DISPATCH-101 | If what the control plane or a worker prints cannot be written, because its disk is full or nobody reads it any more, then it shall go on with its work. (stopping) | integration_test | apps/control-plane/src/program.e2e.test.ts |
 
 ## Failure Modes
 
@@ -215,6 +220,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | A token has leaked, and whoever has it keeps an event stream open after its service account was revoked. Prevented by INV-DISPATCH-080. | - |
 | - | The best arm uses up the week of its agent's subscription by Wednesday, and every run after that fails or waits. Made less likely by INV-DISPATCH-088 while pacing is on and another arm uses another agent. | - |
 | - | A worker is switched off with little left of its agent's limits, and the arms of that agent get no more runs, also after the limits started again. Prevented by INV-DISPATCH-090. | - |
+| - | A sender of a webhook posts JSON of a thousand levels. SQLite cannot read it back, so no worker finds a run any more until that run is cancelled. Prevented by INV-DISPATCH-104. | - |
 
 ## Edge Cases
 

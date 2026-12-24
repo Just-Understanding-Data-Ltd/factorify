@@ -50,6 +50,8 @@ describe("a run that ended", () => {
     add("elsewhere", { slug: "b_ld", factory_id: "shorts" });
     for (const armId of ["arm_1", "b_ld", "%", "default"]) recordArmTrial(db, { factoryId: "news", armId, armReward: 1, passed: true, at: "t1" });
     expect(arm("arm_1")).toEqual({ trials: 2, successes: 2, reward_sum: 2, updated_at: "t1" });
+    takeBackArmTrial(db, { factoryId: "news", armId: "b_ld", armReward: 1, passed: true, at: "t2" });
+    expect(arm("arm_1")).toEqual({ trials: 1, successes: 1, reward_sum: 1, updated_at: "t2" });
     expect(arm("armx1")).toEqual(none);
     expect(arm("elsewhere")).toEqual(none);
   });
@@ -98,6 +100,14 @@ describe("the arm of a run that names none", () => {
     });
     expect(chosen.slice(0, 3)).toEqual(["lost", "lost", "lost"]);
     expect(chosen.filter((id) => id === "fine").length).toBeGreaterThan(20);
+  });
+
+  it("is one of its own factory, also when another factory's is short of its share", () => {
+    const { db, add } = setup();
+    add("theirs", { factory_id: "shorts" });
+    expect(chooseArm(db, "news", PACING_OFF, { seed: 1 })).toBeNull();
+    add("ours", { trials: 9, successes: 1, reward_sum: 1 });
+    expect(chooseArm(db, "news", PACING_OFF, { seed: 1 })).toMatchObject({ arm: { id: "ours" } });
   });
 
   it("is again the one that is short of its share, when a person called its run off", () => {

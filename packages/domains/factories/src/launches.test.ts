@@ -1,6 +1,6 @@
 import { factoryEvents, factoryRuns, workflowJournal } from "@domains/factory-runs/schema";
 import { createFactoryEventsFactory, createWorkflowJournalFactory, insertRuns, type RunRow } from "@domains/factory-runs/testing";
-import { openTestDb } from "@factorify/testing/testing";
+import { openTestDb, plansOf } from "@factorify/testing/testing";
 import { SUPERVISOR_FACTORY_ID } from "@factorify/supervisor/launch";
 import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
@@ -12,7 +12,7 @@ const at = (time: string) => `2026-12-23T${time}:00.000Z`;
 const payload = (factoryId: string) => ({ factoryId, factoryName: "Films", supervisor: { agent: { name: "keeper" }, every: "30 minutes", prompt: "Look at the captions." } });
 
 const setup = () => {
-  const { db } = openTestDb(factoryRuns, workflowJournal, factoryEvents, factoryStops);
+  const { db, raw } = openTestDb(factoryRuns, workflowJournal, factoryEvents, factoryStops);
   const launch = (id: string, time: string, over: RunRow = {}, of = "films") =>
     insertRuns(db, { id, factory_id: SUPERVISOR_FACTORY_ID, status: "passed", created_at: at(time), manifest_json: JSON.stringify({ payload: payload(of) }), ...over });
   const entry = (run_id: string, activity_name: string, seq: number, result: Schema.Json, status = "completed") =>
@@ -20,7 +20,7 @@ const setup = () => {
   const look = (runId: string, n: number, until: string, found = `Up to ${until}`) => entry(runId, `look-${n}`, 2 * n, { ok: true, value: { until: at(until), found } });
   const event = (event_type: string, time: string, said: Schema.JsonObject = {}, over: Partial<typeof factoryEvents.$inferInsert> = {}) =>
     db.insert(factoryEvents).values(createFactoryEventsFactory({ event_type, factory_id: "films", occurred_at: at(time), payload_json: JSON.stringify(said), actor: "operator", ...over })).run();
-  return { db, launch, entry, look, event };
+  return { db, raw, launch, entry, look, event };
 };
 
 describe("the launches of a factory's supervisor", () => {
@@ -106,4 +106,11 @@ describe("the changes that a supervisor has tried", () => {
     event("factory_started", "10:15");
     expect(changesTried(db, "films", at("09:00"))).toBe(1);
   });
+});
+
+// @spec INV-DISPATCH-102
+it("looks for the last looks in the journals of the launches, not in all that was ever finished", () => {
+  const { db, raw } = setup();
+  const plans = plansOf(raw, () => lastLooks(db, "films", 1));
+  expect(plans.filter((plan) => plan.includes("workflow_journal"))).toEqual([expect.stringContaining("(run_id=?")]);
 });

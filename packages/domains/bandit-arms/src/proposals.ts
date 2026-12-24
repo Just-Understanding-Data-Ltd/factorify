@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, countDistinct, desc, eq, gt, gte, inArray, isNull, max, notExists, type SQL, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { CLOSING_EVENTS, isRunStatus, OPEN_RUN_STATUSES, recordedFor, type RunStatus } from "@domains/factory-runs";
+import { CLOSING_EVENTS, eventTypeInRun, isRunStatus, OPEN_RUN_STATUSES, recordedFor, type RunStatus } from "@domains/factory-runs";
 import { factoryEvents, factoryRuns } from "@domains/factory-runs/schema";
 import { PROPOSAL_FACTORY_ID, ProposalInput } from "@factorify/optimizer/proposal";
 import { type ControlPlaneSqlite, isJsonObject } from "@factorify/runtime";
@@ -82,7 +82,7 @@ const readProposals = (db: ControlPlaneSqlite, { where, orderBy, limit }: { read
   const events = db
     .select({ runId: factoryEvents.run_id, type: factoryEvents.event_type, actor: factoryEvents.actor, payloadJson: factoryEvents.payload_json })
     .from(factoryEvents)
-    .where(and(inArray(factoryEvents.run_id, runs.map(({ id }) => id)), inArray(factoryEvents.event_type, ["run_created", REFUSED])))
+    .where(and(inArray(factoryEvents.run_id, runs.map(({ id }) => id)), inArray(eventTypeInRun, ["run_created", REFUSED])))
     .orderBy(asc(sql`rowid`))
     .all();
   return runs.map(({ runStatus, manifestJson, ...run }) => {
@@ -166,7 +166,7 @@ export const proposalsToCollect = (db: ControlPlaneSqlite): ReadonlyArray<Propos
         db
           .select({ id: factoryEvents.event_id })
           .from(factoryEvents)
-          .where(and(eq(factoryEvents.run_id, factoryRuns.id), eq(factoryEvents.event_type, REFUSED))),
+          .where(and(eq(factoryEvents.run_id, factoryRuns.id), eq(eventTypeInRun, REFUSED))),
       ),
     ),
     orderBy: [asc(factoryRuns.created_at), asc(factoryRuns.id)],
@@ -203,7 +203,8 @@ const lastLookedAt = (db: ControlPlaneSqlite, factoryId: string): string => {
     db
       .select({ at: max(factoryEvents.occurred_at) })
       .from(factoryEvents)
-      .where(and(eq(factoryEvents.factory_id, factoryId), eq(factoryEvents.event_type, "gepa_proposal_skipped")))
+      // The plus keeps SQLite from the index on factories: this is asked all the time, and a factory has far more events than there are of these.
+      .where(and(eq(sql`+${factoryEvents.factory_id}`, factoryId), eq(factoryEvents.event_type, "gepa_proposal_skipped")))
       .get()?.at ?? "";
   return made > skipped ? made : skipped;
 };

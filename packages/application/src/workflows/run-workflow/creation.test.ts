@@ -56,6 +56,32 @@ const runs = (t: WorkflowTest) => t.db.raw.prepare(`SELECT id FROM factory_runs 
 const refusal = <A, E extends { readonly code: string; readonly message: string }, R>(call: Effect.Effect<A, E, R>) =>
   call.pipe(Effect.match({ onSuccess: () => "queued", onFailure: ({ code, message }) => `${code}: ${message}` }));
 
+// SQLite reads no JSON of more than 1000 levels, and looks for the next run in what all queued runs were given.
+// @spec INV-DISPATCH-104
+it("refuses an input nested too deep to be read back, whoever sends it, and the other runs are still taken", () => Effect.runPromise(Effect.gen(function* () {
+  const t = yield* openWorkflowTest();
+  yield* t.push("parent");
+  const parent = yield* t.take("parent");
+  const nested = (levels: number) => `{"title":"Deep","tree":${"[".repeat(levels)}${"]".repeat(levels)}}`;
+  const deep = nested(1_500);
+  const why = "is nested more than 500 levels deep";
+  const { trigger, signingSecretOnce } = yield* createWebhook.run(t.deps, { name: "Hook", factoryId: "fac" });
+  const deliver = (rawBody: string) =>
+    ingestWebhook.run(t.deps, { triggerId: trigger.id, rawBody, headers: { "x-factorify-signature": signWebhookPayload(rawBody, signingSecretOnce), "x-delivery-id": "d-1" } });
+  expect(yield* refusal(deliver(deep))).toBe(`bad_request: This delivery ${why}`);
+  expect(yield* refusal(t.deps.queueAndon.pushBatch("default", { factoryId: "fac", items: [{ title: "Deep", payloadJson: deep }] }))).toBe(`bad_request: Item 1 ("Deep") ${why}. Nothing in this batch was queued`);
+  expect(yield* refusal(proposeTopics.run(t.deps, { queueId: "default", factoryId: "fac", topics: [{ title: "Deep", payloadJson: deep }] }))).toContain(why);
+  expect(yield* refusal(createSchedule.run(t.deps, { name: "Deep", factoryId: "fac", cronExpr: "0 3 * * *", payloadJson: deep }))).toContain(why);
+  const input = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(deep);
+  expect(yield* parent.ask({ kind: "child", name: "part", factoryId: "fac", title: "Part", input })).toMatchObject({ outcome: { ok: false, error: { signature: "child_refused", message: `The input ${why}` } } });
+
+  yield* t.push("next");
+  expect(yield* t.claim()).toMatchObject({ id: "next" });
+  // One that is only deep is a run like any other.
+  expect(yield* deliver(nested(499))).toMatchObject({ status: "enqueued" });
+  expect(yield* t.claim()).toMatchObject({ title: "Deep" });
+})));
+
 describe("a factory that cannot run", () => {
   const cannotRun = ["old", "no-such-factory"];
 

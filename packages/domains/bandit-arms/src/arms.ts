@@ -86,13 +86,15 @@ export const makeArms = (db: ControlPlaneSqlite) => ({
         // of 1 every arm with trials loses at least one.
         const rounded = Math.round(arm.trials * factor);
         const trials = Math.max(0, factor < 1 && arm.trials > 0 ? Math.min(rounded, arm.trials - 1) : rounded);
-        // Successes and rewards shrink by what the whole trials really lost, so their share stays the same and never passes 1.
+        // The rest shrinks by what the whole trials really lost. So successes and rewards keep their share, which never passes 1,
+        // and a success costs what it did.
         const ratio = arm.trials > 0 ? trials / arm.trials : 0;
         tx.update(banditArms)
           .set({
             trials,
             successes: Math.min(trials, Math.max(0, Math.round(arm.successes * ratio))),
             reward_sum: Math.min(trials, Math.max(0, Math.round(arm.reward_sum * ratio * 10000) / 10000)),
+            total_cost_millicents: Math.round(arm.total_cost_millicents * ratio),
             updated_at: at,
           })
           .where(eq(banditArms.id, arm.id))

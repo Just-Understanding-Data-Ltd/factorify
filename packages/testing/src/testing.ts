@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { getTableColumns, getTableName, type AnyColumn } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { getTableConfig, SQLiteDialect, type SQLiteTable } from "drizzle-orm/sqlite-core";
-import { onTestFinished } from "vitest";
+import { onTestFinished, vi } from "vitest";
 
 export { fakeR2Config, openFakeR2 } from "./fake-r2";
 export { type Files, git, GIT_ALONE, makeRemote, writeFiles } from "./git";
@@ -50,6 +50,20 @@ export const openTestDb = (...tables: ReadonlyArray<SQLiteTable>) => {
   const raw = closeWithTest(new DatabaseSync(":memory:"));
   for (const table of tables) createTable(raw, table);
   return { raw, db: drizzle({ client: raw }) };
+};
+
+/** How SQLite looks up the rows of every statement that `read` prepares: a line for each table. */
+export const plansOf = (raw: DatabaseSync, read: () => void): ReadonlyArray<string> => {
+  const prepare = vi.spyOn(raw, "prepare");
+  read();
+  const statements = prepare.mock.calls.map(([statement]) => statement);
+  prepare.mockRestore();
+  return statements.flatMap((statement) =>
+    raw
+      .prepare(`EXPLAIN QUERY PLAN ${statement.replaceAll("?", "1")}`)
+      .all()
+      .flatMap(({ detail }) => (/^(?:SEARCH|SCAN) /.test(String(detail)) ? [String(detail)] : [])),
+  );
 };
 
 /** When it was so many minutes ago, as the control plane stores a time. */

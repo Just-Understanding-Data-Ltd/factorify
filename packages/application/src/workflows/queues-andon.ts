@@ -1,7 +1,7 @@
 import { Effect, Option, type Schema } from "effect";
 import { closeWaitingMessages } from "@domains/agents";
 import { raiseAlert } from "@domains/audit";
-import { currentPacing, recordArmTrial, resolveRunArm } from "@domains/bandit-arms";
+import { currentPacing, recordArmTrial, resolveRunArm, runArms } from "@domains/bandit-arms";
 import type { FactorifyConfig } from "@factorify/config";
 import { hashRunConfig } from "@domains/factories";
 import { clearQueueFailures, countQueueFailure, ensureIntakeQueue } from "@domains/queues";
@@ -247,6 +247,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           const enqueued: Array<{ readonly runId: string; readonly title: string; readonly runConfigSha256: string; readonly armId: string }> = [];
           const duplicateRunIds: Array<string> = [];
 
+          const nextArm = runArms(tx, body.factoryId, armRef, pacing);
           for (const item of items) {
             const { hash } = item;
             const existing = duplicateOf(item);
@@ -256,7 +257,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             }
             const runId = item.runId ?? newId("run");
             // The arm's config travels with the run so the worker applies the arm's treatment.
-            const { armId, config: armConfig, why } = resolveRunArm(tx, body.factoryId, armRef, pacing);
+            const { armId, config: armConfig, why } = nextArm();
             // Payload fields first: the run's own factory, arm and priority always win.
             const runConfig = {
               ...parseJsonObject(item.payloadJson),
@@ -291,27 +292,23 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             });
             enqueued.push({ runId, title: item.title, runConfigSha256, armId });
           }
-          return { enqueued, duplicateRunIds };
+          // With the runs, because the disk is waited for once for each transaction: the control plane does nothing else meanwhile.
+          const push = { actor: "operator", factoryId: body.factoryId, queueId };
+          const events = [
+            ...enqueued.map(({ runId, armId, title, runConfigSha256 }) =>
+              makeFactoryEventEnvelope({ ...push, eventType: "run_created", runId, payload: { armId, priority, title, runConfigSha256 } }),
+            ),
+            makeFactoryEventEnvelope({
+              ...push,
+              eventType: "queue_batch_pushed",
+              payload: { count: enqueued.length, skippedDuplicates: duplicateRunIds.length },
+            }),
+          ].map((event) => appendFactoryEvent(tx, event).event);
+          return { enqueued, duplicateRunIds, events };
         });
         const skippedDuplicates = result.duplicateRunIds.length;
 
-        for (const item of result.enqueued) {
-          yield* deps.instrumentation.emit({
-            eventType: "run_created",
-            actor: "operator",
-            runId: item.runId,
-            factoryId: body.factoryId,
-            queueId,
-            payload: { armId: item.armId, priority, title: item.title, runConfigSha256: item.runConfigSha256 },
-          });
-        }
-        yield* deps.instrumentation.emit({
-          eventType: "queue_batch_pushed",
-          actor: "operator",
-          factoryId: body.factoryId,
-          queueId,
-          payload: { count: result.enqueued.length, skippedDuplicates },
-        });
+        for (const event of result.events) deps.instrumentation.announce(event);
         deps.bus.emit("queue.pushed", { queueId, count: result.enqueued.length });
         return { enqueued: result.enqueued.map((e) => e.runId), skippedDuplicates, duplicateRunIds: result.duplicateRunIds };
       }),

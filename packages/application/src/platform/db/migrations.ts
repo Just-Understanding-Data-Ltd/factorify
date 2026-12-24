@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS approval_gates (
   resolved_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_approvals_status ON approval_gates(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_approvals_run ON approval_gates(run_id);
 
 CREATE TABLE IF NOT EXISTS artifacts (
   id TEXT PRIMARY KEY,
@@ -845,6 +846,14 @@ UPDATE provider_credentials SET protocol = 'agy-stream-json' WHERE protocol = 'a
 -- A run that passed before its reward was kept with it had earned its arm its score, or everything without one.
 UPDATE factory_runs SET arm_reward = MIN(1, MAX(0, COALESCE(rubric_score, 100) / 100.0))
   WHERE status = 'passed' AND published_at IS NOT NULL AND arm_reward IS NULL;
+-- A comparison from before it was kept how far its runs were then: a run that nobody claimed since is still as it was.
+${["a", "b"]
+  .map(
+    (side) => `UPDATE run_comparisons SET ${side}_attempts = (SELECT attempts FROM factory_runs WHERE id = ${side}_run_id)
+  WHERE ${side}_attempts IS NULL AND NOT EXISTS (SELECT 1 FROM factory_events e
+    WHERE e.run_id = ${side}_run_id AND e.event_type = 'run_claimed' AND e.occurred_at > run_comparisons.created_at);`,
+  )
+  .join("\n")}
 `;
 
 const immutable = (table: string, name = table): string => `

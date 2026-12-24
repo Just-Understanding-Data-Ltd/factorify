@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { cancelRun } from "../../features/runs/run-control";
 import { listAlerts } from "../../features/studio/use-cases";
 import { failureCode } from "../../platform/testing";
-import { makeRunAgain } from "../../features/supervisors/use-cases";
+import { makeRunAgain, tellPerson } from "../../features/supervisors/use-cases";
 import { startFactoryFor, stopFactoryFor } from "../factory-stops";
 import { failed, later, ok, reopen, t, useWorkflowTest } from "../run-workflow/testing";
 import { noteAsk } from "./launching";
@@ -330,6 +330,22 @@ describe("a supervisor that has stopped the factory", () => {
     expect(yield* told()).toEqual([needsYou]);
   }));
 
+  it.each([
+    ["not once more when the agent asked them for something itself", true, "Which font is it to be?"],
+    ["also when the agent only told them how it goes", false, '"Films" is stopped and needs you'],
+  ])("and ended is told of, %s", (_, needsThem, asksThem) => Effect.runPromise(Effect.gen(function* () {
+    yield* openFilms();
+    yield* film("one");
+    yield* sweepAfter(30);
+    const { runId, attempt, step, finish } = yield* begin();
+    yield* stopIt();
+    yield* tellPerson.run(t.deps, { workerId: "keeper", runId, attempt, title: "Which font is it to be?", detail: "I tried two", needsThem });
+    yield* step("look-1", looked());
+    yield* finish(ok({ looks: 1, found: "It is the font" }));
+    yield* sweep();
+    expect((yield* told()).filter(({ needsYou }) => needsYou).map(({ title }) => title)).toEqual([asksThem]);
+  })));
+
   // @spec INV-WF-137
   test("and ended while the run that it sent back is still being made says so, and asks for a person only once that one did not help", () => Effect.gen(function* () {
     yield* sentBack();
@@ -353,6 +369,25 @@ describe("a supervisor that has stopped the factory", () => {
   // @spec INV-WF-137
   test("looks once more when the run that it sent back does not come out for long", () => Effect.gen(function* () {
     yield* sentBack();
+    for (let look = 0; look < 3; look += 1) yield* sweepAfter(30);
+    expect(statuses()).toEqual(["passed"]);
+    yield* sweepAfter(30);
+    expect(statuses()).toEqual(["queued", "passed"]);
+  }));
+
+  // @spec INV-WF-137
+  test("looks once more when that run is at work for long, also while many others are", () => Effect.gen(function* () {
+    yield* openFilms();
+    for (let other = 0; other < 20; other += 1) {
+      yield* t.push(`other-${other}`, "films");
+      const { ask: askFor, waitFor } = yield* t.take(`other-${other}`);
+      yield* askFor({ kind: "timer", name: "rest", durationMs: 9000 * MINUTE });
+      yield* waitFor("rest");
+    }
+    yield* sentBack();
+    const attempt = yield* t.take("one");
+    yield* attempt.ask({ kind: "timer", name: "rest", durationMs: 9000 * MINUTE });
+    yield* attempt.waitFor("rest");
     for (let look = 0; look < 3; look += 1) yield* sweepAfter(30);
     expect(statuses()).toEqual(["passed"]);
     yield* sweepAfter(30);

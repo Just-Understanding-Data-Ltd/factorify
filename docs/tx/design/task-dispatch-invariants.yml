@@ -521,6 +521,31 @@ invariants:
     enforcement: integration_test
     subsystem: queues
     test_ref: packages/application/src/workflows/queues-andon.test.ts
+  - id: INV-DISPATCH-102
+    rule: "While the log, the journal and the reviews grow, what is asked about given runs shall be looked up by those runs, never by going through every event of a kind, every finished step or every review there ever was, and a claim shall read only the queued runs of the workflows that its worker has."
+    enforcement: integration_test
+    subsystem: runs
+    test_ref: packages/domains/factory-runs/src/event-lookups.test.ts
+  - id: INV-DISPATCH-103
+    rule: "When runs are pushed, the events that they were created and that they were pushed shall be recorded in the transaction that queues them, and told only after it."
+    enforcement: integration_test
+    subsystem: queues
+    test_ref: packages/application/src/workflows/queues-andon.test.ts
+  - id: INV-DISPATCH-104
+    rule: "If the input of a run is nested more than 500 levels deep, then it shall be refused as a bad request, whichever way the run is asked for, and the workers shall go on taking the other runs."
+    enforcement: integration_test
+    subsystem: queues
+    test_ref: packages/application/src/workflows/run-workflow/creation.test.ts
+  - id: INV-DISPATCH-105
+    rule: "When a worker that a script started ends by itself, it shall log why, unless the script asked to be told of its start."
+    enforcement: integration_test
+    subsystem: stopping
+    test_ref: packages/worker/src/create-worker.test.ts
+  - id: INV-DISPATCH-101
+    rule: "If what the control plane or a worker prints cannot be written, because its disk is full or nobody reads it any more, then it shall go on with its work."
+    enforcement: integration_test
+    subsystem: stopping
+    test_ref: apps/control-plane/src/program.e2e.test.ts
 
 failure_modes:
   - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."
@@ -557,6 +582,7 @@ failure_modes:
   - "A token has leaked, and whoever has it keeps an event stream open after its service account was revoked. Prevented by INV-DISPATCH-080."
   - "The best arm uses up the week of its agent's subscription by Wednesday, and every run after that fails or waits. Made less likely by INV-DISPATCH-088 while pacing is on and another arm uses another agent."
   - "A worker is switched off with little left of its agent's limits, and the arms of that agent get no more runs, also after the limits started again. Prevented by INV-DISPATCH-090."
+  - "A sender of a webhook posts JSON of a thousand levels. SQLite cannot read it back, so no worker finds a run any more until that run is cancelled. Prevented by INV-DISPATCH-104."
 
 edge_cases:
   - "A worker that registered no capabilities can only take runs whose next step needs none."

@@ -46,7 +46,7 @@ export const timeOutExpiredRuns = (
     const expired = Schema.decodeUnknownSync(ExpiredRows)(
       tx.all(sql`SELECT id FROM (
           SELECT r.id, strftime('%Y-%m-%dT%H:%M:%fZ', MAX(r.created_at, COALESCE((SELECT MAX(e.occurred_at)
-            FROM factory_events e WHERE e.run_id = r.id AND e.event_type = 'run_reset'), r.created_at)),
+            FROM factory_events e WHERE e.run_id = r.id AND +e.event_type = 'run_reset'), r.created_at)),
             '+' || r.execution_timeout_sec || ' seconds') AS deadline
           FROM factory_runs r
           WHERE r.execution_timeout_sec IS NOT NULL AND r.status IN ${OPEN_RUN_STATUSES}

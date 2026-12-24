@@ -50,7 +50,8 @@ export const lastLooks = (db: ControlPlaneSqlite, factoryId: string, limit: numb
         isLaunchFor(factoryId),
         like(workflowJournal.activity_name, `${LOOK}%`),
         notLike(workflowJournal.activity_name, `%${NOTE_MARK}%`),
-        eq(workflowJournal.status, "completed"),
+        // The plus keeps SQLite from the index on states, by which it would go through every entry of every run.
+        eq(sql`+${workflowJournal.status}`, "completed"),
       ),
     )
     .orderBy(desc(factoryRuns.created_at), desc(factoryRuns.id), desc(workflowJournal.finished_seq))

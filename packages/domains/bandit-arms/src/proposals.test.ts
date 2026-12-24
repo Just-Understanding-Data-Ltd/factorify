@@ -1,8 +1,13 @@
 import { RUN_STATUSES, type RunStatus } from "@domains/factory-runs";
+import { factoryEvents, factoryRuns } from "@domains/factory-runs/schema";
+import { insertRuns } from "@domains/factory-runs/testing";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import type { ArmStatus } from "@factorify/sdk/factory-settings";
+import { openTestDb, plansOf } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
 import { PROPOSAL_STATUSES, type ProposalStatus } from "./arm-schema";
-import { deriveProposalStatus } from "./proposals";
+import { countRunsSinceProposal, deriveProposalStatus, proposalsToCollect } from "./proposals";
+import { banditArms } from "./schema";
 
 describe("the status of a proposal", () => {
   const cases: ReadonlyArray<{ readonly runStatus: RunStatus; readonly armStatus: ArmStatus | null; readonly refused: boolean; readonly expected: ProposalStatus }> = [
@@ -37,4 +42,16 @@ describe("the status of a proposal", () => {
   it("is failed when a newer version gave its run a status that this one does not know", () => {
     expect(deriveProposalStatus({ runStatus: "evaporated", armStatus: null, refused: false })).toBe("failed");
   });
+});
+
+// @spec INV-DISPATCH-102
+it("asks when a factory was last looked at, and what became of a proposal, without going through its history", () => {
+  const { db, raw } = openTestDb(factoryRuns, factoryEvents, banditArms);
+  insertRuns(db, ...["p1", "p2", "p3"].map((id) => ({ id, factory_id: PROPOSAL_FACTORY_ID, status: "passed" })));
+  const lookups = (read: () => void) => plansOf(raw, read).filter((plan) => plan.includes("idx_events_"));
+  expect(lookups(() => countRunsSinceProposal(db, "news"))).toEqual([
+    "SEARCH factory_events USING INDEX idx_events_type (event_type=?)",
+    "SEARCH factory_events USING INDEX idx_events_factory (factory_id=? AND occurred_at>?)",
+  ]);
+  expect(lookups(() => proposalsToCollect(db)).every((plan) => plan.includes("idx_events_run (run_id=?"))).toBe(true);
 });

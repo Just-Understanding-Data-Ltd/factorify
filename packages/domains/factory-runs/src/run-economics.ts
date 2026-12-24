@@ -24,6 +24,7 @@ import {
 } from "@domains/spend";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeStrings } from "@factorify/runtime";
 import { isNote, stepOfEntry } from "@factorify/sdk/protocol";
+import { eventTypeInRun } from "./factory-event-log";
 import type { FactoryEventType } from "./instrumentation-schema";
 import { entryKey } from "./run-entries";
 import { billedOfRuns } from "./run-spend";
@@ -82,7 +83,7 @@ const eventsOf = (db: ControlPlaneSqlite, runIds: ReadonlyArray<string>): Readon
         json_extract(payload_json, '$.needs') IS NOT NULL AS saysNeeds,
         json_extract(payload_json, '$.invalidatedJournalKeys') AS thrownAway, json_extract(payload_json, '$.childRunId') AS childRunId
       FROM factory_events
-      WHERE run_id IN ${runIds} AND source = 'control-plane' AND event_type IN ${EVENTS}
+      WHERE run_id IN ${runIds} AND source = 'control-plane' AND ${eventTypeInRun} IN ${EVENTS}
         AND (event_type <> 'run_transitioned' OR thrownAway IS NOT NULL)
       ORDER BY rowid`),
   );

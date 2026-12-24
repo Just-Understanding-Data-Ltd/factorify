@@ -142,6 +142,22 @@ describe("worker registry", () => {
     expect(statusOf("w1")).toBe("offline");
   });
 
+  // A worker that is gone would keep its runs for ever if another one's heartbeat counted for it too.
+  it("changes nothing of another worker, whatever one says or is told", async () => {
+    const { db, registry } = setup();
+    await run(registry.register(register));
+    db.insert(workers).values(createWorkersFactory({ worker_id: "gone", status: "draining", last_heartbeat_at: minutesAgo(60) })).run();
+    const gone = () => db.select().from(workers).where(eq(workers.worker_id, "gone")).get();
+    const before = gone();
+    await run(registry.heartbeat("w1", { inFlight: 1 }));
+    await run(registry.drain("w1"));
+    await run(registry.resume("w1"));
+    markWorkerOffline(db, "w1");
+    await run(registry.register(register));
+    removeWorker(db, "w1");
+    expect(gone()).toEqual(before);
+  });
+
   it("refuses a heartbeat or drain from an unknown worker and records nothing", async () => {
     const { registry } = setup();
     expect(await run(registry.heartbeat("ghost", { inFlight: 0 }))).toBe(false);

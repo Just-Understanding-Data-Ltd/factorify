@@ -132,6 +132,7 @@ export const approvalGates = sqliteTable(
   },
   (t) => [
     index("idx_approvals_status").on(t.status, t.created_at),
+    index("idx_approvals_run").on(t.run_id),
     uniqueIndex("idx_approvals_pending_unique").on(t.run_id, t.gate_id).where(sql`status = 'pending'`),
   ],
 );
@@ -275,7 +276,7 @@ export const runComparisons = sqliteTable(
     factory_id: text("factory_id").notNull(),
     a_run_id: text("a_run_id").notNull(),
     b_run_id: text("b_run_id").notNull(),
-    /** How many attempts each run had made by then, which tells whether it has gone on since. Null for a comparison from before this was kept. */
+    /** How many attempts each run had made by then, which tells whether it has gone on since. Null when it has, for a comparison from before this was kept. */
     a_attempts: integer("a_attempts"),
     b_attempts: integer("b_attempts"),
     /** Null, like the two below, until it has been answered. */
