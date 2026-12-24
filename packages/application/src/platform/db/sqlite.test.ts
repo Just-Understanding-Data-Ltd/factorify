@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "@factorify/testing/testing";
@@ -46,5 +47,41 @@ describe("the control plane's database file", () => {
       expect(db.raw.prepare(`SELECT COUNT(*) AS n FROM service_accounts`).get()).toEqual({ n: 0 });
       await Effect.runPromise(db.close());
     }
+  });
+
+  it("is copied and checked while other work goes on", async () => {
+    const db = await Effect.runPromise(openTestDb(dbFile()));
+    db.raw.exec("CREATE TABLE much (id INTEGER PRIMARY KEY, word TEXT); CREATE INDEX words ON much (word)");
+    db.raw.exec("WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300000) INSERT INTO much SELECT i, hex(i * 7919) FROM n");
+    const copy = join(tempDir(), "copy.db");
+
+    const before = performance.eventLoopUtilization();
+    const made = await Effect.runPromise(db.vacuumBackup(copy));
+    // How much of that time this thread, which answers the workers, was held up.
+    const busy = performance.eventLoopUtilization(before).utilization;
+
+    expect(made).toEqual({ destPath: copy, integrityOk: true });
+    expect(busy).toBeLessThan(0.5);
+    const kept = await Effect.runPromise(openTestDb(copy));
+    expect(kept.raw.prepare("SELECT COUNT(*) AS n FROM much").get()).toEqual({ n: 300_000 });
+  });
+
+  it("can be copied by the program that keeps all others out, and in memory", async () => {
+    const alone = await Effect.runPromise(openTestDb(dbFile()));
+    await Effect.runPromise(alone.takeAlone());
+    for (const db of [alone, await Effect.runPromise(openTestDb(":memory:"))]) {
+      const copy = join(tempDir(), "copy.db");
+      expect(await Effect.runPromise(db.vacuumBackup(copy))).toEqual({ destPath: copy, integrityOk: true });
+    }
+  });
+
+  it("says so when the copy cannot be made, or is damaged", async () => {
+    const db = await Effect.runPromise(openTestDb(dbFile()));
+    const folder = tempDir();
+    expect(await Effect.runPromise(Effect.flip(db.vacuumBackup(folder)))).toMatchObject({ _tag: "ControlPlaneError", code: "db_error" });
+    db.raw.enableDefensive(false);
+    db.raw.exec("CREATE TABLE one (word TEXT); INSERT INTO one VALUES (NULL); PRAGMA writable_schema = ON");
+    db.raw.exec("UPDATE sqlite_schema SET sql = 'CREATE TABLE one (word TEXT NOT NULL)' WHERE name = 'one'");
+    expect(await Effect.runPromise(db.vacuumBackup(join(folder, "copy.db")))).toMatchObject({ integrityOk: false });
   });
 });

@@ -2,10 +2,9 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { tempDir } from "@factorify/testing/testing";
+import { freePort, tempDir } from "@factorify/testing/testing";
 import { expect, it, onTestFinished, vi } from "vitest";
 
 const start = (home: string, settings: Readonly<Record<string, string>>) => {
@@ -49,11 +48,7 @@ it("says that it found no factory where FACTORIFY_VERTICALS_DIR says they are", 
 
 // @spec INV-DISPATCH-101
 it("goes on when its log cannot be written", async () => {
-  const taken = createServer().listen(0, "127.0.0.1");
-  await once(taken, "listening");
-  const address = taken.address();
-  const port = String(typeof address === "object" ? address?.port : undefined);
-  taken.close();
+  const port = String(await freePort());
   const child = start(tempDir(), { FACTORIFY_PORT: port });
   // Before it logs that it listens.
   for (const output of [child.stdout, child.stderr]) output.destroy();

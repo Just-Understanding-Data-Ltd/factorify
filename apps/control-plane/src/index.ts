@@ -154,6 +154,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     }
 
     const secretsCipher = yield* createSecretsCipher(opts.secretsKeyPath ?? (opts.dbPath === ":memory:" ? ":memory:" : undefined));
+    const verticalProblems: Array<string> = [];
     const useCaseDeps = makeControlPlaneDeps({
       db,
       dbPath: resolvedDbPath,
@@ -164,7 +165,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       ...(opts.resendApiKey ? { resendApiKey: opts.resendApiKey } : {}),
       ...(opts.r2Config ? { r2Config: opts.r2Config } : {}),
       ...(resolvedDbPath === ":memory:" ? {} : { localBackupsDir: join(dirname(resolvedDbPath), "backups") }),
-      build: { version: opts.version ?? "unknown", pageBuilt: page.isBuilt },
+      build: { version: opts.version ?? "unknown", pageBuilt: page.isBuilt, verticalProblems },
     });
     const services = yield* Effect.context<never>();
     const runSync = Effect.runSyncWith(services);
@@ -190,7 +191,8 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       yield* Effect.logWarning(`${resolvedConfigPath}, line ${line}: ${message}`);
     }
     if (opts.verticalsDir) {
-      yield* loadVerticalPluginsFromDir(db, opts.verticalsDir, providers);
+      const loaded = yield* loadVerticalPluginsFromDir(db, opts.verticalsDir, providers);
+      verticalProblems.push(...loaded.flatMap(({ warnings }) => warnings));
     }
 
     const server = createServer((req, res) => {

@@ -1,9 +1,10 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { copyFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Cause, Clock, Effect, Option, Schedule, Schema, Semaphore } from "effect";
 import type { AuditLog } from "@domains/audit";
-import { deleteR2Object, keepFile, keysOfBackups, listR2Objects, putR2File, type R2S3Config, sha256OfFile } from "@domains/factory-runs";
+import { deleteR2Object, isPartial, keepFile, keysOfBackups, listR2Objects, putR2File, type R2S3Config, sha256OfFile } from "@domains/factory-runs";
 import type { Instrumentation } from "../platform/instrumentation";
 import type { SqliteDb } from "../platform/db/sqlite";
 import type { ControlPlaneDeps } from "../platform/use-case";
@@ -75,8 +76,9 @@ const keepLocally = (copy: string, folder: string): Effect.Effect<Kept, ControlP
   return Effect.gen(function* () {
     yield* onDisk(failed, () => mkdirSync(folder, { recursive: true, mode: 0o700 }));
     // Of a copy that was cut short.
-    yield* clear((files) => files.filter((file) => file.startsWith(".") && file.endsWith(".part")));
-    const { path } = yield* keepFile(folder, (partial) => Effect.as(onDisk(failed, () => copyFileSync(copy, partial)), { name })).pipe(
+    yield* clear((files) => files.filter(isPartial));
+    const copied = (partial: string) => Effect.tryPromise({ try: () => copyFile(copy, partial), catch: String });
+    const { path } = yield* keepFile(folder, (partial) => Effect.as(copied(partial), { name })).pipe(
       Effect.mapError((err) => (typeof err === "string" ? refuse("external_error", `${failed}: ${err}`) : err)),
     );
     const prunedCount = yield* clear((files) => files.filter((file) => COPY.test(file) && file !== name).sort().slice(0, 1 - LOCAL_BACKUPS_KEPT));

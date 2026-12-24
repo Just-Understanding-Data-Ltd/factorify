@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { Worker } from "node:worker_threads";
 import { drizzle, type NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
 import { Effect } from "effect";
 import { attempt, ControlPlaneError, describeSqliteFailure, refuse } from "@factorify/runtime";
@@ -11,6 +12,7 @@ export interface SqliteDb {
   readonly raw: DatabaseSync;
   /** The same connection through Drizzle, for domain services that own control-plane tables. */
   readonly orm: NodeSQLiteDatabase;
+  /** Copies the database to a file, and says whether SQLite finds that sound. Other work goes on meanwhile. */
   readonly vacuumBackup: (
     destPath: string,
   ) => Effect.Effect<{ readonly destPath: string; readonly integrityOk: boolean }, ControlPlaneError>;
@@ -22,6 +24,34 @@ export interface SqliteDb {
 }
 
 const SQLITE_BUSY = 5;
+
+/**
+ * Copies the database `from`, unless that is null, to the file `to`, and then says whether SQLite finds `to` sound. It
+ * is text, as the built control plane is one file and has none beside it to start a thread from.
+ */
+const COPY_AND_CHECK = `
+  const { parentPort, workerData } = require("node:worker_threads");
+  const { DatabaseSync } = require("node:sqlite");
+  const reading = (path, read) => {
+    const db = new DatabaseSync(path, { readOnly: true, timeout: 5000 });
+    try { return read(db); } finally { db.close(); }
+  };
+  const { from, to } = workerData;
+  if (from !== null) reading(from, (db) => db.prepare("VACUUM INTO ?").run(to));
+  parentPort.postMessage(reading(to, (db) => db.prepare("PRAGMA integrity_check").get().integrity_check === "ok"));
+`;
+
+/**
+ * Does that in a thread of its own. For gigabytes it takes from seconds to minutes, and SQLite holds up the thread that
+ * asks: no worker could renew its lease, and all would lose what they are doing.
+ */
+const copyAndCheck = (from: string | null, to: string): Effect.Effect<boolean, ControlPlaneError> =>
+  Effect.callback((resume) => {
+    const thread = new Worker(COPY_AND_CHECK, { eval: true, workerData: { from, to } });
+    thread.once("message", (isSound) => resume(Effect.succeed(isSound === true)));
+    thread.once("error", (err) => resume(Effect.fail(describeSqliteFailure("backup", err instanceof Error ? err : String(err)))));
+    return Effect.promise(() => thread.terminate());
+  });
 
 export const openSqliteDb = (dbPath: string): Effect.Effect<SqliteDb, ControlPlaneError> =>
   attempt("open", (): SqliteDb | ControlPlaneError => {
@@ -46,29 +76,33 @@ export const openSqliteDb = (dbPath: string): Effect.Effect<SqliteDb, ControlPla
     raw.exec("PRAGMA busy_timeout = 5000;");
     raw.exec("PRAGMA foreign_keys = ON;");
 
+    /** Whether every other connection is kept out, also one of this program. */
+    let isAlone = false;
+
     return {
       path: dbPath,
       raw,
       orm: drizzle({ client: raw }),
       vacuumBackup: (destPath) =>
-        attempt("vacuumBackup", () => {
-          mkdirSync(dirname(destPath), { recursive: true });
-          if (existsSync(destPath)) {
-            unlinkSync(destPath);
-          }
-          raw.prepare("VACUUM INTO ?").run(destPath);
-          const checkDb = new DatabaseSync(destPath, { readOnly: true });
-          try {
-            return { destPath, integrityOk: checkDb.prepare("PRAGMA integrity_check").get()?.["integrity_check"] === "ok" };
-          } finally {
-            checkDb.close();
-          }
+        Effect.gen(function* () {
+          const onlyHere = isAlone || dbPath === ":memory:";
+          yield* attempt("backup", () => {
+            mkdirSync(dirname(destPath), { recursive: true });
+            if (existsSync(destPath)) {
+              unlinkSync(destPath);
+            }
+            if (onlyHere) raw.prepare("VACUUM INTO ?").run(destPath);
+          });
+          return { destPath, integrityOk: yield* copyAndCheck(onlyHere ? null : dbPath, destPath) };
         }),
       isSound: () => attempt("integrity_check", () => raw.prepare("PRAGMA integrity_check").get()?.["integrity_check"] === "ok"),
       takeAlone: () =>
         Effect.try({
           // Whoever has it open may keep it so for days, so there is nothing to wait for.
-          try: () => raw.exec("PRAGMA busy_timeout = 0; PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE; COMMIT;"),
+          try: () => {
+            raw.exec("PRAGMA busy_timeout = 0; PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE; COMMIT;");
+            isAlone = true;
+          },
           catch: (err) =>
             err instanceof Error && "errcode" in err && err.errcode === SQLITE_BUSY
               ? refuse("conflict", `Another program has ${dbPath} open`)

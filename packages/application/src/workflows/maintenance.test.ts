@@ -53,7 +53,7 @@ describe("control-plane maintenance", () => {
       const runs = () => Number(db.raw.prepare(`SELECT COUNT(*) AS n FROM factory_runs`).get()?.n);
       yield* TestClock.setTime(Date.parse("2026-12-21T09:00:00.000Z"));
 
-      const ticker = yield* Effect.forkChild(runScheduleTicker(deps, "5 seconds"));
+      const ticker = yield* Effect.forkChild(runScheduleTicker(deps));
       yield* TestClock.adjust("5 seconds");
       const beforeDue = runs();
       yield* TestClock.adjust("5 seconds");
