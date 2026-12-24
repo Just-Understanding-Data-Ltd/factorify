@@ -99,7 +99,7 @@ export class AnswerComparisonCommand extends Command.Service<AnswerComparisonCom
   error: WorkbenchApiError,
   invalidates: () => [AnnotateTag, RunDetailTag],
 }) {
-  static readonly layer = this.toLayer(api.answerComparison);
+  static readonly layer = this.toLayer((answer) => outlastsDoubleClick(api.answerComparison(answer)));
 }
 
 /** Decides what becomes of the runs that were compared, one after the other. */

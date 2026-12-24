@@ -14,6 +14,7 @@ import { choosePage, reviewPages } from "@wb/features/review/review-pages";
 import { AnswerComparisonCommand, ComparisonQuery } from "@wb/features/review/queries";
 import { Busy } from "@wb/lib/field-schemas";
 import type { WorkbenchApiError } from "@wb/lib/errors";
+import { focusOn } from "@wb/lib/focus";
 import { refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded, whyNotLoaded } from "@wb/lib/results";
 
@@ -43,6 +44,9 @@ const hasGoneOn = <A>(result: AsyncResult.AsyncResult<A, WorkbenchApiError>): bo
 
 const LOOK_FIRST = toast.info({ id: "review-err", title: "Look at the new version first", description: "One of these two was made again since you opened them, so your answer was not saved." });
 
+/** Where the focus goes once the two are answered, as the button that did it is gone. */
+const Results = Html.ref("RunComparison.results", "div");
+
 export const RunComparison = Html.component({
   name: "RunComparison",
   props: Schema.Struct({
@@ -71,7 +75,7 @@ export const RunComparison = Html.component({
         AnswerComparisonCommand.make({ comparisonId: $.props.comparisonId, ...said }).pipe(Command.afterRefetch("5 seconds"), ends(() => Message.Sent())),
       );
     },
-    Sent: ($) => $.evolve({ sending: false }),
+    Sent: ($) => $.evolve({ sending: false }).run(focusOn(Results)),
     NotSent: ($, { why }) => $.send(ToastProvider, toast.error({ id: "review-err", title: "Your answer was not saved", description: why })).evolve({ sending: false }),
     Retried: ($) => $.run(refresh("annotate")),
     WantedNew: ($) => $.emit(RunComparisonEvents.WantedNew()),
@@ -102,7 +106,7 @@ export const RunComparison = Html.component({
       shown === null
         ? QueryView(h, comparison, { errorTitle: "This comparison can't be shown", onRetry: Message.Retried(), render: () => loading(h) })
         : why !== null && !hasGoneOn(comparison) && OutOfDate(h, { why, onRetry: Message.Retried() }),
-      shown !== null && h.div.key("comparison").children(page(shown)),
+      shown !== null && h.div.key("comparison").ref(Results).attrs({ role: "group", "aria-label": "The two results", tabindex: "-1" }).class("outline-none").children(page(shown)),
     );
   },
 });

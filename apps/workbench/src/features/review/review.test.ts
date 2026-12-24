@@ -66,6 +66,7 @@ describe("a run under review", () => {
   it("stays with the run after a verdict when the factory's page does not go on by itself", () => {
     saved(open({ settings: { autoAdvance: false } }).childEmit(page, "0", ReviewEvents.Approved({})))
       .sent(ToastProvider, toast.success({ id: "review-run_1", title: "Approved", description: "A run" }))
+      .resolve(HtmlCommand.Focus, { found: true })
       .childEmit(page, "1", ReviewEvents.Skipped())
       .emitted(RunReviewEvents.WentOn({ runId: "run_2" }));
   });
@@ -143,7 +144,7 @@ describe("a run under review", () => {
     });
 
     it("can't be decided before they have seen it, whatever page it is on, but can be passed by", () => {
-      const told = toast.info({ id: "review-err", title: "Look at the new version first", description: "This work was made again since you opened it, so nothing was decided." });
+      const told = toast.info({ id: "review-err", title: "Look at the new version first", description: "This run has gone on since you opened it, so nothing was decided." });
       for (const said of [ReviewEvents.Approved({}), ReviewEvents.Rejected({}), ReviewEvents.SentBack({ note: "Shorter" })]) madeAgain().childEmit(page, "0", said).sent(ToastProvider, told).expectNone();
       madeAgain().childEmit(page, "0", ReviewEvents.Skipped()).emitted(RunReviewEvents.WentOn({ runId: "run_2" }));
     });

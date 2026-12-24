@@ -1,9 +1,10 @@
 /** A reviewer at work, with the workbench as it runs. */
+import { reviewProps } from "@factorify/sdk/testing";
 import { Effect } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { DOUBLE_CLICK } from "../../lib/double-click";
 import { WorkbenchRoute } from "../../lib/routes";
 import { button, inWorkbench, refuseAt, stubControlPlane } from "../../testing";
@@ -47,6 +48,15 @@ const waiting = [
 ];
 const note = HtmlLocator.label("Note");
 
+type Play = Parameters<Parameters<typeof inWorkbench>[1]>[0];
+/** Saving the settings of the page has it read again what it shows, as news of the run does. */
+const readsAgain = (play: Play) =>
+  Effect.gen(function* () {
+    yield* play.click(button("Page settings"));
+    yield* play.click(button("Save"));
+    yield* play.expect(button("Save")).toBeAbsent();
+  });
+
 it("can be done with the keyboard, one run after the other", () => {
   const sent = stubControlPlane(waiting);
   return inWorkbench("/annotate", (play) =>
@@ -68,6 +78,7 @@ it("can be done with the keyboard, one run after the other", () => {
 });
 
 // The next run has the same buttons in the same place. The second click approved it, and nobody had seen it.
+// @spec INV-WF-151
 it("takes a double click for one answer", () => {
   const sent = stubControlPlane(waiting);
   return inWorkbench("/annotate", (play) =>
@@ -81,6 +92,22 @@ it("takes a double click for one answer", () => {
       expect(sent.map(({ path }) => path)).toEqual(["/v1/approvals/appr_tides/resolve"]);
     }),
     DOUBLE_CLICK,
+  );
+});
+
+// The news of the answer comes before the answer is reported: the buttons went, and it said that the run was still being made.
+it("leaves the page as it is until the answer is reported", () => {
+  stubControlPlane(waiting);
+  return inWorkbench("/annotate", (play) =>
+    Effect.gen(function* () {
+      yield* play.click(button(/^Approve/));
+      yield* readsAgain(play);
+      yield* play.expect(Locator.text("The moon pulls the sea.")).toExist();
+      yield* play.expect(button(/^Approve/)).toBeDisabled();
+      yield* play.expect(Locator.text("This run is still being made")).toBeAbsent();
+      yield* play.expect(Locator.text("This review no longer waits")).toBeAbsent();
+    }),
+    "1 minute",
   );
 });
 
@@ -109,9 +136,7 @@ it("shows a run that was made again meanwhile only once the reviewer asks for it
     Effect.gen(function* () {
       yield* play.type(note, "Too long");
       const sent = stubControlPlane([{ run: { id: "tides", title: "Tides", factoryId: "letters" }, review: { name: "approve", approvalId: "appr_tides_2" }, show: "The sea bulges twice." }]);
-      // Saving has the page read again what it shows, as news of the run does.
-      yield* play.click(button("Page settings"));
-      yield* play.click(button("Save"));
+      yield* readsAgain(play);
       yield* play.expect(Locator.text("This work was made again since you opened it")).toExist();
       yield* play.expect(Locator.text("The moon pulls the sea.")).toExist();
       yield* play.click(button(/^Approve/));
@@ -124,6 +149,36 @@ it("shows a run that was made again meanwhile only once the reviewer asks for it
       yield* play.expect(note).toHaveValue("Too long");
       yield* play.click(button(/^Reject/));
       expect(sent.at(-1)).toEqual({ path: "/v1/approvals/appr_tides_2/resolve", body: JSON.stringify({ decision: "rejected", reviewer: "operator", note: "Too long" }) });
+    }),
+  );
+});
+
+// A run that was sent back no longer names the page of its review. The standard one took its place, and all that was filled in was gone.
+// @spec INV-WF-150
+// @spec INV-WF-152
+it("keeps the page and what was filled in on it when somebody else sends the run back", () => {
+  const run = { id: "tides", title: "Tides", factoryId: "letters" };
+  stubControlPlane([{ run, page: "example-editorial", show: "The moon pulls the sea." }]);
+  return inWorkbench("/annotate/tides", (play) =>
+    Effect.gen(function* () {
+      yield* play.click(button("4"));
+      yield* play.type(note, "Too long");
+      const field = play.root.get(note);
+      const answer = fetch;
+      vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+        url.includes("/v1/runs/tides/review") ? Promise.resolve(Response.json(reviewProps({ run: { ...run, status: "queued" }, review: null }))) : answer(url, init),
+      );
+      yield* readsAgain(play);
+      yield* play.expect(Locator.text("This review no longer waits")).toExist();
+      yield* play.expect(Locator.text("The moon pulls the sea.")).toExist();
+      yield* play.expect(note).toHaveValue("Too long");
+      // Another field in its place would not have the focus, and an "n" in the rest of the note would go on to the next run.
+      expect(play.root.get(note) === field).toBe(true);
+      yield* play.expect(button("4")).toHaveAttribute("aria-pressed", "true");
+      yield* play.expect(button(/^Approve/)).toBeAbsent();
+      yield* play.click(button("Show the run as it is now"));
+      yield* play.expect(Locator.text("The moon pulls the sea.")).toBeAbsent();
+      yield* play.expect(Locator.text("This review no longer waits")).toBeAbsent();
     }),
   );
 });
@@ -171,6 +226,7 @@ it("stays with the run and confirms the answer when the list was opened anew", (
       yield* play.click(button(/^Approve/));
       yield* play.expect(Locator.text("Approved")).toExist();
       yield* play.expect(underReview).toHaveText(/Tides/);
+      yield* play.expect(HtmlLocator.role("heading", { name: "Tides" })).toBeFocused();
     }),
   );
 });
@@ -209,6 +265,7 @@ it("compares two results of one title without saying which is which, and goes on
       yield* play.click(button(/^A/));
       for (const which of secret) yield* play.expect(which).toExist();
       yield* play.expect(underReview).toHaveText(/Tides/);
+      yield* play.expect(HtmlLocator.role("group", { name: "The two results" })).toBeFocused();
 
       yield* play.click(button("Approve A and reject B"));
       yield* play.expect(underReview).toHaveText(/Moons.*1 of 1/);
@@ -220,6 +277,27 @@ it("compares two results of one title without saying which is which, and goes on
         { path: "/v1/approvals/appr_cold/resolve", body: JSON.stringify({ decision: "rejected", reviewer: "operator" }) },
       ]);
     }),
+  );
+});
+
+// Below the answer comes a button that approves one and rejects the other. The second click could land on it.
+// @spec INV-WF-151
+it("takes a double click on the better one for one answer", () => {
+  const settings = { mode: "blind-comparison" } as const;
+  const sent = stubControlPlane([
+    { run: { id: "warm", title: "Tides", factoryId: "letters" }, show: "The moon pulls the sea.", settings },
+    { run: { id: "cold", title: "Tides", factoryId: "letters" }, show: "The sea is pulled.", settings },
+  ]);
+  return inWorkbench("/annotate", (play) =>
+    Effect.gen(function* () {
+      yield* play.click(button(/^A/));
+      yield* play.expect(button(/^A/)).toBeDisabled();
+      yield* play.expect(button("Approve A and reject B")).toBeAbsent();
+      yield* Effect.sleep(DOUBLE_CLICK);
+      yield* play.expect(button("Approve A and reject B")).toExist();
+      expect(sent.map(({ path }) => path)).toEqual(["/v1/comparisons", "/v1/comparisons/cmp_1/answer"]);
+    }),
+    DOUBLE_CLICK,
   );
 });
 

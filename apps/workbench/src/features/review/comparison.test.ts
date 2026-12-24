@@ -56,7 +56,7 @@ describe("a run whose page shows two at once", () => {
   });
 
   it("can be seen by itself", () => {
-    shownAlone(paired().click(button("Show one at a time")).expect(button("Open the run")).toExist());
+    shownAlone(paired().click(button("Show one at a time")).resolve(HtmlCommand.Focus, { found: true }).expect(button("Open the run")).toExist());
     shownAlone(open().fail(OpenComparisonCommand, busy).sent(ToastProvider, toast.error({ id: "review-err", title: "It can't be compared, so it is shown by itself", description: "Busy" })));
   });
 
@@ -100,6 +100,7 @@ describe("two results side by side", () => {
       .expectHas(AnswerComparisonCommand.make({ comparisonId: "cmp_1", better: "a", b: { note: "Odd hands" } }).pipe(anyAnswer))
       .resolve(AnswerComparisonCommand, { ok: true, comparison: comparison({ outcome: outcome() }) })
       .loaded("comparison", comparison({ outcome: outcome() }))
+      .resolve(HtmlCommand.Focus, { found: true })
       .childEmit(ComparisonResult, ComparisonResultEvents.Done())
       .emitted(RunComparisonEvents.WentOn());
   });
