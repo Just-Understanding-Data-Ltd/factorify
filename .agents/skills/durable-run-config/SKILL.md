@@ -34,11 +34,3 @@ The factory's `approval` is not saved with the run. A change counts at once for 
 5. **No secrets.** `input`, the arm and every step's result are stored and shown in the workbench. Keys and tokens stay with the worker.
 6. **A new value is a new arm.** Never change the settings of an arm that has results. They belong to the settings it had.
 7. **Pass a step's `idempotencyKey`** to any service that charges money or that others see. [Not doing things twice](../../../docs/WORKFLOWS.md#not-doing-things-twice) says when it stays the same, and how a step that was sent back does new work.
-
-## Before you approve a change
-
-- [ ] Does every setting come from `input`, `run.settings`, `run.rubric` or `run.passMark`?
-- [ ] Is each setting declared with a schema, or else checked where it is read?
-- [ ] Is there no `process.env`, clock or randomness in the code between steps, and no `process.env` for settings inside them?
-- [ ] Are secrets absent from the input, the arm and what the steps return?
-- [ ] Does each paid call pass the step's `idempotencyKey`?

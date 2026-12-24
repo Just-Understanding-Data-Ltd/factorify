@@ -1,6 +1,6 @@
 # Writing workflows
 
-A *workflow* is a TypeScript function that does one piece of work, written with [Effect](https://effect.website). Each item you queue is a *run* of it. What happens in a named *step* is done once and saved, so a run survives crashes, long waits and a move to another machine.
+A *workflow* is a TypeScript function written with [Effect](https://effect.website). Each item you queue is a *run* of it. What a named *step* does is saved, so a run survives crashes, long waits and a move to another machine.
 
 ## The smallest factory
 
@@ -22,18 +22,18 @@ export const notes = defineFactory({ workflow: note });
 export default definePlugin({ id: "notes", factories: [notes] });
 ```
 
-Restart the control plane and the worker, then queue a run. `payloadJson` is the workflow's `input`:
+`pnpm factorify verticals` loads your verticals and says what is wrong with them. Then restart the control plane and the worker, and queue a run. `payloadJson` is the workflow's `input`:
 
 ```sh
 pnpm factorify cp queues.push --queueId default \
   --json '{"factoryId":"note","items":[{"title":"Tides","payloadJson":"{\"topic\":\"tides\"}"}]}'
 ```
 
-When the input of one item is not a JSON object, or the workflow could not read it, the whole push is refused, and the answer names the item and all that is wrong with it. A schedule, a webhook's delivery and a child run are refused in the same way. `pnpm factorify cp factories.get --factoryId note` says what a factory takes, with its arms, its rubric and all else as one document; an agent has the same as the MCP tool `factories_get`. Send a long id as text: JSON changes the last digits of a whole number above 9007199254740991.
+When the workflow cannot read the input of one item, the whole push is refused, and the answer names the item and what is wrong with it. `pnpm factorify cp factories.get --factoryId note` says what a factory takes, with its arms and its rubric; an agent has the same as the MCP tool `factories_get`. Send a long id as text: JSON changes the last digits of a whole number above 9007199254740991.
 
 An item with the title and the input of an earlier run of the factory is skipped, and `duplicateRunIds` names that run. It is queued again when that run failed, timed out, was cancelled or was terminated, or when you name an arm that has not made it yet.
 
-Runs of one queue go in order of priority and then of age, whichever factory they are of. Give a large batch a queue of its own, or push it with low priority, so that it does not hold up other work.
+Runs of one queue go in order of priority and then of age, whichever factory they are of. Give a large batch a queue of its own, or low priority, so that it does not hold up other work.
 
 ## A whole factory
 
@@ -68,9 +68,10 @@ export const editorial = defineFactory({
 });
 ```
 
-The workflow says what only its code can know, and the types hold the factory to that: an agent, a setting or an arm that is not there does not compile, and the message names those there are. Your editor says of each field what it does, and what happens without it. What you write of a field of the `input` or of a setting, with `.annotate({ description: "…" })`, is in the workbench's forms and in `factories.get`.
+An agent, a setting or an arm that is not there does not compile. Your editor says of each field what it does, and what happens without it. What you write of a field of the `input` or of a setting, with `.annotate({ description: "…" })`, is in the workbench's forms and in `factories.get`.
 
-- **An arm** is one way of doing the work, and the bandit sends more runs to the arms that do better. Each still gets at least a tenth of the last 100 runs, so a new one is tried at once. With [pacing switched on](SETTINGS.md#making-the-limits-of-your-agents-last), what is left of each agent's limits counts as well. An arm sets each of the workflow's `settings`, and may leave out one with a default: `Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("direct")))`. `provider`, `model` and `reasoning` are for agents that name none, and `agents` changes single ones. A stored arm keeps its settings, since results were counted for them: to change them, name another arm.
+- **An arm** is one way of doing the work, and the bandit sends more runs to the arms that do better. Each still gets at least a tenth of the last 100 runs, so a new one is tried at once. With [pacing switched on](SETTINGS.md#making-the-limits-of-your-agents-last), what is left of each agent's limits counts as well. An arm sets each of the workflow's `settings`, and may leave out one with a default: `Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("direct")))`. `provider`, `model` and `reasoning` are for agents that name none, and `agents` changes single ones.
+- **A stored arm** keeps its settings, since results were counted for them: to change them, name another arm. One that you take out of the code still gets runs until you retire it: `pnpm factorify cp bandits.setArmStatus --armId article-dry --status retired`.
 - **The id** of a factory is its workflow's name, and an arm's is `<factory>-<arm>`. Runs, schedules, webhooks and the review page belong to these, so give an `id` when you rename the workflow or use it in a second factory.
 - **What comes out** is Markdown, unless the workflow's `output` says otherwise: `TextOf("text/csv")`, `FileOf("video/mp4")`, or the schema of the data that a parent run gets.
 
@@ -87,7 +88,7 @@ const lines = yield* step("count", { needs: ["gpu:light"], success: Schema.Numbe
 - **A command that buys something** prints a JSON object with `costMillicents`, in thousandths of a cent. Name the provider it pays, as in `command(["./buy.sh"], { spends: "voice-shop" })`, and it is not started once the run has reached a spend limit, or when `allowed_billed_providers` leaves that provider out. Without `spends`, its cost counts but nothing stops it.
 - **`timeout`** is how long the handler may take, once it has room: 24 hours unless you say. After that it is stopped and [tried again](#when-a-step-fails). Give a step that calls a service a short one, such as `"2 minutes"`, or a service that never answers holds the run all day.
 
-  An agent, a command or a media job in the step may take what is left of the `timeout`, or its own `timeoutSec` if that is shorter. **If you give no `timeout`, a command and a media job may take 1 hour and an agent 15 minutes**, so give longer work one: `{ timeout: "10 hours" }`. What runs out of time is tried again with its step. Three things are not: an agent that a key pays for, a command that names whom it pays, and a command that ran out of its own `timeoutSec`, or of the hour it has without a `timeout`. Another try does the whole step again, also an answer that was already paid for, so give a paid question a step of its own.
+  **Without a `timeout`, a command and a media job may take 1 hour and an agent 15 minutes**, so give longer work one: `{ timeout: "10 hours" }`. Their own `timeoutSec` can only make it shorter. Three things that run out of time are not tried again: an agent that a key pays for, a command that names whom it pays, and a command that ran out of its own `timeoutSec`, or of the hour it has without a `timeout`.
 
 [`agent`](#agents), [`judge`](#judging) and [`generate`](#images-video-and-sound) are steps that come ready made. Steps never go inside a handler.
 
@@ -99,7 +100,7 @@ const drafts = yield* Effect.forEach([1, 2, 3], (n) => agent(`draft-${n}`, { pro
 
 ### Long work in parts
 
-Make each part in a step of its own that also checks it. A bad part is then made again before anything builds on it, the run's page shows how far the work is, and a reviewer can send back one part.
+Make each part in a step of its own that also checks it. A bad part is then made again before anything builds on it, and a reviewer can send back one part.
 
 ```ts
 const clips: Array<Artifact> = [];
@@ -111,25 +112,21 @@ for (const [i, scene] of scenes.entries()) {
 }
 ```
 
-The run keeps the GPU from one clip to the next for up to an hour, [whoever else waits for it](SETTINGS.md#how-a-worker-fills-the-machine).
-
-A run may have 5,000 steps, waits and notes, whose results take 50 MiB together, and fails at the next one. Compensations cannot start a step by then either. Give a loop an end, and do longer work in child runs.
+A run may have 5,000 steps, waits and notes, whose results take 50 MiB together, and fails at the next one. Give a loop an end, and do longer work in child runs.
 
 ### Code between steps runs again
 
-The worker calls your function from the top after every wait, retry or crash. Finished steps answer at once with what was saved, but the code between them runs again, so it must do the same each time. **Do these only inside a step:** read the clock, a file, a setting or the network, use randomness, write or send anything, spend money.
+The worker calls your function from the top after every wait, retry or crash. Finished steps answer with what was saved, but the code between them runs again, so it must do the same each time. **Do these only inside a step:** read the clock, a file, a setting or the network, use randomness, write or send anything, spend money.
 
 ### Not doing things twice
 
-A finished step never runs again, but one that was under way in a crash does. Give each paid or visible call a step of its own, and pass on `idempotencyKey` so that the service can tell a repeat. `generate` does this for you.
+A step that fails or was under way in a crash is done again as a whole. Give each paid or visible call a step of its own, and pass on `idempotencyKey` so that the service can tell a repeat. `generate` does this for you.
 
 The key stays the same when a reviewer sends the run back, so that a payment in a later step is not made twice. Where the step should then do new work, add a hash of what you send, and of the `feedback`, which only the step that was sent back gets:
 
 ```ts
 const key = `${idempotencyKey}/${createHash("sha256").update(JSON.stringify([order, feedback ?? null])).digest("hex")}`;
 ```
-
-A step that sends the same thing again is still recognised as a repeat.
 
 ## Agents
 
@@ -159,7 +156,7 @@ Inside a larger step, `askAgent` does the same without a name. List the agent in
 const Reviewer = Agent("reviewer", { type: "t3", instanceId: "codex", model: "gpt-5.5" });
 ```
 
-Each conversation is a thread that you can watch in T3. Nobody is there to approve anything, so an agent that asks is stopped and the step fails. T3 reports no tokens or cost, and lists its models after the first turn.
+Each conversation is a thread that you can watch in T3. An agent that asks for an approval is stopped and the step fails. T3 reports no tokens or cost, and lists its models after the first turn.
 
 ### Tools of your own
 
@@ -175,7 +172,7 @@ const lookUpPrice = Tool("look_up_price", {
 yield* agent("offer", { prompt: "Write an offer for A1.", tools: [lookUpPrice] }); // or on the Agent itself
 ```
 
-`run` may do what a handler may. When it fails, the agent is told why and goes on. A step that is tried again may call a tool twice, so one that changes something must be safe to repeat. Every call within a step sees the same `idempotencyKey`, so add what was asked for: `${idempotencyKey}/${sku}`.
+`run` may do what a handler may. When it fails, the agent is told why and goes on. A step that is tried again may call a tool twice. Every call within a step sees the same `idempotencyKey`, so add what was asked for: `${idempotencyKey}/${sku}`.
 
 Claude Code, Codex, pi, OpenCode and services with OpenAI's chat API take tools. With Cursor, Kiro, Antigravity and T3 Code the step fails before the agent starts.
 
@@ -189,7 +186,7 @@ With [GEPA switched on](SETTINGS.md#better-instructions-gepa), an agent reads ru
 
 ## Judging
 
-`judge` is a step that answers with `score` (0 to 100), `blockers`, `note` and `passed`. Rework is a loop:
+`judge` is a step that answers with `score` (0 to 100), `blockers`, `note` and `passed`: whether the score reaches the pass mark, which is 85 when the factory has no rubric, and nothing blocks. Rework is a loop:
 
 ```ts
 let draft = yield* agent("draft-1", { agent: Writer, prompt: brief });
@@ -206,7 +203,7 @@ To judge with code, give a handler that answers with `{ score, blockers?, proble
 
 With `by: "criterion"` the judge scores each criterion of the rubric and says what decided it. The total is calculated from their weights, and a failed `blocker` blocks. The agent is told the criteria, so leave them out of the prompt.
 
-Code goes by the criteria themselves, the same object that the rubric has. Then one that is left out or made up does not compile:
+Code is given the criteria themselves, the same object that the rubric has:
 
 ```ts
 const criteria = { length: { label: "300 words at most", blocker: true }, links: { label: "Every link works" } } satisfies Criteria;
@@ -222,7 +219,7 @@ A judge that gives one score never sees the criteria, so its factory has a pass 
 yield* humanReview("approve", { rewindTo: "draft-1", show: draft.value });
 ```
 
-The run waits, without holding a worker, until someone approves it, rejects it or sends it back with a note, on the workbench's Review page. `show` is what they are to judge: a film, a picture, a text, or an object with several of those and a question. The run's own page has it too, with a button that leads to that review, one for each when a run waits for several. Sending it back to a step forgets that step and everything that started after it finished. `rewindTo` is the step it goes back to when the reviewer names none, and the step before the review when it is left out. When the run has no step of that name, it fails there and says which it has. `agent` adds what the reviewer said to its prompt by itself, and a handler of your own finds it in `StepContext`'s `feedback`.
+The run waits, without holding a worker, until someone approves it, rejects it or sends it back with a note, on the workbench's Review page. `show` is what they are to judge: a film, a picture, a text, or an object with several of those and a question. Sending it back to a step forgets that step and everything that started after it finished. `rewindTo` is the step it goes back to when the reviewer names none, and the step before the review when it is left out. The run fails when it has no step of that name. `agent` adds what the reviewer said to its prompt by itself, and a handler of your own finds it in `StepContext`'s `feedback`.
 
 Whether a run waits at all is the factory's `approval`:
 
@@ -233,13 +230,13 @@ Whether a run waits at all is the factory's `approval`:
 | `{ from: 90 }` | passes by itself from that score on, when nothing blocks. Otherwise it waits | the same |
 | `"afterwards"` | never waits | fails nothing |
 
-With `"afterwards"` every run goes on to its end, and you approve or reject what came out, under **Finished** on the Review page. So whatever the workflow does after its review, such as publishing, happens before anybody has looked.
+With `"afterwards"` you approve or reject what came out under **Finished** on the Review page. Whatever the workflow does after its review, such as publishing, happens before anybody has looked.
 
-You can choose another one for a factory on the workbench's Approvals page, without touching its code. It counts from the next review on, and stays when the factory changes. When you choose never to wait, the page offers to let the runs go on that wait already.
+You can choose another one on the workbench's Approvals page, without touching the code. It counts from the next review on, and stays when the factory changes.
 
 ### A review page of your own
 
-Every factory has a review page: its film, sound, pictures or text, the scores, and the buttons. To make your own, write an Effect UI component in a file named after the factory, `verticals/<name>/review/<factory id>.ts`:
+Every factory has a review page. To make your own, write an Effect UI component in a file named after the factory, `verticals/<name>/review/<factory id>.ts`:
 
 ```ts
 import { Decision, Media, reviewPage, ReviewEvents, ReviewProps, Score } from "@factorify/sdk/review";
@@ -272,12 +269,12 @@ export const FilmReview = Html.component({
 export default reviewPage(FilmReview);
 ```
 
-- **`h.props`** has all there is to know: the `run` with its `title`, `status` and `input` (`h.props.run.input`), its `steps` with what each made and scored, its `files`, what to look at first (`main`), what the review shows (`show`), and what people said before (`annotations`).
-- **`Decision`** is the note, the tags and the buttons with their keys. `data` holds the fields of your page, whatever they are. They are kept with the verdict, `humanReview` answers with them, and a step that the run is sent back to is given them. When the page itself has the reviewer pick the step, such as the one clip to make again, offer only that one, by its name: `review: h.props.review && { ...h.props.review, steps: ["clip-3"], sendsBackTo: "clip-3" }`. `h.props.review` is null when no review waits.
-- **The other pieces** are `Ticks` for faults, `mediaTime` and `playMedia` to mark a moment in a film and go back to it, `Section`, `Press`, `Value`, `Scores`, `Steps` and `Earlier`. For the rest there is `h` and Tailwind's classes.
+- **`h.props`** has the `run` with its `title`, `status` and `input`, its `steps` with what each made and scored, its `files`, what to look at first (`main`), what the review shows (`show`), and what people said before (`annotations`).
+- **`Decision`** is the note, the tags and the buttons with their keys. `data` holds the fields of your page. They are kept with the verdict, `humanReview` answers with them, and a step that the run is sent back to is given them. When the page itself has the reviewer pick the step, such as the one clip to make again, offer only that one: `review: h.props.review && { ...h.props.review, steps: ["clip-3"], sendsBackTo: "clip-3" }`. `h.props.review` is null when no review waits.
+- **The other pieces** are `Ticks` for faults, `mediaTime` and `playMedia` to mark a moment in a film and go back to it, `Section`, `Press`, `Value`, `Scores`, `Steps` and `Earlier`. Tailwind's classes work too.
 - **For one review,** name another page: `humanReview("cut", { page: "film-cut" })` uses `review/film-cut.ts`.
 
-Build the workbench after you change a page (`pnpm --filter @factorify/workbench build`). While you write one, `pnpm --filter @factorify/workbench dev` shows each change at once. When a page is missing or breaks, the standard one takes its place and says why, so a review never waits for a page.
+Build the workbench after you change a page (`pnpm --filter @factorify/workbench build`). While you write one, `pnpm --filter @factorify/workbench dev` shows each change at once. When a page breaks, the standard one takes its place and says why.
 
 A page runs in the browser. What it shares with the workflow, such as the schema of a step's value, goes in a file that imports nothing from Node. To test one, give it `reviewProps` from `@factorify/sdk/testing`, as [the example does](../verticals/example/review/example-editorial.test.ts).
 
@@ -289,16 +286,10 @@ defineFactory({ workflow: film, review: { quickTags: ["great hook", "too slow"],
 
 ### Two results side by side
 
-Small differences are easier to see when both results are in front of you. One setting has a factory's results shown in pairs, as A and B, without saying which is which:
+Small differences are easier to see side by side. `review: { mode: "blind-comparison" }` in the factory has its results shown in pairs, as A and B, without saying which is which. Anyone can switch under **Page settings** on the review page: it counts from the next run on, and what is open stays as it is.
 
-```ts
-defineFactory({ workflow: film, review: { mode: "blind-comparison" } });
-```
-
-The other choice is `"single"`. Anyone can switch under **Page settings** on the review page.
-
-- **A pair** is two results of the same title that wait at the same point, or that have both finished and nobody has judged. One without a partner is reviewed by itself. **Compare with...** puts any two runs of the factory side by side. When one of them goes on or is sent back before you have answered, compare the two again: an answer is about what they were when they were put side by side.
-- **The answer** is A, B or no difference, with a note and tags for each. Then the page says which was which, what each was made with and where they differed, and one more click keeps the better one and rejects the other. The answer alone decides nothing.
+- **A pair** is two results of the same title that wait at the same point, or that have both finished and nobody has judged. One without a partner is reviewed by itself. **Compare with...** puts any two runs of the factory side by side. When one of them goes on or is sent back before you have answered, compare the two again.
+- **The answer** is A, B or no difference, with a note and tags for each. It decides nothing by itself: the page then says which was which, and one more click keeps the better one and rejects the other.
 - **To compare settings,** push the same items twice, each time with another `--armId`. The Annotations page counts how often each arm, and each version of the factory, was preferred over the other, and how often chance alone gives such a count.
 
 A page of your own for it goes in the same file as the review page:
@@ -307,19 +298,15 @@ A page of your own for it goes in the same file as the review page:
 export const compare = comparePage(FilmComparison); // takes CompareProps, emits CompareEvents
 ```
 
-`Sides` draws something for each of the two, and `Preference` is the answer with its keys. [The example](../verticals/example/review/example-editorial.ts) has one with a score for each. The page is given no run, setting or score, so it cannot give away which is which. What a review `show`s is on it, so leave the name of a model out of that.
+`Sides` draws something for each of the two, and `Preference` is the answer with its keys. [The example](../verticals/example/review/example-editorial.ts) has one with a score for each. The page is given no run, setting or score. What a review `show`s is on it, so leave the name of a model out of that.
 
 ### Everything people said
 
-Each answer is an *annotation*: the verdict, the note, the tags and the fields of the page it was given on. All of them are on the workbench's Annotations page, from every factory. Filter them by factory, run, verdict, tag or text. The fields of a factory's page are columns there. To read them elsewhere:
-
-```sh
-pnpm factorify cp annotations.list --factoryId films
-```
+Each answer is an *annotation*: the verdict, the note, the tags and the fields of the page it was given on. All of them are on the workbench's Annotations page. To read them elsewhere, use `pnpm factorify cp annotations.list --factoryId films`.
 
 ## Rewarding what happened afterwards
 
-A run that passed earns its arm its score. One that a person rejects, at its review or afterwards, counts as a run that earned nothing, whatever else is known of it. Give the factory a `reward` to count how the work did in the world too:
+A run that passed earns its arm its score. One that a person rejects, at its review or afterwards, earns nothing. Give the factory a `reward` to count how the work did in the world too:
 
 ```ts
 reward: {
@@ -340,17 +327,17 @@ pnpm factorify cp runs.recordMetric --json '{"ref":{"system":"cms","kind":"artic
 
 ## What a good one costs
 
-Say in the factory what one good run makes, as in `unit: { name: "article" }`, and Factorify tells what one of those costs:
+Say in the factory what one good run makes, as in `unit: { name: "article" }`, and Factorify says what one costs:
 
 ```sh
 pnpm factorify cp economics.get --factoryId article --from 2026-12-01
 ```
 
-The answer splits what was spent into making, rework, scrap, stopped runs and what is still open, for the factory and for each arm. A run counts on the day it started. What a subscription covers is at its list price, beside what was paid. What nobody knows the price of is said as such, and never counts as free. Without `unit` you get all of this but the cost of one.
+The answer splits what was spent into making, rework, scrap, stopped runs and what is still open, for the factory and for each arm. A run counts on the day it started. What a subscription covers is at its list price, beside what was paid. What nobody knows the price of is said as such.
 
 ## A supervisor
 
-An agent can look after a factory for you. It looks at what was made since it last looked. When something is wrong it stops the factory, mends the code, proves it on a run that had gone wrong, and starts the factory again:
+An agent can look after a factory for you. When something is wrong with what was made since it last looked, it stops the factory, mends the code, proves it on a run that had gone wrong, and starts the factory again:
 
 ```ts
 defineFactory({
@@ -365,7 +352,7 @@ defineFactory({
 });
 ```
 
-**When it looks.** `every` has its unit: minutes, hours or days. An agent that is at work still is left alone, and one that ended or crashed is started again the next time. When nothing is new it is not started, unless runs have waited or been under way for four times as long. It is one conversation from start to start, so it knows what it found before.
+**When it looks.** `every` is in minutes, hours or days. When nothing is new it is not started, unless runs have waited or been under way for four times as long. It is one conversation from start to start, so it knows what it found before.
 
 **What it may do:**
 
@@ -377,14 +364,14 @@ defineFactory({
 
 `tools` on its agent gives it [functions of your own](#tools-of-your-own) as well.
 
-**How a fix gets in.** The agent works in the checkout that holds the vertical. Changed code is checked first, and then used for every run that the worker takes up from there on, without a restart. What is under way goes on undisturbed. Code that cannot be used leaves everything as it was. When its worker goes down in the middle of a change and the vertical does not load after that, the worker puts back the files that the agent had written, tells you, and says where the half-made change is kept. The agent commits what it changed, and is told to leave alone what somebody else had changed in the same folder. It uses the git identity of the machine, and pushes nothing unless your project's instructions say so.
+**How a fix gets in.** The agent works in the checkout that holds the vertical. Changed code is checked first, and then used for every run that the worker takes up from there on, without a restart. Code that cannot be used leaves everything as it was. When its worker goes down in the middle of a change and the vertical does not load after that, the worker puts back the files that the agent had written, and tells you where the half-made change is kept. The agent commits what it changed with the git identity of the machine, and pushes nothing unless your project's instructions say so.
 
-**What it cannot do.** Rubrics, pass marks, arms and settings of the factory stay as the control plane has them, so a change of those is refused, and it tells you instead. After a change it starts the factory again only when a run that it had made again came out well. What you stop, only you start.
+**What it cannot do.** It cannot change rubrics, pass marks, arms or settings of the factory, and tells you instead. After a change it starts the factory again only when a run that it had made again came out well. What you stop, only you start.
 
 **What you can do**, on the factory's page in the workbench or with `pnpm factorify cp supervisors.<name>`:
 
-- **Look now** (`lookNow`), with a message if you like: "The captions of Tides are too small."
-- **End it** (`stop`), whatever it is doing. That takes a few seconds. It comes back after its usual time and is told that you ended it.
+- **Look now** (`lookNow`), with a message if you like: "The captions of Tides are too small." It then has all its tries again.
+- **End it** (`stop`), whatever it is doing. It comes back after its usual time and is told that you ended it.
 - **Turn it off** (`turn`), and it only comes when you ask it to look.
 
 What it did is on the Notifications page. The bell rings, and an email goes out, only for what waits for you.
@@ -405,8 +392,8 @@ yield* step("publish", Effect.gen(function* () {
 }));
 ```
 
-- A run may have many refs, and each belongs to one run. When another run has one already, the step ends as failed, names that run and saves none of its refs. It is not done again, since that would post everything once more.
-- When you send a run back past that step, its refs are set aside: a metric of one is refused, because it says nothing about the new work. One that the new work publishes again counts again.
+- A run may have many refs, and each belongs to one run. When another run has one already, the step fails for good and names that run.
+- When you send a run back past that step, a metric of its refs is refused until the new work publishes them again.
 - A reward goes by the latest number of each metric, whichever ref it was of. When a run makes more than one thing, give each number a name of its own, such as `cms_views` and `feed_views`.
 - For what a person posts by hand, `pnpm factorify cp refs.record` does the same. `refs.list` and `refs.find` look refs up.
 - A time without a zone is read as UTC.
@@ -419,17 +406,17 @@ yield* sleep("cooldown", "3 hours");
 const reply = yield* waitForSignal("reply", Schema.Struct({ ok: Schema.Boolean }));
 ```
 
-A waiting run holds no worker, and a restart does not lose the time that has passed. To give up after a while, race the two with `Effect.raceFirst`. You can race a step in the same way: when the timer or the signal comes first, the step is stopped within a few seconds, and what it had cost counts. A signal can have any name but `human_approval`, which a review is decided with. One that comes early is kept, but only a workflow that still waits for it sees it: when a run ends, a `signals_unused` event names those it never used. To stop a run, cancel it instead. Send a signal with:
+A waiting run holds no worker, and a restart does not lose the time that has passed. To give up after a while, race the two with `Effect.raceFirst`. You can race a step in the same way: when the timer or the signal comes first, the step is stopped, and what it had cost counts. A signal can have any name but `human_approval`, which a review is decided with. One that comes early is kept, and when a run ends, a `signals_unused` event names those it never used. Send a signal with:
 
 ```sh
 pnpm factorify cp signals.send --runId <runId> --signalName reply --payloadJson '{"ok":true}'
 ```
 
-A value that does not fit the schema is refused, and the run waits on. One that was sent early is set aside when the run gets there. A check of your own, such as `Schema.makeFilter`, runs only in the workflow, so a value can still fail the run with `value_unreadable`. Resume it, and it waits for the signal again.
+A value that does not fit the schema is refused, and the run waits on. A check of your own, such as `Schema.makeFilter`, runs only in the workflow, so a value can still fail the run with `value_unreadable`. Resume it, and it waits for the signal again.
 
 A name is answered once, so number the names to hear several: `reply-1`, `reply-2`. When a run is sent back past a signal or a timer, the signal must be sent again and the timer starts over.
 
-Wait for anything outside with a signal, or in a step. A workflow that waits between its steps for something else holds its worker, so it fails with `workflow_stuck`: after a minute when nothing but its own code could end the wait, as with a `Deferred`, and after an hour of a promise, a call or an `Effect.sleep`. That holds beside a review, a signal or a timer too, as in a race: nobody is asked for the review while the workflow is busy with something else. So race a review with `sleep`, never with `Effect.sleep`.
+Wait for anything outside with a signal, or in a step. A workflow that waits between its steps for something else holds its worker, so it fails with `workflow_stuck`: after a minute when nothing but its own code could end the wait, as with a `Deferred`, and after an hour of a promise, a call or an `Effect.sleep`. Nobody is asked for a review meanwhile either, so race one with `sleep`, never with `Effect.sleep`.
 
 ## Running on a schedule
 
@@ -442,9 +429,9 @@ The workbench's Schedules page queues runs of a factory by a cron expression, in
 | `cancel_other` | That run is cancelled, and the new one starts when it has stopped |
 | `allow` | The new run starts beside it |
 
-**A run that waits for a review is open.** A factory with a review skips every slot under `skip` until somebody has decided, so choose `allow` when its runs do not get in each other's way.
+**A run that waits for a review is open.** Under `skip`, a factory with a review skips every slot until somebody has decided, so choose `allow` when its runs do not get in each other's way.
 
-After the control plane was off, a schedule fires its latest slot, once, if that is no older than `catch_up_window_sec` (an hour by default). The slots it did not fire are counted as skipped.
+After the control plane was off, a schedule fires its latest slot, once, if that is no older than `catch_up_window_sec` (an hour by default).
 
 ## Started by another system
 
@@ -466,11 +453,11 @@ A call that comes twice starts one run. A sender that signs the body alone, as G
 const clip = yield* runChild("clip", clips, { title: "Opening", input: { scene: 1 }, arm: "warm" });
 ```
 
-This queues a run of the factory `clips` and waits for what its workflow returns. Without an `arm`, the bandit chooses one. Any worker may take it, so children spread over your machines. If the child fails, `runChild` fails. Where only the workflow is at hand, name its factory: `runChild("clip", clip, { factoryId: "clips", title, input })`.
+This queues a run of the factory `clips` and waits for what its workflow returns. Any worker may take it, so children spread over your machines. Without an `arm`, the bandit chooses one. If the child fails, `runChild` fails. Where only the workflow is at hand, name its factory: `runChild("clip", clip, { factoryId: "clips", title, input })`.
 
 When this run ends before its child, the child is cancelled. With `parentClosePolicy: "abandon"` it goes on, and with `"terminate"` it is stopped at once. `parent_close_policy` under `[runs]` in `config.toml` says what a child does whose call names none.
 
-When you resume a run that failed with its child, or that was cancelled, it goes on with that same child: the child tries again what failed, and its finished steps keep their values. A child that you resumed yourself, and that has passed since, gives its value. One that a judge turned down has nothing to try again: resume that child from one of its steps first. A new child starts when you send the run back to a step before the child, when the child's input has changed, or when the child cannot go on, because its history was deleted or no worker has its version any more.
+A run that you resume goes on with the same child: the child tries again what failed, and its finished steps keep their values. One that a judge turned down has nothing to try again: resume that child from one of its steps first. A new child starts when you send the run back to a step before the child, when the child's input has changed, or when the child cannot go on, because its history was deleted or no worker has its version any more.
 
 ## Files
 
@@ -494,7 +481,7 @@ const speech = yield* generate("speech", { kind: "audio", model: elevenMultiling
 
 It answers with the published file, `requestId` and `costMillicents`. Pass earlier work or files for the model to use as `continueFrom` and `references`. What a model does not take is refused before anything is spent, and so is a call that would take the run over its limit. A repeated step collects the job it already paid for.
 
-ElevenLabs is the only provider so far. A worker offers it when it has `ELEVENLABS_API_KEY`.
+ElevenLabs is the only provider. A worker offers it when it has `ELEVENLABS_API_KEY`.
 
 ## When a step fails
 
@@ -507,9 +494,9 @@ ElevenLabs is the only provider so far. A worker offers it when it has `ELEVENLA
 - **A spend limit of the day:** when the cap of the day or of its queue refuses a paid call, the run waits until midnight UTC. That uses up no try, unless the step had already paid for something.
 - **For good:** anything else, or the last retry, is a `StepFailed`. The run fails unless you catch it: `Effect.catchTag("StepFailed", ...)`.
 
-A step whose worker is killed or goes away under it is tried again as well, and counts as a try. After the last one it is a `StepFailed` with the signature `worker_lost`. A worker that you stop or update uses up no try, and begins no other step: it hands its runs back, each once its step at hand is done or some seconds have passed.
+A step whose worker is killed is tried again as well, and counts as a try. After the last one it is a `StepFailed` with the signature `worker_lost`. A worker that you stop or update hands its runs back without using up a try, each once its step at hand is done or some seconds have passed.
 
-`signature` names the kind of failure, such as `voice_quota`. Leave ids and times out of it: when one keeps coming back you get an alert, and the queue runs one at a time until a run passes. You can run a failed run again, and its finished steps keep their values.
+`signature` names the kind of failure, such as `voice_quota`. Leave ids and times out of it: when one keeps coming back you get an alert, and the queue runs one at a time until a run passes. You can run a failed run again for 90 days (`closed_run_history_days` in `config.toml`), and its finished steps keep their values.
 
 ## Changing a workflow
 
@@ -521,13 +508,13 @@ defineFactory({ workflow: noteV2, previousWorkflows: [noteV1] });
 
 A run reads its arm by the version it was created with. When the arm does not fit, the run fails before it does anything (`arm_malformed`), and says which setting is wrong and what it may be.
 
-When a run under way meets changed code without a new version, it goes on as well as it can. A renamed step is done, and paid for, again. The run's page and `pnpm factorify diagnose <run>` then say which step was started and which finished one was left out. They cannot tell when the run was resumed or sent back and the finished step came after what is done again: the workflow may then have gone another way for a good reason.
+When a run under way meets changed code without a new version, it goes on as well as it can. A renamed step is done, and paid for, again, and the run's page and `pnpm factorify diagnose <run>` say so.
 
-A run also keeps the pass mark and the criteria of the rubric it was created with, on every attempt and after a resume. When you change the rubric, the change counts for new runs. To judge an item by the new one, queue it again under another title, since the same title and input would be skipped. Benchmarks, and GEPA when it looks for what to improve, always go by the rubric as it stands. Who approves the work is not kept: a change of that counts at once, so a factory that starts to ask a person asks for the runs under way too.
+A run also keeps the pass mark and the criteria it was created with. To judge an item by a changed rubric, queue it again under another title, since the same title and input would be skipped. Benchmarks and GEPA always go by the rubric as it stands. A change of who approves the work counts at once, for the runs under way too.
 
 To know before you deploy, give `replayRun` of `@factorify/sdk/testing` the changed workflow, a run's `input`, its `entries` (`pnpm factorify cp runs.entries --runId <run>`) and, when the workflow has `settings`, those as `arm`. It carries nothing out, and answers whether they still fit.
 
-`factorify diagnose` names a version that waiting runs still need and no worker has, and `factorify update` names it before it restarts anything.
+`factorify diagnose` names a version that waiting runs still need and no worker has, and so does `factorify update` before it restarts anything.
 
 ## Testing without a server
 
@@ -550,9 +537,9 @@ it("publishes what a person approved", () =>
 it("uses all that the factory says", () => expect(neverUsed(editorial)).toEqual([]));
 ```
 
-The run gets from the factory what a real one would: the settings of the arm (the first one, unless you name another), the rubric, the pass mark and who approves. It is kept in memory, by the rules of the real thing: one suite of tests checks both. You answer for each agent, by its name or by the step that asks it, and for `command`, `file` and `media`. When the run waits, carry it on with `approve`, `sendBack`, `signal`, `finishChild` or `passTime`. A run whose last verdict turned the work down ends as `failed`, as it does on the control plane, until a review approves it. To read the verdict itself, use `test.entries()`. See the [example's tests](../verticals/example/index.test.ts).
+The run gets from the factory what a real one would: the settings of the arm (the first one, unless you name another), the rubric, the pass mark and who approves. You answer for each agent, by its name or by the step that asks it, and for `command`, `file` and `media`. When the run waits, carry it on with `approve`, `sendBack`, `signal`, `finishChild` or `passTime`. `test.entries()` has what each step gave, such as a verdict. See the [example's tests](../verticals/example/index.test.ts).
 
-`neverUsed` keeps a factory honest. It goes by all the runs of the file, and names each criterion that no judge gave a result for and each setting that no code read, with what to do about it.
+`neverUsed` goes by all the runs of the file, and names each criterion that no judge gave a result for and each setting that no code read.
 
 `testWorkflow(articleV1, { input, arm: { tone: "dry" }, passMark: 85 })` runs a workflow without its factory, such as an earlier version of it.
 
@@ -574,13 +561,13 @@ process.exitCode = stop.signal.aborted ? 0 : 1;
 
 ### On a laptop
 
-While a worker has a run, it keeps its machine from falling asleep by itself, on macOS and on Linux with systemd. The screen may still turn off. A desktop with power settings of its own may not follow this: turn its automatic sleep off.
+While a worker has a run, it keeps its machine from falling asleep by itself, on macOS and on Linux with systemd. A desktop with power settings of its own may not follow this: turn its automatic sleep off.
 
-**Closing the lid still puts the machine to sleep.** If it sleeps for longer than the run's lease (90 seconds, `lease_reclaim_ttl_sec` in `config.toml`), the run goes back to the queue. When the machine wakes, its worker stops the step that was under way. Finished steps keep their values, but that step is done and paid for again, and it has used one of its tries.
+**Closing the lid still puts the machine to sleep.** If it sleeps for longer than the run's lease (90 seconds, `lease_reclaim_ttl_sec` in `config.toml`), the run goes back to the queue. The step that was under way is done and paid for again, and has used one of its tries.
 
 ### In a project of your own
 
-Workflows and workers can live in any folder. The packages are not on npm yet, so link them from a checkout of Factorify where you ran `pnpm install`:
+The packages are not on npm yet, so link them from a checkout of Factorify where you ran `pnpm install`:
 
 ```json
 {
@@ -609,12 +596,12 @@ RestartSec=10
 KillMode=mixed
 ```
 
-`KillMode=mixed` tells only the worker to stop, so that it can hand back its runs. Without it systemd stops the agents and commands at the same moment, and the steps they work on fail and use up a try.
+Without `KillMode=mixed` systemd stops the agents and commands together with the worker, and the steps they work on fail and use up a try.
 
-With launchd, use the same command with `KeepAlive` and `RunAtLoad`. `PATH` must have the agents' programs. Restart it always: it ends with 1 when it cannot start, also when the control plane is not up yet. Stop it with SIGTERM. Set `FACTORIFY_WORKER_ID` when the machine's name may change.
+With launchd, use the same command with `KeepAlive` and `RunAtLoad`. `PATH` must have the agents' programs. Restart it always: it ends with 1 when it cannot start, also when the control plane is not up yet. Set `FACTORIFY_WORKER_ID` when the machine's name may change.
 
 ## Going further
 
 - [The example](../verticals/example/index.ts): research, draft, judge, review, publish.
 - [The exact rules](tx/design/typed-workflow-invariants.md) for replay, waiting, rewinding and versions.
-- Workflows are built on `effect/workflow`, whose `Activity`, `DurableDeferred`, `DurableClock` and `withCompensation` work inside yours. A compensation is for a workflow that fails: none of its steps run when somebody cancels the run or it runs out of time. So undo things in a step, and rent them with an expiry of their own. A step that was undone still counts as finished, so run a failed run again from that step.
+- Workflows are built on `effect/workflow`, whose `Activity`, `DurableDeferred`, `DurableClock` and `withCompensation` work inside yours. A compensation runs when the workflow fails, not when somebody cancels the run or it runs out of time or of steps, so rent things with an expiry of their own. A step that was undone still counts as finished: run a failed run again from that step.
