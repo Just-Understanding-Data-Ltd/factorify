@@ -119,20 +119,20 @@ export const isAskOpen = (db: ControlPlaneSqlite, factoryId: string, span: Span)
 };
 
 /**
- * How many changes of its code a factory's supervisor has put to use for the problem it has now: since it stopped the
- * factory, or since this launch began. A person who asks for another look, or starts the factory, gives it all its tries again.
+ * How many changes of its code a factory's supervisor has put to use for the problem it has now: in this launch, and since
+ * it stopped the factory. A person who asks for another look, or starts the factory, gives it all its tries again. What came
+ * after that goes by the order in which it was put on record, as a clock that was ahead may have dated either.
  */
-export const changesTried = (db: ControlPlaneSqlite, factoryId: string, launchedAt: string): number => {
+export const changesTried = (db: ControlPlaneSqlite, factoryId: string, launchId: string): number => {
   const stop = openStop(db, factoryId);
-  const began = stop?.stopped_by === "supervisor" && stop.stopped_at < launchedAt ? stop.stopped_at : launchedAt;
   const ofFactory = (...conditions: ReadonlyArray<SQL | undefined>) => and(eq(factoryEvents.factory_id, factoryId), ...conditions);
   const anew = db
-    .select({ at: max(factoryEvents.occurred_at) })
+    .select({ row: sql`MAX(rowid)`.mapWith(Number) })
     .from(factoryEvents)
     .where(ofFactory(or(eq(factoryEvents.event_type, "supervisor_asked"), and(eq(factoryEvents.event_type, "factory_started"), eq(factoryEvents.actor, "operator")))))
-    .get()?.at;
-  const since = anew && anew > began ? anew : began;
-  return db.$count(factoryEvents, ofFactory(eq(factoryEvents.event_type, "supervisor_change_loaded"), gte(factoryEvents.occurred_at, since))).sync();
+    .get()?.row;
+  const ofThisProblem = or(eq(factoryEvents.run_id, launchId), stop?.stopped_by === "supervisor" ? gte(factoryEvents.occurred_at, stop.stopped_at) : undefined);
+  return db.$count(factoryEvents, ofFactory(eq(factoryEvents.event_type, "supervisor_change_loaded"), ofThisProblem, sql`rowid > ${anew ?? 0}`)).sync();
 };
 
 /** Whether this change is on record already. A worker that lost the answer says it once more. */

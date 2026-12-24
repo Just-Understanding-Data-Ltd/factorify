@@ -3,9 +3,9 @@
  * and removal. Claiming and lease reclaim run inside the caller's transaction on factory_runs
  * and use the free functions here for the worker side.
  */
-import { and, asc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { type Effect, Option, Schema } from "effect";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite, countOf, decodeStrings, inTransaction } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, countOf, inTransaction, parseStrings } from "@factorify/runtime";
 import { workers } from "./schema";
 import type { WorkerHeartbeatInput, WorkerRegisterInput } from "./worker-inputs";
 import { WorkerLoadSchema } from "./worker-load";
@@ -56,21 +56,21 @@ export const workerClaimProfile = (db: ControlPlaneSqlite, workerId: string): Wo
   return {
     status: worker.status,
     instanceId: worker.instance_id,
-    capabilities: Option.getOrElse(decodeStrings(worker.capabilities_json), () => []),
-    workflows: Option.getOrElse(decodeStrings(worker.workflows_json), () => []),
+    capabilities: parseStrings(worker.capabilities_json),
+    workflows: parseStrings(worker.workflows_json),
     maxConcurrency: worker.max_concurrency,
     runningLeases: countOf(db, sql`SELECT COUNT(*) AS n FROM factory_runs WHERE leased_by_worker = ${workerId} AND status = 'running'`),
   };
 };
 
-/** All registered workers, those that are away for now included: which process each is, if it says so, and the workflows it lists, each as `name@version`. */
+/** All registered workers, also those that are away for now: which process each is, if it says so, and its workflows, each as `name@version`. */
 export const workerProcesses = (db: ControlPlaneSqlite) =>
   db
     .select({ workerId: workers.worker_id, instanceId: workers.instance_id, workflows: workers.workflows_json })
     .from(workers)
     .orderBy(asc(workers.worker_id))
     .all()
-    .map(({ workflows, ...worker }) => ({ ...worker, workflows: Option.getOrElse(decodeStrings(workflows), (): ReadonlyArray<string> => []) }));
+    .map(({ workflows, ...worker }) => ({ ...worker, workflows: parseStrings(workflows) }));
 
 /** The online workers that list this workflow, as `name@version`, and this capability, by their ids. */
 export const workersOffering = (db: ControlPlaneSqlite, { workflow, capability }: { readonly workflow: string; readonly capability: string }): ReadonlyArray<string> =>
@@ -80,9 +80,7 @@ export const workersOffering = (db: ControlPlaneSqlite, { workflow, capability }
     .where(eq(workers.status, "online"))
     .orderBy(asc(workers.worker_id))
     .all()
-    .flatMap(({ id, capabilities, workflows }) =>
-      Option.exists(decodeStrings(capabilities), (names) => names.includes(capability)) && Option.exists(decodeStrings(workflows), (names) => names.includes(workflow)) ? [id] : [],
-    );
+    .flatMap(({ id, capabilities, workflows }) => (parseStrings(capabilities).includes(capability) && parseStrings(workflows).includes(workflow) ? [id] : []));
 
 /** Whether any registered worker lists this workflow, as `name@version`, also one that is away for now. */
 export const someWorkerHas = (db: ControlPlaneSqlite, workflow: string): boolean => workerProcesses(db).some(({ workflows }) => workflows.includes(workflow));
@@ -98,6 +96,11 @@ export const staleWorkerIds = (db: ControlPlaneSqlite, cutoff: string): Readonly
     .where(and(inArray(workers.status, ["online", "draining"]), lt(workers.last_heartbeat_at, cutoff)))
     .all()
     .map((row) => row.worker_id);
+
+/** Count the workers that were heard of later than now, by a clock that was ahead, as heard of now. Joins the caller's transaction. */
+export const putBackHeartbeats = (db: ControlPlaneSqlite, now: string): void => {
+  db.update(workers).set({ last_heartbeat_at: now }).where(gt(workers.last_heartbeat_at, now)).run();
+};
 
 /** Whether it was drained and not resumed since, also when it went offline after that. */
 const IS_DRAINED = sql`(${workers.status} = 'draining' OR ${workers.drained})`;

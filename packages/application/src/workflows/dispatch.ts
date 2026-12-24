@@ -22,14 +22,16 @@ import {
   openAttempt,
   openRunWorkflows,
   pinnedWorkflow,
+  putBackLeases,
   releaseRuns,
   renewRunLease,
   type RetryPolicy,
   transitionRun,
 } from "@domains/factory-runs";
 import { type FactoryStopRow, isHeldBy, letThrough, openStop, stoppedFactories, trialsOfChanges } from "@domains/factories";
+import { LEASE_TTL_MAX_SEC } from "@factorify/config/schema";
 import { workflowKey } from "@factorify/sdk/protocol";
-import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, registeredByAnother, removeWorker, staleWorkerIds, type WorkerClaimProfile, workerClaimProfile } from "@domains/hosts";
+import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, putBackHeartbeats, registeredByAnother, removeWorker, staleWorkerIds, type WorkerClaimProfile, workerClaimProfile } from "@domains/hosts";
 import { attempt, type ControlPlaneError, decodeStrings, inTransaction, refuse, utcDayStart } from "@factorify/runtime";
 import { type ClaimLimits, type QueuedRun, type WorkerLack, workerLack, type WorkerStop, workerStop } from "./claim-rules";
 import type { SqliteDb } from "../platform/db/sqlite";
@@ -182,9 +184,13 @@ export const makeDispatch = (db: SqliteDb) => {
     /**
      * Mark workers whose last heartbeat is older than `ttlSec` offline and release their runs, then
      * release every other run whose own lease has expired (even when its worker restarted in time).
+     * What a clock that was ahead dated counts from now (INV-DISPATCH-110).
      */
     reclaimStaleWorkers: ({ ttlSec, retry, now }: { readonly ttlSec: number; readonly retry: RetryPolicy; readonly now: Date }) =>
       inTransaction(db.orm, (tx) => {
+        const at = now.toISOString();
+        putBackHeartbeats(tx, at);
+        putBackLeases(tx, new Date(now.getTime() + LEASE_TTL_MAX_SEC * 1000).toISOString());
         const reclaim = (held: { readonly by: string } | { readonly expiredAt: string }) =>
           releaseRuns(tx, { held, kind: "reclaim", actor: "system:reaper", retry, now });
         const stale = staleWorkerIds(tx, new Date(now.getTime() - ttlSec * 1000).toISOString());
@@ -192,7 +198,7 @@ export const makeDispatch = (db: SqliteDb) => {
           markWorkerOffline(tx, workerId);
           return reclaim({ by: workerId });
         });
-        released.push(reclaim({ expiredAt: now.toISOString() }));
+        released.push(reclaim({ expiredAt: at }));
         return {
           offlineWorkers: stale,
           reclaimedRuns: released.reduce((sum, r) => sum + r.requeued, 0),

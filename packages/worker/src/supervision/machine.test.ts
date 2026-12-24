@@ -117,6 +117,32 @@ describe("a change that a supervisor loads", () => {
     expect(readFileSync(kept, "utf8")).toContain("const");
   });
 
+  // The person hears the same words once an hour, and what the first change had held was written over.
+  // @spec INV-WF-144
+  it("is told of and kept each time that it happens, also with the same files", async () => {
+    const { folder, host, cp } = await open();
+    for (const [text, name] of [["const one", "put-back-films.json"], ["const two", "put-back-films.2.json"]] as const) {
+      await run(asStep(host.write("captions.ts", text)));
+      must(putBackUnloaded(folder), "what is put back").keep();
+      expect(await run(asStep(host.putBack))).toMatchObject({ kept: join(folder, ".factorify/looks", name) });
+    }
+    expect(readFileSync(join(folder, ".factorify/looks/put-back-films.json"), "utf8")).toContain("const one");
+    expect(new Set(cp.sent("tell").map((notice) => JSON.stringify(notice))).size).toBe(2);
+  });
+
+  // A launch may be over by then, or the control plane away.
+  // @spec INV-WF-144
+  it("is told of at the next look when nobody heard of it at this one", async () => {
+    let asked = 0;
+    const { folder, host, cp } = await open({ answers: (operation) => (operation === "tell" && (asked += 1) === 1 ? { status: 409, body: { error: "The person has ended this launch" } } : undefined) });
+    await run(asStep(host.write("captions.ts", "const")));
+    must(putBackUnloaded(folder), "what is put back").keep();
+    await failureOf(asStep(host.putBack));
+    expect(await run(asStep(host.putBack))).toMatchObject({ files: ["captions.ts"] });
+    expect(await run(asStep(host.putBack))).toBeUndefined();
+    expect(cp.sent("tell")).toHaveLength(2);
+  });
+
   // @spec INV-WF-119
   it("is tested, checked, counted and only then used, by the worker that carries the factory's runs out", async () => {
     const order: Array<string> = [];

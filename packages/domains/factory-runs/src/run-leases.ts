@@ -34,6 +34,14 @@ const heldBy = (runId: string, lease: Lease) => and(eq(factoryRuns.id, runId), e
 export const holdsRunLease = (db: ControlPlaneSqlite, { runId, ...lease }: Lease & { readonly runId: string }): boolean =>
   db.select({ id: factoryRuns.id }).from(factoryRuns).where(heldBy(runId, lease)).get() !== undefined;
 
+/** End the leases by `latest` that end later, as no lease is that long: a clock that was ahead dated them. A worker that lives renews its own before that. Joins the caller's transaction. */
+export const putBackLeases = (db: ControlPlaneSqlite, latest: string): void => {
+  db.update(factoryRuns)
+    .set({ lease_expires_at: latest })
+    .where(and(eq(factoryRuns.status, "running"), gt(factoryRuns.lease_expires_at, latest)))
+    .run();
+};
+
 /** The answer to a lease renewal (INV-DISPATCH-002, 005). */
 export interface LeaseRenewal {
   readonly renewed: boolean;

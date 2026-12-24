@@ -116,11 +116,12 @@ describe("a change that a supervisor was cut off in", () => {
     expect(JSON.stringify(answer)).toMatch(/That was a change its supervisor had not finished, so these files were put back as they were before it: lib\/said\.ts, lib\/added\.ts/);
     expect([readFileSync(said, "utf8"), existsSync(added), readFileSync(index, "utf8")]).toEqual([saying("a person's"), false, mine]);
     // Its supervisor hears of it once, and what it had written is kept.
-    const { takePutBack } = unloadedIn(root, "films");
-    const taken = must(takePutBack(), "what was put back");
-    expect(taken.files).toContain("lib/said.ts");
-    expect(readFileSync(taken.kept, "utf8")).toContain(BROKEN);
-    expect(takePutBack()).toBeUndefined();
+    const { putBack } = unloadedIn(root, "films");
+    const { files, kept, wasTold } = must(putBack(), "what was put back");
+    expect(files).toContain("lib/said.ts");
+    wasTold();
+    expect(readFileSync(kept, "utf8")).toContain(BROKEN);
+    expect(putBack()).toBeUndefined();
   });
 
   // @spec INV-WF-144
@@ -140,6 +141,16 @@ describe("a change that a supervisor was cut off in", () => {
     writeFiles(root, { "lib/said.ts": BROKEN });
     expect(await reload(verticals, [])).toMatchObject({ factories: [] });
     expect(readFileSync(said, "utf8")).toBe(BROKEN);
+  });
+
+  // After a restart of the machine both start at once. One of them put the files back, and the other went on without the vertical.
+  // @spec INV-WF-147
+  it("is out of the code of every worker of the machine that starts then", async () => {
+    const { root, verticals } = checkout();
+    await reload(verticals, [], [{ path: join(root, "lib/said.ts"), text: BROKEN }]);
+    const workers = await Promise.all([1, 2, 3].map(() => reload(verticals, [[]])));
+    for (const worker of workers) expect(worker).toMatchObject({ factories: [{ id: "films" }], loads: [{ says: "first draft" }] });
+    expect(unloadedIn(root, "films").putBack()).toMatchObject({ files: ["lib/said.ts"] });
   });
 });
 

@@ -69,19 +69,19 @@ export const withoutHalfChanges = (found: ReadonlyArray<PluginFile>): Effect.Eff
     });
     for (const folder of new Set(broken.map((each) => each.folder))) {
       const putBack = putBackUnloaded(folder);
-      if (putBack === undefined) continue;
+      // Also when there was nothing to put back: another worker that started at the same time may just have done it.
       const again = yield* Effect.forEach(broken.filter((each) => each.folder === folder), ({ file, entryFile }) =>
         Effect.map(importPluginFile({ source: file.source, entryFile }, freshAddress(entryFile, folder)), (now) => ({ file, now: { ...now, entryFile: file.entryFile } })),
       );
       const mended = again.filter(({ now }) => now.problem === undefined);
       if (mended.length === 0) {
-        putBack.undo();
+        putBack?.undo();
         continue;
       }
-      putBack.keep();
+      putBack?.keep();
       for (const { file, now } of mended) {
         files[files.indexOf(file)] = now;
-        problems.push(`${file.problem}. That was a change its supervisor had not finished, so these files were put back as they were before it: ${putBack.files.join(", ")}. It loads now`);
+        if (putBack) problems.push(`${file.problem}. That was a change its supervisor had not finished, so these files were put back as they were before it: ${putBack.files.join(", ")}. It loads now`);
       }
     }
     return { files, problems };

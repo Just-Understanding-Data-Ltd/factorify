@@ -87,28 +87,33 @@ it("tells when a person asked for a look and what they wrote", () => {
 describe("the changes that a supervisor has tried", () => {
   const loaded = "supervisor_change_loaded";
 
-  it("count from when its launch began, or from when it stopped the factory if that was earlier", () => {
+  it("are those of its launch, and those since it stopped the factory if that was earlier", () => {
     const { db, event } = setup();
-    event(loaded, "10:00");
-    event(loaded, "10:30");
-    event(loaded, "10:31", {}, { factory_id: "news" });
-    expect(changesTried(db, "films", at("10:20"))).toBe(1);
+    event(loaded, "10:00", {}, { run_id: "l1" });
+    event(loaded, "10:30", {}, { run_id: "l2" });
+    event(loaded, "10:31", {}, { run_id: "l2", factory_id: "news" });
+    expect(changesTried(db, "films", "l2")).toBe(1);
     stopFactory(db, { factoryId: "films", reason: "Captions", by: "supervisor", runId: "l1", at: at("09:50") });
-    expect(changesTried(db, "films", at("10:20"))).toBe(2);
+    expect(changesTried(db, "films", "l2")).toBe(2);
     // The stop of a person says nothing of what it tried.
     stopFactory(db, { factoryId: "films", reason: "Not now", by: "operator", at: at("10:40") });
-    expect(changesTried(db, "films", at("10:20"))).toBe(1);
+    expect(changesTried(db, "films", "l2")).toBe(1);
   });
 
-  it("start again from none once a person asks for a look or starts the factory", () => {
+  it("start again from none once a person asks for a look or starts the factory, whatever the clock said then", () => {
     const { db, event } = setup();
-    for (const time of ["10:00", "10:10", "10:20"]) event(loaded, time);
+    const tried = () => changesTried(db, "films", "l1");
+    const load = (time: string) => event(loaded, time, {}, { run_id: "l1" });
+    load("10:00");
+    load("10:10");
     event("factory_started", "10:15", {}, { actor: "supervisor" });
-    expect(changesTried(db, "films", at("09:00"))).toBe(3);
-    event("supervisor_asked", "10:05");
-    expect(changesTried(db, "films", at("09:00"))).toBe(2);
-    event("factory_started", "10:15");
-    expect(changesTried(db, "films", at("09:00"))).toBe(1);
+    expect(tried()).toBe(2);
+    event("supervisor_asked", "23:00");
+    expect(tried()).toBe(0);
+    load("10:20");
+    expect(tried()).toBe(1);
+    event("factory_started", "10:25");
+    expect(tried()).toBe(0);
   });
 });
 

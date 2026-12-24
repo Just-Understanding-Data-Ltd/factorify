@@ -31,6 +31,12 @@ const textOf = (path: string): string | null => (existsSync(path) ? readFileSync
 const filesOf = (note: string) => Option.match(decodeNote(textOf(note) ?? ""), { onNone: () => [], onSome: ({ files }) => files });
 const write = (path: string, text: string | null): void => (text === null ? rmSync(path, { force: true }) : writeFileSync(path, text));
 
+/** A name that is still free, so that nothing kept is written over, and a person hears other words than last time and so hears them. */
+const keptAs = (putBack: string, count = 1): string => {
+  const file = count === 1 ? `${putBack}.json` : `${putBack}.${count}.json`;
+  return existsSync(file) ? keptAs(putBack, count + 1) : file;
+};
+
 /** What the supervisor of one factory has not loaded yet. */
 export const unloadedIn = (folder: string, factoryId: string) => {
   const name = encodeURIComponent(factoryId);
@@ -47,12 +53,11 @@ export const unloadedIn = (folder: string, factoryId: string) => {
       writeFileSync(note, encodeNote({ pid: process.pid, files: [...files.filter((each) => each !== known), { path, before, after }] }));
     },
     clear: (): void => rmSync(note, { force: true }),
-    /** The files that were put back when the worker started, and where what they held is kept. Undefined when there are none, or once this was asked. */
-    takePutBack: () => {
+    /** The files that were put back when the worker started, and where what they held is kept once that `wasTold`. Undefined when there are none, or after that. */
+    putBack: () => {
       if (!existsSync(putBack)) return undefined;
-      const kept = `${putBack}.json`;
-      renameSync(putBack, kept);
-      return { files: filesOf(kept).map(({ path }) => path), kept };
+      const kept = keptAs(putBack);
+      return { files: filesOf(putBack).map(({ path }) => path), kept, wasTold: (): void => renameSync(putBack, kept) };
     },
   };
 };
@@ -85,7 +90,13 @@ export const putBackUnloaded = (folder: string) => {
   return {
     files: [...new Set(done.map(({ path }) => path))],
     keep: (): void => {
-      for (const name of new Set(done.map((file) => file.name))) renameSync(join(looks, name), join(looks, name.replace(UNLOADED, PUT_BACK)));
+      for (const name of new Set(done.map((file) => file.name))) {
+        try {
+          renameSync(join(looks, name), join(looks, name.replace(UNLOADED, PUT_BACK)));
+        } catch {
+          // Another worker that started at the same time has done it.
+        }
+      }
     },
     undo: (): void => {
       for (const { path, after } of [...done].reverse()) write(join(folder, path), after);

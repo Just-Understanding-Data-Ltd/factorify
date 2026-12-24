@@ -291,6 +291,24 @@ describe("what a supervisor does through its worker", () => {
     expect(yield* titles()).toHaveLength(3);
   }));
 
+  // @spec INV-WF-118
+  test("has no more tries for a launch, nor for a wish of a person, that a clock dated a day ahead", () => Effect.gen(function* () {
+    const DAY = 24 * 3600_000;
+    later(DAY);
+    const { claimed } = yield* working({ ...SUPERVISOR, tries: 2 });
+    const change = (changeId: string) => recordChange.run(t.deps, { ...claimed, changeId, changed: `Change ${changeId}` });
+    expect(yield* change("a")).toMatchObject({ left: 1 });
+    later(-DAY);
+    expect(yield* change("b")).toMatchObject({ left: 0 });
+    expect(yield* refusal(change("c"))).toContain("You have loaded 2 changes for this problem");
+    later(DAY);
+    yield* lookNow.run(t.deps, films);
+    later(-DAY);
+    expect(yield* change("c")).toMatchObject({ left: 1 });
+    expect(yield* change("d")).toMatchObject({ left: 0 });
+    expect(yield* refusal(change("e"))).toContain("You have loaded 2 changes for this problem");
+  }));
+
   test("leaves alone what a person stopped, found good or what is published", () => Effect.gen(function* () {
     const { claimed } = yield* working();
     const again = () => refusal(makeRunAgain.run(t.deps, { ...claimed, run: "one", fromStep: "write", note: "Again" }));

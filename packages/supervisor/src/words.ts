@@ -83,4 +83,8 @@ export interface PutBack {
 export const putBackText = ({ files, kept }: PutBack): string =>
   `Your last change was cut off before you loaded it, and the code did not load like that. So these files were put back as they were before it: ${files.join(", ")}. What you had written in them is in ${kept}, and in your commit if you made one. The person is told.`;
 
+/** For a look that begins with changes that are not loaded: the agent was cut off, or ended its last look like that. */
+export const UNLOADED =
+  "You changed files and have not loaded them since. A worker that starts takes the code as it is in the folder, so runs may be made with that change already, and the person was not told of it. See to this first: finish the change and call `load_change`, or put the files back as they were and load that.";
+
 export const ONCE_MORE = "That was not the answer asked for. Do nothing more, and give your answer to this look once more.";

@@ -136,9 +136,9 @@ export const recordChange = (deps: ActDeps & Pick<ControlPlaneDeps, "factoryDefi
     const done = yield* inTransaction(deps.db.orm, (tx) => {
       const held = holding(tx, claimed, "fix");
       if ("code" in held) return held;
-      const { factoryId, supervisor, runId, launchedAt } = held;
+      const { factoryId, supervisor, runId } = held;
       const tries = supervisor.tries ?? DEFAULT_TRIES;
-      const tried = changesTried(tx, factoryId, launchedAt);
+      const tried = changesTried(tx, factoryId, runId);
       if (isChangeOnRecord(tx, factoryId, changeId)) return { held, left: Math.max(0, tries - tried) };
       if (tried >= tries) {
         return refuse("conflict", `You have loaded ${counted(tried, "change")} for this problem, which is as many as you may. Leave the factory stopped, and tell the person what you tried`);
@@ -207,6 +207,9 @@ export const makeAgain = (deps: ActDeps, claimed: Claimed, { run, fromStep, note
     deps.bus.emit("supervisor.updated", { factoryId });
   });
 
+/** The kind of notification that an agent writes itself. */
+export const MESSAGE = "supervisor_message";
+
 /** Put what the agent has to say into the list of notifications: the same words once an hour. */
 export const tellPerson = (deps: NoticeDeps, claimed: Claimed, { title, detail, needsThem }: { readonly title: string; readonly detail: string; readonly needsThem: boolean }) =>
   Effect.gen(function* () {
@@ -214,7 +217,7 @@ export const tellPerson = (deps: NoticeDeps, claimed: Claimed, { title, detail, 
     yield* notify(deps, {
       factoryId,
       runId,
-      kind: "supervisor_message",
+      kind: MESSAGE,
       title,
       detail,
       needsYou: needsThem,

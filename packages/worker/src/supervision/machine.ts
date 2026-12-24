@@ -161,15 +161,15 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
       }),
     hasUnloaded: unloaded.isAny,
     putBack: Effect.suspend(() => {
-      const putBack = unloaded.takePutBack();
+      const putBack = unloaded.putBack();
       if (putBack === undefined) return Effect.void;
-      const files = putBack.files.join(", ");
+      const { files, kept, wasTold } = putBack;
       const notice = {
         title: "A change that was cut off is out of the code again",
-        detail: `The supervisor had changed ${files} in ${folder} and not loaded that when its worker ended. The code did not load like that, so every factory in it would have stood still. When the worker started again it put the files back as they were before. What they held is kept in ${putBack.kept}. A commit that holds it is still there.`,
+        detail: `The supervisor had changed ${files.join(", ")} in ${folder} and not loaded that when its worker ended. The code did not load like that, so every factory in it would have stood still. When the worker started again it put the files back as they were before. What they held is kept in ${kept}. A commit that holds it is still there.`,
         needsThem: false,
       };
-      return Effect.as(asLaunch((launch) => client.tellPerson({ ...launch, ...notice })), putBack);
+      return asLaunch((launch) => client.tellPerson({ ...launch, ...notice })).pipe(Effect.andThen(onDisk(wasTold)), Effect.as({ files, kept }));
     }),
     stop: (reason) => asLaunch((launch) => client.stopSupervised({ ...launch, reason })),
     start: asLaunch(client.startSupervised),

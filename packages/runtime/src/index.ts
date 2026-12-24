@@ -111,6 +111,9 @@ export const decodeStrings = Schema.decodeUnknownOption(Schema.fromJsonString(Sc
 export const isJsonObject = Schema.is(Schema.JsonObject);
 const decodeJsonObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
 
+/** A list of texts stored as JSON, such as what a worker offers; anything else reads as []. */
+export const parseStrings = (raw: string | null | undefined): ReadonlyArray<string> => Option.getOrElse(decodeStrings(raw), () => []);
+
 /** A JSON object stored as text, such as an arm's config or a payload; anything else reads as {}. */
 export const parseJsonObject = (raw: string | null | undefined): Schema.JsonObject => Option.getOrElse(decodeJsonObject(raw), () => ({}));
 

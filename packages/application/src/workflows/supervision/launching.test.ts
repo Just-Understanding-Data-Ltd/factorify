@@ -11,7 +11,7 @@ import { makeRunAgain, tellPerson, turnSupervisor } from "../../features/supervi
 import { startFactoryFor, stopFactoryFor } from "../factory-stops";
 import { failed, later, ok, reopen, t, useWorkflowTest } from "../run-workflow/testing";
 import { noteAsk } from "./launching";
-import { begin, carryOut, film, inputOf, launches, loadBooks, loadFilms, looked, MINUTE, newest, openFilms, SUPERVISOR, sweep, sweepAfter, talk, withoutSupervisor } from "./testing";
+import { addKeeper, begin, carryOut, film, inputOf, launches, loadBooks, loadFilms, looked, MINUTE, newest, openFilms, SUPERVISOR, sweep, sweepAfter, talk, withoutSupervisor } from "./testing";
 
 useWorkflowTest();
 
@@ -496,6 +496,57 @@ describe("a supervisor that has stopped the factory", () => {
     yield* stopFactoryFor(t.deps, { factoryId: "films", by: "operator", reason: "Mine" });
     yield* sweep();
     expect(yield* waits()).toHaveLength(1);
+  }));
+
+  const cannotGoOn = () => Effect.map(told(), (all) => all.filter(({ title }) => title.includes("cannot go on")));
+
+  // Only its page said so, for up to a day.
+  // @spec INV-WF-145
+  test("and whose agent has no room tells people once why the factory stays stopped, and how it ended as well", () => Effect.gen(function* () {
+    yield* openFilms();
+    yield* film("one");
+    yield* sweepAfter(30);
+    yield* stopIt();
+    for (let ask = 0; ask < 4; ask += 1) {
+      const attempt = yield* begin();
+      yield* attempt.startStep("look-1");
+      yield* attempt.retry("look-1", { signature: "provider_rate_limit_claude", message: "The usage limit is reached" });
+      yield* sweep();
+      expect(yield* cannotGoOn()).toHaveLength(ask < 2 ? 0 : 1);
+      yield* sweepAfter(9);
+    }
+    expect(yield* cannotGoOn()).toEqual([
+      {
+        title: '"Films" stays stopped, because its supervisor cannot go on',
+        detail:
+          "Its supervisor had stopped it (The captions run into each other), and has not been able to go on for 18 minutes. It waits for claude to have room again. It has had none for 18 minutes. The run asks again in 2 minutes. For a day, that uses up none of its tries. The last answer: The usage limit is reached (provider_rate_limit_claude). Start the factory yourself if you do not want to wait.",
+        needsYou: true,
+      },
+    ]);
+    yield* carryOut("I could not find the cause");
+    yield* sweep();
+    expect((yield* told()).map(({ title }) => title)).toContain('"Films" is stopped and needs you');
+  }));
+
+  // @spec INV-WF-145
+  test("and for which no worker is free says so, but not while the factory runs", () => Effect.gen(function* () {
+    yield* openFilms();
+    yield* film("one");
+    yield* sweepAfter(30);
+    const waitWithoutRoom = (minutes: number) =>
+      Effect.gen(function* () {
+        later(minutes * MINUTE);
+        yield* addKeeper();
+        t.db.raw.exec("UPDATE workers SET max_concurrency = 0 WHERE worker_id = 'keeper'");
+        yield* sweep();
+      });
+    yield* waitWithoutRoom(20);
+    expect(yield* told()).toEqual([]);
+    yield* stopIt();
+    for (let minute = 0; minute < 3; minute += 1) yield* waitWithoutRoom(1);
+    expect((yield* cannotGoOn()).map(({ detail }) => detail)).toEqual([
+      "Its supervisor had stopped it (The captions run into each other), and has not been able to go on for 21 minutes. keeper (host) holds as many runs as it takes: 0 of 0. Start the factory yourself if you do not want to wait.",
+    ]);
   }));
 
   // Nobody else would ever see it: people were told that the supervisor comes back.
