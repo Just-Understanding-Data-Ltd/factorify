@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { type AnswerOf, controlPlaneContracts, pathSegment } from "@factorify/application/control-plane/catalog";
+import { listed } from "@factorify/application/control-plane/schemas";
 import { runProcess } from "@factorify/provider-core/node";
 import { StepContext, StepError } from "@factorify/sdk";
 import { type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
@@ -95,6 +96,8 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
 
   /** Not kept in memory: a worker that is started again has the change in use, and nobody was told of it. */
   const unloaded = unloadedIn(folder, factory.id);
+  /** What was put back, until the agent has answered: one that has no room for a look is asked again later. */
+  let unheard: Effect.Success<SupervisionHost["putBack"]>;
 
   /** Where each file that was fetched came from. One that is made again has the name of the one before. */
   const cameFrom = new Map<string, string>();
@@ -162,14 +165,14 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
     hasUnloaded: unloaded.isAny,
     putBack: Effect.suspend(() => {
       const putBack = unloaded.putBack();
-      if (putBack === undefined) return Effect.void;
+      if (putBack === undefined) return Effect.succeed(unheard);
       const { files, kept, wasTold } = putBack;
       const notice = {
         title: "A change that was cut off is out of the code again",
-        detail: `The supervisor had changed ${files.join(", ")} in ${folder} and not loaded that when its worker ended. The code did not load like that, so every factory in it would have stood still. When the worker started again it put the files back as they were before. What they held is kept in ${kept}. A commit that holds it is still there.`,
+        detail: `The supervisor had changed ${listed(files, 20)} in ${folder} and not loaded that when its worker ended. The code did not load like that, so every factory in it would have stood still. When the worker started again it put the files back as they were before. What they held is kept in ${kept}. A commit that holds it is still there.`,
         needsThem: false,
       };
-      return asLaunch((launch) => client.tellPerson({ ...launch, ...notice })).pipe(Effect.andThen(onDisk(wasTold)), Effect.as({ files, kept }));
+      return asLaunch((launch) => client.tellPerson({ ...launch, ...notice })).pipe(Effect.andThen(onDisk(wasTold)), Effect.map(() => (unheard = { files, kept, wasHeard: () => void (unheard = undefined) })));
     }),
     stop: (reason) => asLaunch((launch) => client.stopSupervised({ ...launch, reason })),
     start: asLaunch(client.startSupervised),

@@ -112,7 +112,10 @@ describe("a change that a supervisor loads", () => {
     must(putBackUnloaded(folder), "what is put back").keep();
     expect([existsSync(join(folder, "captions.ts")), host.hasUnloaded()]).toEqual([false, false]);
     const kept = join(folder, ".factorify/looks/put-back-films.json");
-    expect([await run(asStep(host.putBack)), await run(asStep(host.putBack))]).toEqual([{ files: ["captions.ts"], kept }, undefined]);
+    // Its agent may have no room at first, and is asked again.
+    for (const _ of [1, 2]) expect(await run(asStep(host.putBack))).toMatchObject({ files: ["captions.ts"], kept });
+    must(await run(asStep(host.putBack)), "what was put back").wasHeard();
+    expect(await run(asStep(host.putBack))).toBeUndefined();
     expect(cp.sent("tell")).toMatchObject([{ title: "A change that was cut off is out of the code again", needsThem: false }]);
     expect(readFileSync(kept, "utf8")).toContain("const");
   });
@@ -130,6 +133,16 @@ describe("a change that a supervisor loads", () => {
     expect(new Set(cp.sent("tell").map((notice) => JSON.stringify(notice))).size).toBe(2);
   });
 
+  // The control plane refuses a longer notice, and no look could begin any more.
+  // @spec INV-WF-144
+  it("is told of also when it is of very many files", async () => {
+    const { folder, host, cp } = await open();
+    for (let i = 0; i < 100; i += 1) await run(asStep(host.write(`lib/${"captions/".repeat(10)}${i}.ts`, "const")));
+    must(putBackUnloaded(folder), "what is put back").keep();
+    expect(must(await run(asStep(host.putBack)), "what was put back").files).toHaveLength(100);
+    expect(JSON.stringify(cp.sent("tell"))).toContain("and 80 more");
+  });
+
   // A launch may be over by then, or the control plane away.
   // @spec INV-WF-144
   it("is told of at the next look when nobody heard of it at this one", async () => {
@@ -139,7 +152,6 @@ describe("a change that a supervisor loads", () => {
     must(putBackUnloaded(folder), "what is put back").keep();
     await failureOf(asStep(host.putBack));
     expect(await run(asStep(host.putBack))).toMatchObject({ files: ["captions.ts"] });
-    expect(await run(asStep(host.putBack))).toBeUndefined();
     expect(cp.sent("tell")).toHaveLength(2);
   });
 

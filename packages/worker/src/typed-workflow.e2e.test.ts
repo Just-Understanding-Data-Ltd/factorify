@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { readJson } from "@factorify/control-plane/testing";
-import { Agent, agent, ArtifactSchema, command, humanReview, judge, publishFile, step, Tool, workflow } from "@factorify/sdk";
+import { Agent, agent, ArtifactSchema, command, humanReview, judge, publishFile, runChild, sleep, step, Tool, workflow } from "@factorify/sdk";
 import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { tempDir } from "@factorify/testing/testing";
@@ -78,6 +78,34 @@ describe("a typed workflow, end to end", () => {
     await lab.work("two", { workflows: [relay], queues: { agent: 1 } });
     await lab.until("run_relay", "passed");
     expect(linesOf(did)).toEqual(["first", "second", "second"]);
+  }, 60_000);
+
+  // @spec INV-DISPATCH-114
+  it("ends the step at hand when its worker is stopped, and begins no other: not beside it, nor in the run that waits for room", async () => {
+    const did = join(tempDir(), "did");
+    const note = (word: string) => command(node(`fs.appendFileSync(process.argv[1],process.argv[2]+"\\n");setTimeout(()=>console.log(process.argv[2]),700)`, did, word));
+    const cutting = workflow("cutting", { version: 1, input: Topic }, () => step("cut", note("cut")));
+    const relay = workflow("relay", { version: 1, input: Topic }, () =>
+      Effect.gen(function* () {
+        const parts = Effect.all([..."abc"].map((name) => step(name, { needs: ["agent"] }, note(name))), { concurrency: "unbounded" });
+        const [words] = yield* Effect.all([parts, sleep("rest", "1 second"), humanReview("approve"), runChild("child", cutting, { factoryId: "cuttings", title: "Cutting", input: { topic: "x" } })], { concurrency: "unbounded" });
+        return `${words.join("")}${yield* step("last", note("last"))}`;
+      }),
+    );
+    const lab = await openLab(pluginOf({ id: "relays", workflow: relay }, { id: "cuttings", workflow: cutting }));
+    await lab.push("relays", "run_relay", { topic: "x" });
+    const workflows = [relay, cutting];
+    const one = await lab.work("one", { workflows, queues: { agent: 1 } });
+    await vi.waitFor(() => expect(linesOf(did).length).toBeGreaterThan(0), { timeout: 20_000 });
+    await Effect.runPromise(Fiber.interrupt(one));
+    expect(linesOf(did)).toEqual(["a"]);
+    expect(await lab.entry("run_relay", "a")).toMatchObject({ status: "completed" });
+    expect(await lab.view("run_relay")).toMatchObject({ status: "queued", leased_by_worker: null });
+    await lab.work("two", { workflows, queues: { agent: 1 } });
+    await lab.until("run_relay", "waiting-human-review");
+    await lab.review("run_relay", { decision: "approved" });
+    await lab.until("run_relay", "passed");
+    expect([...linesOf(did)].sort()).toEqual(["a", "b", "c", "cut", "last"]);
   }, 60_000);
 
   // @spec INV-WF-026, INV-WF-036

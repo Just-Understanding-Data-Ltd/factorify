@@ -33,8 +33,8 @@ export interface SupervisionHost {
   readonly edit: (path: string, before: string, after: string) => Done<void>;
   /** Whether files were written or edited since the code was last loaded. What a command changes is not seen. */
   readonly hasUnloaded: () => boolean;
-  /** The files that its worker put back when it started, because the code did not load with what was left in them, and where that is kept. The person is told first, and once they are, it is not answered again. */
-  readonly putBack: Done<PutBack | void>;
+  /** The files that its worker put back when it started, because the code did not load with what was left in them, and where that is kept. The person is told first, once. It is answered until the agent `wasHeard`. */
+  readonly putBack: Done<(PutBack & { readonly wasHeard: () => void }) | undefined>;
   /** `byPerson`: a person had stopped it before, so it is theirs to start. */
   readonly stop: (reason: string) => Done<{ readonly byPerson: boolean }>;
   /**
@@ -71,6 +71,7 @@ const look = (host: SupervisionHost, launch: LaunchInput, isFirst: boolean) =>
       // What it did is done, so it is not to do all of it again for want of a well-formed answer.
       Effect.catchIf(({ signature }) => signature === "answer_does_not_fit", () => ask(ONCE_MORE)),
     );
+    putBack?.wasHeard();
     const { found, again_in_minutes: againInMinutes } = value;
     return { until: news.until, found, ...(againInMinutes === undefined ? {} : { againInMinutes }) };
   });

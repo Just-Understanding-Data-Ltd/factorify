@@ -1,5 +1,5 @@
 /** What a launch of a supervisor does, with a test that plays its agent and the machine it works on. */
-import type { AgentAsk } from "@factorify/sdk";
+import { type AgentAsk, StepError } from "@factorify/sdk";
 import { testWorkflow } from "@factorify/sdk/testing";
 import { Effect, type Schema } from "effect";
 import { describe, expect, it } from "vitest";
@@ -38,7 +38,7 @@ const machine = (over: Partial<SupervisionHost> = {}) => {
     write: (path, text) => note("write", path, text),
     edit: (path, before, after) => note("edit", path, before, after),
     hasUnloaded: () => did.reduce((is, [what]) => what === "write" || what === "edit" || (is && what !== "load"), false),
-    putBack: Effect.void,
+    putBack: Effect.succeed(undefined),
     stop: (reason) => Effect.as(note("stop", reason), { byPerson: false }),
     load: ({ changed, commit = "", test = "" }) => Effect.as(note("load", changed, commit, test), { left: 2, elsewhere: ["laptop"] }),
     makeAgain: ({ run, fromStep, note: said }) => note("again", run, fromStep, said),
@@ -49,7 +49,7 @@ const machine = (over: Partial<SupervisionHost> = {}) => {
   return { host, did };
 };
 
-type Player = (ask: AgentAsk, step: string) => Schema.Json | Effect.Effect<Schema.Json>;
+type Player = (ask: AgentAsk, step: string) => Schema.Json | Effect.Effect<Schema.Json, StepError>;
 const started = (player: Player, { input = launch, host = machine().host }: { readonly input?: LaunchInput; readonly host?: SupervisionHost } = {}) =>
   testWorkflow(supervise(() => host), { input, agent: (ask, step) => player(ask, step) });
 const toolNames = ({ tools = [] }: AgentAsk) => tools.map(({ name }) => name);
@@ -256,12 +256,25 @@ test("tells an agent that may change code what to leave out of its commit, and t
 
 // @spec INV-WF-144
 test("tells its agent once which of its changes were put back when its worker started", () => Effect.gen(function* () {
-  const putBack = [undefined, { files: ["lib/said.ts"], kept: "/code/films/put-back.json" }];
+  const putBack = [undefined, { files: ["lib/said.ts"], kept: "/code/films/put-back.json", wasHeard: () => undefined }];
   let looks = 0;
   const { host } = machine({ putBack: Effect.sync(() => putBack[looks++]) });
   const run = yield* started((_ask, step) => (step === "look-3" ? well : { found: "Waiting.", again_in_minutes: 1 }), { host });
   for (let minute = 0; minute < 2; minute += 1) yield* run.passTime("1 minute");
   expect(run.asked().map(({ prompt }) => prompt.includes("put back as they were before it: lib/said.ts"))).toEqual([false, true, false]);
+}));
+
+// It went on as if its files were still what it had written.
+// @spec INV-WF-144
+test("tells its agent of that until it has answered, as when it has no room at first", () => Effect.gen(function* () {
+  let isHeard = false;
+  const said = { files: ["lib/said.ts"], kept: "/code/films/put-back.json", wasHeard: () => void (isHeard = true) };
+  const { host } = machine({ putBack: Effect.sync(() => (isHeard ? undefined : said)) });
+  const full = new StepError({ signature: "provider_rate_limit_claude", message: "The usage limit is reached", retryable: true });
+  let asks = 0;
+  const run = yield* started((_ask, step) => ((asks += 1) === 1 ? Effect.fail(full) : step === "look-1" ? { found: "Waiting.", again_in_minutes: 1 } : well), { host });
+  yield* run.passTime("1 hour");
+  expect(run.asked().map(({ prompt }) => prompt.includes("put back as they were before it: lib/said.ts"))).toEqual([true, true, false]);
 }));
 
 // Its worker had been started again meanwhile and so had the change in use, while the factory ran and nobody knew.

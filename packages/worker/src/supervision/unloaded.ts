@@ -64,7 +64,8 @@ export const unloadedIn = (folder: string, factoryId: string) => {
 
 /** Whether the process that wrote a note may still be at work on the code. After a restart of the machine another one may have its number. */
 const isAtWork = (note: string): boolean =>
-  statSync(note).mtimeMs > Date.now() - uptime() * 1000 && Option.exists(decodeNote(textOf(note) ?? ""), ({ pid }) => pid !== process.pid && isAlive(pid));
+  // Another worker that starts at the same time may have taken the note.
+  (statSync(note, { throwIfNoEntry: false })?.mtimeMs ?? 0) > Date.now() - uptime() * 1000 && Option.exists(decodeNote(textOf(note) ?? ""), ({ pid }) => pid !== process.pid && isAlive(pid));
 
 /**
  * Put the files back that supervisors of this folder left changed and never loaded. A file that somebody else changed
