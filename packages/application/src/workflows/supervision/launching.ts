@@ -17,6 +17,7 @@ import {
   saveSupervisor,
   type SupervisorRow,
   supervisorOf,
+  trialOf,
 } from "@domains/factories";
 import {
   appendFactoryEvent,
@@ -39,6 +40,7 @@ import { duration, oneLine, sentence, START_WORKER } from "../../platform/words"
 import { announceBuiltInRun, type BuiltIn, insertBuiltInRun } from "../built-in-run";
 import { closingOf } from "../closing";
 import { notify } from "../notify";
+import { isMade } from "./held";
 import { newsOf } from "./news";
 import { workersWithCode } from "./workers";
 
@@ -119,24 +121,32 @@ const tellOfEnd = (deps: Deps, looked: Looked, supervisor: SupervisorRow, { run,
       return;
     }
     if (!left) return;
-    if (ending) {
-      yield* notify(deps, {
+    /** Nobody has to do anything while it comes back by itself. */
+    const staysStopped = (how: string) =>
+      notify(deps, {
         ...about,
         kind: "supervisor_left_stopped",
         title: `"${name}" stays stopped`,
-        detail: `Its supervisor had stopped it (${left.reason}), and was ended before it was done. ${again ? `It looks again ${again}. Start the factory yourself if you do not want to wait.` : "Nobody looks after it now, so start the factory yourself once that is put right."}`,
+        detail: `Its supervisor had stopped it (${left.reason}), and ${how}. ${again ? `It looks again ${again}. Start the factory yourself if you do not want to wait.` : "Nobody looks after it now, so start the factory yourself once that is put right."}`,
         needsYou: again === undefined,
         once: { key: `supervisor_ended:${run.id}`, minutes: ONCE },
       });
+    if (ending) {
+      yield* staysStopped("was ended before it was done");
       return;
     }
     const told = (yield* deps.alerts.list({ factoryId })).some((alert) => alert.run_id === run.id && alert.needs_you === 1);
     if (told) return;
+    const trial = yield* attempt("get", () => trialOf(deps.db.orm, left));
+    if (trial && !isMade(trial)) {
+      yield* staysStopped(`run "${trial.runId}" is still being made again to show whether that is put right`);
+      return;
+    }
     yield* notify(deps, {
       ...about,
       kind: "supervisor_left_stopped",
       title: `"${name}" is stopped and needs you`,
-      detail: `Its supervisor stopped it and could not put it right: ${sentence(left.reason)}`,
+      detail: `Its supervisor stopped it and leaves it stopped: ${sentence(left.reason)}`,
       needsYou: true,
       once: { key: `supervisor_left_stopped:${left.id}`, minutes: ONCE },
     });
@@ -166,8 +176,11 @@ const settle = (deps: Deps, looked: Looked, supervisor: SupervisorRow, now: Date
 /** Why there is nothing to look at, or undefined when there is. */
 const whyNothingToLookAt = ({ made, remarks, queued, underWay, stopped }: News, { since, until }: Span, every: number): string | undefined => {
   if (made.length > 0 || remarks.length > 0) return undefined;
-  const isStuck = queued + underWay.length > 0 && Date.parse(until) - Date.parse(since) >= STILL_AFTER * every;
-  if (isStuck && !stopped) return undefined;
+  // While it keeps the factory stopped itself, only the run that it sent back is to get on.
+  const { madeAgain } = stopped?.by === "you" ? stopped : {};
+  const isTried = madeAgain !== undefined && (madeAgain.status === "queued" || underWay.some(({ run }) => run === madeAgain.run));
+  const isWaiting = stopped ? isTried : queued + underWay.length > 0;
+  if (isWaiting && Date.parse(until) - Date.parse(since) >= STILL_AFTER * every) return undefined;
   return stopped ? "The factory is stopped, and nothing is new" : "Nothing is new since the last look";
 };
 
@@ -195,7 +208,7 @@ const lastCutShort = (deps: Deps, factoryId: string): Effect.Effect<LaunchInput[
     return { by: by === "person" ? "person" : "failure", at, why };
   });
 
-/** Say that no worker takes up a launch, once a day while that is so. */
+/** Say that no worker takes up a launch, once for each time that it waits: that may be for ever, as when the code of its factory is gone. */
 const tellWhenUnserved = (deps: Deps, { factoryId, name }: Looked, run: FactoryRunRow, now: Date) =>
   Effect.gen(function* () {
     const waited = now.getTime() - Date.parse(run.updated_at);
@@ -208,7 +221,7 @@ const tellWhenUnserved = (deps: Deps, { factoryId, name }: Looked, run: FactoryR
       title: `Nobody looks after "${name}"`,
       detail: `Its supervisor has waited for ${duration(waited)}, because no online worker has the code of "${factoryId}". Start one: ${START_WORKER}`,
       needsYou: true,
-      once: { key: `supervisor_waits:${factoryId}`, minutes: DAY },
+      once: { key: `supervisor_waits:${run.id}:${run.updated_at}`, minutes: ONCE },
     });
   });
 

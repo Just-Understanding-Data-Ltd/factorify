@@ -3,11 +3,13 @@ import type { FactorifyConfig } from "@factorify/config";
 import { appendFactoryEvent, attemptStartedAt, failedByChild, type FactoryEventEnvelope, makeFactoryEventEnvelope, stepPace } from "@domains/factory-runs";
 import { adjustQueueLimit, classifyErrorSignal, type CongestionSignal, isSlow, type QueueRules } from "@domains/queues";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { SUPERVISOR_QUEUE_ID } from "@factorify/supervisor/launch";
 
 /** What the operator's settings say about how much of a queue may run at once. */
 export const queueRules = ({ adaptiveQueues, alerts }: FactorifyConfig): QueueRules => ({
   adaptive: adaptiveQueues.enabled,
   repeatedFailures: alerts.andonConsecutiveFailures,
+  neverSlowed: SUPERVISOR_QUEUE_ID,
 });
 
 /**

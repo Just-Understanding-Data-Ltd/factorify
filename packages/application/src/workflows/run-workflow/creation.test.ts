@@ -195,6 +195,23 @@ describe("an input that its factory's workflow cannot read", () => {
     expect(yield* refusal(t.csv("topic,code,urgent\nTea,1,yes"))).toContain(`Expected boolean at ["urgent"]`);
   })));
 
+  // A field that may be left out was left out without a word when its heading had a capital.
+  // @spec INV-DISPATCH-100
+  it("is not what stands under a heading that is a field of the workflow but for its case", () => Effect.runPromise(Effect.gen(function* () {
+    const t = yield* open;
+    const inputOf = Effect.fnUntraced(function* (csv: string) {
+      const { enqueued } = yield* t.csv(csv);
+      return enqueued.map((id) => runInput(String(t.db.raw.prepare(`SELECT manifest_json FROM factory_runs WHERE id = ?`).get(id)?.["manifest_json"])));
+    });
+    expect(yield* inputOf("Title;TOPIC;Words;Extra\nTea;green;120;more\n")).toEqual([{ Title: "Tea", topic: "green", words: 120, Extra: "more" }]);
+    expect(yield* refusal(t.csv("Topic,Words\nTea,many"))).toContain(`Expected number at ["words"]`);
+    // What is written as the workflow has it goes first.
+    expect(yield* inputOf("topic,Topic\nTea,Milk\n")).toEqual([{ topic: "Tea", Topic: "Milk" }]);
+    expect(yield* inputOf("Topic,topic\nWine,Beer\n")).toEqual([{ topic: "Beer", Topic: "Wine" }]);
+    yield* takes(t, Schema.Struct({ topic: Schema.String, Topic: Schema.optionalKey(Schema.String) }));
+    expect(yield* inputOf("topic,Topic\nRum,Gin\n")).toEqual([{ topic: "Rum", Topic: "Gin" }]);
+  })));
+
   // @spec INV-WF-126
   it("is refused of a schedule when it is saved, set off or due, and the schedule can still be paused, renamed and mended", () => Effect.runPromise(Effect.gen(function* () {
     vi.useFakeTimers({ toFake: ["Date"] });

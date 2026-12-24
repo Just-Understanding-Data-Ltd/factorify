@@ -50,7 +50,8 @@ export const sortRuns = ({ from, to }: Databases, now: string): SortedRuns => {
       runs.set(runId, { taken: ours === undefined, attempts: Number((ours ?? run)["attempts"]) });
       const until = run["lease_expires_at"];
       if (run["status"] === "running" && typeof until === "string" && until > now) held.push({ runId, until });
-      if (run["status"] !== "passed" && run["status"] !== "failed") continue;
+      // One that a person rejected counts since it has a reward, which is 0.
+      if (run["status"] !== "passed" && run["status"] !== "failed" && run["arm_reward"] === null) continue;
       const ref = armRef(run, run["arm_id"]);
       const counted = trials.get(ref) ?? { all: 0, taken: 0 };
       trials.set(ref, { all: counted.all + 1, taken: counted.taken + (ours ? 0 : 1) });

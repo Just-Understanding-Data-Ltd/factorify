@@ -98,6 +98,21 @@ const forkChain = (
   return chain.reverse();
 };
 
+/**
+ * The conversation that a turn stands in, of those a copy goes on from: what was said before a copy was made stands in
+ * the one it was copied from. Joins the caller's transaction.
+ */
+export const sessionOfTurn = (db: ControlPlaneSqlite, runId: string, sessionId: string, turn: number): string => {
+  const isWithin = (id: string) =>
+    db
+      .select({ id: agentMessages.id })
+      .from(agentMessages)
+      .where(and(eq(agentMessages.run_id, runId), eq(agentMessages.session_id, id), lte(agentMessages.turn_index, turn)))
+      .limit(1)
+      .get() !== undefined;
+  return [...forkChain(db, runId, sessionId)].reverse().find((segment) => isWithin(segment.sessionId))?.sessionId ?? sessionId;
+};
+
 /** The agent transcript service on the control-plane database. */
 export const makeAgentTranscripts = (db: ControlPlaneSqlite) => ({
   /**

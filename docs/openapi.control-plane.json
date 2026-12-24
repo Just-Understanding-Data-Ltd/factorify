@@ -2676,6 +2676,19 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "waits": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -12130,6 +12143,9 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "wentOn": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -12142,7 +12158,8 @@
                       "costMillicents",
                       "createdAt",
                       "approvalId",
-                      "verdict"
+                      "verdict",
+                      "wentOn"
                     ],
                     "additionalProperties": true
                   },
@@ -12206,6 +12223,9 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "wentOn": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -12218,7 +12238,8 @@
                       "costMillicents",
                       "createdAt",
                       "approvalId",
-                      "verdict"
+                      "verdict",
+                      "wentOn"
                     ],
                     "additionalProperties": true
                   },
@@ -12606,6 +12627,9 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "wentOn": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -12618,7 +12642,8 @@
                           "costMillicents",
                           "createdAt",
                           "approvalId",
-                          "verdict"
+                          "verdict",
+                          "wentOn"
                         ],
                         "additionalProperties": true
                       },
@@ -12682,6 +12707,9 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "wentOn": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -12694,7 +12722,8 @@
                           "costMillicents",
                           "createdAt",
                           "approvalId",
-                          "verdict"
+                          "verdict",
+                          "wentOn"
                         ],
                         "additionalProperties": true
                       },
@@ -23318,7 +23347,7 @@
           "Queues"
         ],
         "summary": "Push a CSV of up to 500 rows (one run per data row, titled by its title, topic or name column) onto a queue.",
-        "description": "Every column is in the run's payload: as text, or where the workflow takes no text there, as the number, the true or false or the JSON that is written, and an empty cell is left out. Duplicates are skipped and inputs are checked as in queues.push. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "description": "The first comma, semicolon or tab in the first line is what separates the columns. A heading names a field of the workflow's input whatever its case. Every column is in the run's payload: as text, or where the workflow takes no text there, as the number, the true or false or the JSON that is written, and an empty cell is left out. Duplicates are skipped and inputs are checked as in queues.push. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -26685,6 +26714,9 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "Nobody has answered, and one of the two has gone on since they were put side by side"
           }
         }
       }
@@ -26746,7 +26778,7 @@
             "description": "There is no such record"
           },
           "409": {
-            "description": "Somebody has answered already"
+            "description": "Somebody has answered already, or one of the two has gone on since they were put side by side"
           }
         }
       }

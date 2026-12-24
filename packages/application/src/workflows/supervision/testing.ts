@@ -17,6 +17,9 @@ const load = (over: Partial<VerticalFactorySpec>) =>
 
 /** Load the factory "films", looked after by this supervisor. */
 export const loadFilms = (supervisor: SupervisorSettings = SUPERVISOR) => load({ supervisor });
+/** Load another factory, "books", in a vertical of its own and looked after in the same way. */
+export const loadBooks = () =>
+  registerVerticalPlugin(t.db, { id: "books", name: "Books", version: "1", rubrics: [], factories: [factory("books", { name: "Books", supervisor: SUPERVISOR })], arms: [] });
 /** Load it with code that names no supervisor. */
 export const withoutSupervisor = () => load({});
 

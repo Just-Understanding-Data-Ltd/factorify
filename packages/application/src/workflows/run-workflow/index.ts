@@ -577,20 +577,20 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             hadCost(orm, { runId, attempt, stageId }) ? { errorSignature, errorMessage, paid: true } : undefined,
           );
         }
-        if (because.reason === "elsewhere") {
-          return requeue("step_needs_another_worker", because.needs.length > 0 ? JSON.stringify(because.needs) : null);
-        }
 
         const waits: Array<RunEntryRow> = [];
-        for (const name of new Set(because.names)) {
+        for (const name of new Set(because.reason === "waiting" ? because.names : because.waits)) {
           const row = findEntry(orm, runId, name);
           if (!row || row.kind === "step" || row.kind === "eval") return refuse("bad_request", `Run "${runId}" does not wait for "${name}"`);
           waits.push(row);
         }
-        if (waits.length === 0) return refuse("bad_request", `Name what run "${runId}" waits for`);
         // Looked at again here: an answer that came after the worker asked must not be slept through.
         const answered = waits.filter((row) => readWait(row, at) !== undefined);
         if (answered.length > 0) return requeue("wait_answered", null);
+        if (because.reason === "elsewhere") {
+          return requeue("step_needs_another_worker", because.needs.length > 0 ? JSON.stringify(because.needs) : null);
+        }
+        if (waits.length === 0) return refuse("bad_request", `Name what run "${runId}" waits for`);
 
         markAwaited(orm, runId, because.names);
         const [review, ...otherReviews] = waits.filter((row) => row.kind === "review");
@@ -601,7 +601,8 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             to: "sleeping",
             kind: "sleep",
             actor: `worker:${workerId}`,
-            set: { ...CLEAR_RUN_LEASE, current_stage: stageId },
+            // It has got over what an earlier attempt failed with, or it would not have come to a wait.
+            set: { ...CLEAR_RUN_LEASE, current_stage: stageId, last_error: null },
             at,
             event: { stageId, workerId },
           });

@@ -227,7 +227,7 @@ If it went wrong, stop the control plane and its workers, so that none goes on w
 
 ## Updating
 
-`pnpm factorify update` brings a machine to the newest version, and says how to go back. `--check` only says what is behind, and `--all` does it on every machine that `config.toml` lists. When something fails before the restart, everything is put back as it was.
+`pnpm factorify update` brings a machine to the newest version, and says how to go back. `--check` only says what is behind, and `--all` does it on every machine that `config.toml` lists. When something fails before the restart, everything is put back as it was. When the machine itself goes down meanwhile, run it again: it finishes what was begun. If the command does not start then, run `corepack pnpm install --frozen-lockfile` first.
 
 A version from before `factorify update` does not have the command. There, note the commit (`git rev-parse HEAD`), run `git pull --ff-only && corepack pnpm install --frozen-lockfile`, and then `pnpm factorify update`. That one update cannot put the old code back by itself: `pnpm factorify update --to <the commit you noted>` does. With R2, choose first [how many database copies stay](SETTINGS.md#database-backups): that version kept more.
 

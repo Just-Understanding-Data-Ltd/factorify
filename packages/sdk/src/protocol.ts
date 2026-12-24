@@ -498,8 +498,13 @@ export const LeaveRunInputSchema = Schema.Struct({
   because: Schema.Union([
     /** Every branch waits. The run wakes when any of these is ready; at once if one already is. */
     Schema.Struct({ reason: Schema.Literal("waiting"), names: Schema.Array(EntryNameSchema) }),
-    /** The next step needs a worker with these capabilities. */
-    Schema.Struct({ reason: Schema.Literal("elsewhere"), step: EntryNameSchema, needs: Schema.Array(Schema.String) }),
+    /** The next step needs a worker with these capabilities. Any worker may go on once one of the `waits` beside it is ready; at once if one already is. */
+    Schema.Struct({
+      reason: Schema.Literal("elsewhere"),
+      step: EntryNameSchema,
+      needs: Schema.Array(Schema.String),
+      waits: Schema.optional(Schema.Array(EntryNameSchema)),
+    }),
     /** A step failed for now: the attempt counts as failed and the run is queued again after the backoff. */
     Schema.Struct({ reason: Schema.Literal("retry"), step: EntryNameSchema, error: EntryErrorSchema }),
   ]),
@@ -707,10 +712,12 @@ const ComparedRunSchema = Schema.Struct({
   score: Schema.NullOr(Schema.Finite),
   costMillicents: Schema.Finite,
   createdAt: Schema.String,
-  /** The review that waits for an answer; null when none does. */
+  /** The review that waits for an answer; null when none does, or the run came to it after the two were compared. */
   approvalId: Schema.NullOr(Schema.String),
   /** What a person thought of it by itself; null when nobody has judged it. */
   verdict: Schema.NullOr(Schema.String),
+  /** It has gone on since the two were put side by side, so what was said of it may not be true of what it is now. */
+  wentOn: Schema.Boolean,
 });
 export type ComparedRun = typeof ComparedRunSchema.Type;
 

@@ -41,6 +41,7 @@ import {
 } from "@domains/factory-runs";
 import { type ControlPlaneError, decodeJson, inTransaction, newId, parseJsonObject, refuse } from "@factorify/runtime";
 import type { Artifact } from "@factorify/sdk/protocol";
+import { SUPERVISOR_QUEUE_ID } from "@factorify/supervisor/launch";
 import type { AlertNotifier, EventBus } from "../platform/adapters";
 import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { Instrumentation } from "../platform/instrumentation";
@@ -49,12 +50,29 @@ import { adaptQueueLimit, overloadSignal } from "./queue-limit";
 import { completionFailureKind, SHUTDOWN_SIGNATURE } from "./worker-runtime";
 import { MAX_BATCH_ITEMS, type QueuePushBody, type WorkerCompleteInput } from "../platform/schemas";
 
-/** Splits CSV text into rows of fields: quoted fields may hold commas, doubled quotes and line breaks. */
+/** What may stand between the fields of a CSV. A spreadsheet writes semicolons where commas are for decimals. */
+const SEPARATORS = [",", ";", "\t"];
+
+/**
+ * Splits CSV text into rows of fields, without the empty ones: quoted fields may hold separators, doubled quotes and
+ * line breaks. The first separator in the first line is the one of the whole text. Where that has none, there is one
+ * column, and each line is one field (INV-DISPATCH-100).
+ */
 const parseCsvRows = (csvText: string): ReadonlyArray<ReadonlyArray<string>> => {
-  const rows: Array<Array<string>> = [];
+  const rows: Array<ReadonlyArray<string>> = [];
   let row: Array<string> = [];
   let field = "";
   let quoted = false;
+  let separator: string | undefined;
+  const endField = () => {
+    row.push(field.trim());
+    field = "";
+  };
+  const endRow = () => {
+    endField();
+    if (row.some((cell) => cell !== "")) rows.push(row);
+    row = [];
+  };
   for (let i = 0; i < csvText.length; i += 1) {
     const ch = csvText.charAt(i);
     if (quoted) {
@@ -63,23 +81,16 @@ const parseCsvRows = (csvText: string): ReadonlyArray<ReadonlyArray<string>> => 
         field += '"';
         i += 1;
       } else quoted = false;
-    } else if (ch === '"') quoted = true;
-    else if (ch === ",") {
-      row.push(field);
-      field = "";
-    } else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && csvText[i + 1] === "\n") i += 1;
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = "";
-    } else field += ch;
+    } else if (ch === '"' && field.trim() === "") quoted = true;
+    else if (ch === "\n" || ch === "\r") endRow();
+    else {
+      if (rows.length === 0 && SEPARATORS.includes(ch)) separator ??= ch;
+      if (ch === separator) endField();
+      else field += ch;
+    }
   }
-  row.push(field);
-  rows.push(row);
-  return rows
-    .map((r) => r.map((c) => c.trim()))
-    .filter((r) => r.some((c) => c.length > 0));
+  endRow();
+  return rows;
 };
 
 /**
@@ -101,8 +112,8 @@ export const parseCsvToItems = (
         record.set(h, cols[idx] ?? "");
       }
     });
-    const title = record.get("title") || record.get("topic") || record.get("name") || `Item ${index + 1}`;
-    out.push({ title, payloadJson: JSON.stringify(inputOf(record)) });
+    const under = (name: string) => [...record].find(([heading, cell]) => heading.toLowerCase() === name && cell !== "")?.[1];
+    out.push({ title: under("title") ?? under("topic") ?? under("name") ?? `Item ${index + 1}`, payloadJson: JSON.stringify(inputOf(record)) });
   }
   return out;
 };
@@ -353,9 +364,10 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           const retryAt = mayRetry && !isReleased && used < retry.maxAttempts ? nextNotBefore(made, retry, new Date(ts)) : null;
           const nextStatus =
             cancelRequest !== undefined ? "cancelled" : input.ok ? "passed" : isReleased || retryAt !== null ? "queued" : "failed";
-          // Only a run that passed or failed is a trial of its arm. A requeued run has not finished,
-          // and a cancelled one was stopped from outside, as was one whose worker stopped or whose
-          // spend was refused: each records the attempt's cost only.
+          // Of the runs that end here, only one that passed or failed is a trial of its arm. A requeued run
+          // has not finished, and a cancelled one was stopped from outside, as was one whose worker stopped or
+          // whose spend was refused: each records the attempt's cost only. One that a person rejects at its
+          // review is a trial too, which `applyApprovalDecision` counts.
           const failureKind = input.ok ? undefined : completionFailureKind(input.errorSignature);
           const armReward =
             nextStatus === "passed"
@@ -448,7 +460,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           recordArmTrial(tx, { factoryId: run.factory_id, armId: run.arm_id, armReward, passed: nextStatus === "passed", at: ts });
 
           // One stopped from outside, or refused its spend, says nothing about how much room there is.
-          const saysHowMuch = nextStatus !== "cancelled" && (failureKind === undefined || failureKind === "stage");
+          const isNeverSlowed = run.queue_id === SUPERVISOR_QUEUE_ID;
+          const saysHowMuch = !isNeverSlowed && nextStatus !== "cancelled" && (failureKind === undefined || failureKind === "stage");
           const signal =
             adaptiveQueues.enabled && saysHowMuch && !input.ok
               ? overloadSignal(tx, {
@@ -465,7 +478,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           } else if (nextStatus === "queued" && signal !== undefined) {
             // The queue runs less at once and tries this again. Several runs meet one rate limit together, so
             // counting them would slow the queue to one run before that can help. The last try of each still counts.
-          } else if (nextStatus !== "cancelled" && failureKind !== "aborted") {
+          } else if (!isNeverSlowed && nextStatus !== "cancelled" && failureKind !== "aborted") {
             // An attempt stopped by a cancellation, a lost lease or a worker restart is not a stage
             // failure, so it never slows the queue. Repeated spend refusals do: each would fail the
             // next run too, and one run at a time keeps the rest of the queue from burning down.

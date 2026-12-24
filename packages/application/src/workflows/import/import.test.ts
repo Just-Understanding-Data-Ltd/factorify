@@ -174,7 +174,7 @@ describe("what becomes of each table", () => {
       if (found) expect(found, table).toEqual({ ...row, ...paused });
       else left.push(table);
     }
-    expect(left.sort()).toEqual(["agents", "alerts", "provider_credentials", "provider_oauth_flows", "service_accounts", "worker_heartbeats", "workers"]);
+    expect(left.sort()).toEqual(["agents", "alerts", "provider_credentials", "provider_oauth_flows", "service_accounts", "workers"]);
     expect(await run(importControlPlane(input))).toMatchObject({ problems: [], done: false });
     expect(rowsOf(dbPath)).toEqual(ours);
   });
@@ -211,7 +211,7 @@ describe("bringing the work of another control plane into this one", () => {
     // The backup and the import are recorded after what was here, and what the other had done comes last.
     expect(must(after.get("factory_events"), "events").slice(0, before.get("factory_events")?.length)).toEqual(before.get("factory_events"));
     expect(rows(input.dbPath, "audit_log").at(-1)).toMatchObject({ actor: "operator", action: "import.completed", resource_id: "factorify.db" });
-    for (const table of ["workers", "worker_heartbeats", "provider_credentials", "service_accounts", "alerts"]) expect(after.get(table), table).toEqual(before.get(table));
+    for (const table of ["workers", "provider_credentials", "service_accounts", "alerts"]) expect(after.get(table), table).toEqual(before.get(table));
 
     const backup = must(/: (\/.*\.db)$/.exec(told[0] ?? "")?.[1], "where the backup is");
     expect(dirname(backup)).toBe(join(dirname(input.dbPath), "backups"));
@@ -530,6 +530,13 @@ describe("what has a name", () => {
     expect(await run(both.bring())).toMatchObject({ evidence: [], done: false });
     expect(arm()).toEqual([{ trials: 14, successes: 8, reward_sum: 7 }]);
   });
+});
+
+// @spec INV-WF-041
+it("adds what an arm counted there also when a person rejected all that was made with it", async () => {
+  const { input, bring } = await twoControlPlanes((t) => t.decide("theirs-waiting", "ok", "rejected"));
+  change(input.from, "UPDATE factory_runs SET arm_id = 'default' WHERE status = 'passed'; UPDATE bandit_arms SET trials = 1, successes = 0, reward_sum = 0");
+  expect(await run(bring())).toMatchObject({ evidence: [{ armId: "arm-1", evidence: { trials: 1, successes: 0, rewardSum: 0 } }] });
 });
 
 describe("an arm that both have under two ids", () => {

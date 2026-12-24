@@ -190,7 +190,7 @@ export const runStatus = (db: ControlPlaneSqlite, runId: string): string | null 
 export const runAiPassed = (db: ControlPlaneSqlite, runId: string): number | null =>
   db.select({ aiPassed: sql.raw(RUN_AI_PASSED_SQL).mapWith(Number) }).from(factoryRuns).where(eq(factoryRuns.id, runId)).get()?.aiPassed ?? null;
 
-/** Suspend a running run for human review at `stageId`, releasing its lease so no worker holds it while it waits. */
+/** Suspend a running run for human review at `stageId`, releasing its lease so no worker holds it while it waits. It has got over what an earlier attempt failed with. */
 export const holdRunForReview = (db: ControlPlaneSqlite, runId: string, stageId: string, at: string): RunTransitionResult =>
   transitionRun(db, {
     runId,
@@ -198,6 +198,6 @@ export const holdRunForReview = (db: ControlPlaneSqlite, runId: string, stageId:
     to: "waiting-human-review",
     kind: "hold",
     actor: "workflow",
-    set: { ...CLEAR_RUN_LEASE, current_stage: stageId },
+    set: { ...CLEAR_RUN_LEASE, current_stage: stageId, last_error: null },
     at,
   });

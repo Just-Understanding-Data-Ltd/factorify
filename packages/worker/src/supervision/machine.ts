@@ -26,9 +26,11 @@ const MAX_TOLD = 40_000;
 
 const failed = (signature: string, message: string) => new StepError({ signature, message });
 
-/** A refusal of the control plane, in the words that it has for the agent. */
-const asStepError = (error: WorkerClientError): StepError =>
-  new StepError({ signature: "supervision_refused", message: error.reason ?? `The control plane did not answer: ${error.message}`, ...(isTransient(error) ? { retryable: true } : {}) });
+/** Why something was not done, in the words that the control plane has for the agent. What is too long is never sent, so there is no answer to wait for. */
+const asStepError = (error: WorkerClientError): StepError => {
+  const message = error.reason ?? (error.undecodable === "question" ? error.message : `The control plane did not answer: ${error.message}`);
+  return new StepError({ signature: "supervision_refused", message, ...(isTransient(error) ? { retryable: true } : {}) });
+};
 
 /** Ask the control plane something as the launch that this step belongs to. */
 const asLaunch = <A>(call: (launch: RunHeld) => Effect.Effect<A, WorkerClientError>): Effect.Effect<A, StepError, StepContext> =>

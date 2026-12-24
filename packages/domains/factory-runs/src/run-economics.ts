@@ -23,7 +23,7 @@ import {
   within,
 } from "@domains/spend";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
-import { isNote } from "@factorify/sdk/protocol";
+import { isNote, stepOfEntry } from "@factorify/sdk/protocol";
 import type { FactoryEventType } from "./instrumentation-schema";
 import { entryKey } from "./run-entries";
 import { billedOfRuns } from "./run-spend";
@@ -128,7 +128,7 @@ const costOf = (
   };
   let claimed: number | undefined;
   const lastBegun = new Map<string, number>();
-  const thrownAway: Array<{ readonly attempts: number; readonly keys: ReadonlySet<string> }> = [];
+  const thrownAway: Array<{ readonly attempts: number; readonly keys: ReadonlySet<string>; readonly byReview: boolean }> = [];
   for (const event of events) {
     const { step } = event;
     // Older ones do not say which attempt they are of. The end of a step can come when the run is already in the next one.
@@ -136,7 +136,7 @@ const costOf = (
     const attempts = event.attempt ?? begun ?? claimed;
     if (attempts === undefined) continue;
     if (event.type === "run_claimed") claimed = attempts;
-    if (event.thrownAway !== null) thrownAway.push({ attempts, keys: new Set(keysThrownAway(event)) });
+    if (event.thrownAway !== null) thrownAway.push({ attempts, keys: new Set(keysThrownAway(event)), byReview: event.type === "run_transitioned" });
     if (step === null) continue;
     switch (event.type) {
       case "run_stage_started": {
@@ -164,14 +164,32 @@ const costOf = (
   }
   for (const row of usage) tryOf(row.attempt, row.step).usage.push(row);
 
+  const known = [...tries.values()];
+  /**
+   * Whether a note is of what its step has bought anew since. The notes of a step outlive it, so that one which failed goes
+   * on with what it had paid for. One that is sent back, or that had finished well, is asked for new work: if it buys
+   * something then, it uses nothing of what it had.
+   */
+  const isBoughtAnew = ({ attempt: of, step: note }: KnownTry): boolean => {
+    const step = stepOfEntry(note);
+    return thrownAway.some(
+      ({ attempts, keys, byReview }) =>
+        of <= attempts &&
+        keys.has(entryKey(runId, step)) &&
+        (byReview || known.some((its) => its.step === step && its.ok === true && its.attempt >= of && its.attempt <= attempts)) &&
+        known.some((its) => isNote(its.step) && stepOfEntry(its.step) === step && its.attempt > attempts),
+    );
+  };
+
   // The last good try of each step, whose work stands. Older events do not always say that the work before was thrown away.
   const lastGood = new Map<string, number>();
-  for (const { attempt: of, step, begun, ok, stopped } of tries.values()) {
-    const isSentBack = thrownAway.some(({ attempts, keys }) => of <= attempts && keys.has(entryKey(runId, step)));
+  for (const each of known) {
+    const { attempt: of, step, begun, ok, stopped } = each;
+    const isSentBack = thrownAway.some(({ attempts, keys }) => of <= attempts && keys.has(entryKey(runId, step))) || (isNote(step) && isBoughtAnew(each));
     // A try of which no event is left is taken to have finished well.
     if (!isSentBack && (ok ?? !(begun || stopped))) lastGood.set(step, Math.max(of, lastGood.get(step) ?? of));
   }
-  for (const { attempt: of, step, saysNeeds, ok, stopped, billed: paid, usage: used } of tries.values()) {
+  for (const { attempt: of, step, saysNeeds, ok, stopped, billed: paid, usage: used } of known) {
     const place = lastGood.get(step) === of ? stands : redone;
     if (!isNote(step)) place.push(costOfTry({ billed: paid, usage: used, told: saysNeeds && (ok !== undefined || stopped || paid !== undefined || used.length > 0) }));
     else if (paid !== undefined) place.push(costOfNote(paid));

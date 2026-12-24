@@ -25,16 +25,22 @@ const takesNoText = Schema.is(Schema.Struct({ type: Schema.Literals(["number", "
 const decodeWritten = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
 
 /**
- * Makes the input of a run from texts, such as a line of a CSV. Where the factory's workflow takes no text, it is given
- * the number, the yes or no or the list that is written there, and nothing where nothing is. What cannot be read as one
- * stays a text, and `inputMisfit` says so. The factory is read once, for any number of lines.
+ * Makes the input of a run from texts by their headings, such as a line of a CSV. A heading names a field of the
+ * workflow's input whatever its case. Where the workflow takes no text, it is given the number, the yes or no or the list
+ * that is written there, and nothing where nothing is. What cannot be read as one stays a text, and `inputMisfit` says
+ * so. The factory is read once, for any number of lines.
  */
 export const inputFromTexts = (db: ControlPlaneSqlite, factoryId: string) => {
   const { input } = schemasOf(db, factoryId);
-  const noText = new Set(input && fieldsOf(input).flatMap(({ name, schema }) => (alternativesOf({ ...input, schema }).every(takesNoText) ? [name] : [])));
+  const fields = input ? fieldsOf(input) : [];
+  const noText = new Set(input && fields.flatMap(({ name, schema }) => (alternativesOf({ ...input, schema }).every(takesNoText) ? [name] : [])));
+  const inAnyCase = new Map(fields.map(({ name }) => [name.toLowerCase(), name]));
   return (texts: ReadonlyMap<string, string>): Schema.JsonObject =>
     Object.fromEntries(
-      [...texts].flatMap(([name, text]) => {
+      [...texts].flatMap(([heading, text]) => {
+        const meant = inAnyCase.get(heading.toLowerCase());
+        // One that is written as its field goes first.
+        const name = meant === undefined || texts.has(meant) ? heading : meant;
         if (!noText.has(name)) return [[name, text]];
         // A spreadsheet writes TRUE.
         const written = /^(true|false)$/i.test(text) ? text.toLowerCase() : text;

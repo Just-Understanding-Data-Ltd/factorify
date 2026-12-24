@@ -187,7 +187,7 @@ invariants:
     subsystem: versions
     test_ref: packages/sdk/src/engine.test.ts
   - id: INV-WF-026
-    rule: "When a run leaves because its next step needs other capabilities, the control plane shall record them on the run and queue it without a backoff, shall lease it only to a worker that registered all of them and has room in each, and shall clear them when it is claimed."
+    rule: "When a run leaves because its next step needs other capabilities, the control plane shall record them on the run and queue it without a backoff, shall lease it only to a worker that registered all of them and has room in each, and shall clear them when it is claimed, or when one of its waits is answered (INV-WF-132)."
     enforcement: integration_test
     subsystem: capabilities
     test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
@@ -262,7 +262,7 @@ invariants:
     subsystem: spend
     test_ref: packages/worker/src/create-worker.test.ts
   - id: INV-WF-041
-    rule: "A run shall count as at most one trial of its arm, by how it last ended: when a person resumes a run that passed or failed, the control plane shall take back the trial, the success and the reward it had counted, and count it again when it ends again. It shall never take back more than decay has left."
+    rule: "A run shall count as at most one trial of its arm, by how it last ended. One that a person rejects at its review shall count in the same transaction, as a trial that earned nothing and was no success, whatever its factory rewards. When a run that counted is resumed, the control plane shall take back the trial, the success and the reward it had counted, and count it again when it ends again. It shall never take back more than decay has left."
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/application/src/workflows/run-workflow/arm-reward.test.ts
@@ -547,7 +547,7 @@ invariants:
     subsystem: supervision
     test_ref: packages/worker/src/supervision/factory-code.test.ts
   - id: INV-WF-113
-    rule: "The control plane shall start the supervisor of a factory every so often as its code says, when there is something new to look at or the last launch was cut short. One that is at work shall be left alone, so a factory never has two, and the times that it missed shall not be made up for."
+    rule: "The control plane shall start the supervisor of a factory every so often as its code says, when there is something new to look at, the last launch was cut short, or a run has been waiting or at work for long. One that is at work shall be left alone, so a factory never has two, and the times that it missed shall not be made up for."
     enforcement: integration_test
     subsystem: supervision
     test_ref: packages/application/src/workflows/supervision/launching.test.ts
@@ -641,6 +641,26 @@ invariants:
     enforcement: integration_test
     subsystem: supervision
     test_ref: packages/worker/src/supervision/supervision.e2e.test.ts
+  - id: INV-WF-132
+    rule: "When a wait of a run is answered while the run is queued for a worker with what its next step needs, or was answered before it was handed on, any worker that has its workflow may take the run, because the answer may have decided the race that the step is in. A worker that finds it has not shall hand the run on again with those needs, so each answer costs one claim at most. A run that waits out a backoff or a spend cap shall stay where it is."
+    enforcement: integration_test
+    subsystem: capabilities
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
+  - id: INV-WF-133
+    rule: "When a run is put down to wait, the control plane shall forget what an earlier attempt had failed with, because the workflow has got over it. Nobody shall be told of it as the reason why the run was rejected or cancelled later, nor in place of what a judge said of the work."
+    enforcement: integration_test
+    subsystem: leaving
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
+  - id: INV-WF-136
+    rule: "A copy of a conversation that an operator writes in shall hold what was said up to the turn it is made at and nothing said later, also when that turn is from before the conversation was itself made as a copy. When it is another agent that is to answer, it shall use an account of its own, and never that of the agent before it."
+    enforcement: integration_test
+    subsystem: agents
+    test_ref: packages/application/src/workflows/workflow-engine.test.ts
+  - id: INV-WF-137
+    rule: "When a supervisor has ended and leaves its factory stopped, people shall be told once how that is: that the run it sent back is still being made and when it looks again, or that the factory waits for them. When that run does not come out for long, the supervisor shall be started to look at it. That no worker takes up a launch shall be told once for each time that it waits, however long."
+    enforcement: integration_test
+    subsystem: supervision
+    test_ref: packages/application/src/workflows/supervision/launching.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test
@@ -654,6 +674,7 @@ failure_modes:
   - "A run has 5,000 entries, or 50 MiB of outcomes, and asks for another: it fails, and a compensation can start no step either (INV-WF-084)."
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key and is told that it was started before (INV-WF-085)."
   - "A review is answered while the worker is putting the run down: the run is queued again at once (INV-WF-013)."
+  - "A step races a timer and no worker has room for it: once the timer rings, any worker goes on with the run (INV-WF-132)."
   - "A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-DUR-006, INV-WF-024)."
   - "A step that must not be retried failed: the run fails, and a person can run it again from that step (INV-WF-020)."
   - "A worker hangs while it has the GPU, and goes on after the others stopped counting it (INV-WF-102): its task then runs beside theirs until it ends. They count it again from its next renewal."
@@ -662,6 +683,7 @@ failure_modes:
   - "Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. When it leaves out something finished, that is recorded and shown, but the run goes on and may do paid work again (INV-WF-082). When nothing is left out, or while code of the workflow's own is under way, it is not seen, so docs/WORKFLOWS.md forbids it."
   - "A worker is killed while an agent works that names its price only at the end of a turn, as Claude Code does: nothing is known of what that turn cost, so nothing is reported (INV-WF-090)."
   - "A step publishes three files and returns the last: the others were found by labels that a worker adds only when it can, and only under names of a certain kind. Prevented by INV-WF-043."
+  - "People reject all that an arm makes, which nobody counts, so it goes on being chosen like one that was never tried. Prevented by INV-WF-041."
 
 edge_cases:
   - "A passed run that nothing scored gives its arm the whole reward, as passing is all that is known of it."

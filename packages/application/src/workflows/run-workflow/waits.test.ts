@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import type { Wait } from "@factorify/sdk/protocol";
 import { sweepControlPlane } from "../maintenance";
 import { failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
 import { resolveApproval } from "../../features/approvals/use-cases";
@@ -883,6 +884,94 @@ describe("several waits", () => {
       expect(yield* t.code(run.leave({ reason: "waiting", names })), names.join()).toBe("bad_request");
     }
     expect(t.runRow("r1").status).toBe("running");
+  })));
+});
+
+describe("a failure that a run got over", () => {
+  // @spec INV-WF-133
+  it.each([
+    ["rejected", review("ok"), Effect.suspend(() => t.decide("r1", "ok", "rejected"))],
+    ["cancelled", signal("go"), Effect.suspend(() => cancelRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" }))],
+  ])("is not told as the reason why the run is %s later", (status, wait, end) => Effect.runPromise(Effect.gen(function* () {
+    const first = yield* t.begin("r1");
+    yield* first.startStep("render");
+    yield* first.retry("render", { signature: "http_503", message: "The provider answered 503" });
+    expect(t.runRow("r1").last_error).toBe("The provider answered 503");
+    later(60_000);
+    yield* t.register("w1");
+    const second = yield* t.take("r1");
+    yield* second.step("render");
+    yield* second.ask(wait);
+    yield* second.waitFor(wait.name);
+    expect(t.runRow("r1").last_error).toBeNull();
+    yield* end;
+    expect(t.runRow("r1")).toMatchObject({ status, last_error: null });
+  })));
+});
+
+describe("a step for another worker beside a wait", () => {
+  /** Queue a run whose workflow races `wait` against a step that only a worker with a GPU can do. */
+  const handedOn = Effect.fnUntraced(function* (wait: Wait) {
+    const run = yield* t.begin("r1");
+    yield* run.ask(wait);
+    expect(yield* run.elsewhere("render", ["gpu"])).toBe("queued");
+  });
+
+  // @spec INV-WF-132
+  it.each([
+    ["a timer rings", timer("late", 1000), Effect.suspend(() => (later(1000), sweepControlPlane(t.deps, new Date())))],
+    ["a signal comes", signal("stop"), Effect.suspend(() => t.send("r1", "stop", "now"))],
+    ["a child run ends", child("part"), Effect.gen(function* () {
+      const childId = (yield* t.entries("r1")).find(({ kind }) => kind === "child")?.childRunId ?? "";
+      yield* (yield* t.take(childId)).finish(ok("text"));
+    })],
+  ])("lets any worker see whether the race is over once %s", (_, wait, answer) => Effect.runPromise(Effect.gen(function* () {
+    yield* handedOn(wait);
+    const [before] = yield* t.deps.dispatch.unservedRuns(["w1"]);
+    expect(before).toMatchObject({ missing: ["gpu"], runIds: ["r1"] });
+    yield* answer;
+    const again = yield* t.take("r1");
+    expect(yield* again.ask(wait)).toMatchObject({ state: "ready" });
+    // The race goes on all the same: the step waits for its worker again, and no other is given the run over and over.
+    yield* again.elsewhere("render", ["gpu"]);
+    expect(yield* t.claim()).toBeNull();
+  })));
+
+  // @spec INV-WF-132
+  it("lets any worker go on after a wait that the run once slept on as well", () => Effect.runPromise(Effect.gen(function* () {
+    const first = yield* t.begin("r1");
+    yield* first.ask(signal("go"));
+    yield* first.ask(signal("stop"));
+    yield* first.waitFor("go", "stop");
+    yield* t.send("r1", "go", null);
+    yield* (yield* t.take("r1")).elsewhere("render", ["gpu"]);
+    expect(yield* t.claim()).toBeNull();
+    yield* t.send("r1", "stop", null);
+    yield* t.take("r1");
+  })));
+
+  // @spec INV-WF-132
+  it("does not wait for that worker when an answer came before the run was handed on", () => Effect.runPromise(Effect.gen(function* () {
+    const first = yield* t.begin("r1");
+    yield* first.ask(timer("late", 1000));
+    yield* first.ask(signal("stop"));
+    yield* t.send("r1", "stop", null);
+    yield* first.leave({ reason: "elsewhere", step: "render", needs: ["gpu"], waits: ["late", "stop"] });
+    const second = yield* t.take("r1");
+    yield* second.leave({ reason: "elsewhere", step: "render", needs: ["gpu"], waits: ["late"] });
+    expect(yield* t.claim()).toBeNull();
+  })));
+
+  // @spec INV-WF-132
+  it("holds a run that may spend no more today, whatever answers it", () => Effect.runPromise(Effect.gen(function* () {
+    const first = yield* t.begin("r1");
+    yield* first.ask(signal("stop"));
+    yield* first.startStep("render");
+    yield* first.retry("render", { signature: "spend_refused:daily", message: "Spent" });
+    const { not_before: until } = t.runRow("r1");
+    yield* t.send("r1", "stop", null);
+    expect(t.runRow("r1").not_before).toBe(until);
+    expect(yield* t.claim()).toBeNull();
   })));
 });
 

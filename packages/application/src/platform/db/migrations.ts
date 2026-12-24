@@ -339,22 +339,9 @@ CREATE INDEX IF NOT EXISTS idx_external_refs_run ON run_external_refs(run_id, pu
 CREATE INDEX IF NOT EXISTS idx_external_refs_factory ON run_external_refs(factory_id, published_at DESC);
 CREATE INDEX IF NOT EXISTS idx_external_refs_system ON run_external_refs(system, published_at DESC);
 
-CREATE TABLE IF NOT EXISTS worker_heartbeats (
-  id TEXT PRIMARY KEY,
-  worker_id TEXT NOT NULL,
-  in_flight INTEGER NOT NULL,
-  cwnd INTEGER NOT NULL,
-  ram_free_gb REAL,
-  swap_used_mb REAL,
-  disk_free_gb REAL,
-  recorded_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_worker_hb ON worker_heartbeats(worker_id, recorded_at DESC);
-
 CREATE INDEX IF NOT EXISTS idx_runs_lease ON factory_runs(status, lease_expires_at);
 CREATE INDEX IF NOT EXISTS idx_runs_status_keyset ON factory_runs(status, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_fac_keyset ON factory_runs(factory_id, created_at DESC, id DESC);
-CREATE INDEX IF NOT EXISTS idx_hb_recorded ON worker_heartbeats(recorded_at DESC);
 CREATE INDEX IF NOT EXISTS idx_journal_run ON workflow_journal(run_id, created_at ASC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_approvals_pending_unique
   ON approval_gates(run_id, gate_id) WHERE status = 'pending';
@@ -710,6 +697,7 @@ const WORKERS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["load_json", "TEXT"],
   // Null for a worker that does not say which process it is.
   ["instance_id", "TEXT"],
+  ["drained", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 /** What a row says when it is one named entry of a typed workflow; all null on every other row. */
@@ -747,6 +735,11 @@ const APPROVAL_GATES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
 
 /** plugin_config_json: the review settings the vertical last supplied (what a reload follows and Reset restores). */
 const ANNOTATION_VIEWS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["plugin_config_json", "TEXT"]];
+
+const RUN_COMPARISONS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["a_attempts", "INTEGER"],
+  ["b_attempts", "INTEGER"],
+];
 
 const PROVIDER_CREDENTIALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["models_json", "TEXT"],
@@ -790,8 +783,9 @@ CREATE INDEX IF NOT EXISTS idx_annotations_created ON annotations(created_at DES
 CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_signed ON webhook_deliveries(trigger_id, signed_sha256);
 `;
 
-/** Indexes of older databases that no query uses, or that repeat the start of another. Every write kept them up to date. */
-const DROP_NEEDLESS_INDEXES = `
+/** What older databases have and nothing uses: heartbeats, and indexes that no query uses or that repeat the start of another. */
+const DROP_NEEDLESS = `
+DROP TABLE IF EXISTS worker_heartbeats;
 DROP INDEX IF EXISTS idx_runs_factory;
 DROP INDEX IF EXISTS idx_comparisons_a;
 DROP INDEX IF EXISTS idx_sessions_native;
@@ -882,7 +876,7 @@ const SPEND_GUARDS = immutable("spend_entries", "spend") + immutable("step_usage
  * Which tables this program knows, kept in the file as user_version. Raise it with every migration: a
  * program that knows a lower number refuses to open the file (INV-DUR-035).
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
@@ -899,10 +893,11 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* ensureColumns(db, "annotations", ANNOTATIONS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "approval_gates", APPROVAL_GATES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "annotation_views", ANNOTATION_VIEWS_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "run_comparisons", RUN_COMPARISONS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "webhook_deliveries", WEBHOOK_DELIVERIES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workflow_signals", WORKFLOW_SIGNALS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "provider_credentials", PROVIDER_CREDENTIALS_EXTRA_COLUMNS);
-    yield* inTransaction(db.orm, () => db.raw.exec(DROP_NEEDLESS_INDEXES + POST_MIGRATION_INDEXES + DATA_REPAIRS + SPEND_GUARDS));
+    yield* inTransaction(db.orm, () => db.raw.exec(DROP_NEEDLESS + POST_MIGRATION_INDEXES + DATA_REPAIRS + SPEND_GUARDS));
     yield* removeStages(db);
     yield* attempt("exec", () => db.raw.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`));
   });

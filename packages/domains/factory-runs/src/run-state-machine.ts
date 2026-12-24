@@ -13,7 +13,7 @@
  *
  * Announcing the returned events on a live bus is the caller's job, after its transaction commits.
  */
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { Schema } from "effect";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { PARENT_CLOSE_POLICIES, type ParentClosePolicy } from "@factorify/sdk/protocol";
@@ -34,7 +34,7 @@ import {
   type ChildRunResult,
   type RunControlRequest,
 } from "./run-scope";
-import { forgetUnfinishedEntries, settleChildEntry } from "./run-entries";
+import { forgetUnfinishedEntries, type RunEntryRow, settleChildEntry } from "./run-entries";
 import { isRunStatus, isTerminalRunStatus, OPEN_RUN_STATUSES, type RunStatus } from "./run-status";
 import { factoryRuns } from "./schema";
 
@@ -394,9 +394,7 @@ const applyTransition = (
         if (settled) relatedEvents.push(settled);
         const outcome = childOutcome({ runId, status: to, reason: transition.reason, result: transition.childResult });
         const waited = settleChildEntry(db, { parentRunId: run.parent_run_id, runId, outcome, at });
-        if (waited?.awaited === 1) {
-          relatedEvents.push(...wakeForAnswer(db, { runId: run.parent_run_id, actor: `run:${runId}`, reason: "child_ended", at }));
-        }
+        if (waited) relatedEvents.push(...goOnAfterAnswer(db, waited, { actor: `run:${runId}`, reason: "child_ended", at }));
       }
       if (closing === "close_children") {
         childrenDetail = closeChildren(db, { runId, actor: transition.actor, at }, relatedEvents);
@@ -462,3 +460,20 @@ export const wakeForAnswer = (
       },
     }),
   );
+
+/**
+ * Let a run go on now that one of its waits was answered: wake it if it was put down for that wait. A run that is
+ * queued for a worker with what its next step needs may go to any other (INV-WF-132): the answer may have decided the
+ * race that the step is in, and a worker that finds it has not hands the run on again. `wait` is its entry as it was.
+ */
+export const goOnAfterAnswer = (
+  db: ControlPlaneSqlite,
+  wait: Pick<RunEntryRow, "run_id" | "awaited">,
+  by: Pick<RunTransition, "actor" | "reason" | "at">,
+): ReadonlyArray<FactoryEventEnvelope> => {
+  db.update(factoryRuns)
+    .set({ required_capabilities: null, updated_at: by.at })
+    .where(and(eq(factoryRuns.id, wait.run_id), eq(factoryRuns.status, "queued"), isNotNull(factoryRuns.required_capabilities)))
+    .run();
+  return wait.awaited === 1 ? wakeForAnswer(db, { runId: wait.run_id, ...by }) : [];
+};

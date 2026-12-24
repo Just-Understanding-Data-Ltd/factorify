@@ -88,7 +88,6 @@ export const TABLES: ReadonlyArray<Decision> = [
   never(t.providerOAuthFlows, ["sign-in under way", "sign-ins under way"], "nothing is there to finish them"),
   never(t.service_accounts, ["access token"], "whoever has one was let in there, not here"),
   never(t.workers, ["worker"], "a worker registers when it starts with the address of this control plane"),
-  never(t.workerHeartbeats, ["heartbeat"], "they say how the other's workers did"),
   never(t.agents, ["agent account"], "workers report them"),
   never(t.alerts, ["alert"], "they are about the other control plane"),
 ];

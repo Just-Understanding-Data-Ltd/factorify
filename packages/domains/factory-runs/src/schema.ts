@@ -275,6 +275,9 @@ export const runComparisons = sqliteTable(
     factory_id: text("factory_id").notNull(),
     a_run_id: text("a_run_id").notNull(),
     b_run_id: text("b_run_id").notNull(),
+    /** How many attempts each run had made by then, which tells whether it has gone on since. Null for a comparison from before this was kept. */
+    a_attempts: integer("a_attempts"),
+    b_attempts: integer("b_attempts"),
     /** Null, like the two below, until it has been answered. */
     better: text("better", { enum: ["a", "b", "same"] }),
     reviewer: text("reviewer"),

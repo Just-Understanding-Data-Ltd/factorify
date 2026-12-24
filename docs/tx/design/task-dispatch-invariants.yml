@@ -76,6 +76,7 @@ data_model: |
   | run_activities.activity_kind | attempt | One row for each claimed attempt; a lost lease closes it timed_out, and a worker that is stopped closes it cancelled (INV-DISPATCH-003) |
   | agent_messages.id | text | The sender's own id, or one made here for a sender without one (INV-DISPATCH-060) |
   | workers.instance_id | text, or NULL | The process that registered the worker, by an id it makes up when it starts; NULL when it did not say (INV-DISPATCH-050) |
+  | workers.drained | 0, 1 | Whether an offline worker was drained before, so that it comes back draining (INV-DISPATCH-099). While it is there its status says it |
 
   A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 
@@ -261,7 +262,7 @@ invariants:
     subsystem: queues
     test_ref: packages/application/src/workflows/run-workflow/adaptive-queues.test.ts
   - id: INV-DISPATCH-037
-    rule: "When the same failure ends andon_consecutive_failures attempts of a queue in a row, the control plane shall raise an alert in the transaction that ends the last of them, so that no such completion is recorded without it, and shall lease one run of that queue at a time until one passes or fails otherwise, and shall leave the queue active: only an operator pauses a queue, and a failure ends its own run alone."
+    rule: "When the same failure ends andon_consecutive_failures attempts of a queue in a row, the control plane shall raise an alert in the transaction that ends the last of them, so that no such completion is recorded without it, and shall lease one run of that queue at a time until one passes or fails otherwise, and shall leave the queue active: only an operator pauses a queue, and a failure ends its own run alone. The queue of supervisors is never slowed, whatever its runs fail with, because each of them works for another factory."
     enforcement: integration_test
     subsystem: queues
     test_ref: packages/application/src/workflows/queues-andon.test.ts
@@ -326,7 +327,7 @@ invariants:
     subsystem: schedules
     test_ref: packages/application/src/workflows/workflow-schedules.test.ts
   - id: INV-DISPATCH-058
-    rule: "When Factorify is updated without --now, no service shall be restarted until every worker that is to be restarted has been drained and holds no run and, when a control plane is to be restarted, its database has been copied. When a step before the first restart fails or is stopped, those workers shall take work again, the checkout shall be put back, and nothing shall have been restarted. When a restart fails, the workers that were not restarted shall take work again."
+    rule: "When Factorify is updated without --now, no service shall be restarted until every worker that is to be restarted has been drained and holds no run and, when a control plane is to be restarted, its database has been copied. When a step before the first restart fails or is stopped, those workers shall take work again, the checkout shall be put back, and nothing shall have been restarted. An update that was cut off before the checkout was ready, as when the machine went down, shall be finished by the next one, whatever version the services say they run. When a restart fails, the workers that were not restarted shall take work again."
     enforcement: integration_test
     subsystem: updates
     test_ref: apps/cli/src/commands/update.test.ts
@@ -510,6 +511,16 @@ invariants:
     enforcement: integration_test
     subsystem: pacing
     test_ref: packages/application/src/features/bandits/pacing.test.ts
+  - id: INV-DISPATCH-099
+    rule: "A worker that was drained shall take no new run until it is resumed or its process starts anew, also when it was offline in between. One that is resumed while it is offline takes runs again when it comes back."
+    enforcement: integration_test
+    subsystem: workers
+    test_ref: packages/domains/hosts/src/worker-registry.test.ts
+  - id: INV-DISPATCH-100
+    rule: "When a CSV is pushed, the first comma, semicolon or tab outside quotes in its first line shall separate the cells of every line; without one, each line is one cell. A heading that differs from a field of the workflow's input only by its case shall name that field, unless another heading is written as the field is, and the headings title, topic and name shall give a run its title whatever their case."
+    enforcement: integration_test
+    subsystem: queues
+    test_ref: packages/application/src/workflows/queues-andon.test.ts
 
 failure_modes:
   - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."

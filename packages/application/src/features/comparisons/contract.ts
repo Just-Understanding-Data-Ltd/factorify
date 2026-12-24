@@ -24,7 +24,7 @@ export const getComparison = contract({
   id: "comparisons.get",
   summary: "Read two results side by side: their files and what they were asked for, and once somebody has answered also which is which, what each was made with and what was said.",
   auth: "tailscale-operator",
-  http: { method: "GET", path: "/v1/comparisons/:comparisonId" },
+  http: { method: "GET", path: "/v1/comparisons/:comparisonId", otherStatuses: { 409: "Nobody has answered, and one of the two has gone on since they were put side by side" } },
   input: ComparisonIdInput,
   output: ComparisonOutput,
 });
@@ -36,7 +36,7 @@ export const answerComparison = contract({
   http: {
     method: "POST",
     path: "/v1/comparisons/:comparisonId/answer",
-    otherStatuses: { 409: "Somebody has answered already" },
+    otherStatuses: { 409: "Somebody has answered already, or one of the two has gone on since they were put side by side" },
   },
   input: Schema.Struct({
     better: PreferenceSchema,

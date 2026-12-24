@@ -195,3 +195,10 @@ it("asks everything else of the control plane, as the launch that it works for",
     ["tell", { ...launch, title: "The pass mark is low", detail: "It lets split numbers pass", needsThem: true }],
   ]);
 });
+
+it("tells its agent that a text is too long, and not that the control plane did not answer", async () => {
+  const { host, cp } = await open();
+  const { message } = await failureOf(asStep(host.tell({ title: "The captions run into each other ".repeat(10), detail: "See r1", needsThem: false })));
+  expect(message).toBe('supervisors.tell: Expected a value with a length of at most 200\n  at ["title"]');
+  expect(cp.calls).toEqual([]);
+});

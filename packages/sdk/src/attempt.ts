@@ -584,9 +584,9 @@ export const makeAttempt = Effect.fnUntraced(function* (
     if (broken) return Effect.fail(broken);
     const reasons = [...blocked];
     const because = reasons.find((each) => each.reason === "retry") ?? reasons.find((each) => each.reason === "elsewhere");
-    if (because) return Effect.succeed({ stop: "leave", because });
-    const waits = new Set(reasons.flatMap((each) => (each.reason === "waiting" ? [each.name] : [])));
-    return waits.size > 0 ? Effect.succeed({ stop: "leave", because: { reason: "waiting", names: [...waits] } }) : undefined;
+    const waits = [...new Set(reasons.flatMap((each) => (each.reason === "waiting" ? [each.name] : [])))];
+    if (because) return Effect.succeed({ stop: "leave", because: because.reason === "elsewhere" && waits.length > 0 ? { ...because, waits } : because });
+    return waits.length > 0 ? Effect.succeed({ stop: "leave", because: { reason: "waiting", names: waits } }) : undefined;
   };
 
   /** Since when the workflow has waited for something the engine does not know of, and since when all of its code was blocked as well. */

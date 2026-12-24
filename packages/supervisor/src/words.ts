@@ -25,7 +25,7 @@ const fix = (tries: number): string =>
     "- Approve, reject, publish or delete a result.",
     "- Rename the steps of a workflow, change their order or raise its version, because runs that wait were made for it. When a change needs that, tell the person.",
     "- Start what the person has stopped, or undo what they did.",
-    "- Touch what is not part of this factory, or what others changed: they may work in the same folder. Commit your own changes and nothing else, and say why in the message. Do not push unless the project's own instructions say so.",
+    "- Touch what is not part of this factory, or what others changed: they may work in the same folder. Look at `git status` before you change anything: what it shows is somebody else's, unless you left it there at an earlier look. Commit your own changes and nothing else, by naming the files, and say why in the message. When such a file held changes of somebody else already, leave it uncommitted and tell the person. Do not push unless the project's own instructions say so.",
   ].join("\n");
 
 const STOP = [

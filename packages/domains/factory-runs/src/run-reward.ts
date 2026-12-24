@@ -56,6 +56,13 @@ const rewardBy = (db: ControlPlaneSqlite, formula: RewardFormula | undefined, ru
 export const rewardForPassing = (db: ControlPlaneSqlite, run: PassedRun & { readonly factoryId: string }): number =>
   rewardBy(db, formulaOf(db, run.factoryId), run);
 
+/** Count a run that a person rejects at its review as a trial of its arm (by id or slug) that earned nothing, whatever its factory's formula. */
+export const countRejection = (db: ControlPlaneSqlite, { runId, at }: { readonly runId: string; readonly at: string }): void => {
+  const { factory_id, arm_id } = factoryRuns;
+  const run = db.update(factoryRuns).set({ arm_reward: 0 }).where(eq(factoryRuns.id, runId)).returning({ factory_id, arm_id }).get();
+  db.run(sql`UPDATE bandit_arms SET trials = trials + 1, updated_at = ${at} WHERE factory_id = ${run.factory_id} AND (id = ${run.arm_id} OR slug = ${run.arm_id})`);
+};
+
 /**
  * Calculate a run's reward again, now that a person has judged it or this metric of it was recorded, and give by how
  * much its arm's reward changes. Only for a run that passed, and only when its reward goes by that metric. One that a

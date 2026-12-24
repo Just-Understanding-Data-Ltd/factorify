@@ -298,7 +298,7 @@ defineFactory({ workflow: film, review: { mode: "blind-comparison" } });
 
 The other choice is `"single"`. Anyone can switch under **Page settings** on the review page.
 
-- **A pair** is two results of the same title that wait at the same point, or that have both finished and nobody has judged. One without a partner is reviewed by itself. **Compare with...** puts any two runs of the factory side by side.
+- **A pair** is two results of the same title that wait at the same point, or that have both finished and nobody has judged. One without a partner is reviewed by itself. **Compare with...** puts any two runs of the factory side by side. When one of them goes on or is sent back before you have answered, compare the two again: an answer is about what they were when they were put side by side.
 - **The answer** is A, B or no difference, with a note and tags for each. Then the page says which was which, what each was made with and where they differed, and one more click keeps the better one and rejects the other. The answer alone decides nothing.
 - **To compare settings,** push the same items twice, each time with another `--armId`. The Annotations page counts how often each arm, and each version of the factory, was preferred over the other, and how often chance alone gives such a count.
 
@@ -320,7 +320,7 @@ pnpm factorify cp annotations.list --factoryId films
 
 ## Rewarding what happened afterwards
 
-A passed run earns its arm its score, and nothing once a person rejects the result. Give the factory a `reward` to count how the work did in the world too:
+A run that passed earns its arm its score. One that a person rejects, at its review or afterwards, counts as a run that earned nothing, whatever else is known of it. Give the factory a `reward` to count how the work did in the world too:
 
 ```ts
 reward: {
@@ -378,7 +378,7 @@ defineFactory({
 
 `tools` on its agent gives it [functions of your own](#tools-of-your-own) as well.
 
-**How a fix gets in.** The agent works in the checkout that holds the vertical. Changed code is checked first, and then used for every run that the worker takes up from there on, without a restart. What is under way goes on undisturbed. Code that cannot be used leaves everything as it was. The agent commits what it changed, with the git identity of the machine, and pushes nothing unless your project's instructions say so.
+**How a fix gets in.** The agent works in the checkout that holds the vertical. Changed code is checked first, and then used for every run that the worker takes up from there on, without a restart. What is under way goes on undisturbed. Code that cannot be used leaves everything as it was. The agent commits what it changed, and is told to leave alone what somebody else had changed in the same folder. It uses the git identity of the machine, and pushes nothing unless your project's instructions say so.
 
 **What it cannot do.** Rubrics, pass marks, arms and settings of the factory stay as the control plane has them, so a change of those is refused, and it tells you instead. It starts the factory again only after a run that was made again came out well. What you stop, only you start.
 

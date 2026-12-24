@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import type { PublicProviderView } from "@domains/agents";
 import { makeReviewSettings } from "@domains/annotations";
+import { type AnyFactory, defineFactory, definePlugin, workflow } from "@factorify/sdk";
 import { acceptedBy } from "@factorify/sdk/protocol";
 import { DEFAULT_REVIEW_SETTINGS } from "@factorify/sdk/protocol";
 import { tempDir } from "@factorify/testing/testing";
@@ -441,6 +442,16 @@ describe("vertical plugin loading", () => {
     ]);
     expect(loaded.flatMap(({ warnings }) => warnings)).toEqual([]);
     expect(db.raw.prepare(`SELECT pass_threshold FROM rubrics WHERE id = 'house-style'`).all()).toEqual([{ pass_threshold: 60 }]);
+  });
+
+  it("names it also when both are in one vertical, whose factories were made with `definePlugin`", () => {
+    const write = workflow("write", { version: 1, input: Schema.Null }, () => Effect.succeed("done"));
+    const judgedBy = (id: string, passMark: number) => defineFactory({ id, workflow: write, rubric: { id: "house-style", passMark, criteria: [] } });
+    const hintsOf = (...factories: ReadonlyArray<AnyFactory>) => checkVerticalPlugin("verticals/news", definePlugin({ id: "news", factories })).hints;
+    expect(hintsOf(judgedBy("article", 95), judgedBy("notes", 95))).toEqual([]);
+    expect(hintsOf(judgedBy("article", 95), judgedBy("notes", 60))).toEqual([
+      'verticals/news: the rubric "house-style" has another pass mark or other criteria than an earlier one with this id. This one now counts for the factories of both. Give one an id of its own, or none',
+    ]);
   });
 
   // Otherwise a syntax error in one vertical would keep the whole control plane from starting.

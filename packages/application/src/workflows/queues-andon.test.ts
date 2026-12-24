@@ -43,6 +43,37 @@ describe("parseCsvToItems", () => {
     ]);
   });
 
+  // @spec INV-DISPATCH-100
+  it.each([
+    ["semicolons, as a European spreadsheet writes it", '\uFEFFtitle;notes\r\n"Tea; milk";1,5\r\nCoffee;\r\n', "Tea; milk"],
+    ["tabs, as cells are pasted", "title\tnotes\nTea; milk\t1,5\nCoffee\t\n", "Tea; milk"],
+    ["commas, though a heading holds a semicolon", '"title",notes,"a;b"\n"Tea, milk","1,5",\nCoffee,,\n', "Tea, milk"],
+  ])("takes cells that are separated by %s", (_, csv, title) => {
+    expect(parseCsvToItems(csv).map((item) => [item.title, parseJson(item.payloadJson)])).toMatchObject([
+      [title, { title, notes: "1,5" }],
+      ["Coffee", { title: "Coffee", notes: "" }],
+    ]);
+  });
+
+  // @spec INV-DISPATCH-100
+  it("takes a whole line for one cell where the first line names one column", () => {
+    expect(parseCsvToItems('title\nVolcanoes, explained; again\n"Rivers, ""too"""\n').map((item) => item.title)).toEqual(["Volcanoes, explained; again", 'Rivers, "too"']);
+  });
+
+  // It once took every line up to the next quote for one cell.
+  it("takes a quote in the middle of a cell for a quote", () => {
+    const items = parseCsvToItems('title,notes\nA 5" pipe,brass\nA 6" pipe, "steel, new"\n');
+    expect(items.map((item) => [item.title, parseJson(item.payloadJson)])).toEqual([
+      ['A 5" pipe', { title: 'A 5" pipe', notes: "brass" }],
+      ['A 6" pipe', { title: 'A 6" pipe', notes: "steel, new" }],
+    ]);
+  });
+
+  // @spec INV-DISPATCH-100
+  it("finds the column of the title whatever its case", () => {
+    expect(parseCsvToItems("NAME, Topic , Title\nx,Rivers,Tea\ny,Lakes,\nz,,\n").map((item) => item.title)).toEqual(["Tea", "Lakes", "z"]);
+  });
+
   it("skips blank lines and returns nothing without a data row", () => {
     expect(parseCsvToItems("title\n\n  \n")).toEqual([]);
     expect(parseCsvToItems("title\n\nA\n\nB\n").map((i) => i.title)).toEqual(["A", "B"]);

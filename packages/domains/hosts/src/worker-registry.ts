@@ -91,9 +91,12 @@ export const staleWorkerIds = (db: ControlPlaneSqlite, cutoff: string): Readonly
     .all()
     .map((row) => row.worker_id);
 
-/** Mark a worker offline. Joins the caller's transaction. */
+/** Whether it was drained and not resumed since, also when it went offline after that. */
+const IS_DRAINED = sql`(${workers.status} = 'draining' OR ${workers.drained})`;
+
+/** Mark a worker offline, and remember whether it was drained. Joins the caller's transaction. */
 export const markWorkerOffline = (db: ControlPlaneSqlite, workerId: string): void => {
-  db.update(workers).set({ status: "offline" }).where(eq(workers.worker_id, workerId)).run();
+  db.update(workers).set({ status: "offline", drained: IS_DRAINED }).where(eq(workers.worker_id, workerId)).run();
 };
 
 /** Delete a worker. Joins the caller's transaction. */
@@ -113,8 +116,8 @@ export const registeredByAnother = (db: ControlPlaneSqlite, workerId: string, in
     .where(and(eq(workers.worker_id, workerId), ne(workers.instance_id, instanceId)))
     .get() !== undefined;
 
-/** Online, unless an operator drained it. */
-const KEEP_DRAINING = sql`CASE WHEN ${workers.status} = 'draining' THEN 'draining' ELSE 'online' END`;
+/** Online, unless an operator drained it (INV-DISPATCH-099). */
+const KEEP_DRAINING = sql`CASE WHEN ${IS_DRAINED} THEN 'draining' ELSE 'online' END`;
 
 /** The worker registry service on the control-plane database. */
 export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
@@ -145,7 +148,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
         .values({ worker_id: input.workerId, ...refreshed, in_flight: 0, cwnd: 1, registered_at: ts })
         .onConflictDoUpdate({
           target: workers.worker_id,
-          set: input.refresh ? { ...refreshed, status: KEEP_DRAINING } : { ...refreshed, load_json: null },
+          set: input.refresh ? { ...refreshed, status: KEEP_DRAINING } : { ...refreshed, drained: false, load_json: null },
           ...(free ? { setWhere: free } : {}),
         })
         .run();
@@ -153,7 +156,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
     }),
 
   /**
-   * Record a heartbeat: the worker is online again unless it is draining, and its measurements are
+   * Record a heartbeat: the worker is online again unless it is drained, and its measurements are
    * updated. False when the worker, or this process of it, is not registered, in which case nothing
    * is recorded.
    */
@@ -197,7 +200,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
     attempt("get", () =>
       db
         .update(workers)
-        .set({ status: sql`CASE WHEN ${workers.status} = 'draining' THEN 'online' ELSE ${workers.status} END` })
+        .set({ drained: false, status: sql`CASE WHEN ${workers.status} = 'draining' THEN 'online' ELSE ${workers.status} END` })
         .where(eq(workers.worker_id, workerId))
         .returning({ status: workers.status })
         .get()?.status,

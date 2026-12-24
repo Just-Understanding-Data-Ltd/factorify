@@ -27,11 +27,14 @@ it("counts spend that was once recorded as 'cash' as billed", async () => {
   expect(db.raw.prepare(`SELECT cost_kind FROM spend_entries WHERE id = 'spd_old'`).get()).toEqual({ cost_kind: "billed" });
 });
 
-it("takes the indexes from an older database that no query uses", async () => {
+it("takes the table and the indexes from an older database that nothing uses", async () => {
   const db = await Effect.runPromise(openTestDb());
-  const indexes = () => db.raw.prepare(`SELECT name FROM sqlite_schema WHERE type = 'index' ORDER BY name`).all().map(({ name }) => name);
-  const needed = indexes();
+  const names = () => db.raw.prepare(`SELECT name FROM sqlite_schema ORDER BY name`).all().map(({ name }) => name);
+  const needed = names();
   db.raw.exec(`
+    CREATE TABLE worker_heartbeats (id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, recorded_at TEXT NOT NULL);
+    CREATE INDEX idx_worker_hb ON worker_heartbeats(worker_id, recorded_at DESC);
+    INSERT INTO worker_heartbeats VALUES ('hb', 'w1', 'then');
     CREATE INDEX idx_runs_factory ON factory_runs(factory_id, created_at DESC);
     CREATE INDEX idx_comparisons_a ON run_comparisons(a_run_id);
     CREATE INDEX idx_sessions_native ON agent_sessions(protocol, native_session_id);
@@ -39,7 +42,7 @@ it("takes the indexes from an older database that no query uses", async () => {
     CREATE INDEX idx_approvals_pending_run ON approval_gates(run_id) WHERE status = 'pending';
   `);
   await Effect.runPromise(runMigrations(db));
-  expect(indexes()).toEqual(needed);
+  expect(names()).toEqual(needed);
 });
 
 describe("a database from before the Agent Client Protocol providers", () => {
@@ -86,7 +89,7 @@ it("has another SCHEMA_VERSION when the tables have other columns", async () => 
     .prepare(`SELECT t.name || '.' || c.name AS col FROM sqlite_master t, pragma_table_info(t.name) c WHERE t.type = 'table' ORDER BY col`)
     .all()
     .map((row) => String(row["col"]));
-  expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([2, "8d82704928c0"]);
+  expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([3, "d8b9b4f632b0"]);
 });
 
 // @spec INV-WF-041

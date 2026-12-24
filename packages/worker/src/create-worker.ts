@@ -93,6 +93,9 @@ const slug = (text: string): string => text.toLowerCase().replaceAll(/[^a-z0-9]+
 export const workerIdOf = (host: string, name: string | undefined): string =>
   `worker-${[slug(host.split(".")[0] ?? host), slug(name ?? "")].filter(Boolean).join("-")}`;
 
+/** The id of the worker that this one starts beside itself when agents look after its factories. */
+export const supervisorIdOf = (workerId: string): string => `${workerId}-supervisor`;
+
 const startError =
   (url: string) =>
   ({ status, undecodable, message }: WorkerClientError): WorkerStartError =>
@@ -188,7 +191,7 @@ const SUPERVISOR_RENEW_MS = 5_000;
 const workOfSupervisors = (options: WorkerOptions, supervised: ReadonlyArray<SupervisedFactory>, code: WorkflowRegistry, engine: typeof runWorkflow) =>
   Effect.gen(function* () {
     const { url, token, hostSlug, version, pollIntervalMs, heartbeatIntervalMs, shutdownGraceMs } = options;
-    const id = `${options.id ?? workerIdOf(hostSlug ?? hostname(), options.name)}-supervisor`;
+    const id = supervisorIdOf(options.id ?? workerIdOf(hostSlug ?? hostname(), options.name));
     const name = options.name === undefined ? "Supervisor" : `${options.name} supervisor`;
     const client = makeControlPlaneClient({ baseUrl: url, bearerToken: token ?? "", workerId: id });
     const hosts = new Map(supervised.map((factory) => [factory.id, supervisionHost(factory, client, code)]));

@@ -11,19 +11,16 @@ import type { WorkflowSignal } from "./durable-workflow";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { asEntryRow, entryWait, findEntry, finishEntry, liveEntries, type RunEntryRow } from "./run-entries";
 import { consumeSignal, insertSignal, oldestSignal, refuseSignal } from "./run-scope";
-import { wakeForAnswer } from "./run-state-machine";
+import { goOnAfterAnswer } from "./run-state-machine";
 import { TERMINAL_RUN_STATUSES } from "./run-status";
 import { factoryRuns, workflowJournal, workflowSignals } from "./schema";
 
-/** Save a wait's answer and wake the run if it was put down for it. Returns the events recorded. */
+/** Save a wait's answer and let its run go on with it. Returns the events recorded. */
 export const answerWait = (
   db: ControlPlaneSqlite,
   row: RunEntryRow,
   answer: { readonly outcome: EntryOutcome; readonly actor: string; readonly reason: string; readonly at: string },
-): ReadonlyArray<FactoryEventEnvelope> => {
-  if (!finishEntry(db, row, answer) || row.awaited !== 1) return [];
-  return wakeForAnswer(db, { runId: row.run_id, actor: answer.actor, reason: answer.reason, at: answer.at });
-};
+): ReadonlyArray<FactoryEventEnvelope> => (finishEntry(db, row, answer) ? goOnAfterAnswer(db, row, answer) : []);
 
 /** The runs of a factory with a review open that nobody has answered, held for it or not yet, the oldest run first. */
 export const runsWithOpenReview = (db: ControlPlaneSqlite, factoryId: string): ReadonlyArray<string> =>

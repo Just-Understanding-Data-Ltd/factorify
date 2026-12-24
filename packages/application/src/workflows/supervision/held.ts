@@ -161,7 +161,7 @@ export const recordChange = (deps: ActDeps, claimed: Claimed, { changeId, change
   });
 
 /** Whether the work of a run is there to be judged, so that sending it back disturbs nothing that is under way. */
-const isMade = ({ status }: { readonly status: string }): boolean => isTerminalRunStatus(status) || status === "waiting-human-review";
+export const isMade = ({ status }: { readonly status: string }): boolean => isTerminalRunStatus(status) || status === "waiting-human-review";
 
 /** Why a run may not be sent back by a supervisor, or undefined when it may. */
 const whyNotAgain = (db: ControlPlaneSqlite, factoryId: string, runId: string): ControlPlaneError | undefined => {

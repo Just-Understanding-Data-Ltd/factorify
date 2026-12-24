@@ -1,13 +1,15 @@
-import { findSupervisor, noteChange, saveSupervisor } from "@domains/factories";
+import { findSupervisor, listLaunches, noteChange, saveSupervisor } from "@domains/factories";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { cancelRun } from "../../features/runs/run-control";
 import { listAlerts } from "../../features/studio/use-cases";
 import { failureCode } from "../../platform/testing";
+import { makeRunAgain } from "../../features/supervisors/use-cases";
 import { startFactoryFor, stopFactoryFor } from "../factory-stops";
-import { failed, later, ok, t, useWorkflowTest } from "../run-workflow/testing";
+import { failed, later, ok, reopen, t, useWorkflowTest } from "../run-workflow/testing";
 import { noteAsk } from "./launching";
-import { begin, carryOut, film, inputOf, launches, loadFilms, looked, MINUTE, newest, openFilms, SUPERVISOR, sweep, sweepAfter, talk, withoutSupervisor } from "./testing";
+import { begin, carryOut, film, inputOf, launches, loadBooks, loadFilms, looked, MINUTE, newest, openFilms, SUPERVISOR, sweep, sweepAfter, talk, withoutSupervisor } from "./testing";
 
 useWorkflowTest();
 
@@ -112,6 +114,33 @@ describe("a supervisor that is due", () => {
     expect(statuses()).toEqual(["queued"]);
     expect(Date.parse(row()?.next_look_at ?? "")).toBeGreaterThan(Date.now());
   }));
+});
+
+describe("supervisors of several factories", () => {
+  // @spec INV-DISPATCH-037
+  it.each([["as many at once as a queue may take", false], ["as many at once as a queue has shown that it can take", true]])("go on beside one that breaks off time after time, with %s", (_, enabled) => Effect.runPromise(Effect.gen(function* () {
+    yield* reopen({ ...defaultFactorifyConfig, adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, enabled } });
+    yield* openFilms();
+    yield* film("one");
+    for (let launch = 0; launch < 4; launch += 1) {
+      yield* sweepAfter(30);
+      const attempt = yield* begin();
+      yield* attempt.startStep("look-1");
+      yield* attempt.finish(failed("provider_rate_limit_claude", "Too many requests"));
+    }
+    yield* loadBooks();
+    yield* sweep();
+    later(1000);
+    yield* ask();
+    yield* noteAsk(t.deps, "books", "", new Date());
+    yield* sweep();
+    yield* begin();
+    const [ofBooks] = listLaunches(t.db.orm, "books", 1);
+    yield* t.register("librarian", { workflows: ["factorify-supervisor@1"], capabilities: ["code:books"] });
+    expect((yield* t.claim("librarian"))?.id).toBe(ofBooks?.id);
+    // People hear of it from the supervisor itself, and not that all of them wait for each other now.
+    expect((yield* listAlerts.run(t.deps, {})).alerts.map(({ title }) => title)).toEqual(['The supervisor of "Films" broke off']);
+  })));
 });
 
 describe("a supervisor that is ended", () => {
@@ -269,6 +298,21 @@ describe("a supervisor that a person asks to look", () => {
 });
 
 describe("a supervisor that has stopped the factory", () => {
+  /** A launch that stopped the factory, changed its code, had the film "one" made again, and ended before that was done. */
+  const sentBack = () =>
+    Effect.gen(function* () {
+      yield* openFilms();
+      yield* film("one", { error: "captions_cut" });
+      yield* sweepAfter(30);
+      yield* stopIt();
+      noteChange(t.db.orm, "films", "Numbers stay together");
+      const { runId, attempt, step, finish } = yield* begin();
+      yield* makeRunAgain.run(t.deps, { workerId: "keeper", runId, attempt, run: "one", fromStep: "write", note: "Keep the numbers together" });
+      yield* step("look-1", looked("It is made again"));
+      yield* finish(ok({ looks: 1, found: "It is made again" }));
+    });
+
+  // @spec INV-WF-137
   test("and ended leaves it to a person, who is told once, unless the agent has told them already", () => Effect.gen(function* () {
     yield* openFilms();
     yield* film("one");
@@ -276,7 +320,7 @@ describe("a supervisor that has stopped the factory", () => {
     yield* stopIt();
     yield* carryOut("I could not find the cause");
     yield* sweep();
-    const needsYou = { title: '"Films" is stopped and needs you', detail: "Its supervisor stopped it and could not put it right: The captions run into each other.", needsYou: true };
+    const needsYou = { title: '"Films" is stopped and needs you', detail: "Its supervisor stopped it and leaves it stopped: The captions run into each other.", needsYou: true };
     expect(yield* told()).toEqual([needsYou]);
     // With nothing new it is not paid to look at a factory that stands still.
     yield* sweepAfter(30);
@@ -284,6 +328,35 @@ describe("a supervisor that has stopped the factory", () => {
     expect(row()?.not_started).toBe("The factory is stopped, and nothing is new");
     yield* sweepAfter(24 * 60);
     expect(yield* told()).toEqual([needsYou]);
+  }));
+
+  // @spec INV-WF-137
+  test("and ended while the run that it sent back is still being made says so, and asks for a person only once that one did not help", () => Effect.gen(function* () {
+    yield* sentBack();
+    yield* sweep();
+    const waits = {
+      title: '"Films" stays stopped',
+      detail: 'Its supervisor had stopped it (The captions run into each other), and run "one" is still being made again to show whether that is put right. It looks again in 30 minutes. Start the factory yourself if you do not want to wait.',
+      needsYou: false,
+    };
+    expect(yield* told()).toEqual([waits]);
+
+    later(MINUTE);
+    yield* (yield* t.take("one")).finish(failed("captions_cut"));
+    yield* sweepAfter(30);
+    yield* carryOut("It is no better");
+    yield* sweep();
+    expect(yield* told()).toEqual([{ title: '"Films" is stopped and needs you', detail: "Its supervisor stopped it and leaves it stopped: The captions run into each other.", needsYou: true }, waits]);
+  }));
+
+  // Nobody else would ever see it: people were told that the supervisor comes back.
+  // @spec INV-WF-137
+  test("looks once more when the run that it sent back does not come out for long", () => Effect.gen(function* () {
+    yield* sentBack();
+    for (let look = 0; look < 3; look += 1) yield* sweepAfter(30);
+    expect(statuses()).toEqual(["passed"]);
+    yield* sweepAfter(30);
+    expect(statuses()).toEqual(["queued", "passed"]);
   }));
 
   test("is started again to see what came of the run that it had made again", () => Effect.gen(function* () {
@@ -301,7 +374,8 @@ describe("a supervisor that has stopped the factory", () => {
 });
 
 describe("a supervisor that nobody can carry out", () => {
-  test("waits, which people are told of once a day", () => Effect.gen(function* () {
+  // @spec INV-WF-137
+  test("waits, which people are told of once, however long it goes on", () => Effect.gen(function* () {
     yield* loadFilms();
     yield* sweep();
     yield* film("one");
@@ -315,6 +389,11 @@ describe("a supervisor that nobody can carry out", () => {
     yield* sweep();
     later(5 * MINUTE);
     yield* sweep();
+    // Nobody may ever have this code again, as when the vertical is gone.
+    for (let day = 0; day < 3; day += 1) {
+      later(24 * 60 * MINUTE);
+      yield* sweep();
+    }
     expect(yield* told()).toEqual([
       {
         title: 'Nobody looks after "Films"',

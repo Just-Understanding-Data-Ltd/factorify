@@ -190,6 +190,50 @@ describe("what one good unit cost", () => {
   })));
 
   // @spec INV-DUR-075
+  it("has what a step bought before it was sent back as rework once the step bought it anew", () => run(Effect.gen(function* () {
+    /** The step `film`, with a shot that it buys for this much, or with those it has. */
+    const film = Effect.fnUntraced(function* (attempt: Attempt, shotMillicents?: number) {
+      yield* attempt.startStep("film", "step", { needs: [] });
+      if (shotMillicents !== undefined) yield* work(attempt, `film##shot-${attempt.attempt}`, shotMillicents);
+      yield* attempt.finishStep("film", ok(), { costMillicents: 1 });
+    });
+    const first = yield* begin("a");
+    yield* film(first, 100);
+    yield* decide(first, "rewind", "film");
+    const second = yield* t.take("a");
+    yield* film(second, 90);
+    yield* second.finish();
+    expect(yield* costs()).toMatchObject({ making: { billed: 91, tries: 1 }, rework: { billed: 101, tries: 1 }, perUnit: { total: { billed: 192 } } });
+
+    // The same when an operator, or the factory's supervisor, asks for that step again.
+    yield* t.resume("a", "film");
+    const third = yield* t.take("a");
+    yield* film(third, 80);
+    // Cut again from the shot that the reviewer liked, which was paid for once.
+    yield* decide(third, "rewind", "film");
+    const fourth = yield* t.take("a");
+    yield* film(fourth);
+    yield* fourth.finish();
+    expect(yield* costs()).toMatchObject({ making: { billed: 81, tries: 1 }, rework: { billed: 193, tries: 3 }, perUnit: { total: { billed: 274 } } });
+  })));
+
+  // @spec INV-DUR-075
+  it("has no rework in what a step had bought when it failed, for its next try goes on with that and buys the rest", () => run(Effect.gen(function* () {
+    const first = yield* begin("a");
+    yield* first.startStep("film", "step", { needs: [] });
+    yield* work(first, "film##shot-1", 100);
+    yield* first.finishStep("film", failed("no_stock"), { costMillicents: 1 });
+    yield* first.finish(failed("no_stock"));
+    yield* t.resume("a");
+    const second = yield* t.take("a");
+    yield* second.startStep("film", "step", { needs: [] });
+    yield* work(second, "film##shot-2", 90);
+    yield* second.finishStep("film", ok(), { costMillicents: 2 });
+    yield* second.finish();
+    expect(yield* costs()).toMatchObject({ making: { billed: 192, tries: 1 }, rework: { billed: 1, tries: 1 } });
+  })));
+
+  // @spec INV-DUR-075
   it("is only of what a person has not called bad since, and what nobody has looked at yet is told apart", () => run(Effect.gen(function* () {
     const say = (runId: string, verdict: "good" | "bad") => createAnnotation.run(t.deps, { runId, factoryId: "trusted", reviewer: "alice", verdict });
     for (const runId of ["a", "b"]) {
