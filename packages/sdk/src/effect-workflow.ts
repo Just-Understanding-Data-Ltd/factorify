@@ -1,43 +1,42 @@
 /**
- * Lets a workflow use `effect/workflow` directly: an Activity is a step, a DurableDeferred a signal, and
- * a DurableClock a timer. A failure keeps its type, so catching it works the same on a replay.
+ * Lets a workflow use `effect/workflow` directly: an Activity is a step, a DurableDeferred a signal or a review, a
+ * DurableClock a timer, and another workflow's `execute` a child run. A failure keeps its type, so catching it works the
+ * same on a replay.
  */
-import { Cause, Deferred, Duration, Effect, Exit, Option, Schema, type Scope } from "effect";
-import { WorkflowEngine, Workflow } from "effect/workflow";
+import { Cause, Context, Deferred, Duration, Effect, Exit, Option, Predicate, Schema, type Scope } from "effect";
+import { type Activity, type DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow";
+import { acceptedBy } from "./accepted-value";
+import { capabilitiesFor } from "./agent";
+import { ForReview, Needs, RunAs, standsFor, Timeout } from "./annotations";
 import type { Attempt } from "./attempt";
-import { describeFailure, MAX_MESSAGE_CHARS } from "./failure";
+import { describeFailure, failedAt, foreseen, type TypedFailure, typedFailure } from "./failure";
 import { StepError } from "./journal";
-import type { EntryOutcome } from "./protocol";
-import { isJson, outcomeOf } from "./values";
+import { EntryNameSchema, type EntryOutcome, isNote } from "./protocol";
+import type { Produced, RunInfo } from "./runtime";
+import { isJson, outcomeOf, readFrom, unreadable, writtenAs } from "./values";
 
 /** What the engine is given of an Activity: its schemas have already been applied to what it gives. */
-interface EncodedActivity {
-  readonly name: string;
+interface EncodedActivity extends Pick<Activity.Any, "name" | "annotations"> {
   readonly executeEncoded: Effect.Effect<Schema.Json | undefined, Schema.Json, Scope.Scope | WorkflowEngine.WorkflowInstance>;
 }
 
-const TYPED_FAILURE = "activity_failed";
-const decodeFailure = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
+/** The type of an Activity and a Deferred, as an engine is given them, leaves out the schemas that they have. */
+const schemaOf = <A>(of: A, key: "successSchema" | "errorSchema"): Schema.Constraint | undefined => {
+  const found = Predicate.hasProperty(of, key) ? of[key] : undefined;
+  return Schema.isSchema(found) ? found : undefined;
+};
 
-const describe = <E>(cause: Cause.Cause<E>): StepError => {
+/** A failure as an activity or a deferred gives it, its schema applied. */
+const failWith = <E>(cause: Cause.Cause<E>): Effect.Effect<never, StepError | TypedFailure> => {
   const failed = cause.reasons.find(Cause.isFailReason);
-  if (!failed || !isJson(failed.error)) return new StepError(describeFailure(cause));
-  const message = JSON.stringify(failed.error);
-  // Cut short it could not be read again, and the workflow could not catch it.
-  return message.length > MAX_MESSAGE_CHARS
-    ? new StepError({
-        signature: "value_too_large",
-        message: `The typed failure is ${message.length} characters as JSON; at most ${MAX_MESSAGE_CHARS} are kept. Fail with less, and put large output in a file`,
-      })
-    : new StepError({ signature: TYPED_FAILURE, message });
+  return Effect.fail(failed && isJson(failed.error) ? typedFailure(failed.error) : new StepError(describeFailure(cause)));
 };
 
 /** The encoded exit that an outcome stands for. */
-const exitOf = (outcome: EntryOutcome): Exit.Exit<Schema.Json, Schema.Json> => {
-  if (outcome.ok) return Exit.succeed(outcome.value);
-  const failure = outcome.error.signature === TYPED_FAILURE ? decodeFailure(outcome.error.message) : Option.none();
-  return Option.isSome(failure) ? Exit.fail(failure.value) : Exit.die(outcome.error);
-};
+const exitOf = (name: string, outcome: EntryOutcome, errorSchema: Schema.Constraint | undefined): Exit.Exit<Schema.Json, Schema.Json> =>
+  outcome.ok
+    ? Exit.succeed(outcome.value)
+    : Option.match(foreseen(outcome.error, name, errorSchema), { onNone: () => Exit.die(failedAt(name, outcome.error)), onSome: Exit.fail });
 
 // Schema.Void encodes to undefined, which JSON does not have.
 const jsonOf = <A>(value: A): Effect.Effect<Schema.Json, StepError> => {
@@ -45,10 +44,24 @@ const jsonOf = <A>(value: A): Effect.Effect<Schema.Json, StepError> => {
   return isJson(encoded) ? Effect.succeed(encoded) : new StepError({ signature: "value_not_json", message: "The value does not encode to JSON" });
 };
 
+const isScored = Schema.is(Schema.Struct({ score: Schema.Finite, blockers: Schema.Int }));
+const isEntryName = Schema.is(EntryNameSchema);
+/** Says which entry held a value that its schema refused, where Effect only says that one did. */
+const named = (name: string) => Effect.catchDefect((defect) => Effect.die(Schema.isSchemaError(defect) ? unreadable(name, defect) : defect));
+
 /** Where the result of a deferred that the run completes itself is kept, apart from the signal of that name. */
 const resultName = (deferred: string) => `${deferred}/result`;
 
-export const makeWorkflowEngine = (attempt: Attempt, runId: string): WorkflowEngine.WorkflowEngine["Service"] => {
+/** How a child ended, its values as its own schemas have them. */
+type Ended = Workflow.Result<Schema.Top["Type"], Schema.Top["Type"]>;
+/** Typed as Effect has the answer of `execute`: nothing where the child was left to itself, or else how it ended. It always is that here. */
+const asAnswered = (ended: Ended) => {
+  const give: () => void = () => ended;
+  return give();
+};
+
+export const makeWorkflowEngine = (attempt: Attempt, info: RunInfo): WorkflowEngine.WorkflowEngine["Service"] => {
+  const { runId } = info;
   const unsupported = (what: string) => attempt.mistake(`${what} is not available here`);
   const clocks = new Map<string, number>();
   /** Deferreds the workflow awaits, with what completes them from inside the run. */
@@ -58,62 +71,114 @@ export const makeWorkflowEngine = (attempt: Attempt, runId: string): WorkflowEng
     Effect.gen(function* () {
       const { workflow } = yield* WorkflowEngine.WorkflowInstance;
       const name = tries === 1 ? activity.name : `${activity.name}#${tries}`;
+      const isVerdict = standsFor(schemaOf(activity, "successSchema")) === "verdict";
       yield* attempt.claim(name);
       const outcome = yield* attempt.step({
         name,
-        kind: "step",
-        needs: [],
+        kind: isVerdict ? "eval" : "step",
+        needs: capabilitiesFor(info.arm, Context.get(activity.annotations, Needs)),
+        timeout: Context.get(activity.annotations, Timeout),
+        // Every try of `Activity.retry` is the same work to whoever is paid for it.
+        keyName: activity.name,
         perform: activity.executeEncoded.pipe(
           Effect.provideService(WorkflowEngine.WorkflowInstance, WorkflowEngine.WorkflowInstance.initial(workflow, runId)),
-          Effect.catchCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.interrupt : describe(cause))),
+          Effect.catchCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.interrupt : failWith(cause))),
           Effect.flatMap(jsonOf),
-          Effect.map((value) => ({ value })),
+          Effect.map((value): Produced => (isVerdict && isScored(value) ? { value, score: value.score, blockers: value.blockers } : { value })),
         ),
       });
-      return new Workflow.Complete({ exit: exitOf(outcome) });
+      return new Workflow.Complete({ exit: exitOf(name, outcome, schemaOf(activity, "errorSchema")) });
     });
 
-  return WorkflowEngine.makeUnsafe({
-    register: () => Effect.void,
-    execute: () => unsupported("Executing another effect/workflow Workflow (use runChild)"),
-    poll: () => Effect.succeedNone,
+  /** What a deferred that nothing completed yet waits for: a timer, a reviewer, or whoever sends it. */
+  const waitFor = (deferred: DurableDeferred.Any) =>
+    Effect.gen(function* () {
+      const { name } = deferred;
+      const durationMs = clocks.get(name);
+      if (durationMs !== undefined) return { kind: "timer", name, durationMs } as const;
+      const success = schemaOf(deferred, "successSchema");
+      if (standsFor(success) === "review") return { kind: "review", name, ...(yield* ForReview) } as const;
+      return { kind: "signal", name, accepts: success && acceptedBy(success) } as const;
+    });
+
+  const deferredResult = (deferred: DurableDeferred.Any) =>
+    Effect.gen(function* () {
+      const { name } = deferred;
+      const asked = yield* waitFor(deferred);
+      const exitWith = (outcome: EntryOutcome) => Option.some(exitOf(name, outcome, schemaOf(deferred, "errorSchema")));
+      // Whichever completed it first: the run itself, or a signal from outside.
+      const before = yield* attempt.recall({ name: resultName(name), kind: "step" }, { name, kind: asked.kind });
+      if (Option.isSome(before)) return exitWith(before.value);
+      // A race looks for a result from before; only its own branches can give it one now.
+      if (name.startsWith("raceAll/")) return Option.none();
+      const fromInside = awaited.get(name) ?? (yield* Deferred.make<EntryOutcome>());
+      if (!awaited.has(name)) {
+        awaited.set(name, fromInside);
+        yield* attempt.claim(name);
+      }
+      // Interruptible, or a compensation that waits here could not be put down.
+      return exitWith(yield* Effect.interruptible(Effect.raceFirst(attempt.wait(asked), Deferred.await(fromInside))));
+    });
+
+  /** How each child run ended, by its execution id, for the one call that asks. */
+  const children = new Map<string, Ended>();
+
+  const made = WorkflowEngine.makeUnsafe({
+    register: () => unsupported("Registering a workflow inside a run"),
+    execute: (_workflow, { executionId }) =>
+      Effect.suspend(() => {
+        const child = children.get(executionId);
+        const answer = child && asAnswered(child);
+        return Workflow.isResult(answer) ? Effect.succeed(answer) : unsupported("Executing a workflow without waiting for it");
+      }),
+    poll: () => unsupported("Polling another run"),
     interrupt: () => unsupported("Interrupting a workflow"),
     interruptUnsafe: () => unsupported("Interrupting a workflow"),
-    resume: () => Effect.void,
+    resume: () => unsupported("Resuming a workflow"),
     activityExecute,
     scheduleClock: (_workflow, { clock }) =>
       Effect.sync(() => {
         clocks.set(clock.deferred.name, Duration.toMillis(clock.duration));
       }),
-    deferredResult: ({ name }) =>
-      Effect.gen(function* () {
-        const durationMs = clocks.get(name);
-        const kind = durationMs === undefined ? "signal" : "timer";
-        // Whichever completed it first: the run itself, or a signal from outside.
-        const before = yield* attempt.recall({ name: resultName(name), kind: "step" }, { name, kind });
-        if (Option.isSome(before)) return Option.some(exitOf(before.value));
-        // A race looks for a result from before; only its own branches can give it one now.
-        if (name.startsWith("raceAll/")) return Option.none();
-        const fromInside = awaited.get(name) ?? (yield* Deferred.make<EntryOutcome>());
-        if (!awaited.has(name)) {
-          awaited.set(name, fromInside);
-          yield* attempt.claim(name);
-        }
-        const fromOutside = attempt.wait(durationMs === undefined ? { kind: "signal", name } : { kind: "timer", name, durationMs });
-        // Interruptible, or a compensation that waits here could not be put down.
-        return Option.some(exitOf(yield* Effect.interruptible(Effect.raceFirst(fromOutside, Deferred.await(fromInside)))));
-      }),
+    deferredResult,
     deferredDone: ({ executionId, deferredName, exit }) => {
       if (executionId !== runId) return unsupported("Completing another run's deferred");
       return Effect.gen(function* () {
-        const outcome = yield* Effect.match(Exit.isSuccess(exit) ? jsonOf(exit.value) : describe(exit.cause), {
+        const outcome = yield* Effect.match(Exit.isSuccess(exit) ? jsonOf(exit.value) : failWith(exit.cause), {
           onSuccess: outcomeOf,
-          onFailure: ({ signature, message }): EntryOutcome => ({ ok: false, error: { signature, message } }),
+          onFailure: (error): EntryOutcome => ({ ok: false, error: describeFailure(Cause.fail(error)) }),
         });
         yield* attempt.record(resultName(deferredName), outcome);
         const waiting = awaited.get(deferredName);
         if (waiting) yield* Deferred.succeed(waiting, outcome);
       });
     },
+  });
+
+  return WorkflowEngine.WorkflowEngine.of({
+    ...made,
+    activityExecute: (activity, tries) => made.activityExecute(activity, tries).pipe(named(activity.name)),
+    deferredResult: (deferred) => made.deferredResult(deferred).pipe(named(deferred.name)),
+    // The child is a run of a factory. It is waited for here, where the types of its schemas are known.
+    execute: (child, options) =>
+      Effect.gen(function* () {
+        const { executionId, payload, discard } = options;
+        if (discard === true) return yield* attempt.mistake(`${child._tag}.execute with discard is not available here: a run that goes on by itself is started from a step`);
+        const key = child.idempotencyKey(payload);
+        const byKey = `${child._tag}/${key}`;
+        const name = isEntryName(byKey) && !isNote(byKey) ? byKey : `${child._tag}/${executionId}`;
+        const as = { ...Context.get(child.annotations, RunAs), ...(yield* RunAs) };
+        const input = yield* Effect.orDie(writtenAs(child.payloadSchema, payload));
+        yield* attempt.claim(name);
+        const outcome = yield* attempt.wait({ ...as, kind: "child", name, factoryId: as.factoryId ?? child._tag, title: as.title ?? (key || child._tag), input });
+        const exit = outcome.ok
+          ? Exit.succeed(yield* Effect.orDie(readFrom(child.successSchema, outcome.value, name)))
+          : yield* Option.match(foreseen(outcome.error, name, child.errorSchema), {
+              onNone: () => Effect.succeed(Exit.die(failedAt(name, outcome.error))),
+              onSome: (failure) => Effect.map(Effect.orDie(readFrom(child.errorSchema, failure, name)), Exit.fail),
+            });
+        children.set(executionId, new Workflow.Complete({ exit }));
+        return yield* made.execute(child, options);
+      }),
   });
 };

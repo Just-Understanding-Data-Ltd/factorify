@@ -1,6 +1,7 @@
 /** What the functions authors call ask of the engine that runs the workflow. */
 import { Context, type Duration, type Effect, type Schema, type Scope } from "effect";
-import type { StepFailed } from "./failure";
+import type { Settings } from "./arm-settings";
+import type { StepFailed, TypedFailure } from "./failure";
 import type { StepError, StepReport, StepTools } from "./journal";
 import type { Feedback, PublishedRef, Wait } from "./protocol";
 
@@ -26,6 +27,15 @@ export interface Run<Settings> extends RunInfo {
 
 /** Stands between a workflow's code and the settings it is given: the same settings, so that a test can tell which of them are read. */
 export type Shown = <A extends object>(settings: A) => A;
+
+/** The run under way, for code that is not given it as an argument: `const { title, settings } = yield* RunContext`. Also there inside a step. */
+export class RunContext extends Context.Service<
+  RunContext,
+  RunInfo & {
+    /** What its arm sets, by the same schemas that the factory has as its `settings`: `const { tone } = yield* settings(Look)`. */
+    readonly settings: <S extends Settings>(settings: S) => Effect.Effect<Schema.Struct.Type<S>>;
+  }
+>()("@factorify/sdk/runtime/RunContext") {}
 
 /** What a step's handler may use while it runs. */
 export class StepContext extends Context.Service<
@@ -66,7 +76,9 @@ export interface NamedStep {
   readonly needs: ReadonlyArray<string>;
   /** How long `perform` may take. */
   readonly timeout?: Duration.Input | undefined;
-  readonly perform: Effect.Effect<Produced, StepError, StepContext | Scope.Scope>;
+  /** Its name in the idempotency key, for something that has a name of its own for each try. */
+  readonly keyName?: string | undefined;
+  readonly perform: Effect.Effect<Produced, StepError | TypedFailure, StepContext | Scope.Scope>;
 }
 
 /** The run under way, which every named step and wait belongs to. The engine provides it. */

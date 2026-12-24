@@ -111,6 +111,8 @@ export const EntryErrorSchema = Schema.Struct({
   message: Schema.String,
   /** What failed the workflow, by its name: a step, or anything it waited for. Absent when it was the workflow's own code. */
   step: Schema.optional(Schema.String),
+  /** The failure itself, when it has a type of the author's own: as that schema writes it, for the code that catches it. An older control plane leaves it out. */
+  failure: Schema.optional(Schema.Json),
 });
 export type EntryError = typeof EntryErrorSchema.Type;
 /** The signature of a value that came, but does not fit what the workflow wanted. */
@@ -325,7 +327,7 @@ export type AskedAgent = typeof AskedAgentSchema.Type;
  * A conversation up to one answer, and who holds it. It never changes: carrying it on answers with a new
  * thread, so going back to an earlier one leaves out what was said since.
  */
-const AgentThreadSchema = Schema.Struct({
+export const AgentThreadSchema = Schema.Struct({
   ...AgentChoiceSchema.fields,
   sessionId: Schema.String,
   /** The place of the answer in the session. Messages after it are not part of the thread. */

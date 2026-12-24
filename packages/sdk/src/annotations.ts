@@ -1,0 +1,59 @@
+/**
+ * What a workflow of `effect/workflow` says besides what Effect knows of, in Effect's own way: annotations of a Workflow and
+ * an Activity, and references that a call is given with `Effect.provideService`. An engine that does not know them ignores them.
+ */
+import { Context, type Duration, type Schema, SchemaAST } from "effect";
+import type { Agent } from "./agent";
+import { type ParentClosePolicy, ReviewValueSchema } from "./protocol";
+
+/**
+ * The version of a workflow, 1 by default: `Workflow.make("film", { ... }).annotate(Version, 2)`. Raise it when a change to the
+ * steps would confuse runs under way; they keep the version they began with. `annotate` answers with a copy, so call `toLayer`
+ * on that one.
+ */
+export const Version = Context.Reference<number>("@factorify/sdk/Version", { defaultValue: () => 1 });
+
+/** What an activity needs of its worker, such as "gpu", and the agents it asks: `Activity.make({ ... }).annotate(Needs, ["gpu", Writer])`. */
+export const Needs = Context.Reference<ReadonlyArray<string | Agent>>("@factorify/sdk/Needs", { defaultValue: () => [] });
+
+/** How long an activity may take, not counting the wait for room: 24 hours by default. Agents, commands and media jobs in it may take what is left. */
+export const Timeout = Context.Reference<Duration.Input | undefined>("@factorify/sdk/Timeout", { defaultValue: () => undefined });
+
+interface RunAs {
+  /** The factory whose run a child is: one that is called what the workflow is by default. */
+  readonly factoryId?: string;
+  /** An arm of that factory. Its bandit chooses one by default. */
+  readonly armId?: string;
+  /** The workflow's `idempotencyKey` by default. */
+  readonly title?: string;
+  /** What the child does when this run ends first: "request_cancel", unless the control plane's settings say otherwise. */
+  readonly parentClosePolicy?: ParentClosePolicy;
+}
+/**
+ * How another workflow's `execute` becomes a child run. An annotation of that workflow says it of all its runs, and
+ * `Clip.execute({ scene: 1 }).pipe(Effect.provideService(RunAs, { title: "Opening" }))` of one.
+ */
+export const RunAs = Context.Reference<RunAs>("@factorify/sdk/RunAs", { defaultValue: () => ({}) });
+
+interface ForReview {
+  /** What the reviewer is asked to look at. */
+  readonly show?: Schema.Json;
+  /** The step that a run which is sent back goes to, unless the reviewer names another. */
+  readonly rewindTo?: string;
+  /** The review page to show it on: `review/<page>.ts` of a vertical. The factory's own by default. */
+  readonly page?: string;
+}
+/** What a reviewer is given: `DurableDeferred.await(Approval).pipe(Effect.provideService(ForReview, { show: draft, rewindTo: "draft" }))`. */
+export const ForReview = Context.Reference<ForReview>("@factorify/sdk/ForReview", { defaultValue: () => ({}) });
+
+/** The annotation of a schema whose values the factory acts on. */
+export const STANDS_FOR = "@factorify/sdk/stands-for";
+const readStandsFor = SchemaAST.resolveAt<Schema.Json>(STANDS_FOR);
+/** Whether values of this schema are what a reviewer decides, or a judge's verdict on the work. */
+export const standsFor = (schema: Schema.Constraint | undefined): Schema.Json | undefined => schema && readStandsFor(schema.ast);
+
+/**
+ * What a reviewer decides. A deferred whose success it is waits for a person, or for the factory's rule, where any other one
+ * waits for a signal: `DurableDeferred.make("approve", { success: Reviewed })`.
+ */
+export const Reviewed = ReviewValueSchema.annotate({ [STANDS_FOR]: "review" });

@@ -1,7 +1,9 @@
 export { type GeneratedMedia, GeneratedMediaSchema } from "@factorify/media-core";
 export type { ReasoningLevel } from "@factorify/provider-core/model";
 export { Agent, agent, type AgentAnswer, type AgentOptions, type AgentQuestion, type Answered, type AnswerSchema, askAgent } from "./agent";
+export { ForReview, Needs, Reviewed, RunAs, Timeout, Version } from "./annotations";
 export type { Setting, Settings } from "./arm-settings";
+export type { EffectDefinition, RunServices } from "./effect-definition";
 export { type AnyFactory, type ArmConfig, defineFactory, type Factory, type FactoryDefinition, type FactorySupervisor, type OutputType } from "./factory";
 export type { Improve, LearnFrom, RewardFormula, RewardTerm } from "./factory-settings";
 export { StepFailed } from "./failure";
@@ -12,6 +14,7 @@ export { asData } from "./prompt";
 export {
   type AgentChoice,
   type AgentThread,
+  AgentThreadSchema,
   type Artifact,
   ArtifactSchema,
   type CriterionResult,
@@ -23,9 +26,10 @@ export {
   type WorkflowRef,
 } from "./protocol";
 export type { Checked, Criteria, Criterion, GivenCriteria, RubricCriterion } from "./rubric";
-export { type Run, type RunInfo, StepContext, type WorkflowRun } from "./runtime";
+export { type Run, RunContext, type RunInfo, StepContext, type WorkflowRun } from "./runtime";
 export { AgentSettings, type WrittenSettings } from "./settings";
 export {
+  askJudge,
   command,
   generate,
   generateMedia,
@@ -37,7 +41,7 @@ export {
   step,
   type StepHandler,
   type StepOptions,
-  type Verdict,
+  Verdict,
 } from "./step";
 export { Tool, type ToolOptions } from "./tool";
 export { humanReview, runChild, sleep, waitForSignal } from "./wait";

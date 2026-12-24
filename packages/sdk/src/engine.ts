@@ -1,12 +1,14 @@
 /** Runs a workflow for one attempt: from the top, up to its end or to where the run must be put down. */
-import { Duration, Effect, Exit, Fiber, identity, Schema, Scope } from "effect";
+import { Cause, Duration, Effect, Exit, Fiber, identity, Schema, Scope } from "effect";
 import { DurableClock, Workflow as EffectWorkflow, WorkflowEngine } from "effect/workflow";
+import { readSettings } from "./arm-settings";
 import { makeAttempt, type Stop } from "./attempt";
+import { buildSite, built } from "./effect-definition";
 import { makeWorkflowEngine } from "./effect-workflow";
-import { describeFailure, StepFailed } from "./failure";
+import { describeFailure, failedAt, type StepFailed } from "./failure";
 import { JournalError, type RunJournal, type StepHost } from "./journal";
 import { ArtifactSchema, type EntryOutcome, type OpenRun, workflowKey, type WorkflowRef } from "./protocol";
-import { type RunInfo, type Shown, WorkflowRun } from "./runtime";
+import { RunContext, type RunInfo, type Shown, WorkflowRun } from "./runtime";
 import { type AnyWorkflow, callWorkflow } from "./workflow";
 
 export type AttemptEnd =
@@ -29,14 +31,14 @@ interface Ended {
 }
 
 const valueOf = (step: string, outcome: EntryOutcome): Effect.Effect<Schema.Json, StepFailed> =>
-  outcome.ok ? Effect.succeed(outcome.value) : new StepFailed({ ...outcome.error, step });
+  outcome.ok ? Effect.succeed(outcome.value) : failedAt(step, outcome.error);
 
 /** Call the workflow, and answer once it ended or can go no further. By then everything it started has stopped. */
 const callOnce = (workflow: AnyWorkflow, open: OpenRun, machine: Machine): Effect.Effect<Ended | Stop, JournalError> => {
   const { runId } = machine.journal;
   const { shown = identity } = machine;
   const info: RunInfo = { runId, title: open.title, arm: open.arm, armId: open.armId, rubric: open.rubric, passMark: open.passMark };
-  const definition = EffectWorkflow.make(workflow.name, { payload: {}, idempotencyKey: () => runId });
+  const definition = workflow.effect?.definition ?? EffectWorkflow.make(workflow.name, { payload: {}, idempotencyKey: () => runId });
   return Effect.acquireUseRelease(
     Effect.sync(() => ({
       // Everything in it is told to stop at the same time.
@@ -55,8 +57,14 @@ const callOnce = (workflow: AnyWorkflow, open: OpenRun, machine: Machine): Effec
             wait: (wait) =>
               Effect.andThen(attempt.claim(wait.name), attempt.wait(wait)).pipe(Effect.flatMap((outcome) => valueOf(wait.name, outcome))),
           }),
+          Effect.provideService(RunContext, {
+            ...info,
+            arm: shown(info.arm),
+            // They were checked before the code began, so another misfit is a mistake: these are not the settings that the factory has.
+            settings: (settings) => Effect.orDie(Effect.map(readSettings(settings, workflowKey(workflow), info), shown)),
+          }),
           Effect.provideService(WorkflowEngine.WorkflowInstance, instance),
-          Effect.provideService(WorkflowEngine.WorkflowEngine, makeWorkflowEngine(attempt, runId)),
+          Effect.provideService(WorkflowEngine.WorkflowEngine, makeWorkflowEngine(attempt, info)),
           // Every DurableClock is a timer: a run does not keep its worker while it sleeps.
           Effect.provideService(DurableClock.InMemoryThreshold, Duration.zero),
           Effect.withSupervisor(attempt.fibers),
@@ -92,7 +100,13 @@ export const runWorkflow = (workflow: AnyWorkflow, machine: Machine): Effect.Eff
         message: `The run is for ${workflowKey(open.workflow)}, not ${workflowKey(workflow)}`,
       });
     }
-    const result = yield* callOnce(workflow, open, machine);
+    const result = yield* Effect.scoped(
+      Effect.gen(function* () {
+        // A worker has built it already. Where nobody has, as in a test, its layer lives as long as the attempt.
+        const ready = yield* built(workflow, yield* buildSite);
+        return yield* callOnce(ready, open, machine);
+      }).pipe(Effect.catchTag("LayerFailed", (failed) => Effect.succeed<Ended>({ outcome: { ok: false, error: describeFailure(Cause.fail(failed)) }, signalsGivenUp: [] }))),
+    );
     if ("outcome" in result) {
       const { outcome, signalsGivenUp } = result;
       const artifact = outcome.ok && isArtifact(outcome.value) ? outcome.value : undefined;

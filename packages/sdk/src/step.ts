@@ -2,11 +2,12 @@
 import { type GeneratedMedia, GeneratedMediaSchema, type MediaAsk, mediaCapability, type MediaKind, mediaRequest, type NoOptions, providerOf } from "@factorify/media-core";
 import { Cause, type Duration, Effect, Option, Schema, type Scope } from "effect";
 import { type Agent, type AgentQuestion, askAgent, capabilitiesFor } from "./agent";
-import { describeFailure, type StepFailed } from "./failure";
+import { STANDS_FOR } from "./annotations";
+import { describeFailure, isNeedy, isRetryable, type StepFailed } from "./failure";
 import { type CommandRun, StepError } from "./journal";
 import { type Artifact, CriterionResultSchema, passes, type PublishedRef } from "./protocol";
 import { type Checked, type Criterion, criteriaPrompt, GivenCriteria, listed, misfitOf, readCriteria, verdictOf } from "./rubric";
-import { type RunInfo, StepContext, WorkflowRun } from "./runtime";
+import { RunContext, type RunInfo, StepContext, WorkflowRun } from "./runtime";
 import { jsonIn, type SavedAs, savedText, savedWith } from "./values";
 
 /** What does a step's work. It may use `StepContext`, and resources that are released when the step ends. */
@@ -25,9 +26,6 @@ export interface StepOptions {
    */
   readonly timeout?: Duration.Input | undefined;
 }
-
-const isRetryable = Schema.is(Schema.Struct({ retryable: Schema.Literal(true) }));
-const isNeedy = Schema.is(Schema.Struct({ needs: Schema.Array(Schema.String) }));
 
 /** Any failure of a handler, as the one kind the engine knows. A bare interrupt stays one. */
 const asStepError = <E>(cause: Cause.Cause<E>): Effect.Effect<never, StepError> => {
@@ -83,6 +81,8 @@ const VerdictSchema = Schema.Struct({
   /** How each criterion did, when the work was judged by criterion. */
   criteria: Schema.optionalKey(Schema.Array(CriterionResultSchema)),
 });
+/** What a judge says of the work. An Activity whose success it is counts as a judge: its score and its blockers are recorded on the run. */
+export const Verdict = VerdictSchema.annotate({ [STANDS_FOR]: "verdict" });
 export type Verdict = typeof VerdictSchema.Type;
 
 const GivenVerdict = Schema.Struct({
@@ -177,6 +177,13 @@ export const judge = <E = never, const Id extends string = never>(name: string, 
   ).pipe(Effect.flatMap((value) => verdicts.decode(value, name)));
 
 // Handlers that are ready to use.
+
+/** What `judge` does, for an Activity whose success is `Verdict`: ask for a verdict on the work, by the run's own rubric and pass mark. */
+export const askJudge = <E = never, const Id extends string = never>(options: Omit<JudgeOptions<E, Id>, keyof StepOptions> & JudgeOptions<E, Id>): Effect.Effect<Verdict, StepError, StepContext | RunContext | Scope.Scope> =>
+  Effect.gen(function* () {
+    const { step: name } = yield* StepContext;
+    return yield* judging(name, options, yield* RunContext);
+  });
 
 /** Run a program in the run's folder, without a shell, and answer with what it printed. */
 export const command = (

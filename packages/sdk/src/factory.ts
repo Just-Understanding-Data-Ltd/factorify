@@ -1,7 +1,9 @@
 /** A factory: a workflow, what its work is judged by, and the ways of doing it that are tried. Checked against the workflow, with everything filled in that it leaves out. */
 import type { ReasoningLevel } from "@factorify/provider-core/model";
-import { Effect, Schema } from "effect";
+import { Effect, type Layer, Schema } from "effect";
 import type { Agent } from "./agent";
+import type { Settings } from "./arm-settings";
+import { type AnyDefinition, type EffectDefinition, effectWorkflow, type RunServices } from "./effect-definition";
 import { type ApprovalMode, type ArmStatus, type Improve, inWords, type RewardFormula, type SupervisorSettings, type Unit } from "./factory-settings";
 import type { CommonFileType } from "./file-types";
 import { typeNamedBy } from "./output";
@@ -102,11 +104,24 @@ interface OldFields<AgentName extends string> {
   readonly autoApproveMinScore?: number;
 }
 
-interface FactoryItself<I, O, S extends object, AgentName extends string> extends OldFields<AgentName> {
-  /** Carries out its runs. It says what a run takes, what comes out, which agents it asks and what an arm may set. */
-  readonly workflow: Workflow<I, O, S, AgentName>;
+/** An earlier version of a workflow that was made with `Workflow.make`, with its code. */
+interface PreviousDefinition<LE> {
+  readonly workflow: AnyDefinition;
+  readonly layer: Layer.Layer<never, LE, RunServices>;
+  readonly settings?: Settings;
+}
+interface FactoryItself<I, O, S extends object, AgentName extends string, Fields extends Settings, LE> extends OldFields<AgentName> {
+  /**
+   * Carries out its runs. It says what a run takes, what comes out, which agents it asks and what an arm may set. One made
+   * with Effect's own `Workflow.make` says the first two; its code is the `layer`, and `agents` and `settings` say the rest.
+   */
+  readonly workflow: Workflow<I, O, S, AgentName> | EffectDefinition<I, O>;
+  /** What `toLayer` made of the code of a workflow of Effect's, with the layers of the services it uses. A worker builds it once, for all runs. */
+  readonly layer?: Layer.Layer<never, LE, RunServices>;
+  /** What an arm may set, for a workflow of Effect's: its code reads them with `(yield* RunContext).settings(...)`. */
+  readonly settings?: Fields;
   /** Versions of the workflow that runs under way were made with. Workers go on carrying them out; new runs use `workflow`. Remove one when its runs have all ended. */
-  readonly previousWorkflows?: ReadonlyArray<AnyWorkflow>;
+  readonly previousWorkflows?: ReadonlyArray<AnyWorkflow | PreviousDefinition<LE>>;
   /**
    * What its runs, arms, schedules, webhooks and the page `review/<id>.ts` belong to. The workflow's name by default, so
    * only a second factory for the same workflow needs one. When it changes, all of these are left with the old id.
@@ -149,9 +164,20 @@ interface HasArms<S, AgentName extends string, ArmName extends string> {
     | { readonly [Name in ArmName]: ArmItself & SetsAgentsOf<NoInfer<AgentName>> & SetsSettingsOf<NoInfer<S>> }
     | ListOf<ListedArm<ArmName, NoInfer<AgentName>>>;
 }
-/** What `defineFactory` takes. Its arms can be left out when the workflow has no setting without a default. */
-export type FactoryDefinition<I, O, S extends object, AgentName extends string, ArmName extends string> = FactoryItself<I, O, S, AgentName> &
-  (Record<never, never> extends S ? Partial<HasArms<S, AgentName, ArmName>> : HasArms<S, AgentName, ArmName>);
+/** What an arm sets: by the factory's own `settings` where it has them, or else by the workflow's. */
+type SetBy<S, Fields extends Settings> = [keyof Fields] extends [never] ? S : Schema.Struct.Encoded<Fields>;
+/** Arms can be left out when there is no setting without a default. */
+type MayHaveArms<S, AgentName extends string, ArmName extends string> = Record<never, never> extends S ? Partial<HasArms<S, AgentName, ArmName>> : HasArms<S, AgentName, ArmName>;
+/** What `defineFactory` takes. */
+export type FactoryDefinition<I, O, S extends object, AgentName extends string, ArmName extends string, Fields extends Settings = Record<never, never>, LE = never> = FactoryItself<
+  I,
+  O,
+  S,
+  AgentName,
+  Fields,
+  LE
+> &
+  MayHaveArms<SetBy<S, Fields>, AgentName, ArmName>;
 
 /** A factory with nothing left out. `definePlugin` also takes one that is written like this by hand, as factories were before `defineFactory` filled them in. */
 export interface AnyFactory {
@@ -199,9 +225,10 @@ interface GivenArm extends ArmItself {
 }
 type GivenArms = { readonly [name: string]: GivenArm } | ListOf<AnyFactory["arms"][number]>;
 /** Either form, once its types have been checked. */
-interface Given extends OldFields<string>, Pick<FactoryItself<never, never, never, string>, "id" | "name" | "version" | "approval" | "rubric" | "previousWorkflows" | "reward" | "supervisor" | "review" | "unit"> {
+interface Given extends OldFields<string>, Pick<FactoryItself<never, never, never, string, never, never>, "id" | "name" | "version" | "approval" | "rubric" | "reward" | "supervisor" | "review" | "unit"> {
   readonly improve?: Improve;
   readonly arms?: GivenArms;
+  readonly previousWorkflows?: ReadonlyArray<AnyWorkflow>;
 }
 
 const isOutputType = Schema.is(Schema.TemplateLiteral([Schema.String, "/", Schema.String]));
@@ -288,6 +315,22 @@ export const complete = <W extends AnyWorkflow>({ workflow, ...given }: Given & 
  * may vary. The types hold the factory to that. A test takes the factory with `testFactory`, another workflow runs it
  * with `runChild`, and `definePlugin` puts it into a vertical.
  */
-export const defineFactory = <I, O, S extends object, const AgentName extends string, const ArmName extends string = "baseline">(
-  factory: FactoryDefinition<I, O, S, AgentName, ArmName>,
-): Factory<I, O, ArmName> => complete(factory);
+export const defineFactory = <
+  I,
+  O,
+  S extends object,
+  const AgentName extends string = never,
+  const ArmName extends string = "baseline",
+  Fields extends Settings = Record<never, never>,
+  LE = never,
+>(
+  factory: FactoryDefinition<I, O, S, AgentName, ArmName, Fields, LE>,
+): Factory<I, O, ArmName> => {
+  const { workflow, layer, settings, agents } = factory;
+  const previousWorkflows = factory.previousWorkflows?.map((each) => ("layer" in each ? effectWorkflow({ agents, ...each }) : each)) ?? [];
+  if (!("payloadSchema" in workflow)) return complete({ ...factory, workflow, previousWorkflows });
+  if (layer === undefined) {
+    throw new TypeError(`The workflow "${workflow._tag}" is made with Workflow.make, so its factory needs its code too: layer: ${workflow._tag}.toLayer(...)`);
+  }
+  return complete({ ...factory, workflow: effectWorkflow({ workflow, layer, agents, settings }), previousWorkflows });
+};

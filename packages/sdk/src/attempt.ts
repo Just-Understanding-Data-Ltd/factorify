@@ -464,7 +464,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
             step: name,
             attempt,
             arm: open.arm,
-            idempotencyKey: `${runId}/${name}`,
+            idempotencyKey: `${runId}/${step.keyName ?? name}`,
             startedBefore,
             feedback,
             addCost: numbered(tools.addCost),
