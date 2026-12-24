@@ -5,14 +5,14 @@ import type { WorkerQueue } from "@factorify/application/control-plane/worker";
 import { boot } from "@factorify/control-plane/testing";
 import { fakeClaude } from "@factorify/provider-testing";
 import { agent, command, step, StepError, workflow } from "@factorify/sdk";
-import { runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
+import { runWorkflow } from "@factorify/sdk/engine";
 import { interceptFetch, must, run, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { makeOwedSpendStore } from "./owed-spend";
 import { makeQueueKeeper } from "./queue-keeper";
-import { fakeCredential, node } from "./testing";
+import { fakeCredential, node, registryWith } from "./testing";
 import { runWorkflowAttempt } from "./workflow-run";
 
 const Nothing = Schema.Struct({});
@@ -49,7 +49,7 @@ const openShop = async (spend: string) => {
       return run(
         runWorkflowAttempt({
           run: must(job ?? undefined, "a run to claim"),
-          registry: await run(workflowRegistry([carriedOut])),
+          registry: await registryWith(carriedOut),
           runWorkflow,
           client,
           runtime: {},

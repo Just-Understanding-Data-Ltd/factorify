@@ -29,7 +29,7 @@ import type { Finding, RunDiagnosis } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { ago, duration, errorText, listed, scoredText, sentence, START_WORKER, statusInWords } from "../../platform/words";
 import { closingOf } from "../closing";
-import { lastHeardFrom, nameOf, workflowsOf } from "./parts";
+import { lastHeardFrom, layerFailed, nameOf, workflowsOf } from "./parts";
 import { queuedRun } from "./queued-run";
 
 type Deps = Pick<ControlPlaneDeps, "db" | "configStore" | "dispatch" | "workerRegistry" | "instrumentation">;
@@ -160,7 +160,7 @@ const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, registered
   const isServed = workflow === undefined || registered.some((worker) => worker.status === "online" && workflowsOf(worker).includes(workflow));
   const unserved: ReadonlyArray<Finding> = isServed
     ? []
-    : [{ code: "no_workflow", text: `No online worker has ${workflow}, which it needs to go on after that.`, todo: `Start a worker that has ${workflow}.` }];
+    : [layerFailed(registered, workflow) ?? { code: "no_workflow", text: `No online worker has ${workflow}, which it needs to go on after that.`, todo: `Start a worker that has ${workflow}.` }];
   return findings.length > 0
     ? [...findings, ...unserved]
     : [{ code: "waits", text: `It ${standing(run.status)}, and its journal does not say for what.`, todo: `Carry on: ${resumeCommand(run.id)}` } satisfies Finding];

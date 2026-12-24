@@ -3,11 +3,11 @@ import { Cause, Duration, Effect, Exit, Fiber, identity, Schema, Scope } from "e
 import { DurableClock, Workflow as EffectWorkflow, WorkflowEngine } from "effect/workflow";
 import { readSettings } from "./arm-settings";
 import { makeAttempt, type Stop } from "./attempt";
-import { type BuildSite, buildSite, built, LayerFailed } from "./effect-definition";
+import { buildSite, built } from "./effect-definition";
 import { makeWorkflowEngine } from "./effect-workflow";
 import { describeFailure, failedAt, type StepFailed } from "./failure";
 import { JournalError, type RunJournal, type StepHost } from "./journal";
-import { ArtifactSchema, type EntryOutcome, type OpenRun, workflowKey, type WorkflowRef } from "./protocol";
+import { ArtifactSchema, type EntryOutcome, type OpenRun, workflowKey } from "./protocol";
 import { RunContext, type RunInfo, type Shown, WorkflowRun } from "./runtime";
 import { type AnyWorkflow, callWorkflow } from "./workflow";
 
@@ -16,7 +16,7 @@ export type AttemptEnd =
   | { readonly end: "released"; readonly reason: "waiting" | "elsewhere" | "retry"; readonly status: string }
   | { readonly end: "cancelled" };
 
-export { type BuildSite, buildSite, built, LayerFailed };
+export { type WorkflowRegistry, workflowRegistry } from "./registry";
 
 interface Machine {
   readonly journal: RunJournal;
@@ -117,38 +117,3 @@ export const runWorkflow = (workflow: AnyWorkflow, machine: Machine): Effect.Eff
     const { status } = yield* journal.leave(result.because);
     return { end: "released", reason: result.because.reason, status };
   });
-
-/** The list of workflows cannot be used, because two of them would answer to the same run. */
-class DuplicateWorkflow extends Schema.TaggedError<DuplicateWorkflow>()("DuplicateWorkflow", {
-  message: Schema.String,
-}) {}
-
-export interface WorkflowRegistry {
-  /** What a worker registers with: `name@version` of each. */
-  readonly keys: ReadonlyArray<string>;
-  readonly find: (ref: WorkflowRef) => AnyWorkflow | undefined;
-  /** Put these in the place of those of the same name and version. A run that is under way goes on with what it was started with. */
-  readonly renew: (workflows: Iterable<AnyWorkflow>) => Effect.Effect<void, DuplicateWorkflow>;
-}
-
-const keyed = (workflows: Iterable<AnyWorkflow>): Effect.Effect<Map<string, AnyWorkflow>, DuplicateWorkflow> =>
-  Effect.gen(function* () {
-    const byKey = new Map<string, AnyWorkflow>();
-    for (const workflow of workflows) {
-      const key = workflowKey(workflow);
-      const other = byKey.get(key);
-      // Two factories may share one workflow.
-      if (other !== undefined && other !== workflow) {
-        return yield* new DuplicateWorkflow({ message: `Two workflows are ${key}. Rename one, or raise its version` });
-      }
-      byKey.set(key, workflow);
-    }
-    return byKey;
-  });
-
-export const workflowRegistry = (workflows: Iterable<AnyWorkflow>): Effect.Effect<WorkflowRegistry, DuplicateWorkflow> =>
-  Effect.map(keyed(workflows), (byKey) => ({
-    keys: [...byKey.keys()],
-    find: (ref) => byKey.get(workflowKey(ref)),
-    renew: (renewed) => Effect.map(keyed(renewed), (found) => found.forEach((workflow, key) => byKey.set(key, workflow))),
-  }));

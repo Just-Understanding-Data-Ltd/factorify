@@ -32,16 +32,18 @@ const makeAgentFinder = (
   );
 };
 
-/** What a worker has to offer, kept up to date with the agents it can ask. */
+/** What a worker has to offer, kept up to date with the agents it can ask and the workflows it can carry out. */
 export const makeOffer = (worker: {
   readonly client: Pick<ControlPlaneClient, "listProviders" | "resolveProviderCredential">;
   readonly host: ProviderHost;
   readonly queues: ReadonlyArray<WorkerQueue>;
   /** What else it can do, whatever is found. */
   readonly others: ReadonlyArray<string>;
+  /** The workflows it can carry out now. It may come to have more, or others. */
+  readonly workflows?: () => ReadonlyArray<string>;
   readonly registerAgain: (capabilities: ReadonlyArray<string>) => Effect.Effect<void, WorkerClientError>;
 }) => {
-  const { client, host, queues, registerAgain } = worker;
+  const { client, host, queues, workflows = () => [], registerAgain } = worker;
   const names = queues.map(({ name }) => name);
   const others = worker.others.filter((capability) => !names.includes(capability));
   const capabilities = [...others];
@@ -58,6 +60,7 @@ export const makeOffer = (worker: {
     Effect.catch(({ message }) => Effect.logDebug(`Could not read which agents are set up: ${message}`)),
   );
   const registered = (): ReadonlyArray<string> => [...names.filter((name) => !missing.includes(name)), ...capabilities];
+  const offered = () => JSON.stringify([registered(), workflows()]);
   let told: string | undefined;
   /** Lists that change: the worker reads them whenever it places a step. */
   const live: { readonly capabilities: ReadonlyArray<string>; readonly missing: ReadonlyArray<string> } = { capabilities, missing };
@@ -67,14 +70,14 @@ export const makeOffer = (worker: {
     /** All that it can do now. */
     registered,
     /** Before the worker registers for the first time. */
-    look: Effect.andThen(look, Effect.sync(() => (told = registered().join()))),
+    look: Effect.andThen(look, Effect.sync(() => (told = offered()))),
     /** Operators add agents, and machines get new programs, while a worker runs. */
     keepUp: Effect.gen(function* () {
       yield* look;
-      const now = registered();
-      if (now.join() === told) return;
-      yield* registerAgain(now);
-      told = now.join();
+      const now = offered();
+      if (now === told) return;
+      yield* registerAgain(registered());
+      told = now;
     }).pipe(Effect.ignore),
   };
 };

@@ -101,22 +101,23 @@ describe("a workflow of effect/workflow, end to end", () => {
     expect(built).toEqual(["open", "open", "closed"]);
   }, 60_000);
 
-  it("is not taken by a worker that cannot build its layer, which carries out its other workflows", async () => {
+  // @spec INV-WF-160
+  it("waits, and says why, while no worker can build its layer, and is taken once one can. The other workflows are carried out", async () => {
     const make = (name: string) => Workflow.make(name, { payload: {}, success: Schema.String, idempotencyKey: () => "one" });
     const [Works, Lacks] = [make("works"), make("lacks")];
     const code = () => Effect.flatMap(Library, ({ find }) => find("tides"));
     const good = Layer.succeed(Library, { find: (topic) => Effect.succeed(`Facts on ${topic}`) });
+    let isUp = false;
     const works = defineFactory({ workflow: Works, layer: Layer.provide(Works.toLayer(code), good) });
-    const lacks = defineFactory({ workflow: Lacks, layer: Layer.provide(Lacks.toLayer(code), Layer.effect(Library, new Refused({ code: 500 }))) });
+    const lacks = defineFactory({ workflow: Lacks, layer: Layer.provide(Lacks.toLayer(code), Layer.effect(Library, Effect.suspend(() => (isUp ? Effect.succeed({ find: () => Effect.succeed("Up again") }) : Effect.fail(new Refused({ code: 503 })))))) });
     const lab = await openLab(pluginOf({ id: "works", workflow: works.workflow }, { id: "lacks", workflow: lacks.workflow }));
     await lab.push("lacks", "run_lacks");
     await lab.push("works", "run_works");
     await lab.work("one", { workflows: [lacks.workflow, works.workflow], queues: { agent: 1 } });
     await lab.until("run_works", "passed");
     expect(await lab.view("run_lacks")).toMatchObject({ status: "queued", attempts: 0 });
-    // Another one that can.
-    const mended = defineFactory({ workflow: Lacks, layer: Layer.provide(Lacks.toLayer(code), good) });
-    await lab.work("two", { workflows: [mended.workflow], queues: { agent: 1 } });
+    expect(await lab.diagnosis("run_lacks")).toMatch(/has lacks@1, but cannot carry it out now. The layer of lacks@1 could not be built: Refused/);
+    isUp = true;
     await lab.until("run_lacks", "passed");
   }, 60_000);
 

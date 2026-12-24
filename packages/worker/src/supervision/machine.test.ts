@@ -1,15 +1,15 @@
 /** What a supervisor's machine does, in a real folder and with a control plane that only notes what it is asked. */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { StepContext, workflow } from "@factorify/sdk";
-import { LayerFailed, type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
+import { defineFactory, StepContext, workflow } from "@factorify/sdk";
 import { failureOf, git, must, parseJson, run, tempDir } from "@factorify/testing/testing";
-import { Effect, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
+import { Workflow } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { makeControlPlaneClient } from "../client";
-import { type Answers, fakeControlPlane } from "../testing";
+import { type Answers, fakeControlPlane, registryWith } from "../testing";
 import type { SupervisedFactory } from "./factory-code";
-import { type MakeReady, supervisionHost } from "./machine";
+import { supervisionHost } from "./machine";
 import { putBackUnloaded } from "./unloaded";
 
 const films = (says: string) => workflow("films", { version: 1, input: Schema.Struct({}) }, () => Effect.succeed(says));
@@ -34,17 +34,16 @@ const asStep = Effect.provideService(StepContext, {
   },
 });
 
-const open = async ({ answers, factory = {}, makeReady }: { readonly answers?: Answers; readonly factory?: Partial<SupervisedFactory>; readonly makeReady?: MakeReady } = {}) => {
+const open = async ({ answers, factory = {} }: { readonly answers?: Answers; readonly factory?: Partial<SupervisedFactory> } = {}) => {
   const folder = tempDir();
   const cp = await fakeControlPlane(answers);
-  const registry: WorkflowRegistry = await run(workflowRegistry([films("old")]));
+  const registry = await registryWith(films("old"));
   /** The host of a worker that is started on this folder, for this factory. */
   const again = (id: string) =>
     supervisionHost(
       { id, folder, tools: () => [], check: Effect.void, load: Effect.sync(() => ({ workflows: [films("new")], use: () => undefined })), ...factory },
       makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "t", workerId: "desk-supervisor" }),
       registry,
-      makeReady,
     );
   return { folder, host: again("films"), again, cp, inUse: () => registry.find({ name: "films", version: 1 }), before: registry.find({ name: "films", version: 1 }) };
 };
@@ -200,7 +199,9 @@ describe("a change that a supervisor loads", () => {
   });
 
   it("is neither used nor counted when the layer of one of its workflows cannot be built", async () => {
-    const { host, cp, inUse, before } = await open({ makeReady: () => Effect.fail(new LayerFailed({ workflow: "films@1", message: "The layer of films@1 could not be built: Refused" })) });
+    const Films = Workflow.make("films", { payload: {}, idempotencyKey: () => "one" });
+    const { workflow: refused } = defineFactory({ workflow: Films, layer: Layer.provide(Films.toLayer(() => Effect.void), Layer.effectDiscard(Effect.fail({ message: "Refused" }))) });
+    const { host, cp, inUse, before } = await open({ factory: { load: Effect.succeed({ workflows: [refused], use: () => undefined }) } });
     expect((await failureOf(asStep(host.load({ changed: "x" })))).message).toBe("The code from before stays in use, because this cannot be used: The layer of films@1 could not be built: Refused");
     expect(cp.sent("record-change")).toEqual([]);
     expect(inUse()).toBe(before);

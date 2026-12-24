@@ -3,11 +3,12 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boot, readJson } from "@factorify/control-plane/testing";
-import { type Agent, ArtifactSchema, type Improve, type RewardFormula, type RubricCriterion, workflow, type WorkflowRef } from "@factorify/sdk";
+import { type Agent, type AnyWorkflow, ArtifactSchema, type Improve, type RewardFormula, type RubricCriterion, workflow, type WorkflowRef } from "@factorify/sdk";
+import { type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
 import type { SupervisorSettings } from "@factorify/sdk/factory-settings";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
 import { type fakeR2Config, interceptFetch, must, parseJson, serve, tempDir } from "@factorify/testing/testing";
-import { Effect, Fiber, Schedule, Schema } from "effect";
+import { Effect, Exit, Fiber, Schedule, Schema, Scope } from "effect";
 import { expect, onTestFinished, vi } from "vitest";
 import type { ClaimedRun } from "./client";
 import { createWorker, type WorkerOptions } from "./create-worker";
@@ -31,6 +32,13 @@ export const fakeProgram = (folder: string, name: string, lines: ReadonlyArray<s
 };
 
 export const tea = workflow("tea", { version: 1, input: Schema.Struct({}) }, () => Effect.succeed("done"));
+
+/** What a worker with these workflows has, until the test is over. */
+export const registryWith = (...workflows: ReadonlyArray<AnyWorkflow>): Promise<WorkflowRegistry> => {
+  const scope = Scope.makeUnsafe();
+  onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+  return Effect.runPromise(Scope.provide(workflowRegistry(workflows), scope));
+};
 
 /** A claimed run of a workflow, as the control plane hands it over. */
 export const claimedRun = (id: string, workflow: WorkflowRef = tea): ClaimedRun => ({
@@ -156,6 +164,7 @@ const Entries = Schema.Struct({
     }),
   ),
 });
+const Diagnosis = Schema.Struct({ findings: Schema.Array(Schema.Struct({ text: Schema.String })) });
 const Approvals = Schema.Struct({ approvals: Schema.Array(Schema.Struct({ id: Schema.String, run_id: Schema.String })) });
 
 interface LabFactory {
@@ -228,6 +237,8 @@ export const openLab = async (verticalsDir: string, options: { readonly dir?: st
     entries,
     /** `name: status` of each entry, in the order they started. */
     journal: async (runId: string) => (await entries(runId)).map(({ name, status }) => `${name}: ${status}`),
+    /** What its diagnosis says, one finding to a line. */
+    diagnosis: async (runId: string) => (await readJson(fetch(`${base}/v1/runs/${runId}/diagnosis`), Diagnosis)).findings.map(({ text }) => text).join("\n"),
     /** The entry of that name that still counts. */
     entry: async (runId: string, name: string) =>
       must((await entries(runId)).find((each) => each.name === name && each.status !== "forgotten"), `an entry ${name}`),

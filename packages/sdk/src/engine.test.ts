@@ -1,6 +1,6 @@
 import { Deferred, Effect, Exit, Fiber, Logger, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { type AttemptEnd, runWorkflow, workflowRegistry } from "./engine";
+import { type AttemptEnd, runWorkflow } from "./engine";
 import { type AnyWorkflow, ArtifactSchema, humanReview, JournalError, publishFile, type RunJournal, sleep, step, StepContext, StepError, type StepHost, waitForSignal, workflow } from "./index";
 import { MAX_ENTRY_VALUE_CHARS } from "./protocol";
 import { memoryRun, type MemoryRun, testHost } from "./testing";
@@ -862,26 +862,6 @@ describe("the ends of a run", () => {
         const memory = makeRun(old);
         expect(yield* Effect.flip(attemptOf(next, memory))).toMatchObject({ reason: "refused", message: "The run is for w@1, not w@2" });
         expect(memory.status()).toBe("running");
-      }),
-    ));
-
-  // @spec INV-WF-025
-  it("finds workflows by name and version, and refuses two that are the same", () =>
-    run(
-      Effect.gen(function* () {
-        const one = workflow("w", { ...options, version: 1 }, () => Effect.succeed(1));
-        const two = workflow("w", { ...options, version: 2 }, () => Effect.succeed(2));
-        const registry = yield* workflowRegistry([one, two, one]);
-        expect(registry.keys).toEqual(["w@1", "w@2"]);
-        expect(registry.find({ name: "w", version: 2 })).toBe(two);
-        expect(registry.find({ name: "w", version: 3 })).toBeUndefined();
-        const copy = workflow("w", { ...options, version: 2 }, () => Effect.succeed(3));
-        expect(yield* Effect.flip(workflowRegistry([two, copy]))).toMatchObject({ message: "Two workflows are w@2. Rename one, or raise its version" });
-        // Changed code takes the place of what was there, or nothing does.
-        expect(yield* Effect.flip(registry.renew([two, copy]))).toMatchObject({ message: "Two workflows are w@2. Rename one, or raise its version" });
-        expect(registry.find({ name: "w", version: 2 })).toBe(two);
-        yield* registry.renew([copy]);
-        expect([1, 2].map((version) => registry.find({ name: "w", version }))).toEqual([one, copy]);
       }),
     ));
 });

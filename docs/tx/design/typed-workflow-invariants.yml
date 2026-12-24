@@ -185,7 +185,7 @@ invariants:
     rule: "If two different workflows a worker is given have the same name and version, then the registry shall refuse them, naming the name and version they share, before the worker claims anything."
     enforcement: integration_test
     subsystem: versions
-    test_ref: packages/sdk/src/engine.test.ts
+    test_ref: packages/sdk/src/registry.test.ts
   - id: INV-WF-026
     rule: "When a run leaves because its next step needs other capabilities, the control plane shall record them on the run and queue it without a backoff, shall lease it only to a worker that registered all of them and has room in each, and shall clear them when it is claimed, or when one of its waits is answered (INV-WF-132)."
     enforcement: integration_test
@@ -761,6 +761,26 @@ invariants:
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/sdk/src/activity-retry.test.ts
+  - id: INV-WF-157
+    rule: "Factories that share a workflow, its layer and its settings shall have it carried out as one. A worker shall build a layer once for all the workflows and runs that use it, and keep it open until it stops. Two that share a workflow but not all of that shall be refused, naming what differs."
+    enforcement: integration_test
+    subsystem: layers
+    test_ref: packages/sdk/src/registry.test.ts
+  - id: INV-WF-158
+    rule: "When changed code takes the place of a workflow that a worker has, its layer shall be built anew before anything counts, and only the new code shall answer for it. A run under way shall go on with the code and the layer it began with, which is closed after the last such run. When a layer of the changed code cannot be built, or the change is refused, all shall stay as it was."
+    enforcement: integration_test
+    subsystem: layers
+    test_ref: packages/sdk/src/registry.test.ts
+  - id: INV-WF-159
+    rule: "A worker shall offer each workflow once its layer is built, and no layer that hangs or fails shall hold up another workflow. One that fails shall be tried again until it can be built, unless changed code takes its place."
+    enforcement: integration_test
+    subsystem: layers
+    test_ref: packages/sdk/src/registry.test.ts
+  - id: INV-WF-160
+    rule: "While a worker cannot build the layer of a workflow, it shall tell the control plane why, and a run that waits because no worker can carry it out shall say so in its diagnosis, in those words. Once the layer is built, the worker shall take such runs without being started again."
+    enforcement: integration_test
+    subsystem: layers
+    test_ref: packages/worker/src/effect-workflow.e2e.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test

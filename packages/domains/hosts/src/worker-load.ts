@@ -1,4 +1,4 @@
-/** What a worker says of its queues and its machine with every heartbeat, as it is sent, stored and shown. */
+/** What a worker says of its queues, its machine and its workflows with every heartbeat, as it is sent, stored and shown. */
 import { Schema } from "effect";
 import { WORKER_RESOURCES } from "./worker-queues";
 
@@ -24,5 +24,7 @@ export const WorkerLoadSchema = Schema.Struct({
   /** Used share of the GPU's own memory, 0 to 1; absent when it shares the host's or cannot be read. */
   gpuMemoryFull: Schema.optional(Schema.Finite),
   gpuMemoryTotalGb: Schema.optional(Schema.Finite),
+  /** The workflows that it has and cannot carry out now, each as `name@version` with why: its layer could not be built. It tries that again. */
+  unready: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 });
 export type WorkerLoad = typeof WorkerLoadSchema.Type;

@@ -4,7 +4,7 @@
  * `toLayer` does nothing but register the code with an engine. So a layer is built once against an engine that only keeps what
  * is registered, and the code is then called for each run, with the services its layer was built with.
  */
-import { Cause, Context, Effect, Exit, Layer, Schema, Scope } from "effect";
+import { Cause, Context, Effect, Exit, Layer, RcRef, Schema, Scope } from "effect";
 import { Workflow as EffectWorkflow, WorkflowEngine } from "effect/workflow";
 import { acceptedBy } from "./accepted-value";
 import type { Agent } from "./agent";
@@ -40,7 +40,7 @@ export class LayerFailed extends Schema.TaggedError<LayerFailed>()("LayerFailed"
 /** The code of one workflow, from the JSON it is given to how it ended. Its types are closed over where `register` still knows them. */
 type Code = (input: Schema.Json, executionId: string) => Effect.Effect<EntryOutcome, never, EngineServices>;
 
-/** Where layers are built: those that several workflows share are built once, and all stay open as long as its scope. */
+/** Where layers are built: those that several workflows share are built once, and none outlasts its scope. */
 export interface BuildSite {
   readonly services: Context.Context<RunServices>;
   readonly memoMap: Layer.MemoMap;
@@ -52,8 +52,10 @@ export interface BuildSite {
 /** What stands behind a workflow of Effect's. */
 export interface EffectCode {
   readonly definition: EffectWorkflow.Any;
+  /** What its code is made of. Two workflows are the same when these are. */
+  readonly madeOf: ReadonlyMap<string, object | string>;
   /** The same with its code, found in its layer. One that has it already answers with itself. */
-  readonly build: (site: BuildSite) => Effect.Effect<AnyWorkflow, LayerFailed>;
+  readonly build: (site: BuildSite) => Effect.Effect<AnyWorkflow, LayerFailed, Scope.Scope>;
   /** The same with the code of another layer, for a test. */
   readonly withLayer: <E>(layer: Layer.Layer<never, E, RunServices>) => AnyWorkflow;
 }
@@ -165,13 +167,24 @@ export const buildSite: Effect.Effect<BuildSite, never, Scope.Scope> = Effect.ge
   return { services, found, memoMap: yield* Layer.makeMemoMap, scope: yield* Scope.Scope };
 });
 
-/** The workflow ready to be called: with its code, where that is in a layer. */
-export const built = (workflow: AnyWorkflow, site: BuildSite): Effect.Effect<AnyWorkflow, LayerFailed> => workflow.effect?.build(site) ?? Effect.succeed(workflow);
+/**
+ * The workflow ready to be called: with its code, where that is in a layer. That layer stays open for whoever asked, and for
+ * every run that uses it, so it is closed after the last of them.
+ */
+export const built = (workflow: AnyWorkflow, site: BuildSite): Effect.Effect<AnyWorkflow, LayerFailed, Scope.Scope> => workflow.effect?.build(site) ?? Effect.succeed(workflow);
+
+/** What two workflows are not both made of: nothing when they are one. Each factory makes its own of a definition and a layer that it may share with others. */
+export const differencesOf = (one: AnyWorkflow, other: AnyWorkflow): ReadonlyArray<string> => {
+  if (one === other) return [];
+  if (one.effect === undefined || other.effect === undefined) return ["definition"];
+  const [these, those] = [one.effect.madeOf, other.effect.madeOf];
+  return [...new Set([...these.keys(), ...those.keys()])].filter((part) => these.get(part) !== those.get(part));
+};
 
 /** How long the layer of one workflow may take to be built. */
 const LAYER_LIMIT = "1 minute";
-const codeOf = <E>(key: string, layer: Layer.Layer<never, E, RunServices>, { services, memoMap, scope, found }: BuildSite): Effect.Effect<Code, LayerFailed> =>
-  Layer.buildWithMemoMap(layer, memoMap, scope).pipe(
+const codeOf = <E>(key: string, layer: Layer.Layer<never, E, RunServices>, { services, memoMap, found }: BuildSite): Effect.Effect<Code, LayerFailed, Scope.Scope> =>
+  Effect.flatMap(Effect.scope, (scope) => Layer.buildWithMemoMap(layer, memoMap, scope)).pipe(
     Effect.provideContext(services),
     Effect.catchCause((cause) => new LayerFailed({ workflow: key, message: `The layer of ${key} could not be built: ${describeFailure(cause).message}` })),
     Effect.timeoutOrElse({ duration: LAYER_LIMIT, orElse: () => new LayerFailed({ workflow: key, message: `The layer of ${key} was not built after ${LAYER_LIMIT}` }) }),
@@ -194,7 +207,7 @@ interface EffectWorkflowOptions<I, O, AgentName extends string, E> {
 export const effectWorkflow = <I, O, AgentName extends string, E>({ workflow: definition, layer, agents = [], settings }: EffectWorkflowOptions<I, O, AgentName, E>): Workflow<I, O, never, AgentName> => {
   const key = keyOf(definition);
   type Made = Workflow<I, O, never, AgentName>;
-  const made = (code: Code | undefined, build: (self: Made, site: BuildSite) => Effect.Effect<AnyWorkflow, LayerFailed>): Made => {
+  const made = <L>(from: Layer.Layer<never, L, RunServices>, code?: RcRef.RcRef<Code, LayerFailed>): Made => {
     const self: Made = {
       name: definition._tag,
       version: Context.get(definition.annotations, Version),
@@ -202,18 +215,29 @@ export const effectWorkflow = <I, O, AgentName extends string, E>({ workflow: de
       output: savedWith(definition.successSchema),
       agents,
       schemas: () => ({ input: acceptedBy(definition.payloadSchema), output: acceptedBy(definition.successSchema), settings: settings && acceptedSettings(settings) }),
-      effect: { definition, build: (site) => build(self, site), withLayer: unbuilt },
+      effect: {
+        definition,
+        madeOf: new Map<string, object | string>([["definition", definition], ["layer", from], ...Object.entries(settings ?? {}).map(([name, setting]) => [`settings.${name}`, setting] as const)]),
+        build: (site) =>
+          code
+            ? Effect.succeed(self)
+            : Effect.gen(function* () {
+                const shared = yield* Scope.provide(RcRef.make({ acquire: codeOf(key, from, site), idleTimeToLive: 0 }), site.scope);
+                yield* RcRef.get(shared);
+                return made(from, shared);
+              }),
+        withLayer: (other) => made(other),
+      },
       ...carriedOutBy((input, info) =>
         Effect.gen(function* () {
           if (code === undefined) return yield* new LayerFailed({ workflow: key, message: `The layer of ${key} was not built` });
           // An arm that does not fit is refused before the code begins, which reads it again from `RunContext`.
           if (settings) yield* readSettings(settings, key, info);
-          return yield* code(input, info.runId);
-        }).pipe(Effect.catch((failed) => Effect.succeed<EntryOutcome>({ ok: false, error: describeFailure(Cause.fail(failed)) }))),
+          return yield* (yield* RcRef.get(code))(input, info.runId);
+        }).pipe(Effect.scoped, Effect.catch((failed) => Effect.succeed<EntryOutcome>({ ok: false, error: describeFailure(Cause.fail(failed)) }))),
       ),
     };
     return self;
   };
-  const unbuilt = <L>(from: Layer.Layer<never, L, RunServices>): Made => made(undefined, (_self, site) => Effect.map(codeOf(key, from, site), (code) => made(code, Effect.succeed)));
-  return unbuilt(layer);
+  return made(layer);
 };
