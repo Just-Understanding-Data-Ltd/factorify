@@ -54,9 +54,10 @@ export const isTransient = ({ status, undecodable }: WorkerClientError): boolean
 
 /**
  * Repeat a call that is safe to repeat through a short outage of the control plane. The first wait is `baseMs`, and each
- * one after it is twice as long. An answer that this worker cannot read may be from something between the two, such as a
- * proxy. When it is JSON it is asked for twice more only: a newer control plane gives the same every time. With
- * `whenUnreadable: "fail"` it is not asked for again at all, as at the start, when the address may be a wrong one.
+ * one after it is twice as long, up to eight times the first. An answer that this worker cannot read may be from
+ * something between the two, such as a proxy. When it is JSON it is asked for twice more only: a newer control plane
+ * gives the same every time. With `whenUnreadable: "fail"` it is not asked for again at all, as at the start, when the
+ * address may be a wrong one.
  */
 export const patiently = <A>(
   call: Effect.Effect<A, WorkerClientError>,
@@ -66,11 +67,11 @@ export const patiently = <A>(
     let unreadable = 0;
     const isWorthAnother = (error: WorkerClientError) =>
       isTransient(error) && (error.undecodable === undefined || whenUnreadable !== "fail") && (error.answer === undefined || (unreadable += 1) <= 2);
-    return Effect.retry(call, { schedule: Schedule.exponential(baseMs), times, while: isWorthAnother });
+    return Effect.retry(call, { schedule: Schedule.min([Schedule.exponential(baseMs), Schedule.spaced(8 * baseMs)]), times, while: isWorthAnother });
   });
 
 /** How the outcome of paid work is repeated: about a minute at the 1 s default, so a short outage costs nothing. */
-export const outcomeRetries = (baseMs = 1000) => ({ baseMs, times: 6 });
+export const outcomeRetries = (baseMs = 1000) => ({ baseMs, times: 10 });
 
 /** `attempts` numbers this attempt: renew and complete send it back, so a stale attempt is refused. */
 export type ClaimedRun = NonNullable<AnswerOf<typeof workers.claimRun>["job"]>;
@@ -116,13 +117,14 @@ const asWorkerError = ({ reason, useCaseId: endpoint, status, text, body, messag
   return new WorkerClientError({ endpoint, message, ...(reason === "input" ? { undecodable: "question" } : {}) });
 };
 
-/** The answer's body: the boundary for everything the worker reads. */
-const decoded =
-  <A>(schema: Schema.Decoder<A>, endpoint: string) =>
-  (body: Schema.Json): Effect.Effect<A, WorkerClientError> =>
-    Schema.decodeUnknownEffect(schema)(body).pipe(
-      Effect.mapError((error) => new WorkerClientError({ endpoint, message: `Invalid response: ${error.message}`, undecodable: "answer" })),
-    );
+const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Json));
+
+/** The answer to an upload, which is not one of the calls that the catalog makes. */
+const decodeUploaded = (text: string): Effect.Effect<Artifact, WorkerClientError> => {
+  const unreadable = (answer?: Schema.Json) => ({ message }: Schema.SchemaError) =>
+    new WorkerClientError({ endpoint: "upload-file", message: `Invalid response: ${message}`, undecodable: "answer", ...(answer === undefined ? {} : { answer }) });
+  return Effect.flatMap(Effect.mapError(decodeJson(text), unreadable()), (body) => Effect.mapError(Schema.decodeUnknownEffect(ArtifactSchema)(body), unreadable(body)));
+};
 
 /** What a call takes besides what the client fills in. */
 type InputOf<C extends UseCaseContract, Filled extends string = "workerId" | "instanceId"> = Omit<C["input"]["Encoded"], Filled>;
@@ -237,7 +239,7 @@ export const makeControlPlaneClient = (cfg: {
         // A blob of a file is read as it is sent, so a large video never sits in memory.
         () => openAsBlob(file.path).then((body) => ({ method: "PUT", headers: { "content-type": file.mimeType, "x-artifact-sha256": file.sha256 }, body })),
         (response) => response.text(),
-      ).pipe(Effect.flatMap(decoded(Schema.fromJsonString(ArtifactSchema), "upload-file"))),
+      ).pipe(Effect.flatMap(decodeUploaded)),
 
     /** Tell of a file that this worker put into the artifacts folder or R2 itself. */
     recordFile: (file: InputOf<typeof workers.recordFile>) => send(workers.recordFile, { workerId, ...file }),

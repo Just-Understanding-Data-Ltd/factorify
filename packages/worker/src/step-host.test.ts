@@ -762,7 +762,7 @@ describe("carrying on a conversation", { timeout: 30_000 }, () => {
 
   // @spec INV-DISPATCH-061
   it.each([
-    ["cannot be reached, so the step may be tried again", 503, { sent: 7, retryable: true }],
+    ["cannot be reached, so the step may be tried again", 503, { sent: 11, retryable: true }],
     ["refuses it for good, so another try would only be paid for too", 413, { sent: 1, retryable: undefined }],
   ])("does not finish a step whose answer is not stored, and says what it cost: the control plane %s", async (_, status, expected) => {
     talking(priced);
@@ -1154,7 +1154,7 @@ describe("publishing a file", { timeout: 30_000 }, () => {
     writeFileSync(join(folder, "page.md"), "# Tea");
     const asked = refusing(/\/record-file$/, 503);
     expect(await failureOf(publishFile("page.md"))).toMatchObject({ signature: "artifact_not_recorded", retryable: true });
-    expect(asked.times).toBe(7);
+    expect(asked.times).toBe(11);
   });
 
   it("goes on with a control plane that has no records of files to add to", async () => {

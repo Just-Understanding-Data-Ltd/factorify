@@ -1,9 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect } from "effect";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { parseGpuBusy, parseNvidiaSmi, readAmdGpus } from "./gpu-load";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { output, parseGpuBusy, parseNvidiaSmi, readAmdGpus } from "./gpu-load";
 import { makeHostLoadReader, parseSwapUsedMb } from "./telemetry";
 import { fakeProgram, linesOf } from "./testing";
 
@@ -110,4 +110,40 @@ describe("a GPU whose program hangs", () => {
     expect(linesOf(asked)).toHaveLength(1);
     expect(longestMs).toBeLessThan(1_000);
   }, 20_000);
+});
+
+describe("a program that the system cannot start", () => {
+  // Node throws then in place of telling of it, as when there is no memory left. Nobody caught that, and the worker ended with all its runs.
+  // @spec INV-WF-148
+  it("says nothing, and is asked again the next time", async () => {
+    const bin = tempDir();
+    fakeProgram(bin, "said", ["echo said"]);
+    const words = ["x".repeat(8 * 1024 * 1024)];
+    const said = output(join(bin, "said"), words);
+    expect(await Effect.runPromise(said)).toBeUndefined();
+    words.pop();
+    expect(await Effect.runPromise(said)).toBe("said\n");
+  });
+});
+
+describe("the free memory on a Mac", () => {
+  afterEach(() => void vi.restoreAllMocks());
+
+  it("stays what it last was when vm_stat fails once, and is there also when it never answered", async () => {
+    const bin = tempDir();
+    const answers = join(bin, "answers");
+    const free = (gb: number) => writeFileSync(answers, `Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 65536.\nPages inactive: ${(gb - 1) * 65_536}.\n`);
+    fakeProgram(bin, "vm_stat", [`cat '${answers}'`]);
+    for (const name of ["sysctl", "ioreg"]) fakeProgram(bin, name, ["exit 1"]);
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
+    const read = Effect.map(makeHostLoadReader(), ({ ramFreeGb }) => ramFreeGb);
+    const readings = [await Effect.runPromise(read)];
+    for (const gb of [40, undefined, 30]) {
+      if (gb === undefined) rmSync(answers);
+      else free(gb);
+      readings.push(await Effect.runPromise(read));
+    }
+    expect(readings).toEqual([expect.any(Number), 40, 40, 30]);
+  });
 });

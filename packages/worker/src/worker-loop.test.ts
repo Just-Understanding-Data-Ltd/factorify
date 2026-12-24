@@ -149,6 +149,36 @@ describe("stopping a worker", () => {
     expect(atDeregister).toEqual([false]);
   }, 30_000);
 
+  // It began steps until its time to stop was over, and then cut them off: what they had paid for was paid for again.
+  // @spec INV-DISPATCH-114
+  it("begins no other step of the runs it holds, and lets go of those that wait for room", async () => {
+    let isAtWork = false;
+    const rooms: Array<string> = [];
+    const { stop } = await shift({
+      jobs: [claimedRun("run_a")],
+      engine: (_, { host }) => {
+        const ask = (needs: ReadonlyArray<string>, wait: boolean) => Effect.scoped(Effect.map(host.takeRoom(needs, { wait }), (room) => void rooms.push(room)));
+        return Effect.gen(function* () {
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* host.takeRoom(["agent"], { wait: false });
+              isAtWork = true;
+              yield* ask(["agent"], true);
+            }),
+          );
+          yield* ask(["agent"], false);
+          yield* ask([], false);
+          return { end: "released", reason: "elsewhere", status: "queued" };
+        });
+      },
+      options: { shutdownGraceMs: 2_000 },
+    });
+    await until(() => expect(isAtWork).toBe(true));
+    expect(rooms).toEqual([]);
+    await stop();
+    expect(rooms).toEqual(["elsewhere", "elsewhere", "elsewhere"]);
+  }, 30_000);
+
   it("registers again when the control plane has forgotten it, but not after another failure or its own end", async () => {
     const statuses = [200, 503, 404];
     let beats = 0;
@@ -341,7 +371,7 @@ describe("telling how a run ended", () => {
       options: { completeRetryBaseMs: 10 },
     });
     const reportsOf = (runId: string) => cp.sent("complete").filter((body) => JSON.stringify(body).includes(runId));
-    await until(() => expect(reportsOf("run_503")).toHaveLength(7));
+    await until(() => expect(reportsOf("run_503")).toHaveLength(11));
     expect(reportsOf("run_400")).toHaveLength(1);
   }, 30_000);
 });
@@ -408,7 +438,7 @@ describe("what a stopped step had cost", () => {
       answers: (operation) => (operation === "complete" ? { status: 503 } : undefined),
       options: { completeRetryBaseMs: 1 },
     });
-    await until(() => expect(cp.sent("complete")).toHaveLength(7));
+    await until(() => expect(cp.sent("complete")).toHaveLength(11));
     await until(() => expect(cp.sent("claim").length).toBeGreaterThan(4));
     const store = makeOwedSpendStore(cp.url, "w1");
     expect(store.kept()).toEqual([{ runId: "run_a", attempt: 2, owed: [{ step: "tea", costMillicents: 40 }] }]);

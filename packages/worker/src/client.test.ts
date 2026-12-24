@@ -1,12 +1,13 @@
 import { Server as HttpServer } from "node:http";
 import { Server } from "node:net";
+import { resolve } from "node:path";
 import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { boot } from "@factorify/control-plane/testing";
 import { failureOf, interceptFetch, must, run } from "@factorify/testing/testing";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { type ControlPlaneClient, isTransient, makeControlPlaneClient, patiently, WorkerClientError } from "./client";
+import { type ControlPlaneClient, isTransient, makeControlPlaneClient, outcomeRetries, patiently, WorkerClientError } from "./client";
 import { fakeControlPlane } from "./testing";
 
 const clientOf = (baseUrl: string, workerId = "w1") => makeControlPlaneClient({ baseUrl, bearerToken: "t", workerId });
@@ -49,6 +50,21 @@ describe("a worker's calls to its control plane", () => {
     expect(unreadable).toMatchObject({ undecodable: "answer", answer: { job: "run_a" } });
     expect(isTransient(unreadable)).toBe(true);
     expect(cp.calls).toHaveLength(3);
+
+    const file = { runId: "run_a", attempt: 1, name: "page.txt", mimeType: "text/plain", path: resolve(import.meta.dirname, "../package.json"), sha256: "0", bytes: 1 };
+    expect(await failureOf(patiently(clientOf(cp.url).uploadFile(file), { baseMs: 1 }))).toMatchObject({ undecodable: "answer", answer: { job: "run_a" } });
+    expect(cp.calls).toHaveLength(6);
+  });
+
+  // @spec INV-DISPATCH-012
+  it("are made again soon after a long outage: no wait is longer than eight times the first", async () => {
+    let tries = 0;
+    const cp = await fakeControlPlane(() => ({ status: (tries += 1) <= 8 ? 503 : 200 }));
+    const asked = Date.now();
+    await run(patiently(clientOf(cp.url).drain(1_000), outcomeRetries(10)));
+    expect(cp.calls).toHaveLength(9);
+    // 10, 20 and 40 ms, and then 80 at a time. Without a limit the last wait alone would be 1,280.
+    expect(Date.now() - asked).toBeLessThan(1_200);
   });
 
   // Read the other way round, a message written between the two would have no session, and another agent would answer it.

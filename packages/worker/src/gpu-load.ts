@@ -102,11 +102,17 @@ export const output = (bin: string, args: ReadonlyArray<string>): Effect.Effect<
     if (isThere) return resume(Effect.succeed(undefined));
     isThere = true;
     const giveUp = setTimeout(() => resume(Effect.succeed(undefined)), 1.5 * ANSWERS_WITHIN_MS);
-    execFile(bin, args, { encoding: "utf8", timeout: ANSWERS_WITHIN_MS, killSignal: "SIGKILL" }, (error, stdout) => {
+    const end = (said: string | undefined) => {
       isThere = false;
       clearTimeout(giveUp);
-      resume(Effect.succeed(error ? undefined : stdout));
-    });
+      resume(Effect.succeed(said));
+    };
+    try {
+      execFile(bin, args, { encoding: "utf8", timeout: ANSWERS_WITHIN_MS, killSignal: "SIGKILL" }, (error, stdout) => end(error ? undefined : stdout));
+    } catch {
+      // Node throws where the system starts nothing, as when it has no memory left.
+      end(undefined);
+    }
   });
 };
 

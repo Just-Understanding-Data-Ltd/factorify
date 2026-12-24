@@ -507,7 +507,7 @@ ElevenLabs is the only provider so far. A worker offers it when it has `ELEVENLA
 - **A spend limit of the day:** when the cap of the day or of its queue refuses a paid call, the run waits until midnight UTC. That uses up no try, unless the step had already paid for something.
 - **For good:** anything else, or the last retry, is a `StepFailed`. The run fails unless you catch it: `Effect.catchTag("StepFailed", ...)`.
 
-A step whose worker is killed or goes away under it is tried again as well, and counts as a try. After the last one it is a `StepFailed` with the signature `worker_lost`. A worker that you stop or update uses up no try.
+A step whose worker is killed or goes away under it is tried again as well, and counts as a try. After the last one it is a `StepFailed` with the signature `worker_lost`. A worker that you stop or update uses up no try, and begins no other step: it hands its runs back, each once its step at hand is done or some seconds have passed.
 
 `signature` names the kind of failure, such as `voice_quota`. Leave ids and times out of it: when one keeps coming back you get an alert, and the queue runs one at a time until a run passes. You can run a failed run again, and its finished steps keep their values.
 

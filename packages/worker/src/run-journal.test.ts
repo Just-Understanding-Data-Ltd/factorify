@@ -35,12 +35,11 @@ describe("the run's journal over HTTP", () => {
   it("gives up when the outage lasts", async () => {
     const { cp, result } = await starting({ status: 503 });
     expect(result).toBe("unavailable");
-    expect(cp.calls).toHaveLength(7);
+    expect(cp.calls).toHaveLength(11);
   });
 
-  // The step was finished and paid for, and was done again because of a proxy that answered in between.
   // @spec INV-DISPATCH-012
-  it("repeats a call that something between the two answered, with a page or with JSON of its own", async () => {
+  it("repeats a call that a proxy answered, with a page or with JSON of its own", async () => {
     const page = () => new Response("<html>One moment</html>", { headers: { "content-type": "text/html" } });
     const others = [page, page, page, () => Response.json({ status: "ok" }), page, () => Response.json({ status: "ok" })];
     interceptFetch((url) => (url.endsWith("/start-step") ? others.shift()?.() : undefined));
@@ -50,7 +49,7 @@ describe("the run's journal over HTTP", () => {
   });
 
   // @spec INV-DISPATCH-076
-  it("asks three times when the answer makes no sense, which a newer worker may be able to read", async () => {
+  it("asks three times when it cannot read the answer", async () => {
     const { cp, result } = await starting({ body: { next: "dance" } });
     expect(result).toBe("unavailable");
     expect(cp.calls).toHaveLength(3);

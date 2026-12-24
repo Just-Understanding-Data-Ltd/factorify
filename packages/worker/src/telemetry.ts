@@ -35,12 +35,17 @@ const freeOnDisk = (): number => {
 const makeMemoryAndDiskReader = () => {
   const nothing = Effect.succeed(undefined);
   const [vmStat, swapUsage] = process.platform === "darwin" ? [output("vm_stat", []), output("sysctl", ["vm.swapusage"])] : [nothing, nothing];
-  return Effect.map(Effect.all([vmStat, swapUsage], { concurrency: "unbounded" }), ([free, swap]) => ({
-    ramFreeGb: toGb(freeOnMac(free) ?? freemem()),
-    ramTotalGb: toGb(totalmem()),
-    swapUsedMb: parseSwapUsedMb(swap ?? textIn("/proc/meminfo") ?? ""),
-    diskFreeGb: toGb(freeOnDisk()),
-  }));
+  /** What `vm_stat` said last. When it fails once, that is nearer than `freemem`, which on a Mac is far lower and would hold work back. */
+  let lastOnMac: number | undefined;
+  return Effect.map(Effect.all([vmStat, swapUsage], { concurrency: "unbounded" }), ([free, swap]) => {
+    lastOnMac = freeOnMac(free) ?? lastOnMac;
+    return {
+      ramFreeGb: toGb(lastOnMac ?? freemem()),
+      ramTotalGb: toGb(totalmem()),
+      swapUsedMb: parseSwapUsedMb(swap ?? textIn("/proc/meminfo") ?? ""),
+      diskFreeGb: toGb(freeOnDisk()),
+    };
+  });
 };
 
 const cpuTimes = () => {

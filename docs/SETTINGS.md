@@ -59,6 +59,7 @@ In a script that is `queues: { "gpu:heavy": { slots: 1, resource: "gpu", memoryG
 - **Slots**, the number after `=`, are the most tasks that ever run at once. The worker runs fewer while there is no room for more.
 - **The resource**, after `@`, is what the tasks use up: `gpu`, `general` (this machine's processor and memory) or `provider` (a rate limit elsewhere, as for agents and media APIs). Without one, a name that starts with `gpu` is `gpu`, one that starts with `agent` or `media:` is `provider`, and any other is `general`.
 - **The memory**, after `:`, is what one task takes of the GPU's own memory, or of the machine's for any other queue and where the GPU shares it, as on a Mac. It is optional.
+- **All slots together** are the most runs that a worker holds at once. A run counts also while its step only waits for room in a queue, so when that keeps other runs from this worker, raise the numbers in `FACTORIFY_QUEUES`.
 
 Without `FACTORIFY_QUEUES` a worker has `gpu:heavy=1`, `gpu:light=2`, `render=3` and `agent-bridge=4`, which is another name for `agent`.
 

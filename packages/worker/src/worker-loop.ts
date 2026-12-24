@@ -116,7 +116,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           return Effect.logWarning(`${opts.controlPlaneUrl} does not answer yet (${error.message}); trying for about two minutes`);
         }),
       ),
-      { times: 8, whenUnreadable: "fail" },
+      { times: 33, whenUnreadable: "fail" },
     );
     yield* client
       .emitEvent({
@@ -283,7 +283,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           if (!renewing || grantedTtlSec === undefined) return;
           // A lease that has run out cannot be renewed: another worker may have the run by then.
           clearTimeout(expiryTimer);
-          expiryTimer = setTimeout(() => abortAttempt("lease_lost"), askedAt + grantedTtlSec * 1000 - Date.now());
+          expiryTimer = setTimeout(() => abortAttempt("lease_lost"), Math.max(0, askedAt + grantedTtlSec * 1000 - Date.now()));
         };
         const renewLease = (): void => {
           const askedAt = Date.now();
@@ -440,6 +440,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           oauthManager.stopAll();
           clearInterval(heartbeatTimer);
           queues.takeNoRuns();
+          queues.beginNoStep();
           // Every step is bounded so the whole stop fits the service manager's stop timeout.
           const budget = shutdownBudget(opts.shutdownGraceMs);
           yield* client.drain(budget.drainTimeoutMs).pipe(Effect.ignore);
